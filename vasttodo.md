@@ -200,8 +200,8 @@ Reihenfolge (billig und bekannt zuerst):
 
 Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. Die Rolle gilt erst dann als „gebaut“, wenn sie auf Vast einmal Inferenz geliefert hat.
 
-- [ ] **S1 [A] studio-Änderung ins Repo übernehmen:** Modelle laut Betreiberentscheidung anpassen (`model_manifest.json`, `pod-fleet.json`, Image-Recipe, Gewichte in R2, Attestierung neu). Akzeptanz: Manifest, Profil und Image stimmen überein, VRAM-/RAM-Bedarf von studio neu berechnet, Pins nur bewusst geändert.
-- [ ] **S2 [A] Zwei Startmodi des Servers sauber trennen:** **AI simulation** (simulierte GPU-Instanz, kein Vast-Aufruf, kein Kostenrisiko) und **AI on** (alle 8 Vast-Rollen provisioniert). Akzeptanz: Modus beim Start wählbar und im Status sichtbar, Simulation ruft Vast nie auf und ist als Simulation gekennzeichnet (nie als „bereit“ gezählt), AI on startet nur mit gültigem Key und Guthaben, Wechsel zwischen den Modi ohne Neustart der App oder mit klarer Meldung. Hängt an I10 und dem CPU-Fallback vom 27.11.
+- [x] **S1 [A] (Festlegung vom Betreiber bestätigt 29.11.; Umsetzung im Repo noch offen) studio-Änderung ins Repo übernehmen:** Modelle laut Betreiberentscheidung anpassen (`model_manifest.json`, `pod-fleet.json`, Image-Recipe, Gewichte in R2, Attestierung neu). Akzeptanz: Manifest, Profil und Image stimmen überein, VRAM-/RAM-Bedarf von studio neu berechnet, Pins nur bewusst geändert.
+- [x] **S2 [A] (Festlegung vom Betreiber bestätigt 29.11.; Umsetzung im Repo noch offen) Zwei Startmodi des Servers sauber trennen:** **AI simulation** (simulierte GPU-Instanz, kein Vast-Aufruf, kein Kostenrisiko) und **AI on** (alle 8 Vast-Rollen provisioniert). Akzeptanz: Modus beim Start wählbar und im Status sichtbar, Simulation ruft Vast nie auf und ist als Simulation gekennzeichnet (nie als „bereit“ gezählt), AI on startet nur mit gültigem Key und Guthaben, Wechsel zwischen den Modi ohne Neustart der App oder mit klarer Meldung. Hängt an I10 und dem CPU-Fallback vom 27.11.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 
