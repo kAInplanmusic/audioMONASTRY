@@ -154,7 +154,7 @@ Dieselbe Idee wie 2.1, jetzt mit Rechnung und drei Repo-Schritten. Gegen den Ist
 | „Wechsel in unter 1,5 s“ | Rechnerisch plausibel für ca. 14 GB über PCIe, **nicht gemessen**. Dazu kommen Initialisierung, SonicMaster-Isolation und RAM-Bedarf (studio verlangt schon 88 GB RAM) | siehe 2.6 |
 | Schritt 3: Gate 5–8 min für Pod 1+2 | Nicht haltbar. Gemessen: Pull 45 s bis über 8 min, voice-Pull 548 s, music-Gewichte allein 556 s; brain hat allein ca. 28 GB Gewichte. Repo-Gate: 15 min (+15 Grace für eine Rolle) | E11, `gpu-provider.json` |
 | „Pod 3 und 4 erst auf Klick“ | Richtig als Tier-Idee (2.2), aber der erste Klick wartet dann 10–20 min | 2.2 |
-| „Kein User rendert gleichzeitig song, music, voice“ | Das Projekt ist ein **Vier-Personen**-DAW, ein Pod hat `concurrency 1`. Gleichzeitige Jobs sind realistisch, Queue und Wartezeit-Anzeige wären nötig | `pod-fleet.json` |
+| „Kein User rendert gleichzeitig song, music, voice“ | Korrektur durch Betreiber: Jedes Modul außer aiMONK ist per Lock auf eine Nutzung gleichzeitig begrenzt, ein Pod hat `concurrency 1`. Die Annahme des Papiers stimmt also in dieser Form, offen ist nur die Wartezeit-Anzeige für den zweiten Nutzer (4.8) | `pod-fleet.json` |
 | Zahlen im Papier | Intern uneinig: Tabelle 2,10–3,02 €/h, Text 2,60 €/h, 4 h „7,50–9,50 €“ (4 × 2,60 = 10,40). „156 GB“ ist die Kartensumme, nicht der Bedarf (Profil: 305 GiB inkl. Reserven). A40 mit 0,55–0,70 €/h widerspricht 0,828 €/h im Preflight. Richtig: brain braucht FP8-fähige Karten (Ada/Blackwell), A40 fällt raus, passt zur Repo-Liste | E10, `pod-fleet.json` |
 
 Entscheidung 29.11.: Es bleibt bei 8 Rollen. Übernommen aus dem Papier: rollenweises Gate, Tiers, Queue-Test für vier Nutzer (4.8) und der RAM-Cache nur als Hilfe für studio (4.6, 4.7 gehören zu 4.3). Verworfen: Kombi-Images, Routing-Wrapper, Gate 5–8 min, Zusammenlegen von Rollen.
@@ -224,7 +224,7 @@ Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. D
 - [ ] **4.3 Experiment: studio ohne Dauerresidenz (eigener Pod bleibt, nur andere Karte möglich).** Akzeptanz: Modellwechselzeit gemessen, SonicMaster-Isolation geklärt, Readiness-Vertrag angepasst und getestet, Modell- und Revisions-Pins unverändert.
 - [ ] **4.6 [A] Mikro-Messung Host-RAM-Cache:** auf einer 48-GB-Karte ein 14-GB-Modell aus Pinned-RAM in den VRAM schieben und freigeben (10 Wiederholungen). Akzeptanz: Zeit, VRAM-Rest, Speicherlecks dokumentiert. Danach erst 4.3 entscheiden.
 - [ ] **4.7 [A] `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt): Verschieben in Pinned-RAM statt `unload`, `/ready` und Resident-Vertrag anpassen, Pins unverändert. Akzeptanz: Tests, kein Wechsel von Modell-/Revisions-Pins.
-- [ ] **4.8 [A] Last mit vier Nutzern:** vier gleichzeitige Jobs auf voice/music/song (je `concurrency 1`). Akzeptanz: Queue-Verhalten, Wartezeit in der UI, keine Abbrüche.
+- [ ] **4.8 [A] Sperre statt Parallellast prüfen:** Laut Betreiber (29.11.) nutzt jedes AI-Modul außer aiMONK nur eine Sitzung gleichzeitig (Lock). Akzeptanz: Fundstelle der Sperre im Code dokumentiert, Verhalten bei zweitem Zugriff (Wartezeit/Ablehnung in der UI) getestet, aiMONK-Parallelität (brain/audio-brain) separat bewertet. Kein Vier-Nutzer-Parallelbetrieb pro Pod nötig.
 - [ ] **4.5 Idle je Rolle**, Kosten je Job erfassen, VRAM-/Auslastungsmonitoring.
 
 ### Phase V – Visuals (vis), parallel zu Phase 1–3
