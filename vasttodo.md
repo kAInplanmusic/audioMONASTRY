@@ -142,6 +142,23 @@ Der Vorschlag geht davon aus, dass vis nur „abfilmt“ und eine kleine Karte (
 | Offline vorbereiten (Tags, Manifest, Videoformat) | Richtig und kostenlos. Teilweise vorhanden (Pool-Manifest, Clip-Varianten), Vorladen der nächsten Szene und HAP-Format sind nicht belegt | siehe Phase V |
 | 4-Pod-Plan 2,9–3,5 €/h | Gehört zu M1 und ist nicht übernommen (2.1) | – |
 
+### 2.14 Zweite 4-Pod-Fassung samt „nächsten Schritten im Repo“ (Prüfung 29.11.) → **Teile übernommen, Kern bleibt Experiment**
+
+Dieselbe Idee wie 2.1, jetzt mit Rechnung und drei Repo-Schritten. Gegen den Ist-Stand:
+
+| Punkt | Befund | Quelle |
+|---|---|---|
+| Schritt 1: „8 Einzel-Images zu 4 Kombi-Images“ | Es gibt **ein** Image-Repo (`audiomonastry-ai-runtime-vast`), die Rolle kommt per `AI_ROLE`. voice und music nutzen schon **denselben Digest**. Ein Kombi-Image brächte nur bei Rollen mit verschiedenem Digest etwas | `deploy/vast/images.json`, `app.py` (`AI_ROLE`) |
+| „Ein FastAPI-Wrapper routet /brain/*, /audio-brain/*“ | Nicht passend: brain und audio-brain laufen über vLLM (`modelService: vllm`), nicht als Handler im selben Prozess. Zwei Rollen in einem Pod hieße zwei vLLM-Server mit geteiltem VRAM. Rollen-Routing in einem Prozess gibt es nicht, `AI_ROLE` leer ist der Legacy-Modus „alle Modelle“ | `pod-fleet.json`, `app.py` |
+| Schritt 2: neuer „ModelSlotManager“, ca. 60 Zeilen | Der Kern existiert: `ModelManager` mit LRU-Eviction, exklusiven VRAM-Gruppen und Resident-Modus. Er **entlädt**; ein Verschieben in den Host-RAM habe ich dort nicht gefunden. Das ist die eigentliche Lücke und größer als 60 Zeilen (Pinned-Memory, Fehlerpfade, Readiness) | `services/audiomonastry-ai-runtime/model_manager.py` |
+| „Wechsel in unter 1,5 s“ | Rechnerisch plausibel für ca. 14 GB über PCIe, **nicht gemessen**. Dazu kommen Initialisierung, SonicMaster-Isolation und RAM-Bedarf (studio verlangt schon 88 GB RAM) | siehe 2.6 |
+| Schritt 3: Gate 5–8 min für Pod 1+2 | Nicht haltbar. Gemessen: Pull 45 s bis über 8 min, voice-Pull 548 s, music-Gewichte allein 556 s; brain hat allein ca. 28 GB Gewichte. Repo-Gate: 15 min (+15 Grace für eine Rolle) | E11, `gpu-provider.json` |
+| „Pod 3 und 4 erst auf Klick“ | Richtig als Tier-Idee (2.2), aber der erste Klick wartet dann 10–20 min | 2.2 |
+| „Kein User rendert gleichzeitig song, music, voice“ | Das Projekt ist ein **Vier-Personen**-DAW, ein Pod hat `concurrency 1`. Gleichzeitige Jobs sind realistisch, Queue und Wartezeit-Anzeige wären nötig | `pod-fleet.json` |
+| Zahlen im Papier | Intern uneinig: Tabelle 2,10–3,02 €/h, Text 2,60 €/h, 4 h „7,50–9,50 €“ (4 × 2,60 = 10,40). „156 GB“ ist die Kartensumme, nicht der Bedarf (Profil: 305 GiB inkl. Reserven). A40 mit 0,55–0,70 €/h widerspricht 0,828 €/h im Preflight. Richtig: brain braucht FP8-fähige Karten (Ada/Blackwell), A40 fällt raus, passt zur Repo-Liste | E10, `pod-fleet.json` |
+
+Übernommen: RAM-Cache als Messexperiment, rollenweises Gate, Tiers, Queue-Test für vier Nutzer. Nicht übernommen: sofortiger Umbau auf Kombi-Images, Gate 5–8 min, Routing-Wrapper über vLLM-Rollen.
+
 ## 3. Zielbild (nach Phase 3)
 
 **Tier 0 – sofort bei Session-Start:** audio-brain, ears. Kaltstart belegt 6–10 min (audio-brain), ears `/ready` 13–22 s nach Messbeginn.
@@ -207,6 +224,10 @@ Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. D
 - [ ] **4.2 Experiment A: voice + music auf einer 48-GB-Karte** (teilen Image und `acestep-v15-shared`). Akzeptanz: gemessener Spitzen-VRAM, Kaltstart ≤ Einzelrolle, Ersparnis ≥ 0,8 €/h, keine Regression der Handler-Defaults.
 - [ ] **4.3 Experiment B: studio ohne Dauerresidenz auf 48-GB-Klasse.** Akzeptanz: Modellwechselzeit gemessen, SonicMaster-Isolation geklärt, Readiness-Vertrag angepasst und getestet, Modell- und Revisions-Pins unverändert.
 - [ ] **4.4 Experiment C (zuletzt): brain + audio-brain teilen.** Nur wenn VRAM-Spitze auf 48-GB-FP8-Karte mit beiden Modellen gemessen ist und Executor-Latenz nicht schlechter wird.
+- [ ] **4.6 [A] Mikro-Messung Host-RAM-Cache:** auf einer 48-GB-Karte ein 14-GB-Modell aus Pinned-RAM in den VRAM schieben und freigeben (10 Wiederholungen). Akzeptanz: Zeit, VRAM-Rest, Speicherlecks dokumentiert. Danach erst 4.3 entscheiden.
+- [ ] **4.7 [A] `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt): Verschieben in Pinned-RAM statt `unload`, `/ready` und Resident-Vertrag anpassen, Pins unverändert. Akzeptanz: Tests, kein Wechsel von Modell-/Revisions-Pins.
+- [ ] **4.8 [A] Last mit vier Nutzern:** vier gleichzeitige Jobs auf voice/music/song (je `concurrency 1`). Akzeptanz: Queue-Verhalten, Wartezeit in der UI, keine Abbrüche; Entscheidung, ob Konsolidierung der Gen-Rollen tragbar ist.
+- [ ] **4.9 [A] Image-Bestandsaufnahme:** welche Rollen teilen schon Digest (voice/music ja), was einen gemeinsamen Digest verhindert. Akzeptanz: Tabelle, ohne Umbau.
 - [ ] **4.5 Idle je Rolle**, Kosten je Job erfassen, VRAM-/Auslastungsmonitoring.
 
 ### Phase V – Visuals (vis), parallel zu Phase 1–3
