@@ -568,35 +568,6 @@
       "note": "Audio-Reparatur + Auto-Mastering per Textsteuerung (EQ/Dynamik/Reverb/Amplitude/Stereo), Flow-Matching, 863M. Direkt vom HF-Repo (directRepo), kein R2-Spiegel."
     },
     {
-      "id": "universr",
-      "repository": "woongzip1/universr-audio",
-      "revision": "1c3294844285af851b6ffa56cbde4e43cd41fc2b",
-      "task": "audio.upsample",
-      "framework": "custom",
-      "estimatedVRAM": 4,
-      "estimatedRAM": 8,
-      "loadPriority": 3,
-      "preload": true,
-      "loadClass": "CORE",
-      "quantization": "fp16",
-      "dependencies": [
-        "torch"
-      ],
-      "inputFormats": [
-        "wav"
-      ],
-      "outputFormats": [
-        "wav"
-      ],
-      "maxDuration": 300,
-      "concurrency": 1,
-      "timeout": 600,
-      "license": "CC-BY-4.0",
-      "directRepo": true,
-      "note": "Audio-Super-Resolution 8 kHz -> 48 kHz (ICASSP 2026). Direkt vom HF-Repo.",
-      "status": "active"
-    },
-    {
       "id": "yue2-3b",
       "repository": "m-a-p/YuE2-3B",
       "revision": "8f24312f187763b9854adeec87e437e2b03bbff1",
@@ -842,7 +813,6 @@
         "bs-roformer-sw-6stem",
         "mvsep-mega-53",
         "mel-roformer-bve",
-        "universr",
         "mel-roformer-dereverb"
       ],
       "preloadModels": [
@@ -850,7 +820,6 @@
         "bs-roformer-sw-6stem",
         "mvsep-mega-53",
         "mel-roformer-bve",
-        "universr",
         "mel-roformer-dereverb"
       ],
       "idleTimeoutSeconds": 120,

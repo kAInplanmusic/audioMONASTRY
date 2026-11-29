@@ -35,7 +35,6 @@ const CASES: ReadonlyArray<[GpuRoleId, AiTask, string, Record<string, unknown>?]
   ['voiceGen', 'stem.separate', 'mvsep-mega-53'],
   ['voiceGen', 'stem.separate', 'mel-roformer-bve'],
   ['voiceGen', 'audio.master', 'sonicmaster'],
-  ['voiceGen', 'audio.upsample', 'universr'],
   ['voiceGen', 'audio.master', 'mel-roformer-dereverb'],
   ['audioBrain' as GpuRoleId, 'llm', 'qwen3-4b'],
 ];

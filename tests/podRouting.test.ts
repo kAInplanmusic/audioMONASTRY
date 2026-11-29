@@ -58,13 +58,13 @@ describe('SSOT Pod-Routing', () => {
       else process.env.AI_MAX_AI_EUR_PER_HOUR = previous;
     }
   });
-  it('exposes all 22 pinned models and accepts explicit CPU-only entries', () => {
+  it('exposes all 21 pinned models and accepts explicit CPU-only entries', () => {
     process.env.AI_FLEET_MODE = 'pods';
     const manifest = JSON.parse(readFileSync('services/audiomonastry-ai-runtime/model_manifest.json','utf8'));
     expect(listModels().map(m => m.id)).toEqual(manifest.models.map((m: {id: string}) => m.id));
     expect(validateRegistry()).toEqual([]);
     expect(listModels({task:'audio.master'}).map(m => m.id)).toEqual(['sonicmaster']);
-    expect(listModels({task:'audio.upsample'}).map(m => m.id)).toEqual(['universr']);
+    expect(listModels({task:'audio.upsample'}).map(m => m.id)).toEqual([]);
   });
   it('bindestrichhaltige Rollen verwenden Unterstriche fuer Env-Keys', () => {
     process.env.AI_GPU_PROVIDER = 'vast';

@@ -61,7 +61,6 @@ pyannote-diarization,diarize,transformers,fp16,3,8,ears,CORE,true,Gated,MEDIUM,m
 qwen3-omni,speech-to-speech,transformers,fp16,24,32,audioBrain,CORE,false,Apache-2.0,LOW,manifest,Qwen/Qwen3-Omni-30B-A3B-Instruct,main,"transformers,torch,accelerate,qwen-omni-utils",AudioBrain pod
 sonicmaster,audio.master,custom,fp16,8,12,studio,CORE,true,Apache-2.0,LOW,manifest,amaai-lab/SonicMaster,93c7fa73c4dd446c9e656af34524b5f6a416afda,"torch,diffusers,transformers",Direct HF repo
 meanvc2,voice.convert,custom,fp16,2,4,studio,CORE,true,Apache-2.0,LOW,manifest,ASLP-lab/MeanVC2,39cdd19522fe896c227da691314d9a0e3b995486,"torch",Direct HF repo
-universr,audio.upsample,custom,fp16,4,8,studio,CORE,true,CC-BY-4.0,LOW,manifest,woongzip1/universr-audio,1c3294844285af851b6ffa56cbde4e43cd41fc2b,"torch",Direct HF repo
 scnet-xl-4stem,stem.separate,custom,fp32,8,12,studio,CORE,true,Apache-2.0,LOW,manifest,Aname-Tommy/Huge-SCNet-4stems,1d9ae5091dad91ae675667505d6ed664a70fc168,"torch,msst",Direct HF repo
 yue2-3b,song,custom,bf16,24,32,song,CORE,true,CC-BY-NC-4.0,HIGH,manifest,m-a-p/YuE2-3B,8f24312f187763b9854adeec87e437e2b03bbff1,"torch,transformers",Song pod, NC
 music-flamingo,audio.understand,transformers,bf16,17,32,audioBrain,CORE,true,Non-commercial,HIGH,manifest,nvidia/music-flamingo-hf,e560c33247f20e2f735c87ce9adebb8e53befe69,"torch,transformers",AudioBrain pod

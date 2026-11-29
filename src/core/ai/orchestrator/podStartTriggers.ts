@@ -1,6 +1,6 @@
 /**
  * audioMONASTRY: all eight physical roles use startTrigger=always.
- * The vis role also serves UniverSR and DeReverb audio jobs.
+ * The vis role also serves DeReverb audio jobs.
  * Start, Readiness, Budget-/Kill-Switch und Session-Teardown bleiben geschuetzt.
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';

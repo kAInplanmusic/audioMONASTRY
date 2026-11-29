@@ -927,7 +927,6 @@
         "bs-roformer-sw-6stem",
         "mvsep-mega-53",
         "mel-roformer-bve",
-        "universr",
         "mel-roformer-dereverb"
       ],
       "gpuPool": "alternatives-studio",

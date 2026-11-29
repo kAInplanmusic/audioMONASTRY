@@ -388,7 +388,7 @@ export interface ResidentInstance {
 }
 
 /**
- * Selected eight-role model inventory (the audio restoration models universr/mel-roformer-dereverb live in studio; vis is the renderer and holds no models).
+ * Selected eight-role model inventory (the audio restoration model mel-roformer-dereverb lives in studio; vis is the renderer and holds no models).
  * Capacity estimates are checked against each selected GPU class by the drift test.
  * Runtime certification is separate from this declared inventory.
  */
@@ -568,12 +568,6 @@ export const AI_RESIDENT_FLEET = [
         "id": "mel-roformer-bve",
         "vramGb": 3,
         "license": "private-test",
-        "status": "manifest"
-      },
-      {
-        "id": "universr",
-        "vramGb": 4,
-        "license": "CC-BY-4.0",
         "status": "manifest"
       },
       {

@@ -23,7 +23,7 @@ Ergebnis in einem Satz: **Architektur (8 Rollen) vorerst behalten, Betriebslogik
 
 | # | Befund | Quelle |
 |---|---|---|
-| E1 | Konfiguration steht auf `PLANNED_NOT_GPU_VERIFIED`. Acht Rollen, 22 Modell-IDs, sieben Images (voice und music teilen eins). | `deploy/gpu/pod-fleet.json` (`deploymentStatus`) |
+| E1 | Konfiguration steht auf `PLANNED_NOT_GPU_VERIFIED`. Acht Rollen, 22 Modell-IDs (seit S1-U 21), sieben Images (voice und music teilen eins). | `deploy/gpu/pod-fleet.json` (`deploymentStatus`) |
 | E2 | Ein gemeinsamer 8-Rollen-Lauf ist nie bestanden. Letzter echter Lauf 18.11.: 4 von 8 bereit (audio-brain, ears, song, vis). | `docs/FLEET_INTERFACES_AND_GATES.md` §4b |
 | E3 | Nicht bereit am 18.11.: brain (kein C-Compiler für Triton), voice (kein C-Compiler für Inductor), studio (`/opt/sonic-venv` fehlte), music (Container nach 29 min nicht gestartet). Korrekturen sind im Image-Build #19, **live nicht erprobt**. | ebd. §4b, `docs/GOLDEN_MASTER_STARTUP_PLAN.md` §2e |
 | E4 | Brain-Ursache 18.11. belegt: `brotli < 1.2.0` zusammen mit `httpx2`/`huggingface-hub` ergibt `TypeError` bei jedem Hub-Download mit Content-Encoding br. | `GOLDEN_MASTER_STARTUP_PLAN.md` §2d |
@@ -51,7 +51,7 @@ Gegen eine sofortige Umstellung:
 - **VRAM-Spielraum für brain ist zu knapp.** Ein Brain-Lauf auf A40 (48 GB) scheiterte mit CUDA-OOM beim Profiling (768 MiB gefordert, 668 MiB frei; Runpod-Lauf 42980967894). Erst `max_num_seqs=1` und `max_num_batched_tokens=1024` lösten es. Zusätzlich qwen3-4b auf dieselbe Karte zu legen, ist ungemessen riskant. Das Profil verlangt für brain 47 GiB inkl. Reserven.
 - **Latenz:** audio-brain ist als `latencyPriority: high` markiert (Executor für DAW-Befehle). Ein gemeinsamer Prozess mit dem 27B-Modell kann das verschlechtern.
 - **Vertragsänderung:** Die Runtime startet mit `AI_RESIDENT_ONLY=1`, `/ready` verlangt alle Modelle geladen (`pod_start.py`, `FLEET_READINESS_WORKLOG`). Mehrere Rollen pro Pod oder ein RAM-Swap ändern Image-Recipe, Readiness-Vertrag und Attestierung. Das sind Eingriffe in die Pins („kein stiller Modellwechsel“).
-- **M1-Größenangaben sind unbelegt.** M1 summiert 156 GB; das Repo-Profil verlangt 305 GiB VRAM inkl. Sicherheitsmargen und Reserven (brain 47, ears 42, voice 45, music 33, studio 69, audio-brain 19, song 23, vis 27).
+- **M1-Größenangaben sind unbelegt.** M1 summiert 156 GB; das Repo-Profil verlangt 305 GiB VRAM inkl. Sicherheitsmargen und Reserven (brain 47, ears 42, voice 45, music 33, studio 76, audio-brain 19, song 23, vis 20; nach S1-U studio 72, Summe 301).
 
 Was an M1 trotzdem richtig ist: Weniger Pods heißt weniger Image-Pulls (E11) und weniger Einzelpunkte. Es gibt zwei naheliegende Testkandidaten (siehe Phase 4): **voice + music** (teilen Image und `acestep-v15-shared`) und **studio ohne Dauerresidenz** (2.6).
 
@@ -81,7 +81,7 @@ Was an M1 trotzdem richtig ist: Weniger Pods heißt weniger Image-Pulls (E11) un
 
 ### 2.6 studio-Whitelist entschlacken, Modelle nicht dauerhaft resident (M3, M1) → **als Experiment übernehmen**
 
-- Warum 69 GiB: Das Profil addiert alle sechs resident geladenen Modelle plus Reserve 12 und Marge 8 GB (`pod-fleet.json`, studio). Das ist ein Residenz-Bedarf, kein Einzelbedarf.
+- Warum 76 GiB (vor S1-U, jetzt 72; Test `test_vast_fleet_plan.py`): Das Profil addiert alle sechs resident geladenen Modelle plus Reserve 12 und Marge 8 GB (`pod-fleet.json`, studio). Das ist ein Residenz-Bedarf, kein Einzelbedarf.
 - Hinweis für Machbarkeit: Die Runpod-Einzeltests für studio-Modelle liefen auf 48-GB-A40-Karten, z. B. BS-RoFormer-SW (Peak 1.913.979.392 B, 13,1 s inkl. Laden) und SonicMaster (Läufe 43038786137, 43035829050).
 - Gegenseite: SonicMaster läuft als persistenter isolierter Prozess mit eigenem venv; ein Swap über Prozessgrenzen ist nicht trivial. Außerdem ändert es den Readiness-Vertrag (`residentOnly`).
 - Nutzen: Poolerweiterung von 2 auf viele Karten (E15). Das ist der größte belegbare Verfügbarkeitsgewinn. Aber erst nach Phase 1.
@@ -90,8 +90,8 @@ Was an M1 trotzdem richtig ist: Weniger Pods heißt weniger Image-Pulls (E11) un
 
 - UniverSR akzeptiert nur 8/12/16/24 kHz Eingang und liefert 48 kHz (`handlers_fleet2026.py`, `universr_enhance`); bei 44,1/48 kHz lehnt der Handler ab. Für hochwertige FLAC-Dateien ist er unbrauchbar (derselbe Fehler stoppte vis am 12.11.). Gewichte nur ca. 0,23 GB, GPU-only. Im App-Code nur Routing/Konfiguration, kein Plugin-Aufruf gefunden (nur per Suche geprüft).
 - mel-roformer-dereverb entfernt Hall (erzeugt keinen); der Hall-Effekt der App kommt aus eigener DSP (`partitionedConvolver.ts`). Gewichte ca. 0,91 GB, könnte bei ears oder voice mitlaufen. Kein Plugin-Aufruf gefunden.
-- Wirkung auf studio: gering. Die 69-GiB-Residenzgrenze entsteht überwiegend durch SonicMaster (ca. 11,4 GB Gewichte), BS-RoFormer, MVSep, BVE. Gemessene VRAM-Werte fehlen. Den eigentlichen Hebel bietet Experiment 4.3.
-- Folge: Modellliste 22 → 20 IDs (Pin-/Manifeständerung = Betreiberfreigabe, daher als offene Entscheidung in Abschnitt 6, Punkt 8).
+- Wirkung auf studio: gering. Die Residenzgrenze (76, jetzt 72 GiB) entsteht überwiegend durch SonicMaster (ca. 11,4 GB Gewichte), BS-RoFormer, MVSep, BVE. Gemessene VRAM-Werte fehlen. Den eigentlichen Hebel bietet Experiment 4.3.
+- Korrektur 29.11. nach Codeprüfung: `mel-roformer-dereverb` ist **nicht** unbenutzt. `handlers_stems.py` ruft es auf Wunsch (`payload.dereverb`) in der Stem-Trennung auf. Es bleibt deshalb auf studio. Nur UniverSR entfällt: 22 → 21 IDs (Pin-/Manifeständerung = Betreiberfreigabe, daher als offene Entscheidung in Abschnitt 6, Punkt 8).
 
 ### 2.7 CPU-Fallback und Vast-Key trennen (M3, M4) → **übernehmen**
 
@@ -201,7 +201,7 @@ Reihenfolge (billig und bekannt zuerst):
 Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. Die Rolle gilt erst dann als „gebaut“, wenn sie auf Vast einmal Inferenz geliefert hat.
 
 - [x] **S1 Festlegung (Betreiber, 29.11.): studio-Modelle werden geändert**, damit studio leichter zu provisionieren ist. Empfohlene Fassung: UniverSR entfällt (Manifest 22 → 21 IDs), `mel-roformer-dereverb` bleibt vorerst auf studio, bis der Betreiber den Ort bestätigt (2.12).
-- [ ] **S1-U [A] Umsetzung im Repo.** Betroffen: `model_manifest.json` (Eintrag und beide Rollenlisten), `deploy/gpu/pod-fleet.json`, `deploy/vast/build-contract.json` (`AI_INSTALL_UNIVERSR`), `Dockerfile.vast`/`.base`/`.runpod`, `requirements-universr.lock`, `deploy/vast/transfer-inventory.json`, `handlers.py`/`handlers_fleet2026.py`, `runtime_probe.py`, `src/config/aiInfrastructure.ts`, `podRouting.ts`, `providerRouter.ts` (Aufgabe `audio.upsample`), Tests (`podFleetConfig.test.ts`, `podRouting.test.ts`, `test_renderer_role.py`, `test_weight_provisioning.py`, `test_vast_production_requests.py`). Akzeptanz: alle Stellen konsistent, Tests grün, studio-Image neu gebaut und attestiert, VRAM-/RAM-Bedarf von studio neu berechnet. **Vorab zu klären (Betreiber):** was geschieht mit der Aufgabe `audio.upsample` (entfällt in der App, oder anderes Modell)? Ohne diese Antwort wird kein Pin geändert.
+- [x] **S1-U [A] Umsetzung im Repo (Code, 29.11.):** UniverSR entfernt aus `model_manifest.json`, `pod-fleet.json`, `build-contract.json`, `transfer-inventory.json`, `aiInfrastructure.ts`, `podRouting.ts`, Handler (`handlers.py`, `handlers_fleet2026.py`), `runtime_probe.py`, `MODEL_WEIGHT_MATRIX.csv` und den zugehörigen Tests. Python-Tests des Runtime-Ordners und der Vast-Tests grün (21 statt 22 IDs, studio 72 statt 76 GiB). Nicht ausgeführt: TypeScript-Tests (kein `node_modules`), `test_vast_render.py` und `test_runtime_probe.py` scheitern an fehlenden Paketen, schon vor der Änderung. **Noch offen:** studio-Image neu bauen und attestieren (AI_INSTALL_UNIVERSR fehlt im Build-Vertrag, Dockerfile-Arg bleibt mit Default 0 und kann später entfallen), R2-Gewichte `universr` nicht mehr nötig, die App-Aufgabe `audio.upsample` hat kein GPU-Modell mehr (Pseudo-GPU-Fallback bleibt). **Wirkung:** studio braucht weiter mehr als 48 GiB (72), die Provisionierung wird nur wenig leichter; der Hebel bleibt 4.3.
 - [x] **S2 Festlegung (Betreiber, 29.11.): zwei Startmodi.** **AI simulation** (simulierte GPU-Instanz, kein Vast-Aufruf) und **AI on** (alle 8 Vast-Rollen provisioniert).
 - [ ] **S2-U [A] Umsetzung im Server.** Akzeptanz: Modus beim Start wählbar und im Status sichtbar, Simulation ruft Vast nie auf und wird nie als „bereit“ gezählt, AI on startet nur mit gültigem Key und Guthaben, Modellwechsel mit klarer Meldung. Hängt an I10 und dem CPU-Fallback vom 27.11.
 
@@ -284,7 +284,7 @@ Stand 29.11.2026 (Belege: `FLEET_INTERFACES_AND_GATES` §4b, `VAST_STATUS_EVIDEN
 5. Messort: Hetzner-Messserver, GitHub Actions oder beides?
 6. Entscheidung gefallen (29.11.): **keine Konsolidierung von 8 auf 4 Instanzen.** Offen bleibt nur das studio-Experiment 4.3.
 7. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
-8. studio-Modelle: Betreiber hat die Änderung zur besseren Provisionierung entschieden (29.11.). Offen: Umsetzung im Repo (Manifest 22 → 20 IDs bei UniverSR-Wegfall, Dereverb-Ort) siehe Phase 1 Punkt S1.
+8. studio-Modelle: Betreiber hat die Änderung zur besseren Provisionierung entschieden (29.11.). Offen: Umsetzung im Repo (Manifest 22 → 21 IDs durch UniverSR-Wegfall, Dereverb-Ort) siehe Phase 1 Punkt S1.
 9. vis: Renderer im Pod oder weiter im Browser (V3)?
 10. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder bei manuellen Tags bleiben (V6)?
 

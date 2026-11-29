@@ -20,7 +20,7 @@ class LifecyclePreflightTests(unittest.TestCase):
         self.assertEqual(report["gpuHourlyCapEUR"], 8)
         self.assertEqual(report["idleDeleteMinutes"], 30)
         self.assertEqual(report["gpuAction"], "dry-run-only")
-        self.assertEqual(report["productionModelIds"], 22)
+        self.assertEqual(report["productionModelIds"], 21)
 
     def test_missing_model_and_wrong_provider_fail_closed(self):
         with tempfile.TemporaryDirectory() as dirname:

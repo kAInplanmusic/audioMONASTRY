@@ -73,7 +73,7 @@ class IntegrityTests(unittest.TestCase):
 class ModelContracts(unittest.TestCase):
     def test_manifest_and_auxiliary_pins_agree(self):
         manifest = read_manifest()
-        self.assertEqual(len(manifest["models"]), 22)
+        self.assertEqual(len(manifest["models"]), 21)
         for model_id in ("mvsep-mega-53", "mel-roformer-bve", "mel-roformer-dereverb", "beat-this"):
             d = definition(model_id)
             entry = wa.read_lock()[model_id]
@@ -111,19 +111,6 @@ class ModelContracts(unittest.TestCase):
         self.assertTrue(np.allclose(result["stems"]["vocals"], raw["vocal"]))
         self.assertTrue(np.allclose(result["stems"]["melody"], raw["guitar"] + raw["piano"]))
         self.assertTrue(np.allclose(sum(result["stems"].values()), mix, atol=1e-5))
-
-    def test_universr_forwards_exact_revision(self):
-        calls = []
-        def factory(*args, **kwargs):
-            calls.append((args, kwargs))
-            raise RuntimeError("stop after load")
-        module = types.SimpleNamespace(UniverSR=types.SimpleNamespace(from_pretrained=factory))
-        with patch.object(fleet, "_require", return_value=module), \
-             patch.object(fleet, "_audio", return_value=(np.zeros(8), 8000)), \
-             patch.object(fleet, "_cached", side_effect=lambda key, fn: fn()):
-            with self.assertRaisesRegex(RuntimeError, "stop after load"):
-                fleet.universr_enhance("universr", definition("universr"), {})
-        self.assertEqual(calls[0][1]["revision"], definition("universr").revision)
 
     def test_yue_forwards_both_model_and_vae_revisions(self):
         calls = []

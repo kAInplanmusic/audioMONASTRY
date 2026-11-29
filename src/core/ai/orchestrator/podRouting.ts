@@ -1,6 +1,6 @@
 /**
  * audioMONASTRY – aktives Runpod-Routing: acht Rollen mit festen Modellzuordnungen.
- * Vis verarbeitet zusätzlich zu Rendering auch UniverSR und DeReverb.
+ * Vis verarbeitet zusätzlich zu Rendering auch DeReverb.
  * Pod-Modelle/SSOT: deploy/gpu/pod-fleet.json.
  */
 import type { GpuRoleId } from '../../../config/aiInfrastructure';
@@ -86,7 +86,7 @@ const MODEL_POD: Readonly<Record<string, PodRoleId>> = {
   'acestep-v15-xl-turbo': 'music', 'acestep-5hz-lm-4b': 'music',
   sonicmaster: 'studio', 'bs-roformer-sw-6stem': 'studio',
   'mvsep-mega-53': 'studio', 'mel-roformer-bve': 'studio',
-  universr: 'studio', 'mel-roformer-dereverb': 'studio', 'yue2-3b': 'song',
+  'mel-roformer-dereverb': 'studio', 'yue2-3b': 'song',
 };
 
 /** Pod, der eine Aufgabe dieser GPU-Rolle ausführt (null = keine Instanz dafür). */

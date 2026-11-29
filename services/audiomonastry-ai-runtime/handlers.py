@@ -664,13 +664,6 @@ def _fleet_gui(model_id,definition,payload):
     return gui_execute(model_id,definition,payload)
 
 
-def _fleet_upsample(model_id,definition,payload):
-    if model_id != "universr":
-        raise ModelUnavailableError("Audio upsample model mismatch")
-    from handlers_fleet2026 import universr_enhance
-    return universr_enhance(model_id,definition,payload)
-
-
 def _fleet_master(model_id, definition, payload):
     from handlers_fleet2026 import sonic_master
     return sonic_master(model_id, definition, payload)
@@ -689,7 +682,6 @@ HANDLERS = {
     "analyze": analyze_dispatch,
     "llm": _fleet_llm,
     "gui.execute": _fleet_gui,
-    "upsample": _fleet_upsample,
     "understand": understand_dispatch,
     "diarize": diarize_dispatch,
     "stem.separate": stem_separate_dispatch,

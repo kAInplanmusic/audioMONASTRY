@@ -291,35 +291,6 @@ def basic_pitch_midi(model_id: str, definition: ModelDefinition, payload: Dict[s
                 "source":"basic-pitch","sampleRate":int(sr)}
 
 
-def universr_enhance(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]):
-    """Upstream UniverSR.from_pretrained + enhance API, real 48kHz output."""
-    sf=_require("soundfile")
-    np=_require("numpy")
-    universr=_require("universr")
-    samples,sr=_audio(payload)
-    if int(sr) not in (8000,12000,16000,24000):
-        raise ModelUnavailableError("UniverSR input sampleRate must be 8/12/16/24 kHz")
-    model=_cached("universr:"+definition.revision,
-                  lambda:universr.UniverSR.from_pretrained(
-                      definition.repository, revision=definition.revision, device="cuda"))
-    audio=np.asarray(samples,dtype=np.float32)
-    if audio.ndim==2 and audio.shape[0]<=2:
-        audio=audio.T
-    with tempfile.TemporaryDirectory(prefix="universr-") as tmp:
-        src=str(Path(tmp)/"input.wav")
-        sf.write(src,audio,int(sr),format="WAV",subtype="PCM_16")
-        out=model.enhance(src,input_sr=int(sr))
-        if hasattr(out,"detach"):
-            out=out.detach().float().cpu().numpy()
-        arr=np.asarray(out,dtype=np.float32)
-        if arr.ndim==2 and arr.shape[0]<=2:
-            arr=arr.T
-        result=io.BytesIO()
-        sf.write(result,arr,48000,format="WAV")
-        return {"audioBase64":base64.b64encode(result.getvalue()).decode(),
-                "sampleRate":48000,"model":model_id}
-
-
 def sonic_master(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]):
     """Pinned SonicMaster in its own persistent dependency environment."""
     if model_id != 'sonicmaster':

@@ -61,8 +61,6 @@
         "locked:bs-roformer-sw-6stem": 0,
         "locked:mvsep-mega-53": 1368924071,
         "locked:mel-roformer-bve": 913092230,
-        "universr": 229075853,
-        "locked:universr": 0,
         "locked:mel-roformer-dereverb": 913109424
       },
       "weightBytesUpperBound": 18891649978,

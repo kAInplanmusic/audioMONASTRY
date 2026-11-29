@@ -64,7 +64,7 @@ describe('RunPod production SSOT 2026-11-10', () => {
     // vis ist der Live-Visual-Renderer und traegt keine Modelle; die Audio-Restaurierung liegt in studio.
     expect(fleet.visPod.models).toEqual([]);
     const studio = fleet.pods.find((p: any) => p.role === 'studio');
-    expect(studio.models).toEqual(expect.arrayContaining(['universr', 'mel-roformer-dereverb']));
+    expect(studio.models).toEqual(expect.arrayContaining(['mel-roformer-dereverb']));
     expect(manifest.roles.vis.models).toEqual([]);
     expect(manifest.roles.vis.renderer).toBe(true);
     expect(manifest.roles.studio.models).toEqual(studio.models);

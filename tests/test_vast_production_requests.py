@@ -32,13 +32,6 @@ class ProductionRequestsTests(TestCase):
             with patch.object(qa.vast, 'instances', return_value=[{'id': 1, 'label': state['pendingLabels'][0]}]):
                 self.assertFalse(qa.may_replan_without_paid_retry(error, statefile))
 
-    def test_universr_source_is_supported_and_keeps_full_duration(self):
-        _, payload = qa.runtime_probe.request('universr', SimpleNamespace(task='audio.upsample'))
-        with wave.open(io.BytesIO(base64.b64decode(payload['audioBase64']))) as audio:
-            self.assertEqual(24000, audio.getframerate())
-            self.assertEqual(4, audio.getnframes() / audio.getframerate())
-            self.assertEqual(2, audio.getnchannels())
-
     def test_does_not_override_production_quality_or_shorten_input(self):
         source = {'audioBase64': 'complete-input-bytes', 'prompt': 'Enhance the clarity.',
             'inferenceSteps': 2, 'steps': 2, 'maxTokens': 16, 'maxSemanticTokens': 64,
