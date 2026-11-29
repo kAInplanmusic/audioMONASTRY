@@ -126,6 +126,22 @@ Fehlt (nach Code-Lektüre von `vast-pods.py`, nicht belegt als vorhanden): destr
 
 ---
 
+### 2.13 Vorschlag „vis als AI-VJ mit großer GPU“ (Prüfung 29.11.) → **teils überholt, Rest als Phase V**
+
+Der Vorschlag geht davon aus, dass vis nur „abfilmt“ und eine kleine Karte (RTX 3060) reicht. Gegen den Repo-Stand:
+
+| Behauptung | Befund | Quelle |
+|---|---|---|
+| vis ist nur ein Encoder | Falsch für den Ist-Stand. vis ist ein Live-Renderer: Chromium + ffmpeg, 25 Shader-Effekte, Medien-Effektstufe, API `/visual/session|features|effects|stream` | `docs/VIS_RENDERER_PLAN.md` |
+| Kleine Karte crasht an VFX/VRAM | Nicht belegt. Rendern ist billig (1080p-Frame 26 ms ohne, 27–32 ms mit Effekten, GPU-Seite je Frame < 1 ms). Engpass war JPEG-Kodierung und Playwright-Overhead, nicht VRAM. VRAM-Spitze und Auslastung wurden **nicht** gemessen. Eine 3060 ist ungemessen, 12 GB sind unbelegt | `docs/VIS_GPU_MESSUNG.md` |
+| Zu schwach für 24–30 fps | Nach Umbau (Rohframe-Pfad, eigener CDP-Treiber) auf RTX 4090 mit NVENC: 1080p@30 29,4 fps, 1440p@30 28,9 fps, `stop()` unter 0,6 s | `VIS_GPU_MESSUNG.md` (zehn Läufe) |
+| Karte wählen: 4090/L40S/6000 Ada, A40/A6000 meiden | 4090 ist die gemessene Karte und Erstwahl im Profil. A40, L40, 5090, A6000, 6000 Ada stehen als Alternativen, **ungemessen**. Wichtiger als der Kartentyp ist der Host: NVENC fehlte bei 3 von 4 getesteten 4090-Hosts (Fallback `libx264`, dann 13–14 fps) | `VIS_GPU_MESSUNG.md`, `pod-fleet.json` (`visPod`) |
+| AI-Regie mit Embeddings (CLIP/SigLIP) live auf vis | Der Regisseur ist bewusst **kein** KI-Modell, sondern deterministischer Code im Browser (Beat-Sync braucht Frame-Timing, eine Remote-Instanz brächte Latenz und Kosten). Das Pool-Manifest trägt schon Stimmung und Energie je Clip. Ein Vision-Modell ist nicht im 22er-Manifest und wäre eine Modellfreigabe | `src/visuals/visualDirector.ts`, `poolManifest.ts` |
+| Diffusion/ControlNet/Style-Transfer live | Würde Modelle brauchen, die nicht in der Flotte sind. FLUX/Wan wurden bewusst entfernt, „keine Wiederherstellung“ | `docs/AI_FLEET_STARTPLAN.md` (Runde 4) |
+| Dual-NVENC/AV1 nötig | Ein H.264-Strom reicht, 1 NVENC-Engine genügt laut Profilkommentar | `pod-fleet.json` (`$commentVisGpu`) |
+| Offline vorbereiten (Tags, Manifest, Videoformat) | Richtig und kostenlos. Teilweise vorhanden (Pool-Manifest, Clip-Varianten), Vorladen der nächsten Szene und HAP-Format sind nicht belegt | siehe Phase V |
+| 4-Pod-Plan 2,9–3,5 €/h | Gehört zu M1 und ist nicht übernommen (2.1) | – |
+
 ## 3. Zielbild (nach Phase 3)
 
 **Tier 0 – sofort bei Session-Start:** audio-brain, ears. Kaltstart belegt 6–10 min (audio-brain), ears `/ready` 13–22 s nach Messbeginn.
@@ -193,6 +209,15 @@ Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. D
 - [ ] **4.4 Experiment C (zuletzt): brain + audio-brain teilen.** Nur wenn VRAM-Spitze auf 48-GB-FP8-Karte mit beiden Modellen gemessen ist und Executor-Latenz nicht schlechter wird.
 - [ ] **4.5 Idle je Rolle**, Kosten je Job erfassen, VRAM-/Auslastungsmonitoring.
 
+### Phase V – Visuals (vis), parallel zu Phase 1–3
+
+- [ ] **V1 [A] Messung am gebauten vis-Image** (offener Punkt 4 in `VIS_GPU_MESSUNG.md`): 1080p@30 und 1440p@30 auf 4090 und auf A40/L40/5090 mit **VRAM-Spitze, GPU-Auslastung, NVENC-Check**. Akzeptanz: ≥ 29 fps bei 1080p30 (Kriterium `GOLDEN_MASTER_STARTUP_PLAN` §6), Zahlen ins Messdokument.
+- [ ] **V2 [A] Hostwahl vis:** NVENC-Prüfung und Hostwechsel bei `encoderFallback` live bestätigen (laut Doku umgesetzt, live nur teilweise belegt). Keine Karte ohne Messung ins Profil (auch keine 3060).
+- [ ] **V3 [B/A] Entscheidung Renderer-Ort:** Pod-Renderer (`/visual/*`) oder weiter Browser-Pipeline (VisualMONK). Heute nutzt die App den Pod nicht (I10). Akzeptanz: Entscheidung dokumentiert; bei Pod: App sendet Features, zeigt `/visual/stream`, Ausfall von vis blockiert nichts (Degraded).
+- [ ] **V4 [A] Feature-Schnittstelle prüfen:** `/visual/features` trägt onset/energy/bass/rms/bpm. Ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears dort ankommen, ist nicht belegt. Akzeptanz: Ist-Stand dokumentiert, Lücke als Aufgabe.
+- [ ] **V5 [A] Preload/VRAM bei mehreren Layern messen** (Behauptung aus 2.13 prüfen): mehrere Clips + Effekte, VRAM-Verlauf, Frame-Drops beim Szenenwechsel. HAP oder Vorladen nur bei gemessenem Bedarf.
+- [ ] **V6 [A] Offline-Asset-Tagging** mit vorhandenen Mitteln (Pool-Manifest-Felder Stimmung/Energie). Ein Vision-Modell (CLIP/SigLIP) nur nach Betreiberfreigabe als neue Modell-ID.
+
 ### Phase 5 – Produktionstest und Freigabe
 
 - Belastungstest mit parallelen Anfragen, Ausfalltest (GPU fällt im Betrieb aus), Wiederanlauf nach vollständigem Löschen, Kosten des Testzyklus dokumentiert, 30-min-Idle-Löschung live auf dem echten System geprüft (`scripts/hetzner/check-idle-shutdown.sh`).
@@ -237,6 +262,8 @@ Stand 29.11.2026 (Belege: `FLEET_INTERFACES_AND_GATES` §4b, `VAST_STATUS_EVIDEN
 6. Konsolidierungsexperimente A–C freigeben (erst nach Phase 2)?
 7. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
 8. UniverSR aus der Flotte streichen (22 → 20 IDs) und Dereverb optional von studio zu ears/voice verschieben oder streichen (2.12)?
+9. vis: Renderer im Pod oder weiter im Browser (V3)?
+10. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder bei manuellen Tags bleiben (V6)?
 
 ## 7. Nicht-Ziele und Leitplanken
 
