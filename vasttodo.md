@@ -154,7 +154,7 @@ Dieselbe Idee wie 2.1, jetzt mit Rechnung und drei Repo-Schritten. Gegen den Ist
 | „Wechsel in unter 1,5 s“ | Rechnerisch plausibel für ca. 14 GB über PCIe, **nicht gemessen**. Dazu kommen Initialisierung, SonicMaster-Isolation und RAM-Bedarf (studio verlangt schon 88 GB RAM) | siehe 2.6 |
 | Schritt 3: Gate 5–8 min für Pod 1+2 | Nicht haltbar. Gemessen: Pull 45 s bis über 8 min, voice-Pull 548 s, music-Gewichte allein 556 s; brain hat allein ca. 28 GB Gewichte. Repo-Gate: 15 min (+15 Grace für eine Rolle) | E11, `gpu-provider.json` |
 | „Pod 3 und 4 erst auf Klick“ | Richtig als Tier-Idee (2.2), aber der erste Klick wartet dann 10–20 min | 2.2 |
-| „Kein User rendert gleichzeitig song, music, voice“ | Korrektur durch Betreiber: Jedes Modul außer aiMONK ist per Lock auf eine Nutzung gleichzeitig begrenzt, ein Pod hat `concurrency 1`. Die Annahme des Papiers stimmt also in dieser Form, offen ist nur die Wartezeit-Anzeige für den zweiten Nutzer (4.8) | `pod-fleet.json` |
+| „Kein User rendert gleichzeitig song, music, voice“ | Betreiber 29.11.: Vier Nutzer arbeiten parallel, aber jedes Plugin samt Modell ist nur einmal belegbar (außer aiMONK). Das passt zu `concurrency 1` je Rolle. Entscheidend ist die Belegungslogik (4.8) | `pod-fleet.json` |
 | Zahlen im Papier | Intern uneinig: Tabelle 2,10–3,02 €/h, Text 2,60 €/h, 4 h „7,50–9,50 €“ (4 × 2,60 = 10,40). „156 GB“ ist die Kartensumme, nicht der Bedarf (Profil: 305 GiB inkl. Reserven). A40 mit 0,55–0,70 €/h widerspricht 0,828 €/h im Preflight. Richtig: brain braucht FP8-fähige Karten (Ada/Blackwell), A40 fällt raus, passt zur Repo-Liste | E10, `pod-fleet.json` |
 
 Entscheidung 29.11.: Es bleibt bei 8 Rollen. Übernommen aus dem Papier: rollenweises Gate, Tiers, Queue-Test für vier Nutzer (4.8) und der RAM-Cache nur als Hilfe für studio (4.6, 4.7 gehören zu 4.3). Verworfen: Kombi-Images, Routing-Wrapper, Gate 5–8 min, Zusammenlegen von Rollen.
@@ -200,6 +200,9 @@ Reihenfolge (billig und bekannt zuerst):
 
 Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. Die Rolle gilt erst dann als „gebaut“, wenn sie auf Vast einmal Inferenz geliefert hat.
 
+- [ ] **S1 [A] studio-Änderung ins Repo übernehmen:** Modelle laut Betreiberentscheidung anpassen (`model_manifest.json`, `pod-fleet.json`, Image-Recipe, Gewichte in R2, Attestierung neu). Akzeptanz: Manifest, Profil und Image stimmen überein, VRAM-/RAM-Bedarf von studio neu berechnet, Pins nur bewusst geändert.
+- [ ] **S2 [A] Zwei Startmodi des Servers sauber trennen:** **AI simulation** (simulierte GPU-Instanz, kein Vast-Aufruf, kein Kostenrisiko) und **AI on** (alle 8 Vast-Rollen provisioniert). Akzeptanz: Modus beim Start wählbar und im Status sichtbar, Simulation ruft Vast nie auf und ist als Simulation gekennzeichnet (nie als „bereit“ gezählt), AI on startet nur mit gültigem Key und Guthaben, Wechsel zwischen den Modi ohne Neustart der App oder mit klarer Meldung. Hängt an I10 und dem CPU-Fallback vom 27.11.
+
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 
 - [ ] **2.1 [A] Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
@@ -224,7 +227,7 @@ Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. D
 - [ ] **4.3 Experiment: studio ohne Dauerresidenz (eigener Pod bleibt, nur andere Karte möglich).** Akzeptanz: Modellwechselzeit gemessen, SonicMaster-Isolation geklärt, Readiness-Vertrag angepasst und getestet, Modell- und Revisions-Pins unverändert.
 - [ ] **4.6 [A] Mikro-Messung Host-RAM-Cache:** auf einer 48-GB-Karte ein 14-GB-Modell aus Pinned-RAM in den VRAM schieben und freigeben (10 Wiederholungen). Akzeptanz: Zeit, VRAM-Rest, Speicherlecks dokumentiert. Danach erst 4.3 entscheiden.
 - [ ] **4.7 [A] `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt): Verschieben in Pinned-RAM statt `unload`, `/ready` und Resident-Vertrag anpassen, Pins unverändert. Akzeptanz: Tests, kein Wechsel von Modell-/Revisions-Pins.
-- [ ] **4.8 [A] Sperre statt Parallellast prüfen:** Laut Betreiber (29.11.) nutzt jedes AI-Modul außer aiMONK nur eine Sitzung gleichzeitig (Lock). Akzeptanz: Fundstelle der Sperre im Code dokumentiert, Verhalten bei zweitem Zugriff (Wartezeit/Ablehnung in der UI) getestet, aiMONK-Parallelität (brain/audio-brain) separat bewertet. Kein Vier-Nutzer-Parallelbetrieb pro Pod nötig.
+- [ ] **4.8 [A] Belegung je Plugin prüfen:** Betriebsmodell (29.11.): bis zu vier Nutzer arbeiten gleichzeitig, aber jeder mit einem **anderen** Plugin samt Modell. Ein Plugin/Modell kann nur von einem Nutzer belegt sein. Ausnahme ist aiMONK (kleines LLM, führt aus), das alle nutzen. Akzeptanz: Belegungssperre im Code belegt (Fundstelle), zweiter Nutzer auf demselben Plugin sieht „belegt“, vier Nutzer auf vier verschiedenen Rollen laufen parallel ohne Abbruch, aiMONK-Last (audio-brain) mit vier Nutzern gemessen.
 - [ ] **4.5 Idle je Rolle**, Kosten je Job erfassen, VRAM-/Auslastungsmonitoring.
 
 ### Phase V – Visuals (vis), parallel zu Phase 1–3
@@ -279,7 +282,7 @@ Stand 29.11.2026 (Belege: `FLEET_INTERFACES_AND_GATES` §4b, `VAST_STATUS_EVIDEN
 5. Messort: Hetzner-Messserver, GitHub Actions oder beides?
 6. Entscheidung gefallen (29.11.): **keine Konsolidierung von 8 auf 4 Instanzen.** Offen bleibt nur das studio-Experiment 4.3.
 7. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
-8. UniverSR aus der Flotte streichen (22 → 20 IDs) und Dereverb optional von studio zu ears/voice verschieben oder streichen (2.12)?
+8. studio-Modelle: Betreiber hat die Änderung zur besseren Provisionierung entschieden (29.11.). Offen: Umsetzung im Repo (Manifest 22 → 20 IDs bei UniverSR-Wegfall, Dereverb-Ort) siehe Phase 1 Punkt S1.
 9. vis: Renderer im Pod oder weiter im Browser (V3)?
 10. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder bei manuellen Tags bleiben (V6)?
 
