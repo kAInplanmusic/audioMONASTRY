@@ -15,7 +15,7 @@ Drei Meinungen, die dritte besteht aus zwei Teilen:
 - **M3 – Schwachstellenliste:** Lazy-Start statt Alles-oder-Nichts-Gate, Konsolidierung, Network Volumes, Degraded Mode, CPU-Fallback trennen, studio-Whitelist entschlacken.
 - **M4 – Blockerliste (Teil von M3):** Vast-Key, Guthaben, CPU-Fallback aus, vis entkoppeln, Staged Rollout, Retry, Healthcheck, Definition-of-Done statt Prozentwert.
 
-Ergebnis in einem Satz: **Architektur (8 Rollen) vorerst behalten, Betriebslogik umbauen, Fortschritt nur noch per Definition-of-Done messen, Konsolidierung erst nach Messung entscheiden.** Begründung je Vorschlag in Abschnitt 2.
+Ergebnis in einem Satz: **Architektur (8 Rollen) vorerst behalten, Betriebslogik umbauen, Fortschritt nur noch per Definition-of-Done messen, Konsolidierung verworfen (29.11.), vorher: nach Messung entscheiden.** Begründung je Vorschlag in Abschnitt 2.
 
 ---
 
@@ -43,7 +43,7 @@ Ergebnis in einem Satz: **Architektur (8 Rollen) vorerst behalten, Betriebslogik
 
 ## 2. Bewertung der Vorschläge (übernehmen / anpassen / verwerfen)
 
-### 2.1 Von 8 auf 4 Instanzen konsolidieren (M1, M3) → **jetzt nicht, später gezielt testen**
+### 2.1 Von 8 auf 4 Instanzen konsolidieren (M1, M3) → **verworfen (Betreiber, 29.11.)**
 
 Gegen eine sofortige Umstellung:
 
@@ -142,7 +142,7 @@ Der Vorschlag geht davon aus, dass vis nur „abfilmt“ und eine kleine Karte (
 | Offline vorbereiten (Tags, Manifest, Videoformat) | Richtig und kostenlos. Teilweise vorhanden (Pool-Manifest, Clip-Varianten), Vorladen der nächsten Szene und HAP-Format sind nicht belegt | siehe Phase V |
 | 4-Pod-Plan 2,9–3,5 €/h | Gehört zu M1 und ist nicht übernommen (2.1) | – |
 
-### 2.14 Zweite 4-Pod-Fassung samt „nächsten Schritten im Repo“ (Prüfung 29.11.) → **Teile übernommen, Kern bleibt Experiment**
+### 2.14 Zweite 4-Pod-Fassung (Prüfung 29.11.) → **verworfen, nur Einzelteile übernommen**
 
 Dieselbe Idee wie 2.1, jetzt mit Rechnung und drei Repo-Schritten. Gegen den Ist-Stand:
 
@@ -157,7 +157,7 @@ Dieselbe Idee wie 2.1, jetzt mit Rechnung und drei Repo-Schritten. Gegen den Ist
 | „Kein User rendert gleichzeitig song, music, voice“ | Das Projekt ist ein **Vier-Personen**-DAW, ein Pod hat `concurrency 1`. Gleichzeitige Jobs sind realistisch, Queue und Wartezeit-Anzeige wären nötig | `pod-fleet.json` |
 | Zahlen im Papier | Intern uneinig: Tabelle 2,10–3,02 €/h, Text 2,60 €/h, 4 h „7,50–9,50 €“ (4 × 2,60 = 10,40). „156 GB“ ist die Kartensumme, nicht der Bedarf (Profil: 305 GiB inkl. Reserven). A40 mit 0,55–0,70 €/h widerspricht 0,828 €/h im Preflight. Richtig: brain braucht FP8-fähige Karten (Ada/Blackwell), A40 fällt raus, passt zur Repo-Liste | E10, `pod-fleet.json` |
 
-Übernommen: RAM-Cache als Messexperiment, rollenweises Gate, Tiers, Queue-Test für vier Nutzer. Nicht übernommen: sofortiger Umbau auf Kombi-Images, Gate 5–8 min, Routing-Wrapper über vLLM-Rollen.
+Entscheidung 29.11.: Es bleibt bei 8 Rollen. Übernommen aus dem Papier: rollenweises Gate, Tiers, Queue-Test für vier Nutzer (4.8) und der RAM-Cache nur als Hilfe für studio (4.6, 4.7 gehören zu 4.3). Verworfen: Kombi-Images, Routing-Wrapper, Gate 5–8 min, Zusammenlegen von Rollen.
 
 ## 3. Zielbild (nach Phase 3)
 
@@ -218,16 +218,13 @@ Akzeptanz je Rolle: DoD-Kriterien D3 und D4 (Abschnitt 5) mit Datum und Beleg. D
 - [ ] **3.5 [A] UI-Zustände** je Rolle (Abschnitt 3) und „Offline“-Buttons je Funktion.
 - [ ] **3.6 [A] Routing-Schalter je Rolle** statt globalem Override.
 
-### Phase 4 – Kosten, Tiering, optionale Konsolidierung (nur nach Daten aus Phase 1–2)
+### Phase 4 – Kosten, Tiering (ohne Konsolidierung der Rollen)
 
 - [ ] **4.1 [B] Tier-Strategie entscheiden:** always-on (≈ 6 €/h) oder Tiers mit Wartezeit für Tier 2.
-- [ ] **4.2 Experiment A: voice + music auf einer 48-GB-Karte** (teilen Image und `acestep-v15-shared`). Akzeptanz: gemessener Spitzen-VRAM, Kaltstart ≤ Einzelrolle, Ersparnis ≥ 0,8 €/h, keine Regression der Handler-Defaults.
-- [ ] **4.3 Experiment B: studio ohne Dauerresidenz auf 48-GB-Klasse.** Akzeptanz: Modellwechselzeit gemessen, SonicMaster-Isolation geklärt, Readiness-Vertrag angepasst und getestet, Modell- und Revisions-Pins unverändert.
-- [ ] **4.4 Experiment C (zuletzt): brain + audio-brain teilen.** Nur wenn VRAM-Spitze auf 48-GB-FP8-Karte mit beiden Modellen gemessen ist und Executor-Latenz nicht schlechter wird.
+- [ ] **4.3 Experiment: studio ohne Dauerresidenz (eigener Pod bleibt, nur andere Karte möglich).** Akzeptanz: Modellwechselzeit gemessen, SonicMaster-Isolation geklärt, Readiness-Vertrag angepasst und getestet, Modell- und Revisions-Pins unverändert.
 - [ ] **4.6 [A] Mikro-Messung Host-RAM-Cache:** auf einer 48-GB-Karte ein 14-GB-Modell aus Pinned-RAM in den VRAM schieben und freigeben (10 Wiederholungen). Akzeptanz: Zeit, VRAM-Rest, Speicherlecks dokumentiert. Danach erst 4.3 entscheiden.
 - [ ] **4.7 [A] `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt): Verschieben in Pinned-RAM statt `unload`, `/ready` und Resident-Vertrag anpassen, Pins unverändert. Akzeptanz: Tests, kein Wechsel von Modell-/Revisions-Pins.
-- [ ] **4.8 [A] Last mit vier Nutzern:** vier gleichzeitige Jobs auf voice/music/song (je `concurrency 1`). Akzeptanz: Queue-Verhalten, Wartezeit in der UI, keine Abbrüche; Entscheidung, ob Konsolidierung der Gen-Rollen tragbar ist.
-- [ ] **4.9 [A] Image-Bestandsaufnahme:** welche Rollen teilen schon Digest (voice/music ja), was einen gemeinsamen Digest verhindert. Akzeptanz: Tabelle, ohne Umbau.
+- [ ] **4.8 [A] Last mit vier Nutzern:** vier gleichzeitige Jobs auf voice/music/song (je `concurrency 1`). Akzeptanz: Queue-Verhalten, Wartezeit in der UI, keine Abbrüche.
 - [ ] **4.5 Idle je Rolle**, Kosten je Job erfassen, VRAM-/Auslastungsmonitoring.
 
 ### Phase V – Visuals (vis), parallel zu Phase 1–3
@@ -280,7 +277,7 @@ Stand 29.11.2026 (Belege: `FLEET_INTERFACES_AND_GATES` §4b, `VAST_STATUS_EVIDEN
 3. Image-Workflows aus E9: wiederherstellen oder ersetzen?
 4. Hedge-Hosts (Zweitmiete je Rolle) im Betrieb aktivieren, nach Phase-1-Daten?
 5. Messort: Hetzner-Messserver, GitHub Actions oder beides?
-6. Konsolidierungsexperimente A–C freigeben (erst nach Phase 2)?
+6. Entscheidung gefallen (29.11.): **keine Konsolidierung von 8 auf 4 Instanzen.** Offen bleibt nur das studio-Experiment 4.3.
 7. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
 8. UniverSR aus der Flotte streichen (22 → 20 IDs) und Dereverb optional von studio zu ears/voice verschieben oder streichen (2.12)?
 9. vis: Renderer im Pod oder weiter im Browser (V3)?
@@ -296,7 +293,7 @@ Stand 29.11.2026 (Belege: `FLEET_INTERFACES_AND_GATES` §4b, `VAST_STATUS_EVIDEN
 
 ## 8. Zuordnung der Meinungen zu Entscheidungen
 
-- 8 → 4 Pods (M1, M3): **später testen** (4.2–4.4)
+- 8 → 4 Pods (M1, M3): **verworfen** auf Betreiberentscheidung 29.11. (bleibt bei 8 Rollen)
 - Lazy/Core-Tier (M3): **übernommen** (Abschnitt 3, 4.1)
 - Rollenfristen statt Gate (M3, M4): **übernommen** (2.1)
 - Network Volumes (M3): **verworfen** (2.4)
