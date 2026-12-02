@@ -3,7 +3,7 @@
 Datum: 2026-09-11 · Scope: `services/portal-worker/src/index.js`, `server.ts`,
 `.github/workflows/*` · Methode: Code-Review + Messung (keine Vermutungen)
 
-Bezug: `MASTERTODOENDE.json` → `SEC-P2-001`.
+Bezug: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → `SEC-P2-001`.
 
 ---
 

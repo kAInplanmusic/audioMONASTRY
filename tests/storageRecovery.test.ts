@@ -8,7 +8,7 @@ import {
 import { resetStorageForTests } from '../src/utils/storage';
 
 /**
- * Storage-Recovery (Release-Gate, MASTERTODOENDE.json):
+ * Storage-Recovery (Release-Gate, TODO.md):
  * Korruptes localStorage/IndexedDB darf die App nie crashen – Adapter
  * müssen sich selbst heilen (null liefern, No-Op) und überschreibbar bleiben.
  */

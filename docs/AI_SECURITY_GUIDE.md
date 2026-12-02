@@ -1,6 +1,6 @@
 # audioMONASTRY – AI Security Guide
 
-> Verbindliche Zahlen: siehe docs/INFRA_KONSTITUTION.md.
+> Verbindliche Zahlen: siehe SSOT.md.
 
 ## Grundsätze
 
@@ -31,11 +31,11 @@ Ziel: Kompromittierte HF-Tokens regelmäßig ersetzen (Empfehlung: alle 90 Tage)
    - `.env` → `HF_TOKEN=…` (bzw. `HF_API_KEY` falls verwendet)
    - Docker-Secrets/Compose-Umgebungen nicht committen
 3. Runtime-Neustart: `docker compose up -d app ai` bzw. betroffene Services neu starten.
-4. Altes Token im HF-Dashboard **revoken** und als Eintrag mit Datum in `MASTERTODOENDE.json` (Feld `note` des betroffenen Tickets) dokumentieren.
+4. Altes Token im HF-Dashboard **revoken** und als Eintrag mit Datum in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) (Feld `note` des betroffenen Tickets) dokumentieren.
 5. CI-Secret (`HF_TOKEN` in GitHub Actions) ebenfalls rotieren, falls dort hinterlegt.
 
 ## Offene Punkte (vor Produktion)
 
-- HF-Token-Rotation dokumentiert ✅; **Rotation selbst** (Secret ersetzen) noch offen → getrackt in `MASTERTODOENDE.json`
-- Pen-Test der neuen Routen (`/api/ai/*`) → getrackt in `MASTERTODOENDE.json`
+- HF-Token-Rotation dokumentiert ✅; **Rotation selbst** (Secret ersetzen) noch offen → getrackt in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)
+- Pen-Test der neuen Routen (`/api/ai/*`) → getrackt in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)
 - [x] Lizenz-Verifikation: privat/Forschung, CC-BY-NC ok (2026-08-31)

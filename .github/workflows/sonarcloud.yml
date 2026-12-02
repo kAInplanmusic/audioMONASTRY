@@ -20,7 +20,7 @@ jobs:
           # Die hier frueher gepflegte Pfadliste war die Fehlerquelle: sie nannte
           # 'public/assets/wasm/dspKernel.wasm' (real: 'public/wasm/dspKernel.wasm')
           # und liess u. a. docs/, deploy/, deploy.sh, index.html, vite.config.ts,
-          # die docker-compose*.yml, .env*.example, MASTERTODOENDE.json, AGENTS.md,
+          # die docker-compose*.yml, .env*.example, TODO.md, SSOT.md, AGENTS.md,
           # README.md, data/, public/data/ und reports/ weg. Folge: 'Tests with
           # coverage' (npm run test:coverage = volle Suite) starb mit ENOENT,
           # z. B. in dspKernelWasm, pwaManifest, podFleetConfig, namingConventions,

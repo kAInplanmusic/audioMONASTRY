@@ -12,7 +12,7 @@ describe('Canonical eight-role resident fleet', () => {
     for (const p of AI_RESIDENT_FLEET) {
       expect(p.models.map(m => m.id)).toEqual(pods.find(x => x.role === p.id).models);
     }
-    // S1 (Betreiber 29.11.2026, vasttodo.md 2.12): UniverSR entfaellt, 22 -> 21 IDs.
+    // S1 (Betreiber 29.11.2026, frueher vasttodo.md 2.12): UniverSR entfaellt, 22 -> 21 IDs.
     expect(new Set(AI_RESIDENT_FLEET.flatMap(p => p.models.map(m => m.id))).size).toBe(21);
   });
   it('fits each actual GPU class including the 96-GB studio', () => {

@@ -94,7 +94,7 @@ export const ACE_STEP_TURBO_MODEL = 'acestep-v15-xl-turbo';
 /**
  * Repaint laeuft auf RP3 (LM-Planer dort). xl-base ist dort nicht ausgerollt
  * und gehoert ausschliesslich zu lego/extract/complete (RP4) – deshalb hier
- * nicht waehlbar (vorher Default, Widerspruch in AI_FLEET_STARTPLAN aufgeloest).
+ * nicht waehlbar (vorher Default, Widerspruch im frueheren AI_FLEET_STARTPLAN aufgeloest, heute SSOT.md Kapitel 4).
  */
 export const ACE_STEP_REPAINT_MODELS = [ACE_STEP_SFT_MODEL, ACE_STEP_TURBO_MODEL] as const;
 /** Standardmodell je Kontext-Task (Drift-Schutz: tests/aceStepModelRouting.test.ts). */

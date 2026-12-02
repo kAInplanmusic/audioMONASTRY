@@ -1,7 +1,7 @@
 """
 AudioMONASTRY AI Runtime – RP4 voice (+ Gesang auf RP3): Handler FLEET-P1-007 bis -010
 ====================================================================================
-Duenne Adapter fuer die Modelle des voice-Pods (docs/AI_FLEET_STARTPLAN.md, RP4)
+Duenne Adapter fuer die Modelle des voice-Pods (SSOT.md (Kapitel 4), RP4)
 und den Gesangspfad auf RP3:
 
 - ``qwen3_tts_clone``      – Qwen3-TTS-12Hz-0.6B-Base, Stimm-Cloning aus einem
@@ -149,7 +149,7 @@ ACESTEP_SHARED_COMPONENTS = ("vae", "Qwen3-Embedding-0.6B")
 ACESTEP_SHARED_PATTERNS = tuple(f"{c}/*" for c in ACESTEP_SHARED_COMPONENTS)
 
 #: vLLM/nano-vllm des 5Hz-LM-Planers: harter Deckel fuer gpu_memory_utilization.
-#: GESCHAETZT (docs/AI_FLEET_STARTPLAN.md: ca. 15 GB von 44,4 GiB der A40), nicht
+#: GESCHAETZT (SSOT.md (Kapitel 4): ca. 15 GB von 44,4 GiB der A40), nicht
 #: gemessen - nachziehen mit FLEET-P1-011. Eine Umgebung darf nur NACH UNTEN abweichen.
 ACESTEP_LM_GPU_MEMORY_UTILIZATION = 0.33
 ACESTEP_LM_GPU_MEMORY_UTILIZATION_STATUS = "geschaetzt"

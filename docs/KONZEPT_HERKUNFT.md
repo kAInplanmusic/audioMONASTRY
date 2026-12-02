@@ -16,6 +16,6 @@ Regel: Konzepte (Ideen, Funktionsumfang) duerfen uebernommen werden, **Code, Tex
 
 ## Modell-Lizenzen (Betreiber 2026-10-12)
 
-Gewichte sind keine Code-Uebernahme, ihre Lizenz gilt trotzdem. Grundsatz: Betrieb privat/Forschung, nicht-kommerzielle Lizenzen erlaubt, essentia (AGPL-3.0) akzeptiert (laeuft serverseitig auf dem Pod, kein Code in unserem Repo). Bei spaeterer kommerzieller Nutzung: SCNet XL IHF statt BS-RoFormer SW, MERT streichen, alle `licenseCheck`-Modelle in `AI_RESIDENT_FLEET` pruefen. Einzelheiten je Modell: `docs/AI_FLEET_STARTPLAN.md`.
+Gewichte sind keine Code-Uebernahme, ihre Lizenz gilt trotzdem. Grundsatz: Betrieb privat/Forschung, nicht-kommerzielle Lizenzen erlaubt, essentia (AGPL-3.0) akzeptiert (laeuft serverseitig auf dem Pod, kein Code in unserem Repo). Bei spaeterer kommerzieller Nutzung: SCNet XL IHF statt BS-RoFormer SW, MERT streichen, alle `licenseCheck`-Modelle in `AI_RESIDENT_FLEET` pruefen. Einzelheiten je Modell: `SSOT.md`.
 
 Pflicht bei jeder Uebernahme eines Konzepts: Zeile hier ergaenzen, Lizenz der Quelle nennen, bestaetigen dass kein fremder Code kopiert wurde.

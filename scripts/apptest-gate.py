@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Apptest-Gate: fuehrt die automatisierbaren Abhak-Schritte der PARTIAL-Tickets aus.
 
-Quelle der Wahrheit ist `MASTERTODOENDE.json` (nur Tickets mit status PARTIAL) und
-die Zuordnung in `docs/APPTEST_ABHAK_LISTE.md`. Dieses Skript ist die
+Die Ticketliste steht in diesem Skript (`CHECKS` + `MANUAL`), die Zuordnung in
+`docs/APPTEST_ABHAK_LISTE.md`; offene Arbeit selbst fuehrt `TODO.md`. (Bis 2026-12-02
+las das Skript die PARTIAL-Tickets aus `MASTERTODOENDE.json`; die Datei gibt es nicht mehr.) Dieses Skript ist die
 maschinenlesbare Haelfte davon: es laeuft die Kommandos, die OHNE Flotte und ohne
 GPU beweisbar sind, und schreibt je Ticket PASS/FAIL/SKIP nach
 `test-results/apptest/<datum>/gate.json`.
@@ -27,7 +28,6 @@ import sys
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SSOT = os.path.join(ROOT, "MASTERTODOENDE.json")
 OUT_DIR = os.path.join(ROOT, "test-results", "apptest")
 
 RUNTIME = "services/audiomonastry-ai-runtime/tests"
@@ -253,8 +253,8 @@ FUNCS = {
 
 
 def partial_ids() -> list[str]:
-    doc = json.load(open(SSOT, encoding="utf-8"))
-    return [item["id"] for item in doc["items"] if item.get("status") == "PARTIAL"]
+    """Alle Tickets, die das Gate kennt: automatisierbare (CHECKS) und Handgriffe (MANUAL)."""
+    return list(dict.fromkeys([*CHECKS.keys(), *MANUAL.keys()]))
 
 
 def main() -> int:
@@ -282,7 +282,7 @@ def main() -> int:
             plan.append(("REGEL-1", [{"label": "0 Server / 0 Floating-IPs", "fn": "cost_zero"}]))
 
     if not args.run:
-        print(f"PARTIAL-Tickets: {len(ids)}  |  automatisierbar: {sum(1 for i in ids if i in CHECKS)}")
+        print(f"Tickets: {len(ids)}  |  automatisierbar: {sum(1 for i in ids if i in CHECKS)}")
         print()
         for ticket, steps in plan:
             print(f"{ticket}")

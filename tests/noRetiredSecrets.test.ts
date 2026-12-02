@@ -42,7 +42,7 @@ interface RetiredSecret {
 }
 
 /**
- * Zurueckgezogene Schluessel. Quelle der Liste: `docs/ENV_MATRIX.md`
+ * Zurueckgezogene Schluessel. Quelle der Liste: `SSOT.md (Kapitel 5)`
  * ("Gültigkeitsmessung 2026-09-17" + Korrektur 2026-09-23).
  *
  * AENDERUNG 2026-09-23: `CF_API_TOKEN` ist hier ENTFERNT worden.

@@ -1,6 +1,6 @@
 # Qualitäts-Werkzeuge: Totcode, Duplikate, stille Test-Skips (2026-09-11)
 
-Bezug: `MASTERTODOENDE.json` → `QUAL-P2-001`, `QUAL-P2-002`, `CI-P1-001`.
+Bezug: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → `QUAL-P2-001`, `QUAL-P2-002`, `CI-P1-001`.
 Alle Zahlen sind gemessen und über die genannten Befehle reproduzierbar.
 
 ```bash

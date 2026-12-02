@@ -8,7 +8,7 @@ import { entryButton, navButton } from './helpers/studioNav';
 test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: startet explizit zwei Chromium-Prozesse');
 
 /**
- * Live-2-Browser-WebRTC-Test (automatisierter Teil der offenen Aufgaben (MASTERTODOENDE.json)).
+ * Live-2-Browser-WebRTC-Test (automatisierter Teil der offenen Aufgaben (TODO.md)).
  * ----------------------------------------------------------------
  * Zwei UNABHÄNGIGE Chromium-Browserprozesse (jeweils eigener WebRTC-Stack,
  * eigenes Fake-Mikrofon) treten derselben Session bei:

@@ -2,7 +2,7 @@
 /**
  * Drift-Schutz ACE-Step: Task -> Modell -> Pod (Betreiber 2026-10-13)
  * ===================================================================
- * Regel (AGENTS.md 2.3, docs/AI_FLEET_STARTPLAN.md):
+ * Regel (AGENTS.md 2.3, SSOT.md (Kapitel 4)):
  *   - acestep-v15-xl-sft   = Standard fuer music.generate, music.remix (Cover)
  *                            und music.repaint                      -> RP3 music
  *   - acestep-v15-xl-turbo = Drops/Loops (8 Schritte, music.drop)    -> RP3 music

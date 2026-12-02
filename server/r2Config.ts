@@ -30,7 +30,7 @@ export type R2Env = Record<string, string | undefined>;
  * Alias-Schreibweisen, die weiterhin gelesen werden.
  *
  * Reihenfolge = Vorrang. `CFS3_*` steht vorn, weil das die in
- * `docs/ENV_MATRIX.md`/`.env.hetzner.example` dokumentierte kanonische Familie
+ * `SSOT.md (Kapitel 5)`/`.env.hetzner.example` dokumentierte kanonische Familie
  * ist und der Portal-Worker die Rollen-.env daraus schreibt.
  */
 export const R2_ENV_ALIASES: Record<R2ConfigField, readonly string[]> = {

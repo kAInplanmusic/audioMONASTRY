@@ -202,7 +202,7 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
 
   it('Status zeigt das Warmhalten', async () => {
     await onStudioPresence(1);
-    // Vast-Pods-Modus: der Auto-Stop bestimmt die Karenz (Default 30 min, vasttodo.md "30 min pauschal").
+    // Vast-Pods-Modus: der Auto-Stop bestimmt die Karenz (Default 30 min, TODO.md (Abschnitt 4) "30 min pauschal").
     expect((fleetStatus() as { brainKeepWarm: unknown }).brainKeepWarm).toMatchObject({ members: 1, warm: true, graceMs: 1_800_000 });
   });
 });

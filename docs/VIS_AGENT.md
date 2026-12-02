@@ -1,6 +1,6 @@
 # vis-Regie-Agent (2026-11-17)
 
-Ein kleiner Agent steuert den **Look** des Live-Visual-Renderers (`docs/VIS_RENDERER_PLAN.md`): Effektwahl und -anzahl, Preset,
+Ein kleiner Agent steuert den **Look** des Live-Visual-Renderers (`TODO.md`): Effektwahl und -anzahl, Preset,
 Medien-Stimmung/-Energie, Überblendung, Standzeit. Er arbeitet im Takt von Sekunden, nie pro Frame: die Frame-Ebene bleibt der
 deterministische Effekt-Regisseur (`src/core/visual/effects/registry.ts`). Code: `src/core/visual/visAgent.ts`
 (Kern, rein, getestet) und `visAgentLlm.ts` (Anbindung an die zwei Modelle).

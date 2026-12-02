@@ -1,6 +1,6 @@
 # audioMONASTRY auf Hetzner deployen – empfohlene Konfiguration
 
-> Verbindliche Zahlen: siehe docs/INFRA_KONSTITUTION.md.
+> Verbindliche Zahlen: siehe SSOT.md.
 
 Stand: 2026-08-25 · Ziel: **günstig testen, später skalieren**, für
 Linux-Laptops + iPhones/iPads (Querformat).
@@ -12,7 +12,7 @@ Linux-Laptops + iPhones/iPads (Querformat).
 > Dieser Abschnitt ist der verbindliche Ist-Stand. Er wird bei jedem
 > Bring-up/Abbau neu geschrieben; ältere Messungen sind git-Historie
 > (`docs/DEPLOY_SNAPSHOT_2026-10-07.md` bis 2026-10-19, dann in den Deploy-SSOT
-> absorbiert; Flottenstand 2026-10-18: `MASTERTODOENDE.json` → PLUGIN-V2-D).
+> absorbiert; Flottenstand 2026-10-18: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → PLUGIN-V2-D).
 
 **Flotte abgebaut (0 € Serverkosten).** Am 2026-10-19 wurden `app-1`, `sfu-1` und
 `edge-1` per `delete-fleet.sh` gelöscht (Snapshots-Default, INFRA-HETZNER-022);
@@ -97,11 +97,11 @@ horizontal (Load Balancer, Redis-Signaling, getrennte Services) oder vertikal
 `master` (master-player/FFmpeg) und `edge` (Monitoring-Stack); Typen per
 `FLEET_TYPE_<ROLLE>`-Env überschreibbar (CLI-Default `cx23`; Portal-Worker-Fallback
 `cx33` für app/sfu/ai, `cx23` für master/edge – verbindliche Tabelle:
-`docs/SERVER_FLEET.md`). GPU-Inferenz läuft **nicht**
+`SSOT.md`). GPU-Inferenz läuft **nicht**
 auf diesen Knoten, sondern auf **max. 8 RunPod-Rollen-Endpoints**.
 Laufende Flottenkosten (Hetzner + RunPod zusammen) **max. 10 €/h**, Zielband
 **5–7,5 €/h**; nur Hetzner bei „AI aus" ≈ 0,054 €/h
-(`docs/INFRA_KONSTITUTION.md`).
+(`SSOT.md`).
 
 ---
 

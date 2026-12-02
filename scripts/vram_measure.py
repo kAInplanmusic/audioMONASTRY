@@ -4,7 +4,7 @@
 Dieses Skript maß die Agenten-Maschine statt des Pods: `device 0` bzw.
 `nvidia-smi` lokal, und `simulate_concurrent_users` war ein `time.sleep` ohne
 GPU-Wirkung. Es hat deshalb nur `{"error": "No such file or directory:
-'nvidia-smi'"}` produziert (siehe MASTERTODOENDE FLEET-P1-011).
+'nvidia-smi'"}` produziert (Ticket FLEET-P1-011; offene Reste in TODO.md).
 
 Die Messung läuft jetzt IM Pod:
   services/audiomonastry-ai-runtime/vram_probe.py  -> Sonde (torch/nvidia-smi)

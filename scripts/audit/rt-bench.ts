@@ -14,7 +14,7 @@
  *
  * Messwerte vom 2026-10-07 (Commit 653fa02, Ausgangslage) stehen in
  * docs/audit/AUDIT_2026-10-07_ECHTZEIT.md. Die SOLL-Grenzen sind die
- * Akzeptanzkriterien der RT-AUDIT-Punkte in MASTERTODOENDE.json.
+ * Akzeptanzkriterien der RT-AUDIT-Punkte (frueher MASTERTODOENDE.json; offene Reste in TODO.md).
  *
  * Node startet mit `--expose-gc` nicht automatisch; die GC-Zahlen kommen aus
  * dem PerformanceObserver ('gc') und sind ohne Flag verfügbar.

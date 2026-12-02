@@ -1,6 +1,6 @@
 # Optionale Synthese-/DSP-Bausteine (FEAT-P3-001 + FEAT-P3-002)
 
-Datum: 2026-09-11 · Bezug: `MASTERTODOENDE.json` → `FEAT-P3-001`, `FEAT-P3-002`
+Datum: 2026-09-11 · Bezug: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → `FEAT-P3-001`, `FEAT-P3-002`
 
 Vier Bausteine, die vorher fehlten, als **reine, getestete Kerne** — ohne
 Audio-Kontext, ohne DOM, ohne UI. Damit ist die Klanglogik prüfbar (nicht nur

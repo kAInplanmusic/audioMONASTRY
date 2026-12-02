@@ -4,7 +4,7 @@
  * Prüft die reine Messklasse ohne Worklet: K-Filter-Koeffizienten gegen die
  * Normtabelle (48 kHz), −23-LUFS-Kalibrierung, Korrelation, Underrun-Zähler.
  * Verdrahtung in den Sink, SAB-Übergabe, UI und echter True-Peak sind noch
- * offen (siehe MASTERTODOENDE.json, RT-AUDIT-P0-005).
+ * offen (Ticket RT-AUDIT-P0-005; offene Reste in TODO.md).
  */
 import { describe, expect, it } from 'vitest';
 import { METER_LAYOUT, V2Meters, isWorkletUnderrun, isMainUnderrun } from '../src/core/audio/live/V2Meters';

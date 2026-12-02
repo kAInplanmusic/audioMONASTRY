@@ -2,7 +2,7 @@
 AudioMONASTRY AI Runtime – RP5 stems: MSST-Stem-Handler (FLEET-P1-006)
 ====================================================================
 Ein Handler hinter ``stem.separate`` fuer die Modelle des stems-Pods
-(docs/AI_FLEET_STARTPLAN.md, Abschnitt RP5):
+(SSOT.md (Kapitel 4), Abschnitt RP5):
 
 - ``bs-roformer-sw-6stem`` – Hauptmodell, 6 Stems (bass, drums, other, vocals,
   guitar, piano) -> 5 stemMONK-Stems per Crossover (``stem_crossover``).

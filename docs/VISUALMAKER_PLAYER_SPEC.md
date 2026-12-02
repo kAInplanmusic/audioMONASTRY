@@ -4,7 +4,7 @@ Auftrag Betreiber: Live-Visuals aus **vorhandenen Bildern und Videos**, **vollau
 das System sucht sich selbst Material heraus, erzählt eine **Geschichte zur Musik** und
 **lernt selbst**. Ein **Visual-Maker** (Vorbereitung/Eingriff) und ein **Visual-Player**
 (manuell steuerbar) bleiben als Handsteuerung. Keine KI-Generierung auf der GPU-Flotte
-(siehe `AI_FLEET_6X48_PLAN.md`). Dazu **Beatmatch** im Audio.
+(siehe `../SSOT.md`). Dazu **Beatmatch** im Audio.
 
 Namensregel: „Player" ist ausschließlich mixerMONK. Die feste Anzeige oben heißt
 mastergraphMONK. Hier heißt das Handpult deshalb **Visual-Deck**, nicht „Player".

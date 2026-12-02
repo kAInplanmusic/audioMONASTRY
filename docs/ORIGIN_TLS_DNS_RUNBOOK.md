@@ -8,7 +8,7 @@ Seit PROD-P1-F4 gehören zwei weitere Felder zur Bereitschaft: `/api/health` nen
 
 Zwei Fehlerklassen treten gemeinsam auf und sind in dieser Reihenfolge zu beheben: **erst** der Cloudflare-Token (Schritt 1/2), **dann** A-Record (Schritt 3), **dann** Zertifikat + Caddyfile auf dem Knoten (Schritt 4), **zuletzt** die Verifikation über die Domain (Schritt 5). Ein Zertifikatsfix am Knoten heilt keinen kaputten DNS-Record – und umgekehrt.
 
-> Verbindliche Flotten-Zahlen (Rollen, Typen, Budgets): `docs/INFRA_KONSTITUTION.md`.
+> Verbindliche Flotten-Zahlen (Rollen, Typen, Budgets): `SSOT.md`.
 > Deploy-Mechanik und Umgebungsvariablen: `docs/HETZNER_DEPLOY.md` (§3, §4a).
 
 Wichtige Pfade und Namen:

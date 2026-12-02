@@ -1,7 +1,7 @@
 /**
  * audioMONASTRY · AI-Betriebsmodus (der AI-Schalter mit echter Wirkung)
  * ======================================================================
- * Die Konstitution (docs/INFRA_KONSTITUTION.md §2) verlangt EINEN Schalter, der
+ * Die Konstitution (SSOT.md (Kapitel 4.0) §2) verlangt EINEN Schalter, der
  * den GPU-Verkehr wirklich stoppt:
  *
  *   `off`               – AI aus: kein Vast-Job, kein `workersMin=1`, kein

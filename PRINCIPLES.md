@@ -18,7 +18,7 @@ der Grundsatz.
    fehlenden Sonderfunktion für externe Datenquellen geöffnet.
 2. **Keine Funktion ungenutzt.** Was gebaut ist, muss erreichbar sein und
    benutzt werden. Toter, nie gerenderter Code ist ein Regelverstoß, kein
-   Schönheitsfehler (siehe `ARCH-P3-001` in `MASTERTODOENDE.json`).
+   Schönheitsfehler (siehe `ARCH-P3-001` in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)).
 3. **Hörbar exzellent schlägt brauchbar.** Eine Funktion, die den Klang
    verschlechtert, wird nicht ausgeliefert — auch wenn sie technisch korrekt ist.
 4. **Keine neuen Erweiterungen, bevor alle vorherigen zu 100 % laufen** und die

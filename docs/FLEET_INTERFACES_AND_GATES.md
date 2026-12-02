@@ -2,7 +2,7 @@
 
 Stand 2026-11-18. Nur geprüfte Aussagen; jede Zeile nennt Beleg (Code, Test, Messung) und Status.
 **Status:** `geprüft` = am Code oder in einem Lauf belegt; `offen` = nicht belegt.
-Verwandte Dokumente: `docs/FLEET_EVIDENCE.md` (Herstellerdoku), `docs/GOLDEN_MASTER_STARTUP_PLAN.md` (Messläufe, Plan).
+Verwandte Dokumente: `docs/FLEET_EVIDENCE.md` (Herstellerdoku), `TODO.md` (Messläufe, Plan).
 
 ## 1. Beteiligte Instanzen
 | Instanz | Rolle | Quelle der Wahrheit |

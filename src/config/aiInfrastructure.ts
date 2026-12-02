@@ -212,7 +212,7 @@ export function assertHetznerServerBudget(count: number): void {
   if (count > getBudgetLimits().maxHetznerServers) {
     throw new Error(
       `Hetzner-Flotte ${count} Server übersteigt die Konstitution von ${getBudgetLimits().maxHetznerServers} Servern ` +
-        `(app/sfu/ai/master/edge) — siehe docs/INFRA_KONSTITUTION.md.`,
+        `(app/sfu/ai/master/edge) — siehe SSOT.md (Kapitel 4.0).`,
     );
   }
 }

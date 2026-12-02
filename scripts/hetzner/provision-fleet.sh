@@ -2,7 +2,7 @@
 # =============================================================================
 # provision-fleet.sh – audioMONASTRY 4er-Hetzner-Flotte provisionieren
 # -----------------------------------------------------------------------------
-# Die vier Rollen der Konstitution (docs/INFRA_KONSTITUTION.md §1.2).
+# Die vier Rollen der Konstitution (SSOT.md (Kapitel 4.0) §1.2).
 # Default-Typ ist ueberall cx23 (2 vCPU / 4 GB / 40 GB) und je Rolle per
 # FLEET_TYPE_<ROLLE> ueberschreibbar (Hetzner-Knappheit beim Reservieren):
 #
@@ -13,7 +13,7 @@
 #
 # Dieselben Overrides liest der Portal-Worker (services/portal-worker/src/index.js,
 # fleetServerType) - dort als Worker-Variablen gesetzt, hier aus .env.deploy bzw.
-# der Umgebung. Die Rollen-/Typ-Tabelle in docs/SERVER_FLEET.md nennt beide
+# der Umgebung. Die Rollen-/Typ-Tabelle in SSOT.md (Kapitel 3) nennt beide
 # Fallbacks; tests/test_hetzner_scripts.py haelt Code und Doku zusammen.
 #
 # Alle Einheiten: stündlich abgerechnet, Auto-Shutdown installierbar.
@@ -48,7 +48,7 @@ TYPE_EDGE="${FLEET_TYPE_EDGE:-cx23}"
 
 # Trockenlauf (INFRA-HETZNER-007): Rollen + effektive Typen ausgeben - ohne
 # HCLOUD_TOKEN und ohne API-Aufrufe. Das ist der Beleg-Pfad fuer den Abgleich
-# Code <-> docs/SERVER_FLEET.md (tests/test_hetzner_scripts.py prueft dasselbe).
+# Code <-> SSOT.md (Kapitel 3) (tests/test_hetzner_scripts.py prueft dasselbe).
 if [[ "${1:-}" == "--print-config" || "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
   echo "[dry-run] Flotte (keine API-Aufrufe, keine Server):"
   # F10: der Namespace, den die angelegten Knoten tragen (Projektname des

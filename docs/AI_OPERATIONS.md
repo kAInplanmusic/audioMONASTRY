@@ -1,6 +1,6 @@
 # audioMONASTRY – AI Operations
 
-> Verbindliche Zahlen: siehe docs/INFRA_KONSTITUTION.md.
+> Verbindliche Zahlen: siehe SSOT.md.
 
 ## Täglicher Betrieb
 
@@ -64,4 +64,4 @@ Erst bei **dauerhafter Überlast** und nur **mit Freigabe**:
   Auslastung eines GPU-Workers (A40 48 GB), und die Obergrenze „max. 8
   GPU-Rollen-Endpoints“ wird bewusst erweitert. Vorher NICHT umsetzen.
   (Stand 2026-09-20: die Flotte wird rollenbasiert verwaltet;
-  kanonisch sind **max. 8 Vast.ai-Rollen**, `docs/INFRA_KONSTITUTION.md` §1.)
+  kanonisch sind **max. 8 Vast.ai-Rollen**, `SSOT.md` §1.)

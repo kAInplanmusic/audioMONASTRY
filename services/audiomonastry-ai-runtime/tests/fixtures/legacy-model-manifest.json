@@ -215,7 +215,7 @@
       "concurrency": 1,
       "timeout": 120,
       "license": "Apache-2.0",
-      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Ziel RP2: qwen3-asr-1.7b. Bleibt ausgerollt bis Handler FLEET-P1-002."
+      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Ziel RP2: qwen3-asr-1.7b. Bleibt ausgerollt bis Handler FLEET-P1-002."
     },
     {
       "id": "qwen3-4b",
@@ -300,7 +300,7 @@
       "concurrency": 1,
       "timeout": 300,
       "license": "Apache-2.0",
-      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Ziel RP2: moss-audio-8b-instruct. Bleibt ausgerollt bis Handler FLEET-P1-003."
+      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Ziel RP2: moss-audio-8b-instruct. Bleibt ausgerollt bis Handler FLEET-P1-003."
     },
     {
       "id": "qwen3-30b-a3b",
@@ -387,7 +387,7 @@
       "revision": "5ecdb67327fd37bb2e042aab12ff7391903235d3",
       "task": "tts",
       "estimatedVRAM": 8,
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): bf16 wie CustomVoice (handlers.qwen3_tts laedt auf CUDA ohnehin torch.bfloat16; Eintrag stand auf fp16)."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): bf16 wie CustomVoice (handlers.qwen3_tts laedt auf CUDA ohnehin torch.bfloat16; Eintrag stand auf fp16)."
     },
     {
       "framework": "custom",
@@ -418,7 +418,7 @@
       "revision": "9a9ab617a65f2a8dcbf0871ed1d574be961f2736",
       "task": "stem.separate",
       "estimatedVRAM": 8,
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): BEFUND: die ID verspricht 6 Stems, das Repo dokodesuka/htdemucs_ft ist das 4-Stem-Fine-Tune, und handlers_runpod.demucs_stem laedt Separator(model=\"htdemucs\") - Repository und Revision dieses Eintrags werden ignoriert (Gewichte kommen aus dem demucs-Paket). Kommentar dort nennt fp32, Eintrag fp16. Der RP5-Handler (bs-roformer-sw-6stem, handlers_stems.py) existiert und ist Standard fuer stem.separate (FLEET-P1-006, 2026-10-13); htdemucs-6s bleibt als ausdruecklich waehlbarer Alias, bis der neue Handler auf GPU gemessen ist. Nicht im Preload der Rolle voiceGen."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): BEFUND: die ID verspricht 6 Stems, das Repo dokodesuka/htdemucs_ft ist das 4-Stem-Fine-Tune, und handlers_runpod.demucs_stem laedt Separator(model=\"htdemucs\") - Repository und Revision dieses Eintrags werden ignoriert (Gewichte kommen aus dem demucs-Paket). Kommentar dort nennt fp32, Eintrag fp16. Der RP5-Handler (bs-roformer-sw-6stem, handlers_stems.py) existiert und ist Standard fuer stem.separate (FLEET-P1-006, 2026-10-13); htdemucs-6s bleibt als ausdruecklich waehlbarer Alias, bis der neue Handler auf GPU gemessen ist. Nicht im Preload der Rolle voiceGen."
     },
     {
       "framework": "custom",
@@ -446,7 +446,7 @@
       "revision": "220c1166efbdd9583eafcb12eb160594bbfcb241",
       "task": "song",
       "estimatedVRAM": 10,
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011). Liegt auf RP4 voice (LEGO/extract/complete): Rolle voiceGen fuehrt es in models, Rolle music nicht mehr im Preload."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011). Liegt auf RP4 voice (LEGO/extract/complete): Rolle voiceGen fuehrt es in models, Rolle music nicht mehr im Preload."
     },
     {
       "framework": "custom",
@@ -474,7 +474,7 @@
       "revision": "d06de46b4622f781cf07f4a013a67d591ca52819",
       "task": "song",
       "estimatedVRAM": 10,
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011)."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011)."
     },
     {
       "framework": "custom",
@@ -502,7 +502,7 @@
       "revision": "0a3ec94b557aea7d508da38b31cfe7341f6ff737",
       "task": "song",
       "estimatedVRAM": 9,
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): HF-API: 4.189.554.176 Parameter BF16 = ~8,4 GB Gewichte. Laeuft ueber vLLM: gpu_memory_utilization hart deckeln (Ziel ~0,33 der A40 = ~15 GB inkl. KV-Cache, Schaetzung), sonst reserviert vLLM standardmaessig 90 % der Karte und verdraengt die DiT-Modelle. Deckel im Code: handlers_voice.ACESTEP_LM_GPU_MEMORY_UTILIZATION / cap_lm_gpu_memory (Umgebung darf nur senken). Heute laedt kein Handler den LM (sing/LEGO laufen mit llm_handler=None).",
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): HF-API: 4.189.554.176 Parameter BF16 = ~8,4 GB Gewichte. Laeuft ueber vLLM: gpu_memory_utilization hart deckeln (Ziel ~0,33 der A40 = ~15 GB inkl. KV-Cache, Schaetzung), sonst reserviert vLLM standardmaessig 90 % der Karte und verdraengt die DiT-Modelle. Deckel im Code: handlers_voice.ACESTEP_LM_GPU_MEMORY_UTILIZATION / cap_lm_gpu_memory (Umgebung darf nur senken). Heute laedt kein Handler den LM (sing/LEGO laufen mit llm_handler=None).",
       "vllmGpuMemoryUtilization": {
         "max": 0.33,
         "status": "geschaetzt"
@@ -1101,7 +1101,7 @@
       "concurrency": 1,
       "timeout": 600,
       "license": "MIT",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011)."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Repo liegt in fp32 (HF-API: 4.987.310.726 Parameter F32, ~20 GB); bf16 erzwingen -> ~10 GB Gewichte. acestep_generate laedt bereits torch.bfloat16; acestep_context_task geht ueber AceStepHandler (dtype dort nicht gesetzt, pruefen in FLEET-P1-009/010). VRAM = Schaetzung, keine A40-Messung (FLEET-P1-011)."
     },
     {
       "preload": false,
@@ -1130,7 +1130,7 @@
       "estimatedVRAM": 5,
       "license": "Apache-2.0",
       "fleetPod": "ears",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP2 STT, Streaming, ohne Wort-Timestamps. HF-API: 2.349.217.408 Parameter BF16 (~4,7 GB). Optional fuer Wort-Timestamps: Qwen/Qwen3-ForcedAligner-0.6B @ c7cbfc2048c462b0d63a45797104fc9db3ad62b7 (Apache-2.0, nicht eingeplant, ~1,8 GB). FLEET-P1-002 (PARTIAL 2026-10-13): Handler handlers_ears.qwen3_asr_transcribe (transformers-Backend Standard, vLLM per AI_QWEN3_ASR_BACKEND=vllm; Streaming nur vLLM, Sitzung per streamId), Sprache Standard Deutsch, ohne Wort-Timestamps. Nur Mock-Tests, kein GPU-Lauf; whisper-large-v3 bleibt Standard bis GPU-Beleg."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP2 STT, Streaming, ohne Wort-Timestamps. HF-API: 2.349.217.408 Parameter BF16 (~4,7 GB). Optional fuer Wort-Timestamps: Qwen/Qwen3-ForcedAligner-0.6B @ c7cbfc2048c462b0d63a45797104fc9db3ad62b7 (Apache-2.0, nicht eingeplant, ~1,8 GB). FLEET-P1-002 (PARTIAL 2026-10-13): Handler handlers_ears.qwen3_asr_transcribe (transformers-Backend Standard, vLLM per AI_QWEN3_ASR_BACKEND=vllm; Streaming nur vLLM, Sitzung per streamId), Sprache Standard Deutsch, ohne Wort-Timestamps. Nur Mock-Tests, kein GPU-Lauf; whisper-large-v3 bleibt Standard bis GPU-Beleg."
     },
     {
       "preload": false,
@@ -1160,7 +1160,7 @@
       "estimatedVRAM": 19,
       "license": "Apache-2.0",
       "fleetPod": "ears",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP2 Audio-LLM, Instruct (nicht Thinking). Ein Repo \"OpenMOSS-Team/MOSS-Audio-8B\" ohne Suffix existiert laut HF-API nicht; gemeint ist die Instruct-Variante. HF-API: 9.052.463.488 Parameter BF16 = ~18,1 GB Gewichte - mehr als die Betreiber-Summe annimmt. Braucht Repo-Code (custom_code, trust_remote_code) bzw. den SGLang-Fork des Herstellers; Entscheidung FLEET-P1-003 (2026-10-13): transformers-Pfad mit trustRemoteCode=true NUR fuer diese gepinnte Revision; die Modellklasse MossAudioModel kommt aus dem GitHub-Code OpenMOSS/MOSS-Audio @ 66326e6e0db34f036c86a76ba005efa4830c69dd (MOSS_AUDIO_ROOT, das HF-Repo hat nur Config/Processor-Code). SGLang-Fork (OpenMOSS/sglang, Branch moss-audio) nur als dokumentierte Alternative. Handler handlers_ears.moss_audio_understand. Nur Mock-Tests, kein GPU-Lauf; qwen2-audio-7b bleibt Standard bis GPU-Beleg."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP2 Audio-LLM, Instruct (nicht Thinking). Ein Repo \"OpenMOSS-Team/MOSS-Audio-8B\" ohne Suffix existiert laut HF-API nicht; gemeint ist die Instruct-Variante. HF-API: 9.052.463.488 Parameter BF16 = ~18,1 GB Gewichte - mehr als die Betreiber-Summe annimmt. Braucht Repo-Code (custom_code, trust_remote_code) bzw. den SGLang-Fork des Herstellers; Entscheidung FLEET-P1-003 (2026-10-13): transformers-Pfad mit trustRemoteCode=true NUR fuer diese gepinnte Revision; die Modellklasse MossAudioModel kommt aus dem GitHub-Code OpenMOSS/MOSS-Audio @ 66326e6e0db34f036c86a76ba005efa4830c69dd (MOSS_AUDIO_ROOT, das HF-Repo hat nur Config/Processor-Code). SGLang-Fork (OpenMOSS/sglang, Branch moss-audio) nur als dokumentierte Alternative. Handler handlers_ears.moss_audio_understand. Nur Mock-Tests, kein GPU-Lauf; qwen2-audio-7b bleibt Standard bis GPU-Beleg."
     },
     {
       "preload": false,
@@ -1189,7 +1189,7 @@
       "estimatedVRAM": 1,
       "license": "CC-BY-4.0 (gated, HF-Bedingungen akzeptieren)",
       "fleetPod": "ears",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP2 Sprecher-Diarisierung, pyannote.audio 4.x (API-Bruch zu 3.1). HF-API: gated=auto, library pyannote-audio. VRAM geschaetzt. FLEET-P1-004 (PARTIAL 2026-10-13): Handler handlers_ears.pyannote4_diarize (Pipeline.from_pretrained(repo, revision, token=HF_TOKEN)), gleiches Antwortformat segments[start,end,speaker]. pyannote.audio 4.x verlangt torch>=2.8 (Image: 2.8, CUDA 12.6). Build-Arg AI_INSTALL_PYANNOTE4=1 funktioniert. Nur Mock-Tests, kein GPU-Lauf; pyannote-diarization (3.1) bleibt Standard bis GPU-Beleg."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP2 Sprecher-Diarisierung, pyannote.audio 4.x (API-Bruch zu 3.1). HF-API: gated=auto, library pyannote-audio. VRAM geschaetzt. FLEET-P1-004 (PARTIAL 2026-10-13): Handler handlers_ears.pyannote4_diarize (Pipeline.from_pretrained(repo, revision, token=HF_TOKEN)), gleiches Antwortformat segments[start,end,speaker]. pyannote.audio 4.x verlangt torch>=2.8 (Image: 2.8, CUDA 12.6). Build-Arg AI_INSTALL_PYANNOTE4=1 funktioniert. Nur Mock-Tests, kein GPU-Lauf; pyannote-diarization (3.1) bleibt Standard bis GPU-Beleg."
     },
     {
       "preload": false,
@@ -1218,7 +1218,7 @@
       "estimatedVRAM": 2,
       "license": "unklar (kein HF-Lizenz-Tag; README-Badge CC BY 4.0; MuQ-Abhaengigkeit ungeprueft)",
       "fleetPod": "ears",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP2 Song-Struktur (Intro/Strophe/Refrain). HF-API: 688.725.841 Parameter F32 -> bf16. Lizenz UNKLAR, vor jeder Weitergabe klaeren. FLEET-P1-005 (PARTIAL 2026-10-13): Handler handlers_ears.songformer_structure (Task audio.analyze, AutoModel mit trust_remote_code nur fuer diese gepinnte Revision, Eingang 24 kHz, bf16-Autocast auf CUDA). Nur Mock-Tests, kein GPU-Lauf; Lizenz weiter offen."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP2 Song-Struktur (Intro/Strophe/Refrain). HF-API: 688.725.841 Parameter F32 -> bf16. Lizenz UNKLAR, vor jeder Weitergabe klaeren. FLEET-P1-005 (PARTIAL 2026-10-13): Handler handlers_ears.songformer_structure (Task audio.analyze, AutoModel mit trust_remote_code nur fuer diese gepinnte Revision, Eingang 24 kHz, bf16-Autocast auf CUDA). Nur Mock-Tests, kein GPU-Lauf; Lizenz weiter offen."
     },
     {
       "status": "neu",
@@ -1248,7 +1248,7 @@
       "estimatedVRAM": 1,
       "license": "MIT (Code, LICENSE im GitHub-Repo gelesen 2026-10-12); Gewichte-Lizenz unbelegt",
       "fleetPod": "ears+stems",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Beat-/Downbeat-Tracking auf RP2 und RP5. KEIN HF-Repo: Code auf GitHub CPJKU/beat_this, Checkpoint per CHECKPOINT_URL von cloud.cp.jku.at - Revision-Pin (Commit + SHA-256 des Checkpoints) und Spiegel in R2 offen, der Pod ist offline. Ticket FLEET-P1-005. Handler handlers_ears.beat_this_track existiert (Mock-Tests) und lehnt PIN-ERFORDERLICH ab. Gemessener Pin-Kandidat 2026-10-13 (noch nicht uebernommen, R2-Spiegel fehlt): Tag v1.1.0 = ad7974846029835307ba19a3d5cefbf40b243041 (git ls-remote), final0.ckpt 81.058.141 B, SHA-256 8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Beat-/Downbeat-Tracking auf RP2 und RP5. KEIN HF-Repo: Code auf GitHub CPJKU/beat_this, Checkpoint per CHECKPOINT_URL von cloud.cp.jku.at - Revision-Pin (Commit + SHA-256 des Checkpoints) und Spiegel in R2 offen, der Pod ist offline. Ticket FLEET-P1-005. Handler handlers_ears.beat_this_track existiert (Mock-Tests) und lehnt PIN-ERFORDERLICH ab. Gemessener Pin-Kandidat 2026-10-13 (noch nicht uebernommen, R2-Spiegel fehlt): Tag v1.1.0 = ad7974846029835307ba19a3d5cefbf40b243041 (git ls-remote), final0.ckpt 81.058.141 B, SHA-256 8c328b45f59d8dd3dff219253ff6a8d6482be57d0133a29140e2febbf8eb8331."
     },
     {
       "preload": false,
@@ -1276,7 +1276,7 @@
       "estimatedVRAM": 2,
       "license": "MIT",
       "fleetPod": "music+voice",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Gemeinsame Bausteine der XL-Modelle: vae/ (337 MB) und Qwen3-Embedding-0.6B/ (Text-Encoder). Nur diese Unterordner spiegeln (das Repo enthaelt auch acestep-v15-turbo und lm-1.7B). Weights-Plan (2026-10-13): scripts/weights-mirror.py legt vae/ und Qwen3-Embedding-0.6B/ dieses Repos (Revision hier) in jedes Archiv von acestep-v15-xl-base/-sft/-turbo (EXTRA_MANIFEST_REPOS); handlers_voice.acestep_checkpoints baut daraus das ACE-Step-Checkpoint-Verzeichnis und schaltet ACE-Steps Auto-Download ab. Bleibt status neu: kein eigenes ladbares Modell. Unbelegt (nur Mock-Test): ob AceStepHandler damit offline auf dem Pod startet. Ticket FLEET-P1-010."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Gemeinsame Bausteine der XL-Modelle: vae/ (337 MB) und Qwen3-Embedding-0.6B/ (Text-Encoder). Nur diese Unterordner spiegeln (das Repo enthaelt auch acestep-v15-turbo und lm-1.7B). Weights-Plan (2026-10-13): scripts/weights-mirror.py legt vae/ und Qwen3-Embedding-0.6B/ dieses Repos (Revision hier) in jedes Archiv von acestep-v15-xl-base/-sft/-turbo (EXTRA_MANIFEST_REPOS); handlers_voice.acestep_checkpoints baut daraus das ACE-Step-Checkpoint-Verzeichnis und schaltet ACE-Steps Auto-Download ab. Bleibt status neu: kein eigenes ladbares Modell. Unbelegt (nur Mock-Test): ob AceStepHandler damit offline auf dem Pod startet. Ticket FLEET-P1-010."
     },
     {
       "preload": false,
@@ -1307,7 +1307,7 @@
       "estimatedVRAM": 3,
       "license": "Apache-2.0",
       "fleetPod": "voice",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP4 Stimm-Cloning (Base-Modell mit Referenz-Audio). HF-API: 914.643.008 Parameter BF16. Handler seit 2026-10-13: handlers_voice.qwen3_tts_clone (Task tts, Referenz-Audio 3-30 s als Base64 ueber den Server, refText optional = ICL-Modus, bf16 auf CUDA). Nur Mock-Tests (tests/test_voice_handlers.py), kein GPU-Lauf; deshalb in roles.voiceGen.models, aber nicht im Preload und nicht im ausgerollten voice-Pod (FLEET-P1-007 PARTIAL)."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP4 Stimm-Cloning (Base-Modell mit Referenz-Audio). HF-API: 914.643.008 Parameter BF16. Handler seit 2026-10-13: handlers_voice.qwen3_tts_clone (Task tts, Referenz-Audio 3-30 s als Base64 ueber den Server, refText optional = ICL-Modus, bf16 auf CUDA). Nur Mock-Tests (tests/test_voice_handlers.py), kein GPU-Lauf; deshalb in roles.voiceGen.models, aber nicht im Preload und nicht im ausgerollten voice-Pod (FLEET-P1-007 PARTIAL)."
     },
     {
       "preload": false,
@@ -1340,7 +1340,7 @@
       "estimatedVRAM": 8,
       "license": "Apache-2.0",
       "fleetPod": "voice",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP4 SFX, ersetzt stable-audio-open-1.0. HF-API: 1.416.047.744 Parameter F32 -> bf16 (das ist NUR der DiT, transformer/ 5,66 GB). Textencoder-Befund 2026-10-13 (Dateigroessen per HF-Tree-API): text_encoder/ ist Qwen3-1.7B in bf16, 3,44 + 0,62 = 4,06 GB; vae/vae_128d_48k.pth (Pickle, DAC) 1,49 GB. VRAM-Schaetzung deshalb 8 GB statt 5 (DiT bf16 2,8 + Text-Encoder 4,1 + VAE ca. 0,7-1,5) - Schaetzung aus Dateigroessen, keine Messung (FLEET-P1-011). Handler seit 2026-10-13: handlers_voice.moss_soundeffect (48 kHz, 0,5-30 s, SHA-256-Pins aller Gewichtsdateien inkl. Text-Encoder und Pickle-VAE, Code-Pin OpenMOSS/MOSS-TTS@934d6826) + torch.compile-Warmup beim Pod-Start (AI_STARTUP_WARMUP=1, /ready erst danach). Nur Mock-Tests, kein GPU-Lauf; stable-audio-open-1.0 bleibt Rolle und Pod bis zum GPU-Beleg (FLEET-P1-008 PARTIAL)."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP4 SFX, ersetzt stable-audio-open-1.0. HF-API: 1.416.047.744 Parameter F32 -> bf16 (das ist NUR der DiT, transformer/ 5,66 GB). Textencoder-Befund 2026-10-13 (Dateigroessen per HF-Tree-API): text_encoder/ ist Qwen3-1.7B in bf16, 3,44 + 0,62 = 4,06 GB; vae/vae_128d_48k.pth (Pickle, DAC) 1,49 GB. VRAM-Schaetzung deshalb 8 GB statt 5 (DiT bf16 2,8 + Text-Encoder 4,1 + VAE ca. 0,7-1,5) - Schaetzung aus Dateigroessen, keine Messung (FLEET-P1-011). Handler seit 2026-10-13: handlers_voice.moss_soundeffect (48 kHz, 0,5-30 s, SHA-256-Pins aller Gewichtsdateien inkl. Text-Encoder und Pickle-VAE, Code-Pin OpenMOSS/MOSS-TTS@934d6826) + torch.compile-Warmup beim Pod-Start (AI_STARTUP_WARMUP=1, /ready erst danach). Nur Mock-Tests, kein GPU-Lauf; stable-audio-open-1.0 bleibt Rolle und Pod bis zum GPU-Beleg (FLEET-P1-008 PARTIAL)."
     },
     {
       "preload": false,
@@ -1369,7 +1369,7 @@
       "estimatedVRAM": 6,
       "license": "UNGEKLAERT (HF license:unknown; Spiegel von enerjazzer/BS-ROFO-SW-Fixed, Urheber-Konto geloescht)",
       "fleetPod": "stems",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP5 Hauptmodell, 6 Stems in der Reihenfolge bass, drums, other, vocals, guitar, piano (README). Checkpoint BS-Rofo-SW-Fixed.ckpt 699.412.152 B, SHA-256 laut README 24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e. Inferenz ueber ZFTurbo/Music-Source-Separation-Training (MIT, Code-Pin v1.0.15 = a8a862231de29e6832a26c590e5c29f82f736f66). Gewichte-Lizenz UNGEKLAERT -> bei kommerzieller Nutzung scnet-xl-ihf. FLEET-P1-006 (PARTIAL): Handler handlers_stems.msst_stem_separate, bf16-Autocast auf CUDA, Chunking mit Overlap-Add, 5 Stems per stem_crossover; laedt Repo+Revision dieses Eintrags und prueft beide SHA-256 (ckpt + yaml laut SHA256SUMS). Nur ohne GPU getestet (Mock); Realtime-Faktor und VRAM ungemessen."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP5 Hauptmodell, 6 Stems in der Reihenfolge bass, drums, other, vocals, guitar, piano (README). Checkpoint BS-Rofo-SW-Fixed.ckpt 699.412.152 B, SHA-256 laut README 24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e. Inferenz ueber ZFTurbo/Music-Source-Separation-Training (MIT, Code-Pin v1.0.15 = a8a862231de29e6832a26c590e5c29f82f736f66). Gewichte-Lizenz UNGEKLAERT -> bei kommerzieller Nutzung scnet-xl-ihf. FLEET-P1-006 (PARTIAL): Handler handlers_stems.msst_stem_separate, bf16-Autocast auf CUDA, Chunking mit Overlap-Add, 5 Stems per stem_crossover; laedt Repo+Revision dieses Eintrags und prueft beide SHA-256 (ckpt + yaml laut SHA256SUMS). Nur ohne GPU getestet (Mock); Realtime-Faktor und VRAM ungemessen."
     },
     {
       "status": "neu",
@@ -1399,7 +1399,7 @@
       "estimatedVRAM": 3,
       "license": "MIT (Code); Gewichte auf MUSDB18-HQ trainiert, Datensatz-Lizenz pruefen",
       "fleetPod": "stems",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP5 Fallback fuer kommerzielle Nutzung. KEIN HF-Repo: GitHub-Release v1.0.15, model_scnet_ep_36_sdr_10.0891.ckpt + config_musdb18_scnet_xl_more_wide_v5.yaml (Quelle: GitHub-Release v1.0.15 der SCNet-Referenz; Modell- und Config-Dateiname oben genannt). Nur 4 Stems (bass, drums, vocals, other): Melodie (guitar+piano) entfaellt im Fallback. Pin (SHA-256) und Spiegel offen: FLEET-P1-006. Handler-Pfad vorhanden (handlers_stems, gleiche Schnittstelle, Melodie leer + Hinweis), bricht ohne Pin mit klarer Meldung ab."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP5 Fallback fuer kommerzielle Nutzung. KEIN HF-Repo: GitHub-Release v1.0.15, model_scnet_ep_36_sdr_10.0891.ckpt + config_musdb18_scnet_xl_more_wide_v5.yaml (Quelle: GitHub-Release v1.0.15 der SCNet-Referenz; Modell- und Config-Dateiname oben genannt). Nur 4 Stems (bass, drums, vocals, other): Melodie (guitar+piano) entfaellt im Fallback. Pin (SHA-256) und Spiegel offen: FLEET-P1-006. Handler-Pfad vorhanden (handlers_stems, gleiche Schnittstelle, Melodie leer + Hinweis), bricht ohne Pin mit klarer Meldung ab."
     },
     {
       "status": "neu",
@@ -1429,7 +1429,7 @@
       "estimatedVRAM": 3,
       "license": "unklar (kein HF-Lizenz-Tag)",
       "fleetPod": "stems",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP5 nur auf Wunsch (Lead-/Backing-Vocals trennen; payload.karaoke). Handler-Pfad vorhanden (handlers_stems), bricht ab, solange kein SHA-256-Pin fuer mel_band_roformer_karaoke_becruily.ckpt/config_karaoke_becruily.yaml vorliegt: FLEET-P1-006."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP5 nur auf Wunsch (Lead-/Backing-Vocals trennen; payload.karaoke). Handler-Pfad vorhanden (handlers_stems), bricht ab, solange kein SHA-256-Pin fuer mel_band_roformer_karaoke_becruily.ckpt/config_karaoke_becruily.yaml vorliegt: FLEET-P1-006."
     },
     {
       "status": "neu",
@@ -1459,7 +1459,7 @@
       "estimatedVRAM": 3,
       "license": "GPL-3.0",
       "fleetPod": "stems",
-      "note": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RP5 nur auf Wunsch (Hall entfernen). HF-API: license:gpl-3.0 - privat/Forschung ok, bei kommerzieller Nutzung pruefen. Auf Wunsch per payload.dereverb; Handler-Pfad vorhanden (handlers_stems), bricht ab, solange kein SHA-256-Pin fuer dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt vorliegt: FLEET-P1-006."
+      "note": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RP5 nur auf Wunsch (Hall entfernen). HF-API: license:gpl-3.0 - privat/Forschung ok, bei kommerzieller Nutzung pruefen. Auf Wunsch per payload.dereverb; Handler-Pfad vorhanden (handlers_stems), bricht ab, solange kein SHA-256-Pin fuer dereverb_mel_band_roformer_anvuew_sdr_19.1729.ckpt vorliegt: FLEET-P1-006."
     },
     {
       "id": "nvidia/music-flamingo-hf",
@@ -1631,7 +1631,7 @@
       "concurrency": 1,
       "timeout": 300,
       "license": "MIT",
-      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): RAUS aus RP3: Gesang laeuft kuenftig ueber ACE-Step-Lyrics. Bleibt ausgerollt, bis der sing-Pfad ueber ACE-Step existiert (FLEET-P1-010)."
+      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): RAUS aus RP3: Gesang laeuft kuenftig ueber ACE-Step-Lyrics. Bleibt ausgerollt, bis der sing-Pfad ueber ACE-Step existiert (FLEET-P1-010)."
     },
     {
       "id": "stable-audio-open-1.0",
@@ -1662,7 +1662,7 @@
       "concurrency": 1,
       "timeout": 300,
       "license": "stability-community (gated)",
-      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Ziel RP4: moss-soundeffect-v2.0. Bleibt ausgerollt bis Handler FLEET-P1-008."
+      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Ziel RP4: moss-soundeffect-v2.0. Bleibt ausgerollt bis Handler FLEET-P1-008."
     },
     {
       "id": "essentia",
@@ -1718,7 +1718,7 @@
       "concurrency": 1,
       "timeout": 300,
       "license": "gated (HF license acceptance required)",
-      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): Ziel RP2: pyannote-community-1 (pyannote.audio 4.x). Bleibt ausgerollt bis Handler FLEET-P1-004."
+      "fleetDecision": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): Ziel RP2: pyannote-community-1 (pyannote.audio 4.x). Bleibt ausgerollt bis Handler FLEET-P1-004."
     },
     {
       "id": "qwen3-omni",
@@ -2036,7 +2036,7 @@
         "moss-soundeffect-v2.0"
       ],
       "idleTimeoutSeconds": 120,
-      "fleetNote": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): htdemucs-6s nicht mehr im Preload (RP5 stems waehlt es per AI_ROLE_MODELS, Alias bis FLEET-P1-006 auf GPU belegt). bs-roformer-sw-6stem (RP5-Hauptmodell, Handler seit 2026-10-13) steht in der Rolle, nicht im Preload. acestep-v15-xl-base fuer den voice-Pod (LEGO). qwen3-tts-06b-base (Cloning) und moss-soundeffect-v2.0 (SFX) haben seit 2026-10-13 Handler (handlers_voice.py, nur Mock-Tests): in der Rolle, nicht im Preload, nicht im ausgerollten Pod, bis der GPU-Lauf belegt ist (FLEET-P1-007/-008)."
+      "fleetNote": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): htdemucs-6s nicht mehr im Preload (RP5 stems waehlt es per AI_ROLE_MODELS, Alias bis FLEET-P1-006 auf GPU belegt). bs-roformer-sw-6stem (RP5-Hauptmodell, Handler seit 2026-10-13) steht in der Rolle, nicht im Preload. acestep-v15-xl-base fuer den voice-Pod (LEGO). qwen3-tts-06b-base (Cloning) und moss-soundeffect-v2.0 (SFX) haben seit 2026-10-13 Handler (handlers_voice.py, nur Mock-Tests): in der Rolle, nicht im Preload, nicht im ausgerollten Pod, bis der GPU-Lauf belegt ist (FLEET-P1-007/-008)."
     },
     "music": {
       "label": "Musik-Generierung (ACE-Step 1.5 XL + LM-Planer + Genre-LoRAs)",
@@ -2059,7 +2059,7 @@
         "acestep-v15-shared"
       ],
       "idleTimeoutSeconds": 120,
-      "fleetNote": "Betreiber-Entscheid 2026-10-12 (docs/AI_FLEET_STARTPLAN.md): acestep-v15-xl-base gehoert zu RP4 (voice) und ist nicht mehr im Preload; bleibt in models, damit der Serverless-Weg fuer LEGO bis FLEET-P1-009 erreichbar bleibt. bark-small entfernt, VAE/Text-Encoder (acestep-v15-shared) hinzugefügt."
+      "fleetNote": "Betreiber-Entscheid 2026-10-12 (SSOT.md (Kapitel 4)): acestep-v15-xl-base gehoert zu RP4 (voice) und ist nicht mehr im Preload; bleibt in models, damit der Serverless-Weg fuer LEGO bis FLEET-P1-009 erreichbar bleibt. bark-small entfernt, VAE/Text-Encoder (acestep-v15-shared) hinzugefügt."
     },
     "imageHq": {
       "label": "Bild-Generierung (FLUX.1-dev komprimiert + Qwen-Image-2512 + ControlNet/IP-Adapter)",

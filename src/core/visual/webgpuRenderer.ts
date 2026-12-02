@@ -10,7 +10,7 @@
  * sind, ist Absicht und steht so in der Doku: zwei Renderer, ein Parameterraum.
  *
  * WARUM DIESER PFAD ÜBERHAUPT (die frühere Begründung war falsch):
- * `MASTERTODOENDE.json` führte ihn als BLOCKED, weil `navigator.gpu` „in drei
+ * Die frühere Aufgabenliste (MASTERTODOENDE.json) führte ihn als BLOCKED, weil `navigator.gpu` „in drei
  * Konfigurationen undefiniert" sei. Gemessen wurde damals auf `about:blank` —
  * das ist **kein sicherer Kontext**, dort fehlen WebGPU *und* `audioWorklet`.
  * Auf einem lokalen Origin (http://127.0.0.1, secure) ist `navigator.gpu`

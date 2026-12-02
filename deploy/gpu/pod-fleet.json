@@ -1034,7 +1034,7 @@
     "vramSafetyMarginGb": 6,
     "maxConcurrentInference": 1,
     "renderPriority": "critical",
-    "enabledNote": "Zweck: Live-Visual-Renderer aus vorhandenen Bildern/Videos/Effekten zur Musik (docs/VIS_RENDERER_PLAN.md). universr/mel-roformer-dereverb sind Audio-Restaurierung und gehoeren nicht zur Rolle (Umzug offen); keine Music Flamingo.",
+    "enabledNote": "Zweck: Live-Visual-Renderer aus vorhandenen Bildern/Videos/Effekten zur Musik (TODO.md (Abschnitt 4, Phase V)). universr/mel-roformer-dereverb sind Audio-Restaurierung und gehoeren nicht zur Rolle (Umzug offen); keine Music Flamingo.",
     "minCudaVersion": "12.8",
     "minRamPerGpu": 32,
     "minVcpuCountPerGpu": 4,
@@ -1067,5 +1067,5 @@
     "SECURE"
   ],
   "$commentGpuPriority": "Pro Rolle 5-6 GPU-Typen (Betreiber 2026-11-17): passend fuer VRAM, ohne MIG-Teilkarten, song ohne knappe 24-GB-Karten. gpuPools bleiben vollstaendig als Katalog.",
-  "$commentVisGpu": "vis = Live-Visual-Renderer (docs/VIS_RENDERER_PLAN.md), keine Modelle. Braucht Grafik (WebGL) und NVENC; A100/H100 scheiden aus. Erste Wahl RTX 4090 (Betreiber 2026-11-17; beste Shaderleistung je Euro, 24 GB reichen ohne Modelle); A40 und L40 bleiben Standardkarten als gleichwertige Alternativen, danach 5090/A6000/RTX 6000 Ada. 1 NVENC-Engine genuegt fuer einen H.264-Strom. Engpass vermutlich CPU: Hosts mit >= 8 Kernen."
+  "$commentVisGpu": "vis = Live-Visual-Renderer (TODO.md (Abschnitt 4, Phase V)), keine Modelle. Braucht Grafik (WebGL) und NVENC; A100/H100 scheiden aus. Erste Wahl RTX 4090 (Betreiber 2026-11-17; beste Shaderleistung je Euro, 24 GB reichen ohne Modelle); A40 und L40 bleiben Standardkarten als gleichwertige Alternativen, danach 5090/A6000/RTX 6000 Ada. 1 NVENC-Engine genuegt fuer einen H.264-Strom. Engpass vermutlich CPU: Hosts mit >= 8 Kernen."
 }
