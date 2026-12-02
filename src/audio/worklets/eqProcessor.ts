@@ -1,3 +1,5 @@
+import { EQ_BAND_COUNT, EQ_BANDS } from '../../../shared/eqBands';
+
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
  * ------------------------------------------------------------
@@ -9,6 +11,9 @@
  *   { band: 'low'|'mid'|'high'|'hp', gain, freq, q } ← Legacy (4-Band)
  *
  * Basiert auf Biquad-Filterkoeffizienten (RBJ Audio EQ Cookbook).
+ *
+ * Bandzahl, Standardfrequenzen, Güte und Typ kommen aus der SSOT
+ * shared/eqBands.ts (appweit 12 Bänder; bis 2026-12-02 stand hier 36).
  */
 
 type FilterType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
@@ -19,12 +24,12 @@ interface BandState {
   z: [number, number];
 }
 
-const NUM_BANDS = 36;
+const NUM_BANDS = EQ_BAND_COUNT;
 
-/** Standard-Frequenzen (1/3-Oktav-Raster 20 Hz–20 kHz), falls eine Band-Message ohne freq kommt. */
-const DEFAULT_FREQS = Array.from({ length: NUM_BANDS }, (_, i) =>
-  Math.round(20 * Math.pow(10, (i * 3) / 35)),
-);
+/** Standardwerte je Band (SSOT), falls eine Band-Message ohne freq/q/type kommt. */
+const DEFAULT_FREQS = EQ_BANDS.map((b) => b.freq);
+const DEFAULT_QS = EQ_BANDS.map((b) => b.q);
+const DEFAULT_TYPES: FilterType[] = EQ_BANDS.map((b) => b.type);
 
 export class EqProcessor extends AudioWorkletProcessor {
   private bands: BandState[] = [];
@@ -41,9 +46,9 @@ export class EqProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     for (let i = 0; i < NUM_BANDS; i++) {
-      this.bands.push({ type: 'peaking', co: [1, 0, 0, 0, 0], z: [0, 0] });
+      this.bands.push({ type: DEFAULT_TYPES[i], co: [1, 0, 0, 0, 0], z: [0, 0] });
       this.bandFreq[i] = DEFAULT_FREQS[i];
-      this.bandQ[i] = 1;
+      this.bandQ[i] = DEFAULT_QS[i];
     }
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
@@ -66,10 +71,10 @@ export class EqProcessor extends AudioWorkletProcessor {
       // Volles 12-Band-Protokoll: fehlende Bänder werden flach (0 dB) gesetzt.
       for (let i = 0; i < NUM_BANDS; i++) {
         const b = m.bands[i] ?? {};
-        const type = (b.type as FilterType) ?? (i === 0 ? 'lowshelf' : i === NUM_BANDS - 1 ? 'highshelf' : 'peaking');
+        const type = (b.type as FilterType) ?? DEFAULT_TYPES[i];
         const gain = Number(b.gain ?? 0);
         const freq = Number(b.freq ?? DEFAULT_FREQS[i]);
-        const q = Number(b.q ?? 1);
+        const q = Number(b.q ?? DEFAULT_QS[i]);
         this.configure(i, type, gain, freq, q);
       }
     } else if (m.band !== undefined) {

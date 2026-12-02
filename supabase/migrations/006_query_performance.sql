@@ -17,7 +17,7 @@ create table if not exists public.ai_migrations (
 );
 
 insert into public.ai_migrations (version, description)
-values ('006', 'AI-Session-Tabellen + Indizes (WF-5)')
+values ('006_query_performance', 'AI-Session-Tabellen + Indizes (WF-5)')
 on conflict (version) do nothing;
 
 -- ----------------------------------------------------------------------------

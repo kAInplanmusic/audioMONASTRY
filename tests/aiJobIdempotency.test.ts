@@ -82,10 +82,14 @@ describe('AI-Jobs – Idempotenz (AI-P1-004)', () => {
 
   it('Orchestrator: zweiter Aufruf mit gleichem Schlüssel führt den Provider nur einmal aus', async () => {
     let calls = 0;
+    // 'llm'/'nlu' laufen seit dem LlmRouter nicht mehr ueber die Provider-Liste
+    // (ProviderRouter.run -> llmRouter.complete); ein registrierter Provider
+    // greift dort nie. Die Idempotenz wird deshalb an einem Provider-Task
+    // geprueft - die Job-Logik ist fuer alle Tasks dieselbe.
     const fake: IAiProvider = {
       id: 'local',
       available: true,
-      canRun: (task) => task === 'nlu',
+      canRun: (task) => task === 'audio.analyze',
       estimateCostUsd: () => 0,
       run: async () => {
         calls += 1;
@@ -96,8 +100,8 @@ describe('AI-Jobs – Idempotenz (AI-P1-004)', () => {
 
     const req = {
       userId: 'u1',
-      task: 'nlu' as const,
-      model: 'qwen3-14b',
+      task: 'audio.analyze' as const,
+      model: 'dsp-analysis',
       input: { p: 1 },
       sessionId: 'sess-idem',
       idempotencyKey: 'orch-1',

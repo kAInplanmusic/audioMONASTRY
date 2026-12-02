@@ -18,7 +18,7 @@
 begin;
 
 insert into public.ai_migrations (version, description)
-values ('003', 'Prompt-/Eval-Indizes (konsolidiert aus database/ai_migration_003.sql)')
+values ('009_prompt_eval_indexes', 'Prompt-/Eval-Indizes (konsolidiert aus database/ai_migration_003.sql)')
 on conflict (version) do nothing;
 
 create index if not exists idx_system_prompts_plugin_id

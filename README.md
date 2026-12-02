@@ -301,7 +301,7 @@ der Mixer allein erzeugt keinen Ton, die Ausgabe bleibt im Ruhezustand still.
 | 10 | `sound` | soundMONK | Klangerzeugung und Sounddesign |
 | 11 | `stem` | stemMONK | Stem-Trennung und -Analyse |
 | 12 | `spatial` | spatialMONK | Räumlichkeit: Positionierung, 2.1/N.x, HRTF |
-| 13 | `eq` | eqMONK | Parametrischer EQ |
+| 13 | `eq` | eqMONK | Parametrischer 12-Band-EQ (SSOT `shared/eqBands.ts`, gilt auch für Worklet und Backend-/PA-EQ) |
 | 14 | `dsp` | dspMONK | Verarbeitungsknoten und DSP-Ketten |
 | 15 | `master` | masterMONK | Dynamik, Limiting, Loudness, PDC |
 | 16 | `record` | recordMONK | Aufnahme, Bounce, Export, Offline-Rendern |

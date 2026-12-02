@@ -109,6 +109,7 @@ You are tasked with maintaining, improving, or developing the following plugin e
 
 ### #7 Equalizer (EQ)
 * *Status:* Finished. Maintain API stability and visual integration.
+* **Bandzahl (Betreiber 2026-12-02):** appweit genau 12 Bänder. Einzige Quelle: `shared/eqBands.ts` (Frequenz, Güte, Typ, Monitor-Projektion). Oberfläche, Worklet, Engine, Adapter und Backend-/PA-EQ lesen von dort; keine eigenen Bandlisten.
 
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.

@@ -11,6 +11,7 @@ import { CircuitBreaker } from './circuitBreaker';
 import { GPU_ROLE_LIST, auditRoleEndpointIds } from './endpointRegistry';
 import { isPreemptionError } from './podJobQueue';
 import { VastProvider } from './vastProvider';
+import { isPseudoGpuFallback } from '../aiGate';
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 
 // ---------------------------------------------------------------------------
@@ -77,8 +78,13 @@ class PseudoGpuProvider implements IAiProvider {
   readonly id = 'pseudoGpu' as const;
 
   get available(): boolean {
-    // Immer verfuegbar - CPU-basierter Fallback
-    return !isPseudoGpuFallback();
+    // AUDIT-2026-12-02: NUR im Modus "AI simulation" (pseudo-gpu). Vorher war die
+    // Bedingung vertauscht (`!isPseudoGpuFallback()`): im Modus "AI on" stand
+    // dieser Provider als erster Kandidat vor der Vast-Flotte und beantwortete
+    // Song-/TTS-/Analyse-Auftraege mit "unavailable"-Platzhaltern, ohne dass ein
+    // Pod je gefragt wurde. Im Simulationsmodus dagegen war er abgeschaltet.
+    // Spiegelbild zu VastProvider.available (dort: pseudo-gpu -> nicht verfuegbar).
+    return isPseudoGpuFallback();
   }
 
   canRun(task: AiTask): boolean {
@@ -394,13 +400,8 @@ class PseudoGpuProvider implements IAiProvider {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Hilfsfunktion: Pseudo-GPU-Fallback-Aktivierung
-// ---------------------------------------------------------------------------
-function isPseudoGpuFallback(): boolean {
-  const mode = process.env?.AI_MODE?.toLowerCase() ?? '';
-  return mode === 'pseudo-gpu' || mode === 'pseudogpu' || mode === 'pseudo_gpu';
-}
+// Pseudo-GPU-Modus: eine Quelle fuer alle Provider (aiGate.getAiOperatingMode,
+// liest AI_MODE/AI_OPERATING_MODE und Laufzeit-Umschaltung ueber aiMONK).
 
 // ---------------------------------------------------------------------------
 // Router

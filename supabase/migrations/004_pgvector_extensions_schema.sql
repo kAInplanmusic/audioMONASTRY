@@ -17,7 +17,7 @@ begin;
 
 -- Registriere Migration 004
 insert into public.ai_migrations (version, description)
-values ('004', 'pgvector extension in extensions schema (Lint 0014 compliance)')
+values ('004_pgvector_extensions_schema', 'pgvector extension in extensions schema (Lint 0014 compliance)')
 on conflict (version) do nothing;
 
 -- ============================================================================
@@ -51,7 +51,7 @@ commit;
 -- ============================================================================
 -- ROLLBACK (nur manuell und bewusst ausführen – niemals automatisch):
 --   drop schema if exists extensions cascade;
---   delete from public.ai_migrations where version = '004';
+--   delete from public.ai_migrations where version in ('004', '004_pgvector_extensions_schema');
 -- ============================================================================
 
 -- ============================================================================

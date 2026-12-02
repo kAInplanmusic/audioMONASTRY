@@ -42,7 +42,7 @@ begin;
 
 -- Registriere Migration 007
 insert into public.ai_migrations (version, description)
-values ('007', 'Audio-Embedding-Space (CLAP 512-dim) für dropMONK-Sample-Suche')
+values ('010_audio_embeddings', 'Audio-Embedding-Space (CLAP 512-dim) für dropMONK-Sample-Suche')
 on conflict (version) do nothing;
 
 -- pgvector sicherstellen (falls Migration 004 noch nicht gelaufen ist)

@@ -34,5 +34,5 @@
 drop table if exists public.library_links cascade;
 
 insert into public.ai_migrations (version, description)
-values ('012', 'DB-P3-001: Tabelle library_links entfernt (0 Codepfade, 0 Zeilen) - Definition bleibt in 012 wiederherstellbar')
+values ('015_drop_library_links', 'DB-P3-001: Tabelle library_links entfernt (0 Codepfade, 0 Zeilen) - Definition bleibt in 012 wiederherstellbar')
 on conflict (version) do nothing;

@@ -4,26 +4,29 @@ import { audioEngine } from '../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
+import { EQ_BAND_COUNT, EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
  * =========================================================================
- * 36-Band-Para-EQ in einer kompakten Zeile:
+ * 12-Band-Para-EQ in einer kompakten Zeile (SSOT shared/eqBands.ts, appweit
+ * 12 Bänder; bis 2026-12-02 waren es hier 36):
  * - links Preset · A/B-Vergleich · FLAT · Bypass
  * - Mitte farbige ECHTE Frequenzgang-Kurve (RBJ-Biquad-Magnitude) mit
  *   Bandpunkten über dem Analyzer (Fan-out-Tap am Ausgang), darunter die
- *   36 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
+ *   12 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
  * - rechts Werte des gewählten Bands (Gain, Q, Typ)
  * Stand in der Session (`writePluginSettings('eq', …)`).
  */
 
-const BAND_COUNT = 36;
+const BAND_COUNT = EQ_BAND_COUNT;
 
-const BANDS = Array.from({ length: BAND_COUNT }, (_, i) => {
-  const freq = Math.round(20 * Math.pow(10, (i * 3) / 35));
+const BANDS = EQ_BANDS.map(({ freq, q, type }) => {
   const label = freq < 1000 ? `${freq}Hz` : `${(freq / 1000).toFixed(1).replace(/\.0$/, '')}kHz`;
-  return { freq, label, type: 'BAND' };
+  return { freq, label, q, type };
 });
+/** Standard-Güte je Band (SSOT). */
+const DEFAULT_QS = BANDS.map((b) => b.q);
 
 const PRESETS_12: Record<string, { label: string; gains: number[] }> = {
   FLAT:    { label: 'Flat',      gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
@@ -36,13 +39,8 @@ const PRESETS_12: Record<string, { label: string; gains: number[] }> = {
   SMART:   { label: 'AI-Smart',  gains: [1, 2, 2, 1, 0, -1, 0, 1, 2, 2, 1, 1] },
 };
 
-/** Expandiert ein 12-Punkt-Preset auf 36 Bänder (nächster Nachbar). */
-const expandGains = (g12: number[]): number[] =>
-  BANDS.map((_, i) => g12[Math.min(g12.length - 1, Math.round((i * (g12.length - 1)) / (BAND_COUNT - 1)))]);
-
-const PRESETS: Record<string, { label: string; gains: number[] }> = Object.fromEntries(
-  Object.entries(PRESETS_12).map(([k, v]) => [k, { label: v.label, gains: expandGains(v.gains) }]),
-);
+/** Presets sind direkt 12 Werte (eins je SSOT-Band). */
+const PRESETS: Record<string, { label: string; gains: number[] }> = PRESETS_12;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const round01 = (v: number) => Math.round(v * 10) / 10;
@@ -103,7 +101,7 @@ function biquadDb(c: Biquad, f: number, fs: number): number {
 
 
 type BandType = 'lowshelf' | 'highshelf' | 'peaking';
-const bandType = (i: number): BandType => (i === 0 ? 'lowshelf' : i === BANDS.length - 1 ? 'highshelf' : 'peaking');
+const bandType = (i: number): BandType => BANDS[i]?.type ?? 'peaking';
 const BAND_TYPE_LABEL: Record<BandType, string> = { lowshelf: 'Low-Shelf', highshelf: 'High-Shelf', peaking: 'Glocke' };
 
 /** Koeffizienten aller Bänder einmal je Änderung berechnen. */
@@ -207,7 +205,10 @@ function VFader({ value, onChange, disabled, selected, onSelect, label, hue }: {
 // ---------------------------------------------------------------------------
 
 type AbStore = { gains: number[]; qs: number[] };
-const isBandArray = (v: unknown): v is unknown[] => Array.isArray(v) && v.length === BAND_COUNT;
+/** Gespeicherte Bandwerte auf 12 Bänder bringen (alte 36er-Stände werden abgebildet). */
+const toGains = (v: unknown): number[] => toEqBandValues(v, 0);
+const toQs = (v: unknown): number[] => toEqBandValues(v, Number.NaN).map((q, i) => (Number.isFinite(q) && q > 0 ? q : DEFAULT_QS[i]));
+const isBandArray = (v: unknown): v is unknown[] => Array.isArray(v) && (v.length === BAND_COUNT || v.length === 36);
 
 export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const { lockStatus } = usePluginState('eq', 'PRO');
@@ -221,11 +222,11 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
-        const gains = Array.isArray(parsed.gains) && parsed.gains.length === BAND_COUNT ? parsed.gains.map(Number) : BANDS.map(() => 0);
-        const qs = Array.isArray(parsed.qs) && parsed.qs.length === BAND_COUNT ? parsed.qs.map(Number) : BANDS.map(() => 1);
+        const gains = toGains(parsed.gains);
+        const qs = toQs(parsed.qs);
         const o = parsed.ab?.other;
         const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
-          ? { gains: o.gains.map(Number), qs: o.qs.map(Number) } : null;
+          ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
         const slot: 'A' | 'B' = parsed.ab?.slot === 'B' ? 'B' : 'A';
         return { gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other };
       }
@@ -234,7 +235,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   });
   const [power, setPower] = useState(loadedEqState?.power ?? true);
   const [gainValues, setGainValues] = useState<number[]>(loadedEqState?.gains ?? BANDS.map(() => 0));
-  const [qValues, setQValues] = useState<number[]>(loadedEqState?.qs ?? BANDS.map(() => 1));
+  const [qValues, setQValues] = useState<number[]>(loadedEqState?.qs ?? DEFAULT_QS);
   // A/B-Vergleich: aktiver Slot + Stand des anderen Slots (beides in der Session).
   const [abSlot, setAbSlot] = useState<'A' | 'B'>(loadedEqState?.slot ?? 'A');
   const [abOther, setAbOther] = useState<AbStore | null>(loadedEqState?.other ?? null);
@@ -290,7 +291,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   const flatten = () => {
     const flat = BANDS.map(() => 0);
-    const flatQ = BANDS.map(() => 1);
+    const flatQ = DEFAULT_QS;
     setGainValues(flat);
     setQValues(flatQ);
     lastGainsRef.current = flat;
@@ -363,7 +364,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     let raf = 0;
 
     const stroke = ctx.createLinearGradient(0, 0, w, 0);
-    for (let i = 0; i < BAND_COUNT; i += 5) stroke.addColorStop(xOf(BANDS[i].freq) / w, `hsl(${bandHue(i)} 90% 62%)`);
+    for (let i = 0; i < BAND_COUNT; i += 2) stroke.addColorStop(xOf(BANDS[i].freq) / w, `hsl(${bandHue(i)} 90% 62%)`);
     stroke.addColorStop(1, `hsl(${bandHue(BAND_COUNT - 1)} 90% 62%)`);
 
     const draw = (now: number) => {
@@ -492,7 +493,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         <AmToggle on={power} onClick={togglePower} disabled={lockedByOther} ariaLabel={power ? 'EQ deaktivieren' : 'EQ aktivieren'}>
           {power ? 'EQ AN' : 'BYPASS'}
         </AmToggle>
-        <span className="am-hint am-mono">{power ? `36 Bänder · Peak ${activeBandGain} dB` : 'BYPASS'}</span>
+        <span className="am-hint am-mono">{power ? `${BAND_COUNT} Bänder · Peak ${activeBandGain} dB` : 'BYPASS'}</span>
       </AmCard>
 
       <AmCard title="Frequenzgang · 20 Hz – 20 kHz" style={{ flex: 1, minWidth: 'min(460px, 100%)' }}
@@ -513,7 +514,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
           onPointerUp={() => { canvasDrag.current = false; }}
           onPointerCancel={() => { canvasDrag.current = false; }}
         />
-        <div className="am-eqbank" role="group" aria-label="36 Band-Fader">
+        <div className="am-eqbank" role="group" aria-label={`${BAND_COUNT} Band-Fader`}>
           {BANDS.map((b, idx) => (
             <VFader key={idx} label={b.label} hue={bandHue(idx)} value={gainValues[idx]} selected={idx === sel} onSelect={() => setSel(idx)}
               onChange={(v) => handleGainChange(idx, v)} disabled={faderOff} />

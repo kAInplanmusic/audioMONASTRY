@@ -11,7 +11,7 @@ begin;
 
 -- Registriere Migration 005
 insert into public.ai_migrations (version, description)
-values ('005', 'Semantische Bibliotheks-Suche: sample_embeddings + match_samples-RPC')
+values ('005_library_embeddings', 'Semantische Bibliotheks-Suche: sample_embeddings + match_samples-RPC')
 on conflict (version) do nothing;
 
 -- pgvector sicherstellen (falls Migration 004 noch nicht gelaufen ist)
