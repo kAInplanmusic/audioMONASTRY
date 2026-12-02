@@ -60,6 +60,8 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - KI ist per Einstellung abschaltbar; dann laufen nur die Hetzner-Server und kein GPU-Aufruf.
 - Kostenrahmen: GPU-Flotte ≤ 8 €/h (≤ 2 €/h je GPU, Betriebsziel 5–7,5 €/h), Gesamt inkl. Hetzner ≤ 10 €/h, Storage/Snapshots ≤ 5 €/Monat, max. 5 Hetzner-Server, 50 € je Testsession (R5). Löschen statt Stoppen ist Standard.
 - Locks und Delegation: B2B-Lock je Plugin, mixerMONK immer an mit genau einem Halter; R5-Delegation nur mit einem Koordinator. Redis-Freigabe und -Übergabe laufen atomar (Lua); Delegation und DJ-Übernahme sind bei geteiltem Lock-Backend fail-closed gesperrt.
+- Quellen und Grenzen (Abgleich mit DJ-, DAW- und EQ-Software, 2026-11-16, bestätigt 2026-12-02): Keine Streaming-Kataloge (Spotify, Apple Music, TIDAL) als Quelle für Stems, Bounce oder Aufnahme (DRM, Nutzungsbedingungen). Kein Hosting fremder VST3/AU-Plugins und keine systemweiten Eingriffe oder exklusiven Treiber; die App läuft im Browser. Datensätze Dritter (z. B. AutoEQ, OPRA) erst nach Eintrag in `docs/LICENSE_EXTERNAL_RESOURCES.md`.
+- Filter und Latenz: Standard sind latenzfreie IIR-Filter (Minimum Phase). Filter mit eigener Latenz (Linear Phase, lange FIR) nur mit gemeldeter und ausgeglichener Latenz (PDC), bevorzugt im Offline-Bounce (Live-Mandat, AGENTS.md 1.3).
 - Wartungsschalter `KILL_SWITCH`/`MAINTENANCE_MODE`: beim Start gelesen, sperrt `/api/*`, neue Socket-Verbindungen und Pod-Wake; bestehende Sockets bleiben (Details `docs/OPS_RUNBOOK.md`).
 
 **Prüfketten**
