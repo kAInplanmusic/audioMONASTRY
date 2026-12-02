@@ -132,3 +132,18 @@ describe('R17 DJ takeover — scenarios A–E', () => {
     expect(lastState.modules.eq?.state).toBe('ON');
   });
 });
+describe('AUDIT-2026-12-02: Takeover nur mit prozesslokalem Lock-Backend', () => {
+  it('lehnt neue Anfragen fail-closed ab, wenn mehrere Instanzen das Lock-Backend teilen', async () => {
+    const locks = new Map<string, string>([['mixer', 'dj'], ['eq', 'holder']]);
+    const coordinator = new PluginTakeoverCoordinator({
+      ownerOf: (id) => locks.get(id) ?? null,
+      isMember: () => true,
+      transfer: () => ({ ok: true }),
+      acquire: () => ({ ok: true }),
+      release: () => true,
+      singleCoordinator: () => false,
+    });
+    expect(await coordinator.request('dj', 'eq')).toEqual({ outcome: 'denied', reason: 'shared-lock-backend' });
+    expect(locks.get('eq')).toBe('holder');
+  });
+});

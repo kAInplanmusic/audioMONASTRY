@@ -75,7 +75,7 @@ import {
   tokenFromQueryString,
 } from './server/mediaAccess.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
-import { registerLegalRoutes } from './server/legalPages.ts';
+import { legalStartupWarning, registerLegalRoutes } from './server/legalPages.ts';
 import { isAppActivityRequest } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
@@ -764,14 +764,21 @@ app.use('/api/ai/agent/runs', agentLimiter);
 // Erreichbar bleiben bewusst `/api/health` und `/api/metrics` (sonst sieht das
 // Monitoring "abgestuerzt" statt "absichtlich in Wartung") und der
 // CSP-Meldeweg. SPA/Assets und der Medienweg werden weiter ausgeliefert, damit
-// der Nutzer eine erklaerende Oberflaeche sieht. Socket.io bleibt unberuehrt:
-// bestehende Sessions duerfen ihren Zustand spiegeln, neue Arbeit entsteht nur
-// ueber /api/*.
+// der Nutzer eine erklaerende Oberflaeche sieht. Socket.io: BESTEHENDE
+// Verbindungen bleiben, damit Sessions ihren Zustand spiegeln und speichern
+// koennen (Session-/Persistenz-Mutationen ueber den Socket laufen also weiter);
+// NEUE Socket-Verbindungen lehnt der Handshake mit `maintenance` ab
+// (AUDIT-2026-12-02, `maintenanceActive` in server/realtime.ts).
+//
+// Der Schalter wird genau EINMAL beim Start gelesen und von allen drei Wegen
+// (HTTP-Sperre, Socket-Handshake, Pod-Wake) geteilt. Ein- und Ausschalten
+// braucht deshalb einen Neustart; einen Halb-Zustand (Wake gesperrt, /api/*
+// offen) gibt es nicht mehr.
 // ---------------------------------------------------------------------------
 const killSwitchOn = isKillSwitchActive(process.env);
 // FLEET-P1-001: Socket.io laeuft im Wartungszustand weiter - ohne diesen Hook
-// wuerde ein Session-Start trotzdem RunPod-Pods wecken.
-setPodWakeKillSwitch(() => isKillSwitchActive(process.env));
+// wuerde ein Session-Start trotzdem Pods wecken.
+setPodWakeKillSwitch(() => killSwitchOn);
 // FLEET-P1-012: Auto-Stop der Pods – erst Session-Checkpoint (Persistenz +
 // geprüfter Snapshot), dann Terminate; Fehler gehen über die bestehende
 // Alarmzustellung (kritisch → auch im Ruhe-Modus sofort).
@@ -1134,6 +1141,10 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
   // oder erfundene Anschrift zu behaupten.
   // ---------------------------------------------------------------------------
   registerLegalRoutes(app, process.env as Record<string, string | undefined>);
+  if (isProductionEnv) {
+    const legalWarning = legalStartupWarning(process.env as Record<string, string | undefined>);
+    if (legalWarning) console.error(legalWarning);
+  }
 
   // ---------------------------------------------------------------------------
   // PROD-P1-006: Zugriffsschutz fuer die Demo-Tracks unter /music.
@@ -1283,6 +1294,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     onPluginActivity: (pluginId) => {
       onPluginActivity(pluginId)?.catch(() => { /* geloggt in podStartTriggers */ });
     },
+    // AUDIT-2026-12-02: Wartungszustand sperrt neue Socket-Verbindungen.
+    maintenanceActive: () => killSwitchOn,
   });
   serverIo = hub.io;
   realtimeHub = hub;

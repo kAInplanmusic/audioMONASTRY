@@ -15,7 +15,7 @@ import type { IProcessingContext } from './types';
 
 /**
  * RT-AUDIT-P2-021: EINZIGE Quelle der Mixer-Kanalzahl. Entscheidung (siehe
- * MASTERTODOENDE.json/architectureDecisions): 8 Kanäle, UI = zwei Bänke à 4.
+ * SSOT.md, Kapitel 2): 8 Kanäle, UI = zwei Bänke à 4.
  * Keine zweite Kanalliste anlegen – alles leitet von hier ab.
  */
 export const V2_CHANNELS = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'] as const;

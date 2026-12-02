@@ -1,6 +1,6 @@
 # Block 2 — die fünf Angriffe, mit Messwerten (2026-09-23)
 
-Bezug: `MASTERTODOENDE.json` → `SEC-P2-004`. Dieses Dokument beantwortet die drei
+Bezug: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → `SEC-P2-004`. Dieses Dokument beantwortet die drei
 Angriffe, die nach Iteration 4 noch offen waren (1, 2, 5). Die Angriffe 3 und 4
 sind in Iteration 4 gehärtet und belegt worden (siehe Audit-Report §9.2).
 

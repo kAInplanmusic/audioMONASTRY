@@ -80,5 +80,5 @@ grant execute on function public.rls_contract_report() to service_role;
 
 -- Nachweis in der Migrationstabelle.
 insert into public.ai_migrations (version, description)
-values ('011', 'DB-P2-002: rls_contract_report() - RLS-Zustand live abfragbar (nur service_role)')
+values ('014_rls_contract_report', 'DB-P2-002: rls_contract_report() - RLS-Zustand live abfragbar (nur service_role)')
 on conflict (version) do nothing;

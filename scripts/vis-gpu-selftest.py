@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GPU-Selbsttest des vis-Renderers (laeuft AUF der gemieteten Maschine, nicht im Repo-CI).
 
-Klaert die offenen Fragen aus docs/VIS_RENDERER_PLAN.md mit Messwerten:
+Klaert die offenen Fragen aus TODO.md (Abschnitt 4, Phase V) mit Messwerten:
   1. Nutzt Chromium die GPU fuer WebGL (nicht SwiftShader)? Welche Startoptionen helfen?
   2. Kodiert h264_nvenc, und wie schnell?
   3. Was kostet jeder der 25 Effekte in 1080p (ms/Frame), mit Bildern UND Clips?

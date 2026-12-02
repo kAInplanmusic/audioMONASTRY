@@ -47,10 +47,6 @@ function codeReferences(): Reference[] {
     'README.md', 'AGENTS.md',
     ':(exclude)node_modules/**',
     ':(exclude)dist/**',
-    // Die SSOT fuehrt in `files`/`source`/`reports` HISTORISCHE Pfade ihrer
-    // Tickets (Audit-Regel: Vergangenes wird nicht umgeschrieben); sie ist
-    // Ticket-Historie und keine Aussage "diese Doku gibt es".
-    ':(exclude)MASTERTODOENDE.json',
     // Kanonische historische Mess-/Konsolenbelege sind ebenfalls Daten, kein
     // aktiver Codeverweis. Ihr exaktes Schema wird separat geprueft; der
     // Legacy-Guard prueft, dass App-/Deploy-Quellen sie nicht anschliessen.

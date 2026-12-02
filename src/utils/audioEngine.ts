@@ -131,6 +131,7 @@ import { checkRoutingConnection, routingTrackToChannel } from '../core/audio/rou
 import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
+import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../shared/eqBands';
 
 export { pluginAudioChannels };
 
@@ -1573,26 +1574,26 @@ class AudioEngine {
     const rawBands: any[] = params?.bands ?? [];
     if (!Array.isArray(rawBands)) return;
 
-    const DEFAULT_EQ_FREQS = [30, 60, 120, 250, 500, 1000, 2000, 4000, 6000, 8000, 12000, 16000];
-
-    // Immer 12 Bänder normalisieren – fehlende Bänder werden flach (0 dB),
-    // damit der Worklet keine veralteten Filter-Zustände behält.
-    const bands = DEFAULT_EQ_FREQS.map((f, i) => {
+    // Immer genau die 12 SSOT-Bänder (shared/eqBands.ts) – fehlende Bänder
+    // werden flach (0 dB), damit kein veralteter Filter-Zustand bleibt.
+    // AUDIT-2026-12-02: vorher eine eigene Frequenzliste (30…16000 Hz), und eine
+    // 36-Band-Oberfläche lieferte hier nur ihre ersten 12 Bänder (20–200 Hz).
+    const bands = EQ_BANDS.map((d, i) => {
       const b = rawBands[i] ?? {};
       const gain = Number(b.gain ?? 0);
-      const freq = Number(b.freq ?? f);
-      const q = Number(b.q ?? 1);
-      const type = (b.type as string) ?? (i === 0 ? 'lowshelf' : i === 11 ? 'highshelf' : 'peaking');
-      return { freq: Number.isFinite(freq) ? freq : f, gain: Number.isFinite(gain) ? gain : 0, q: Number.isFinite(q) ? q : 1, type };
+      const freq = Number(b.freq ?? d.freq);
+      const q = Number(b.q ?? d.q);
+      const type = (b.type as string) ?? d.type;
+      return { freq: Number.isFinite(freq) ? freq : d.freq, gain: Number.isFinite(gain) ? gain : 0, q: Number.isFinite(q) ? q : d.q, type };
     });
 
-    // RT-AUDIT-P2-020: Der frühere 12-Band-`eqNode`-Worklet war nie verbunden –
-    // die 12-Band-Daten werden nicht mehr gesendet. Die App nutzt den
-    // V2-Master-EQ (Low/Mid/High) im AudioWorklet.
+    // RT-AUDIT-P2-020: Der frühere 12-Band-`eqNode`-Worklet war nie verbunden.
+    // Der lokale V2-Monitor (Cue-Pfad, nicht die PA) hat einen Low/Mid/High-
+    // Regler; welche der 12 Bänder ihn speisen, steht in der SSOT.
     this.v2LiveSink.setMasterEq(
-      bands[0]?.gain ?? 0,
-      bands[5]?.gain ?? 0,
-      bands[11]?.gain ?? 0,
+      bands[EQ_MONITOR_BAND_INDEX.low]?.gain ?? 0,
+      bands[EQ_MONITOR_BAND_INDEX.mid]?.gain ?? 0,
+      bands[EQ_MONITOR_BAND_INDEX.high]?.gain ?? 0,
     );
   }
   public updateMasterMe(params: any) {

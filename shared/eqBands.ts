@@ -1,0 +1,95 @@
+/**
+ * audioMONASTRY · EQ-Bänder – Single Source of Truth (Betreiber 2026-12-02)
+ * ========================================================================
+ * Der EQ hat appweit genau 12 Bänder. Diese Datei ist die einzige Stelle, an
+ * der Anzahl, Standardfrequenzen, Güte und Filtertyp stehen. Alle Schichten
+ * lesen von hier:
+ *
+ *   - Backend-Main / PA      server/backendMainProcessors.ts (MASTER_EQ_BANDS)
+ *   - Browser-Worklet        src/audio/worklets/eqProcessor.ts
+ *   - eqMONK-Oberfläche      src/components/EQPluginTerminal.tsx
+ *   - Engine / Adapter       src/utils/audioEngine.ts, src/plugins/adapters/EqPluginAdapter.ts
+ *
+ * Die Werte sind die des Backend-EQs, weil die PA ihn hört (Architektur ab
+ * v1.0.0: Main-Sound wird im Backend gerendert). Es ist ein parametrischer EQ:
+ * Frequenz und Güte sind je Band Startwerte, keine festen Raster.
+ *
+ * Bis 2026-12-02 führten eqMONK-Oberfläche und Worklet 36 Bänder (1/3-Oktave),
+ * Engine und Adapter eine zweite 12er-Liste mit anderen Frequenzen. Gespeicherte
+ * 36er-Stände werden über `toEqBandValues` auf die 12 Bänder abgebildet.
+ *
+ * Keine Abhängigkeiten: die Datei wird ins AudioWorklet gebündelt.
+ */
+
+export const EQ_BAND_COUNT = 12;
+
+export type EqBandType = 'lowshelf' | 'peaking' | 'highshelf';
+
+export interface EqBandDefault {
+  readonly freq: number;
+  readonly q: number;
+  readonly type: EqBandType;
+}
+
+/** Die 12 Bänder (masterMONK-Preset "techno_club.tone_shift"). */
+export const EQ_BANDS: readonly EqBandDefault[] = Object.freeze([
+  { freq: 40, q: 1.5, type: 'lowshelf' },
+  { freq: 80, q: 2.0, type: 'peaking' },
+  { freq: 150, q: 2.5, type: 'peaking' },
+  { freq: 300, q: 2.0, type: 'peaking' },
+  { freq: 500, q: 1.0, type: 'peaking' },
+  { freq: 1000, q: 1.5, type: 'peaking' },
+  { freq: 2500, q: 2.0, type: 'peaking' },
+  { freq: 4000, q: 1.5, type: 'peaking' },
+  { freq: 8000, q: 1.0, type: 'highshelf' },
+  { freq: 12000, q: 1.0, type: 'highshelf' },
+  { freq: 16000, q: 1.0, type: 'peaking' },
+  { freq: 20000, q: 1.0, type: 'peaking' },
+] as const);
+
+/** Gain-Grenzen je Band (dB), überall gleich. */
+export const EQ_GAIN_MIN_DB = -24;
+export const EQ_GAIN_MAX_DB = 24;
+
+/**
+ * Der lokale V2-Monitor (Cue-Pfad im Browser, nicht die PA) hat nur einen
+ * Low/Mid/High-Klangregler. Diese Bänder speisen ihn.
+ */
+export const EQ_MONITOR_BAND_INDEX = Object.freeze({ low: 0, mid: 5, high: 9 } as const);
+
+/** Frequenz des früheren 36-Band-Rasters (1/3-Oktave 20 Hz – 20 kHz). */
+export function legacyThirdOctaveFreq(index: number): number {
+  return Math.round(20 * Math.pow(10, (index * 3) / 35));
+}
+
+const LEGACY_BAND_COUNT = 36;
+
+/**
+ * Bandwerte (Gain oder Q) auf genau 12 Einträge bringen.
+ *  - 12 Werte: übernommen (nicht-finite Werte -> `fill`)
+ *  - 36 Werte (alter Stand): je SSOT-Band der Wert des frequenznächsten Altbands
+ *  - alles andere: `fill` für alle Bänder
+ */
+export function toEqBandValues(values: unknown, fill: number): number[] {
+  if (!Array.isArray(values)) return EQ_BANDS.map(() => fill);
+  const nums = values.map((v) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fill;
+  });
+  if (nums.length === EQ_BAND_COUNT) return nums;
+  if (nums.length === LEGACY_BAND_COUNT) {
+    return EQ_BANDS.map((band) => {
+      let best = 0;
+      let bestDistance = Infinity;
+      for (let i = 0; i < LEGACY_BAND_COUNT; i++) {
+        const distance = Math.abs(Math.log(legacyThirdOctaveFreq(i) / band.freq));
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = i;
+        }
+      }
+      return nums[best];
+    });
+  }
+  return EQ_BANDS.map(() => fill);
+}

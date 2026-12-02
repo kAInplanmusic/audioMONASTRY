@@ -22,4 +22,4 @@ For each of four independent users: retain the user's existing monitor selection
 - [ ] Verify typecheck, lint, unit, build, E2E; record logs. No test execution or live functionality claimed by this planning document.
 
 ## Scope control
-The larger `spatialMONK_VIRTUAL_BINAURAL_IMPLEMENTATION_PLAN.md` describes other requested work (virtual 32-channel visualizer and hardware adapters). This document governs **this particular feature**. Do not schedule duplicate monitor or Visuals Out implementation.
+The larger `../../TODO.md` describes other requested work (virtual 32-channel visualizer and hardware adapters). This document governs **this particular feature**. Do not schedule duplicate monitor or Visuals Out implementation.

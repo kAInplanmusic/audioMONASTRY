@@ -1,7 +1,7 @@
 /**
  * eqMONK · Rack-Modul (Brücke)
  * ============================
- * Die EQ-Oberfläche gibt es genau einmal: `EQPluginTerminal` (36-Band-Para-EQ
+ * Die EQ-Oberfläche gibt es genau einmal: `EQPluginTerminal` (12-Band-Para-EQ, SSOT shared/eqBands.ts
  * mit Kurve, Fadern, A/B und Session-Persistenz über `writePluginSettings('eq', …)`).
  *
  * Der frühere 6-Band-Eigenbau an dieser Stelle war ein zweiter, abweichender EQ.

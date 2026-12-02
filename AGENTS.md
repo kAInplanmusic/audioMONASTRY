@@ -61,7 +61,7 @@ Betreiberzitat: „205a43a (MoaAssistant zusätzlich für biblio/spatial/master)
 
 Neue Betreiber-Zielsemantik: „OFF und KI geben den Lock frei.“ Der Iststand oben beschreibt noch den behaltenen Lock und ist dafür **nicht umgesetzt**. Nötig ist getrennte serverattestierte KI-Delegation mit kanonischem Plugin, delegierendem Nutzer und widerrufbarer Generation; der freigegebene menschliche Lock darf keinen halterlosen globalen Lauf erzeugen. aiMONK bleibt separat, manuell auf Anforderungen; kleines LLM und erweiterter Kontext ausschließlich für selbst autorisierte KI-Plugins sind Betreiberziel, keine hier nachgewiesene neue Modell-/Kontextimplementierung.
 
-`cdb0644` mit OFF/ON/AI bleibt laut Betreiber ausdrücklich bestehen (`R4-P2-UI-PROJECTION`); OFF/STBY/ON liegt nur im BACKLOG-Abschnitt von DEPLOY_TODO.md. Keine erneute UI-Projektionsänderung.
+`cdb0644` mit OFF/ON/AI bleibt laut Betreiber ausdrücklich bestehen (`R4-P2-UI-PROJECTION`); OFF/STBY/ON liegt nur im BACKLOG-Abschnitt von TODO.md. Keine erneute UI-Projektionsänderung.
 
 ### Runde 5 – widerrufbare KI-Delegation (2026-11-13)
 Die oben dokumentierte Runde-4-Sperre ist historisch. Der Betreiber hat den Race-Fix und die getrennte Delegation ausdrücklich beauftragt: „OFF und KI geben Lock frei. KI übernimmt wie ein anderer User, widerrufbar, ohne den menschlichen Lock zu blockieren.“ Belege: `R5-P1-RACE-FIX`, `R5-P2-VERIFY`, `R5-P2-REAL-SIGNALING`.
@@ -73,7 +73,7 @@ Betriebsgrenze: Die Delegationsablage ist absichtlich flüchtig und an **einen**
 ### 2.3 AI-Flotte (Abgleich 2026-11-13)
 FLUX/Wan/Trainingsstarter endgültig entfernt am 2026-11-13 auf Betreiberentscheidung. Grund: nur ein Visuals-Live-Renderer aus vorhandenen Medien. Kein Ersatz geplant. Freeze-Ausnahme abgeschlossen; Belege `LIVE-T0-DECISION`, `R3-T0C-FINAL-REMOVAL`.
 
-Der konfigurierte GPU-Provider ist Vast (`deploy/gpu-provider.json`, Dispatcher `scripts/gpu-pods.py`); die frühere RunPod-Starttabelle ist keine aktuelle Betriebsspezifikation. Aktueller Produktionsbestand ausschließlich: `docs/SERVER_FLEET.md`. Konfigurationsquellen, Startbedingungen und offene Readiness-Nachweise: `docs/AI_FLEET_STARTPLAN.md`. Fehlender Inventarzugang belegt keine leere Flotte.
+Der konfigurierte GPU-Provider ist Vast (`deploy/gpu-provider.json`, Dispatcher `scripts/gpu-pods.py`); die frühere RunPod-Starttabelle ist keine aktuelle Betriebsspezifikation. Aktueller Produktionsbestand ausschließlich: `SSOT.md`. Konfigurationsquellen, Startbedingungen und offene Readiness-Nachweise: `SSOT.md`. Fehlender Inventarzugang belegt keine leere Flotte.
 
 ---
 
@@ -109,6 +109,7 @@ You are tasked with maintaining, improving, or developing the following plugin e
 
 ### #7 Equalizer (EQ)
 * *Status:* Finished. Maintain API stability and visual integration.
+* **Bandzahl (Betreiber 2026-12-02):** appweit genau 12 Bänder. Einzige Quelle: `shared/eqBands.ts` (Frequenz, Güte, Typ, Monitor-Projektion). Oberfläche, Worklet, Engine, Adapter und Backend-/PA-EQ lesen von dort; keine eigenen Bandlisten.
 
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.
@@ -160,6 +161,10 @@ Before submitting any Pull Request or completing a code generation task, verify:
    `SB_URL`/`SB_SERVICE_ROLE` fehlen). Welche Gates wo laufen (verify / ci.yml / nightly) und welche
    Secrets sie brauchen, steht in `docs/VERIFY_MATRIX.md`.
 5. Keys bleiben serverseitig – keine Secrets in Client-Code oder Bundles.
+6. Eine Aufgabenliste, eine Quelle der Wahrheit (seit 2026-12-02): offene Arbeit steht nur in
+   `TODO.md`, Architekturentscheidungen, Flotte, Kosten, Umgebungsvariablen und spatialMONK stehen nur
+   in `SSOT.md` (bzw. in den dort in Kapitel 1 genannten maschinenlesbaren Dateien). Keine neuen
+   To-do-, Status- oder SSOT-Dateien anlegen; Erledigtes aus `TODO.md` löschen (Historie in git).
 
 ---
 

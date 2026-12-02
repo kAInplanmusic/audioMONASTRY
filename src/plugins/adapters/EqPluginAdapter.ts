@@ -1,5 +1,6 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../../shared/eqBands';
 
 /** Band-Übergänge der Offline-Tonregelung (Ein-Pol): low | mid | high. */
 const LOW_SPLIT_HZ = 250;
@@ -82,20 +83,14 @@ export class EqPluginAdapter extends BasePluginAdapter {
     // EQ ist ein Master-Insert (insertScope: 'master'), kein Kanal-EQ.
     // Parameter low/mid/high werden von setParameter() gespeichert und von
     // onProcess() gelesen. Für den Online-Pfad an die Engine delegieren,
-    // korrekt gemapped auf die 3 Master-EQ-Bänder (low=0, mid=5, high=11).
-    const bandMap: Record<string, { index: number; type: string; freq: number }> = {
-      low: { index: 0, type: 'lowshelf', freq: 30 },
-      mid: { index: 5, type: 'peaking', freq: 1000 },
-      high: { index: 11, type: 'highshelf', freq: 16000 },
-    };
-    const b = bandMap[parameter.name];
-    if (!b) return;
-    const DEFAULT_EQ_FREQS = [30, 60, 120, 250, 500, 1000, 2000, 4000, 6000, 8000, 12000, 16000];
-    const bands = DEFAULT_EQ_FREQS.map((f, i) => ({
-      freq: f,
-      gain: i === b.index ? value : 0,
-      q: 1,
-      type: i === b.index ? b.type : (i === 0 ? 'lowshelf' : i === 11 ? 'highshelf' : 'peaking'),
+    // auf die SSOT-Bänder low/mid/high (shared/eqBands.ts, EQ_MONITOR_BAND_INDEX).
+    const index = EQ_MONITOR_BAND_INDEX[parameter.name as keyof typeof EQ_MONITOR_BAND_INDEX];
+    if (index === undefined) return;
+    const bands = EQ_BANDS.map((d, i) => ({
+      freq: d.freq,
+      gain: i === index ? value : 0,
+      q: d.q,
+      type: d.type,
     }));
     this.audio.updateToneShiftEQ({ bands });
   }

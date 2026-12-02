@@ -23,6 +23,14 @@ export interface TakeoverDeps {
   transfer: (pluginId: string, fromUserId: string, toUserId: string) => Promise<{ ok: boolean }> | { ok: boolean };
   acquire: (pluginId: string, userId: string) => Promise<{ ok: boolean }> | { ok: boolean };
   release: (pluginId: string, userId: string) => Promise<boolean> | boolean;
+  /**
+   * AUDIT-2026-12-02: Offene Anfragen, Cooldown und "taken from" liegen in
+   * diesem Prozess. Mit geteiltem Lock-Backend (Redis, mehrere Instanzen)
+   * koennte die Antwort auf einer anderen Instanz landen. Wie bei der
+   * R5-Delegation gilt dann fail-closed: liefert diese Funktion `false`, werden
+   * neue Uebernahme-Anfragen abgelehnt (`shared-lock-backend`).
+   */
+  singleCoordinator?: () => boolean;
   now?: () => number;
   timeoutMs?: number;
   cooldownMs?: number;
@@ -61,6 +69,7 @@ export class PluginTakeoverCoordinator {
 
   /** The DJ may ask for any canonical plugin except the mixer he already controls. */
   async request(requesterId: string, pluginId: string): Promise<{ outcome: 'pending' | TakeoverOutcome; requestId?: string; deadline?: number; reason?: string }> {
+    if (this.deps.singleCoordinator && !this.deps.singleCoordinator()) return { outcome: 'denied', reason: 'shared-lock-backend' };
     const dj = this.deps.ownerOf('mixer');
     if (!dj || dj !== requesterId) return { outcome: 'denied', reason: 'not-dj' };
     if (!pluginId || pluginId === 'mixer') return { outcome: 'denied', reason: 'invalid-target' };

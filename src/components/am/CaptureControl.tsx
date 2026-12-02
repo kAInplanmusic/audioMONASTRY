@@ -203,7 +203,7 @@ export function CaptureControl({ mainHolder }: { mainHolder: boolean }) {
   // Sequencer-Halter (siehe `confirmApply`), und der schreibt den Takt selbst in
   // seine Engine. Die anderen Geräte sehen den Zustand nur gespiegelt; das
   // Engine-Kanal-Pattern ist (noch) kein Session-State - offen in
-  // IDEA-2026-10-07-A-F2 (SSOT: MASTERTODOENDE.json).
+  // IDEA-2026-10-07-A-F2 (offene Reste: TODO.md).
   /** Bedienen (Taktwahl/Verwerfen/Merken): Capture-Halter oder Sequencer-Halter. */
   const canSteer = !!open && (mainHolder || holdsSequencer || open.capturedBy === me);
   const setBarIndex = (next: number) => {

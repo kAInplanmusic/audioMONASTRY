@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { dedupeFindings, findNextTodoId } from '../scripts/deep-audit/report';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { appendToTodo, dedupeFindings, findNextTodoId, TODO_AUDIT_MARKER } from '../scripts/deep-audit/report';
+import type { AuditReport } from '../scripts/deep-audit/types';
 import { parseAiFindings } from '../scripts/deep-audit/ai';
 import { fingerprintFinding, globToRegExp, matchesAny } from '../scripts/deep-audit/pattern';
 import { normalizeSeverity, SEVERITY_ORDER } from '../scripts/deep-audit/types';
@@ -80,6 +84,37 @@ describe('deep-audit todo', () => {
     const todo = '- [ ] **DA-2026-09-04-001**\n';
     expect(findNextTodoId(todo, '2026-09-04')).toBe('DA-2026-09-04-002');
     expect(findNextTodoId('', '2026-09-04')).toBe('DA-2026-09-04-001');
+  });
+});
+
+describe('deep-audit appendToTodo', () => {
+  it('haengt neue Funde unter den Marker in TODO.md und dedupliziert', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'todo-'));
+    try {
+      writeFileSync(path.join(dir, 'TODO.md'), `# TODO\n\n## 13\n\n${TODO_AUDIT_MARKER}\n\n## Ende\n`, 'utf8');
+      const report = { generatedAt: '2026-12-02T10:00:00.000Z' } as AuditReport;
+      const findings = [sampleFinding({ severity: 'high' }), sampleFinding({ severity: 'low', line: 9 })];
+      expect(appendToTodo(dir, report, findings)).toBe(path.join(dir, 'TODO.md'));
+      const text = readFileSync(path.join(dir, 'TODO.md'), 'utf8');
+      expect(text).toContain(`${TODO_AUDIT_MARKER}\n- [ ] **DA-2026-12-02-001 [P1] Test**`);
+      expect(text.indexOf('DA-2026-12-02-001')).toBeLessThan(text.indexOf('## Ende'));
+      expect(text).not.toContain(':9 (');
+      expect(appendToTodo(dir, report, findings)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('schreibt nichts, wenn TODO.md oder der Marker fehlt', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'todo-'));
+    try {
+      const report = { generatedAt: '2026-12-02T10:00:00.000Z' } as AuditReport;
+      expect(appendToTodo(dir, report, [sampleFinding()])).toBeNull();
+      writeFileSync(path.join(dir, 'TODO.md'), '# TODO ohne Marker\n', 'utf8');
+      expect(appendToTodo(dir, report, [sampleFinding()])).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

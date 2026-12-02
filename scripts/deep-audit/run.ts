@@ -2,7 +2,7 @@
 // Aufruf: tsx scripts/deep-audit/run.ts [--mode full|diff|files] [--files a.ts b.ts] [--offline] [--providers all|deepseek|hf] [--update-todo] [--smoke] [--fail-on critical|high|none]
 
 import 'dotenv/config';
-import { appendToMasterTodo, dedupeFindings, writeReport } from './report.js';
+import { appendToTodo, dedupeFindings, writeReport } from './report.js';
 import { findRepoRoot, isFailSeverity, loadConfig, providerReady, resolveFailOn } from './config.js';
 import { exportFindings, runDeterministicStages } from './deterministic.js';
 import { addAgentsContext, makeReviewBatchesForFiles, runAiPass, type BatchProgress } from './ai.js';
@@ -263,8 +263,8 @@ async function main(): Promise<void> {
   console.log(`Report: ${paths.auditPath}`);
   console.log(`JSON:   ${paths.jsonPath}`);
   if (options.updateTodo) {
-    const todoPath = appendToMasterTodo(root, report, findings);
-    if (todoPath) console.log(`MASTERTODOENDE.json aktualisiert: ${todoPath}`);
+    const todoPath = appendToTodo(root, report, findings);
+    if (todoPath) console.log(`TODO.md aktualisiert: ${todoPath}`);
   }
   process.exitCode = passed ? 0 : 1;
   if (!passed) console.error('Audit-Gate nicht bestanden.');

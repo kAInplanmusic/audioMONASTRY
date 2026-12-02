@@ -32,7 +32,6 @@ const LEGACY_PATTERN = 'sample[-_]?monk';
 /** Dateien, in denen der Altname bewusst stehen bleibt - mit Begründung. */
 const ALLOWED: Record<string, string> = {
   'EVIDENCE_REGISTRY.json': 'Unveraenderte historische Audit-Belege; kein Runtime-Konsument (separater Guard).',
-  'MASTERTODOENDE.json': 'Historische Notizen (Audit: Vergangenes wird nicht umgeschrieben).',
   'docs/HETZNER_DEPLOY.md': 'Migrationsliste alt -> neu + Betreiber-Schritte (nennt die Altwerte bewusst).',
   'tests/namingConventions.test.ts': 'Der Waechter selbst - er dokumentiert und sucht den Altnamen.',
   'services/audiomonastry-ai-runtime/Dockerfile.manifest': 'Dokumentierter Alt-Basis-Image-Pfad als Build-Argument.',
@@ -53,9 +52,6 @@ const ALLOWED: Record<string, string> = {
     + 'umgeschrieben, sonst waere das Belegkapitel falsch.',
   'docs/PROPOSAL_legacy-shim-removal.md': 'Entfernungsplan mit Zeilenbelegen; nennt die Altnamen zwangslaeufig '
     + '(dieses Dokument).',
-  'visualsUMSETZUNGSPLAN.md': 'RunPod-Template-Inventar (2026-09-29 aus origin/main gemergt): listet Bestands-Templates '
-    + 'eines ANDEREN Projekts, die real "samplemonk" heissen (Vermerk "nicht anfassen") - Messergebnis der '
-    + 'Live-Enumeration, keine Nomenklatur im Projektcode.',
   'docs/AUDIT-FIXPAKET-D.md': 'Abschlussreport der Legacy-Ausmusterung: der Titel und die Belege nennen den '
     + 'ausgemusterten Shim beim Namen (Commit-Belege, Dateipfade) - das ist das Ergebnis, keine neue Nomenklatur. '
     + 'Ohne den Namen waere der Report als Nachweis wertlos.',

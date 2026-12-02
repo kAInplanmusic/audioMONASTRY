@@ -15,6 +15,7 @@ import {
   HETZNER_METADATA_URL,
   IPIFY_URL,
   isPublicIpv4,
+  isValidFetchUrl,
   parseHetznerMetadataPublicIpv4,
   resolveSfuAnnouncedIp,
 } from '../server/sfuNetwork';
@@ -94,5 +95,17 @@ describe('F6: resolveSfuAnnouncedIp', () => {
     const res = await resolveSfuAnnouncedIp({}, { fetchImpl: fetchImpl as unknown as typeof fetch, skipMetadata: true });
     expect(res).toMatchObject({ announcedIp: '49.13.65.152', source: 'ipify' });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AUDIT-2026-12-02: isValidFetchUrl prueft IPv4-Hosts wirklich', () => {
+  it('lehnt private und link-lokale IPv4-Ziele ab', () => {
+    expect(isValidFetchUrl('http://10.0.0.5/metadata')).toBe(false);
+    expect(isValidFetchUrl('http://192.168.1.10/')).toBe(false);
+    expect(isValidFetchUrl('http://169.254.169.254/hetzner/v1/metadata')).toBe(false);
+  });
+  it('laesst oeffentliche IPv4-Ziele und Hostnamen durch', () => {
+    expect(isValidFetchUrl('http://203.0.113.10/')).toBe(true);
+    expect(isValidFetchUrl('https://api.ipify.org')).toBe(true);
   });
 });

@@ -1,6 +1,6 @@
 # audioMONASTRY OPS-Runbook (PREP-8)
 
-> Verbindliche Zahlen: siehe docs/INFRA_KONSTITUTION.md.
+> Verbindliche Zahlen: siehe SSOT.md.
 
 Betreiber-/Security-Aufgaben, die nur mit externen Zugängen (Cloud-Konsole,
 HF, GitHub) gehen. Kein Code nötig – aber jeder Punkt ist ein Security/Compliance-Gate.
@@ -1545,3 +1545,22 @@ schreibt nichts". `PortalWakeVertragTest` hält die Python-Seite
 **Wichtig für Änderungen an diesem Pfad:** die drei Regeln sind Betreiberentscheid
 — wer eine davon ändert, muss den jeweils anderen Schreiber mitziehen (die Tests
 beider Seiten fallen sonst).
+
+## Bekannte Restrisiken aus dem Audit vom 2026-12-02 (bewusst, dokumentiert)
+
+- **Tickets in der URL.** `/master-out`-WebSocket (`server/backendMainAccess.ts`, TTL 30 s),
+  SFU (`server/sfuTicket.ts`, 90 s) und MJPEG (`server/mjpegTicket.ts`, 30 s, Einmalverbrauch)
+  tragen ihr Ticket als Query-Parameter. Reverse-Proxys und Zugriffslogs können es sehen. Abgemildert
+  durch kurze TTL, Einmalverbrauch und Sessionbindung; Proxy-Zugriffslogs für diese Pfade nicht
+  dauerhaft aufbewahren.
+- **TURN ohne TLS.** `docker-compose.turn.yml` startet coturn mit `--no-tls` (kein Zertifikat im
+  Repo). Medien sind per DTLS-SRTP verschlüsselt, nur die TURN-Signalisierung nicht. Option für
+  später: Zertifikat per Caddy (DNS-01) bereitstellen und TURN über TLS/443 anbieten.
+- **Token-freie Ausnahmen der API.** Ohne Studio-Token bleiben bewusst offen: `GET /api/health`,
+  `POST /api/security/csp-report` und `GET /api/ai/vision/artifact/<name>` (vom Server erzeugte
+  Bilder/Clips, gleiches Material wie die öffentliche R2-URL, Name streng validiert). Alles andere
+  unter `/api/*` ist fail-closed (503 `STUDIO_TOKEN_MISSING`).
+- **Kill-Switch.** `KILL_SWITCH=1`/`MAINTENANCE_MODE=1` wirkt erst nach einem Neustart und dann
+  einheitlich: `/api/*` 503 (außer Health/Metrics/CSP), neue Socket-Verbindungen werden mit
+  `maintenance` abgelehnt, Pod-Wake ist gesperrt. Bestehende Socket-Verbindungen bleiben, damit
+  offene Arbeit gespeichert werden kann.

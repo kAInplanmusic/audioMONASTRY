@@ -34,7 +34,7 @@ from typing import Callable, Dict, Mapping, Optional, Tuple
 
 import numpy as np
 
-#: Vorgaben aus docs/AI_FLEET_STARTPLAN.md (RP5) – Vorgaben, nicht gemessen.
+#: Vorgaben aus SSOT.md (Kapitel 4) (RP5) – Vorgaben, nicht gemessen.
 DEFAULT_LOW_HZ = 150.0
 DEFAULT_MID_HIGH_HZ = 2500.0
 

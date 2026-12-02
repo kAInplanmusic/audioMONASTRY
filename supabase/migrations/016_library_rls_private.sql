@@ -74,5 +74,5 @@ create policy "anon_read_music" on public.music_tracks
 
 -- --- 3) Nachweis fuer die Migrationstabelle ----------------------------------
 insert into public.ai_migrations (version, description)
-values ('013', 'DB-2026-11-06-001: anon-SELECT auf samples/music_tracks von using(true) auf is_public (default false) eingeengt - Metadaten nicht mehr oeffentlich, Bibliothek laeuft ueber /api/library')
+values ('016_library_rls_private', 'DB-2026-11-06-001: anon-SELECT auf samples/music_tracks von using(true) auf is_public (default false) eingeengt - Metadaten nicht mehr oeffentlich, Bibliothek laeuft ueber /api/library')
 on conflict (version) do nothing;

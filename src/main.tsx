@@ -23,7 +23,6 @@ import { SampleProvider } from './context/SampleContext';
 import { ModuleStateProvider } from './context/ModuleStateContext';
 import { PluginManagerProvider } from './context/PluginManagerContext';
 import { SessionProvider } from './context/SessionContext';
-import { AccessProvider } from './context/AccessContext';
 import { ProjectProvider } from './context/ProjectContext';
 import { applyAudioContextSettings, audioEngine } from './utils/audioEngine';
 import { installSequencerPatternApply } from './core/audio/sequencerPatternApply';
@@ -90,7 +89,6 @@ void studioStoreReady.finally(() => createRoot(document.getElementById('root')!)
       ) : bootMode === 'visual-out' ? (
         <VisualOutPage />
       ) : (
-        <AccessProvider>
         <SessionProvider>
             <ModuleStateProvider>
             <PluginManagerProvider>
@@ -104,7 +102,6 @@ void studioStoreReady.finally(() => createRoot(document.getElementById('root')!)
             </PluginManagerProvider>
             </ModuleStateProvider>
         </SessionProvider>
-        </AccessProvider>
       )}
     </ErrorBoundary>
   </StrictMode>,

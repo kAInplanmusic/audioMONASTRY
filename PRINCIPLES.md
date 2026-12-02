@@ -18,7 +18,7 @@ der Grundsatz.
    fehlenden Sonderfunktion für externe Datenquellen geöffnet.
 2. **Keine Funktion ungenutzt.** Was gebaut ist, muss erreichbar sein und
    benutzt werden. Toter, nie gerenderter Code ist ein Regelverstoß, kein
-   Schönheitsfehler (siehe `ARCH-P3-001` in `MASTERTODOENDE.json`).
+   Schönheitsfehler (siehe `ARCH-P3-001` in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)).
 3. **Hörbar exzellent schlägt brauchbar.** Eine Funktion, die den Klang
    verschlechtert, wird nicht ausgeliefert — auch wenn sie technisch korrekt ist.
 4. **Keine neuen Erweiterungen, bevor alle vorherigen zu 100 % laufen** und die
@@ -96,7 +96,7 @@ Ruhe sofort** (`severity`/`priority` = `critical`, `fatal`, `page`).
 
 | Aspekt | Festlegung |
 |---|---|
-| Fenster | 22–07 Uhr, konfigurierbar über `ALERT_QUIET_HOURS="22-7"` |
+| Fenster | 22–07 Uhr, konfigurierbar über `ALERT_QUIET_HOURS="22-7"`. **Die Stunden gelten in UTC**, solange `ALERT_QUIET_HOURS_TZ` nicht gesetzt ist (dann 23–08 Uhr MEZ bzw. 00–09 Uhr MESZ). Für Ortszeit `ALERT_QUIET_HOURS_TZ=Europe/Berlin` setzen. |
 | Abschaltbar | `ALERT_QUIET_HOURS_OFF=1` |
 | Kritisch (kommt durch) | `severity` ∈ {`critical`, `fatal`, `page`} oder `priority` ebenso |
 | Zurückgehalten | alles andere, **nicht verworfen** — begrenzter Puffer (100), Verluste werden gezählt und laut gemeldet |

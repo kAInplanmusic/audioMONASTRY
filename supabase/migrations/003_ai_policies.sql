@@ -14,7 +14,7 @@ begin;
 
 -- Registriere Migration 003
 insert into public.ai_migrations (version, description)
-values ('003', 'Row Level Security Policies für AI-Infrastruktur')
+values ('003_ai_policies', 'Row Level Security Policies für AI-Infrastruktur')
 on conflict (version) do nothing;
 
 -- ============================================================================

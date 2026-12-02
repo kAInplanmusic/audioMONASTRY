@@ -1,7 +1,7 @@
 """
 AudioMONASTRY AI Runtime – RP2 ears: neue Analyse-Handler (FLEET-P1-002 bis -005)
 ================================================================================
-Duenne Adapter fuer die Modelle des ears-Pods (docs/AI_FLEET_STARTPLAN.md, RP2):
+Duenne Adapter fuer die Modelle des ears-Pods (SSOT.md (Kapitel 4), RP2):
 
 - ``qwen3-asr-1.7b``          transcribe     Qwen3-ASR (Paket ``qwen-asr``), Streaming per vLLM
 - ``moss-audio-8b-instruct``  understand     MOSS-Audio (Code-Checkout gepinnt, ``trust_remote_code``)

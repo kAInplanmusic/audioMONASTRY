@@ -130,7 +130,7 @@ Damit das Papier nicht nur behauptet, was es sagt:
 
 | Aussage | Beleg |
 |---|---|
-| Objektspeicher = Cloudflare R2 | `server/cloud.ts`, `docs/ENV_MATRIX.md` (CFS3-Keys) |
+| Objektspeicher = Cloudflare R2 | `server/cloud.ts`, `SSOT.md` (CFS3-Keys) |
 | Datenbank = Supabase/Postgres | `database/*.sql`, `src/config/supabaseKeys.ts` |
 | GPU-Rollen = RunPod-Serverless | `src/core/ai/aiGate.ts`, `.env`-Schlüssel `RP_*` |
 | Hosting = Hetzner, Proxy = Cloudflare | `Caddyfile`, `docs/HETZNER_DEPLOY.md`, `docs/ORIGIN_TLS_DNS_RUNBOOK.md` |

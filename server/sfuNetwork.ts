@@ -59,14 +59,16 @@ export function isPublicIpv4(value: unknown): boolean {
 /**
  * Validates that a URL is safe to fetch: http/https, not localhost/loopback, and if IP is public.
  */
-function isValidFetchUrl(url: string): boolean {
+export function isValidFetchUrl(url: string): boolean {
   try {
     const u = new URL(url);
     if (!u.protocol.startsWith("http")) return false;
     // Disallow localhost and loopback
     if (u.hostname === "localhost" || u.hostname === "127.0.0.1" || u.hostname === "[::1]" || u.hostname === "::1") return false;
     // If hostname is an IP, check it is public
-    if (new RegExp('^\\\\\\\\d+\\\\\\\\.\\\\\\\\d+\\\\\\\\.\\\\\\\\d+\\\\\\\\.\\\\\\\\d+$').test(u.hostname)) {
+    // AUDIT-2026-12-02: vorher ein RegExp-String mit mehrfach escapten Backslashes,
+    // der nie auf eine echte IP passte - die private-IP-Pruefung war tot.
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(u.hostname)) {
       if (!isPublicIpv4(u.hostname)) return false;
     }
     // Disallow private IP ranges? Already covered by isPublicIpv4 for IPv4.

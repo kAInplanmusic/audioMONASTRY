@@ -140,12 +140,12 @@ export function writeReport(root: string, report: AuditReport): { auditPath: str
   return { auditPath, jsonPath, detailPath };
 }
 
-export function findNextTodoId(masterTodo: string, dateTag: string): string {
+export function findNextTodoId(todoText: string, dateTag: string): string {
   const today = dateTag;
   const existing = new Set<string>();
   const regex = /DA-(\d{4}-\d{2}-\d{2})-(\d+)/g;
   let match: RegExpExecArray | null;
-  while ((match = regex.exec(masterTodo)) !== null) {
+  while ((match = regex.exec(todoText)) !== null) {
     existing.add(match[0]);
   }
   let index = 1;
@@ -157,50 +157,39 @@ export function findNextTodoId(masterTodo: string, dateTag: string): string {
   return id;
 }
 
+/** Zeile in `TODO.md`, unter der `audit:deep --update-todo` neue Funde anhängt (Abschnitt 13). */
+export const TODO_AUDIT_MARKER = '<!-- audit:deep --update-todo haengt neue Funde unter dieser Zeile an. -->';
+
 /**
- * Hängt kritische/hohe/mittlere Audit-Findings als neue Items an die SSOT-Liste
- * `MASTERTODOENDE.json`. Früher zielte diese Funktion auf eine separate Markdown-TODO; die
- * Einzel-TODO existiert nicht mehr (SSOT ist die JSON-Liste).
- * Dedupe über Datei:Zeile + Quelle; Rückgabe null, wenn nichts Neues dazukam.
+ * Hängt kritische/hohe/mittlere Audit-Findings als offene Punkte an die eine Aufgabenliste
+ * `TODO.md` (unter {@link TODO_AUDIT_MARKER}). Bis 2026-12-02 war das Ziel `MASTERTODOENDE.json`.
+ * Dedupe über Datei:Zeile + Quelle; Rückgabe null, wenn nichts Neues dazukam oder der Marker fehlt.
  */
-export function appendToMasterTodo(root: string, report: AuditReport, findings: Finding[]): string | null {
-  const todoPath = path.join(root, 'MASTERTODOENDE.json');
+export function appendToTodo(root: string, report: AuditReport, findings: Finding[]): string | null {
+  const todoPath = path.join(root, 'TODO.md');
   if (!existsSync(todoPath)) return null;
-  let doc: { items?: Array<Record<string, unknown>> };
-  try {
-    doc = JSON.parse(readFileSync(todoPath, 'utf8')) as { items?: Array<Record<string, unknown>> };
-  } catch {
-    return null;
-  }
-  const items = Array.isArray(doc.items) ? doc.items : [];
-  let existingText = JSON.stringify(items);
+  const text = readFileSync(todoPath, 'utf8');
+  const markerAt = text.indexOf(TODO_AUDIT_MARKER);
+  if (markerAt < 0) return null;
+  let existingText = text;
   const today = report.generatedAt.slice(0, 10);
-  let added = 0;
+  const lines: string[] = [];
   for (const finding of findings) {
     if (finding.severity !== 'critical' && finding.severity !== 'high' && finding.severity !== 'medium') continue;
     const location = finding.file + (finding.line ? `:${finding.line}` : '');
     const marker = `${location} (${finding.source})`;
     if (existingText.includes(marker)) continue;
     const id = findNextTodoId(existingText, today);
+    const priority = finding.severity === 'critical' ? 'P0' : finding.severity === 'high' ? 'P1' : 'P2';
     const suggestion = finding.suggestion ? ` Vorschlag: ${finding.suggestion.replaceAll('\n', ' ').slice(0, 300)}` : '';
-    items.push({
-      id,
-      title: finding.title,
-      priority: finding.severity === 'critical' ? 'P0' : finding.severity === 'high' ? 'P1' : 'P2',
-      status: 'OPEN',
-      area: 'Deep-Audit',
-      source: 'audit:deep',
-      note: `${finding.message.replaceAll('\n', ' ').slice(0, 400)}${suggestion} — Fundstelle: \`${marker}\``,
-      detectedAt: report.generatedAt,
-    });
-    existingText += marker;
-    added += 1;
+    const line = `- [ ] **${id} [${priority}] ${finding.title.replaceAll('\n', ' ')}** — `
+      + `${finding.message.replaceAll('\n', ' ').slice(0, 400)}${suggestion} — Fundstelle: \`${marker}\``;
+    lines.push(line);
+    existingText += `\n${line}`;
   }
-  if (added === 0) {
-    return null;
-  }
-  doc.items = items;
-  writeFileSync(todoPath, `${JSON.stringify(doc, null, 2)}\n`, 'utf8');
+  if (lines.length === 0) return null;
+  const insertAt = markerAt + TODO_AUDIT_MARKER.length;
+  writeFileSync(todoPath, `${text.slice(0, insertAt)}\n${lines.join('\n')}${text.slice(insertAt)}`, 'utf8');
   return todoPath;
 }
 

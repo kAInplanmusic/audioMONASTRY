@@ -57,5 +57,5 @@ drop policy if exists "anon_read_links" on public.library_links;
 
 -- --- Nachweis fuer die Migrationstabelle ------------------------------------
 insert into public.ai_migrations (version, description)
-values ('009', 'RLS-Haertung: anon-SELECT entzogen fuer AI-/MCP-/Prompt-/Eval-Tabellen und sample_tags/library_links (RC1-004)')
+values ('007_rls_harden_anon_read', 'RLS-Haertung: anon-SELECT entzogen fuer AI-/MCP-/Prompt-/Eval-Tabellen und sample_tags/library_links (RC1-004)')
 on conflict (version) do nothing;

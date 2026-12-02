@@ -38,6 +38,39 @@ const PARALLEL = 40;
 const dirs: string[] = [];
 let dir = '';
 
+/**
+ * Root ignoriert Dateirechte (DAC-Override): `chmod 0o500` macht ein
+ * Verzeichnis fuer root NICHT unschreibbar. Unter root (z. B. in Docker-
+ * Containern) liefen diese Faelle deshalb rot, obwohl der Code stimmt
+ * (nachgewiesen 2026-12-02: als Nicht-root 14/14 gruen, als root 5 rot).
+ * Die Helfer erzeugen dieselbe Fehlerklasse auf einem Weg, der auch fuer root
+ * gilt: ein Ablagepfad unter einer regulaeren Datei (ENOTDIR -> dir-unwritable)
+ * bzw. ein Index, der ein Verzeichnis ist (EISDIR -> read-failed).
+ */
+const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+
+async function makeDirUnwritable(): Promise<void> {
+  if (!IS_ROOT) {
+    await mkdir(dir, { recursive: true });
+    await chmod(dir, 0o500); // r-x: lesen ja, schreiben nein
+    return;
+  }
+  const blocker = path.join(dir, 'blocker');
+  await writeFile(blocker, '', 'utf8');
+  dir = path.join(blocker, 'media');
+  process.env.AUDIOMONASTRY_MEDIA_DIR = dir;
+}
+
+async function makeIndexUnreadable(): Promise<void> {
+  const indexFile = path.join(dir, 'index.json');
+  if (!IS_ROOT) {
+    await chmod(indexFile, 0o200); // schreiben ja, lesen nein
+    return;
+  }
+  await rm(indexFile, { force: true });
+  await mkdir(indexFile);
+}
+
 function tempDir(): string {
   const d = mkdtempSync(path.join(tmpdir(), 'am-media-'));
   dirs.push(d);
@@ -143,8 +176,7 @@ describe('localMediaStore · paralleler Index (INFRA-2026-11-06-001)', () => {
   });
 
   it('meldet einen unschreibbaren Ablageort als klaren lokalen Fehler statt still []', async () => {
-    await mkdir(dir, { recursive: true });
-    await chmod(dir, 0o500); // r-x: lesen ja, schreiben nein
+    await makeDirUnwritable();
 
     let caught: unknown = null;
     try {
@@ -160,12 +192,17 @@ describe('localMediaStore · paralleler Index (INFRA-2026-11-06-001)', () => {
     // Die Meldung muss den Weg nennen, den ein Betreiber reparieren kann.
     expect(err.message).toContain(dir);
     expect(err.message).toContain('AUDIOMONASTRY_MEDIA_DIR');
-    expect(await listLocalSamples()).toEqual([]); // Verzeichnis ist noch lesbar, nur nicht schreibbar
+    if (!IS_ROOT) {
+      expect(await listLocalSamples()).toEqual([]); // Verzeichnis ist noch lesbar, nur nicht schreibbar
+    } else {
+      // root-Variante: der Ablagepfad liegt unter einer Datei, es gibt nichts zu lesen.
+      await expect(listLocalSamples()).rejects.toBeInstanceOf(LocalStorageError);
+    }
   });
 
   it('meldet einen unlesbaren Index als Fehler statt []', async () => {
     await writeFile(path.join(dir, 'index.json'), JSON.stringify([entry(0)]), 'utf8');
-    await chmod(path.join(dir, 'index.json'), 0o200); // schreiben ja, lesen nein
+    await makeIndexUnreadable();
 
     const listed = await listLocalSamples().catch((e: unknown) => e);
     expect(listed).toBeInstanceOf(LocalStorageError);
@@ -194,7 +231,7 @@ describe('localMediaStore · paralleler Index (INFRA-2026-11-06-001)', () => {
     expect(ok).toMatchObject({ ok: true, writable: true, dir });
     expect(ok.problem).toBeNull();
 
-    await chmod(dir, 0o500);
+    await makeDirUnwritable();
     const bad = await localMediaStorageHealth();
     expect(bad.ok).toBe(false);
     expect(bad.writable).toBe(false);
@@ -213,8 +250,7 @@ describe('Upload-Route · lokale Ablage (INFRA-2026-11-06-001, read-only) ', () 
   });
 
   it('antwortet bei unschreibbarer Server-Ablage mit eigenem Fehlercode statt r2-write-failed', async () => {
-    await mkdir(dir, { recursive: true });
-    await chmod(dir, 0o500);
+    await makeDirUnwritable();
 
     const result = await processSampleUpload(
       { data: Buffer.from('RIFF....WAVE'), filename: 'take.wav', contentType: 'audio/wav', fields: {} },
@@ -246,8 +282,7 @@ describe('Upload-Route · lokale Ablage (INFRA-2026-11-06-001, read-only) ', () 
   });
 
   it('saveLocalMedia meldet einen unschreibbaren Ort als LocalStorageError', async () => {
-    await mkdir(dir, { recursive: true });
-    await chmod(dir, 0o500);
+    await makeDirUnwritable();
     await expect(saveLocalMedia('uploads/samples/x.wav', Buffer.from('x'))).rejects.toBeInstanceOf(LocalStorageError);
     expect(mediaDir()).toBe(dir);
   });

@@ -75,4 +75,4 @@ if [ -f "$VAST_STATE_DIR/cold-start-report.json" ]; then
 fi
 [ -f "$VAST_STATE_DIR/host-observations.jsonl" ] && echo "Host-Messwerte: $VAST_STATE_DIR/host-observations.jsonl (keine Zugangsdaten darin)"
 if [ "$UP_RC" -ne 0 ]; then echo "up fehlgeschlagen (rc=$UP_RC). Zeitverlauf/Logs: $VAST_STATE_DIR/observe"; exit 1; fi
-echo "Fertig. Bei KEEP=1 uebernimmt die App die Pods ueber: python3 scripts/vast-promote-runtime.py (siehe docs/GOLDEN_MASTER_STARTUP_PLAN.md, Abschnitt 'Nächster Lauf')."
+echo "Fertig. Bei KEEP=1 uebernimmt die App die Pods ueber: python3 scripts/vast-promote-runtime.py (siehe TODO.md, Abschnitt 4)."

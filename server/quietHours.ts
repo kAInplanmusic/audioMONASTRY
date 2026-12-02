@@ -30,6 +30,12 @@ export interface QuietHoursConfig {
   endHour: number;
   /** Ruhe-Modus abgeschaltet (`ALERT_QUIET_HOURS_OFF=1`). */
   disabled: boolean;
+  /**
+   * AUDIT-2026-12-02: IANA-Zeitzone, in der die Stunden gelten
+   * (`ALERT_QUIET_HOURS_TZ`, z. B. `Europe/Berlin`). Ohne Angabe: UTC - das ist
+   * der bisherige Stand; "22-7" heisst dann 23:00-08:00 MEZ bzw. 00:00-09:00 MESZ.
+   */
+  timeZone?: string;
 }
 
 /** Voreinstellung aus der Betreiber-Entscheidung. */
@@ -48,14 +54,38 @@ export const QUIET_HOURS_BUFFER_MAX = 100;
  */
 export function quietHoursFromEnv(env: Record<string, string | undefined> = process.env): QuietHoursConfig {
   const off = ['1', 'true', 'yes', 'on'].includes(String(env.ALERT_QUIET_HOURS_OFF ?? '').trim().toLowerCase());
+  const timeZone = validTimeZone(env.ALERT_QUIET_HOURS_TZ);
+  const withTz = (config: QuietHoursConfig): QuietHoursConfig => (timeZone ? { ...config, timeZone } : config);
   const raw = String(env.ALERT_QUIET_HOURS ?? '').trim();
-  if (raw === '') return { ...DEFAULT_QUIET_HOURS, disabled: off };
+  if (raw === '') return withTz({ ...DEFAULT_QUIET_HOURS, disabled: off });
   const m = /^(\d{1,2})\s*-\s*(\d{1,2})$/.exec(raw);
-  if (!m) return { ...DEFAULT_QUIET_HOURS, disabled: off };
+  if (!m) return withTz({ ...DEFAULT_QUIET_HOURS, disabled: off });
   const startHour = Number(m[1]);
   const endHour = Number(m[2]);
-  if (startHour > 23 || endHour > 23) return { ...DEFAULT_QUIET_HOURS, disabled: off };
-  return { startHour, endHour, disabled: off };
+  if (startHour > 23 || endHour > 23) return withTz({ ...DEFAULT_QUIET_HOURS, disabled: off });
+  return withTz({ startHour, endHour, disabled: off });
+}
+
+/** Gueltige IANA-Zone oder `undefined` (ungueltig = UTC, kein Absturz). */
+function validTimeZone(raw: unknown): string | undefined {
+  const tz = String(raw ?? '').trim();
+  if (!tz) return undefined;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return tz;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Stunde (0-23) von `nowMs` in der Zone der Konfiguration (Default UTC). */
+export function hourInZone(nowMs: number, timeZone?: string): number {
+  if (!timeZone) return new Date(nowMs).getUTCHours();
+  const part = new Intl.DateTimeFormat('en-US', { timeZone, hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(new Date(nowMs))
+    .find((p) => p.type === 'hour');
+  const hour = Number(part?.value);
+  return Number.isFinite(hour) ? hour % 24 : new Date(nowMs).getUTCHours();
 }
 
 /**
@@ -107,7 +137,7 @@ export function planDelivery(
   nowMs: number,
   config: QuietHoursConfig = DEFAULT_QUIET_HOURS,
 ): QuietHoursPlan {
-  const hour = new Date(nowMs).getUTCHours();
+  const hour = hourInZone(nowMs, config.timeZone);
   const quiet = isQuietHour(hour, config);
   const deliver: string[] = [];
   const hold: string[] = [];

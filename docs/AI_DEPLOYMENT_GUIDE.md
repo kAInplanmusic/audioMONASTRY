@@ -6,7 +6,7 @@ Browser → Hetzner App/Orchestrator → Vast.ai GPU-Flotte mit acht Rollen.
 Cloudflare R2 stellt gepinnte Modellgewichte bereit; Hugging Face Hub ist **nur** Gewichtquelle, kein Hostingdienst.
 Supabase speichert App- und Jobdaten.
 
-Die verbindlichen Dateien sind `deploy/gpu-provider.json`, `deploy/gpu/pod-fleet.json`, `services/audiomonastry-ai-runtime/model_manifest.json` und `docs/AI_FLEET_STARTPLAN.md`.
+Die verbindlichen Dateien sind `deploy/gpu-provider.json`, `deploy/gpu/pod-fleet.json`, `services/audiomonastry-ai-runtime/model_manifest.json` und `SSOT.md`.
 
 ## Prüfung ohne GPU-Miete
 

@@ -3,6 +3,7 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
+import { EQ_BANDS } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -31,20 +32,8 @@ const number = (value: unknown, fallback: number, min: number, max: number): num
  * backend applies exactly what the operator already knows from the rack; only the
  * gains are session settings. Every band is peaking unless it is a shelf.
  */
-export const MASTER_EQ_BANDS: readonly { freq: number; q: number; type: 'peaking' | 'lowshelf' | 'highshelf' }[] = [
-  { freq: 40, q: 1.5, type: 'lowshelf' },
-  { freq: 80, q: 2.0, type: 'peaking' },
-  { freq: 150, q: 2.5, type: 'peaking' },
-  { freq: 300, q: 2.0, type: 'peaking' },
-  { freq: 500, q: 1.0, type: 'peaking' },
-  { freq: 1000, q: 1.5, type: 'peaking' },
-  { freq: 2500, q: 2.0, type: 'peaking' },
-  { freq: 4000, q: 1.5, type: 'peaking' },
-  { freq: 8000, q: 1.0, type: 'highshelf' },
-  { freq: 12000, q: 1.0, type: 'highshelf' },
-  { freq: 16000, q: 1.0, type: 'peaking' },
-  { freq: 20000, q: 1.0, type: 'peaking' },
-];
+// SSOT: shared/eqBands.ts (appweit 12 Bänder, Betreiber 2026-12-02).
+export const MASTER_EQ_BANDS: readonly { freq: number; q: number; type: 'peaking' | 'lowshelf' | 'highshelf' }[] = EQ_BANDS;
 const MASTER_EQ_SPECS = MASTER_EQ_BANDS.map((band, index) => ({ id: `b${index}`, type: band.type, freq: band.freq, q: band.q }));
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const stereo = (length: number): Stereo => [new Float32Array(length), new Float32Array(length)];

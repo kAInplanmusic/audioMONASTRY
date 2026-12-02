@@ -1,7 +1,7 @@
 # audioMONASTRY – AI-Architektur
 
 > **Verbindlich:** `AGENTS.md` (Technik), `PRINCIPLES.md` (Haltung),
-> `docs/AI_FLEET_STARTPLAN.md` (Pod-/Modell-Zielbild und Start-Trigger).
+> `SSOT.md` (Pod-/Modell-Zielbild und Start-Trigger).
 > Diese Datei ist die Übersicht der AI-Schichten und ihrer Zuständigkeiten; die
 > Zahlen je Modell stehen im Manifest (`services/audiomonastry-ai-runtime/model_manifest.json`)
 > und im Zielbild (`src/config/aiInfrastructure.ts` → `AI_RESIDENT_FLEET`).
@@ -24,7 +24,7 @@ von `src/core/ai/orchestrator/podStartTriggers.ts`.
 ## Hetzner-Flotte (4 Rollen, ohne GPU)
 
 Typ je Rolle per `FLEET_TYPE_<ROLLE>` überschreibbar; Vorgabe im Skript
-`scripts/hetzner/provision-fleet.sh`. Verbindliche Tabelle: `docs/SERVER_FLEET.md`.
+`scripts/hetzner/provision-fleet.sh`. Verbindliche Tabelle: `SSOT.md`.
 
 | # | Knoten | Typ | Rolle |
 |---|---|---|---|

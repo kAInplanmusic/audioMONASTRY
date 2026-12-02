@@ -60,7 +60,7 @@ const SERVER_TYPE_PATTERN = /^[a-z]{2,4}[0-9]{1,3}$/;
  *
  * Die Variable heisst wie in der CLI `FLEET_TYPE_<ROLLE>` (Grossschreibung),
  * z. B. `FLEET_TYPE_APP=cx43` fuer app-1. Damit sind die Overrides der
- * Konstitution (docs/INFRA_KONSTITUTION.md §1.2) im Portalbetrieb wirksam und
+ * Konstitution (SSOT.md (Kapitel 4.0) §1.2) im Portalbetrieb wirksam und
  * nicht mehr nur im CLI-Pfad. Ein leerer oder formal ungueltiger Wert wird
  * gemeldet und faellt auf den Rollen-Fallback zurueck (keine stillen Typen).
  *

@@ -77,9 +77,21 @@ describe('AI-Failure-Suite', () => {
 
   it('Kein Provider konfiguriert: kontrollierter Fehler statt Hänger', async () => {
     const router = new ProviderRouter();
-    // Kein Provider für stem.separate (REPLICATE_API_TOKEN fehlt).
-    await expect(router.run('stem.separate', 'demucs', { audioDataUri: 'data:audio/wav;base64,AA' }))
-      .rejects.toThrow(/kein Provider für Task stem.separate/);
+    // Visual-Generierung ist entfernt (AGENTS.md 2.3): kein Provider fuehrt sie aus.
+    await expect(router.run('image.generate', 'flux1-dev', { prompt: 'x' }))
+      .rejects.toThrow(/kein Provider für Task image.generate/);
+  });
+
+  it('Vast-Pod-Modus ohne GPU: stem.separate endet sofort im markierten Pseudo-GPU-Fallback', async () => {
+    // Seit gpu-provider=vast ist die Flotte im Pod-Modus; ohne erreichbare Pods
+    // uebernimmt der lokale Pseudo-GPU-Provider ("AI simulation"). Er liefert
+    // keinen Stem, sondern einen ausdruecklich markierten Platzhalter - kein
+    // Haenger, kein stiller Erfolg ohne Kennzeichnung.
+    const router = new ProviderRouter();
+    const { provider, result } = await router.run('stem.separate', 'demucs', { audioDataUri: 'data:audio/wav;base64,AA' });
+    expect(provider).toBe('local');
+    expect(result).toMatchObject({ provider: 'local', task: 'stem.separate' });
+    expect(String((result as { hint?: string }).hint)).toMatch(/Fallback/);
   });
 
   // -------------------------------------------------------------- GPU down

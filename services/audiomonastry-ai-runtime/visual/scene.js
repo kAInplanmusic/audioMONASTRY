@@ -1,4 +1,4 @@
-// GENERIERT von scripts/build-vis-scene.mjs aus src/core/visual/podScene.ts - nicht von Hand aendern.
+// GENERIERT von scripts/build-vis-scene.mjs aus services/audiomonastry-ai-runtime/visual-src/podScene.ts - nicht von Hand aendern.
 (() => {
   // src/core/transport/browserWebSocket.ts
   function openBrowserWebSocket(url) {
@@ -1952,7 +1952,7 @@ void main() {
     };
   }
 
-  // src/core/visual/podScene.ts
+  // services/audiomonastry-ai-runtime/visual-src/podScene.ts
   var MEDIA_TIMEOUT_MS = 2e4;
   var SMOOTHING = 0.35;
   function loadImage(src) {

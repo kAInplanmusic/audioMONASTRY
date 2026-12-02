@@ -30,6 +30,12 @@
  * NICHT vollständig - das wird oben als deutlicher Hinweis angezeigt, statt eine
  * leere oder erfundene Angabe zu rendern. Eine erfundene Anschrift wäre
  * schlimmer als keine: sie ist falsch UND haftungsrelevant.
+ *
+ * KEIN LINK ZUR OS-PLATTFORM:
+ * Die EU-Plattform zur Online-Streitbeilegung wurde mit der Aufhebung der
+ * ODR-Verordnung (VO (EU) 2024/3228) am 20.07.2025 abgeschaltet. Ein Link auf die
+ * tote Plattform ist irreführend und selbst abmahnfähig; übrig bleibt nur die
+ * Erklärung nach § 36 VSBG.
  */
 
 import type { Express } from 'express';
@@ -217,11 +223,9 @@ Gewerbeanmeldung, Vereins- oder Gesellschaftsform besteht, gehört sie an diese 
 erreichbar ist.</span></p>
 
 <h2>Streitschlichtung</h2>
-<p>Die Europäische Kommission stellt eine Plattform zur Online-Streitbeilegung bereit:
-<a href="https://ec.europa.eu/consumers/odr/" rel="noopener noreferrer">ec.europa.eu/consumers/odr</a>.
-Da kein kommerzielles Angebot betrieben wird, besteht keine Verpflichtung und keine
-Bereitschaft zur Teilnahme an Streitbeilegungsverfahren vor einer
-Verbraucherschlichtungsstelle.</p>
+<p>Verbraucherstreitbeilegung nach § 36 VSBG: Da kein kommerzielles Angebot betrieben
+wird, besteht keine Verpflichtung und keine Bereitschaft zur Teilnahme an
+Streitbeilegungsverfahren vor einer Verbraucherschlichtungsstelle.</p>
 
 <h2>Haftung für Inhalte und Links</h2>
 <p>Die Inhalte dieses Angebots werden mit Sorgfalt erstellt, sind aber ein
@@ -331,6 +335,19 @@ export function renderLegalPage(path: string, op: LegalOperator): string | null 
 
 export function isLegalPath(path: unknown): path is LegalPath {
   return path === '/impressum' || path === '/datenschutz';
+}
+
+/**
+ * AUDIT-2026-12-02: Startmeldung, wenn eine oeffentlich laufende Instanz ohne
+ * vollstaendige Pflichtangaben nach § 5 DDG startet. Die Seite selbst zeigt den
+ * Hinweis schon an - aber nur, wer sie aufruft. Im Log faellt es beim Deploy auf.
+ * `null`, wenn alles vollstaendig ist.
+ */
+export function legalStartupWarning(env: Record<string, string | undefined> = {}): string | null {
+  const missing = missingMandatoryFields(operatorFromEnv(env));
+  if (missing.length === 0) return null;
+  return `[legal] Impressum unvollstaendig (§ 5 DDG): es fehlen ${missing.join(', ')}. `
+    + 'Bei oeffentlich erreichbarer Instanz LEGAL_* setzen (Abmahnrisiko).';
 }
 
 /**

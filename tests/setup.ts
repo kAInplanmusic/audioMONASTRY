@@ -59,7 +59,7 @@ for (const key of [
   'CFR2_BUCKET', 'CFR2_URL', 'CFR2_ENDPOINT', 'CFR2_PUBLIC_URL',
   'CFS3_ENDPOINT', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY', 'CFS3_BUCKET',
   // FIX F2: Der Resolver liest jetzt zusätzlich die dokumentierten Aliasse
-  // (docs/ENV_MATRIX.md) und die auf app-1 benutzten `*_ID`-Schreibweisen. Eine
+  // (SSOT.md (Kapitel 5)) und die auf app-1 benutzten `*_ID`-Schreibweisen. Eine
   // Host-Shell mit diesen Variablen würde sonst ECHTE R2-Zugangsdaten in die
   // Tests tragen (im Betreiber-Shell live gemessen: CLOUDFLARE_ACCESS_KEY_ID,
   // CLOUDFLARE_SECRET_ACCESS_KEY, CLOUDFLARE_ACCOUNT_ID). Deshalb mit entfernen.

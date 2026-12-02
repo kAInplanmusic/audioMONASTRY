@@ -165,4 +165,9 @@ create or replace view public.visual_style_ranking as
   group by g.style
   order by avg_rating desc nulls last, generations desc;
 
+-- Registry (2026-12-02): jede Datei registriert genau ihren Dateinamen.
+insert into public.ai_migrations (version, description)
+values ('011_visual_tables', 'Visual-Tabellen visual_generations/_feedback/_embeddings + match_visuals (aus database/ai_migration_008_visual.sql)')
+on conflict (version) do nothing;
+
 commit;

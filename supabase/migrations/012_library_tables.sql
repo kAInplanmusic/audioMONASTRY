@@ -170,3 +170,8 @@ create policy "service_write_music" on public.music_tracks
 drop policy if exists "service_write_links" on public.library_links;
 create policy "service_write_links" on public.library_links
   for all to service_role using (true) with check (true);
+
+-- Registry (2026-12-02): jede Datei registriert genau ihren Dateinamen.
+insert into public.ai_migrations (version, description)
+values ('012_library_tables', 'Bibliothekstabellen samples, sample_tags, music_tracks (library_links entfernt in 015)')
+on conflict (version) do nothing;

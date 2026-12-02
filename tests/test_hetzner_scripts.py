@@ -15,7 +15,7 @@ automatisch pruefen lassen:
     unterscheidet App (Container-Health/8080) von Caddy (Port 80).
   * INFRA-HETZNER-006: edge-1 startet NUR den Monitoring-Stack; die Summe der
     Speicher-Limits dieser Dienste passt in den Default-Typ cx23 (4 GB).
-  * INFRA-HETZNER-007: Die Typ-/Rollen-Tabelle in docs/SERVER_FLEET.md stimmt
+  * INFRA-HETZNER-007: Die Typ-/Rollen-Tabelle in SSOT.md (Kapitel 3) stimmt
     mit beiden Code-Pfaden ueberein (CLI und Portal-Worker) und beide Pfade
     lesen dieselben `FLEET_TYPE_*`-Overrides.
   * PROD-P3-F9: Der Idle-Shutdown-Timer ist installations- und nachweisfaehig -
@@ -146,7 +146,7 @@ FLEET_PREFLIGHT = HETZNER / "fleet-preflight.sh"
 # INFRA-HETZNER-014: Cross-Node-Firewall-Regeln auf die aktuellen Knoten-IPs.
 FIREWALL_ENSURE = HETZNER / "firewall-ensure.py"
 PORTAL_WORKER = ROOT / "services" / "portal-worker" / "src" / "index.js"
-SERVER_FLEET_DOC = ROOT / "docs" / "SERVER_FLEET.md"
+SERVER_FLEET_DOC = ROOT / "SSOT.md"
 COMPOSE_BASE = ROOT / "docker-compose.hetzner.yml"
 COMPOSE_MONITORING = ROOT / "docker-compose.monitoring.yml"
 # F10: Namensquelle fuer Bestands-Knoten-Vertraege.
@@ -1200,7 +1200,7 @@ class ServertypRollenDriftTest(unittest.TestCase):
 
     def test_dokumentierte_tabelle_stimmt_mit_beiden_pfaden_ueberein(self) -> None:
         rows = self._doc_table()
-        self.assertEqual(set(rows), set(self.ROLE_ORDER), "SERVER_FLEET.md: Rollen-Tabelle fehlt/unvollstaendig")
+        self.assertEqual(set(rows), set(self.ROLE_ORDER), "SSOT.md (Kapitel 3): Rollen-Tabelle fehlt/unvollstaendig")
         cli = self._cli_defaults()
         worker = self._worker_fleet()
         for role in self.ROLE_ORDER:
@@ -6302,16 +6302,10 @@ class FlottenIpsGegenAbgeschalteteFleetTest(unittest.TestCase):
         self.assertNotIn(self.ALTE_IPS[1], preflight_aktiv)
         self.assertIn(self.SFU_IP_GEMESSEN, preflight_aktiv)
 
-    def test_der_fleet_plan_dokumentiert_app_und_sfu(self) -> None:
-        """Gegenprobe an einem GETRACKTEN Dokument: die gemessene Flotte ist dort
-        belegt. Faellt der Test, wurde die Flotte neu aufgebaut - dann Defaults in
-        cf-dns-ensure.py/fleet-preflight.sh UND diese Werte nachziehen."""
-        plans = sorted((ROOT / ".hermes" / "plans").glob("*verify-audiom*fleet.md"))
-        if not plans:
-            self.skipTest("Fleet-Plan vom 2026-10-10 nicht im Baum")
-        text = plans[-1].read_text(encoding="utf-8")
-        self.assertIn(self.APP_IP_GEMESSEN, text)
-        self.assertIn(self.SFU_IP_GEMESSEN, text)
+    # Die fruehere Gegenprobe gegen den Fleet-Plan vom 2026-10-10 (.hermes/plans/...)
+    # entfaellt: der Plan ist seit 2026-12-02 in TODO.md/SSOT.md aufgegangen und
+    # nicht mehr im Baum (Historie in git), und `cf-dns-ensure.py` hat ohnehin keine
+    # IP-Defaults mehr (siehe test oben: APP_IP/SFU_IP == "").
 
 
 class CfTokenDiagnoseSchreibtestTest(unittest.TestCase):

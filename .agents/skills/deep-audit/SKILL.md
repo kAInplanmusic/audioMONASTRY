@@ -29,7 +29,7 @@ Beim Full-Audit laufen zusätzlich fokussierte KI-Pässe über verschiedene Anbi
 ## Hinweise
 
 - **Bekannte Lücke:** der `audioaudit`-Skill wird unten referenziert, existiert aber (Stand 2026-09-29) nicht unter `.agents/skills/` — Audio-/DSP-Findings entsprechend ohne ihn behandeln oder den Skill nachziehen.
-- `TODO.md` war zuletzt leer/nicht vorhanden — Befunde ggf. direkt in `MASTERTODOENDE.json` als Eintrag vorschlagen (nur mit Nutzer-Freigabe).
+- `TODO.md` ist seit 2026-12-02 die einzige Aufgabenliste; `--update-todo` hängt neue Befunde unter dem Marker in Abschnitt 13 an.
 
 ## Ablauf
 

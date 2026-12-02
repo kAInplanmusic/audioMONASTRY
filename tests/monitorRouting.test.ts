@@ -2,7 +2,7 @@
 /**
  * P0-6-Prüfpunkt (Main-/Monitor-Routing & Mehrbenutzer-Fix)
  * =========================================================
- * Automatisierte 4-User-Abnahme des Szenarios aus `MASTERTODOENDE.json`:
+ * Automatisierte 4-User-Abnahme des Szenarios aus der früheren Aufgabenliste (heute `TODO.md`):
  *
  *   „User2 aktiviert Drum → auf MAIN hörbar; User3 wählt PLUGIN-Cue → hört nur
  *    sein Plugin, MAIN bleibt unverändert; zurück auf MAIN → sofort Gesamtmix."

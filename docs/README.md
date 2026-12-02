@@ -14,9 +14,8 @@ nachzuziehen.
 | Datei | Was sie verbindlich sagt |
 | --- | --- |
 | `AGENTS.md` | Architektur- und Arbeitsregeln (Rollen, Pfade, Testpflichten) |
-| `MASTERTODOENDE.json` | Einzige Liste offener Arbeit (Status, Belege, offene Reste) |
-| `docs/INFRA_KONSTITUTION.md` | Grenzen fuer Flotte und Kosten (Zahlen, die anderswo zitiert werden) |
-| `docs/SERVER_FLEET.md` | Rollen und Servertypen der Flotte - die eine Tabelle, inkl. `FLEET_TYPE_<ROLLE>` |
+| `TODO.md` | Einzige Liste offener Arbeit (seit 2026-12-02; ersetzt MASTERTODOENDE.json und alle anderen To-do-Listen) |
+| `SSOT.md` | Einzige Quelle der Wahrheit: maschinenlesbare Quellen, Architekturentscheidungen, Server-Flotte (die eine Rollen-/Typ-Tabelle inkl. `FLEET_TYPE_<ROLLE>`), KI-Flotte und Konstitution, Umgebungsvariablen, spatialMONK |
 | `docs/AI_ARCHITECTURE.md` | MoA-Zustaendigkeiten (Planung/ausfuehrung) und ihre eine Kante |
 | `docs/UI_SPEC.md` | UI-Modi und Bedienregeln der Oberflaeche |
 | `docs/HETZNER_DEPLOY.md` | Deploy-Wege, Migrationsliste alt -> neu |
@@ -61,6 +60,10 @@ Zurueckgeholt:
 `services/backend-core/SESSION_DB_SCHEMA.md`,
 `services/backend-core/SIGNALING_PROTOCOL.md`
 
+Seit 2026-12-02 sind `docs/AI_FLEET_6X48_PLAN.md`, `docs/ENV_MATRIX.md`,
+`docs/INFRA_KONSTITUTION.md` und `docs/SERVER_FLEET.md` in `SSOT.md` aufgegangen
+und nicht mehr im Baum; die Nennung oben bleibt als Provenienz.
+
 Zwei davon sind NICHT der alte Stand, sondern neu geschrieben, weil der alte
 Stand eine zweite, parallele Session-/Lock-Implementierung dokumentierte
 (Deep-Audit F84): `services/backend-core/SESSION_DB_SCHEMA.md` und
@@ -81,7 +84,7 @@ heute nicht gibt. Entscheidung je Datei:
 | --- | --- |
 | `docs/AI_ARCHITECTURE.md` | bewusst: Text sagt „Entfernt (Legacy, 2026-09-20)" |
 | `docs/HETZNER_DEPLOY.md` | bewusst: datierte Nachtraege („bis 2026-10-19", „ist geloescht") |
-| `docs/INFRA_KONSTITUTION.md` | bewusst: die Tabelle listet den FALSCHEN Stand anderer Doku |
+| `docs/INFRA_KONSTITUTION.md` (heute `SSOT.md` 4.0) | bewusst: die Tabelle listet den FALSCHEN Stand anderer Doku |
 | `services/backend-core/SESSION_DB_SCHEMA.md` | bewusst: „existieren nicht mehr" im selben Absatz |
 | `docs/AI_SECURITY_GUIDE.md` | korrigiert: Verweis auf geloeschtes Fehlerregister ersetzt |
 | `docs/AUDIT_REPORT_2026-09-23.md` | historisch: datierter Audit-Bericht |
@@ -100,7 +103,7 @@ Wiederholungslauf des Skripts ist der Nachweis.
 Die uebrigen 50 Dateien aus `6dc1c35e` bleiben weg. Grund (geprueft am
 2026-10-18): **kein Code, kein Skript und kein Test nennt sie noch.** Sie
 werden nur noch von (a) historischen Belegkapiteln genannt, die selbst als
-Momentaufnahme datiert sind, und (b) von `MASTERTODOENDE.json` in den
+Momentaufnahme datiert sind, und (b) von `MASTERTODOENDE.json` (bis 2026-12-02, Historie in git) in den
 `files`/`source`/`reports`-Feldern alter Tickets. Beides ist Vergangenheit -
 und Vergangenheit wird nicht umgeschrieben (Audit-Regel). Eine Ausnahme ist
 `docs/en/INFERENCE.md`: das ist die API-Doku des UPSTREAM-Repos

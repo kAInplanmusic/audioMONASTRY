@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   createHeldBuffer,
   DEFAULT_QUIET_HOURS,
+  hourInZone,
   isCriticalAlert,
   isQuietHour,
   planDelivery,
@@ -172,5 +173,25 @@ describe('OPS-P2-002 · Ruhe-Modus', () => {
       expect(text).not.toContain('- A10');
       expect(text).toContain('und 5 weitere');
     });
+  });
+});
+
+describe('AUDIT-2026-12-02: Ruhe-Fenster in konfigurierbarer Zeitzone', () => {
+  it('ohne ALERT_QUIET_HOURS_TZ bleibt alles UTC (unveraendert)', () => {
+    expect(quietHoursFromEnv({}).timeZone).toBeUndefined();
+    // 21:30 UTC = 22:30 MEZ: in UTC noch kein Ruhe-Fenster
+    const plan = planDelivery([{}], ['x'], Date.UTC(2026, 0, 15, 21, 30), quietHoursFromEnv({}));
+    expect(plan.deliver).toEqual(['x']);
+  });
+  it('mit Europe/Berlin gilt 22-7 Ortszeit (Winter und Sommer)', () => {
+    const cfg = quietHoursFromEnv({ ALERT_QUIET_HOURS_TZ: 'Europe/Berlin' });
+    expect(cfg.timeZone).toBe('Europe/Berlin');
+    expect(hourInZone(Date.UTC(2026, 0, 15, 21, 30), cfg.timeZone)).toBe(22);
+    expect(hourInZone(Date.UTC(2026, 6, 15, 20, 30), cfg.timeZone)).toBe(22);
+    expect(planDelivery([{}], ['x'], Date.UTC(2026, 0, 15, 21, 30), cfg).hold).toEqual(['x']);
+    expect(planDelivery([{}], ['x'], Date.UTC(2026, 0, 15, 6, 30), cfg).deliver).toEqual(['x']);
+  });
+  it('ungueltige Zone faellt still auf UTC zurueck', () => {
+    expect(quietHoursFromEnv({ ALERT_QUIET_HOURS_TZ: 'Mars/Olympus' }).timeZone).toBeUndefined();
   });
 });

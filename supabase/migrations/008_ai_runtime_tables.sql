@@ -34,7 +34,7 @@ create table if not exists public.ai_migrations (
 );
 
 insert into public.ai_migrations (version, description)
-values ('001', 'AI sessions/jobs/model_usage/errors/cost_estimates/mcp_audit')
+values ('008_ai_runtime_tables', 'AI sessions/jobs/model_usage/errors/cost_estimates/mcp_audit')
 on conflict (version) do nothing;
 
 -- ----------------------------------------------------------------------------
@@ -190,5 +190,5 @@ create policy "service_write_mcp_audit" on public.mcp_audit_events for all to se
 --   drop table if exists public.ai_model_usage;
 --   drop table if exists public.ai_jobs;
 --   drop table if exists public.ai_sessions;
---   delete from public.ai_migrations where version = '001';
+--   delete from public.ai_migrations where version in ('001', '008_ai_runtime_tables');
 -- ============================================================================

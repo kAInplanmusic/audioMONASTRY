@@ -22,7 +22,7 @@ create table if not exists public.ai_migrations (
 
 -- Registriere Migration 002
 insert into public.ai_migrations (version, description)
-values ('002', 'system_prompts, plugin_prompt_versions, ai_evaluations, ai_eval_runs')
+values ('002_ai_schema', 'system_prompts, plugin_prompt_versions, ai_evaluations, ai_eval_runs')
 on conflict (version) do nothing;
 
 -- ---------------------------------------------------------------------------
@@ -106,5 +106,5 @@ commit;
 --   drop table if exists public.ai_evaluations;
 --   drop table if exists public.plugin_prompt_versions;
 --   drop table if exists public.system_prompts;
---   delete from public.ai_migrations where version = '002';
+--   delete from public.ai_migrations where version in ('002', '002_ai_schema');
 -- ============================================================================

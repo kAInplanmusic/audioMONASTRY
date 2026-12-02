@@ -1,6 +1,6 @@
 # audioMONASTRY
 
-> **Infrastruktur-Abgleich (2026-11-13):** Konfigurierter GPU-Provider: Vast (`deploy/gpu-provider.json`). Aktueller Produktionsbestand ausschließlich in [SERVER_FLEET.md](docs/SERVER_FLEET.md); Konfiguration und historische Testläufe sind kein Live-Inventar. [Startbedingungen](docs/AI_FLEET_STARTPLAN.md).
+> **Infrastruktur-Abgleich (2026-11-13):** Konfigurierter GPU-Provider: Vast (`deploy/gpu-provider.json`). Aktueller Produktionsbestand ausschließlich in [SSOT.md](SSOT.md); Konfiguration und historische Testläufe sind kein Live-Inventar. [Startbedingungen](SSOT.md).
 
 
 **Status: Alpha · privates Forschungs- und Entwicklungsprojekt · keine kommerzielle Nutzung**
@@ -62,9 +62,9 @@ und auf eigener Infrastruktur.
 | Visuals | Bild-/Clip-Ausgabe, Beamer, MJPEG-Rückfallweg |
 
 **Technik in einem Satz je Schicht:** React 19 + Vite 6 + Tailwind 4 im Browser · Express 4 auf
-Node ≥ 22 als Server · **AudioWorklet** (16 Prozessoren) und Rust/WASM-Kernel für die
+Node ≥ 22 als Server · **AudioWorklet** (17 Prozessoren in `src/audio/worklets/`: 14 über `public/plugin-manifest.json`, `v2Sink`/`captureTap`/`virtualBinauralMonitor` direkt von ihren Modulen geladen) und Rust/WASM-Kernel für die
 Signalverarbeitung · Socket.io + WebRTC für die Gleichzeitigkeit · mediasoup als SFU · Supabase
-für Metadaten, Cloudflare R2 für Audiodateien (kein verdeckter Gerätespeicher; Ausnahmen siehe AGENTS.md §2.2) · GPU-Inferenz über den konfigurierten Vast-Provider; aktueller Produktionsbestand: `docs/SERVER_FLEET.md`.
+für Metadaten, Cloudflare R2 für Audiodateien (kein verdeckter Gerätespeicher; Ausnahmen siehe AGENTS.md §2.2) · GPU-Inferenz über den konfigurierten Vast-Provider; aktueller Produktionsbestand: `SSOT.md`.
 
 **Vergleich**
 
@@ -188,21 +188,21 @@ dieses Projekts, per `.gitignore` ausgeschlossen und **nur mit gültigem Zugangs
 ## 5. Betrieb und Kosten
 
 **Betreiber** kAInplanmusic · **Hosting** Hetzner (nbg1) · **Proxy/DNS** Cloudflare ·
-**Datenbank** Supabase · **Objektspeicher** Cloudflare R2 · **GPU-Konfiguration** Vast; aktueller Produktionsbestand: `docs/SERVER_FLEET.md`
+**Datenbank** Supabase · **Objektspeicher** Cloudflare R2 · **GPU-Konfiguration** Vast; aktueller Produktionsbestand: `SSOT.md`
 
 Vorgesehener Betrieb: stundenweise Nutzung und anschließendes Löschen eigener Instanzen.
 Aktuelle laufende Kosten sind mangels Accountzugang nicht verifiziert. Historischer Kostenrahmen
-(keine Live-Preisliste, `docs/INFRA_KONSTITUTION.md`):
+(keine Live-Preisliste, `SSOT.md`):
 
 | Grenze | Wert |
 |---|---|
 | Laufende Flotte (Hetzner + GPU zusammen) | **max. 10 €/h**, Zielband 5–7,5 €/h |
-| GPU-Pods | Ziel: acht 48-GB-Pods; A01/A04 RTX 6000 Ada, übrige vorläufig A40; max. 42 GB Nutzlast + 6 GB Reserve |
+| GPU-Pods | 8 Rollen, max. 8 €/h GPU-Flotte; Karten, VRAM-Reserven und Margen je Rolle stehen ausschließlich in `deploy/gpu/pod-fleet.json` (u. a. studio auf 96-GB-Klasse). Die frühere Angabe „acht 48-GB-Pods, übrige A40, 42 GB + 6 GB“ ist historisch. |
 | Hetzner-Server | max. 5 |
 
 **Die Hetzner-Provisionierung konfiguriert folgende Rollen** (kein Live-Bestand):
 
-- Hetzner fleet: `app-1` (cx43), `sfu-1` (cx33), `media-1` (cx43), `edge-1` (cx23) — der Typ je Rolle ist über `FLEET_TYPE_<ROLLE>` überschreibbar, Vorgabe im Skript `scripts/hetzner/provision-fleet.sh`. Verbindliche Tabelle: `docs/SERVER_FLEET.md`.
+- Hetzner fleet: `app-1` (cx43), `sfu-1` (cx33), `media-1` (cx43), `edge-1` (cx23) — der Typ je Rolle ist über `FLEET_TYPE_<ROLLE>` überschreibbar, Vorgabe im Skript `scripts/hetzner/provision-fleet.sh`. Verbindliche Tabelle: `SSOT.md`.
 
 > Diese Zeile hat eine feste Form: `tests/test_hetzner_scripts.py` liest sie aus und
 > vergleicht die Typen mit den Vorgaben des Bereitstellungsskripts. Wer sie umschreibt, bricht
@@ -301,7 +301,7 @@ der Mixer allein erzeugt keinen Ton, die Ausgabe bleibt im Ruhezustand still.
 | 10 | `sound` | soundMONK | Klangerzeugung und Sounddesign |
 | 11 | `stem` | stemMONK | Stem-Trennung und -Analyse |
 | 12 | `spatial` | spatialMONK | Räumlichkeit: Positionierung, 2.1/N.x, HRTF |
-| 13 | `eq` | eqMONK | Parametrischer EQ |
+| 13 | `eq` | eqMONK | Parametrischer 12-Band-EQ (SSOT `shared/eqBands.ts`, gilt auch für Worklet und Backend-/PA-EQ) |
 | 14 | `dsp` | dspMONK | Verarbeitungsknoten und DSP-Ketten |
 | 15 | `master` | masterMONK | Dynamik, Limiting, Loudness, PDC |
 | 16 | `record` | recordMONK | Aufnahme, Bounce, Export, Offline-Rendern |
@@ -317,7 +317,7 @@ snapshot · restore · dispose`.
 
 ## 8. KI-Pods: A01–A05 Ziel-SSOT und Agenten-Handoff (10.11.2026)
 
-> **HISTORISCHE MODELL-ZIELPLANUNG (Stand vor Provider-Migration):** Aktueller Produktionsbestand ausschließlich in `docs/SERVER_FLEET.md`. Die folgenden Festlegungen sind keine Live-Spezifikation; den späteren Migrations-/Teststand beschreibt `docs/VAST_MIGRATION_STATUS_2026-11-11.md`. **STATUS DER DAMALIGEN PLANUNG: BESCHLOSSEN, NOCH NICHT IMPLEMENTIERT.** Die hier beschriebenen Entscheidungen für **A01–A05** sind im Gespräch festgelegt. Die ausführbare Flotten-SSOT [`deploy/gpu/pod-fleet.json`](deploy/gpu/pod-fleet.json), das GPU-[`model_manifest.json`](services/audiomonastry-ai-runtime/model_manifest.json), zugehörige Handler und Routings sind **noch nicht angepasst oder auf RunPod getestet**. Sie enthalten noch die alten Belegungen. **Nicht aus der README auf laufende Deployments schließen.** Für A06–A08 läuft die Einzelprüfung weiter; auf A08 sind UniverSR und DeReverb als ausgelagerte Aufgaben vorgesehen.
+> **HISTORISCHE MODELL-ZIELPLANUNG (Stand vor Provider-Migration):** Aktueller Produktionsbestand ausschließlich in `SSOT.md`. Die folgenden Festlegungen sind keine Live-Spezifikation; den späteren Migrations-/Teststand beschreibt `SSOT.md`. **STATUS DER DAMALIGEN PLANUNG: BESCHLOSSEN, NOCH NICHT IMPLEMENTIERT.** Die hier beschriebenen Entscheidungen für **A01–A05** sind im Gespräch festgelegt. Die ausführbare Flotten-SSOT [`deploy/gpu/pod-fleet.json`](deploy/gpu/pod-fleet.json), das GPU-[`model_manifest.json`](services/audiomonastry-ai-runtime/model_manifest.json), zugehörige Handler und Routings sind **noch nicht angepasst oder auf RunPod getestet**. Sie enthalten noch die alten Belegungen. **Nicht aus der README auf laufende Deployments schließen.** Für A06–A08 läuft die Einzelprüfung weiter; auf A08 sind UniverSR und DeReverb als ausgelagerte Aufgaben vorgesehen.
 
 **Hardware-Budget:** 48 GB VRAM pro GPU, maximal 42 GB geplante Last, 6 GB Sicherheitsreserve. Alle nachfolgenden VRAM-Bereiche sind **geschätzt**, einschließlich angenommenem Laufzeit-Overhead; kein A40-/Ada-Livemesswert. Checkpoint-Dateigröße, GPU-Gewichtsbedarf, KV-Cache und Inferenz-Peak sind unterschiedliche Größen. Langform-Audio und 4 parallele DAW-Nutzer erfordern zusätzliche Lasttests. Private Test-/Forschungsnutzung; Lizenzen werden dokumentiert, sind aber kein Modell-Auswahlfilter dieses Reviews.
 
@@ -456,7 +456,7 @@ Stundenpreise und konkrete RunPod-Verfügbarkeit **vor Provisionierung live prü
 
 ### 8.9 Verbindliche Implementierungs- und Testgrenzen für A03–A05
 
-**Die folgenden Grenzen gehören zur damaligen Modell-Zielplanung.** Aktuelle Startbedingungen: `docs/AI_FLEET_STARTPLAN.md`. Die ausführbare `deploy/gpu/pod-fleet.json` und `services/audiomonastry-ai-runtime/model_manifest.json` sind **noch ALT**. Es gibt **noch keine** neue Runtime-Konfiguration, keine nachgewiesene GPU-Auslastung und keine implizite Freigabe, Modelle ohne eigene Handler als aktiv zu melden.
+**Die folgenden Grenzen gehören zur damaligen Modell-Zielplanung.** Aktuelle Startbedingungen: `SSOT.md`. Die ausführbare `deploy/gpu/pod-fleet.json` und `services/audiomonastry-ai-runtime/model_manifest.json` sind **noch ALT**. Es gibt **noch keine** neue Runtime-Konfiguration, keine nachgewiesene GPU-Auslastung und keine implizite Freigabe, Modelle ohne eigene Handler als aktiv zu melden.
 
 1. A03 `qwen3-tts-06b-base` und alle Clone-Aufrufe entfernen. A04 `acestep-v15-xl-sft` entfernen; 4B-LM tatsächlich anbinden. A05 `meanvc2`, `scnet-xl-4stem`, `htdemucs-6s` entfernen. A05 `universr` nach A08; `mel-roformer-dereverb` auf A08 einrichten. **Keine Modell-Fallbacks für A05.**
 2. A05 `mvsep-mega-53` und `mel-roformer-bve` neu in Manifest/Handlers registrieren, Checkpoint-URL/Commit und alle Dateihashes pinnen; korrekte Configs, Sample-Rate, Kanalzahl, 53-Kategorien-Mapping, Lead-/Backing-Output und Zeitachsen testen.
@@ -492,7 +492,7 @@ erreichbar. Nachgemessen: `anon_lesen_tabellen = 2`.
 > Datenbank angewendet** — live erlaubte `anon` weiterhin SELECT auf 13 Tabellen, darunter
 > `system_prompts` und `ai_evaluations`. Eine Migrationsdatei ist kein Vollzug. Der Grund, warum
 > es niemandem auffiel: die Tests prüfen die **Dateien**, nicht die Datenbank. Offen als
-> `DB-P2-002` in `MASTERTODOENDE.json`.
+> `DB-P2-002` (frühere Aufgabenliste; offene Reste in `TODO.md`).
 
 **Weitere Maßnahmen**
 
@@ -569,15 +569,15 @@ database/                  historischer Migrationssatz (siehe database/README.md
 
 ## 12. Offene Punkte — ehrlich
 
-Die verbindliche Liste steht in **[`MASTERTODOENDE.json`](MASTERTODOENDE.json)**:
-**164 Einträge = 142 erledigt · 16 teilweise · 5 offen · 1 blockiert.** Nur offene Punkte sind
-Einträge; Erledigtes steht in der Git-Historie.
+Die verbindliche Liste steht in **[`TODO.md`](TODO.md)** (seit 2026-12-02 die einzige Aufgabenliste;
+sie ersetzt `MASTERTODOENDE.json` und alle anderen To-do-Dateien). Nur offene Punkte stehen dort;
+Erledigtes steht in der Git-Historie. Die einzige Quelle der Wahrheit für Architektur und Betrieb ist [`SSOT.md`](SSOT.md).
 
 **Was bewusst noch nicht da ist**
 
 | Punkt | Warum |
 |---|---|
-| **Demo-Link und 15-Sekunden-GIF** | Ein aktueller produktiver Endpunkt ist nicht als gesund bestätigt; Inventar siehe `docs/SERVER_FLEET.md`. |
+| **Demo-Link und 15-Sekunden-GIF** | Ein aktueller produktiver Endpunkt ist nicht als gesund bestätigt; Inventar siehe `SSOT.md`. |
 | **Betreiber-Angaben in Impressum/Datenschutz** | Name und Anschrift kann nur der Betreiber liefern (siehe Abschnitt 4). |
 | **Drittlandtransfer, Rechtsgrundlagen, Löschfristen** | Rechtliche Bewertung, keine Code-Angabe. Auf der Datenschutzseite steht deshalb offen, dass es fehlt — statt einer Vermutung. |
 | **Live-Prüfung mancher Angriffe** | Braucht eine laufende Umgebung: Lastversuch mit parallelen Uploads, Abruf direkt aus dem Objektspeicher. |
@@ -597,15 +597,14 @@ Erfahrung gemacht, dass eine grüne Prüfung und eine wahre Aussage nicht dassel
 | Datei | Inhalt |
 |---|---|
 | `PRINCIPLES.md` | Grundsätze, Nicht-Ziele, Stille als Feature |
-| `MASTERTODOENDE.json` | **Einzige Quelle der Wahrheit** für offene Arbeit (nur offene Punkte; Erledigtes steht in der Git-Historie) |
-| `docs/INFRA_KONSTITUTION.md` | Verbindliche Grenzen für Flotte und Kosten |
+| `TODO.md` | **Einzige Liste** offener Arbeit (nur offene Punkte; Erledigtes steht in der Git-Historie) |
+| `SSOT.md` | **Einzige Quelle der Wahrheit** (Doku): Architekturentscheidungen, Flotte, Kosten, Umgebungsvariablen, spatialMONK |
 | `docs/AUDIT_REPORT_2026-09-23.md` | Vollständiger Audit dieser Runde, inkl. eigener Fehlkorrekturen |
 | `AGENTS.md` | Verbindliche Architektur- und Arbeitsregeln |
 | `docs/README.md` | Doku-Index: was verbindlich ist, woher zurueckgeholte Dokumente stammen (DOC-2026-10-13-001) |
 
 **Weitere Schwerpunkte:** `docs/AI_ARCHITECTURE.md`, `docs/AI_SECURITY_GUIDE.md`,
-`docs/AI_COST_GUIDE.md`, `docs/ENV_MATRIX.md`, `docs/SERVER_FLEET.md`,
-`docs/VAST_MIGRATION_STATUS_2026-11-11.md`, `docs/SEC_BLOCK2_ATTACKS.md`,
+`docs/AI_COST_GUIDE.md`, `docs/SEC_BLOCK2_ATTACKS.md`,
 `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`, `docs/SEC_CF_TOKEN_ROTATION.md`,
 `docs/HETZNER_DEPLOY.md`, `docs/PERFORMANCE_BUDGETS_2026.md`,
 `docs/QUALITY_TOOLING_2026.md`, `docs/LICENSE_EXTERNAL_RESOURCES.md`

@@ -1,6 +1,6 @@
 # Performance-Budgets 2026 (gemessen, nicht geschätzt)
 
-Datum: 2026-09-11, nachgezogen 2026-09-13 · Bezug: `MASTERTODOENDE.json` → `PERF-P3-001` + `PERF-P3-002` · Skill: `audioaudit` (Modus D)
+Datum: 2026-09-11, nachgezogen 2026-09-13 · Bezug: `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) → `PERF-P3-001` + `PERF-P3-002` · Skill: `audioaudit` (Modus D)
 
 Alle Zahlen unten sind **gemessen** und mit dem Befehl reproduzierbar. Wo eine
 Messung nicht belastbar ist, steht das ausdrücklich dabei.

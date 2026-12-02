@@ -15,10 +15,10 @@
  * liefert der Pod; die Frames liefert `frame()` als JPEG-Data-URL im selben Task
  * (ein WebGL-Zeichenpuffer ist nach dem Task nicht mehr lesbar).
  */
-import { openBrowserWebSocket } from '../transport/browserWebSocket';
-import { blendParams, mapAudioToParams, normalizeFeatures } from './audioReactive';
-import { applyLayerRole } from './layerRoles';
-import { presetById } from './visualPresets';
+import { openBrowserWebSocket } from '../../../src/core/transport/browserWebSocket';
+import { blendParams, mapAudioToParams, normalizeFeatures } from '../../../src/core/visual/audioReactive';
+import { applyLayerRole } from '../../../src/core/visual/layerRoles';
+import { presetById } from '../../../src/core/visual/visualPresets';
 import {
   createShowState,
   showFade,
@@ -26,12 +26,12 @@ import {
   type ShowOptions,
   type ShowScene,
   type ShowState,
-} from './showOrchestrator';
-import { createDirector, directEffects, orderPicks, type DirectorState, type EffectPick } from './effects/registry';
-import { createI420Packer, type I420Packer } from './i420Pack';
-import { createMediaFxRenderer, type MediaFxRenderer } from './mediaFx';
-import { createWebGLVisualRenderer, type VisualSceneFrame, type WebGLVisualRenderer } from './webglRenderer';
-import type { AudioFeatures, VisualParams } from './types';
+} from '../../../src/core/visual/showOrchestrator';
+import { createDirector, directEffects, orderPicks, type DirectorState, type EffectPick } from '../../../src/core/visual/effects/registry';
+import { createI420Packer, type I420Packer } from '../../../src/core/visual/i420Pack';
+import { createMediaFxRenderer, type MediaFxRenderer } from '../../../src/core/visual/mediaFx';
+import { createWebGLVisualRenderer, type VisualSceneFrame, type WebGLVisualRenderer } from '../../../src/core/visual/webglRenderer';
+import type { AudioFeatures, VisualParams } from '../../../src/core/visual/types';
 
 export interface PodSceneConfig {
   width: number;

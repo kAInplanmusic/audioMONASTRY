@@ -157,4 +157,4 @@ Beweis (einmal ausgeführt, danach zurückgenommen): `drop` ohne Few-Shots und
   Exit 1).
 * **Offen (Betreiber-Schritt):** Migration in der Live-Supabase anwenden und den
   echten LLM-Lauf je Rolle fahren, damit die Status-Spalte echte PASS/FAIL-Werte
-  bekommt – siehe `MASTERTODOENDE.json`.
+  bekommt – siehe `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`).
