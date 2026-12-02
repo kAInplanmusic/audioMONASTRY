@@ -59,6 +59,7 @@ export interface CatalogCommandSpec {
 export const NUMERIC_PARAM_RANGES: Readonly<Record<string, { min: number; max: number; integer?: boolean }>> = {
   bpm: { min: 60, max: 250 },
   db: { min: -48, max: 12 },
+  deltaDb: { min: -12, max: 12 },
   seconds: { min: 1, max: 120 },
   freq: { min: 20, max: 20_000 },
   channel: { min: 1, max: 10, integer: true },
@@ -70,32 +71,33 @@ export const MAX_EXECUTOR_COMMANDS = 8;
 const MAX_TEXT_ARG = 200;
 
 /** Zerlegt `gain(db), fade_in_main(seconds), channel(channel)` in Specs. */
-export function parseCatalogEntry(entry: string): CatalogCommandSpec[] {
-  const specs: CatalogCommandSpec[] = [];
-  // Index-basiert (keine Regex mit Backtracking): Kommas in Klammern gehören zum Kommando.
+/**
+ * Zerlegt einen Katalogeintrag in seine Kommandos ("gain(db), shift_gain(bands, deltaDb)" →
+ * ["gain(db)", "shift_gain(bands, deltaDb)"]). Index-basiert (keine Regex mit Backtracking):
+ * Kommas in Klammern gehören zum Kommando.
+ */
+export function splitCatalogEntry(entry: string): string[] {
+  const items: string[] = [];
   let depth = 0;
   let current = '';
-  const flush = () => {
-    const raw = current.trim();
-    current = '';
-    if (!raw) return;
-    const open = raw.indexOf('(');
-    if (open === -1) {
-      specs.push({ name: raw.toLowerCase(), params: [] });
-      return;
-    }
-    const name = raw.slice(0, open).trim().toLowerCase();
-    const inner = raw.slice(open + 1, raw.lastIndexOf(')')).trim();
-    specs.push({ name, params: inner ? inner.split(',').map((p) => p.trim()).filter(Boolean) : [] });
-  };
   for (const ch of String(entry ?? '')) {
     if (ch === '(') depth += 1;
     if (ch === ')') depth = Math.max(0, depth - 1);
-    if (ch === ',' && depth === 0) { flush(); continue; }
+    if (ch === ',' && depth === 0) { if (current.trim()) items.push(current.trim()); current = ''; continue; }
     current += ch;
   }
-  flush();
-  return specs;
+  if (current.trim()) items.push(current.trim());
+  return items;
+}
+
+export function parseCatalogEntry(entry: string): CatalogCommandSpec[] {
+  return splitCatalogEntry(entry).map((raw) => {
+    const open = raw.indexOf('(');
+    if (open === -1) return { name: raw.toLowerCase(), params: [] };
+    const name = raw.slice(0, open).trim().toLowerCase();
+    const inner = raw.slice(open + 1, raw.lastIndexOf(')')).trim();
+    return { name, params: inner ? inner.split(',').map((p) => p.trim()).filter(Boolean) : [] };
+  });
 }
 
 /** Katalog als Map `pluginId → Kommando-Specs` (einmal berechnet). */

@@ -1,14 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { listRegisteredPluginCommands } from '../src/core/voice/pluginCommandRegistry';
+import { parseCatalogEntry } from '../src/core/ai/dawExecutor';
 import { PLUGIN_COMMAND_CATALOG } from '../src/utils/prompts';
 
 /** Extrahiert die Aktionsnamen aus dem MOA-Katalog (set_tempo(bpm) → set_tempo). */
 function catalogActions(): { pluginId: string; action: string }[] {
   const out: { pluginId: string; action: string }[] = [];
   for (const [pluginId, spec] of Object.entries(PLUGIN_COMMAND_CATALOG)) {
-    for (const raw of spec.split(',').map((s) => s.trim()).filter(Boolean)) {
-      out.push({ pluginId, action: raw.replace(/\(.*\)/, '') });
-    }
+    for (const { name } of parseCatalogEntry(spec)) out.push({ pluginId, action: name });
   }
   return out;
 }

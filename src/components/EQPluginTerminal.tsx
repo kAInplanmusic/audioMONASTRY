@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { controlBus } from '../core/events/ControlBus';
+import { EQ_GAINS_CHANGED_EVENT } from '../core/audio/eqGainShift';
 import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
@@ -263,6 +265,12 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     didInitPushRef.current = true;
     pushEq(gainValues, qValues);
   }, [gainValues, qValues]);
+
+  // Direktbefehle (aiMONK-Regeln, `eq.shift_gain`) ändern die Gains außerhalb des Terminals.
+  useEffect(() => controlBus.on<number[]>(EQ_GAINS_CHANGED_EVENT, (gains) => {
+    lastGainsRef.current = gains;
+    setGainValues(gains);
+  }), []);
 
   // Persistenz speichern.
   useEffect(() => {

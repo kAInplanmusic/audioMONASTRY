@@ -32,6 +32,7 @@ import {
 import { MOA_GLOBAL_PROMPT_KEY } from './promptStore';
 import { GPU_ROLE_IDS } from '../../../config/aiInfrastructure';
 import { VISION_STYLES } from '../vision/visionPrompt';
+import { splitCatalogEntry } from '../dawExecutor';
 
 /**
  * Version der Prompt-Fassung im Katalog.
@@ -119,10 +120,7 @@ export interface RolePromptSpec {
 
 /** Kommando-Einträge ("gain(db), fade_in_main(seconds)") einer Rolle. */
 export function commandsFor(roleId: string): string[] {
-  return String(PLUGIN_COMMAND_CATALOG[roleId] ?? '')
-    .split(',')
-    .map((c) => c.trim())
-    .filter(Boolean);
+  return splitCatalogEntry(String(PLUGIN_COMMAND_CATALOG[roleId] ?? ''));
 }
 
 /** Kommando-NAME ohne Parameter ("gain(db)" → "gain"). */

@@ -104,7 +104,7 @@ describe('P3-2 + INFRA-AI-002: Prompt-Iterations-Loop mit Wirkungs-Metrik', () =
   });
 
   it('misst die Antwort, nicht den Prompt-Text (direkter Vergleich)', async () => {
-    const goodPrompt = 'EQ-Agent. ## Allowed commands\neq: automate';
+    const goodPrompt = 'EQ-Agent. ## Allowed commands\neq: automate, shift_gain(bands, deltaDb)';
     const withModel = await evaluatePlanEffectWithDetails('eq', 1, goodPrompt, { complete: catalogAwareModel('eq') });
     expect(withModel.score).toBe(1);
     expect(withModel.grade.reason).toBe('Plan exakt');

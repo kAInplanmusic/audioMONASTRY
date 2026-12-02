@@ -15,6 +15,7 @@
 import { promptStore, type PromptStore } from './promptStore';
 import { evaluationStore, type EvaluationStore } from './evaluationStore';
 import { moaSystemPromptForPlugin, PLUGIN_COMMAND_CATALOG } from '../../../utils/prompts';
+import { parseCatalogEntry } from '../dawExecutor';
 import { roleCommandBlock } from './promptRoles';
 import { buildPlanPrompt, gradeEmptyAnswer, gradePlanAnswer, type PlanGrade } from './evalGrading';
 import { evalSpecFor } from './evalMatrix';
@@ -81,10 +82,7 @@ export function iterationTimeoutMs(): number {
 export function evaluatePromptCoverage(pluginId: string, _version: number, promptContent: string): number {
   const catalog = PLUGIN_COMMAND_CATALOG[pluginId];
   if (!catalog) return 0;
-  const commands = catalog
-    .split(',')
-    .map((c) => c.trim().split('(')[0].trim())
-    .filter(Boolean);
+  const commands = parseCatalogEntry(catalog).map((c) => c.name);
   if (commands.length === 0) return 1;
   const hits = commands.filter((cmd) => promptContent.includes(cmd)).length;
   return hits / commands.length;
