@@ -244,16 +244,15 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 
 1. Guthaben aufladen (Betrag, Zeitpunkt) – Abschnitt 4, Phase 0.
 2. Tier-Betrieb (Tier 2 mit Wartezeit) oder alle acht always-on?
-3. Image-Workflows aus E9: wiederherstellen oder ersetzen?
-4. Hedge-Hosts im Betrieb aktivieren (nach Phase-1-Daten)?
-5. Messort: Hetzner-Messserver, GitHub Actions oder beides?
-6. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
-7. vis: Renderer im Pod oder weiter im Browser (V3)?
-8. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
-9. Ziel der sechs Deck-Pad-Regler im mixerMONK.
-10. EQ: Preset-Frequenzen an die PA schicken oder Presets auf SSOT-Frequenzen festlegen; 12 Bänder auch im lokalen Monitor?
-11. Maßgebliche Mastering-Kette (Browser-Monitor oder Backend-Main).
-12. TypeScript `strict`: Stufenplan ja/nein.
+3. Hedge-Hosts im Betrieb aktivieren (nach Phase-1-Daten)?
+4. Messort: Hetzner-Messserver, GitHub Actions oder beides?
+5. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
+6. vis: Renderer im Pod oder weiter im Browser (V3)?
+7. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
+8. Ziel der sechs Deck-Pad-Regler im mixerMONK.
+9. EQ: Preset-Frequenzen an die PA schicken oder Presets auf SSOT-Frequenzen festlegen; 12 Bänder auch im lokalen Monitor?
+10. Maßgebliche Mastering-Kette (Browser-Monitor oder Backend-Main).
+11. TypeScript `strict`: Stufenplan ja/nein.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
