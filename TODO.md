@@ -43,45 +43,95 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] masterMONK: Lookahead-Limiter im Adapter.** Vertrag verspricht 240 Frames Lookahead, `masterAdapter.ts` macht nur linearen Gain; Ceiling/LUFS aus `MasterRack.tsx` verkabeln.
 - [ ] **[A] Kanalnummern der Quell-Plugins vereinheitlichen.** Vertrag (drop=1, song=2, drumsampler=3, syntisampler=4, instru=5, voice=6, sound=7, stem=8) und Registry-Kommentar widersprechen sich.
 
-### 2.4 EQ (nach der 12-Band-SSOT vom 2026-12-02)
-- [ ] **[A] eqProcessor: Filterzustand je Kanal trennen.** `src/audio/worklets/eqProcessor.ts` nutzt pro Band einen gemeinsamen Biquad-Zustand für linken und rechten Kanal (`process()` läuft beide Kanäle durch dieselben `z`-Werte). Folge: Übersprechen/Verfälschung im Stereo-Signal. Zustand je Kanal anlegen, DSP-Paritätstest ergänzen.
-- [ ] **[A/B] PA-EQ übernimmt keine Preset-Frequenzen.** Die masterMONK-Presets (`src/data/masteringPresets.ts`) haben je Band eigene Frequenzen; das Backend (`MASTER_EQ_BANDS`) wendet nur die Gains auf feste SSOT-Frequenzen an. Entscheiden: Frequenzen mitschicken oder Presets auf SSOT-Frequenzen festlegen.
-- [ ] **[B] Lokaler V2-Monitor hat nur Low/Mid/High.** Die 12 Bänder werden auf 3 abgebildet (`EQ_MONITOR_BAND_INDEX`). Soll der Monitor auch 12 Bänder bekommen? (Betrifft V2-Sink-Protokoll und Golden-Tests.)
+### 2.4 EQ (12-Band-SSOT vom 2026-12-02, Monitor-Regel vom 2026-12-02)
 
-- [ ] **[A] `setEqBand` verwirft Frequenz und Q** (`src/utils/audioEngine.ts:1283`, `void freq; void q;`): Kanal-Makros wirken nur als Gain auf Low/Mid/High. Frequenz/Q durchreichen oder Parameter aus der Signatur entfernen.
-- [ ] **[A] Anzeige = Engine prüfen:** `EQPluginTerminal` rechnet die Kurve mit eigener Mathematik. Auf eine gemeinsame Filtermathematik umstellen und einen Test ergänzen, der die angezeigte Kurve mit dem gemessenen Frequenzgang des Worklets/Backend-EQ vergleicht.
-- [ ] **[A] Headroom/Vorpegel automatisch:** maximalen Gewinn der Bandkette berechnen und negativen Preamp vorschlagen (mind. größte Anhebung, Reserve bei Faltung). Hinweis: der Rechenkern dazu (`eqMath.ts`, Zweig `feat/eq-math-headroom` vom 2026-11-16) wurde nie gepusht und ist neu zu schreiben.
-- [ ] **[A] Koeffizienten vor dem Senden prüfen:** Normierung a0 = 1, Pole im Einheitskreis; instabile Sätze verwerfen statt an Worklet/Backend schicken (Schutz vor lauten Fehlsignalen).
-- [ ] **[A] Pegelgleicher A/B-Vergleich** im EQ (Lautheitsausgleich über die vorhandene LUFS-Messung) und Delta-Solo (nur den Unterschied hören).
-- [ ] **[A] Weitere Filtertypen und Steilheit:** Notch, Bandpass, Allpass, Tilt, Shelf mit Q; Hoch-/Tiefpass 12/24/36/48 dB/Okt. als Biquad-Kaskade. Heute: peaking, lowshelf, highshelf, highpass, lowpass.
-- [ ] **[A] Mid/Side bzw. L/R je Band** wählbar machen.
-- [ ] **[A] Cramping nahe Nyquist:** optional 2× Oversampling oder angepasste Koeffizienten (`src/core/dsp/oversampling.ts`, `aliasingMeasure.ts` vorhanden). Bei 96 kHz im Backend geringer, im 48-kHz-Monitor relevant.
-- [ ] **[A] Präzision dokumentieren und messen:** Worklet rechnet in 64-Bit, speichert Gains/Q in `Float32Array`; Rausch-/Drift-Messung für extremes Q und tiefe Frequenzen ergänzen.
-- [ ] **[A] Sicherheitsstart beim Laden fremder Presets/Messungen:** Ausgang kurz begrenzen und Hinweis zeigen, bis der Halter bestätigt (Schutz für Kopfhörer und Monitore).
-- [ ] **[A] Messkette als automatischer Test:** Pegel am Ausgang ohne Limiter-Eingriff, keine Clipping-Warnung, keine CPU-Aussetzer bei voller EQ-Kette (`audit:rt`, `audio:gate`).
-- [ ] **[B] Mastering-Presets abhören,** sobald alle 12 Bänder wirken: sie klingen anders als zu Zeiten des 3-Band-Pfads.
-- [ ] **[A] Offline-Bounce nutzt dieselbe EQ-Kette** wie Live/PA (sonst weicht der Export vom gehörten Klang ab).
+**Regel (Betreiber 2026-12-02, steht in SSOT.md Kapitel 2):** Der lokale Monitor hat keinen eigenen EQ. Hört ein Nutzer nur seinen Monitor-/Cue-Anteil, kommt der Klang ohne EQ. Ist Main im Monitor mit drin, wirkt auf diesen Anteil der Haupt-EQ (dieselben 12 SSOT-Bänder wie Backend-Main/PA). Heute verstößt der Code dagegen: `src/core/audio/V2MonitorGraph.ts` (Z. 87, 129, 181–183) legt auf den lokalen Main-Weg einen eigenen 3-Band-EQ, gespeist aus `EQ_MONITOR_BAND_INDEX` (`audioEngine.ts:1594`, `EqPluginAdapter.ts:86`).
 
-### 2.5 DJ-Grundfunktionen (Abgleich mit djay, rekordbox, VirtualDJ; geprüft 2026-12-02)
-- [ ] **[A] Tempo-Fader wirkt global statt je Deck** (`src/components/mixer/DeckControllers.tsx`, `setBpm(base * (1 + v * 0.08))` stellt die globale Transport-Clock). Deck-eigene Rate getrennt von der Master-BPM; SYNC setzt die Deck-Rate auf Main. (Zweig `feat/dj-deck-tempo-keylock` vom 2026-11-16 wurde nie gepusht.)
-- [ ] **[A] „KEY LOCK“ umbenennen** (`src/components/mixer/MixerDesk.tsx:385`): sperrt heute die Projekt-Tonart; im DJ-Markt heißt Key Lock „Tempo ändern ohne Tonhöhe“. Beschriftung z. B. „TONART FIX“.
-- [ ] **[A] Echtes Key-Lock/Master-Tempo im Browser:** Time-Stretch als AudioWorklet (WSOLA/Phase-Vocoder; Bibliothek nach Lizenzprüfung, siehe Abschnitt 9). Ohne das ist der ±8-%-Fader für tonale Musik kaum nutzbar.
-- [ ] **[A] Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift anzeigen (bzw. Drift ausgleichen).
-- [ ] **[A] Hintergrundanalyse drosseln:** Beat-, Tonart- und Wellenform-Analyse in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe.
-- [ ] **[A] Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel statt nur BPM), Tonart, Wellenform und Hot Cues beim Upload berechnen und in Supabase zum Sample ablegen, damit alle vier Nutzer dieselben Werte sehen (per Suche keine solche Speicherung gefunden; vorher gegenprüfen).
-- [ ] **[A] Manuelle Loops** mit In/Out, Halbieren/Verdoppeln und gespeicherten Loops; **Slip-Mode** für Hot Cues, Loops und Scratch (beides nicht gefunden).
+**Paket A – Haupt-EQ im Main-Anteil des Monitors** (nachgebaut aus dem nie gepushten Zweig `fix/eqmonk-live-bands` vom 2026-11-16, angepasst an 12 Bänder)
+- [ ] **[A] A1 Knoten:** `masterEq` in `V2MonitorGraph` durch einen 12-Band-`ParametricEqNode` mit den Specs aus `shared/eqBands.ts` ersetzen (Frequenz, Q, Typ aus der SSOT; nur Gains ändern sich). Kette bleibt `mainBus → masterEq → masterDsp → …`. Bei 0 dB transparent, flache Bänder überspringen.
+- [ ] **[A] A2 Nachricht:** neue Nachricht `master-eq-bands` (12 Gains) über `V2LiveSink → v2SinkProcessor → V2SinkEngine → V2MonitorGraph`; der letzte Stand wird beim Neuaufbau der Master-Kette wieder eingespielt.
+- [ ] **[A] A3 Cue-Weg ohne EQ:** Test, dass `cueBus → cuePdc → cueMonitorGain` keinen EQ enthält und EQ-Änderungen den Cue-Anteil nicht verändern.
+- [ ] **[A] A4 Altpfad entfernen:** `EQ_MONITOR_BAND_INDEX`, die Low/Mid/High-Abbildung in `audioEngine.updateToneShiftEQ`, `EqPluginAdapter` (Parameter low/mid/high) und `setBandGain('low'|'mid'|'high')` im Monitor abbauen; `setEqBand` (verwirft heute `freq`/`q`, `audioEngine.ts:1283`) auf Band-Index der SSOT umstellen oder entfernen. Danach `shared/eqBands.ts` ohne Monitor-Projektion, AGENTS.md #7 nachziehen.
+- [ ] **[A] A5 Parität:** Frequenzgang des Main-Anteils im Monitor gleich Backend-Main-EQ (`server/backendMainProcessors.ts`) innerhalb `docs/DSP_PARITY_TOLERANCES.md`; Test für alle 12 Bänder einzeln ±12 dB und ein Preset.
+- [ ] **[A] A6 Offline-Bounce** nutzt dieselbe 12-Band-Kette (sonst weicht der Export vom Gehörten ab).
+- [ ] **[A] A7 Stereo-Fehler im Worklet:** `src/audio/worklets/eqProcessor.ts` teilt pro Band den Biquad-Zustand zwischen L und R; Zustand je Kanal anlegen, Paritätstest.
+- Abnahme Paket A: Monitor nur Cue → kein EQ hörbar/messbar; Monitor mit Main → identischer Frequenzgang wie PA; `audit:rt`, `audio:gate`, Golden-Tests grün.
 
-### 2.6 DAW-Grundfunktionen (Abgleich mit Live, Logic, Cubase, Pro Tools, REAPER, Bitwig; geprüft 2026-12-02)
-- [ ] **[A] Undo/Redo je Halter und Plugin** über die vorhandenen `snapshot()/restore()`-Verträge (heute nur Spatial-Snapshot-Undo); nicht auf CRDT warten.
-- [ ] **[A] Metronom und Count-in** für recordMONK, voiceMONK, instruMONK aus der Master-Clock (nicht gefunden).
-- [ ] **[A] Taktart je Projekt und Tempo-Map** auf der Timeline (heute nur in `DropContextAnalyzer`); sonst laufen Automation, SYNC „nächster Takt“ und Export bei Nicht-4/4 auseinander.
-- [ ] **[A] Export ehrlich und vollständig:** TPDF-Dither bei 16/24-Bit-WAV, FLAC als Exportziel, und im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`src/components/RecorderTerminal.tsx:42`).
-- [ ] **[A] Watchdog je Worklet:** erzeugt ein Prozessor NaN, Dauer-Clipping oder überschreitet sein Zeitbudget, automatisch Bypass und Meldung an alle vier Nutzer (heute nur UI-Fehlergrenze und NaN-Schutz der Master-Clock).
-- [ ] **[A] Browser-Testmatrix:** Playwright-Projekte je Engine (Chromium, Firefox, WebKit); Abweichungen bei AudioWorklet, SharedArrayBuffer, WebMIDI (Safari ohne) und Ausgabegerätewahl im UI ansagen. Unterstützte Browser: Entscheidung in Abschnitt 9.
-- [ ] **[A] Rückwirkende Aufnahme** („letzte 60 s übernehmen“) für Audio und MIDI aus dem vorhandenen Capture-Ringpuffer.
-- [ ] **[A] Capture Automation:** ohne Aufnahme gemachte Reglerbewegungen nachträglich als Automations-Lane übernehmen.
-- [ ] **[A] Mastering-Zielprofile** (z. B. Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B; LUFS/True-Peak-Messung ist vorhanden.
-- [ ] **[A] Stem-Paket-Export:** alle 8 Kanäle als WAV/FLAC mit gleicher Länge und Startpunkt, dazu MIDI und Tempo.
+**Paket B – gemeinsame EQ-Mathematik** (nachgebaut aus dem nie gepushten Zweig `feat/eq-math-headroom`: `eqMath.ts` mit 17 Tests)
+- [ ] **[A] B1 Modul `shared/eqMath.ts`** (von Browser und Backend genutzt): RBJ-Biquad-Koeffizienten für peaking, lowshelf, highshelf, highpass, lowpass, notch, bandpass, allpass; Normierung a0 = 1; Betragsfrequenzgang einer Bandkette; Klemmen von Frequenz (20 Hz bis unter Nyquist), Q (> 0, negatives Q verwerfen) und Gain (±24 dB aus der SSOT).
+- [ ] **[A] B2 `isStableBiquad`:** Pole im Einheitskreis prüfen; instabile oder nicht endliche Sätze werden vor dem Senden an Worklet/Backend verworfen.
+- [ ] **[A] B3 `recommendPreamp`:** maximalen Gewinn der Kette berechnen, negativen Vorpegel vorschlagen (mind. größte Anhebung, Reserve bei Faltung); im EQ-Terminal anzeigen und mit einem Klick übernehmen.
+- [ ] **[A] B4 Anzeige = Engine:** `EQPluginTerminal` zeichnet seine Kurve mit `eqMath`; Test vergleicht angezeigte Kurve mit gemessenem Frequenzgang des Backend-EQ.
+- [ ] **[A] B5 Tests** (mindestens die 17 des alten Zweigs): Koeffizienten gegen Referenzwerte, Stabilität, Klemmen, Preamp-Rechnung, Kette bei 0 dB = 1,0.
+- [ ] **[B] B6 Mastering-Presets abhören,** sobald alle 12 Bänder wirken; außerdem entscheiden, ob Presets eigene Frequenzen behalten (dann mitschicken) oder auf SSOT-Frequenzen festgelegt werden (Abschnitt 9).
+
+**Paket C – EQ-Ausbau** (aus dem Abgleich mit Pro-Q, Ozone, Oxford, nach A und B)
+- [ ] **[A] C1 Pegelgleicher A/B** (Lautheitsausgleich über die vorhandene LUFS-Messung) und Delta-Solo.
+- [ ] **[A] C2 Filtertypen** Notch, Bandpass, Allpass, Tilt, Shelf mit Q im Live-Knoten freischalten (Rechnung aus B1); **Steilheit** 12/24/36/48 dB/Okt. als Biquad-Kaskade.
+- [ ] **[A] C3 Mid/Side bzw. L/R je Band.**
+- [ ] **[A] C4 Cramping nahe Nyquist:** optional 2× Oversampling (`src/core/dsp/oversampling.ts`, `aliasingMeasure.ts`); Messung zeigt, ob bei 96 kHz im Backend überhaupt nötig.
+- [ ] **[A] C5 Präzision:** Worklet rechnet 64-Bit, speichert Gains/Q als `Float32Array`; Rausch-/Drift-Messung für extremes Q und tiefe Frequenzen.
+- [ ] **[A] C6 Sicherheitsstart** beim Laden fremder Presets/Messungen: Ausgang kurz begrenzen, Hinweis, Halter bestätigt.
+- [ ] **[A] C7 Messkette als Test:** volle EQ-Kette, Pegel ohne Limiter-Eingriff, keine Clipping-Warnung, keine CPU-Aussetzer (`audit:rt`, `audio:gate`).
+
+### 2.5 DJ-Decks (geprüft 2026-12-02 gegen `src/components/mixer/DeckControllers.tsx`)
+
+**Befund:** Die Decks haben keinen eigenen Abspielkopf. PLAY/PAUSE steuert den globalen Transport, CUE und Hot Cues spielen nur `triggerEvent` (Sample von vorn) statt an eine Stelle zu springen, Tempo-Fader und Jogwheel stellen die globale BPM (`setBpm(base * (1 + v * 0.08))`, Jog `setBpm(bpm * (1 + d * 0.04))`). „KEY LOCK“ (`MixerDesk.tsx:385`) sperrt die Projekt-Tonart. Loops gibt es nur als An/Aus + Pegel im dropMONK (`src/components/drop/LoopControls.tsx`). Das Deck des Halters rendert lokal und schickt sein PCM an Backend-Main; alles unten wirkt deshalb automatisch auch auf der PA.
+
+**Paket D – Deck-Player (Grundlage für alles Weitere)**
+- [ ] **[A] D1 Abspielkopf je Deck:** geladener Titel als eigener Puffer mit Position, Play/Pause und Rate je Deck (unabhängig vom globalen Transport); Ausgabe in den Kanal des Decks. Abnahme: zwei Decks laufen mit verschiedener Position, Pause an Deck 1 lässt Deck 2 weiterlaufen.
+- [ ] **[A] D2 CUE wie am CDJ:** im Pausenzustand setzt CUE den Cue-Punkt, gedrückt halten spielt ab dort, loslassen springt zurück; im Spielen springt CUE zum Cue-Punkt und pausiert.
+- [ ] **[A] D3 Hot Cues A–H springen:** gespeicherter Wert ist die Position im Titel (nicht `getTransportSeconds()`), Klick springt dorthin, optional quantisiert auf den nächsten Beat; Doppelklick löscht (bleibt).
+- [ ] **[A] D4 Zustand in der Session:** Cue-Punkt, Hot Cues, Loops, Rate je Deck in `writePluginSettings('mixer', …)`; Halterwechsel übernimmt alles.
+
+**Paket E – Tempo-Fader und Sync** (nachgebaut aus dem nie gepushten Zweig `feat/dj-deck-tempo-keylock`: Rechenmodell `deckTempo.ts`, Rate-Durchreichung)
+- [ ] **[A] E1 Rechenmodell `src/core/mixer/deckTempo.ts`** (rein, getestet): `rate = 1 + pitch × range`, Bereich wählbar ±8/±16/±50 %; `deckBpm = trackBpm × rate`; `rateForSync(trackBpm, masterBpm)` mit Klemmen auf den Bereich; Umkehrung Rate → Fader-Stellung.
+- [ ] **[A] E2 Tempo-Fader stellt nur die Deck-Rate** (D1), nie die globale BPM; Anzeige Deck-BPM und Prozent.
+- [ ] **[A] E3 SYNC** setzt die Deck-Rate auf die Master-BPM und gleicht die Phase auf den nächsten Takt an (Beatgrid aus `src/audio/beat/beatGridModel.ts`); Master-Deck/Master-BPM sichtbar.
+- [ ] **[A] E4 Jogwheel/Nudge** verschiebt nur die Phase des eigenen Decks kurzzeitig (Rate ± wenige Prozent, danach zurück), nicht die globale BPM.
+- Abnahme Paket E: Tempo an Deck 1 ändert weder Deck 2 noch den globalen Transport; SYNC bringt zwei Titel mit verschiedener BPM taktgleich; Tests für `deckTempo`.
+
+**Paket F – Key Lock**
+- [ ] **[A] F1 Umbenennen:** heutiges „KEY LOCK“ (Projekt-Tonart sperren) heißt „TONART FIX“ (Titel und Tooltip), damit der DJ-Begriff frei wird.
+- [ ] **[A] F2 Echtes Key Lock je Deck** (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt.
+- [ ] **[A] F3 Tonart-Anzeige je Deck** mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend).
+
+**Paket G – Loops und weitere Deck-Funktionen**
+- [ ] **[A] G1 Loop In / Loop Out** je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
+- [ ] **[A] G2 Beat Jump** ±1/4/16 Beats (nicht gefunden).
+- [ ] **[A] G3 Slip-Mode:** bei Hot Cue, Loop und Scratch läuft die Position im Hintergrund weiter und wird danach übernommen.
+- [ ] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel).
+- [ ] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden).
+- [ ] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe.
+- [ ] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift.
+
+### 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
+
+**Paket H – Undo/Redo**
+- [ ] **[A] H1 Verlauf je Halter und Plugin** über die vorhandenen `snapshot()/restore()`-Verträge; der Server führt den Verlauf (autoritativ), Tiefe z. B. 50 Schritte, Parameter-Ziehen fasst zu einem Schritt zusammen.
+- [ ] **[A] H2 Regeln:** nur der aktuelle Halter darf in seinem Plugin rückgängig machen; Halterwechsel behält den Verlauf; KI-/Delegationsaktionen sind eigene, benannte Schritte.
+- [ ] **[A] H3 Bedienung:** Strg/Cmd+Z und Strg/Cmd+Umschalt+Z, Schaltflächen im Plugin-Kopf, Anzeige des nächsten Schritts.
+- [ ] **[A] H4 Tests:** vier Nutzer, je ein Plugin, Undo an Plugin A ändert B–D nicht; Undo nach Halterwechsel; Spatial-Undo auf den gemeinsamen Mechanismus umstellen.
+
+**Paket I – Metronom, Taktart, Tempo-Map**
+- [ ] **[A] I1 Metronom** aus der Master-Clock: Klick auf jedem Schlag, Betonung auf der Eins, Lautstärke, an/aus je Nutzer; nur im lokalen Monitor/Cue, nie auf Main/PA.
+- [ ] **[A] I2 Count-in** 1 oder 2 Takte vor Aufnahme in recordMONK, voiceMONK, instruMONK; Pre-Roll.
+- [ ] **[A] I3 Taktart je Projekt** (4/4, 3/4, 6/8, 5/4 …; heute nur in `DropContextAnalyzer`) für Metronom, SYNC „nächster Takt“, Quantisierung, Automation und Export.
+- [ ] **[A] I4 Tempo-Map** auf der Timeline (Tempo- und Taktartwechsel), Master-Clock folgt ihr.
+- Abnahme: Klick liegt sample-genau auf dem Beatgrid (Messung im Test), Count-in startet die Aufnahme exakt auf der Eins, Klick ist auf dem Main-Ausgang nicht messbar.
+
+**Paket J – Aufnahme und Export**
+- [ ] **[A] J1 Export ehrlich:** im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
+- [ ] **[A] J2 Punch-in/Punch-out** und **Take-Lanes** (jeder nimmt einen Take, beste Version zusammenstellen, nicht destruktiv).
+- [ ] **[A] J3 Rückwirkende Aufnahme** („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
+- [ ] **[A] J4 Capture Automation:** Reglerbewegungen ohne Aufnahme nachträglich als Automations-Lane.
+- [ ] **[A] J5 Stem-Paket-Export:** alle 8 Kanäle als WAV/FLAC mit gleicher Länge und Startpunkt, dazu MIDI und Tempo-Map.
+- [ ] **[A] J6 Mastering-Zielprofile** (Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B.
+
+**Paket K – Stabilität und Plattform**
+- [ ] **[A] K1 Watchdog je Worklet:** NaN, Dauer-Clipping oder Zeitbudget überschritten → automatisch Bypass und Meldung an alle vier.
+- [ ] **[A] K2 Browser-Testmatrix:** Playwright-Projekte für Chromium, Firefox, WebKit; Abweichungen (AudioWorklet, SharedArrayBuffer, WebMIDI, Ausgabegerätewahl) im UI ansagen.
+- [ ] **[A] K3 Tastaturkürzel** für Transport, Undo, Metronom, Loop, Hot Cues mit Übersicht; Kollision mit Browser-Kürzeln vermeiden.
 
 ## 3. Backend-Main: der Weg eines Samples zur PA (Analyse 2026-11-19, R9-Reihenfolge Qualität > Funktion > Stabilität > Latenz)
 
@@ -285,7 +335,7 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 6. vis: Renderer im Pod oder weiter im Browser (V3)?
 7. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
 8. Ziel der sechs Deck-Pad-Regler im mixerMONK.
-9. EQ: Preset-Frequenzen an die PA schicken oder Presets auf SSOT-Frequenzen festlegen; 12 Bänder auch im lokalen Monitor?
+9. EQ: Preset-Frequenzen an die PA schicken oder Presets auf SSOT-Frequenzen festlegen?
 10. Maßgebliche Mastering-Kette (Browser-Monitor oder Backend-Main).
 11. TypeScript `strict`: Stufenplan ja/nein.
 12. Unterstützte Browser festlegen (Chromium/Edge, Firefox, Safari macOS, iPadOS) und was bei fehlenden Funktionen gilt.
@@ -304,7 +354,7 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 
 ### 10.1 Ausbau DJ/DAW (Abgleich 2026-11-16, nach den Grundfunktionen aus 2.5/2.6)
 - DJ: Pre-Listen-Sandbox im Cue · Automix an SongFormer-Grenzen · Beatgrid-Editor mit „fluidem“ Grid · Stem-EQ und Stem-Swap · Hybrid-Stems (offline auf studio rechnen, in R2 cachen, live nur mischen) · Telefon als Fernbedienung für das eigene Plugin
-- DAW: Take-Lanes und Comping · Step-Sequencer mit Wahrscheinlichkeit/Ratchet/Länge je Reihe · Pattern-Referenzen statt Kopien · Akkordspur mit „Snap to Key“ · allgemeines Sidechain/Ducking (heute nur dropMONK) · Freeze/Prerender unbedienter Kanäle · Lazy-Load der Plugins nach Manifest · Clip-Zugriff als Plugin-Vertrag (ganzer Clip + Timing + Tempo) · DAWproject immer mit gebouncten Einzelspuren
+- DAW: Step-Sequencer mit Wahrscheinlichkeit/Ratchet/Länge je Reihe · Pattern-Referenzen statt Kopien · Akkordspur mit „Snap to Key“ · allgemeines Sidechain/Ducking (heute nur dropMONK) · Freeze/Prerender unbedienter Kanäle · Lazy-Load der Plugins nach Manifest · Clip-Zugriff als Plugin-Vertrag (ganzer Clip + Timing + Tempo) · DAWproject immer mit gebouncten Einzelspuren
 - Zu überlegen (berührt Grundsätze oder groß): mehrere Spuren innerhalb eines Kanals (Kanal bleibt Lock-Einheit) · paralleles Routing in dsp/effectMONK · universelle Modulation (`modMatrix.ts`; Rechte bei Locks klären) · Fremd-Plugins (WAM/WebCLAP) nur mit Sandbox und Auto-Bypass · CDJ-/OneLibrary-Export (Format nicht offen) · Ableton Link nur über native Brücke · Beat/BPM/Abschnitt nach außen statt Lichtsteuerung · Lyrics auf dem Beamer (Lizenzen) · agentischer Assistent mit fester Befehlsliste, Rechten und Undo · GPU-Kosten der Session in perforMONK
 
 ### 10.2 Ausbau EQ, Kopfhörer und Raum (Abgleich 2026-11-16)
@@ -323,7 +373,7 @@ Diese Punkte standen in den alten Listen, gelten aber nicht mehr:
 - **visualsUMSETZUNGSPLAN** (RunPod-Endpoints, FLUX/SDXL, Wan-Video-Worker, LoRA-Training): FLUX/Wan/Trainingsstarter sind seit 2026-11-13 endgültig entfernt (AGENTS.md 2.3).
 - **„Acht A40-Pods“** (podliste.md, AI_FLEET_6X48_PLAN): Karten je Rolle stehen in `deploy/gpu/pod-fleet.json`; die dort verlinkte RUNPOD_FLEET_SSOT gibt es nicht mehr.
 - **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen; der WAN-Nachweis steht als Handprüfung in Abschnitt 8.
-- **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Offen bleibt nur der lokale Monitor (2.4). Der damalige 36-Slot-Mehrbandpfad (Zweig `fix/eqmonk-live-bands`) wurde nie gepusht und wird nicht nachgebaut.
+- **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus 2.4 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
 - **Erledigt bei der Prüfung am 2026-12-02** (nicht mehr offen): DSP-Limiter-Ceiling-Einheit, Interne Befehle ohne Empfänger (`controlBus`, alle neun haben jetzt Listener), Server-Meldungen ohne Anzeige (alle in `WebRTCManager.ts` übersetzt), Lint-Warnungen, `clipPipeline.ts`, knip ungenutzte Dateien, UniverSR-Entfernung (S1/S1-U), EQ 12 Bänder, Pseudo-GPU-Routing, Migrations-Registry.
 
 ## 13. Automatische Funde (audit:deep)

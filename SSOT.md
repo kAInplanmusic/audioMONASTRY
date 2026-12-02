@@ -55,7 +55,10 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - Kein Feature gilt als erledigt, solange es nur im Zustand und nicht im hörbaren Pfad wirkt.
 - Ghostuser 5 = `/master-out` (Alias `/ghost/5`, PA) · Ghostuser 6 = `/visual-out` (Alias `/ghost/6`, Beamer); je Ausgang genau ein Gerät.
 - Kanalzahl des Mixers: 8 Kanäle (zwei Bänke à 4); einzige Quelle `V2_CHANNELS`. Eine Erweiterung auf 10 (5 × A/B) wurde geprüft und verworfen; bei Bedarf als eigene Migration.
-- EQ: appweit 12 Bänder, Quelle `shared/eqBands.ts`; der lokale V2-Monitor bekommt daraus Low/Mid/High.
+- EQ: appweit 12 Bänder, Quelle `shared/eqBands.ts`. Der lokale Monitor hat keinen eigenen EQ (Betreiber 2026-12-02): der reine Monitor-/Cue-Anteil klingt ohne EQ; ist Main im Monitor mit drin, wirkt auf diesen Anteil der Haupt-EQ mit denselben 12 Bändern wie Backend-Main/PA. Eine Low/Mid/High-Projektion gibt es nicht (Umbau: `TODO.md` 2.4, Paket A).
+- DJ-Decks (Zielbild 2026-12-02): jedes Deck hat einen eigenen Abspielkopf mit Position, Rate, Cue-Punkt, Hot Cues und Loops. Tempo-Fader, Jogwheel und Key Lock wirken nur auf das eigene Deck; die globale Master-BPM ändern nur Transport und SYNC-Master. „Key Lock“ bedeutet Tempo ändern ohne Tonhöhe; das Sperren der Projekt-Tonart heißt „Tonart fix“. Das Deck rendert beim Halter, sein PCM geht an Backend-Main.
+- Metronom und Count-in (Zielbild 2026-12-02): nur im lokalen Monitor/Cue, nie auf Main/PA; Taktart je Projekt steuert Metronom, SYNC, Quantisierung und Export.
+- Undo/Redo (Zielbild 2026-12-02): Verlauf je Plugin, vom Server geführt; nur der aktuelle Halter macht rückgängig.
 - KI-Flotte: Provider Vast, 8 Rollen (keine Konsolidierung auf 4, Betreiber 29.11.2026), FLUX/Wan/Trainingsstarter endgültig entfernt (2026-11-13). Zwei Startmodi: „AI simulation“ (Pseudo-GPU, nie Vast) und „AI on“ (Vast-Rollen). Pseudo-GPU ist nur im Simulationsmodus Kandidat.
 - KI ist per Einstellung abschaltbar; dann laufen nur die Hetzner-Server und kein GPU-Aufruf.
 - Kostenrahmen: GPU-Flotte ≤ 8 €/h (≤ 2 €/h je GPU, Betriebsziel 5–7,5 €/h), Gesamt inkl. Hetzner ≤ 10 €/h, Storage/Snapshots ≤ 5 €/Monat, max. 5 Hetzner-Server, 50 € je Testsession (R5). Löschen statt Stoppen ist Standard.
