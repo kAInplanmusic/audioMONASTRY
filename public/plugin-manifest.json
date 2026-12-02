@@ -2,78 +2,59 @@
   "worklets": [
     {
       "id": "analyzer-processor",
-      "url": "/worklets/analyzerProcessor.js",
-      "hash": "placeholder_hash_analyzer"
+      "url": "/worklets/analyzerProcessor.js"
     },
     {
       "id": "dsp-processor",
-      "url": "/worklets/dspProcessor.js",
-      "hash": "placeholder_hash_dsp"
+      "url": "/worklets/dspProcessor.js"
     },
     {
       "id": "fallback-processor",
-      "url": "/worklets/fallbackProcessor.js",
-      "hash": "placeholder_hash_fallback"
+      "url": "/worklets/fallbackProcessor.js"
     },
     {
       "id": "lufs-processor",
-      "url": "/worklets/lufsProcessor.js",
-      "hash": "placeholder_hash_lufs"
+      "url": "/worklets/lufsProcessor.js"
     },
     {
       "id": "eq-processor",
-      "url": "/worklets/eqProcessor.js",
-      "hash": "placeholder_hash_eq"
+      "url": "/worklets/eqProcessor.js"
     },
     {
       "id": "mastering-processor",
-      "url": "/worklets/masteringProcessor.js",
-      "hash": "placeholder_hash_mastering"
+      "url": "/worklets/masteringProcessor.js"
     },
     {
       "id": "clock-processor",
-      "url": "/worklets/clockProcessor.js",
-      "hash": "placeholder_hash_clock"
+      "url": "/worklets/clockProcessor.js"
     },
     {
       "id": "synth-processor",
-      "url": "/worklets/synthProcessor.js",
-      "hash": "placeholder_hash_synth"
-    },
-    {
-      "id": "it-synth-processor",
-      "url": "/worklets/itSynthProcessor.js",
-      "hash": "placeholder_hash_itsynth"
+      "url": "/worklets/synthProcessor.js"
     },
     {
       "id": "effect-processor",
-      "url": "/worklets/effectProcessor.js",
-      "hash": "placeholder_hash_effect"
+      "url": "/worklets/effectProcessor.js"
     },
     {
       "id": "dynamics-processor",
-      "url": "/worklets/dynamicsProcessor.js",
-      "hash": "placeholder_hash_dynamics"
+      "url": "/worklets/dynamicsProcessor.js"
     },
     {
       "id": "granular-processor",
-      "url": "/worklets/granularProcessor.js",
-      "hash": "placeholder_hash_granular"
+      "url": "/worklets/granularProcessor.js"
     },
     {
       "id": "fm6-processor",
-      "url": "/worklets/fm6Processor.js",
-      "hash": "placeholder_hash_fm6"
+      "url": "/worklets/fm6Processor.js"
     },
     {
       "id": "drumsynth-processor",
-      "url": "/worklets/drumSynthProcessor.js",
-      "hash": "placeholder_hash_drumsynth"
+      "url": "/worklets/drumSynthProcessor.js"
     },
     {
       "id": "spatial-processor",
-      "url": "/worklets/spatialProcessor.js",
-      "hash": "placeholder_hash_spatial"
+      "url": "/worklets/spatialProcessor.js"
     }
   ],
   "ui_plugins": [

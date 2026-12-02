@@ -14,7 +14,8 @@ import {
   S3Client, PutObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV2Command,
   ListBucketsCommand,
 } from '@aws-sdk/client-s3';
-import { readFileSync, createWriteStream, statSync } from 'node:fs';
+import { readFileSync, createWriteStream, statSync, renameSync, rmSync, createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 
 const env = (name) => (process.env[name] || '').trim();
@@ -101,8 +102,30 @@ try {
     if (!key || !dest) { console.error('restore <key> <ziel>'); process.exit(2); }
     const obj = await client().send(new GetObjectCommand({ Bucket: target.bucket, Key: key }));
     if (!obj.Body) { console.error('S3-BACKUP: kein Body'); process.exit(3); }
-    await pipeline(obj.Body, createWriteStream(dest));
-    console.log(`S3-BACKUP: restore ok ${key} -> ${dest} (${statSync(dest).size} bytes)`);
+    // AUDIT-2026-12-02: erst in eine .part-Datei schreiben und gegenpruefen
+    // (Groesse; bei einfachem ETag zusaetzlich MD5), dann umbenennen. Ein
+    // abgebrochener oder verfaelschter Download ueberschreibt so nie das Ziel.
+    const part = `${dest}.part`;
+    await pipeline(obj.Body, createWriteStream(part));
+    const got = statSync(part).size;
+    if (typeof obj.ContentLength === 'number' && got !== obj.ContentLength) {
+      rmSync(part, { force: true });
+      console.error(`S3-BACKUP: Groessenabweichung remote=${obj.ContentLength} lokal=${got} - Ziel unveraendert`);
+      process.exit(3);
+    }
+    const etag = String(obj.ETag ?? '').replace(/"/g, '');
+    if (/^[0-9a-f]{32}$/i.test(etag)) {
+      const md5 = createHash('md5');
+      for await (const chunk of createReadStream(part)) md5.update(chunk);
+      const local = md5.digest('hex');
+      if (local !== etag.toLowerCase()) {
+        rmSync(part, { force: true });
+        console.error(`S3-BACKUP: MD5-Abweichung remote=${etag} lokal=${local} - Ziel unveraendert`);
+        process.exit(3);
+      }
+    }
+    renameSync(part, dest);
+    console.log(`S3-BACKUP: restore ok ${key} -> ${dest} (${got} bytes${/^[0-9a-f]{32}$/i.test(etag) ? ', md5 ok' : ', Multipart-ETag: nur Groesse geprueft'})`);
   } else {
     console.error('Verwendung: r2-backup.mjs list [prefix] | upload <datei> [key] | restore <key> <ziel> | delete <key>');
     process.exit(2);

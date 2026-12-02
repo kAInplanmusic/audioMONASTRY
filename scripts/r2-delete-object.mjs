@@ -4,8 +4,11 @@
 // liegen bleiben.
 // Aufruf: node scripts/r2-delete-object.mjs <r2-key>
 import { S3Client, DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
-import { readFileSync } from 'node:fs';
-const env = Object.fromEntries(readFileSync(new URL('../.env', import.meta.url),'utf8').split('\n').filter(l=>l.includes('=')&&!l.startsWith('#')).map(l=>{const i=l.indexOf('=');return [l.slice(0,i), l.slice(i+1).replace(/^"|"$/g,'')];}));
+// AUDIT-2026-12-02: dotenv statt eines zweiten, handgerollten .env-Parsers
+// (Quoting/Kommentare wie in allen anderen Skripten).
+import { config as loadEnv } from 'dotenv';
+loadEnv({ path: new URL('../.env', import.meta.url).pathname });
+const env = process.env;
 const s3 = new S3Client({ region: 'auto', endpoint: env.CFS3_ENDPOINT, credentials: { accessKeyId: env.CFS3_ACCESS_KEY, secretAccessKey: env.CFS3_SECRET_KEY } });
 const Key = process.argv[2];
 if (!Key) { console.error('Aufruf: node scripts/r2-delete-object.mjs <r2-key>'); process.exit(2); }

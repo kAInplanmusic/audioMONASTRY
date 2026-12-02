@@ -21,10 +21,16 @@
  *   * Er laesst die SPA/Assets ausliefern, damit der Nutzer eine erklaerende
  *     Oberflaeche sieht statt eines nackten 503.
  *
- * Nicht enthalten (bewusst): Socket.io. Bestehende Sessions duerfen ihren
- * Zustand weiter spiegeln - ein Kill-Switch, der die Verbindungen abreisst,
- * macht aus einem Kostenstopp einen Datenverlust. Neue ARBEIT entsteht ueber
- * `/api/*`, und genau das ist gesperrt.
+ * Socket.io (AUDIT-2026-12-02 praezisiert): BESTEHENDE Verbindungen bleiben -
+ * ein Kill-Switch, der die Verbindungen abreisst, macht aus einem Kostenstopp
+ * einen Datenverlust. Ueber sie laufen Session-/Persistenz-Mutationen
+ * (plugin-state, plugin-settings, store-set) weiter; das ist gewollt, damit
+ * offene Arbeit gespeichert wird. Kostenpflichtige Auftraege starten nur ueber
+ * `/api/*` bzw. den Pod-Wake, und beide sind gesperrt. NEUE Socket-Verbindungen
+ * lehnt der Handshake mit `maintenance` ab (server/realtime.ts).
+ *
+ * Der Schalter ist ein Startzustand: server.ts liest ihn einmal und teilt den
+ * Wert mit HTTP-Sperre, Socket-Handshake und Pod-Wake. Umschalten = Neustart.
  *
  * Die Logik ist rein (kein Express-Import), damit sie ohne Server testbar ist.
  */

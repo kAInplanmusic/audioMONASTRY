@@ -4,6 +4,8 @@ Abgleich: 2026-11-13 UTC. Aktueller Produktionsbestand ausschließlich in
 [SERVER_FLEET.md](SERVER_FLEET.md). Kein Start und keine Infrastrukturänderung
 wurde im Rahmen dieses Abgleichs ausgeführt.
 
+> **Stand 2026-12-02 (Audit-Abgleich):** Maßgeblich ist allein `deploy/gpu/pod-fleet.json`. Seit der Betreiberentscheidung S1 vom 29.11.2026 (vasttodo.md 2.12) gibt es **21** eindeutige Modell-IDs: `universr` ist entfernt, `mel-roformer-dereverb` liegt auf studio, vis hat keine Modelle. Die Tabellen mit 22 Einträgen und `universr` weiter unten sind **historisch** (Runde 4/5).
+
 ## Konfigurationsquellen
 
 - `deploy/gpu-provider.json`: Provider `vast`, globale Regionssuche, 8 EUR/h
@@ -76,7 +78,7 @@ Slot8 heißt historisch vis, aber UniversR erledigt Audio-Upsampling und mel-rof
 
 Diese Legacy-Rollen gehören nicht zur bereits bereinigten8/7/22-Matrix. Kein Platzhalter, keine Wiederbelegung.
 
-## Exakte22 Identitäten und Revisionen
+## Exakte22 Identitäten und Revisionen (historisch, Stand Runde 4/5 – aktuell 21 IDs, siehe Hinweis oben)
 
 | ID | Repository | Revision | Rolle(n) |
 |---|---|---|---|

@@ -22,6 +22,13 @@ jobs:
       - name: Typecheck + Tests + Boundary-Scan
         # AM-E6-6: enthält tests/goldenAudio.test.ts als A/B-Regressions-Gate
         # (bit-genauer Fixture-Vergleich + P0-4-Stille-Test). DSP-Regress = FAIL.
+        # AUDIT-2026-12-02: `verify` enthaelt test:rls (RLS-Live-Abgleich gegen die
+        # echte DB). Ohne diese beiden Secrets ueberspringt verify das Gate nur
+        # namentlich (verify:summary) - "Datei gruen" ist nicht "DB gruen".
+        # Secrets im Repo anlegen: SB_URL, SB_SERVICE_ROLE.
+        env:
+          SB_URL: ${{ secrets.SB_URL }}
+          SB_SERVICE_ROLE: ${{ secrets.SB_SERVICE_ROLE }}
         run: npm run verify
 
       - name: Production Build

@@ -22,6 +22,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  legalStartupWarning,
   LEGAL_PATHS,
   escapeHtml,
   isLegalPath,
@@ -159,13 +160,14 @@ describe('Rechtstexte: keine externen Ressourcen', () => {
     }
   });
 
-  it('erlaubt genau einen fremden Verweis: die OS-Plattform im Impressum', () => {
-    // Ein <a href> auf einen fremden Host ist eine Navigation, kein Abruf - und
-    // par. 5 DDG nennt die OS-Plattform ausdruecklich. Genau EIN solcher Verweis
-    // ist zulaessig; jeder weitere waere erklaeerungsbeduerftig.
+  it('verlinkt keine fremde Seite, insbesondere nicht die abgeschaltete OS-Plattform', () => {
+    // Die EU-OS-Plattform ist seit 20.07.2025 abgeschaltet (VO (EU) 2024/3228).
+    // Ein Link darauf waere irrefuehrend; das Impressum kommt ohne fremden Verweis aus.
     const impressum = renderImpressum(operatorFromEnv(VOLLSTAENDIG));
     const fremd = [...impressum.matchAll(/href="(https?:\/\/[^"]+)"/g)].map((m) => m[1]);
-    expect(fremd).toEqual(['https://ec.europa.eu/consumers/odr/']);
+    expect(fremd).toEqual([]);
+    expect(impressum).not.toMatch(/consumers\/odr|OS-Plattform/i);
+    expect(impressum).toContain('§ 36 VSBG');
 
     // Der Datenschutz-Text braucht keinen fremden Verweis - er kommt ohne aus.
     const datenschutz = renderDatenschutz(operatorFromEnv(VOLLSTAENDIG));
@@ -242,5 +244,12 @@ describe('Rechtstexte: Routen-Registrierung', () => {
       expect(res.headers['cache-control']).toBe('public, max-age=300');
       expect(res.body).toContain('<html lang="de">');
     }
+  });
+});
+
+describe('AUDIT-2026-12-02: Startmeldung bei unvollstaendigem Impressum', () => {
+  it('meldet fehlende Pflichtangaben und schweigt, wenn alles gesetzt ist', () => {
+    expect(legalStartupWarning({})).toMatch(/§ 5 DDG.*LEGAL_NAME/);
+    expect(legalStartupWarning(VOLLSTAENDIG)).toBeNull();
   });
 });

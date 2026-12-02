@@ -80,6 +80,9 @@ Grenzen dieser Zeile, damit sie nicht für mehr gehalten wird, als sie ist:
 1. **`test:rls` ist überall übersprungen.** In `verify` und im Nightly fehlen `SB_URL`/`SB_SERVICE_ROLE`,
    in `ci.yml` läuft das Gate gar nicht. Der einzige Live-RLS-Messpunkt ist damit ein manueller
    Aufruf (`npm run verify:rls-live` mit gesetzten Werten).
+   *Stand 2026-12-02:* `nightly.yml` reicht `SB_URL`/`SB_SERVICE_ROLE` jetzt aus Repo-Secrets an
+   `verify` durch. Sobald der Betreiber die beiden Secrets anlegt, läuft der RLS-Abgleich jede
+   Nacht; bis dahin bleibt das Gate namentlich übersprungen.
 2. **Nightly fährt `test`, nicht `test:ci`.** Der Skip-Assert (`assert-no-skipped-tests.mjs`) läuft
    nur in `ci.yml`; im Nightly können Tests still übersprungen werden.
 3. **Nightly installiert kein ffmpeg**, `ci.yml` und `sonarcloud.yml` schon. Solange das

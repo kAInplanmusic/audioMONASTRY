@@ -96,7 +96,7 @@ Ruhe sofort** (`severity`/`priority` = `critical`, `fatal`, `page`).
 
 | Aspekt | Festlegung |
 |---|---|
-| Fenster | 22–07 Uhr, konfigurierbar über `ALERT_QUIET_HOURS="22-7"` |
+| Fenster | 22–07 Uhr, konfigurierbar über `ALERT_QUIET_HOURS="22-7"`. **Die Stunden gelten in UTC**, solange `ALERT_QUIET_HOURS_TZ` nicht gesetzt ist (dann 23–08 Uhr MEZ bzw. 00–09 Uhr MESZ). Für Ortszeit `ALERT_QUIET_HOURS_TZ=Europe/Berlin` setzen. |
 | Abschaltbar | `ALERT_QUIET_HOURS_OFF=1` |
 | Kritisch (kommt durch) | `severity` ∈ {`critical`, `fatal`, `page`} oder `priority` ebenso |
 | Zurückgehalten | alles andere, **nicht verworfen** — begrenzter Puffer (100), Verluste werden gezählt und laut gemeldet |

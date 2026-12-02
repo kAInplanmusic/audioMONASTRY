@@ -31,7 +31,14 @@
     // Vermutung, dass knip recht hat.
     // Spawned directly as a test-only child process; no static TS import.
     "tests/fixtures/live-collector-simulation.ts",
-    "tests/setup.ts"
+    "tests/setup.ts",
+    // AUDIT-2026-12-02: Einstieg des vis-Pod-Bundles. scripts/build-vis-scene.mjs
+    // uebergibt den Pfad als String an esbuild (kein TS-Import), knip sah ihn
+    // deshalb nicht - und mit ihm nicht src/core/visual/i420Pack.ts.
+    "services/audiomonastry-ai-runtime/visual-src/podScene.ts",
+    // R19-WAN-Testlaeufer (docs/R19_WAN_TEST.md): wird von Hand per tsx gestartet,
+    // kein Test-Glob und kein Import.
+    "tests/wan-test.runner.ts"
   ],
   "project": [
     "src/**/*.{ts,tsx}",
@@ -52,6 +59,9 @@
     ]
   },
   "ignore": [
+    // AUDIT-2026-12-02: generiertes Bundle (scripts/build-vis-scene.mjs, Pruefung
+    // in tests/visPodScene.test.ts); wird vom vis-Image per Datei geladen.
+    "services/audiomonastry-ai-runtime/visual/scene.js",
     // --- Gruppe B: zur LAUFZEIT per URL geladen (audioWorklet.addModule) -----
     // Beleg: src/core/audio/worklets/loadAudioWorklets.ts liest die URLs aus
     // public/plugin-manifest.json und ruft addModule(url). Diese Dateien werden

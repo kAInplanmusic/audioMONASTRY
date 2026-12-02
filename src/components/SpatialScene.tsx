@@ -192,20 +192,13 @@ export const SpatialScene = React.memo(function SpatialScene() {
     setSelectedId(id);
   }, [lockedByOther, sources, syncLegacy, routingEnabled]);
 
-  const removeSelected = useCallback(() => {
-    if (selectedId == null) return;
-    releaseSpatialSource(selectedId);
-    clusterRef.current?.removeSource(selectedId);
-    setScene((prev) => ({ ...prev, sources: prev.sources.filter((s) => s.id !== selectedId) }));
-    setSelectedId(null);
-  }, [selectedId, releaseSpatialSource]);
-
   /**
    * Trennt Audio-Routing/Taps einer Spatial-Quelle und gibt eine ggf.
    * vorhandene geteilte Kanal-Belegung frei.
+   * AUDIT-2026-12-02: als useCallback mit vollstaendigen Deps (vorher eine bei
+   * jedem Render neue Funktion mit abgeschaltetem exhaustive-deps).
    */
-// eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst beibehalten (Runde 3, Hook-Deps werden separat auditiert)
-  function releaseSpatialSource(sourceId: number) {
+  const releaseSpatialSource = useCallback((sourceId: number) => {
     const source = scene.sources.find((s) => s.id === sourceId);
     if (source?.track) {
       try { audioEngine.routeChannelToSpatialInput(source.track, null); } catch { /* noop */ }
@@ -219,7 +212,15 @@ export const SpatialScene = React.memo(function SpatialScene() {
       try { tap.from.disconnect(tap.to); } catch { /* noop */ }
       masterTapRef.current.delete(sourceId);
     }
-  }
+  }, [scene.sources, spatialAssignments, releaseSpatialChannel]);
+
+  const removeSelected = useCallback(() => {
+    if (selectedId == null) return;
+    releaseSpatialSource(selectedId);
+    clusterRef.current?.removeSource(selectedId);
+    setScene((prev) => ({ ...prev, sources: prev.sources.filter((s) => s.id !== selectedId) }));
+    setSelectedId(null);
+  }, [selectedId, releaseSpatialSource]);
 
   /**
    * Übernimmt einen Audioinhalt auf einen freien Spatial-Kanal (1..8).

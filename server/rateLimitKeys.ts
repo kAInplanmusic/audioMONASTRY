@@ -129,8 +129,10 @@ export function resolveRateLimitIdentity(
   // Compute studioAuthOpen (duplicate from server.ts logic)
   const studioAccessToken = process.env.STUDIO_ACCESS_TOKEN ?? '';
   const studioTokenEnabled = studioAccessToken.length > 0;
-  const devNoAuthExplicit = process.env.AUDIOMONASTRY_DEV_NO_AUTH === '1' && !/* isProductionEnv */ false;
-  const testNoAuth = /* !isProductionEnv && */ (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
+  // Gleiche Regel wie server.ts: Production ignoriert jede Dev-/Test-Freigabe.
+  const isProductionEnv = process.env.NODE_ENV === 'production';
+  const devNoAuthExplicit = process.env.AUDIOMONASTRY_DEV_NO_AUTH === '1' && !isProductionEnv;
+  const testNoAuth = !isProductionEnv && (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
   const studioAuthOpen = !studioTokenEnabled && (devNoAuthExplicit || testNoAuth);
   
   // Determine if we have an effectively authenticated request

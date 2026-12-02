@@ -62,7 +62,7 @@ und auf eigener Infrastruktur.
 | Visuals | Bild-/Clip-Ausgabe, Beamer, MJPEG-Rückfallweg |
 
 **Technik in einem Satz je Schicht:** React 19 + Vite 6 + Tailwind 4 im Browser · Express 4 auf
-Node ≥ 22 als Server · **AudioWorklet** (16 Prozessoren) und Rust/WASM-Kernel für die
+Node ≥ 22 als Server · **AudioWorklet** (17 Prozessoren in `src/audio/worklets/`: 14 über `public/plugin-manifest.json`, `v2Sink`/`captureTap`/`virtualBinauralMonitor` direkt von ihren Modulen geladen) und Rust/WASM-Kernel für die
 Signalverarbeitung · Socket.io + WebRTC für die Gleichzeitigkeit · mediasoup als SFU · Supabase
 für Metadaten, Cloudflare R2 für Audiodateien (kein verdeckter Gerätespeicher; Ausnahmen siehe AGENTS.md §2.2) · GPU-Inferenz über den konfigurierten Vast-Provider; aktueller Produktionsbestand: `docs/SERVER_FLEET.md`.
 
@@ -197,7 +197,7 @@ Aktuelle laufende Kosten sind mangels Accountzugang nicht verifiziert. Historisc
 | Grenze | Wert |
 |---|---|
 | Laufende Flotte (Hetzner + GPU zusammen) | **max. 10 €/h**, Zielband 5–7,5 €/h |
-| GPU-Pods | Ziel: acht 48-GB-Pods; A01/A04 RTX 6000 Ada, übrige vorläufig A40; max. 42 GB Nutzlast + 6 GB Reserve |
+| GPU-Pods | 8 Rollen, max. 8 €/h GPU-Flotte; Karten, VRAM-Reserven und Margen je Rolle stehen ausschließlich in `deploy/gpu/pod-fleet.json` (u. a. studio auf 96-GB-Klasse). Die frühere Angabe „acht 48-GB-Pods, übrige A40, 42 GB + 6 GB“ ist historisch. |
 | Hetzner-Server | max. 5 |
 
 **Die Hetzner-Provisionierung konfiguriert folgende Rollen** (kein Live-Bestand):

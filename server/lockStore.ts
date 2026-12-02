@@ -25,13 +25,15 @@
  * (wie `redisKeyValueStore.ts`), damit die Semantik ohne echten Redis pruefbar
  * ist.
  *
- * Grenze der Redis-Implementierung (bewusst, dokumentiert): `release` und
- * `transfer` lesen zuerst und schreiben dann. Zwischen `GET` und `DEL` kann die
- * Lease ablaufen und eine fremde Instanz den Lock uebernehmen; in diesem
- * Mikrosekunden-Fenster wuerde der alte Halter den NEUEN Lock loeschen. Eine
- * echte Compare-and-Delete-Semantik braucht Lua (`EVAL`) - das ist fuer diese
- * Ticketgroesse nicht gerechtfertigt und waere gegen ein Test-Double nicht mehr
- * pruefbar. Der Single-Instance-Pfad (Memory) hat das Fenster nicht.
+ * Atomaritaet der Redis-Implementierung (AUDIT-2026-12-02): `release` und die
+ * Halteruebergabe (`replaceOwner`, genutzt von `transfer`/`ensureLockHolder`)
+ * laufen als Lua-Skript (`EVAL`) - Compare-and-Delete bzw. Compare-and-Set in
+ * EINEM Redis-Schritt. Vorher lagen GET und DEL/SET getrennt; in dem Fenster
+ * konnte der alte Halter einen NEUEN Lock loeschen oder eine Uebergabe an einen
+ * Dritten fallen (mixerMONK dann bis zum naechsten Sweep ohne Halter).
+ * Bietet der Client kein `eval` (Test-Double), bleibt der bisherige
+ * GET-dann-Schreiben-Pfad mit dem dokumentierten Fenster. Der Single-Instance-
+ * Pfad (Memory) ist synchron und hat das Fenster nie.
  */
 import { LockManager } from '../src/core/session/locking';
 
@@ -74,6 +76,12 @@ export interface PluginLockStore {
   acquire(pluginId: string, ownerId: string, ttlMs: number, now?: number): Promise<LockAcquireResult>;
   /** Freigabe - nur der aktuelle Halter darf sie loeschen. */
   release(pluginId: string, ownerId: string, now?: number): Promise<boolean>;
+  /**
+   * Atomarer Halterwechsel: nur wenn `fromOwnerId` den Lock (noch) haelt, wird er
+   * in einem Schritt an `toOwnerId` vergeben (frische Lease). `false`, wenn der
+   * Lock frei, abgelaufen oder fremd gehalten ist.
+   */
+  replaceOwner(pluginId: string, fromOwnerId: string, toOwnerId: string, ttlMs: number, now?: number): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -171,6 +179,13 @@ export function createMemoryPluginLockStore(): PluginLockStore {
       locks.release(pluginId, ownerId, now);
       return true;
     },
+    async replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now = Date.now()) {
+      // Synchron zwischen den beiden Aufrufen: kein await, also kein Fenster.
+      const existing = current(pluginId, now);
+      if (!existing || existing.ownerId !== fromOwnerId || !toOwnerId) return false;
+      locks.release(pluginId, fromOwnerId, now);
+      return locks.acquire(pluginId, toOwnerId, normalizeTtl(ttlMs), now);
+    },
     async close() { /* nichts zu schliessen */ },
   };
 }
@@ -189,6 +204,8 @@ export interface LockRedisClient {
   ): Promise<unknown> | unknown;
   del(...keys: string[]): Promise<unknown> | unknown;
   keys(pattern: string): Promise<unknown> | unknown;
+  /** node-redis: `eval(script, { keys, arguments })`. Optional (Test-Doubles). */
+  eval?(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown> | unknown;
   quit?(): Promise<unknown> | unknown;
   disconnect?(): unknown;
   ping?(): Promise<unknown> | unknown;
@@ -217,6 +234,37 @@ function parseRecord(raw: unknown, fallbackPluginId: string): PluginLockRecord |
     return null;
   }
 }
+
+/**
+ * Compare-and-Delete: loescht nur, wenn ARGV[1] der Halter ist.
+ * Rueckgabe 1 = frei/abgelaufen/geloescht, 0 = fremd gehalten.
+ * ARGV[2] = now (ms) - eine laut Datensatz abgelaufene Lease gilt als frei.
+ */
+export const LUA_RELEASE_IF_OWNER = `
+local v = redis.call('GET', KEYS[1])
+if not v then return 1 end
+local ok, rec = pcall(cjson.decode, v)
+if not ok or type(rec) ~= 'table' or type(rec.ownerId) ~= 'string' then return 1 end
+if tonumber(rec.leaseUntil or 0) <= tonumber(ARGV[2]) then return 1 end
+if rec.ownerId ~= ARGV[1] then return 0 end
+redis.call('DEL', KEYS[1])
+return 1
+`;
+
+/**
+ * Compare-and-Set: vergibt den Lock nur dann an den neuen Halter (ARGV[2] =
+ * fertiger JSON-Datensatz, ARGV[3] = PX), wenn ARGV[1] ihn noch haelt und die
+ * Lease (ARGV[4] = now) gilt. Rueckgabe 1 = uebergeben, 0 = nicht.
+ */
+export const LUA_REPLACE_OWNER = `
+local v = redis.call('GET', KEYS[1])
+if not v then return 0 end
+local ok, rec = pcall(cjson.decode, v)
+if not ok or type(rec) ~= 'table' or rec.ownerId ~= ARGV[1] then return 0 end
+if tonumber(rec.leaseUntil or 0) <= tonumber(ARGV[4]) then return 0 end
+redis.call('SET', KEYS[1], ARGV[2], 'PX', ARGV[3])
+return 1
+`;
 
 /**
  * Ein Redis-Schluessel je Plugin. Die TTL macht der Redis selbst (PX) - damit
@@ -296,10 +344,35 @@ export function createRedisPluginLockStore(client: LockRedisClient, options: Red
       return retry === 'OK' ? { ok: true, record: fresh } : { ok: false };
     },
     async release(pluginId, ownerId, now = Date.now()) {
+      if (typeof client.eval === 'function') {
+        // Atomar: GET + Halterpruefung + DEL in einem Redis-Schritt.
+        const result = await client.eval(LUA_RELEASE_IF_OWNER, {
+          keys: [keyFor(pluginId)],
+          arguments: [String(ownerId), String(now)],
+        });
+        return Number(result) === 1;
+      }
       const existing = await read(pluginId, now);
       if (!existing) return true; // bereits frei/abgelaufen
       if (existing.ownerId !== ownerId) return false; // Fremdfreigabe ist ausgeschlossen
       await client.del(keyFor(pluginId));
+      return true;
+    },
+    async replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now = Date.now()) {
+      if (!pluginId || !fromOwnerId || !toOwnerId) return false;
+      const ttl = normalizeTtl(ttlMs);
+      const fresh: PluginLockRecord = { pluginId, ownerId: toOwnerId, leaseUntil: now + ttl, renewals: 0 };
+      if (typeof client.eval === 'function') {
+        const result = await client.eval(LUA_REPLACE_OWNER, {
+          keys: [keyFor(pluginId)],
+          arguments: [String(fromOwnerId), JSON.stringify(fresh), String(ttl), String(now)],
+        });
+        return Number(result) === 1;
+      }
+      // Ohne EVAL (Test-Double): bisheriger Pfad mit dokumentiertem Fenster.
+      const existing = await read(pluginId, now);
+      if (!existing || existing.ownerId !== fromOwnerId) return false;
+      await client.set(keyFor(pluginId), JSON.stringify(fresh), { XX: true, PX: ttl });
       return true;
     },
     async close() {
@@ -341,10 +414,10 @@ export async function transferPluginLockInStore(
   if (!pluginId || !from || !to) return { ok: false, reason: 'invalid', lockedBy: current?.ownerId };
   if (from === to) return { ok: false, reason: 'same-owner', lockedBy: from };
   if (current?.ownerId !== from) return { ok: false, reason: 'not-owner', lockedBy: current?.ownerId };
-  await store.release(pluginId, from, now);
-  const acquired = await store.acquire(pluginId, to, ttlMs, now);
-  if (!acquired.ok) return { ok: false, reason: 'invalid', lockedBy: acquired.lockedBy };
-  return { ok: true, lockedBy: to };
+  // AUDIT-2026-12-02: ein Schritt statt release -> acquire (kein Fenster fuer Dritte).
+  if (await store.replaceOwner(pluginId, from, to, ttlMs, now)) return { ok: true, lockedBy: to };
+  const after = await store.get(pluginId, now);
+  return { ok: false, reason: 'not-owner', lockedBy: after?.ownerId };
 }
 
 /**
@@ -362,8 +435,18 @@ export async function ensureLockHolderInStore(
   const members = memberIdsInJoinOrder.map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean);
   const owner = await store.get(pluginId, now);
   if (owner && members.includes(owner.ownerId)) return null;
-  if (owner) await store.release(pluginId, owner.ownerId, now);
   const next = members[0];
+  if (owner) {
+    if (!next) {
+      await store.release(pluginId, owner.ownerId, now);
+      return null;
+    }
+    // AUDIT-2026-12-02: abwesenden Halter atomar ersetzen. Scheitert das, hat
+    // inzwischen jemand anderes den Lock - dann bleibt er dort (kein Klau).
+    if (await store.replaceOwner(pluginId, owner.ownerId, next, ttlMs, now)) return next;
+    const after = await store.get(pluginId, now);
+    if (after) return null;
+  }
   if (!next) return null;
   const acquired = await store.acquire(pluginId, next, ttlMs, now);
   return acquired.ok ? next : null;
@@ -443,6 +526,13 @@ export function withMemoryFallback(primary: PluginLockStore, options: FallbackLo
     },
     release(pluginId, ownerId, now) {
       return guard('release', () => primary.release(pluginId, ownerId, now), () => fallback.release(pluginId, ownerId, now));
+    },
+    replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now) {
+      return guard(
+        'replaceOwner',
+        () => primary.replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now),
+        () => fallback.replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now),
+      );
     },
     async close() {
       await primary.close().catch(() => { /* best effort */ });

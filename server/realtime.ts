@@ -165,6 +165,14 @@ export interface RealtimeDeps {
    * Optional; Fehler stören den Socket-Pfad nie.
    */
   onPluginActivity?: (pluginId: string) => void;
+  /**
+   * AUDIT-2026-12-02 (Kill-Switch-Sockellücke): Ist der Wartungsschalter aktiv,
+   * nimmt der Handshake keine NEUEN Socket-Verbindungen mehr an
+   * (`maintenance`). Bereits verbundene Clients bleiben bestehen, damit sie
+   * ihren Zustand weiter spiegeln und sauber speichern können. Optional; ohne
+   * Angabe ist der Schalter aus.
+   */
+  maintenanceActive?: () => boolean;
 }
 
 export interface RealtimeHub {
@@ -303,6 +311,10 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         !ALLOWED_ORIGINS.includes(origin)
       ) {
         return next(new Error('origin-not-allowed'));
+      }
+      // AUDIT-2026-12-02: Wartungszustand – keine neuen Verbindungen.
+      if (deps.maintenanceActive?.()) {
+        return next(new Error('maintenance'));
       }
       // P0-Security: fail-closed – ohne Studio-Token und ohne expliziten
       // Dev-/Test-Modus keine Signalisierung/WebRTC.
@@ -817,6 +829,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           transfer: (id, from, to) => sessionRuntime.transferPluginLock(id, from, to),
           acquire: (id, to) => sessionRuntime.acquirePluginLock(id, to),
           release: (id, from) => sessionRuntime.releasePluginLock(id, from),
+          // AUDIT-2026-12-02: wie die R5-Delegation nur mit prozesslokalem Lock-Backend.
+          singleCoordinator: () => sessionRuntime.lockBackend() === 'memory',
           onChange: event => {
             const room = SESSION_ROOM_ID;
             if (event.kind === 'ask' && event.request) {
