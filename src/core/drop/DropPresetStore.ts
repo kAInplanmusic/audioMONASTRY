@@ -223,19 +223,10 @@ export class DropPresetStore {
 
   /**
    * Persist to Storage
-   * Große Preset-States gehören laut DCT-106 in IndexedDB; localStorage ist
-   * nur Fallback. Beide Zugriffe laufen über die Plattform-Adapter.
+   * Presets gehören in den Studio-Speicher (Server-Wahrheit).
    */
   private async persistToStorage(): Promise<void> {
     const presets = Array.from(this.presets.values());
-
-    try {
-      await largeSetJson(STORAGE_KEY, presets);
-    } catch (err) {
-      console.error('Failed to persist presets to IndexedDB:', err);
-    }
-
-    // Fallback/Spiegel: kleiner JSON-State in localStorage.
     storageSetJson(STORAGE_KEY, presets);
   }
 
