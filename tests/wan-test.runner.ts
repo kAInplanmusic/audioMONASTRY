@@ -3,6 +3,8 @@
  * Simuliert 4 Bot-Verbindungen mit Network-Throttling über lokalen Browser
  */
 
+import { test, Page, BrowserContext } from '@playwright/test';
+
 interface BotScenario {
   name: string;
   role: 'producer' | 'mastering' | 'ai' | 'dj-cue';
@@ -17,7 +19,22 @@ const BOT_SCENARIOS: BotScenario[] = [
   { name: 'wan-bot-dj', role: 'dj-cue', latency: 45 },
 ];
 
-export async function runWanTest(page: any) {
+/**
+ * Apply network throttling via CDP (Chrome DevTools Protocol)
+ */
+async function applyNetworkThrottling(context: BrowserContext, bot: BotScenario): Promise<void> {
+  const client = await context.newCDPSession(context.pages()[0]);
+  
+  await client.send('Network.enable');
+  await client.send('Network.emulateNetworkConditions', {
+    latency: bot.latency,
+    downloadThroughput: bot.bandwidth ? bot.bandwidth * 1000 * 1000 : 5 * 1000 * 1000,  // 5 Mbps default
+    uploadThroughput: bot.bandwidth ? bot.bandwidth * 1000 * 1000 : 5 * 1000 * 1000,   // 5 Mbps default
+    offline: false,
+  });
+}
+
+export async function runWanTest(page: Page) {
   const results: any = {
     bots: [],
     metrics: {
@@ -44,16 +61,20 @@ export async function runWanTest(page: any) {
     // Create new browser context with throttling
     const context = await page.context().browser()?.newContext();
     
-    // TODO: Apply network throttling via CDP
-    // client.send('Network.enable');
-    // client.send('Network.emulateNetworkConditions', {
-    //   latency: bot.latency,
-    //   downloadThroughput: bot.bandwidth ? bot.bandwidth * 1000 * 1000 : 5 * 1000 * 1000,
-    //   uploadThroughput: bot.bandwidth ? bot.bandwidth * 1000 * 1000 : 5 * 1000 * 1000,
-    //   offline: false
-    // });
-    
-    await context?.close();
+    if (context) {
+      // Apply network throttling via CDP
+      await applyNetworkThrottling(context, bot);
+      
+      // Create new page in throttled context
+      const botPage = await context.newPage();
+      await botPage.goto('http://135.181.111.103:3000');
+      
+      // Simulate bot role-specific actions
+      // (Implementation would depend on specific bot behavior)
+      
+      // Close context after bot simulation
+      await context.close();
+    }
   }
 
   return results;
