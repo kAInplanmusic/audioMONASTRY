@@ -300,11 +300,9 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] Workflow „Audio Flow“ auf `main` rot** (seit mindestens 2026-11-17): Ursache prüfen.
+- [ ] **[A] Workflow "Audio Flow" auf `main` rot** (seit mindestens 2026-11-17): Ursache prüfen.
 - [ ] **[A] Toter Code laut knip (`npm run check:deadcode`):** zuletzt 342 ungenutzte Exporte, 173 ungenutzte Typen, 3 doppelte Exporte (`PianoRollTerminal`, `PianoRoll`, `TICKS_PER_16TH`), 3 nicht auflösbare Importe in `scripts/ice-recovery-live-proof.mjs` und `scripts/webgpu-live-proof.mjs`. (Ungenutzte *Dateien* sind seit 2026-12-02 bei 0.)
 - [ ] **[A] deep-audit (`npm run audit:deep:static`):** 91 Befunde, keiner kritisch (50 Duplikate, 35 ungenutzte Variablen, 3 `exhaustive-deps`); Gate rot nur wegen `project-gate`.
-- [ ] **[A] `check:library-links` ohne `.env`:** bricht mit ENOENT ab (`scripts/check-library-links.mjs:15`) → ohne `.env` sauber überspringen.
-- [ ] **[A] `DropPresetStore.persistToStorage()`** schreibt denselben Schlüssel zweimal (`largeSetJson` + `storageSetJson`, `src/core/drop/DropPresetStore.ts:226-240`); Kommentare sprechen noch von IndexedDB/localStorage.
 - [ ] **[A] Cloud-Health-Schreibprobe** auf einen authentifizierten POST verlegen (`server/routes/cloudRoutes.ts:36`, TODO im Code).
 - [ ] **[A] WAN-Testläufer:** Netzwerkdrosselung per CDP fehlt (`tests/wan-test.runner.ts:47`, TODO im Code).
 - [ ] **[B] TypeScript `strict`/`strictNullChecks`:** Stufenplan (zuerst `server/` und neue Module) oder bewusste Entscheidung dagegen dokumentieren.
