@@ -1,12 +1,12 @@
 /**
  * dropMONK – Drop Preset Store
  * ===========================
- * Persistiere Presets über den IndexedDB-Adapter (localStorage als Fallback)
+ * Persistiere Presets im Studio-Speicher (Server-Wahrheit).
  */
 
 import type { DropProfile, DropPreset, DropCategory } from './types/DropProfile';
-import { largeGetJson, largeSetJson } from '../../utils/indexedDB';
-import { storageGetJson, storageSetJson } from '../../utils/storage';
+import { largeGetJson } from '../../utils/indexedDB';
+import { storageSetJson } from '../../utils/storage';
 
 const STORAGE_KEY = 'dropmonk_presets';
 
@@ -20,22 +20,16 @@ export class DropPresetStore {
 
   /**
    * Initialize Store
-   * Laden über IndexedDB-Adapter, Fallback localStorage
+   * Laden aus Studio-Speicher (Server).
    */
   async initialize(): Promise<void> {
     if (this.initialized) return;
 
     try {
-      const loaded = await this.loadFromIndexedDb();
-      if (!loaded) this.loadFromLocalStorage();
+      await this.loadFromStudioStore();
     } catch (err) {
-      console.warn('IndexedDB loading failed, trying localStorage:', err);
-      try {
-        this.loadFromLocalStorage();
-      } catch (err2) {
-        console.warn('All persistence methods failed:', err2);
-        // Leer starten, keine gespeicherten Presets verfügbar
-      }
+      console.warn('Loading presets from Studio-Speicher failed:', err);
+      // Leer starten, keine gespeicherten Presets verfügbar
     }
 
     this.initialized = true;
@@ -231,23 +225,13 @@ export class DropPresetStore {
   }
 
   /**
-   * Load from IndexedDB (Adapter)
+   * Load from Studio Store (Adapter)
    */
-  private async loadFromIndexedDb(): Promise<boolean> {
+  private async loadFromStudioStore(): Promise<void> {
     const stored = await largeGetJson<DropPreset[]>(STORAGE_KEY);
-    if (!Array.isArray(stored)) return false;
-    this.presets = new Map(stored.map((p) => [p.id, p]));
-    return true;
-  }
-
-  /**
-   * Load from LocalStorage (Fallback-Adapter)
-   */
-  private loadFromLocalStorage(): boolean {
-    const stored = storageGetJson<DropPreset[]>(STORAGE_KEY);
-    if (!Array.isArray(stored)) return false;
-    this.presets = new Map(stored.map((p) => [p.id, p]));
-    return true;
+    if (Array.isArray(stored)) {
+      this.presets = new Map(stored.map((p) => [p.id, p]));
+    }
   }
 
   /**
