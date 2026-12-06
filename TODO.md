@@ -19,8 +19,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 1. Sofort: Fehler (P0)
 
-- [ ] **[A] Drop-Preset löschen tut nichts.** `src/components/drop/DropPresetBrowser.tsx:137`: Papierkorb-Button ohne `onClick`. Löschfunktion aus `DropPresetStore` anbinden, Rückfrage, Test. *(geprüft 2026-12-02: offen)*
-- [ ] **[A] KI-Agent bietet entfernte Modelle als Werkzeuge an.** `src/core/ai/orchestrator/mcpRuntime.ts:168-182` listet `image.generate` (FLUX.1-dev, Qwen-Image, Real-ESRGAN), `video_real.*` (Wan 2.2) und `video_abstract.*` (LTXVideo). Diese Modelle sind seit 2026-11-13 endgültig entfernt (AGENTS.md 2.3). Einträge löschen, Test „keine entfernte Modell-ID in den Werkzeugen“. *(geprüft 2026-12-02: offen)*
 - [ ] **[B] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Der Server meldet fehlende Angaben jetzt beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
 - [ ] **[B] Cloudflare Global API Key rotieren.** Er war im Chat sichtbar; das Löschen aus `.env` macht ihn nicht ungültig. Danach den Hash in den Wächter `tests/noRetiredSecrets.test.ts` aufnehmen.
 
