@@ -8,13 +8,15 @@
  *
  * Ausgabe nennt Dateinamen, aber keine Zugangsdaten.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { S3Client, ListObjectsV2Command } from '@aws-sdk/client-s3';
 
 const env = {};
-for (const zeile of readFileSync('.env', 'utf8').split('\n')) {
-  const m = /^([A-Z0-9_]+)=(.*)$/.exec(zeile.trim());
-  if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+if (existsSync('.env')) {
+  for (const zeile of readFileSync('.env', 'utf8').split('\n')) {
+    const m = /^([A-Z0-9_]+)=(.*)$/.exec(zeile.trim());
+    if (m) env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
 }
 
 const SUPABASE_URL = env.VITE_SUPABASE_URL;
@@ -22,7 +24,10 @@ const ANON = env.VITE_SUPABASE_ANON_PUB;
 const PUBLIC = (env.CFR2_PUBLIC_URL || env.CFS3_PUBLIC_URL || '').replace(/\/+$/, '');
 const BUCKET = env.CFS3_BUCKET;
 
-if (!SUPABASE_URL || !ANON) throw new Error('Supabase-Zugang fehlt in der .env');
+if (!SUPABASE_URL || !ANON) {
+  console.log('SKIP: Supabase-Zugang fehlt in der .env (oder .env nicht vorhanden)');
+  process.exit(0);
+}
 
 const s3 = new S3Client({
   region: 'auto',
