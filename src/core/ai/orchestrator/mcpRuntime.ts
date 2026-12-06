@@ -160,28 +160,18 @@ export function createDefaultMcpRuntime(deps: {
   runtime.register({ name: 'sample.search', category: 'sample', permission: 'READ', description: 'Sample-Suche in der lokalen Bibliothek' }, (p) => deps.searchSamples(String(p.query ?? '')));
 
   // ---------------------------------------------------------------------------
-  // 8-Instanzen-Architektur (deploy/gpu/pod-fleet.json):
-  // eigene MCP-Tools je Spezial-Instanz. `image.*`/`video_*.*` erreichen die
-  // vorgefertigten ComfyUI-/Hub-Worker (Rolle imageHq/videoReal/videoAbstract),
-  // `music.*` die ACE-Step-Musik-Instanz, `agent.*` den MoA-Orchestrator.
-  // ---------------------------------------------------------------------------
-  const generationTools: Array<{ name: string; task: AiTask; model: string; description: string }> = [
-    // Betreiber-Entscheid 2026-10-12: xl-base liegt auf RP4 (LEGO), RP3 traegt sft/turbo.
-    { name: 'music.generate', task: 'song', model: 'acestep-v15-xl-sft', description: 'Track generieren (ACE-Step XL SFT)' },
-    { name: 'music.remix', task: 'song', model: 'acestep-v15-xl-sft', description: 'Remix / Stil-Transfer (ACE-Step XL SFT)' },
-    { name: 'music.drop', task: 'song', model: 'acestep-v15-xl-turbo', description: 'Drop generieren (ACE-Step XL Turbo, 8 Schritte)' },
-    { name: 'image.generate', task: 'image.generate', model: 'flux1-dev', description: 'Bild generieren (FLUX.1-dev komprimiert)' },
-    { name: 'image.img2img', task: 'image.generate', model: 'qwen-image-2512', description: 'Bild zu Bild (Qwen-Image-2512)' },
-    { name: 'image.keyframes', task: 'image.generate', model: 'flux1-dev', description: 'Keyframes pro Track-Abschnitt (FLUX.1-dev komprimiert)' },
-    { name: 'image.upscale', task: 'image.generate', model: 'realesrgan-x4', description: 'Bild hochskalieren (Real-ESRGAN 4x)' },
-    { name: 'video_real.text2video', task: 'video.generate', model: 'wan22-t2v-a14b', description: 'Text zu Video (Wan 2.2 A14B)' },
-    { name: 'video_real.img2video', task: 'video.generate', model: 'wan22-t2v-a14b', description: 'Bild zu Video (Wan 2.2 A14B)' },
-    { name: 'video_real.loop', task: 'video.generate', model: 'wan22-t2v-a14b', description: 'Nahtloser Video-Loop (Wan 2.2)' },
-    { name: 'video_abstract.text2video', task: 'video.abstract', model: 'ltx-video-13b', description: 'Text zu abstraktem Video (LTXVideo 13B)' },
-    { name: 'video_abstract.img2video', task: 'video.abstract', model: 'ltx-video-13b', description: 'Bild zu abstraktem Video (LTXVideo 13B)' },
-    { name: 'video_abstract.glitch', task: 'video.abstract', model: 'ltx-video-13b', description: 'Glitch-Effekt, audio-synchron' },
-    { name: 'agent.orchestrate', task: 'agent.orchestrate', model: 'qwen3-4b', description: 'MoA-Pipeline planen und ausführen (Classifier → Planner → Aggregator)' },
-  ];
+    // 8-Instanzen-Architektur (deploy/gpu/pod-fleet.json):
+    // `music.*` die ACE-Step-Musik-Instanz, `agent.*` den MoA-Orchestrator.
+    // Bild- und Video-Modelle (FLUX/Wan/LTXVideo) seit 2026-11-13 endgültig entfernt
+    // (AGENTS.md 2.3, Decision LIVE-T0-DECISION).
+    // ---------------------------------------------------------------------------
+    const generationTools: Array<{ name: string; task: AiTask; model: string; description: string }> = [
+      // Betreiber-Entscheid 2026-10-12: xl-base liegt auf RP4 (LEGO), RP3 traegt sft/turbo.
+      { name: 'music.generate', task: 'song', model: 'acestep-v15-xl-sft', description: 'Track generieren (ACE-Step XL SFT)' },
+      { name: 'music.remix', task: 'song', model: 'acestep-v15-xl-sft', description: 'Remix / Stil-Transfer (ACE-Step XL SFT)' },
+      { name: 'music.drop', task: 'song', model: 'acestep-v15-xl-turbo', description: 'Drop generieren (ACE-Step XL Turbo, 8 Schritte)' },
+      { name: 'agent.orchestrate', task: 'agent.orchestrate', model: 'qwen3-4b', description: 'MoA-Pipeline planen und ausführen (Classifier → Planner → Aggregator)' },
+    ];
   for (const tool of generationTools) {
     const model = fleetMode() === 'pods' && tool.model === 'acestep-v15-xl-sft' ? 'acestep-v15-xl-turbo' : tool.model;
     if (fleetMode() === 'pods' && (!getModelDefinition(model) || ['image.generate','video.generate','video.abstract','agent.orchestrate'].includes(tool.task))) continue;

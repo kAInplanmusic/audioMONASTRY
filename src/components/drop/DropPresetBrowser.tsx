@@ -134,7 +134,14 @@ export const DropPresetBrowser: React.FC = () => {
                 >
                   Select
                 </button>
-                <button className="px-2 py-1 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded text-neutral-400 hover:text-neutral-300 transition-all">
+                <button
+                  onClick={async () => {
+                    if (window.confirm('Preset wirklich löschen?')) {
+                      await dropPresetStore.deletePreset(preset.id);
+                    }
+                  }}
+                  className="px-2 py-1 bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 rounded text-neutral-400 hover:text-neutral-300 transition-all"
+                >
                   <Trash2 className="w-3 h-3" />
                 </button>
               </div>
