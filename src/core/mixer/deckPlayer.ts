@@ -4,6 +4,7 @@
  * Unabhängig vom globalen Tone.Transport; jeder Deck hat eigenen Buffer, Position, Rate, Play/Pause.
  */
 import type { TrackType } from '../../types';
+import { getTimeStretchBlobUrl } from '../../core/audio/worklets/timeStretchWorklet';
 
 export interface DeckCuePoint {
   position: number; // Sekunden im Sample
@@ -48,6 +49,7 @@ export class DeckPlayer {
   private startTime = 0;
   private pausePosition = 0;
   private ctx: AudioContext | null = null;
+  private timeStretchNode: AudioWorkletNode | null = null;
 
   constructor(deckId: 'L' | 'R') {
     this.deckId = deckId;
@@ -105,7 +107,7 @@ export class DeckPlayer {
     const source = this.ctx.createBufferSource();
     source.buffer = this.state.buffer;
     source.loop = false;
-    source.playbackRate.value = this.state.rate;
+    source.playbackRate.value = 1.0; // Time-stretch handled by worklet
     source.onended = () => {
       this.handleEnded();
     };
@@ -114,7 +116,18 @@ export class DeckPlayer {
       // GainNode für Lautstärke- und Fade-Out-Steuerung
       this.gainNode = this.ctx.createGain();
       this.gainNode.gain.value = 1;
-      source.connect(this.gainNode).connect(this.destinationNode);
+      
+      // Key Lock: Time-Stretch Worklet einfügen
+      if (this.state.keyLock) {
+        this.ensureTimeStretchNode();
+        if (this.timeStretchNode) {
+          source.connect(this.timeStretchNode).connect(this.gainNode).connect(this.destinationNode);
+        } else {
+          source.connect(this.gainNode).connect(this.destinationNode);
+        }
+      } else {
+        source.connect(this.gainNode).connect(this.destinationNode);
+      }
     } else {
       source.connect(this.ctx.destination);
     }
@@ -155,7 +168,10 @@ export class DeckPlayer {
   /** Setzt Rate (Tempo-Fader). 1.0 = normal. */
   setRate(rate: number): void {
     this.state.rate = Math.max(0.1, Math.min(4, rate));
-    if (this.sourceNode) {
+    if (this.state.keyLock && this.timeStretchNode) {
+      // Time-stretch worklet steuert die Rate, Source bleibt bei 1.0
+      this.timeStretchNode.port.postMessage({ rate: this.state.rate });
+    } else if (this.sourceNode) {
       this.sourceNode.playbackRate.setValueAtTime(this.state.rate, this.ctx!.currentTime);
     }
   }
@@ -197,13 +213,18 @@ export class DeckPlayer {
       const source = this.ctx.createBufferSource();
       source.buffer = this.state.buffer!;
       source.loop = false;
-      source.playbackRate.value = this.state.rate;
+      source.playbackRate.value = 1.0; // Time-stretch handled by worklet
       source.onended = () => {
         this.handleEnded();
       };
 
       if (this.gainNode && this.destinationNode) {
-        source.connect(this.gainNode).connect(this.destinationNode);
+        // Key Lock: Time-Stretch Worklet einfügen
+        if (this.state.keyLock && this.timeStretchNode) {
+          source.connect(this.timeStretchNode).connect(this.gainNode).connect(this.destinationNode);
+        } else {
+          source.connect(this.gainNode).connect(this.destinationNode);
+        }
       } else {
         source.connect(this.ctx.destination);
       }
@@ -368,8 +389,40 @@ export class DeckPlayer {
 
   /** Key Lock (Master Tempo) umschalten. */
   setKeyLock(enabled: boolean): void {
+    const wasEnabled = this.state.keyLock;
     this.state.keyLock = enabled;
-    // TODO: Time-Stretch Worklet aktivieren/deaktivieren
+    
+    if (enabled && !wasEnabled) {
+      // Key Lock aktivieren - Time-Stretch Worklet laden
+      this.ensureTimeStretchNode();
+    } else if (!enabled && wasEnabled) {
+      // Key Lock deaktivieren - Time-Stretch Worklet wird beim nächsten play() nicht mehr genutzt
+      // Node bleibt geladen für schnelle Reaktivierung
+    }
+    
+    // Bei aktivem Spiel: neu verbinden mit/ohne Worklet
+    if (this.state.playing && this.ctx) {
+      this.stop();
+      this.play();
+    }
+  }
+
+  /** Stellt sicher, dass der Time-Stretch Worklet geladen ist. */
+  private async ensureTimeStretchNode(): Promise<void> {
+    if (this.timeStretchNode || !this.ctx) return;
+    
+    try {
+      const blobUrl = getTimeStretchBlobUrl();
+      await this.ctx.audioWorklet.addModule(blobUrl);
+      this.timeStretchNode = new AudioWorkletNode(this.ctx, 'time-stretch-processor', {
+        outputChannelCount: [2],
+      });
+      // Initial rate setzen
+      this.timeStretchNode.port.postMessage({ rate: this.state.rate, keyLock: this.state.keyLock });
+    } catch (err) {
+      console.warn('[DeckPlayer] Time-Stretch Worklet konnte nicht geladen werden:', err);
+      this.timeStretchNode = null;
+    }
   }
 
   /** Speichert den aktuellen Zustand für Session-Persistenz. */
@@ -427,6 +480,10 @@ export class DeckPlayer {
     if (this.gainNode) {
       this.gainNode.disconnect();
       this.gainNode = null;
+    }
+    if (this.timeStretchNode) {
+      this.timeStretchNode.disconnect();
+      this.timeStretchNode = null;
     }
     this.state = this.getInitialState();
   }

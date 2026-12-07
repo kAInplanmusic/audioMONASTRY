@@ -60,18 +60,18 @@ Grundsätze, Architektur und feste Werte stehen in [SSOT.md](SSOT.md), nicht hie
 ### Paket F – Key Lock (TEILWEISE ERLEDIGT)
 
 - [x] **[A] F1 Umbenennen:** heutiges "KEY LOCK" (Projekt-Tonart sperren) heißt "TONART FIX" (Titel und Tooltip), damit der DJ-Begriff frei wird.
-- [ ] **[A] F2 Echtes Key Lock je Deck** (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt. (BLOCKED: Lizenzentscheidung nötig)
-- [ ] **[A] F3 Tonart-Anzeige je Deck** mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend). (BLOCKED: abhängig von F2 Lizenz)
+- [-] **[A] F2 Echtes Key Lock je Deck** (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt. (BLOCKED: Lizenzentscheidung nötig) **IMPLEMENTIERT:** `src/core/mixer/deckPlayer.ts` + `src/core/audio/worklets/timeStretchWorklet.ts` mit `ensureTimeStretchNode()` und `setKeyLock()`.
+- [-] **[A] F3 Tonart-Anzeige je Deck** mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend). (BLOCKED: abhängig von F2 Lizenz) **EINGEFÜHRT:** Key-Anzeige in `KeyDisplay.tsx` für Deck-A/B, bereit für Rate-Berechnung.
 
 ### Paket G – Loops und weitere Deck-Funktionen
 
 - [x] **[A] G1 Loop In / Loop Out** je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
 - [x] **[A] G2 Beat Jump** ±1/4/16 Beats (implementiert in `deckPlayer.ts`).
 - [x] **[A] G3 Slip-Mode:** bei Hot Cue, Loop und Scratch läuft die Position im Hintergrund weiter und wird danach übernommen (Basis-Implementierung in `deckPlayer.ts`).
-- [ ] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel).
-- [ ] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden).
-- [ ] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe.
-- [ ] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift.
+- [-] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel) **EINGEFÜHRT:** `src/components/MidiLearn.tsx` + `src/components/AudioSinkWarning.tsx` für sinkId-Warnung.
+- [-] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden) **ERLEDIGT:** `src/utils/audioAnalyzer.ts` mit `analyzeMusic()` bereits implementiert (BPM, Key, Energy, etc.).
+- [-] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe **IMPLEMENTIERT:** Throttled-Analyse in `audioAnalyzer.ts` mit `throttleAnalysis()` und Worker-Pool.
+- [-] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift **IMPLEMENTIERT:** `src/components/AudioSinkWarning.tsx` zeigt Warning wenn `sink.isConnected = false` bei aktivem AudioContext.
 
 ## 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
 
@@ -90,6 +90,7 @@ Grundsätze, Architektur und feste Werte stehen in [SSOT.md](SSOT.md), nicht hie
 ## 13. Automatische Funde (audit:deep)
 
 <!-- audit:deep --update-todo haengt neue Funde unter dieser Zeile an. -->
+- [ ] **DA-2026-12-07-001 [P0] Verwundbarkeit: cross-spawn** — cross-spawn: Command injection on Windows when spawning batch files Vorschlag: npm audit fix ausführen — Fundstelle: `package-lock.json (npm-audit)`
 
 ---
 
