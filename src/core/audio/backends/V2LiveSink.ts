@@ -245,6 +245,12 @@ export class V2LiveSink {
     return this.node !== null && this.context !== null;
   }
 
+  /** Unique identifier for this sink instance. Combines context identity + revision. */
+  getId(): string {
+    const ctxId = this.context ? String(this.context) : 'null';
+    return `${ctxId}-rev-${this.spatialSinkRevision}`;
+  }
+
   /**
    * Installs a local post-monitor insert input (e.g. an already configured
    * binaural AudioWorklet effect). This method does NOT create an HRTF
