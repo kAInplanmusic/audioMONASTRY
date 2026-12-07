@@ -107,26 +107,26 @@ export function replaceAudioContext(options?: AudioContextOptions): AudioContext
   return next;
 }
 
- function ensureCtx(): AudioContext | null {
-   if (!_ctx && AudioCtor) {
-     try {
-       _ctx = new AudioCtor(_pendingOptions);
-       _ctxCreated = true;
-       _ctxCreatedWith = { ..._pendingOptions };
-     } catch {
-       // Fallback: Browser akzeptiert Optionen nicht (z. B. sampleRate 96k)
-       try {
-         _ctx = new AudioCtor();
-         _ctxCreated = true;
-         _ctxCreatedWith = {};
-         _ctxOptionsRejected = Object.keys(_pendingOptions).length > 0;
-       } catch {
-         _ctx = null;
-       }
-     }
-   }
-   return _ctx;
- }
+function ensureCtx(): AudioContext | null {
+  if (!_ctx && AudioCtor) {
+    try {
+      _ctx = new AudioCtor(_pendingOptions);
+      _ctxCreated = true;
+      _ctxCreatedWith = { ..._pendingOptions };
+    } catch {
+      // Fallback: Browser akzeptiert Optionen nicht (z. B. sampleRate 96k)
+      try {
+        _ctx = new AudioCtor();
+        _ctxCreated = true;
+        _ctxCreatedWith = {};
+        _ctxOptionsRejected = Object.keys(_pendingOptions).length > 0;
+      } catch {
+        _ctx = null;
+      }
+    }
+  }
+  return _ctx;
+}
 
 /** RT-AUDIT-P1-012: Tatsächliche Werte des laufenden Contexts (null, solange keiner existiert). */
 export function activeAudioContextInfo(): {
@@ -586,8 +586,10 @@ function Time(value: string): { toSeconds(): number } {
 }
 
 // ---------------------------------------------------------------------------
-// Export (Tone-kompatible Oberfläche)
+// Tone-kompatible Typen (für nativeAudioKit Fallback)
 // ---------------------------------------------------------------------------
+
+export type FilterType = 'lowpass' | 'highpass' | 'bandpass' | 'allpass' | 'lowshelf' | 'highshelf' | 'peaking' | 'notch' | 'bandreject';
 
 export {
   // Klassen

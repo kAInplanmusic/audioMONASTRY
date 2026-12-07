@@ -77,7 +77,7 @@ for (const z of zeilen) {
     ergebnis.lokalPfad.push({ id: z.id, name: z.name, r2Key: inR2 || null });
     if (!inR2) ergebnis.keinObjekt.push(`${z.name} (lokal, kein R2-Objekt)`);
   } else {
-    ergebnis.keinObjekt.push(`${z.name} (keine URL: "${url.slice(0, 40)}")`);
+    ergebnis.keinObjekt.push(`${z.name} (keine URL: "${url.slice(0, 40)}"`);
   }
 }
 

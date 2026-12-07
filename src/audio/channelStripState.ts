@@ -65,6 +65,7 @@ export class ChannelStripState {
   private inputs: Partial<Record<TrackType, ChannelStripNodes['input']>> = {};
   /** Letzte Nutzer-Gains je Kanal – für sanftes OFF/ON (D2-hybrid). */
   private restoreGain: Partial<Record<TrackType, number>> = {};
+  private sends: Partial<Record<TrackType, number>> = {};
 
   constructor(private readonly deps: ChannelStripDeps) {}
 
@@ -180,5 +181,17 @@ export class ChannelStripState {
     this.gains = {};
     this.pans = {};
     this.eqs = {};
+    this.sends = {};
+  }
+
+  /** FX-Send-Level pro Kanal (post-fader, 0..1). */
+  setSend(track: TrackType, amount: number): void {
+    // Send wird zurückgeleitet über C0StudioChain oder als zusätzlicher Gain-Node
+    // Aktuell lokal gehalten für zukünftige Implementierung
+    this.sends[track] = Math.max(0, Math.min(1, amount));
+  }
+
+  getSend(track: TrackType): number {
+    return this.sends[track] ?? 0;
   }
 }

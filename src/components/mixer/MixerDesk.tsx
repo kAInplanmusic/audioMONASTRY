@@ -142,7 +142,9 @@ function pushChannel(s: DeskState, i: number, stopped: boolean[]): void {
   audioEngine.setChannelEQ(t, 'high', c.hi);
   audioEngine.setChannelEQ(t, 'mid', c.mid);
   audioEngine.setChannelEQ(t, 'low', c.low);
+  audioEngine.setChannelFilter(t, c.filter);
   audioEngine.setChannelPan(t, c.pan);
+  audioEngine.setChannelSend(t, c.send);
 }
 function pushAll(s: DeskState, stopped: boolean[]): void {
   for (let i = 0; i < 8; i += 1) pushChannel(s, i, stopped);
@@ -322,6 +324,41 @@ export const MixerDesk = React.memo(function MixerDesk() {
     };
   }, [autoload]);
 
+  /* ---- Makros: DJ-Transitions-Steuerung ---- */
+  // Macro 1 (flt): Filter über die Summe - wendet Filter-Wert auf alle Kanäle an
+  // Macro 2 (fx): Effekt-Returns lauter - Master-Effekte verstärken
+  // Macro 3 (build): Build-up (Hochpass + Hall) - Transitionseffekt
+  const macroFltRef = useRef(s.macros.flt);
+  useEffect(() => {
+    if (!webRTCManager.isMainOutOwner) return;
+    if (s.macros.flt !== macroFltRef.current) {
+      // Filter über alle Kanäle (DJ Transition)
+      const v = s.macros.flt;
+      audioEngine.setMasterFilter(v);
+      macroFltRef.current = s.macros.flt;
+    }
+  }, [s.macros.flt]);
+
+  const macroFxRef = useRef(s.macros.fx);
+  useEffect(() => {
+    if (!webRTCManager.isMainOutOwner || s.fxLock) return;
+    if (s.macros.fx !== macroFxRef.current) {
+      // Master FX Level ändern (Reverb/Delay Returns)
+      audioEngine.setMasterEffectLevel(s.macros.fx);
+      macroFxRef.current = s.macros.fx;
+    }
+  }, [s.macros.fx, s.fxLock]);
+
+  const macroBuildRef = useRef(s.macros.build);
+  useEffect(() => {
+    if (!webRTCManager.isMainOutOwner || s.fxLock) return;
+    if (s.macros.build !== macroBuildRef.current) {
+      // Build-up: Hochpass + Hall
+      audioEngine.applyBuildUp(s.macros.build > 0.5);
+      macroBuildRef.current = s.macros.build;
+    }
+  }, [s.macros.build, s.fxLock]);
+
   const disabled = !isHolder;
   const idx = s.bank === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
   // Kanalpegel: Main-Pegel × Kanal-Anteil (bis die v2-Kette eigene Kanalpegel liefert).
@@ -378,11 +415,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
         <button type="button" className="am-btn" disabled={disabled} onClick={tap} title="Im Takt tippen">TAP</button>
         <span className="am-lbl">Tonart</span>
         <select className="am-sel" aria-label="Tonart" value={s.key} disabled={disabled || s.keyLock}
-          title={s.keyLock ? 'KEY LOCK ist an' : 'Tonart des Projekts'}
+          title={s.keyLock ? 'TONART FIX ist an' : 'Tonart des Projekts'}
           onChange={(e) => update((prev) => ({ ...prev, key: e.target.value }))}>
           {KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
-        <AmToggle on={s.keyLock} disabled={disabled} onClick={() => update((p) => ({ ...p, keyLock: !p.keyLock }))} title="Tonart sperren">KEY LOCK</AmToggle>
+        <AmToggle on={s.keyLock} disabled={disabled} onClick={() => update((p) => ({ ...p, keyLock: !p.keyLock }))} title="Tonart fixieren">TONART FIX</AmToggle>
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>
@@ -440,7 +477,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </span>
         ))}
         <span className="am-mxchain-arrow" aria-hidden="true">→</span>
-        <span className="am-mxchain-stage"><button type="button" className={playing ? 'am-on' : ''} style={{ ['--c' as string]: '#3ddc84' }} title="Main Out">Main Out</button></span>
+        <span className={"am-mxchain-stage"} role="status" aria-label="Main Out"><span className={playing ? 'am-on' : ''} style={{ display: 'inline-block', width: 12, height: 12, borderRadius: '50%', backgroundColor: '#3ddc84' }} title="Main Out aktiv"></span></span>
       </div>
 
       <div className="am-desk am-desk3">

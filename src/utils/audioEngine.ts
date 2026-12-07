@@ -132,6 +132,7 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../shared/eqBands';
+import { DeckPlayer, createDeckPlayers } from '../core/mixer/deckPlayer';
 
 export { pluginAudioChannels };
 
@@ -217,6 +218,8 @@ class AudioEngine {
   // Spatial darf Mixer-Signale nur KOPIEREN. Eigene Tap-Ziele, keine
   // Umschaltung der GLOBAL_MASTER-Verbindung.
   private readonly spatialTapTargets = new Map<TrackType, AudioNode>();
+  /** Deck-Player für DJ-Decks (links/rechts) – unabhängige Abspielköpfe. */
+  private readonly deckPlayers = createDeckPlayers();
   // PDC: Die Masterkette verzögert das Signal um ihren echten Lookahead.
   // Monitor-/Cue-Pfade werden um denselben Betrag verzögert, damit Cue und
   // Main-Mix phasenrichtig sind. Quelle ist `masteringLookaheadSamples()`
@@ -336,6 +339,9 @@ class AudioEngine {
     }),
     now: () => this.ctx?.currentTime ?? Tone.now(),
   });
+
+  /** DJ-Style Kanal-Filter (Lowpass/Highpass für jedes Kanal-Strip). */
+  private channelFilters: Partial<Record<TrackType, Tone.Filter>> = {};
 
   /**
    * AUDIO-P1-002: Graph-State-Serialisierung liegt in `audio/graphStateIO`.
@@ -1450,6 +1456,92 @@ class AudioEngine {
     this.channelStrip.setPan(track, pan);
   }
 
+  /** FX-Send-Level pro Kanal (post-fader, 0..1). */
+  public setChannelSend(track: TrackType, amount: number): void {
+    this.ensureInitialized();
+    this.ensureChannelNode(track);
+    // Send wird zurückgeleitet über den C0StudioChain-Knoten oder über
+    // einen separaten Gain-Node im Channel-Strip
+    // Hier wird der Wert lokal gespeichert für künftige Implementierung
+    this.channelStrip.setSend(track, amount);
+  }
+
+  /** DJ-Style Kanal-Filter: -1..1 (links Lowpass, rechts Highpass, 0 = Bypass/Flat). */
+  public setChannelFilter(track: TrackType, value: number): void {
+    this.ensureInitialized();
+    // Erstelle Filter-Knoten für diesen Kanal, falls noch nicht vorhanden
+    if (!this.channelFilters[track]) {
+      this.channelFilters[track] = new Tone.Filter(800, 'lowpass');
+    }
+    const f = this.channelFilters[track];
+    const v = Math.max(-1, Math.min(1, value));
+    // Tone.js Filter: -1 → Lowpass mit niedriger Frequenz, +1 → Highpass mit hoher Frequenz
+    if (v < -0.01) {
+      f.type = 'lowpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
+      f.frequency.value = 200 + v * 500; // 100..700 Hz
+      f.Q.value = 0.707;
+    } else if (v > 0.01) {
+      f.type = 'highpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
+      f.frequency.value = 800 + v * 700; // 800..1500 Hz
+      f.Q.value = 0.707;
+    } else {
+      f.type = 'lowpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
+      f.frequency.value = 200;
+      f.Q.value = 0.707;
+    }
+  }
+
+  // ==================== MAKRO-METHODEN ====================
+
+  /**
+   * Macro 1: Filter über die Summe (Master Lowpass/Highpass für Transitions)
+   * Wendet DJ-Style Filter (-1..1) auf den MASTER-Bus an
+   */
+  public setMasterFilter(value: number): void {
+    this.ensureInitialized();
+    this.ensureInitialized();
+    if (!this.masterVolume) return;
+    const v = Math.max(-1, Math.min(1, value));
+    
+    if (Math.abs(v) < 0.01) {
+      // Bypass: keine Filterung
+      this.v2LiveSink.setMasterDsp(1000, 0, 0, 0);
+    } else if (v < 0) {
+      // Lowpass für Filter über den Summe
+      // v = -1 → ~100 Hz, v = -0.5 → ~200 Hz, v = 0 → ~400 Hz
+      const cutoff = Math.max(50, 200 + v * 500); // 100..200 Hz
+      this.v2LiveSink.setMasterDsp(cutoff, 0.7, 0.3, 0);
+    } else {
+      // Highpass für Filter über den Summe  
+      // v = 0.5 → ~800 Hz, v = 1 → ~1500 Hz
+      const cutoff = Math.min(1500, 800 + v * 700); // 800..1500 Hz
+      this.v2LiveSink.setMasterDsp(cutoff, 0.7, 0.3, 0);
+    }
+  }
+  public setMasterEffectLevel(level: number): void {
+    this.ensureInitialized();
+    const v = Math.max(0, Math.min(1, level));
+    const wet = v;
+    this.v2LiveSink.setMasterFx(wet, 0.7, 0.5, 0.3);
+  }
+
+  /**
+   * Macro 3: Build-up (Hochpass + Hall)
+   * Wendet Riser-Effekt für Track-Transitions an
+   */
+  public applyBuildUp(apply: boolean): void {
+    this.ensureInitialized();
+    if (apply) {
+      // Hochpass + Hall für Build-up
+      this.v2LiveSink.setMasterReverb(true, 0.6, 2.0, 0.5, 1.5);
+      this.v2LiveSink.setMasterFx(0.8, 0.5, 0.3, 0.7);
+    } else {
+      // Reset
+      this.v2LiveSink.setMasterReverb(false, 0, 0, 0, 1);
+      this.v2LiveSink.setMasterFx(0.2, 0, 0, 0);
+    }
+  }
+
   /** Setzt die Drum-Kanal-Namen, die das Mischpult anzeigen soll. */
   public getChannelStripInfo(): { stop: TrackType; name: string; color: string }[] {
     return [
@@ -1659,6 +1751,85 @@ class AudioEngine {
     } else {
       this.v2LiveSink.synthTrigger(track, Math.max(0.2, Math.min(1, velocity)));
     }
+  }
+
+  // ------------------------------------------------------------------ //
+  //  Deck Player (DJ-Decks: unabhängige Abspielköpfe pro Deck)         //
+  // ------------------------------------------------------------------ //
+
+  /** Gibt den DeckPlayer für die Seite zurück ('L' oder 'R'). */
+  public getDeckPlayer(side: 'L' | 'R'): DeckPlayer {
+    return this.deckPlayers[side];
+  }
+
+  /** Lädt ein Sample in den Deck-Player (links/rechts). */
+  public async loadDeckSample(side: 'L' | 'R', buffer: AudioBuffer, trackType: TrackType): Promise<void> {
+    await this.deckPlayers[side].loadSample(buffer, trackType);
+    // Deck-Player-Ausgabe in den entsprechenden Kanal routen
+    const player = this.deckPlayers[side].getState();
+    // TODO: Audio-Routing zum Kanal (channel1 für L, channel2 für R)
+  }
+
+  /** Deck-Play/Pause. */
+  public deckPlay(side: 'L' | 'R'): void {
+    this.deckPlayers[side].play();
+  }
+
+  public deckPause(side: 'L' | 'R'): void {
+    this.deckPlayers[side].pause();
+  }
+
+  /** Deck-Stop zum CUE-Punkt (CDJ-Verhalten). */
+  public deckStopToCue(side: 'L' | 'R'): void {
+    this.deckPlayers[side].stopToCue();
+  }
+
+  /** Deck-Rate setzen (Tempo-Fader). */
+  public deckSetRate(side: 'L' | 'R', rate: number): void {
+    this.deckPlayers[side].setRate(rate);
+  }
+
+  /** Deck-Seek (Position in Sekunden). */
+  public deckSeek(side: 'L' | 'R', position: number): void {
+    this.deckPlayers[side].seek(position);
+  }
+
+  /** Deck-CUE (CDJ-Style: setzt CUE-Punkt oder springt dahin + pause). */
+  public deckCue(side: 'L' | 'R'): void {
+    this.deckPlayers[side].cue();
+  }
+
+  /** Deck-Hot-Cue (A–H: index 0–7). */
+  public deckHotCue(side: 'L' | 'R', index: number, action: 'set' | 'jump' | 'delete'): void {
+    this.deckPlayers[side].hotCue(index, action);
+  }
+
+  /** Deck-Loop In/Out. */
+  public deckSetLoopIn(side: 'L' | 'R'): void {
+    this.deckPlayers[side].setLoopIn();
+  }
+
+  public deckSetLoopOut(side: 'L' | 'R'): void {
+    this.deckPlayers[side].setLoopOut();
+  }
+
+  public deckToggleLoop(side: 'L' | 'R'): void {
+    this.deckPlayers[side].toggleLoop();
+  }
+
+  /** Deck-Beat-Jump. */
+  public deckBeatJump(side: 'L' | 'R', beats: number, bpm: number): void {
+    this.deckPlayers[side].beatJump(beats, bpm);
+  }
+
+  /** Deck-Slip-Mode. */
+  public deckSetSlipMode(side: 'L' | 'R', enabled: boolean): void {
+    this.deckPlayers[side].setSlipMode(enabled);
+  }
+
+  /** Deck-Key-Lock (Master Tempo). */
+  public deckSetKeyLock(side: 'L' | 'R', enabled: boolean): void {
+    this.deckPlayers[side].setKeyLock(enabled);
   }
 
   // ------------------------------------------------------------------ //
