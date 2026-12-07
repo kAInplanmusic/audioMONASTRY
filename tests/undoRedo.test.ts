@@ -19,6 +19,7 @@ import {
   canUndo,
   canRedo,
   type UndoEntry,
+  type UndoRedoState,
 } from '../src/core/undoRedo';
 import type { CanonicalPluginId, PluginSnapshot } from '../src/plugins/plugin_interface';
 import type { PluginState } from '../src/plugins/types';
@@ -87,8 +88,8 @@ describe('Undo/Redo System', () => {
       session.acquireLock('mixer', USER_ALICE, Date.now(), 60_000);
       const result = pushUndoEntry(session, 'mixer', USER_ALICE, before, after, 'Test');
       expect(result.ok).toBe(true);
-      expect(result.state.past.length).toBe(1);
-      expect(result.state.past[0].label).toBe('Test');
+      expect((result as { ok: true; state: UndoRedoState }).state.past.length).toBe(1);
+      expect((result as { ok: true; state: UndoRedoState }).state.past[0].label).toBe('Test');
     });
 
     it('clears future stack on new action after undo', () => {
@@ -104,9 +105,9 @@ describe('Undo/Redo System', () => {
       undo(session, 'mixer', USER_ALICE, baseTime + 200);
       const result = pushUndoEntry(session, 'mixer', USER_ALICE, after1, after3, 'Action 3', { now: baseTime + 300 });
       expect(result.ok).toBe(true);
-      assumeOk(result);
-      expect(result.state.past.length).toBe(2);
-      expect(result.state.future.length).toBe(0);
+      const okResult = result as { ok: true; state: UndoRedoState };
+      expect(okResult.state.past.length).toBe(2);
+      expect(okResult.state.future.length).toBe(0);
     });
 
     it('limits history depth to max 50 entries', () => {
@@ -168,10 +169,10 @@ describe('Undo/Redo System', () => {
       pushUndoEntry(session, 'mixer', USER_ALICE, before, after, 'Change');
       const result = undo(session, 'mixer', USER_ALICE, Date.now() + 100);
       expect(result.ok).toBe(true);
-      assumeOk(result);
-      expect(result.snapshot).toEqual(before);
-      expect(result.entry.label).toBe('Change');
-      expect(result.state.future.length).toBe(1);
+      const okResult = result as { ok: true; snapshot: PluginSnapshot; entry: UndoEntry; state: UndoRedoState };
+      expect(okResult.snapshot).toEqual(before);
+      expect(okResult.entry.label).toBe('Change');
+      expect(okResult.state.future.length).toBe(1);
     });
 
     it('redoes undone action and updates past stack', () => {
@@ -183,9 +184,9 @@ describe('Undo/Redo System', () => {
       expect(undoResult.ok).toBe(true);
       const redoResult = redo(session, 'mixer', USER_ALICE, Date.now() + 200);
       expect(redoResult.ok).toBe(true);
-      assumeOk(redoResult);
-      expect(redoResult.snapshot).toEqual(after);
-      expect(redoResult.state.past.length).toBe(1);
+      const okResult = redoResult as { ok: true; snapshot: PluginSnapshot; entry: UndoEntry; state: UndoRedoState };
+      expect(okResult.snapshot).toEqual(after);
+      expect(okResult.state.past.length).toBe(1);
     });
   });
 
@@ -245,8 +246,8 @@ describe('Undo/Redo System', () => {
       pushUndoEntry(session, 'mixer', USER_ALICE, createSnapshot({ params: { x: 0 } }), createSnapshot({ params: { x: 1 } }), 'Change', { now: baseTime });
       const transferResult = transferHistory(session, 'mixer', USER_ALICE, USER_BOB, baseTime + 100);
       expect(transferResult.ok).toBe(true);
-      assumeOk(transferResult);
-      expect(transferResult.state.past.length).toBe(1);
+      const okTransfer = transferResult as { ok: true; state: UndoRedoState };
+      expect(okTransfer.state.past.length).toBe(1);
 
       // 2. Lock übertragen und Bob als neuen Halter
       const lockTransfer = session.transferLock('mixer', USER_ALICE, USER_BOB, baseTime + 100, 60_000);
@@ -263,7 +264,8 @@ describe('Undo/Redo System', () => {
       // 4. transferHistory fails when not current owner (Alice vs Bob)
       const invalidTransfer = transferHistory(session, 'mixer', USER_ALICE, USER_DAVE, baseTime + 500);
       expect(invalidTransfer.ok).toBe(false);
-      if (!invalidTransfer.ok) expect(invalidTransfer.reason).toBe('not-owner');
+      const failedTransfer = invalidTransfer as { ok: false; reason: 'not-owner' | 'invalid' };
+      expect(failedTransfer.reason).toBe('not-owner');
 
       // 5. Coalescing: create AI delegation entry
       const before = createSnapshot({});
@@ -274,8 +276,3 @@ describe('Undo/Redo System', () => {
     });
   });
 });
-
-// Type guard helper
-function assumeOk<T extends { ok: true }>(result: T | { ok: false }): asserts result is T {
-  if (!result.ok) throw new Error('Expected ok to be true');
-}
