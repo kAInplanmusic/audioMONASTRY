@@ -1298,6 +1298,16 @@ class WebRTCManager {
     this.socket?.emit('plugin-lock-transfer', { pluginId, toUserId });
   }
 
+  /** Sendet Undo-Anfrage für ein Plugin an den Server. */
+  public sendPluginUndo(pluginId: string): void {
+    this.socket?.emit('plugin-undo', { pluginId });
+  }
+
+  /** Sendet Redo-Anfrage für ein Plugin an den Server. */
+  public sendPluginRedo(pluginId: string): void {
+    this.socket?.emit('plugin-redo', { pluginId });
+  }
+
   public onPluginLock(cb: (msg: any) => void): () => void {
     this.pluginLockListeners.add(cb);
     return () => { this.pluginLockListeners.delete(cb); };

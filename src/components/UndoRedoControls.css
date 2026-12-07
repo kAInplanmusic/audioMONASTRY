@@ -1,0 +1,85 @@
+/* UndoRedoControls.css – Styles für Undo/Redo-Buttons im Plugin-Kopf */
+
+.am-undo-redo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  background: var(--pn2);
+  border: 1px solid var(--ln2);
+  border-radius: 8px;
+}
+
+.am-undo-btn,
+.am-redo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: 600 11px var(--f-disp);
+  letter-spacing: 0.05em;
+  color: var(--tx);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.am-undo-btn:hover:not(.am-disabled),
+.am-redo-btn:hover:not(.am-disabled) {
+  background: color-mix(in srgb, var(--cue) 18%, transparent);
+  border-color: color-mix(in srgb, var(--cue) 50%, transparent);
+}
+
+.am-undo-btn:active:not(.am-disabled),
+.am-redo-btn:active:not(.am-disabled) {
+  background: color-mix(in srgb, var(--cue) 28%, transparent);
+}
+
+.am-undo-btn.am-disabled,
+.am-redo-btn.am-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.am-undo-icon,
+.am-redo-icon {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+
+.am-undo-label,
+.am-redo-label {
+  font: 500 10px var(--f-body);
+  color: var(--dm);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.am-undo-hint,
+.am-redo-hint {
+  font: 500 9px var(--f-mono);
+  color: var(--dm2);
+  background: var(--pn3);
+  border: 1px solid var(--ln2);
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-left: 2px;
+}
+
+@media (max-width: 600px) {
+  .am-undo-label,
+  .am-redo-label {
+    display: none;
+  }
+}

@@ -90,6 +90,8 @@ export const AM_PATH = {
   outputs: 'M3 5h12v9H3zM7 18h4M17 8h4v10h-4z',
   full: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   unfull: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  undo: 'M3 12a9 9 0 1 0 6.73-15.42L12 4l-2.27 2.27A7 7 0 1 1 17 12',
+  redo: 'M21 12a9 9 0 1 1-6.73-15.42L12 4l2.27 2.27A7 7 0 1 0 7 12',
 } as const;
 
 /** Die vier Nutzerfarben (Reihenfolge des Beitritts). */
