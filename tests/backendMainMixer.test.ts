@@ -12,6 +12,18 @@ describe('backend Main mixer', () => {
     expect(out.pcm).toEqual(samples(0, 0, 8388607, -8388608, 0, 0));
     expect(out.clippedSamples).toBe(2); expect(out.missingSamples).toBe(16);
   });
+  it('applies crossfade at gap boundaries to avoid clicks', () => {
+    const mixer = new BackendMainMixer(48000);
+    // Send a segment at frame 5-9 (4 frames: 8 values = 4 stereo frames), mix 10 frames (0-9)
+    mixer.enqueue('gap-test', 0, 5, samples(8000000, 8000000, 8000000, 8000000, 8000000, 8000000, 8000000, 8000000));
+    const out = mixer.mix(10);
+    // Missing: frames 0-4 (silence) + no end gap since segment ends at 9
+    // total samples = 10*2 = 20, audio = 4*2 = 8, missing = 12
+    expect(out.missingSamplesByTrack.get('gap-test')).toBe(12);
+    // Verify crossfade reduces the abrupt transition at frame 5 (fade-in)
+    const firstAudioSample = out.pcm.readIntLE(15, 3) / 8388608; // frame 5, left channel = 5*3 = 15
+    expect(Math.abs(firstAudioSample)).toBeLessThan(0.6); // Should be faded in, not full amplitude
+  });
   it('retains queued audio across source disconnect and rejects overlap, stale and excess tracks', () => {
     const mixer = new BackendMainMixer();
     mixer.enqueue('a', 1, 3, samples(1, -1));

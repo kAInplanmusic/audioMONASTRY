@@ -18,6 +18,14 @@ it('encodes clipped PCM24 and advances sequence and timeline from server ready',
   expect(new DataView(second.buffer).getUint32(8, true)).toBe(97960); expect(new DataView(second.buffer).getUint32(4, true)).toBe(1);
   publisher.close(); publisher.close(); expect(f.socket.close).toHaveBeenCalledOnce();
 });
+it('counts clipped samples per source', async () => {
+  const f = setup(); const publisher = await f.ready();
+  publisher.send(block([-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2]));
+  expect(publisher.getClipCount()).toBe(8); // -2, -1.5, 1.5, 2 clipped in both channels = 8
+  publisher.send(block([0, 0, 0]));
+  expect(publisher.getClipCount()).toBe(8); // no new clips
+  publisher.close();
+});
 it('splits large blocks to at most 100ms and fails closed on backpressure', async () => {
   const f = setup(); const publisher = await f.ready(); publisher.send(block(Array(2000).fill(0)));
   expect(f.socket.send).toHaveBeenCalledTimes(2); expect(new DataView((f.socket.send.mock.calls[0][0] as Uint8Array).buffer).getUint32(12, true)).toBe(960);

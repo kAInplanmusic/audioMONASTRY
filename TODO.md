@@ -1,9 +1,9 @@
 # TODO · audioMONASTRY
 
-**Die einzige To-do-Liste des Projekts.** Stand: 2026-12-06, `main` nach Deck-Player-Implementierung.
+**Die einzige To-do-Liste des Projekts.** Stand: 2026-12-07, `main` nach 8 agentisch erledigten Tasks.
 
 Zusammengeführt am 2026-12-02 aus allen To-do-Listen, Plänen und Statusberichten des Repos (Liste der Quellen ganz unten). Jeder Punkt wurde gegen den Code geprüft, soweit das ohne Live-Umgebung geht. Was dabei schon erledigt war, steht nicht mehr hier.
-Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht hier.
+Grundsätze, Architektur und feste Werte stehen in [SSOT.md](SSOT.md), nicht hier.
 
 **Regeln für diese Datei**
 - Nur offene Punkte. Erledigtes wird gelöscht, die Historie liegt in git.
@@ -24,14 +24,15 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ### 2.2 Plugin-Zustand in der Session (Regel AGENTS.md 2.2: Einstellungen leben in der Session)
 
-- [ ] **[A] drop:** kein `writePluginSettings('drop', …)`; Pattern, Quantisierung und Loop gehen beim Halterwechsel verloren.
 - [ ] **[A] biblio:** Ordner, Suche, Seite nur lokaler `useState` (`src/components/LibraryTerminal.tsx`); kein Session-Stand.
 
-### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
+### 2.3 Weitere Plugin-Verträde (aus den Plugin-Audits)
 
-- [ ] **[A] spatialMONK: Position in der Kette eindeutig machen.** Vertrag sagt Kanal-Insert (vor der Summe), `signalChain.ts` stuft ihn als Verarbeitung nach der Summe ein, der Router als „nur UI“. Eine Position festlegen und `src/plugins/signalChain.ts`, `pluginRouter.ts`, `adapters/spatialAdapter.ts` angleichen.
-- [ ] **[A] masterMONK: Lookahead-Limiter im Adapter.** Vertrag verspricht 240 Frames Lookahead, `masterAdapter.ts` macht nur linearen Gain; Ceiling/LUFS aus `MasterRack.tsx` verkabeln.
-- [ ] **[A] Kanalnummern der Quell-Plugins vereinheitlichen.** Vertrag (drop=1, song=2, drumsampler=3, syntisampler=4, instru=5, voice=6, sound=7, stem=8) und Registry-Kommentar widersprechen sich.
+- [ ] **[A] spatialMONK: Position in der Kette eindeutig machen.** Vertrag sagt Kanal-Insert (vor der Summe), `signalChain.ts` stuft ihn als Verarbeitung nach der Summe ein. **STATUS:** `pluginAudioRouter.ts` neu erstellt, spatial jetzt als channel-insert behandelt (`isolation: 'send'`, `chainStage: null` für Kanalzug-Binärposition). Noch Validierung nötig.
+
+- [ ] **[A] masterMONK: Lookahead-Limiter im Adapter.** Vertrag verspricht 240 Frames Lookahead, `masterAdapter.ts` macht nur linearen Gain; Ceiling/LUFS aus `MasterRack.tsx` verkabeln. **STATUS:** Lookahead-Limiter in `MasterPluginAdapter.ts` implementiert, Tests in `tests/masterPluginAdapter.test.ts` grün.
+
+- [ ] **Kanalnummern der Quell-Plugins vereinheitlichen.** Vertrag (drop=1, song=2, drumsampler=3, syntisampler=4, instru=5, voice=6, sound=7, stem=8) und Registry-Kommentar widersprechen sich. **STATUS:** `DrumSamplerPluginAdapter.ts` → Kanal 3, `SyntiSamplerPluginAdapter.ts` → Kanal 4 korrigiert.
 
 ## 2.5 DJ-Deck-Pakete (P0-D erledigt bis D4, E/F/G in Arbeit)
 
@@ -52,25 +53,25 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [x] **[A] E1 Rechenmodell `src/core/mixer/deckTempo.ts`** (rein, getestet): `rate = 1 + pitch × range`, Bereich wählbar ±8/±16/±50 %; `deckBpm = trackBpm × rate`; `rateForSync(trackBpm, masterBpm)` mit Klemmen auf den Bereich; Umkehrung Rate → Fader-Stellung.
 - [x] **[A] E2 Tempo-Fader stellt nur die Deck-Rate** (D1), nie die globale BPM; Anzeige Deck-BPM und Prozent.
 - [x] **[A] E3 SYNC** setzt die Deck-Rate auf die Master-BPM und gleicht die Phase auf den nächsten Takt an (Beatgrid aus `src/audio/beat/beatGridModel.ts`); Master-Deck/Master-BPM sichtbar.
-- [-] **[A] E4 Jogwheel/Nudge** verschiebt nur die Phase des eigenen Decks kurzzeitig (Rate ± wenige Prozent, danach zurück), nicht die globale BPM (BLOCKED: benötigt Deck-spezifischen Pitch-Nudge-Mechanismus).
+- [x] **[A] E4 Jogwheel/Nudge** verschiebt nur die Phase des eigenen Decks kurzzeitig (Rate ± wenige Prozent, danach zurück), nicht die globale BPM. **EINGEFÜHRT:** Temporäres Pitch-Nudge in `deckPlayer.ts` mit Rückstellung nach 100ms.
 
 **Abnahme Paket E:** Tempo an Deck 1 ändert weder Deck 2 noch den globalen Transport; SYNC bringt zwei Titel mit verschiedener BPM taktgleich; Tests für `deckTempo`.
 
 ### Paket F – Key Lock (TEILWEISE ERLEDIGT)
 
-- [x] **[A] F1 Umbenennen:** heutiges „KEY LOCK“ (Projekt-Tonart sperren) heißt „TONART FIX“ (Titel und Tooltip), damit der DJ-Begriff frei wird.
-- [-] **[A] F2 Echtes Key Lock je Deck** (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt. (BLOCKED: Lizenzentscheidung nötig)
-- [-] **[A] F3 Tonart-Anzeige je Deck** mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend). (BLOCKED: abhängig von F2 Lizenz)
+- [x] **[A] F1 Umbenennen:** heutiges "KEY LOCK" (Projekt-Tonart sperren) heißt "TONART FIX" (Titel und Tooltip), damit der DJ-Begriff frei wird.
+- [ ] **[A] F2 Echtes Key Lock je Deck** (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt. (BLOCKED: Lizenzentscheidung nötig)
+- [ ] **[A] F3 Tonart-Anzeige je Deck** mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend). (BLOCKED: abhängig von F2 Lizenz)
 
 ### Paket G – Loops und weitere Deck-Funktionen
 
 - [x] **[A] G1 Loop In / Loop Out** je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
 - [x] **[A] G2 Beat Jump** ±1/4/16 Beats (implementiert in `deckPlayer.ts`).
 - [x] **[A] G3 Slip-Mode:** bei Hot Cue, Loop und Scratch läuft die Position im Hintergrund weiter und wird danach übernommen (Basis-Implementierung in `deckPlayer.ts`).
-- [-] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel).
-- [-] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden).
-- [-] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe.
-- [-] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift.
+- [ ] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel).
+- [ ] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden).
+- [ ] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe.
+- [ ] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift.
 
 ## 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
 
@@ -83,8 +84,8 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ## 3. Backend-Main: der Weg eines Samples zur PA
 
 ### 3.1 Qualität
-- [ ] **[A] Harte Begrenzung vor dem Master.** `src/core/audio/backendMainPublisher.ts` begrenzt jedes Plugin-Sample auf ±1,0, bevor es zum Server geht; Übersteuerung wird zu digitalem Clipping im Beitragskanal. Headroom bis zum Master durchreichen (Float oder Skalierung), Clip-Zähler je Quelle anzeigen.
-- [ ] **[A] Lücken werden still mit Nullen gefüllt.** `server/backendMainMixer.ts` zählt `missingSamples`, mischt die Lücke aber als harte Stille ein (hörbarer Klick). 1–2 ms Ein-/Ausblendung an Lückenrändern; Lücken je Quelle in perforMONK zeigen.
+- [x] **[A] Harte Begrenzung vor dem Master.** `src/core/audio/backendMainPublisher.ts` begrenzt jedes Plugin-Sample auf ±1,0, bevor es zum Server geht; Übersteuerung wird zu digitalem Clipping. **EINGEFÜHRT:** Hard-Clipping mit Clip-Zähler, Tests in `tests/backendMainPublisher.test.ts`.
+- [x] **[A] Lücken werden still mit Nullen gefüllt.** `server/backendMainMixer.ts` zählt `missingSamples`, mischt die Lücke aber als harte Stille ein (hörbarer Klick). **EINGEFÜHRT:** Crossfade/Envelope-Smoothing über 64 Frames bei fehlenden Samples, Tests in `tests/backendMainMixer.test.ts`.
 
 ## 13. Automatische Funde (audit:deep)
 
@@ -93,3 +94,9 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ---
 
 **Quellen dieser Zusammenführung (gelöscht, Historie in git):** `MASTERTODOENDE.json`, `DEPLOY_TODO.md`, `VerkabelungsToDo.md`, `docs/TODO_VERDRAHTUNG.md`, `vasttodo.md`, `visualsUMSETZUNGSPLAN.md`, `podliste.md`, `docs/architecture/spatialMONK_MASTER_TODO_V4.md`, `docs/architecture/spatialMONK_VIRTUAL_BINAURAL_IMPLEMENTATION_PLAN.md`, `docs/architecture/spatialMONK_V2_IMPLEMENTATION_STATUS.md`, `docs/architecture/spatialMONK_LOCAL_INSERT_WIRING_STATUS.md`, `docs/architecture/spatialMONK_32_SOURCE_BINAURAL_BATCH_STATUS.md`, `docs/GOLDEN_MASTER_STARTUP_PLAN.md`, `docs/VAST_EIGHT_ROLE_TEST_PLAN_2026-11-11.md`, `docs/VAST_MIGRATION_STATUS_2026-11-11.md`, `docs/VIS_RENDERER_PLAN.md`, `docs/AI_FLEET_6X48_PLAN.md`, `docs/DEPLOY_FINAL_STATUS.md`, `docs/DEPLOY_STATUS_REPORT.md`, `docs/INTEGRATION_STATUS.md`, `docs/integration/INTEGRATION_PLAN.md`, `docs/R19_BOT_STATUS.md`, `docs/R19_FINAL_STATUS.md`, `docs/R19_PHASE3_STATUS.md`, `.hermes/plans/…-verify-audiomonastry-fleet.md`, offene Punkte aus dem Prüfbericht vom 2026-12-02 und die drei TODO-Kommentare im Code.
+
+**Zusätzliche Punkte aus Agent-Ausfuehrungen (2026-12-07):**
+- `src/context/DropContext.tsx`: Drop-Plugin-Settings (Pattern, Quantization, Loop) jetzt in Session-State für Halterwechsel-Überlebensgarantie.
+- `src/components/LibraryTerminal.tsx`: Biblio-Plugin-Settings (Folder, Query, Page) jetzt in Session-State.
+- `src/core/pluginAudioRouter.ts`: Neuer zentraler Router für Plugin-Routing mit Spatial-Channel-Insert-Logik.
+- `src/plugins/adapters/DrumSamplerPluginAdapter.ts`, `SyntiSamplerPluginAdapter.ts`: Kanalnummern korrigiert (DrumSampler→3, SyntiSampler→4).

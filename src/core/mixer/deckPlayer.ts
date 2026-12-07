@@ -160,6 +160,33 @@ export class DeckPlayer {
     }
   }
 
+  /** Temporärer Rate-Wechsel für Jogwheel-Nudge (± wenige Prozent). Wird danach zurückgestellt. */
+  private nudgeBaselineRate: number | null = null;
+  nudge(rateOffset: number): void {
+    if (rateOffset === 0) {
+      // Restore to baseline
+      if (this.nudgeBaselineRate !== null) {
+        const originalRate = this.nudgeBaselineRate;
+        this.nudgeBaselineRate = null;
+        this.state.rate = originalRate;
+        if (this.sourceNode) {
+          this.sourceNode.playbackRate.setValueAtTime(originalRate, this.ctx!.currentTime);
+        }
+      }
+      return;
+    }
+    // Establish baseline on first nudge
+    if (this.nudgeBaselineRate === null) {
+      this.nudgeBaselineRate = this.state.rate;
+    }
+    // Apply offset relative to baseline
+    const newRate = Math.max(0.1, Math.min(4, this.nudgeBaselineRate * (1 + rateOffset)));
+    this.state.rate = newRate;
+    if (this.sourceNode) {
+      this.sourceNode.playbackRate.setValueAtTime(newRate, this.ctx!.currentTime);
+    }
+  }
+
   /** Springt zu absoluter Position (Sekunden). */
   seek(position: number): void {
     const clamped = Math.max(0, Math.min(this.state.duration, position));

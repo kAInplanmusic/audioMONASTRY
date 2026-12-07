@@ -22,11 +22,19 @@ import { loadFavorites, saveFavorites, toggleFavoriteId, type FavoritesState } f
 import { openAudioActionMenu } from './AudioActionMenuHost';
 import { musicToContent, sampleToContent } from '../core/audio/audioContent';
 import { controlBus } from '../core/events/ControlBus';
-import { isPluginSettingsHolder } from '../utils/pluginSettings';
+import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 
 const ITEMS_PER_PAGE = 9;
 
 type FolderId = 'all' | 'favorites' | 'bass' | 'mids' | 'highs' | 'music';
+
+/** Session Plugin Settings for Biblio (folder, query, currentPage, musicPage) */
+interface BiblioPluginSettings {
+  folder: FolderId;
+  query: string;
+  currentPage: number;
+  musicPage: number;
+}
 
 function cloudRowToTrack(row: CloudMusicRow): MusicTrack {
   return { id: row.id, name: row.name, artist: row.artist, url: row.url, bpm: row.bpm ?? undefined };
@@ -102,20 +110,34 @@ const FOLDERS: { id: FolderId; label: string; group: string }[] = [
 
 export const LibraryTerminal = React.memo(function LibraryTerminal() {
   const { samples, addSample, cloudEnabled, pushSampleToCloud, syncCloudDatabase, pendingSample } = useSamples();
-  const [folder, setFolder] = useState<FolderId>('all');
-  const [query, setQuery] = useState('');
+  const [folder, setFolder] = useState<FolderId>(() => {
+    const settings = readPluginSettings('biblio') as BiblioPluginSettings | null;
+    return settings?.folder ?? 'all';
+  });
+  const [query, setQuery] = useState(() => {
+    const settings = readPluginSettings('biblio') as BiblioPluginSettings | null;
+    return settings?.query ?? '';
+  });
   useEffect(() => {
-    const search=(event:Event)=>{
+    const search = (event: Event) => {
       if (!isPluginSettingsHolder('biblio')) return;
-      const value=(event as CustomEvent).detail;
-      if (typeof value!=='string') return;
-      setFolder('all');setQuery(value);setCurrentPage(1);
+      const value = (event as CustomEvent).detail;
+      if (typeof value !== 'string') return;
+      setFolder('all');
+      setQuery(value);
+      setCurrentPage(1);
     };
-    window.addEventListener('monk:library-search',search);
-    return ()=>window.removeEventListener('monk:library-search',search);
-  },[]);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [musicPage, setMusicPage] = useState(1);
+    window.addEventListener('monk:library-search', search);
+    return () => window.removeEventListener('monk:library-search', search);
+  }, []);
+  const [currentPage, setCurrentPage] = useState(() => {
+    const settings = readPluginSettings('biblio') as BiblioPluginSettings | null;
+    return settings?.currentPage ?? 1;
+  });
+  const [musicPage, setMusicPage] = useState(() => {
+    const settings = readPluginSettings('biblio') as BiblioPluginSettings | null;
+    return settings?.musicPage ?? 1;
+  });
   // Cloud-Schreibpfad-Status (einzelner Push / Sync), für Mini-Feedback im Header.
   const [cloudStatus, setCloudStatus] = useState<string>('');
   const [cloudBusy, setCloudBusy] = useState(false);
@@ -125,6 +147,11 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
   useEffect(() => {
     saveFavorites(favorites);
   }, [favorites]);
+
+  // Persist biblio settings to session state
+  useEffect(() => {
+    writePluginSettings('biblio', { folder, query, currentPage, musicPage });
+  }, [folder, query, currentPage, musicPage]);
 
   const toggleFavoriteSample = (id: string) => {
     setFavorites((prev) => ({ ...prev, samples: toggleFavoriteId(prev.samples, id) }));

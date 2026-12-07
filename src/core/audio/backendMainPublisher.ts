@@ -10,7 +10,11 @@ export interface BackendMainPublisherDependencies {
   origin: string;
   onError?: (error: Error) => void;
 }
-export interface BackendMainPublisher { send(block: PluginAudioBlock): void; close(): void }
+export interface BackendMainPublisher {
+  send(block: PluginAudioBlock): void;
+  close(): void;
+  getClipCount(): number;
+}
 const MAX_PENDING_BYTES = 1024 * 1024;
 
 /** Opens a contributor only after the server supplies its actual format and timeline. */
@@ -43,7 +47,8 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
         const value = JSON.parse(event.data) as BackendMainReady;
         if (value.type !== 'ready' || !BACKEND_MAIN_RATES.some(r => r === value.sampleRate) || value.channels !== 2 || value.format !== 's24le' || !Number.isSafeInteger(value.frame) || value.frame < 0) throw new Error('Invalid Main ready message');
         clearTimeout(timeout); rate = value.sampleRate; frame = value.frame + rate; ready = true;
-        resolve({ close, send(block) {
+        let clipCount = 0;
+        resolve({ close, getClipCount: () => clipCount, send(block) {
           if (closed) return;
           try {
             if (![44100, ...BACKEND_MAIN_RATES].includes(block.sampleRate)) throw new Error('Unsupported source sample rate');
@@ -57,14 +62,15 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
             for (let i = 0; i < outputFrames; i++) for (let channel = 0; channel < 2; channel++) {
               const sample = channels[channel][i];
               if (!Number.isFinite(sample)) throw new Error('Non-finite Main audio sample');
-              pending[channel].push(sample);
+              const clamped = Math.max(-1, Math.min(1, sample));
+              if (clamped !== sample) clipCount++;
+              pending[channel].push(clamped);
             }
             const packetFrames = rate / 100;
             while (pending[0].length >= packetFrames) {
               const pcm = new Uint8Array(packetFrames * 6);
               for (let i = 0; i < packetFrames; i++) for (let channel = 0; channel < 2; channel++) {
-                const clamped = Math.max(-1, Math.min(1, pending[channel][i]));
-                const value = Math.max(-8388608, Math.min(8388607, Math.round(clamped * 8388608)));
+                const value = Math.max(-8388608, Math.min(8388607, Math.round(pending[channel][i] * 8388608)));
                 const offset = i * 6 + channel * 3;
                 pcm[offset] = value & 255; pcm[offset + 1] = (value >> 8) & 255; pcm[offset + 2] = (value >> 16) & 255;
               }

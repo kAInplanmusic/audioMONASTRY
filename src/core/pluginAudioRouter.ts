@@ -66,7 +66,7 @@ const PLUGIN_ROUTE_DEFS: Array<[string, PluginRouteConfig['source'], boolean]> =
   ['voice', 'voice', true],
   ['sound', 'sampler', true],
   ['stem', 'sampler', true],
-  ['spatial', 'ui-only', false],
+  ['spatial', 'channel', false],
   ['eq', 'ui-only', false],
   ['dsp', 'ui-only', false],
   ['master', 'ui-only', false],

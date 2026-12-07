@@ -55,9 +55,9 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
 
     switch (command.name) {
       case 'trigger': {
-        const start = () => { this.context?.audio.triggerEvent('channel5', 0.8); };
+        const start = () => { this.context?.audio.triggerEvent('channel4', 0.8); };
         this.scheduleSyncStart(start);
-        return { ok: true, track: 'channel5' };
+        return { ok: true, track: 'channel4' };
       }
       case 'pattern_four':
       case 'pattern_random':
@@ -68,7 +68,7 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
       }
       case 'optional-voice': {
         // FEAT-P3-002: Phase-Distortion-Oszillator (Casio CZ) als V2-Quelle.
-        const channel = (command.payload?.channel ?? 'channel5') as TrackType;
+        const channel = (command.payload?.channel ?? 'channel4') as TrackType;
         const freq = Number(command.payload?.freq ?? 440);
         const amount = Number(command.payload?.amount ?? 0.6);
         this.audio.setOptionalSynthVoice(channel, 'phase', freq, { amount });

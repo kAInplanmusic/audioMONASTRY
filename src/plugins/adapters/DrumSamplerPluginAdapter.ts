@@ -58,9 +58,9 @@ export class DrumSamplerPluginAdapter extends BasePluginAdapter {
       return { ok: true };
     }
     if (command.name === 'trigger') {
-      const start = () => { this.context?.audio.triggerEvent('channel2', 0.8); };
+      const start = () => { this.context?.audio.triggerEvent('channel3', 0.8); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel2' };
+      return { ok: true, track: 'channel3' };
     }
     return super.onCommand(command);
   }

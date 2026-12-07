@@ -1,9 +1,10 @@
 /** dropMONK – React Context & State Management
  * ===========================================
  * Zentrale State für Drop-UI · inkl. Pad-Parameter (pit/lvl/len), Loop-Level, Quantization
+ * Session-Persistenz über writePluginSettings/readPluginSettings (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl)
  */
 
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import type { DropProfile, GeneratedDropProfile, DropPreset } from '../core/drop';
 import type { QuantizationType } from '../core/drop/types/DropProfile';
 import type { AudioContext as DropAudioContextState } from '../core/drop';
@@ -22,7 +23,7 @@ import {
   projectKeyForDrop,
 } from '../core/drop';
 import type { AudioDropProfile } from '../core/drop';
-import { readPluginSettings } from '../utils/pluginSettings';
+import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { attachDropBridges } from '../utils/dropAudioBridge';
 
 export type DropMode = 'generator' | 'dj_transition' | 'sampler_top';
@@ -44,6 +45,13 @@ export interface PadParameters {
 export interface LoopState {
   enabled: boolean;
   levels: Record<string, number>; // channelId -> level 0..1
+}
+
+/** Session Plugin Settings for Drop (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl) */
+export interface DropPluginSettings {
+  quantization: QuantizationLevel;
+  padParameters: Record<string, PadParameters>;
+  loopState: LoopState;
 }
 
 /** Konvertiert UI-Quantisierung (QuantizationLevel) zu Engine-Typ (QuantizationType) */
@@ -133,11 +141,25 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [audioDropStatus, setAudioDropStatus] = useState('');
 
   // drp.q: Quantization Level
-  const [quantization, setQuantizationState] = useState<QuantizationLevel>('4bar');
+  const [quantization, setQuantizationState] = useState<QuantizationLevel>(() => {
+    const settings = readPluginSettings('drop') as DropPluginSettings | null;
+    return settings?.quantization ?? '4bar';
+  });
   // drp.<cat>.N.pit/lvl/len: Pad Parameters per category
-  const [padParameters, setPadParameters] = useState<Record<string, PadParameters>>({});
+  const [padParameters, setPadParameters] = useState<Record<string, PadParameters>>(() => {
+    const settings = readPluginSettings('drop') as DropPluginSettings | null;
+    return settings?.padParameters ?? {};
+  });
   // drp.loop.N.lvl: Loop State
-  const [loopState, setLoopState] = useState<LoopState>({ enabled: false, levels: {} });
+  const [loopState, setLoopState] = useState<LoopState>(() => {
+    const settings = readPluginSettings('drop') as DropPluginSettings | null;
+    return settings?.loopState ?? { enabled: false, levels: {} };
+  });
+
+  // Persist quantization to session state
+  useEffect(() => {
+    writePluginSettings('drop', { quantization, padParameters, loopState });
+  }, [quantization, padParameters, loopState]);
 
   /** Setze Pad Parameter (drp.<cat>.N.pit/lvl/len) */
   const setPadParameter = useCallback((category: PadCategory, padIndex: number, param: 'pitch' | 'level' | 'length', value: number) => {

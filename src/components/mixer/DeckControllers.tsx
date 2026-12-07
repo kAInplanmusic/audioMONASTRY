@@ -109,9 +109,9 @@ function ScopeStrip({ color, playing, height = 46 }: { color: string; playing: b
 }
 
 /** Jogwheel: dreht mit dem Transport, Ziehen schiebt das Tempo kurz an (Nudge). */
-function Jog({ bpm, playing, disabled, color }: { bpm: number; playing: boolean; disabled: boolean; color: string }) {
+function Jog({ bpm, playing, disabled, color, deckPlayer }: { bpm: number; playing: boolean; disabled: boolean; color: string; deckPlayer: { nudge: (offset: number) => void } }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
-  const nudge = useRef<{ x: number } | null>(null);
+  const nudgePos = useRef<{ x: number } | null>(null);
   useEffect(() => {
     const cv = ref.current;
     if (!cv) return;
@@ -158,15 +158,15 @@ function Jog({ bpm, playing, disabled, color }: { bpm: number; playing: boolean;
       onPointerDown={(e) => {
         if (disabled) return;
         e.currentTarget.setPointerCapture?.(e.pointerId);
-        nudge.current = { x: e.clientX };
+        nudgePos.current = { x: e.clientX };
       }}
       onPointerMove={(e) => {
-        if (!nudge.current) return;
-        const d = Math.max(-1, Math.min(1, (e.clientX - nudge.current.x) / 120));
-        audioEngine.setBpm(bpm * (1 + d * 0.04));
+        if (!nudgePos.current) return;
+        const d = Math.max(-1, Math.min(1, (e.clientX - nudgePos.current.x) / 120));
+        deckPlayer.nudge(d * 0.04);
       }}
-      onPointerUp={() => { if (nudge.current) audioEngine.setBpm(bpm); nudge.current = null; }}
-      onPointerCancel={() => { if (nudge.current) audioEngine.setBpm(bpm); nudge.current = null; }}
+      onPointerUp={() => { if (nudgePos.current) deckPlayer.nudge(0); nudgePos.current = null; }}
+      onPointerCancel={() => { if (nudgePos.current) deckPlayer.nudge(0); nudgePos.current = null; }}
     >
       <canvas ref={ref} />
     </div>
@@ -275,7 +275,7 @@ function CdjSkin(p: DeckControllerProps) {
           <button type="button" className={`am-cdjround am-play ${playing ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
             onClick={() => (playing ? audioEngine.deckPause(p.side) : audioEngine.deckPlay(p.side))}>▶/❚❚</button>
         </div>
-        <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} />
+        <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} deckPlayer={deckPlayer} />
         <div className="am-tempo">
           <span className="am-lbl">Tempo</span>
           <input type="range" min={-1} max={1} step={0.01} value={s.pitch} disabled={disabled} aria-label="Tempo-Fader ±8 %"

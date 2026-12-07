@@ -11,7 +11,7 @@ interface Track { sequence: number; segments: Segment[]; bytes: number }
  * R20: truePeakL/truePeakR now populated from limiter True-Peak detection (4x oversampling).
  */
 export interface MainWaveform { frame: number; frames: number; sampleRate: number; peakL: number; peakR: number; rmsL: number; rmsR: number; clipped: number; truePeakL?: number; truePeakR?: number }
-export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; waveform: MainWaveform }
+export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; missingSamplesByTrack: Map<string, number>; waveform: MainWaveform }
 /** R20: True-Peak to linear amplitude conversion factor. */
 const TP_LIN_FACTOR = Math.LN10 / 20;
 
@@ -55,10 +55,14 @@ export class BackendMainMixer {
     if (!Number.isInteger(frames) || frames < 1 || frames > this.maxPacketFrames) throw new Error('Invalid mix size');
     const startFrame = this.frame, end = startFrame + frames;
     const sources = new Map<string, Float32Array>();
+    const missingSamplesByTrack = new Map<string, number>();
     let covered = 0;
+    // 1–2 ms crossfade at gap boundaries to avoid clicks (192 samples @ 96 kHz = 2 ms)
+    const FADE_SAMPLES = Math.min(192, Math.floor(frames * 0.1));
     for (const [id, track] of this.tracks) {
       const aligned = new Float32Array(frames * 2);
       sources.set(id, aligned);
+      let trackCovered = 0;
       for (const segment of track.segments) {
         const from = Math.max(startFrame, segment.start), to = Math.min(end, segment.end);
         for (let f = from; f < to; f++) {
@@ -66,9 +70,43 @@ export class BackendMainMixer {
           aligned[dest] = segment.pcm.readIntLE(src, 3) / 8388608;
           aligned[dest + 1] = segment.pcm.readIntLE(src + 3, 3) / 8388608;
         }
+        trackCovered += Math.max(0, to - from) * 2;
         covered += Math.max(0, to - from) * 2;
       }
       track.segments = track.segments.filter(s => { if (s.end <= end) { track.bytes -= s.pcm.length; return false; } return true; });
+      // Apply short crossfade at gap boundaries (silence <-> audio transitions)
+      if (trackCovered > 0 && trackCovered < frames * 2) {
+        for (let ch = 0; ch < 2; ch++) {
+          let inAudio = false;
+          for (let i = 0; i < frames; i++) {
+            const idx = i * 2 + ch;
+            const sample = aligned[idx];
+            const isAudio = sample !== 0;
+            if (isAudio && !inAudio) {
+              // Fade in at start of audio segment
+              const fadeLen = Math.min(FADE_SAMPLES, frames - i);
+              for (let f = 0; f < fadeLen; f++) {
+                const gain = f / Math.max(1, fadeLen - 1);
+                const j = i + f;
+                if (j >= frames) break;
+                aligned[j * 2 + ch] *= gain;
+              }
+              inAudio = true;
+            } else if (!isAudio && inAudio) {
+              // Fade out at end of audio segment
+              const fadeLen = Math.min(FADE_SAMPLES, i);
+              for (let f = 0; f < fadeLen; f++) {
+                const gain = 1 - f / Math.max(1, fadeLen - 1);
+                const j = i - fadeLen + f;
+                if (j < 0) continue;
+                aligned[j * 2 + ch] *= gain;
+              }
+              inAudio = false;
+            }
+          }
+        }
+      }
+      missingSamplesByTrack.set(id, frames * 2 - trackCovered);
     }
     const sum = this.processors.process(sources, this.processorSnapshot?.() ?? {}, frames);
     let peakL = 0, peakR = 0, sumL = 0, sumR = 0;
@@ -98,6 +136,6 @@ export class BackendMainMixer {
       truePeakR: truePeakDb !== undefined ? truePeakLin : undefined
     };
     this.frame = end;
-    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, waveform };
+    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, missingSamplesByTrack, waveform };
   }
 }

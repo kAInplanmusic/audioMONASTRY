@@ -1,19 +1,28 @@
 import { expect, it, vi } from 'vitest';
 import { createBackendMainLazyPublisher } from '../src/core/audio/backendMainLazyPublisher';
+import type { BackendMainPublisher } from '../src/core/audio/backendMainPublisher';
 import type { PluginAudioBlock } from '../src/plugins/plugin_interface';
 const block = (value: number): PluginAudioBlock => ({ channels: [new Float32Array(480).fill(value), new Float32Array(480).fill(value)], frameCount: 480, sampleRate: 48000, timestamp: 0 });
+const mockPublisher = (): BackendMainPublisher => ({
+  send: vi.fn(),
+  close: vi.fn(),
+  getClipCount: vi.fn(() => 0) as unknown as () => number
+});
+
 it('opens only on real source audio and preserves all queued samples through the fresh handshake', async () => {
   const send = vi.fn(), close = vi.fn(), error = vi.fn();
-  const open = vi.fn(async () => ({ send, close })); const lazy = createBackendMainLazyPublisher(open, error);
+  const open = vi.fn(async () => { const p = mockPublisher(); p.send = send; p.close = close; return p; });
+  const lazy = createBackendMainLazyPublisher(open, error);
   lazy.send(block(0)); expect(open).not.toHaveBeenCalled();
   const first = block(.25), second = block(0); lazy.send(first); lazy.send(second); await Promise.resolve();
   expect(open).toHaveBeenCalledOnce(); expect(send.mock.calls.map(call => call[0])).toEqual([first, second]);
   lazy.close(); lazy.close(); expect(close).toHaveBeenCalledOnce(); expect(error).not.toHaveBeenCalled();
 });
 it('closes a late handshake after authority ends', async () => {
-  const close = vi.fn(), send = vi.fn(); let resolve!: (value: {send: typeof send; close: typeof close}) => void;
+  const close = vi.fn(), send = vi.fn(); let resolve!: (value: BackendMainPublisher) => void;
   const lazy = createBackendMainLazyPublisher(() => new Promise(done => { resolve = done; }), vi.fn());
-  lazy.send(block(.5)); lazy.close(); resolve({ send, close }); await Promise.resolve();
+  lazy.send(block(.5)); lazy.close(); resolve({ send, close, getClipCount: () => 0 });
+  await Promise.resolve();
   expect(close).toHaveBeenCalledOnce(); expect(send).not.toHaveBeenCalled();
 });
 it('fails closed when a handshake cannot drain its bounded queue', () => {
@@ -23,7 +32,7 @@ it('fails closed when a handshake cannot drain its bounded queue', () => {
 });
 
 it('retires a drained idle stream and starts a fresh timeline for the next real source output', async () => {
-  const first = { send: vi.fn(), close: vi.fn() }, second = { send: vi.fn(), close: vi.fn() };
+  const first = mockPublisher(), second = mockPublisher();
   const open = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
   const lazy = createBackendMainLazyPublisher(open, vi.fn());
   lazy.send(block(.25)); await Promise.resolve();
@@ -32,4 +41,21 @@ it('retires a drained idle stream and starts a fresh timeline for the next real 
   const resumed = block(.5); lazy.send(resumed); await Promise.resolve();
   expect(open).toHaveBeenCalledTimes(2); expect(second.send).toHaveBeenCalledWith(resumed);
   lazy.close();
+});
+
+it('delegates getClipCount to the transport when open', async () => {
+  const getClipCount = vi.fn(() => 42);
+  const first = mockPublisher();
+  Object.defineProperty(first, 'getClipCount', { value: getClipCount });
+  const open = vi.fn().mockResolvedValueOnce(first);
+  const lazy = createBackendMainLazyPublisher(open, vi.fn());
+  lazy.send(block(.25)); await Promise.resolve();
+  expect(lazy.getClipCount()).toBe(42);
+  lazy.close();
+});
+
+it('returns 0 for getClipCount when transport not yet open', () => {
+  const lazy = createBackendMainLazyPublisher(() => new Promise(() => {}), vi.fn());
+  lazy.send(block(0));
+  expect(lazy.getClipCount()).toBe(0);
 });
