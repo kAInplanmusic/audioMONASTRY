@@ -4,21 +4,29 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 class MockV2LiveSink {
   private _context: AudioContext | null = null;
   private _node: AudioWorkletNode | null = null;
-  
+  private _spatialSinkRevision: number = 0;
+
   getAudioContext(): AudioContext | null {
     return this._context;
   }
-  
+
   get isConnected(): boolean {
     return this._node !== null && this._context !== null;
   }
-  
+
+  /** Gibt eindeutige ID für diesen Sink zurück */
+  getId(): string {
+    const ctxId = this._context ? String(this._context) : 'null';
+    return `${ctxId}-rev-${this._spatialSinkRevision}`;
+  }
+
   connect(ctx: AudioContext): boolean {
     this._context = ctx;
     this._node = {} as AudioWorkletNode;
+    this._spatialSinkRevision++;
     return true;
   }
-  
+
   disconnect(): void {
     this._node = null;
     this._context = null;
@@ -132,6 +140,55 @@ describe('AudioSinkWarning', () => {
       
       expect(disconnectedTitle).toBe('Audio-Ausgang nicht verbunden');
       expect(disconnectedText).toBeDefined();
+    });
+  });
+
+  describe('getId()', () => {
+    it('sollte eindeutige ID für getesteten Sink generieren', () => {
+      const sink = new MockV2LiveSink();
+      const id = sink.getId();
+      
+      expect(id).toBeDefined();
+      expect(typeof id).toBe('string');
+      expect(id).toMatch(/-rev-\d+/);
+    });
+
+    it('sollte unterschiedliche IDs für getrennte Sinks mit unterschiedlichen Contexts generieren', () => {
+      const sink1 = new MockV2LiveSink();
+      const sink2 = new MockV2LiveSink();
+      
+      const ctx1 = { toString: () => 'AudioContext[Main]' } as unknown as AudioContext;
+      const ctx2 = { toString: () => 'AudioContext[Cue]' } as unknown as AudioContext;
+      
+      sink1.connect(ctx1);
+      sink2.connect(ctx2);
+      
+      const id1 = sink1.getId();
+      const id2 = sink2.getId();
+      
+      expect(id1).not.toBe(id2);
+    });
+
+    it('sollte Revision nach Reconnect erhöhen', () => {
+      const sink = new MockV2LiveSink();
+      const ctx = {} as AudioContext;
+      
+      sink.connect(ctx);
+      const id1 = sink.getId();
+      sink.disconnect();
+      sink.connect(ctx);
+      const id2 = sink.getId();
+      
+      // Revision sollte bei jedem Connect erhöhen
+      expect(id1).toContain('-rev-1');
+      expect(id2).toContain('-rev-2');
+    });
+
+    it('sollte "null-rev-0" für nicht verbundenen Sink zurückgeben', () => {
+      const sink = new MockV2LiveSink();
+      const id = sink.getId();
+      
+      expect(id).toBe('null-rev-0');
     });
   });
 });
