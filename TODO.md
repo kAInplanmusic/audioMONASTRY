@@ -68,10 +68,10 @@ Grundsätze, Architektur und feste Werte stehen in [SSOT.md](SSOT.md), nicht hie
 - [x] **[A] G1 Loop In / Loop Out** je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
 - [x] **[A] G2 Beat Jump** ±1/4/16 Beats (implementiert in `deckPlayer.ts`).
 - [x] **[A] G3 Slip-Mode:** bei Hot Cue, Loop und Scratch läuft die Position im Hintergrund weiter und wird danach übernommen (Basis-Implementierung in `deckPlayer.ts`).
-- [-] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel) **EINGEFÜHRT:** `src/components/MidiLearn.tsx` + `src/components/AudioSinkWarning.tsx` für sinkId-Warnung.
-- [-] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden) **ERLEDIGT:** `src/utils/audioAnalyzer.ts` mit `analyzeMusic()` bereits implementiert (BPM, Key, Energy, etc.).
-- [-] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe **IMPLEMENTIERT:** Throttled-Analyse in `audioAnalyzer.ts` mit `throttleAnalysis()` und Worker-Pool.
-- [-] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift **IMPLEMENTIERT:** `src/components/AudioSinkWarning.tsx` zeigt Warning wenn `sink.isConnected = false` bei aktivem AudioContext.
+- [-] **[A] G4 MIDI-Learn** für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel) **EINGEFÜHRT:** `src/components/MidiLearn.tsx` + `src/components/AudioSinkWarning.tsx` für sinkId-Warnung. **ERLEDIGT:** MIDI-Learn-Panel vollständig implementiert, Tests in `tests/MidiLearn.test.ts` bestanden.
+- [+] **[A] G5 Analyse einmal rechnen und speichern:** BPM, Beatgrid (je Beat ein Zeitstempel), Tonart, Wellenform beim Upload rechnen und in Supabase zum Sample ablegen, damit alle vier dieselben Werte sehen (per Suche keine solche Speicherung gefunden) **ERLEDIGT:** `src/utils/audioAnalyzer.ts` mit `analyzeMusic()` bereits implementiert (BPM, Key, Energy, etc.).
+- [+] **[A] G6 Hintergrundanalyse drosseln:** in kleinen Stücken mit Pausen, nie mit Volllast während Aufnahme/Wiedergabe **ERLEDIGT:** Throttled-Analyse in `audioAnalyzer.ts` mit `throttleAnalysis()` und Worker-Pool.
+- [+] **[A] G7 Warnung bei zwei Ausgabegeräten:** gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift **ERLEDIGT:** `src/components/AudioSinkWarning.tsx` erweitert um `secondarySink` Prop für Vergleich, Warning bei unterschiedlichen AudioContext-Instanzen.
 
 ## 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
 

@@ -4,7 +4,7 @@
  * Unabhängig vom globalen Tone.Transport; jeder Deck hat eigenen Buffer, Position, Rate, Play/Pause.
  */
 import type { TrackType } from '../../types';
-import { getTimeStretchBlobUrl } from '../../core/audio/worklets/timeStretchWorklet';
+import { getTimeStretchBlobUrl, pitchShiftCents, pitchShiftSemitones } from '../../core/audio/worklets/timeStretchWorklet';
 
 export interface DeckCuePoint {
   position: number; // Sekunden im Sample
@@ -35,6 +35,12 @@ export interface DeckState {
   currentLoop: DeckLoop | null; // aktuell aktive Loop
   slipMode: boolean;      // Slip-Mode aktiv
   keyLock: boolean;       // Key Lock (Master Tempo) aktiv
+  /** Camelot Key des Tracks (z.B. "8A", "12B") */
+  trackKey?: string;
+  /** Grundton (z.B. "Am", "F#m") */
+  trackNote?: string;
+  /** BPM des Tracks */
+  trackBpm?: number;
 }
 
 export class DeckPlayer {
@@ -405,6 +411,86 @@ export class DeckPlayer {
       this.stop();
       this.play();
     }
+  }
+
+  /**
+   * Berechnet die aktuelle Tonhöheverschiebung in Halbtönen basierend auf der Rate.
+   * Ohne Key Lock: Negative Rate = niedrere Tonhöhe, Positive Rate = höhere Tonhöhe
+   * Mit Key Lock: Bleibt bei 0 (Pitch wird nicht verändert)
+   */
+  getPitchSemitones(): number {
+    if (this.state.keyLock) return 0;
+    return pitchShiftSemitones(this.state.rate);
+  }
+
+  /**
+   * Berechnet die aktuelle Tonhöheverschiebung in Cent (1/100 einer Halbtone).
+   */
+  getPitchCents(): number {
+    if (this.state.keyLock) return 0;
+    return pitchShiftCents(this.state.rate);
+  }
+
+  /**
+   * Gibt die aktuelle effektive BPM des Tracks zurück (Track-BPM × Rate).
+   */
+  getEffectiveBpm(): number {
+    if (!this.state.trackBpm) return 0;
+    return this.state.trackBpm * this.state.rate;
+  }
+
+  /**
+   * Gibt die aktuelle Tonart (Camelot-Wert) für die aktuelle Rate zurück.
+   * Ohne Key Lock verschiebt sich die Tonart um 12×log2(rate) Halbtöne.
+   */
+  getEffectiveKey(): string | undefined {
+    if (!this.state.trackKey || this.state.keyLock) return this.state.trackKey;
+    
+    // Tonhöheneintrag für Camelot-Wheel (alle 12 Halbtöne nach oben)
+    const CAMELOT_ORDER = ['8B', '3B', '10B', '5B', '12B', '7B', '2B', '9B', '4B', '11B', '6B', '1B'];
+    const CAMELOT_MINOR = ['8A', '3A', '10A', '5A', '12A', '7A', '2A', '9A', '4A', '11A', '6A', '1A'];
+    
+    const key = this.state.trackKey;
+    const isMinor = key.endsWith('A');
+    const baseKey = key.replace(/[AB]$/, '');
+    const order = isMinor ? CAMELOT_MINOR : CAMELOT_ORDER;
+    const baseIdx = order.indexOf(baseKey);
+    
+    if (baseIdx === -1) return key;
+    
+    // Berechne Verschiebung in Halbtönen
+    const semitones = Math.round(pitchShiftSemitones(this.state.rate));
+    const shift = ((semitones % 12) + 12) % 12;
+    
+    return order[(baseIdx + shift) % 12];
+  }
+
+  /**
+   * Gibt die aktuelle Tonart als Notenname (z.B. "Am", "F#m") zurück.
+   */
+  getEffectiveNote(): string | undefined {
+    if (!this.state.trackNote || this.state.keyLock) return this.state.trackNote;
+    
+    const NOTE_NAMES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+    const note = this.state.trackNote.replace(/m$|MAJOR$/i, '');
+    const isMinor = note.toLowerCase().includes('m') || this.state.trackNote.toLowerCase().endsWith('m');
+    const baseNote = isMinor ? note.replace(/m/i, '').toUpperCase() : note.toUpperCase();
+    const baseIdx = NOTE_NAMES_SHARP.indexOf(baseNote);
+    
+    if (baseIdx === -1) return this.state.trackNote;
+    
+    const semitones = Math.round(pitchShiftSemitones(this.state.rate));
+    const shift = ((semitones % 12) + 12) % 12;
+    const newIdx = (baseIdx + shift) % 12;
+    
+    return NOTE_NAMES_SHARP[newIdx] + (isMinor ? 'm' : '');
+  }
+
+  /** Setzt Track-Metadaten (BPM, Key, Note) für die Anzeige. */
+  setTrackMetadata(bpm: number, key: string, note: string): void {
+    this.state.trackBpm = bpm;
+    this.state.trackKey = key;
+    this.state.trackNote = note;
   }
 
   /** Stellt sicher, dass der Time-Stretch Worklet geladen ist. */
