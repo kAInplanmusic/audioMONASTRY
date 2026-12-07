@@ -525,6 +525,9 @@ export class DeckPlayer {
       currentLoop: this.state.currentLoop,
       slipMode: this.state.slipMode,
       keyLock: this.state.keyLock,
+      trackKey: this.state.trackKey,
+      trackNote: this.state.trackNote,
+      trackBpm: this.state.trackBpm,
     };
   }
 
@@ -539,6 +542,9 @@ export class DeckPlayer {
     this.state.currentLoop = data.currentLoop ?? null;
     this.state.slipMode = data.slipMode ?? false;
     this.state.keyLock = data.keyLock ?? false;
+    this.state.trackKey = data.trackKey;
+    this.state.trackNote = data.trackNote;
+    this.state.trackBpm = data.trackBpm;
   }
 
   /** Callbacks für UI-Updates. */
