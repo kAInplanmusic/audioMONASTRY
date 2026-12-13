@@ -1,194 +1,84 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @vitest-environment jsdom
+/**
+ * AudioSinkWarning (TODO 2.5 G7): prüft die echte Entscheidungslogik und das
+ * Rendering der Komponente. Die frühere Fassung testete nur ihren eigenen Mock
+ * und Textkonstanten gegen sich selbst.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import React from 'react';
+import { cleanup, render, screen } from '@testing-library/react';
+import {
+  AudioSinkWarning,
+  sinkWarningType,
+  type SinkWarningSink,
+} from '../src/components/AudioSinkWarning';
 
-// Mock für V2LiveSink
-class MockV2LiveSink {
-  private _context: AudioContext | null = null;
-  private _node: AudioWorkletNode | null = null;
-  private _spatialSinkRevision: number = 0;
-
-  getAudioContext(): AudioContext | null {
-    return this._context;
-  }
-
-  get isConnected(): boolean {
-    return this._node !== null && this._context !== null;
-  }
-
-  /** Gibt eindeutige ID für diesen Sink zurück */
-  getId(): string {
-    const ctxId = this._context ? String(this._context) : 'null';
-    return `${ctxId}-rev-${this._spatialSinkRevision}`;
-  }
-
-  connect(ctx: AudioContext): boolean {
-    this._context = ctx;
-    this._node = {} as AudioWorkletNode;
-    this._spatialSinkRevision++;
-    return true;
-  }
-
-  disconnect(): void {
-    this._node = null;
-    this._context = null;
-  }
+function sink(ctx: AudioContext | null, connected: boolean, id?: string): SinkWarningSink {
+  return {
+    getAudioContext: () => ctx,
+    isConnected: connected,
+    ...(id === undefined ? {} : { getId: () => id }),
+  };
 }
 
-describe('AudioSinkWarning', () => {
-  describe('Warning Logic', () => {
-    it('sollte Warning anzeigen wenn AudioContext ohne Verbundenheit', () => {
-      const sink = new MockV2LiveSink();
-      const ctx = {} as AudioContext;
-      sink.connect(ctx);
-      
-      // Nach connect() soll isConnected true sein
-      expect(sink.isConnected).toBe(true);
-    });
+const ctxA = {} as AudioContext;
+const ctxB = {} as AudioContext;
 
-    it('sollte Warning nicht anzeigen bei verbundenem Sink', () => {
-      const sink = new MockV2LiveSink();
-      const ctx = {} as AudioContext;
-      sink.connect(ctx);
-      
-      expect(sink.isConnected).toBe(true);
-    });
-
-    it('sollte disconnect erkennen', () => {
-      const sink = new MockV2LiveSink();
-      sink.connect({} as AudioContext);
-      sink.disconnect();
-      
-      expect(sink.isConnected).toBe(false);
-      expect(sink.getAudioContext()).toBe(null);
-    });
+describe('sinkWarningType', () => {
+  it('meldet nichts bei verbundenem Main ohne Vergleichs-Sink', () => {
+    expect(sinkWarningType(sink(ctxA, true))).toBeNull();
   });
 
-  describe('Sink ID Mismatch Detection', () => {
-    it('sollte keinen Mismatch erkennen wenn nur ein Sink vorhanden ist', () => {
-      const mainSink = new MockV2LiveSink();
-      const ctx = {} as AudioContext;
-      mainSink.connect(ctx);
-      
-      // Kein secondarySink → kein Mismatch
-      const hasSecondarySink = false;
-      expect(hasSecondarySink).toBe(false);
-    });
-
-    it('sollte Mismatch erkennen bei unterschiedlichen AudioContext-Instanzen', () => {
-      const mainSink = new MockV2LiveSink();
-      const cueSink = new MockV2LiveSink();
-      
-      const mainCtx = {} as AudioContext;
-      const cueCtx = {} as AudioContext;
-      
-      mainSink.connect(mainCtx);
-      cueSink.connect(cueCtx);
-      
-      // Unterschiedliche Context-Instanzen → Mismatch
-      expect(mainCtx).not.toBe(cueCtx);
-    });
-
-    it('sollte keinen Mismatch erkennen bei gleichen AudioContext-Instanzen', () => {
-      const mainSink = new MockV2LiveSink();
-      const cueSink = new MockV2LiveSink();
-      
-      const ctx = {} as AudioContext;
-      
-      mainSink.connect(ctx);
-      cueSink.connect(ctx);
-      
-      // Gleiche Context-Instanz → kein Mismatch
-      expect(mainSink.getAudioContext()).toBe(cueSink.getAudioContext());
-    });
+  it('meldet nichts, solange noch gar kein AudioContext existiert', () => {
+    expect(sinkWarningType(sink(null, false))).toBeNull();
   });
 
-  describe('Warning Props Interface', () => {
-    it('sollte alle erforderlichen Props akzeptieren', () => {
-      interface AudioSinkWarningProps {
-        sink: MockV2LiveSink;
-        secondarySink?: MockV2LiveSink;
-        context?: string;
-        visible?: boolean;
-        onRetry?: () => void;
-      }
-      
-      const sink = new MockV2LiveSink();
-      const props: AudioSinkWarningProps = {
-        sink,
-        secondarySink: undefined,
-        context: 'Audio-Context nicht gestartet',
-        visible: true,
-        onRetry: () => {},
-      };
-      
-      expect(props.sink).toBeDefined();
-      expect(typeof props.onRetry).toBe('function');
-    });
+  it('meldet „disconnected“, wenn der Context existiert, der Sink aber nicht verbunden ist', () => {
+    expect(sinkWarningType(sink(ctxA, false))).toBe('disconnected');
   });
 
-  describe('Warning Text', () => {
-    it('sollte richtigen Text für Sink-ID-Mismatch anzeigen', () => {
-      const mismatchTitle = 'Ausgabegeräte-Instabilität';
-      const mismatchText = 'Main und Cue laufen auf verschiedene Audio-Ausgabegeräte.';
-      
-      expect(mismatchTitle).toContain('Ausgabegeräte-Instabilität');
-      expect(mismatchText).toContain('verschiedene Audio-Ausgabegeräte');
-    });
-
-    it('sollte richtigen Text für nicht verbundenen Sink anzeigen', () => {
-      const disconnectedTitle = 'Audio-Ausgang nicht verbunden';
-      const disconnectedText = 'Der Audio-Output-Sink konnte nicht mit der AudioContext verbunden werden.';
-      
-      expect(disconnectedTitle).toBe('Audio-Ausgang nicht verbunden');
-      expect(disconnectedText).toBeDefined();
-    });
+  it('meldet keinen Context-Konflikt, solange der Cue-Sink noch keinen Context hat', () => {
+    expect(sinkWarningType(sink(ctxA, true), sink(null, false))).toBeNull();
   });
 
-  describe('getId()', () => {
-    it('sollte eindeutige ID für getesteten Sink generieren', () => {
-      const sink = new MockV2LiveSink();
-      const id = sink.getId();
-      
-      expect(id).toBeDefined();
-      expect(typeof id).toBe('string');
-      expect(id).toMatch(/-rev-\d+/);
-    });
+  it('meldet nichts bei gemeinsamem Context', () => {
+    expect(sinkWarningType(sink(ctxA, true, 'a'), sink(ctxA, true, 'a'))).toBeNull();
+  });
 
-    it('sollte unterschiedliche IDs für getrennte Sinks mit unterschiedlichen Contexts generieren', () => {
-      const sink1 = new MockV2LiveSink();
-      const sink2 = new MockV2LiveSink();
-      
-      const ctx1 = { toString: () => 'AudioContext[Main]' } as unknown as AudioContext;
-      const ctx2 = { toString: () => 'AudioContext[Cue]' } as unknown as AudioContext;
-      
-      sink1.connect(ctx1);
-      sink2.connect(ctx2);
-      
-      const id1 = sink1.getId();
-      const id2 = sink2.getId();
-      
-      expect(id1).not.toBe(id2);
-    });
+  it('meldet „clockDrift“ bei verschiedenen Contexts mit verschiedener sinkId', () => {
+    expect(sinkWarningType(sink(ctxA, true, 'a'), sink(ctxB, true, 'b'))).toBe('clockDrift');
+  });
 
-    it('sollte Revision nach Reconnect erhöhen', () => {
-      const sink = new MockV2LiveSink();
-      const ctx = {} as AudioContext;
-      
-      sink.connect(ctx);
-      const id1 = sink.getId();
-      sink.disconnect();
-      sink.connect(ctx);
-      const id2 = sink.getId();
-      
-      // Revision sollte bei jedem Connect erhöhen
-      expect(id1).toContain('-rev-1');
-      expect(id2).toContain('-rev-2');
-    });
+  it('meldet „contextMismatch“ bei verschiedenen Contexts ohne unterscheidbare sinkId', () => {
+    expect(sinkWarningType(sink(ctxA, true), sink(ctxB, true))).toBe('contextMismatch');
+    expect(sinkWarningType(sink(ctxA, true, 'x'), sink(ctxB, true, 'x'))).toBe('contextMismatch');
+  });
 
-    it('sollte "null-rev-0" für nicht verbundenen Sink zurückgeben', () => {
-      const sink = new MockV2LiveSink();
-      const id = sink.getId();
-      
-      expect(id).toBe('null-rev-0');
-    });
+  it('unterdrückt den Main/Cue-Vergleich mit showClockDriftWarning=false', () => {
+    expect(sinkWarningType(sink(ctxA, true, 'a'), sink(ctxB, true, 'b'), false)).toBeNull();
+  });
+});
+
+describe('<AudioSinkWarning>', () => {
+  afterEach(cleanup);
+
+  it('rendert nichts ohne Warnung', () => {
+    const { container } = render(React.createElement(AudioSinkWarning, { sink: sink(ctxA, true) }));
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('zeigt die Taktdrift-Warnung bei zwei Ausgabegeräten', () => {
+    render(React.createElement(AudioSinkWarning, { sink: sink(ctxA, true, 'a'), secondarySink: sink(ctxB, true, 'b') }));
+    expect(screen.getByRole('alert').textContent).toContain('Ausgabegeräte-Instabilität');
+  });
+
+  it('zeigt den Kontexttext bei getrenntem Sink', () => {
+    render(React.createElement(AudioSinkWarning, { sink: sink(ctxA, false), context: 'Audio-Context nicht gestartet' }));
+    expect(screen.getByRole('alert').textContent).toContain('Audio-Context nicht gestartet');
+  });
+
+  it('visible=false unterdrückt eine vorhandene Warnung', () => {
+    const { container } = render(React.createElement(AudioSinkWarning, { sink: sink(ctxA, false), visible: false }));
+    expect(container.firstChild).toBeNull();
   });
 });

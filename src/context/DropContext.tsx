@@ -4,7 +4,7 @@
  * Session-Persistenz über writePluginSettings/readPluginSettings (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl)
  */
 
-import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { DropProfile, GeneratedDropProfile, DropPreset } from '../core/drop';
 import type { QuantizationType } from '../core/drop/types/DropProfile';
 import type { AudioContext as DropAudioContextState } from '../core/drop';

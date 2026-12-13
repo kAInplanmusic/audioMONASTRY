@@ -4,7 +4,7 @@ import { BackendMainProcessors, type MainProcessorSnapshot } from './backendMain
 const MIN_SAMPLE = -8388608;
 const MAX_SAMPLE = 8388607;
 interface Segment { start: number; end: number; pcm: Buffer }
-interface Track { sequence: number; segments: Segment[]; bytes: number }
+interface Track { sequence: number; segments: Segment[]; bytes: number; /** War das letzte Frame des vorigen Blocks abgedeckt? (undefined = noch kein Block) */ tailCovered?: boolean; /** Hat die Spur schon Audio geliefert? Der Start eines neuen Stroms bleibt bitgleich. */ hasPlayed?: boolean }
 /**
  * R16 §P3: numbers only. The waveform telemetry never carries audio frames; the
  * frontend must show "unknown" rather than fall back to a local meter reading.
@@ -63,49 +63,60 @@ export class BackendMainMixer {
       const aligned = new Float32Array(frames * 2);
       sources.set(id, aligned);
       let trackCovered = 0;
+      // Abdeckung je Frame aus den tatsächlich eingetroffenen Paketen. Die
+      // Lückenerkennung darf NICHT am Samplewert hängen: exakte Nullen sind in
+      // echtem Audio häufig (Nulldurchgänge nach PCM24-Quantisierung, digitale
+      // Stille). Die frühere Erkennung `sample !== 0` löste bei jedem
+      // Nulldurchgang Fades aus und senkte einen Block mit Lücke um ~50 dB ab.
+      const coveredMask = new Uint8Array(frames);
       for (const segment of track.segments) {
         const from = Math.max(startFrame, segment.start), to = Math.min(end, segment.end);
         for (let f = from; f < to; f++) {
           const src = (f - segment.start) * 6, dest = (f - startFrame) * 2;
           aligned[dest] = segment.pcm.readIntLE(src, 3) / 8388608;
           aligned[dest + 1] = segment.pcm.readIntLE(src + 3, 3) / 8388608;
+          coveredMask[f - startFrame] = 1;
         }
         trackCovered += Math.max(0, to - from) * 2;
         covered += Math.max(0, to - from) * 2;
       }
       track.segments = track.segments.filter(s => { if (s.end <= end) { track.bytes -= s.pcm.length; return false; } return true; });
-      // Apply short crossfade at gap boundaries (silence <-> audio transitions)
-      if (trackCovered > 0 && trackCovered < frames * 2) {
-        for (let ch = 0; ch < 2; ch++) {
-          let inAudio = false;
-          for (let i = 0; i < frames; i++) {
-            const idx = i * 2 + ch;
-            const sample = aligned[idx];
-            const isAudio = sample !== 0;
-            if (isAudio && !inAudio) {
-              // Fade in at start of audio segment
-              const fadeLen = Math.min(FADE_SAMPLES, frames - i);
-              for (let f = 0; f < fadeLen; f++) {
-                const gain = f / Math.max(1, fadeLen - 1);
-                const j = i + f;
-                if (j >= frames) break;
-                aligned[j * 2 + ch] *= gain;
-              }
-              inAudio = true;
-            } else if (!isAudio && inAudio) {
-              // Fade out at end of audio segment
-              const fadeLen = Math.min(FADE_SAMPLES, i);
-              for (let f = 0; f < fadeLen; f++) {
-                const gain = 1 - f / Math.max(1, fadeLen - 1);
-                const j = i - fadeLen + f;
-                if (j < 0) continue;
-                aligned[j * 2 + ch] *= gain;
-              }
-              inAudio = false;
+      // Kurze lineare Rampen nur an echten Lückenrändern: Einblenden nach einer
+      // Lücke in einem laufenden Strom (auch über die Blockgrenze, `tailCovered`;
+      // der erste Frame eines neuen Stroms bleibt bitgleich), Ausblenden vor einer
+      // Lücke innerhalb des Blocks. Lücken ab Blockbeginn des nächsten Blocks
+      // lassen sich ohne zusätzliche Latenz nicht vorab ausblenden.
+      if (FADE_SAMPLES > 0 && trackCovered > 0) {
+        let playedBefore = track.hasPlayed === true;
+        let i = 0;
+        while (i < frames) {
+          if (!coveredMask[i]) { i++; continue; }
+          let runEnd = i;
+          while (runEnd < frames && coveredMask[runEnd]) runEnd++;
+          const runLen = runEnd - i;
+          const gapBefore = playedBefore && (i > 0 || track.tailCovered === false);
+          const gapAfter = runEnd < frames;
+          if (gapBefore) {
+            const len = Math.min(FADE_SAMPLES, runLen);
+            for (let f = 0; f < len; f++) {
+              const g = (f + 1) / (len + 1);
+              aligned[(i + f) * 2] *= g; aligned[(i + f) * 2 + 1] *= g;
             }
           }
+          if (gapAfter) {
+            const len = Math.min(FADE_SAMPLES, runLen);
+            for (let f = 0; f < len; f++) {
+              const g = (len - f) / (len + 1);
+              const j = runEnd - len + f;
+              aligned[j * 2] *= g; aligned[j * 2 + 1] *= g;
+            }
+          }
+          playedBefore = true;
+          i = runEnd;
         }
       }
+      if (trackCovered > 0) track.hasPlayed = true;
+      track.tailCovered = coveredMask[frames - 1] === 1;
       missingSamplesByTrack.set(id, frames * 2 - trackCovered);
     }
     const sum = this.processors.process(sources, this.processorSnapshot?.() ?? {}, frames);

@@ -74,7 +74,6 @@ export interface UndoRedoOptions {
 }
 
 const DEFAULT_MAX_DEPTH = 50;
-const DEFAULT_COALESCE_WINDOW_MS = 300;
 
 /**
  * Erzeugt einen neuen Undo-Eintrag mit PluginSnapshot.
@@ -608,7 +607,6 @@ export function endParameterDrag(
   const beforeSnapshot = settings?.['__dragBefore'] as PluginSnapshot | undefined;
   const label = (settings?.['__dragLabel'] as string) ?? 'Parameter geändert';
   const kind = (settings?.['__dragKind'] as UndoEntryKind) ?? 'user';
-  const delegationId = options.delegationId;
 
   // Clean up drag metadata
   if (settings) {

@@ -17,6 +17,12 @@ const setChannelGain = vi.fn();
 const setChannelPan = vi.fn();
 const setMasterVolume = vi.fn();
 const setWorkletParam = vi.fn();
+const deckStub = {
+  play: vi.fn(), cue: vi.fn(), hotCue: vi.fn(), setRate: vi.fn(),
+  setLoopIn: vi.fn(), setLoopOut: vi.fn(), toggleLoop: vi.fn(),
+  beatJump: vi.fn(), setKeyLock: vi.fn(),
+  getState: () => ({ trackBpm: 120 }),
+};
 
 vi.mock('../src/utils/audioEngine', () => ({
   audioEngine: {
@@ -25,6 +31,7 @@ vi.mock('../src/utils/audioEngine', () => ({
     setChannelPan: (track: string, v: number) => setChannelPan(track, v),
     setMasterVolume: (v: number) => setMasterVolume(v),
     setWorkletParam: (param: string, v: number) => setWorkletParam(param, v),
+    getDeckPlayer: () => deckStub,
   },
 }));
 
@@ -98,6 +105,31 @@ describe('Mapping-Anwendung (Dispatcher)', () => {
     for (const { pattern } of SUPPORTED_MAPPING_TARGETS) {
       expect(applyMappedParameter(pattern, 0.5), `Muster ${pattern}`).toBe(true);
     }
+  });
+});
+
+describe('Deck-Ziele (MIDI-Learn G4)', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('Taste mit Wert 127 (v = 1) löst Hot Cue H aus statt ins Leere zu laufen', () => {
+    expect(applyMappedParameter('deck.L.hotCue', 1)).toBe(true);
+    expect(deckStub.hotCue).toHaveBeenCalledWith(7, 'jump');
+  });
+
+  it('Beat Jump mit v = 1 springt +1 Beat (vorher undefined → Position NaN)', () => {
+    expect(applyMappedParameter('deck.R.beatJump', 1)).toBe(true);
+    expect(deckStub.beatJump).toHaveBeenCalledWith(1, 120);
+    expect(applyMappedParameter('deck.R.beatJump', 0)).toBe(true);
+    expect(deckStub.beatJump).toHaveBeenLastCalledWith(-1, 120);
+  });
+
+  it('Tempo-Fader: Mitte = Rate 1.0, Enden = ±8 % (Modell E1)', () => {
+    applyMappedParameter('deck.L.tempo', 0.5);
+    expect(deckStub.setRate).toHaveBeenLastCalledWith(1);
+    applyMappedParameter('deck.L.tempo', 0);
+    expect(deckStub.setRate.mock.lastCall?.[0]).toBeCloseTo(0.92);
+    applyMappedParameter('deck.L.tempo', 1);
+    expect(deckStub.setRate.mock.lastCall?.[0]).toBeCloseTo(1.08);
   });
 });
 

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { isPluginSettingsHolder, readPluginSettings } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import type { UndoEntry, UndoRedoState, UndoEntryKind } from '../core/undoRedo';
 
@@ -13,23 +13,26 @@ const UNDO_REDO_META_KEY = '__undoRedo';
  * Die eigentlichen Undo/Redo-Operationen werden an den Server delegiert
  * (Server führt `undoRedo.undo/redo` aus und broadcastet den neuen Stand).
  */
+function readHistory(pluginId: string): UndoRedoState {
+  const settings = readPluginSettings<Record<string, unknown>>(pluginId);
+  const meta = settings?.[UNDO_REDO_META_KEY] as UndoRedoState | undefined;
+  return meta ?? { past: [], future: [] };
+}
+
 export function useUndoRedo(pluginId: string) {
-  const [undoRedoState, setUndoRedoState] = useState<UndoRedoState>({ past: [], future: [] });
-  const [isHolder, setIsHolder] = useState(false);
+  // History pro Plugin; beim Plugin-Wechsel wird sie neu gelesen (State-Ableitung
+  // während des Renderns statt setState im Effect).
+  const [history, setHistory] = useState(() => ({ pluginId, state: readHistory(pluginId) }));
+  const undoRedoState = history.pluginId === pluginId ? history.state : readHistory(pluginId);
+  if (history.pluginId !== pluginId) setHistory({ pluginId, state: undoRedoState });
+  const setUndoRedoState = useCallback(
+    (state: UndoRedoState) => setHistory({ pluginId, state }),
+    [pluginId],
+  );
+  // Echter Halterstatus aus dem zentralen Lock (vorher: jeder Nutzer mit
+  // userId galt als Halter, der Prüf-Timer war leer).
+  const [isHolder, setIsHolder] = useState(() => isPluginSettingsHolder(pluginId));
   const userIdRef = useRef(webRTCManager.userId);
-
-  // User-ID aktuell halten
-  useEffect(() => {
-    userIdRef.current = webRTCManager.userId;
-    setIsHolder(webRTCManager.userId ? true : false); // wird durch Lock-Status verfeinert
-  }, []);
-
-  // Initiale History lesen
-  useEffect(() => {
-    const settings = readPluginSettings<Record<string, unknown>>(pluginId);
-    const meta = settings?.[UNDO_REDO_META_KEY] as UndoRedoState | undefined;
-    if (meta) setUndoRedoState(meta);
-  }, [pluginId]);
 
   // Änderungen von anderen Usern / Server empfangen
   useEffect(() => {
@@ -40,18 +43,11 @@ export function useUndoRedo(pluginId: string) {
       if (meta) setUndoRedoState(meta);
     });
     return unsubscribe;
-  }, [pluginId]);
+  }, [pluginId, setUndoRedoState]);
 
-  // Lock-Status prüfen (vereinheitlicht über PluginManagerContext wäre besser)
   useEffect(() => {
-    const checkHolder = () => {
-      // webRTCManager hat keine direkte Lock-API, aber PluginManagerContext schon.
-      // Hier vereinfacht: wir prüfen via isPluginSettingsHolder aus pluginSettings.ts
-      // (das nutzt den zentralen holderCheck aus PluginManagerProvider)
-      // TODO: usePluginManager() hook nutzen für echten Lock-Status
-    };
-    checkHolder();
-    const interval = setInterval(checkHolder, 1000);
+    userIdRef.current = webRTCManager.userId;
+    const interval = setInterval(() => setIsHolder(isPluginSettingsHolder(pluginId)), 1000);
     return () => clearInterval(interval);
   }, [pluginId]);
 
@@ -99,11 +95,11 @@ export function useUndoRedo(pluginId: string) {
 
   /** Erstellt einen neuen History-Eintrag (von Terminals aufgerufen nach Settings-Änderung). */
   const pushEntry = useCallback((
-    beforeSnapshot: unknown,
-    afterSnapshot: unknown,
-    label: string,
-    kind: UndoEntryKind = 'user',
-    options: { entryId?: string; delegationId?: string } = {}
+    _beforeSnapshot: unknown,
+    _afterSnapshot: unknown,
+    _label: string,
+    _kind: UndoEntryKind = 'user',
+    _options: { entryId?: string; delegationId?: string } = {}
   ) => {
     // Wird vom Server gemacht (pushUndoEntry in undoRedo.ts)
     // Client kann hier nur optimistisch UI aktualisieren, aber Source of Truth ist Server

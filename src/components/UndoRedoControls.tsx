@@ -19,7 +19,6 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
   pluginId,
 }) => {
   const {
-    state: undoRedoState,
     peekUndo,
     peekRedo,
     canUndo,
@@ -31,39 +30,34 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
 
   const locked = !isHolder;
 
-  // Tastenkürzel global registrieren
+  // Tastenkürzel: nur wenn der Fokus in DIESER Rack-Zeile (#rack-<id>) liegt
+  // und nicht in einem Textfeld. Vorher registrierte jede der 16 Zeilen einen
+  // globalen Handler mit preventDefault() – das schaltete das native
+  // Rückgängigmachen in allen Eingabefeldern ab und hätte ein Strg+Z auf alle
+  // gehaltenen Plugins gleichzeitig angewandt (widerspricht TODO H4).
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Nur reagieren, wenn Modifier + Z/Y gedrückt wird
       const isMac = navigator.platform.includes('Mac');
       const mod = isMac ? e.metaKey : e.ctrlKey;
-
       if (!mod) return;
-
-      // Undo: Ctrl/Cmd + Z (ohne Shift)
-      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      const target = e.target instanceof Element ? e.target : null;
+      if (!target || !target.closest(`#rack-${CSS.escape(pluginId)}`)) return;
+      if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
+      const key = e.key.toLowerCase();
+      const wantsUndo = key === 'z' && !e.shiftKey;
+      const wantsRedo = (key === 'z' && e.shiftKey) || key === 'y';
+      if (wantsUndo && !locked && canUndo()) {
         e.preventDefault();
-        if (!locked && canUndo()) {
-          undo();
-        }
-        return;
-      }
-
-      // Redo: Shift + Cmd/Ctrl + Z  ODER  Ctrl/Cmd + Y
-      if (
-        (e.key.toLowerCase() === 'z' && e.shiftKey) ||
-        e.key.toLowerCase() === 'y'
-      ) {
+        void undo();
+      } else if (wantsRedo && !locked && canRedo()) {
         e.preventDefault();
-        if (!locked && canRedo()) {
-          redo();
-        }
+        void redo();
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pluginId, locked, undoRedoState.past.length, undoRedoState.future.length, canUndo, canRedo, undo, redo]);
+  }, [pluginId, locked, canUndo, canRedo, undo, redo]);
 
   // Peek-Labels für Tooltip / Button-Text
   const undoEntry = peekUndo();

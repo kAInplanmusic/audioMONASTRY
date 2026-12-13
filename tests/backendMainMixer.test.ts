@@ -24,6 +24,30 @@ describe('backend Main mixer', () => {
     const firstAudioSample = out.pcm.readIntLE(15, 3) / 8388608; // frame 5, left channel = 5*3 = 15
     expect(Math.abs(firstAudioSample)).toBeLessThan(0.6); // Should be faded in, not full amplitude
   });
+  it('lässt echtes Audio mit Nulldurchgängen vor einer Lücke bitgleich (kein Fade an Nullen)', () => {
+    const rate = 96000, frames = 9600, audioFrames = 8640, fade = 192;
+    const values: number[] = [];
+    for (let i = 0; i < audioFrames; i++) { const v = Math.round(4194303 * Math.sin(2 * Math.PI * 1000 * i / rate)) || 0; values.push(v, v); }
+    expect(values.filter(v => v === 0).length).toBeGreaterThan(100);
+    const mixer = new BackendMainMixer(rate);
+    mixer.enqueue('sine', 0, 0, samples(...values));
+    const out = mixer.mix(frames);
+    for (let i = 0; i < (audioFrames - fade) * 2; i++) expect(out.pcm.readIntLE(i * 3, 3)).toBe(values[i]);
+    // Rampe vor der Lücke senkt ab, die Lücke selbst ist still
+    const lastBeforeGap = out.pcm.readIntLE((audioFrames - 1) * 6, 3);
+    expect(Math.abs(lastBeforeGap)).toBeLessThan(Math.abs(values[(audioFrames - 1) * 2]) / 100 + 1);
+    expect(out.pcm.readIntLE(audioFrames * 6, 3)).toBe(0);
+  });
+  it('blendet nach einer Lücke über die Blockgrenze ein', () => {
+    const mixer = new BackendMainMixer(48000);
+    const full = 4000000;
+    mixer.enqueue('x', 0, 0, samples(...Array(2 * 90).fill(full)));
+    mixer.mix(100); // Lücke bei Frame 90..99
+    mixer.enqueue('x', 1, 100, samples(...Array(2 * 100).fill(full)));
+    const out = mixer.mix(100);
+    expect(out.pcm.readIntLE(0, 3)).toBeLessThan(full / 2); // eingeblendet
+    expect(out.pcm.readIntLE(99 * 6, 3)).toBe(full);        // danach unverändert
+  });
   it('retains queued audio across source disconnect and rejects overlap, stale and excess tracks', () => {
     const mixer = new BackendMainMixer();
     mixer.enqueue('a', 1, 3, samples(1, -1));

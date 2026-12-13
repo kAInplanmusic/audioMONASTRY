@@ -1766,7 +1766,6 @@ class AudioEngine {
   public async loadDeckSample(side: 'L' | 'R', buffer: AudioBuffer, trackType: TrackType): Promise<void> {
     await this.deckPlayers[side].loadSample(buffer, trackType);
     // Deck-Player-Ausgabe in den entsprechenden Kanal routen
-    const player = this.deckPlayers[side].getState();
     // TODO: Audio-Routing zum Kanal (channel1 für L, channel2 für R)
   }
 

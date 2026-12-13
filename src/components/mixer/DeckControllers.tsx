@@ -202,7 +202,7 @@ function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 
 /* ------------------------------------------------------------------ */
 
 function CdjSkin(p: DeckControllerProps) {
-  const { s, set, sources, tracks, titles, info, bpm, setBpm, playing, disabled } = p;
+  const { s, set, sources, tracks, titles, info, bpm, playing, disabled } = p;
   const color = amColor(sources[s.ch]);
   const title = titles[s.ch]?.name ?? `${CHANNEL_NAMES[s.ch]} – kein Titel`;
   const secs = audioEngine.getTransportSeconds();
@@ -210,19 +210,20 @@ function CdjSkin(p: DeckControllerProps) {
   // Deck-Player für diesen Seiten (L/R)
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
+  // Der DeckPlayer ist noch nicht an Kontext/Kanal angeschlossen
+  // (audioEngine.loadDeckSample: Routing-TODO). Ohne geladenen Titel bleiben
+  // die Tasten beim bisherigen Transport-/Kanalverhalten, statt stumm zu sein.
+  const deckReady = deckState.buffer !== null;
   
   // D4: DeckPlayer-Status aus Session beim Laden wiederherstellen
   // Hot Cues, Position, Rate und CuePoint werden aus dem State wiederhergestellt
+  const loadedTitle = titles[s.ch]?.name;
   useEffect(() => {
-    if (!titles[s.ch]?.name) return; // Track geladen?
+    if (!loadedTitle) return; // Track geladen?
     const state = deckPlayer.getState();
-    // Position aus s.cues[0] (Play Position) synchronisieren falls gespeichert
-    const savedPos = s.cues.find(c => c >= 0);
-    if (savedPos !== undefined && savedPos !== state.position) {
-      deckPlayer.setPosition(savedPos);
-    }
-    // Rate aus pitch synchronisieren (-1..1 -> 0.5..1.5)
-    const baseBpm = bpm / (1 + s.pitch * 0.08);
+    // Keine Positions-Synchronisation aus s.cues: das sind Hot Cues, nicht die
+    // Abspielposition (vorher sprang das Deck beim Setzen eines Hot Cues zu A).
+    // Rate aus pitch synchronisieren (Pitch -1..1 → Rate 1 ± 8 %)
     const deckRate = state.rate;
     if (Math.abs(deckRate - (1 + s.pitch * 0.08)) > 0.001) {
       deckPlayer.setRate(1 + s.pitch * 0.08);
@@ -231,7 +232,7 @@ function CdjSkin(p: DeckControllerProps) {
     s.cues.forEach((pos, i) => {
       if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false);
     });
-  }, [s.cues, s.pitch, bpm, titles[s.ch]?.name, deckPlayer]);
+  }, [s.cues, s.pitch, loadedTitle, deckPlayer]);
   
   return (
     <>
@@ -257,11 +258,16 @@ function CdjSkin(p: DeckControllerProps) {
             onClick={() => {
               if (s.cues[i] < 0) {
                 // Hot Cue setzen (keine Aktion, CUE-Punkt wird im state der DeckPlayer gehalten)
-                set({ cues: s.cues.map((c, k) => (k === i ? deckPlayer.getState().position : c)) });
+                const at = deckReady ? deckPlayer.getState().position : audioEngine.getTransportSeconds();
+                set({ cues: s.cues.map((c, k) => (k === i ? at : c)) });
               } else {
                 // Hot Cue auslösen: Jump + Play
-                audioEngine.deckSeek(p.side, s.cues[i]);
-                if (!playing) audioEngine.deckPlay(p.side);
+                if (!deckReady) {
+                  audioEngine.triggerEvent(tracks[s.ch], 0.9);
+                } else {
+                  audioEngine.deckSeek(p.side, s.cues[i]);
+                  if (!deckState.playing) audioEngine.deckPlay(p.side);
+                }
               }
             }}
             onDoubleClick={() => set({ cues: s.cues.map((c, k) => (k === i ? -1 : c)) })}>{l}</button>
@@ -271,9 +277,15 @@ function CdjSkin(p: DeckControllerProps) {
       {/* Body mit CUE/PLAY, Jogwheel, Tempo */}
       <div className="am-cdjbody">
         <div className="am-cdjbtns">
-          <button type="button" className="am-cdjround am-cue" disabled={disabled} title="CUE: Deck anspielen" onClick={() => audioEngine.deckStopToCue(p.side)}>CUE</button>
+          <button type="button" className="am-cdjround am-cue" disabled={disabled} title="CUE: Deck anspielen" onClick={() => (deckReady ? audioEngine.deckStopToCue(p.side) : audioEngine.triggerEvent(tracks[s.ch], 0.9))}>CUE</button>
           <button type="button" className={`am-cdjround am-play ${playing ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
-            onClick={() => (playing ? audioEngine.deckPause(p.side) : audioEngine.deckPlay(p.side))}>▶/❚❚</button>
+            onClick={() => {
+              if (!deckReady) {
+                if (playing) audioEngine.stop();
+                else void audioEngine.play();
+              } else if (deckState.playing) audioEngine.deckPause(p.side);
+              else audioEngine.deckPlay(p.side);
+            }}>▶/❚❚</button>
         </div>
         <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} deckPlayer={deckPlayer} />
         <div className="am-tempo">
@@ -320,21 +332,23 @@ function PadsSkin(p: DeckControllerProps) {
   // DJ-Pad-Regler: Level/Filter = Kanal-Filter für Transitions, Pitch = Tempo
   const chFilterRef = useRef(s.knobs[0]);
   const chPitchRef = useRef(s.knobs[1]);
+  const knobFilter = s.knobs[0];
+  const knobPitch = s.knobs[1];
   useEffect(() => {
     if (!webRTCManager?.isMainOutOwner || disabled) return;
     // Level: Kanal-Filter für DJ-Transitions (-1..1 Mapping)
-    if (s.knobs[0] !== chFilterRef.current) {
-      audioEngine.setChannelFilter(tracks[s.ch], s.knobs[0] * 2 - 1);
-      chFilterRef.current = s.knobs[0];
+    if (knobFilter !== chFilterRef.current) {
+      audioEngine.setChannelFilter(tracks[s.ch], knobFilter * 2 - 1);
+      chFilterRef.current = knobFilter;
     }
     // Pitch: Tempo-Keypoint (±8% wie im Tempo-Fader)
-    if (s.knobs[1] !== chPitchRef.current) {
-      const newPitch = s.knobs[1] * 2 - 1; // 0..1 → -1..1
+    if (knobPitch !== chPitchRef.current) {
+      const newPitch = knobPitch * 2 - 1; // 0..1 → -1..1
       const baseBpm = bpm / (1 + s.pitch * 0.08);
       setBpm(baseBpm * (1 + newPitch * 0.08));
-      chPitchRef.current = s.knobs[1];
+      chPitchRef.current = knobPitch;
     }
-  }, [s.knobs[0], s.knobs[1], s.ch, bpm, disabled]);
+  }, [knobFilter, knobPitch, s.ch, s.pitch, tracks, bpm, setBpm, disabled]);
   return (
     <>
       <div className="am-screen am-padscreen">
