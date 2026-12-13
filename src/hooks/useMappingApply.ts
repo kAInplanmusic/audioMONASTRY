@@ -1,5 +1,6 @@
 import { audioEngine } from '../utils/audioEngine';
 import type { TrackType } from '../types';
+import { rateFromPitch } from '../core/mixer/deckTempo';
 
 /**
  * Wendet einen gemappten Parameter (target, 0..1) auf die Audio-Engine an.
@@ -46,8 +47,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   if (deckAction) {
     const deckId = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
-    const deck = audioEngine.getDeckPlayer(deckId);
-    
+    const deck = typeof audioEngine.getDeckPlayer === 'function' ? audioEngine.getDeckPlayer(deckId) : undefined;
     if (!deck) return false;
     
     switch (action) {
@@ -58,14 +58,17 @@ export function applyMappedParameter(target: string, value01: number): boolean {
         deck.cue();
         return true;
       case 'hotCue': {
-        const hotCueIndex = Math.floor(v * 8); // 0..7 für A-H
+        // 0..7 für A-H. MIDI-Tasten senden meist 127 (v = 1): ohne Klemmen
+        // ergäbe das Index 8 und der Druck verpuffte.
+        const hotCueIndex = Math.min(7, Math.floor(v * 8));
         deck.hotCue(hotCueIndex, 'jump');
         return true;
       }
       case 'tempo': {
-        // Rate from 0.5 to 2.0 based on 0..1
-        const rate = 0.5 + v * 1.5;
-        deck.setRate(rate);
+        // Fader 0..1 → Pitch -1..+1 im Standardbereich ±8 % (Modell E1,
+        // src/core/mixer/deckTempo.ts). Vorher 0.5..2.0: Mittelstellung ergab
+        // 1.25 statt 1.0, der Fader konnte die Nullstellung nicht treffen.
+        deck.setRate(rateFromPitch(v * 2 - 1));
         return true;
       }
       case 'loopIn':
@@ -78,9 +81,10 @@ export function applyMappedParameter(target: string, value01: number): boolean {
         deck.toggleLoop();
         return true;
       case 'beatJump': {
-        // Jump ± 1/4/8 beats based on value
+        // Sprung −1 / −½ / +½ / +1 Beat je nach Wert
         const jumps = [-1, -0.5, 0.5, 1];
-        const jumpIndex = Math.floor(v * jumps.length);
+        // Klemmen: v = 1 (Taste 127) ergab jumps[4] = undefined → Position NaN.
+        const jumpIndex = Math.min(jumps.length - 1, Math.floor(v * jumps.length));
         const beats = jumps[jumpIndex];
         const bpm = deck.getState().trackBpm || 128;
         deck.beatJump(beats, bpm);

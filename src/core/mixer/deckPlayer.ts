@@ -106,49 +106,95 @@ export class DeckPlayer {
     this.notifyPositionChange();
   }
 
-  /** Spielt ab aktuelle Position. */
-  play(): void {
-    if (!this.state.buffer || !this.ctx || this.state.playing) return;
-
+  /**
+   * Erzeugt und verbindet eine neue Quelle ab `offset` (Sekunden).
+   * - Ohne Key Lock trägt die Quelle die Deck-Rate (Tempo-Fader wirkt auch nach
+   *   play()/seek(); vorher wurde sie hier immer auf 1.0 zurückgesetzt).
+   * - Aktive Loops laufen nativ und sample-genau über loopStart/loopEnd statt
+   *   über den 50-ms-Positionstimer.
+   */
+  private startSource(offset: number): void {
+    if (!this.state.buffer || !this.ctx) return;
     const source = this.ctx.createBufferSource();
     source.buffer = this.state.buffer;
-    source.loop = false;
-    source.playbackRate.value = 1.0; // Time-stretch handled by worklet
+    const useStretch = this.state.keyLock && this.timeStretchNode !== null;
+    source.playbackRate.value = useStretch ? 1.0 : this.state.rate;
+    this.applyLoopToSource(source);
     source.onended = () => {
-      this.handleEnded();
+      // Nur das Ende der aktuellen Quelle zählt; ersetzte Quellen (seek) melden nichts.
+      if (source === this.sourceNode) this.handleEnded();
     };
 
     if (this.destinationNode) {
-      // GainNode für Lautstärke- und Fade-Out-Steuerung
-      this.gainNode = this.ctx.createGain();
-      this.gainNode.gain.value = 1;
-      
-      // Key Lock: Time-Stretch Worklet einfügen
-      if (this.state.keyLock) {
-        this.ensureTimeStretchNode();
-        if (this.timeStretchNode) {
-          source.connect(this.timeStretchNode).connect(this.gainNode).connect(this.destinationNode);
-        } else {
-          source.connect(this.gainNode).connect(this.destinationNode);
-        }
+      if (!this.gainNode) {
+        this.gainNode = this.ctx.createGain();
+        this.gainNode.gain.value = 1;
+        this.gainNode.connect(this.destinationNode);
+      }
+      if (useStretch) {
+        source.connect(this.timeStretchNode!).connect(this.gainNode);
       } else {
-        source.connect(this.gainNode).connect(this.destinationNode);
+        source.connect(this.gainNode);
       }
     } else {
       source.connect(this.ctx.destination);
     }
 
-    source.start(0, this.state.position);
+    source.start(0, offset);
     this.sourceNode = source;
+    this.anchor(offset);
+  }
+
+  /** Setzt den Zeitanker: Position = anchorPosition + (now - anchorTime) × rate. */
+  private anchor(position: number): void {
+    this.pausePosition = position;
+    this.startTime = this.ctx ? this.ctx.currentTime : 0;
+    this.state.position = position;
+  }
+
+  /** Aktuelle Position aus dem Anker (inklusive Loop-Umlauf). */
+  private computePosition(): number {
+    if (!this.ctx || !this.sourceNode) return this.state.position;
+    let pos = this.pausePosition + (this.ctx.currentTime - this.startTime) * this.state.rate;
+    const loop = this.state.currentLoop;
+    if (loop?.enabled && loop.end > loop.start && pos >= loop.end) {
+      const len = loop.end - loop.start;
+      pos = loop.start + ((pos - loop.start) % len);
+    }
+    return Math.min(this.state.duration, pos);
+  }
+
+  /** Überträgt die aktive Loop auf die laufende Quelle (nativ, sample-genau). */
+  private applyLoopToSource(source: AudioBufferSourceNode | null = this.sourceNode): void {
+    if (!source) return;
+    const loop = this.state.currentLoop;
+    if (loop?.enabled && loop.end > loop.start) {
+      source.loopStart = loop.start;
+      source.loopEnd = loop.end;
+      source.loop = true;
+    } else {
+      source.loop = false;
+    }
+  }
+
+  /** Spielt ab aktuelle Position. */
+  play(): void {
+    if (!this.state.buffer || !this.ctx || this.state.playing) return;
+    if (this.state.keyLock) void this.ensureTimeStretchNode();
+    this.startSource(this.state.position);
     this.state.playing = true;
-    this.startTime = this.ctx.currentTime - this.state.position / this.state.rate;
     this.startPositionTracking();
   }
 
   /** Pausiert an aktueller Position. */
   pause(): void {
+    if (this.state.playing) {
+      const pos = this.computePosition();
+      this.state.position = pos;
+      this.pausePosition = pos;
+    }
     this.stop();
-    // Position beibehalten, aber Status auf paused setzen
+    this.notifyPositionChange();
   }
 
   /** Stoppt und springt zum CUE-Punkt (CDJ-CUE-Verhalten). */
@@ -162,10 +208,12 @@ export class DeckPlayer {
 
   private stop(): void {
     if (this.sourceNode) {
-      try {
-        this.sourceNode.stop();
-      } catch {}
+      const old = this.sourceNode;
       this.sourceNode = null;
+      old.onended = null;
+      try {
+        old.stop();
+      } catch { /* bereits gestoppt */ }
     }
     this.state.playing = false;
     this.stopPositionTracking();
@@ -173,6 +221,8 @@ export class DeckPlayer {
 
   /** Setzt Rate (Tempo-Fader). 1.0 = normal. */
   setRate(rate: number): void {
+    // Vor dem Ratenwechsel neu ankern, sonst springt die Positionsanzeige.
+    if (this.state.playing && this.sourceNode) this.anchor(this.computePosition());
     this.state.rate = Math.max(0.1, Math.min(4, rate));
     if (this.state.keyLock && this.timeStretchNode) {
       // Time-stretch worklet steuert die Rate, Source bleibt bei 1.0
@@ -190,6 +240,7 @@ export class DeckPlayer {
       if (this.nudgeBaselineRate !== null) {
         const originalRate = this.nudgeBaselineRate;
         this.nudgeBaselineRate = null;
+        if (this.state.playing && this.sourceNode) this.anchor(this.computePosition());
         this.state.rate = originalRate;
         if (this.sourceNode) {
           this.sourceNode.playbackRate.setValueAtTime(originalRate, this.ctx!.currentTime);
@@ -203,6 +254,7 @@ export class DeckPlayer {
     }
     // Apply offset relative to baseline
     const newRate = Math.max(0.1, Math.min(4, this.nudgeBaselineRate * (1 + rateOffset)));
+    if (this.state.playing && this.sourceNode) this.anchor(this.computePosition());
     this.state.rate = newRate;
     if (this.sourceNode) {
       this.sourceNode.playbackRate.setValueAtTime(newRate, this.ctx!.currentTime);
@@ -211,40 +263,21 @@ export class DeckPlayer {
 
   /** Springt zu absoluter Position (Sekunden). */
   seek(position: number): void {
+    if (!Number.isFinite(position)) return;
     const clamped = Math.max(0, Math.min(this.state.duration, position));
-    const wasPlaying = this.state.playing;
 
-    if (wasPlaying && this.ctx) {
-      // Erstellen wir einen neuen Source mit neuer Startposition
-      const source = this.ctx.createBufferSource();
-      source.buffer = this.state.buffer!;
-      source.loop = false;
-      source.playbackRate.value = 1.0; // Time-stretch handled by worklet
-      source.onended = () => {
-        this.handleEnded();
-      };
-
-      if (this.gainNode && this.destinationNode) {
-        // Key Lock: Time-Stretch Worklet einfügen
-        if (this.state.keyLock && this.timeStretchNode) {
-          source.connect(this.timeStretchNode).connect(this.gainNode).connect(this.destinationNode);
-        } else {
-          source.connect(this.gainNode).connect(this.destinationNode);
-        }
-      } else {
-        source.connect(this.ctx.destination);
+    if (this.state.playing && this.ctx && this.state.buffer) {
+      // Alte Quelle beenden, bevor die neue startet – vorher liefen beide
+      // weiter und stapelten sich bei jedem Hot Cue / Beat Jump / Loop.
+      const old = this.sourceNode;
+      this.sourceNode = null;
+      if (old) {
+        old.onended = null;
+        try { old.stop(); } catch { /* bereits gestoppt */ }
       }
-
-      source.start(0, clamped);
-      this.sourceNode = source;
-      this.startTime = this.ctx.currentTime - clamped / this.state.rate;
-    }
-
-    this.state.position = clamped;
-    this.pausePosition = clamped;
-
-    if (!wasPlaying) {
-      this.stop();
+      this.startSource(clamped);
+    } else {
+      this.anchor(clamped);
     }
 
     this.notifyPositionChange();
@@ -316,6 +349,7 @@ export class DeckPlayer {
     if (this.state.currentLoop) {
       this.state.currentLoop.end = this.state.position;
       this.state.currentLoop.enabled = true;
+      this.applyLoopToSource();
     }
   }
 
@@ -330,6 +364,7 @@ export class DeckPlayer {
     } else if (this.state.currentLoop) {
       this.state.currentLoop.enabled = true;
     }
+    this.applyLoopToSource();
   }
 
   /** Loop Größe halbieren (wenn aktiv). */
@@ -338,9 +373,10 @@ export class DeckPlayer {
     const duration = this.state.currentLoop.end - this.state.currentLoop.start;
     const half = duration / 2;
     this.state.currentLoop.end = this.state.currentLoop.start + half;
+    this.applyLoopToSource();
   }
 
-  /** Loop Größe verdoppeln (wenn aktiv, max 2x Lautstärke). */
+  /** Loop-Länge verdoppeln (wenn aktiv, höchstens bis Trackende). */
   loopDouble(): void {
     if (!this.state.currentLoop?.enabled) return;
     const currentDuration = this.state.currentLoop.end - this.state.currentLoop.start;
@@ -350,35 +386,31 @@ export class DeckPlayer {
     if (this.state.currentLoop.end > this.state.duration) {
       this.state.currentLoop.end = this.state.duration;
     }
+    this.applyLoopToSource();
   }
 
-  /** Auto-Loop für n Beats (1/2/4/8/16) auf Beatgrid. */
+  /**
+   * Auto-Loop für n Beats (1/2/4/8/16) auf dem Beatgrid.
+   * Wie am CDJ beginnt die Loop am letzten Beat an oder vor der aktuellen
+   * Position; die Wiedergabe springt dabei nicht (vorher: Sprung zum nächsten Beat).
+   */
   autoLoop(beats: number, beatPositions: number[]): void {
-    if (!this.state.buffer || beatPositions.length < 2) return;
-    
-    const currentPos = this.state.position;
-    // Nächstes Beat-Grid finden
-    let startPos = currentPos;
-    for (const bp of beatPositions) {
-      if (bp > currentPos) {
-        startPos = bp;
-        break;
-      }
+    if (!this.state.buffer || beatPositions.length < 2 || beats <= 0) return;
+
+    const currentPos = this.state.playing ? this.computePosition() : this.state.position;
+    let startIdx = -1;
+    for (let i = 0; i < beatPositions.length; i++) {
+      if (beatPositions[i] <= currentPos + 1e-9) startIdx = i;
+      else break;
     }
-    
-    // End-Position berechnen
-    const startIdx = beatPositions.indexOf(startPos);
     if (startIdx === -1 || startIdx + beats >= beatPositions.length) return;
-    
+
+    const startPos = beatPositions[startIdx];
     const endPos = beatPositions[startIdx + beats];
     if (endPos <= startPos) return;
-    
-    this.state.currentLoop = {
-      start: startPos,
-      end: endPos,
-      enabled: true
-    };
-    this.seek(startPos);
+
+    this.state.currentLoop = { start: startPos, end: endPos, enabled: true };
+    this.applyLoopToSource();
   }
 
   /** Beat Jump ± Beats. */
@@ -408,7 +440,7 @@ export class DeckPlayer {
     
     // Bei aktivem Spiel: neu verbinden mit/ohne Worklet
     if (this.state.playing && this.ctx) {
-      this.stop();
+      this.pause();
       this.play();
     }
   }
@@ -586,11 +618,8 @@ export class DeckPlayer {
     this.stopPositionTracking();
     this.positionInterval = setInterval(() => {
       if (this.sourceNode && this.state.buffer && this.ctx) {
-        const now = this.ctx.currentTime;
-        const elapsed = (now - this.startTime) * this.state.rate;
-        this.state.position = Math.min(this.state.duration, this.pausePosition + elapsed);
+        this.state.position = this.computePosition();
         this.notifyPositionChange();
-        this.checkLoop();
       }
     }, 50); // 20 Hz Update
   }
@@ -609,17 +638,12 @@ export class DeckPlayer {
   }
 
   private handleEnded(): void {
+    this.sourceNode = null;
     this.state.playing = false;
     this.state.position = this.state.duration;
     this.stopPositionTracking();
     this.notifyPositionChange();
     if (this.onEndedCb) this.onEndedCb();
-  }
-
-  private checkLoop(): void {
-    if (this.state.currentLoop?.enabled && this.state.position >= (this.state.currentLoop.end || this.state.duration)) {
-      this.seek(this.state.currentLoop.start);
-    }
   }
 }
 
