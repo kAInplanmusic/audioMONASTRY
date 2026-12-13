@@ -216,11 +216,12 @@ function registerDefaultVoiceCommands(): void {
   // --- dropMONK: Auto-Drop aus biblioMONK (M-3) ---------------------------------
   voiceControlService.registerPluginCommand('drop', 'auto_drop', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const { SORTED_MUSIC_LIBRARY } = await import('../../data/musicLibrary');
+    const { loadMusicCatalog } = await import('../../data/musicCatalog');
+    const catalog = await loadMusicCatalog();
     const track = parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track) ?? 'channel1';
     const q = String(ctx.intent.parameters.query ?? ctx.intent.parameters.artist ?? ctx.intent.parameters.lied ?? '').toLowerCase();
-    const cand = SORTED_MUSIC_LIBRARY.find((t) => !q || `${t.name} ${t.artist}`.toLowerCase().includes(q))
-      ?? SORTED_MUSIC_LIBRARY[0];
+    const cand = catalog.find((t) => !q || `${t.name} ${t.artist}`.toLowerCase().includes(q))
+      ?? catalog[0];
     if (!cand) return;
     await audioEngine.loadTrackSample(track, cand.url);
     // PREP-6: Drop beat-synced an der nächsten vollen Bar auslösen + langsam einfaden.

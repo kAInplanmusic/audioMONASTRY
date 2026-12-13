@@ -26,7 +26,8 @@ import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
 import { ALL_TRACKS, type TrackType } from '../../types';
-import { SORTED_MUSIC_LIBRARY, type MusicTrack } from '../../data/musicLibrary';
+import { type MusicTrack } from '../../data/musicLibrary';
+import { useMusicCatalog } from '../../data/musicCatalog';
 import { type AutoloadSong, clearAutoloadSong, loadAutoloadSong, saveAutoloadSong } from '../../core/session/autoloadSong';
 import { channelMapFromContract } from '../../plugins/pluginContract';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
@@ -225,9 +226,10 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   // Autoload Kanal 1 und Titel je Kanal (Titel brauchen Audiodaten – nicht im Stand).
   const autoloadSong = useMemo(() => loadAutoloadSong(), []);
+  const musicCatalog = useMusicCatalog();
   const autoloadTrack = useMemo<MusicTrack | null>(
-    () => (autoloadSong ? SORTED_MUSIC_LIBRARY.find((t) => t.url === autoloadSong.url) ?? null : null),
-    [autoloadSong],
+    () => (autoloadSong ? musicCatalog.find((t) => t.url === autoloadSong.url) ?? null : null),
+    [autoloadSong, musicCatalog],
   );
   const [autoload, setAutoload] = useState<AutoloadSong | null>(() => autoloadSong);
   const [titles, setTitles] = useState<(MusicTrack | null)[]>(() => [autoloadTrack, null, null, null, null, null, null, null]);

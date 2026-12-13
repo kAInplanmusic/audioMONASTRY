@@ -168,8 +168,9 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
   const refreshCloudMusic = React.useCallback(async () => {
     const result = await fetchCloudMusic();
     if (!result.ok || result.data.length === 0) return;
+    // Sobald der Server antwortet, gilt nur seine Liste: die feste Demo-Liste
+    // (`/music/*.mp3`) liegt nicht im Produktions-Image (live 2026-12-13).
     const merged = new Map<string, MusicTrack>();
-    SORTED_MUSIC_LIBRARY.forEach((t) => merged.set(t.id, t));
     result.data.forEach((t) => merged.set(t.id, cloudRowToTrack(t)));
     setMusicTracks(Array.from(merged.values()));
   }, []);

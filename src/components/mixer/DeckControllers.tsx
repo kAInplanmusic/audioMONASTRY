@@ -14,7 +14,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { webRTCManager } from '../../utils/WebRTCManager';
-import { SORTED_MUSIC_LIBRARY, type MusicTrack } from '../../data/musicLibrary';
+import { type MusicTrack } from '../../data/musicLibrary';
+import { useMusicCatalog } from '../../data/musicCatalog';
 import { readMainLevel } from '../../core/audio/mainLevel';
 import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
@@ -202,6 +203,7 @@ function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 
 /* ------------------------------------------------------------------ */
 
 function CdjSkin(p: DeckControllerProps) {
+  const catalog = useMusicCatalog();
   const { s, set, sources, tracks, titles, info, bpm, playing, disabled } = p;
   const color = amColor(sources[s.ch]);
   const title = titles[s.ch]?.name ?? `${CHANNEL_NAMES[s.ch]} – kein Titel`;
@@ -326,11 +328,11 @@ function CdjSkin(p: DeckControllerProps) {
       </div>
       
       {/* Track-Auswahl */}
-      <select className="am-sel" value={titles[s.ch]?.name ?? ''} disabled={disabled}
+      <select className="am-sel" value={titles[s.ch]?.url ?? ''} disabled={disabled}
         aria-label={`Track laden auf Kanal ${s.ch + 1} (${CHANNEL_NAMES[s.ch]})`}
-        onChange={(e) => { const t = SORTED_MUSIC_LIBRARY.find((x) => x.name === e.target.value); if (t) p.onLoad(s.ch, t); }}>
+        onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) p.onLoad(s.ch, t); }}>
         <option value="">{titles[s.ch] ? titles[s.ch]?.name : '+ Titel laden'}</option>
-        {SORTED_MUSIC_LIBRARY.map((t) => <option key={t.id} value={t.name}>{t.name}</option>)}
+        {catalog.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}
       </select>
     </>
   );
@@ -407,12 +409,13 @@ function PadsSkin(p: DeckControllerProps) {
 }
 
 function LibSkin(p: DeckControllerProps) {
+  const catalog = useMusicCatalog();
   const { s, titles, disabled, onLoad } = p;
   const [q, setQ] = useState('');
   const list = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return SORTED_MUSIC_LIBRARY.filter((x) => !t || x.name.toLowerCase().includes(t) || String(x.artist).toLowerCase().includes(t)).slice(0, 200);
-  }, [q]);
+    return catalog.filter((x) => !t || x.name.toLowerCase().includes(t) || String(x.artist).toLowerCase().includes(t)).slice(0, 200);
+  }, [q, catalog]);
   return (
     <>
       <input className="am-libq" placeholder="Suchen: Titel oder Interpret" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Bibliothek durchsuchen" />

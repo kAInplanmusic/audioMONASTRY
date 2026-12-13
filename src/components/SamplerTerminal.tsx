@@ -3,7 +3,7 @@ import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings
 import { useSamples } from '../context/SampleContext';
 import { audioEngine } from '../utils/audioEngine';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
-import { MUSIC_LIBRARY } from '../data/musicLibrary';
+import { useMusicCatalog } from '../data/musicCatalog';
 import { analyzeMusic } from '../utils/audioAnalyzer';
 import {
   PAD_COLORS,
@@ -33,6 +33,7 @@ import { captureToClip } from '../core/sampler/samplerCapture';
  */
 export const SamplerTerminal = React.memo(() => {
 
+  const musicCatalog = useMusicCatalog();
   const { takeoverRequest, clearTakeoverRequest } = useSamples();
   // Beständige Plugins (syntisampler › sampler): Muster und Pad-Regler. Die
   // Pad-Klänge selbst sind Audiodaten auf diesem Gerät (gehören in die Bibliothek).
@@ -237,7 +238,7 @@ export const SamplerTerminal = React.memo(() => {
                 aria-label="Musik auf Pad laden"
                 value=""
                 onChange={(e) => {
-                  const t = MUSIC_LIBRARY.find((x) => x.name === e.target.value);
+                  const t = musicCatalog.find((x) => x.url === e.target.value);
                   if (t) {
                     updatePad(sel, { filled: true, name: t.name, url: t.url, analyzing: true });
                     void audioEngine.loadTrackSample(padTrack(bank, sel), t.url);
@@ -248,8 +249,8 @@ export const SamplerTerminal = React.memo(() => {
                 }}
               >
                 <option value="">+ MUSIK LADEN</option>
-                {MUSIC_LIBRARY.map((t) => (
-                  <option key={t.id} value={t.name}>{t.name}</option>
+                {musicCatalog.map((t) => (
+                  <option key={t.url} value={t.url}>{t.name}</option>
                 ))}
               </select>
               <button type="button" className="am-tg am-m" onClick={() => updatePad(sel, { filled: false, url: undefined, seconds: undefined, name: `PAD ${String(sel + 1).padStart(2, '0')}` })} title="Pad leeren">CLEAR</button>
