@@ -20,7 +20,16 @@ import { AmCard, AmMeter } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { encodeWavFromChannels } from '../utils/wavEncode';
-import { browserRecordingDownloadDeps, downloadRecordingAsWav, isServerAudioUrl } from '../utils/recordingDownload';
+import {
+  browserRecordingDownloadDeps,
+  DEFAULT_RECORD_EXPORT_FORMAT,
+  downloadRecording,
+  exportFileName,
+  isRecordExportFormat,
+  isServerAudioUrl,
+  RECORD_EXPORT_FORMATS,
+  type RecordExportFormat,
+} from '../utils/recordingDownload';
 
 interface Take {
   id: number;
@@ -33,6 +42,13 @@ interface Take {
   /** Bibliotheks-ID: darüber kommt nach dem Upload die Server-Adresse (WAV-Download). */
   sampleId?: string;
 }
+
+// J1: Exportformat ist Plugin-Einstellung der Session (nicht lokal/Browser-Speicher).
+const RECORD_DEFAULTS = { inputSource: 'MASTER_OUT', exportFormat: DEFAULT_RECORD_EXPORT_FORMAT as string };
+const readExportFormat = (raw: unknown): RecordExportFormat => {
+  const f = mergeKnown(RECORD_DEFAULTS, raw).exportFormat;
+  return isRecordExportFormat(f) ? f : DEFAULT_RECORD_EXPORT_FORMAT;
+};
 
 const INPUT_SOURCES = ['MASTER_OUT', 'VOCAL_STEM', 'DRUM_BUS', 'SYNTH_GROUP'] as const;
 
@@ -112,12 +128,14 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   ]);
   // Beständige Plugins: gewählte Aufnahmequelle bleibt für den nächsten Halter
   // (Aufnahmen selbst sind Audiodaten und gehen in die Bibliothek).
-  const [inputSource, setInputSource] = useState(() => mergeKnown({ inputSource: 'MASTER_OUT' }, readPluginSettings('record')).inputSource);
+  const [inputSource, setInputSource] = useState(() => mergeKnown(RECORD_DEFAULTS, readPluginSettings('record')).inputSource);
+  const [exportFormat, setExportFormat] = useState<RecordExportFormat>(() => readExportFormat(readPluginSettings('record')));
   useEffect(() => {
-    writePluginSettings('record', { inputSource });
-  }, [inputSource]);
+    writePluginSettings('record', { inputSource, exportFormat });
+  }, [inputSource, exportFormat]);
   useLivePluginSettings('record', (raw) => {
-    setInputSource(mergeKnown({ inputSource: 'MASTER_OUT' }, raw).inputSource);
+    setInputSource(mergeKnown(RECORD_DEFAULTS, raw).inputSource);
+    setExportFormat(readExportFormat(raw));
   });
   const [bounceBusy, setBounceBusy] = useState(false);
   const [bounceInfo, setBounceInfo] = useState<string | null>(null);
@@ -308,15 +326,15 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     }
     setDownloadInfo(`Lade ${take.name} vom Server …`);
     try {
-      const result = await downloadRecordingAsWav(url, take.name, browserRecordingDownloadDeps(async (data) => {
+      const result = await downloadRecording(url, take.name, exportFormat, browserRecordingDownloadDeps(async (data) => {
         if (!audioContext) throw new Error('kein Audio-Kontext');
         return audioContext.decodeAudioData(data);
       }));
-      setDownloadInfo(result === 'cancelled' ? 'Speichern abgebrochen.' : `Gespeichert: ${take.name.replace(/\.[^.]+$/, '')}.wav`);
+      setDownloadInfo(result === 'cancelled' ? 'Speichern abgebrochen.' : `Gespeichert: ${exportFileName(take.name, exportFormat)}`);
     } catch (e) {
       setDownloadInfo(`Download fehlgeschlagen: ${(e as Error).message}`);
     }
-  }, [serverUrlOf, audioContext]);
+  }, [serverUrlOf, audioContext, exportFormat]);
 
   // MOA-Kommandos: Aufnahme starten/stoppen.
   useEffect(() => {
@@ -411,6 +429,19 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         <span className="am-recfmt">
           <span className="am-lbl">Bounce</span><span className="am-vb">WAV · {Math.round((audioContext?.sampleRate ?? 48000) / 100) / 10} kHz</span>
         </span>
+        <label className="am-recfmt">
+          <span className="am-lbl">Download</span>
+          <select
+            className="am-vb"
+            value={exportFormat}
+            disabled={locked}
+            onChange={(e) => { if (isRecordExportFormat(e.target.value)) setExportFormat(e.target.value); }}
+            aria-label="Exportformat für Take-Downloads"
+            title="16/24 Bit mit TPDF-Dither, 32 Bit Float bitgleich, FLAC serverseitig (24 Bit)"
+          >
+            {RECORD_EXPORT_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+        </label>
         <button
           type="button"
           className="am-btn am-pri"

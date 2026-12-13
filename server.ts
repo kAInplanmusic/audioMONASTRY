@@ -43,6 +43,7 @@ import { adoptRunningPods, noteStudioPresence, podAutoStopActive, podAutoStopSwe
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { forwardAlertTexts } from './server/alertForward';
 import { registerMediaRoutes } from './server/routes/mediaRoutes.ts';
+import { registerRecordExportRoutes } from './server/routes/recordExportRoutes.ts';
 import { installApiBodyParsers } from './server/apiBodyLimits.ts';
 import { mosHarness } from './src/core/ai/orchestrator/mosHarness';
 import { aiPersistence } from './src/core/ai/orchestrator/aiPersistence';
@@ -848,6 +849,8 @@ registerOpsRoutes(app, {
 // (Factory). Registrierung an der Originalposition, damit die Reihenfolge relativ
 // zu den Middleware-Ketten unveraendert bleibt.
 registerMediaRoutes(app);
+// J1: recordMONK-FLAC-Export (hinter derselben /api-Studio-Auth).
+registerRecordExportRoutes(app);
 
 // VISUAL-P1-001: MJPEG-Fallback fuer den Beamer (Ghostuser 6) - der Spec-Punkt
 // "Fallback ohne SFU" war nie gebaut. Der Hub ist EINE Instanz pro Prozess; bei

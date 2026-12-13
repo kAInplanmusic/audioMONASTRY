@@ -142,3 +142,8 @@ export const WAV_FILE_TYPE: UserFileType = {
   description: 'WAV-Audio',
   accept: { 'audio/wav': ['.wav'] },
 };
+
+export const FLAC_FILE_TYPE: UserFileType = {
+  description: 'FLAC-Audio',
+  accept: { 'audio/flac': ['.flac'] },
+};
