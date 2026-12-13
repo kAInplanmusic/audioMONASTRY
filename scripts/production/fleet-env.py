@@ -49,7 +49,24 @@ def write(path, values):
     os.chmod(path, 0o600)
 
 
+LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGAL_EMAIL',
+              'LEGAL_PHONE', 'LEGAL_VAT_ID')
+
+
+def legal_values():
+    """Impressum-Angaben (§ 5 DDG) aus dem Workflow-Input LEGAL_JSON; nur LEGAL_*-Schluessel."""
+    raw = json.loads(os.environ.get('LEGAL_JSON') or '{}')
+    return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
+
+
 def main():
+    if '--legal-only' in sys.argv:
+        values = legal_values()
+        if not values.get('LEGAL_NAME'):
+            raise SystemExit('FLEET_ENV_MISSING:LEGAL_JSON')
+        write('legal.env', values)
+        print(json.dumps({'legalKeys': sorted(values)}), flush=True)
+        return
     token = os.environ.get('HETZNER_PRODUCTION_TOKEN', '').strip()
     provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
     if not token:
@@ -79,6 +96,8 @@ def main():
         for alias in ALIASES.get(key, ()):
             node.setdefault(alias, node[key])
     for key, value in generated.items():
+        node.setdefault(key, value)
+    for key, value in legal_values().items():
         node.setdefault(key, value)
 
     deploy = {

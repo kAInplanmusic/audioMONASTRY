@@ -26,7 +26,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ## 1. Sofort: Fehler (P0)
 
 - [ ] **[A] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Werte liegen seit 2026-12-13 in den Umgebungsvariablen der Cloud-Umgebung (Name, Straße, Ort, Land, E-Mail; via `scripts/sync-env-values.mjs` in die Knoten-`.env`); beim nächsten Deploy mitnehmen. Hinweis für den Betreiber: beim Namen ist ein ausgeschriebener Vorname rechtlich sicherer als Initialen. Der Server meldet fehlende Angaben beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
-- [ ] **[B] Cloudflare Global API Key rotieren.** Er war im Chat sichtbar; das Löschen aus `.env` macht ihn nicht ungültig. Danach den Hash in den Wächter `tests/noRetiredSecrets.test.ts` aufnehmen.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -168,7 +167,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 von 8 `GPU_VERIFIED` mit den aktuellen Images, 0 von 8 `PRODUCTION_READY`.** Alle acht sind `BUILD_READY`; vis ist zusätzlich nicht in der App verdrahtet.
 
 ### Phase 0 – Blocker und Ist-Aufnahme (ohne GPU-Kosten, wo möglich)
-- [ ] **[B] 0.1 Vast-Guthaben prüfen/aufladen** (≥ 10 €, empfohlen 15 €). Akzeptanz: `vast-pods.py preflight` meldet positives Guthaben. Letzter Stand 19.11.: −0,28 $.
+- [ ] **[B] 0.1 Neuen Vast-Schlüssel auch in GitHub eintragen:** im Secret `AUDIO_PROD_PROVIDER_ENV` den Wert `VAST_API_KEY` ersetzen und das eigene Secret `VAST_API_KEY` aktualisieren (der alte Schlüssel liefert 401). Guthaben am 2026-12-13: 14,72 $ (Ziel ≥ 10 €), 0 Instanzen.
 - [ ] **[A] 0.3 Ist-Inventur read-only:** `scripts/gpu-lifecycle-preflight.py --check-r2`, `scripts/gpu-pods.py status`, `scripts/vast-fleet-plan.py --region global`. Akzeptanz: Datei mit aktuellen Angeboten, 0 Instanzen bestätigt.
 - [ ] **[A] 0.4 CPU-Fallback absichern:** App-Fleet-Status meldet `degraded`, Fallback zählt nie als GPU-Erfolg; Test, der fehlschlägt, wenn `pseudo-gpu` „ready“ liefert. *(Teil erledigt 2026-12-02: Pseudo-GPU nur noch im Simulationsmodus, `tests/pseudoGpuRouting.test.ts`.)*
 - [ ] **[B] 0.5 Key-Konzept:** Lifecycle-Worker mit Vast-Key statt Key auf dem App-Server. Entscheidung und Berechtigungsumfang dokumentieren.

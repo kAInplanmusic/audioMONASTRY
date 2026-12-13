@@ -5,10 +5,14 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
+        required: false
+        default: ''
+      legal_json:
+        description: "fleet-up/app-legal: Impressum-Angaben als JSON (LEGAL_NAME, LEGAL_STREET, LEGAL_CITY, LEGAL_COUNTRY, LEGAL_EMAIL)"
         required: false
         default: ''
 permissions:
@@ -18,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -58,7 +62,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -74,6 +78,7 @@ jobs:
       FLEET_TYPE_EDGE: cx23
       LOCATION: nbg1
       STUDIO_TOKEN_RECIPIENT: ${{ inputs.token_recipient }}
+      LEGAL_JSON: ${{ inputs.legal_json }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: SSH-Schluessel bereitstellen
@@ -94,9 +99,22 @@ jobs:
       - name: DNS-Kontrolle (nur lesend)
         if: always() && inputs.mode == 'fleet-up'
         run: python3 scripts/production/dns-preflight.py
+      - name: Impressum auf app-1 setzen und App neu starten
+        if: inputs.mode == 'app-legal'
+        run: |
+          python3 scripts/production/fleet-env.py --legal-only
+          APP_IP=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" 'https://api.hetzner.cloud/v1/servers?name=audiomonastry-app-1' \
+            | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")
+          test -n "$APP_IP" || { echo "app-1 laeuft nicht"; exit 1; }
+          SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$APP_IP"
+          $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
+          $SSH 'cd /opt/audiomonastry && grep -vE "^LEGAL_[A-Z_]+=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && docker compose up -d --no-deps --force-recreate audiomonastry'
+          for i in $(seq 1 30); do code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/impressum || true); [ "$code" = 200 ] && break; sleep 5; done
+          echo "Impressum HTTP $code"
+          curl -fsS https://audiomonastry.de/impressum | grep -q "$(python3 -c "import json,os;print(json.loads(os.environ['LEGAL_JSON'])['LEGAL_NAME'])")" && echo "Impressum enthaelt den Namen"
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
       - name: Env-Dateien entfernen
         if: always()
-        run: rm -f .env .env.deploy ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub
+        run: rm -f .env .env.deploy legal.env ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub
