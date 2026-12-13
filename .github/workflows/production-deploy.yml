@@ -83,6 +83,7 @@ jobs:
           chmod 600 "$DEPLOY_SSH_KEY"
           ssh-keygen -y -f "$DEPLOY_SSH_KEY" > "$SSH_KEY_PATH"
       - name: Env-Dateien aus Secrets bauen
+        if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py
       - name: Abhaengigkeiten fuer Smoke-/RTP-Tests
         if: inputs.mode == 'fleet-up'
