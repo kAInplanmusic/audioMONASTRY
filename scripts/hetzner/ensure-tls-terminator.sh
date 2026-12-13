@@ -48,6 +48,9 @@ DEPLOY_DIR="${DEPLOY_DIR:-/opt/audiomonastry}"
 NUR_PRUEFEN="${NUR_PRUEFEN:-0}"
 
 SSH_OPTS=(-o StrictHostKeyChecking=no -o ConnectTimeout=12 -o BatchMode=yes)
+# Derselbe Schluessel wie der Flottenstart (DEPLOY_SSH_KEY); sonst scheitert die
+# Pruefung auf Runnern mit eigenem Schluesselnamen (gemessen 2026-12-13).
+if [[ -n "${DEPLOY_SSH_KEY:-}" && -f "${DEPLOY_SSH_KEY}" ]]; then SSH_OPTS+=(-i "$DEPLOY_SSH_KEY"); fi
 # `auf()` wird weiter unten definiert - erst nach der Pruefung, ob der Zielknoten
 # dieser Rechner selbst ist. Eine Definition an dieser Stelle ueberschriebe sie.
 
