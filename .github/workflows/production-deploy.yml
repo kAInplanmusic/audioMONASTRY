@@ -125,7 +125,8 @@ jobs:
           $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
           for i in $(seq 1 30); do code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/impressum || true); [ "$code" = 200 ] && break; sleep 5; done
           echo "Impressum HTTP $code"
-          curl -fsS https://audiomonastry.de/api/cloud/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('supabase', d.get('supabase'), 'r2', (d.get('r2') or {}).get('status'))"
+          # /api/cloud/health braucht den Studio-Zugang; hier nur die oeffentliche Liveness.
+          curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('health', d.get('status'), d.get('commit'))"
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
