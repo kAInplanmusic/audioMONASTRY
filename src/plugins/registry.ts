@@ -93,7 +93,7 @@ const DEFAULT_PLUGIN_METADATA: Record<string, { name: string; short: string; ico
 const EXPECTED_PLUGIN_COUNT = 16;
 
 // Kanonische Adapter (ein Adapter pro kanonischer Plugin-ID).
-const pluginAdapters = createPluginAdapters();
+const pluginAdapters: Partial<Record<string, ReturnType<typeof createPluginAdapters>[keyof ReturnType<typeof createPluginAdapters>]>> = createPluginAdapters();
 
 const createFallbackRegistry = () =>
   Object.keys(COMPONENT_MAP).map((id) => {

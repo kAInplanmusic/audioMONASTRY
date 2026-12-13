@@ -75,5 +75,5 @@ ls -lh "$OUT"
 
 if [ "$OFFSITE" = 1 ]; then
   # Off-Site-Kopie; Verifikation per HeadObject (Groesse) im Uploader.
-  node scripts/r2-backup.mjs upload "$OUT" "backups/audiomonastry_$STAMP.tar.gz"
+  bash scripts/r2-backup-run.sh upload "$OUT" "backups/audiomonastry_$STAMP.tar.gz"
 fi

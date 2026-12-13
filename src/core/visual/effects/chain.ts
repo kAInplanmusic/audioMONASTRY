@@ -107,10 +107,10 @@ export function createEffectChain(gl: GL, width: number, height: number): Effect
     return { tex, fbo };
   };
 
-  let base: Target | null;
-  let ping: Target | null;
-  let pong: Target | null;
-  let history: Array<Target | null>;
+  let base: Target | null = null;
+  let ping: Target | null = null;
+  let pong: Target | null = null;
+  let history: Array<Target | null> = [];
   let histIndex = 0;
   const allocate = () => {
     base = makeTarget();

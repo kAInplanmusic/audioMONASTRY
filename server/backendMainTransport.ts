@@ -5,7 +5,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, BACKEND_MAIN_RATES, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
 import { BackendMainWorkerClient, type WorkerBlock } from './backendMainWorkerClient';
 import { mainThreadCpu, mainCgroupCpu } from './backendMainCpu';
-import type { MainProcessorSnapshot } from './backendMainProcessors';
+import type { MainProcessorSnapshot, ProcessorPlugin } from './backendMainProcessors';
 
 type MaybePromise<T> = T | Promise<T>;
 export interface BackendMainAccess<P> { principal: P; session: string; role: BackendMainRole; plugin?: string }
@@ -63,7 +63,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       for(const plugin of result.sourceIds) { const source=session.sources.get(plugin); if(!source||!await options.authorize(source.access)) throw new Error('Main source authority expired before publication'); }
       const current = options.processorSnapshot?.(id) ?? {};
       for (const [plugin, config] of Object.entries(result.snapshot)) {
-        if (config?.active && (!current[plugin]?.active || current[plugin]?.epoch !== config.epoch)) throw new Error('Main processor authority changed before publication');
+        if (config?.active && (!current[plugin as ProcessorPlugin]?.active || current[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority changed before publication');
       }
       for (const client of [...session.clients]) {
         if (client.access.role === 'contributor' && !await options.authorize(client.access)) {
@@ -83,7 +83,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       // Authorization is rechecked after awaited encoding; stale work is never released.
       const latest = options.processorSnapshot?.(id) ?? {};
       for (const [plugin, config] of Object.entries(result.snapshot)) {
-        if (config?.active && (!latest[plugin]?.active || latest[plugin]?.epoch !== config.epoch)) throw new Error('Main processor authority expired during encoding');
+        if (config?.active && (!latest[plugin as ProcessorPlugin]?.active || latest[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority expired during encoding');
       }
       for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await options.authorize(source.access)) throw new Error('Main source authority expired during encoding'); }
       const sequence = session.sequence++;

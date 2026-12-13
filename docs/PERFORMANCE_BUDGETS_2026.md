@@ -5,9 +5,14 @@ Datum: 2026-09-11, nachgezogen 2026-09-13 · Bezug: `MASTERTODOENDE.json` (bis 2
 Alle Zahlen unten sind **gemessen** und mit dem Befehl reproduzierbar. Wo eine
 Messung nicht belastbar ist, steht das ausdrücklich dabei.
 
+**Datierung (2026-12-13):** Jeder Abschnitt nennt sein Messdatum. Nachgemessen am
+2026-12-13 sind nur Abschnitt 2 (Bundle) und 3 (Test-Laufzeit); Abschnitt 1 (Worklet-CPU)
+stammt weiter vom 2026-09-13 und ist bis zu einer neuen `npm run perf:worklet`-Messung
+als Altstand zu lesen. Das RT-Gate (`npm run audit:rt:gate`) lief am 2026-12-13 mit 20/20.
+
 ---
 
-## 1. Worklet-CPU des V2-Live-Pfads
+## 1. Worklet-CPU des V2-Live-Pfads (gemessen 2026-09-13, nicht nachgemessen)
 
 **Befehl:** `npm run perf:worklet` (baut nichts, braucht `node build-worklets.mjs` davor)
 
@@ -86,14 +91,20 @@ ONNX-/Demucs-Pfad per `import('onnxruntime-web')` geladen wird.
 
 | Kategorie | Dateien | Größe | Bewertung |
 |---|---|---|---|
-| **Startlast (eager)** = Entry + `modulepreload` aus `index.html` | 9 | **0,93 MB** | ✅ im Budget (Warn 1,50 / Fail 2,00 MB) |
-| Lazy (erst bei Nutzung) | 28 | 0,72 MB | informativ, kein Fail |
+| **Startlast (eager)** = Entry + `modulepreload` aus `index.html` | 9 | **0,93 MB** (2026-09-13) | ✅ im Budget (Warn 1,50 / Fail 2,00 MB) |
+| Lazy (erst bei Nutzung) | 28 | 0,72 MB (2026-09-13) | informativ, kein Fail |
+| **Startlast (eager), Nachmessung** | 8 | **1,29 MB (2026-12-13)** | ✅ im Budget, aber nur noch 0,21 MB bis zur Warnschwelle |
+| Lazy, Nachmessung | 34 | 0,95 MB (2026-12-13) | informativ |
+
+Nachmessung 2026-12-13, größte Startlast-Chunks: `audio-core` 366 KB · `index` 299 KB ·
+`mediasoup` 188 KB; größte Lazy-Chunks: `onnx` 401 KB · `VisualMonkOverlay` 258 KB.
 
 Größte Startlast-Chunks: `index` 236 KB · `react` 189 KB · `mediasoup` 188 KB.
 Größte Lazy-Chunks: `onnx` 403 KB · `DropTerminal` 49 KB · `DJ4ChMixer` 32 KB.
 
-**Konsequenz:** Kein Optimierungsdruck bei der Startlast (0,57 MB Luft bis zur
-Warnschwelle). Die lazy Chunks sind bereits korrekt gesplittet.
+**Konsequenz (Stand 2026-09-13):** Kein Optimierungsdruck bei der Startlast (0,57 MB Luft bis zur
+Warnschwelle). **Stand 2026-12-13:** die Startlast ist um 0,36 MB gewachsen (vor allem
+`audio-core`); 0,21 MB Luft bis zur Warnschwelle. Die lazy Chunks sind bereits korrekt gesplittet.
 
 ## 3. Test-Laufzeit
 
@@ -101,8 +112,10 @@ Warnschwelle). Die lazy Chunks sind bereits korrekt gesplittet.
 
 | Kennzahl | Wert |
 |---|---|
-| Dateien / Tests | 174 / **1165** (0 übersprungen — das Gate erzwingt das) |
-| Dauer | **~27 s** (Vitest 4, 8 Kerne, inkl. Transform + Import) |
+| Dateien / Tests (2026-09-13) | 174 / **1165** (0 übersprungen — das Gate erzwingt das) |
+| Dauer (2026-09-13) | **~27 s** (Vitest 4, 8 Kerne, inkl. Transform + Import) |
+| Dateien / Tests (2026-12-13) | 540 / **4 385** |
+| Dauer (2026-12-13) | **~81 s** (Vitest 5, ein Worker je Datei; Isolation kostet laut Vitest ~26 s) |
 
 Kein Handlungsbedarf: die Suite wächst mit dem Projekt, liegt aber deutlich unter
 den 25 min des CI-Jobs. Größter Hebel wäre `--pool=threads`-Feintuning; die

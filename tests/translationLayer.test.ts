@@ -51,7 +51,7 @@ describe('TranslationLayer', () => {
     };
     const result = layer.translate(hidEv);
     expect(result.midi).toBeDefined();
-    expect(result.midi?.[0] & 0xf0).toBe(0xb0); // CC
+    expect((result.midi?.[0] ?? 0) & 0xf0).toBe(0xb0); // CC
     const parsed = new MidiStreamParser().push(result.midi!);
     expect(parsed.some((e) => e.type === 'cc')).toBe(true);
   });

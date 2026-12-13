@@ -223,7 +223,7 @@ export class VoiceControlService {
     // Keyword-Match mit Prioritäts-Score: längste/spezifischste Übereinstimmung
     // gewinnt (z. B. auto_drop mit 'automatisch'+'passend'+'drop' > pattern mit 'drop').
     let keyword:
-      | { candidate: (typeof this.pluginCommands)[number]; score: number }
+      | { candidate: PluginCommandRegistration; score: number }
       | undefined;
     if (!exact) {
       for (const candidate of this.pluginCommands) {

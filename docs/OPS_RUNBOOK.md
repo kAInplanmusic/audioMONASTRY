@@ -112,12 +112,14 @@ auf, weil die Antworten identisch aussehen. Deshalb im Deploy-Skript nach
 # taeglich (Cron): lokales Backup + Off-Site-Kopie + Verifikation per HeadObject
 BACKUP_DIR=/var/backups/audiomonastry bash scripts/backup.sh --offsite
 
-# Kontrolle
-node scripts/r2-backup.mjs buckets          # Bucket sichtbar?
-node scripts/r2-backup.mjs list             # vorhandene Backups (Groesse/Datum)
+# Kontrolle (r2-backup-run.sh nimmt Host-node, sonst das App-Image per Docker;
+# die Knoten haben kein node - R2_BACKUP_IMAGE ueberschreibt das Image)
+bash scripts/r2-backup-run.sh --check          # host-node | docker:<image>
+bash scripts/r2-backup-run.sh buckets          # Bucket sichtbar?
+bash scripts/r2-backup-run.sh list             # vorhandene Backups (Groesse/Datum)
 
 # Restore
-node scripts/r2-backup.mjs restore backups/audiomonastry_<stamp>.tar.gz /tmp/restore.tar.gz
+bash scripts/r2-backup-run.sh restore backups/audiomonastry_<stamp>.tar.gz /tmp/restore.tar.gz
 sha256sum <lokal> /tmp/restore.tar.gz        # muss identisch sein
 tar -xzf /tmp/restore.tar.gz -C /var/www/audiomonastry
 ```
@@ -1554,8 +1556,18 @@ beider Seiten fallen sonst).
   durch kurze TTL, Einmalverbrauch und Sessionbindung; Proxy-Zugriffslogs für diese Pfade nicht
   dauerhaft aufbewahren.
 - **TURN ohne TLS.** `docker-compose.turn.yml` startet coturn mit `--no-tls` (kein Zertifikat im
-  Repo). Medien sind per DTLS-SRTP verschlüsselt, nur die TURN-Signalisierung nicht. Option für
-  später: Zertifikat per Caddy (DNS-01) bereitstellen und TURN über TLS/443 anbieten.
+  Repo). Medien sind per DTLS-SRTP verschlüsselt, nur die TURN-Signalisierung nicht.
+  **Plan TURN über TLS** (Server-Seite ist fertig: `server/webrtcConfig.ts` akzeptiert `turns:`-URLs
+  in `TURN_URLS` und gibt sie samt Kurzzeit-Credential an den Browser):
+  1. DNS `turn.<domain>` → sfu-1 (A/AAAA), Betreiberschritt.
+  2. Zertifikat per Caddy DNS-01 (Image `audiomonastry-caddy-dns`, kein offener Port 80 nötig);
+     Caddy-Speicher read-only in den coturn-Container einbinden.
+  3. coturn: `--no-tls` entfernen, `cert=`/`pkey=` auf die Caddy-Dateien, `tls-listening-port=5349`
+     (oder 443, falls Port 443 auf sfu-1 frei ist – das hilft hinter restriktiven Firewalls am meisten).
+  4. Cloud-Firewall der Rolle sfu um TCP 5349 (bzw. 443) erweitern (`scripts/hetzner/firewall-ensure-turn.py`).
+  5. `TURN_URLS=turn:turn.<domain>:3478,turns:turn.<domain>:5349?transport=tcp`; Nachweis wie im
+     Abschnitt „TURN-Relay und ICE-Wiederherstellung beweisen“ mit erzwungenem `relay` über `turns:`.
+  6. Zertifikatserneuerung: coturn nach Caddy-Renew neu laden (coturn liest Zertifikate nur beim Start).
 - **Token-freie Ausnahmen der API.** Ohne Studio-Token bleiben bewusst offen: `GET /api/health`,
   `POST /api/security/csp-report` und `GET /api/ai/vision/artifact/<name>` (vom Server erzeugte
   Bilder/Clips, gleiches Material wie die öffentliche R2-URL, Name streng validiert). Alles andere

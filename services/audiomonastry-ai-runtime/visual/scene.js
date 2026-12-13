@@ -1,4 +1,5 @@
 // GENERIERT von scripts/build-vis-scene.mjs aus services/audiomonastry-ai-runtime/visual-src/podScene.ts - nicht von Hand aendern.
+"use strict";
 (() => {
   // src/core/transport/browserWebSocket.ts
   function openBrowserWebSocket(url) {
@@ -1172,10 +1173,10 @@ vec3 effect(vec2 uv, vec3 src) {
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) return null;
       return { tex, fbo };
     };
-    let base;
-    let ping;
-    let pong;
-    let history;
+    let base = null;
+    let ping = null;
+    let pong = null;
+    let history = [];
     let histIndex = 0;
     const allocate = () => {
       base = makeTarget();

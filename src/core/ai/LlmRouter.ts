@@ -592,7 +592,7 @@ export class LlmRouter {
     return order
       .filter((id) => LOCAL_LLM_PROVIDERS.has(id) || allowed.has(id as ExternalLlmProviderId))
       .map((id) => this.providers.get(id))
-      .filter((p): p is ILlmProvider => Boolean(p) && p.available);
+      .filter((p): p is ILlmProvider => p !== undefined && p.available);
   }
 
   /** Breaker eines Providers (wird bei Bedarf angelegt). */

@@ -124,7 +124,7 @@ export function validateLiveRun(value: unknown): asserts value is LiveRun {
   const run = value as LiveRun;
   if (!run || run.schemaVersion !== 1 || !['simulation', 'local-staging', 'live'].includes(run.mode)
     || !Number.isInteger(run.seed) || run.seed < 0 || run.seed > 0xffffffff
-    || !['runId', 'hostname', 'version', 'commit'].every(k => typeof run[k] === 'string' && run[k].length > 0)
+    || !['runId', 'hostname', 'version', 'commit'].every(k => { const v = (run as unknown as Record<string, unknown>)[k]; return typeof v === 'string' && v.length > 0; })
     || !Number.isFinite(Date.parse(run.startedAt)) || !Array.isArray(run.observations) || !Array.isArray(run.handovers)) {
     throw new Error('Invalid live-run metadata');
   }

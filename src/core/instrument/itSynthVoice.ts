@@ -330,7 +330,7 @@ interface Ramp {
  * Mirrors the automation & voice‑management of ItSynthProcessor.
  */
 export class ItSynthBank {
-  private readonly voices: Voice[];
+  private readonly voices: (Voice | null)[];
   private def: InstrumentPitchDef = {
     id: 1,
     name: 'default',
@@ -360,7 +360,7 @@ export class ItSynthBank {
   private static readonly MAX_VOICES = 16;
 
   constructor() {
-    this.voices = new Array<Voice>(ItSynthBank.MAX_VOICES).fill(null) as Voice[];
+    this.voices = new Array<Voice | null>(ItSynthBank.MAX_VOICES).fill(null);
   }
 
   /** Configure the instrument definition. */

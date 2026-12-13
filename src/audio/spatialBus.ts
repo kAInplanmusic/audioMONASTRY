@@ -197,7 +197,7 @@ export class SpatialBus {
 
       this.gains = gains;
       this.merger = merger;
-      this.graphNodes = [splitter, sourceL, sourceR, monoSource, ...gains, merger];
+      this.graphNodes = [splitter, sourceL, sourceR, monoSource, ...gains.filter((g): g is GainNode => g !== null), merger];
       this.enabled = true;
 
       // Verbindung: Master-Signal in den Splitter einspeisen (Phase 9: V2-Tap

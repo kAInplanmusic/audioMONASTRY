@@ -513,7 +513,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           this.engine.configureSpatialSourceBus(null);
           break;
         case 'spatial-track-position':
-          try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position);}catch{/* invalid position */}
+          try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position!);}catch{/* invalid position */}
           break;
         case 'output-layout':
           if (typeof msg.layoutId === 'string') {

@@ -135,14 +135,14 @@ describe('WasmBiquadNode', () => {
     renderNode('bq3', nodeNoReset, [loud, loud]);
     const silent = new Float32Array(BLOCK * 5).fill(0);
     const outNoReset = renderNode('bq3', nodeNoReset, [silent, silent]);
-    const hasTail = outNoReset![0].some(v => Math.abs(v) > 1e-6);
+    const hasTail = outNoReset![0].some((v: any) => Math.abs(v) > 1e-6);
 
     // Node mit Reset: Tail muss verschwinden.
     const nodeReset = makeNode();
     renderNode('bq3', nodeReset, [loud, loud]);
     nodeReset.reset();
     const outReset = renderNode('bq3', nodeReset, [silent, silent]);
-    const isSilent = outReset![0].every(v => Math.abs(v) < 1e-9);
+    const isSilent = outReset![0].every((v: any) => Math.abs(v) < 1e-9);
 
     expect(hasTail).toBe(true);
     expect(isSilent).toBe(true);

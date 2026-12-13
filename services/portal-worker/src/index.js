@@ -1261,7 +1261,17 @@ async function checkSession(env, request) {
   const exp = Number(expires);
   if (!Number.isFinite(exp) || Date.now() / 1000 > exp) return false;
   const expected = await hmacHex(env, payload);
-  return expected === signature;
+  // Konstantzeit statt `===`: ein früh abbrechender Stringvergleich verrät über
+  // die Antwortzeit, wie viele Hex-Zeichen einer gefälschten Signatur stimmen.
+  return timingSafeHexEqual(expected, signature);
+}
+
+/** Konstantzeit-Vergleich zweier Hex-Strings gleicher Länge. */
+function timingSafeHexEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
 }
 
 function sessionCookie(env, session) {

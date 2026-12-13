@@ -384,7 +384,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         // Zweiter, pruefsummen-gepruefter Pfad: falls der Session-State-Key
         // fehlt, den neuesten GUELTIGEN Snapshot wiederherstellen.
         const snapshot = await snapshotStore.restore('latest');
-        if (snapshot) {
+        if (snapshot?.payload) {
           delegations.clear();
           session = AuthoritativeSession.restore(snapshot.payload, { lockTtlMs });
           snapshotRestored = true;

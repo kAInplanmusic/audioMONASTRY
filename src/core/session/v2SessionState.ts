@@ -164,7 +164,7 @@ export function parseV2SessionState(raw: unknown): V2SessionParseResult {
     ok: true,
     state: {
       version: V2_SESSION_STATE_VERSION,
-      sessionId: s.sessionId,
+      sessionId: s.sessionId as string, // oben validiert
       graph,
       monitor,
       activePlugins,

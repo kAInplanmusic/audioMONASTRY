@@ -380,7 +380,7 @@ describe('F4 · /api/wake: Snapshot-Stand gegen Repo-Stand', () => {
       expect(server.user_data).toContain('export AUDIOMONASTRY_COMMIT="$(git rev-parse HEAD)"');
       expect(server.user_data).toContain('checkout --detach ' + 'a'.repeat(40));
     }
-    expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes('/images/') && init.method === 'DELETE')).toBe(false);
+    expect(fetchMock.mock.calls.some(([url, init]) => String(url).includes('/images/') && init?.method === 'DELETE')).toBe(false);
   });
 
   it('Kaltstart ohne Snapshot behauptet keine Paritaet', async () => {

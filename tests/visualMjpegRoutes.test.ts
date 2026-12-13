@@ -40,7 +40,7 @@ beforeAll(async () => {
   const started = await startServer(0);
   httpServer = started?.httpServer ?? null;
   const address = httpServer && (httpServer as unknown as { address(): AddressInfo }).address();
-  baseUrl = `http://127.0.0.1:${address.port}`;
+  baseUrl = `http://127.0.0.1:${address?.port}`;
   // Ein Frame im Hub: der Strom schreibt seine Kopfzeilen sonst erst mit dem
   // ersten Frame (bzw. am firstFrameTimeout) - `fetch` wuerde so lange warten.
   await fetch(`${baseUrl}/api/visual/frame`, {

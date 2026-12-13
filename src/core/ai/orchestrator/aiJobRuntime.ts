@@ -190,7 +190,6 @@ export class AiJobRuntime {
       queued: this.queue.length,
       running: this.active.size,
       maxConcurrent: this.maxConcurrent,
-      peakRunning: this.stats.peakRunning,
       ...this.stats,
     };
   }

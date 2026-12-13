@@ -113,7 +113,7 @@ try {
         const playback = document.createElement('audio');
         playback.muted = true; document.body.appendChild(playback);
         let source: MediaStreamAudioSourceNode | null = null;
-        manager.onRemoteStream = stream => {
+        manager.onRemoteStream = (stream: any) => {
           (window as any).remoteDeliveryCount = ((window as any).remoteDeliveryCount ?? 0) + 1;
           playback.srcObject = stream;
           void playback.play().catch(error => { (window as any).playbackError = String(error.name); });
@@ -231,7 +231,7 @@ try {
   console.log(JSON.stringify({ mode: 'local-staging', hostname: hostname(), at: new Date().toISOString(),
     commit: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), seed: 0,
     browserVersion: browser.version(), results, browserErrors, rtp,
-    peers: await Promise.all(pages.map(p => p.evaluate(() => ({ userId: (window as any).auditManager?.userId, owner: (window as any).auditManager?.mainOutOwnerId, states: (window as any).auditManager?.getPeerConnectionStates(), details: [...((window as any).auditManager?.peerConnections ?? [])].map(([id,pc]) => ({id, local:pc.localDescription?.type, remote:pc.remoteDescription?.type, gathering:pc.iceGatheringState, localSections:pc.localDescription?.sdp.match(/^m=[^\r\n]+/gm), remoteSections:pc.remoteDescription?.sdp.match(/^m=[^\r\n]+/gm), localCandidates:pc.localDescription?.sdp.match(/^a=candidate:/gm)?.length ?? 0, configTurn:pc.getConfiguration().iceServers?.map(s=>s.urls), localMedia:pc.localDescription?.sdp.match(/^m=/gm)?.length, remoteMedia:pc.remoteDescription?.sdp.match(/^m=/gm)?.length, senders:pc.getSenders().map(s=>s.track?.kind), receivers:pc.getReceivers().map(r=>r.track?.kind)})), iceErrors: (window as any).auditIceErrors, contextState: (window as any).auditContext?.state, hasStream: Boolean((window as any).auditManager?.getMainStream()), trace: (window as any).audioTrace?.slice(-3) })).catch(() => null))) }, null, 2));
+    peers: await Promise.all(pages.map(p => p.evaluate(() => ({ userId: (window as any).auditManager?.userId, owner: (window as any).auditManager?.mainOutOwnerId, states: (window as any).auditManager?.getPeerConnectionStates(), details: [...((window as any).auditManager?.peerConnections ?? [])].map(([id,pc]) => ({id, local:pc.localDescription?.type, remote:pc.remoteDescription?.type, gathering:pc.iceGatheringState, localSections:pc.localDescription?.sdp.match(/^m=[^\r\n]+/gm), remoteSections:pc.remoteDescription?.sdp.match(/^m=[^\r\n]+/gm), localCandidates:pc.localDescription?.sdp.match(/^a=candidate:/gm)?.length ?? 0, configTurn:pc.getConfiguration().iceServers?.map((s: any)=>s.urls), localMedia:pc.localDescription?.sdp.match(/^m=/gm)?.length, remoteMedia:pc.remoteDescription?.sdp.match(/^m=/gm)?.length, senders:pc.getSenders().map((s: any)=>s.track?.kind), receivers:pc.getReceivers().map((r: any)=>r.track?.kind)})), iceErrors: (window as any).auditIceErrors, contextState: (window as any).auditContext?.state, hasStream: Boolean((window as any).auditManager?.getMainStream()), trace: (window as any).audioTrace?.slice(-3) })).catch(() => null))) }, null, 2));
   await browser.close(); await hub.close(); hub.io.close(); runtime.stop(); await vite.close();
   localProxy.closeAllConnections(); await new Promise<void>(r => localProxy.close(() => r()));
   await new Promise<void>(r => server.close(() => r()));

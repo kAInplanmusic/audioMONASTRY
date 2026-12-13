@@ -742,7 +742,7 @@ class WebRTCManager {
         await pc.setRemoteDescription(new RTCSessionDescription(withMusicOpus(data.offer)));
         const answer = withMusicOpus(await pc.createAnswer());
         await pc.setLocalDescription(answer);
-        this.socket.emit('answer', { target: data.sender, answer });
+        this.socket?.emit('answer', { target: data.sender, answer });
       } catch (e) {
         console.warn('[webrtc] Offer/Answer fehlgeschlagen:', (e as Error).message);
         this.reportConnectionError('Main-Verbindung konnte nicht ausgehandelt werden.');

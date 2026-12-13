@@ -303,20 +303,15 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 - [ ] **[B] `sfu.<domain>`:** DNS-Record und Zertifikat auf sfu-1 für HTTPS-Signalisierung (sonst blockt der Browser Mixed Content).
 - [ ] **[B] Repo-Secrets `SB_URL` und `SB_SERVICE_ROLE`** anlegen, damit der nächtliche RLS-Abgleich wirklich läuft (Nightly reicht sie seit 2026-12-02 durch).
 - [ ] **[A] Migration 017 einspielen** (`npm run supabase:apply`), sobald das Supabase-Projekt wieder aktiv ist (Stand 2026-12-02: pausiert).
-- [ ] **[A] Off-Site-Backup:** `node` fehlt auf dem Knoten; `scripts/r2-backup.mjs` von einem Rechner mit Node aus fahren oder Node bereitstellen.
-- [ ] **[A] TURN über TLS** (Zertifikat per Caddy DNS-01) einplanen; heute `--no-tls` (Restrisiko im OPS_RUNBOOK).
+- [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1 (`bash scripts/r2-backup-run.sh --check` → `docker:…`, danach Upload + Restore mit gleichem SHA-256).
+- [ ] **[B] TURN über TLS umsetzen:** Sechs-Schritte-Plan steht seit 2026-12-13 in `docs/OPS_RUNBOOK.md` (Restrisiken → „TURN ohne TLS“); der Server akzeptiert `turns:` bereits. Braucht DNS `turn.<domain>`, Zertifikat auf sfu-1 und eine Firewall-Regel (Betreiber).
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] Toter Code laut knip (`npm run check:deadcode`):** zuletzt 342 ungenutzte Exporte, 173 ungenutzte Typen, 3 doppelte Exporte (`PianoRollTerminal`, `PianoRoll`, `TICKS_PER_16TH`), 3 nicht auflösbare Importe in `scripts/ice-recovery-live-proof.mjs` und `scripts/webgpu-live-proof.mjs`. (Ungenutzte *Dateien* sind seit 2026-12-02 bei 0.)
-- [ ] **[A] deep-audit (`npm run audit:deep:static`):** 91 Befunde, keiner kritisch (50 Duplikate, 35 ungenutzte Variablen, 3 `exhaustive-deps`); Gate rot nur wegen `project-gate`.
-- [ ] **[A] Cloud-Health-Schreibprobe** auf einen authentifizierten POST verlegen (`server/routes/cloudRoutes.ts:36`, TODO im Code).
-- [ ] **[A] WAN-Testläufer** (`tests/wan-test.runner.ts`): CDP-Drosselung ist seit `a507bd4` eingebaut, aber nicht lauffähig: `applyNetworkThrottling()` greift auf `context.pages()[0]` zu, bevor eine Seite existiert; Durchsatz `Mbit × 10⁶` wird als Byte/s übergeben (8× zu schnell); feste Produktions-IP; Paketverlust nicht emuliert; der Läufer wird von keiner Suite aufgerufen.
-- [ ] **[B] TypeScript `strict`/`strictNullChecks`:** Stufenplan (zuerst `server/` und neue Module) oder bewusste Entscheidung dagegen dokumentieren.
+- [ ] **[A] Toter-Code-Rest (`npm run check:deadcode`):** am 2026-12-13 von 342 Exporten + 173 Typen auf 7 Exporte + 10 Typen abgebaut. Der Rest ist API, die noch angeschlossen werden soll (`AudioDeviceManager` mit Typen, `useSession`, `eqPluginBands`/`EQ_PLUGIN_GAIN_LIMIT_DB` für Paket A in 2.4, `uploadSampleBlobToCloud`, `categoryOf`, `IComputeJob`/`ComputeMode`, `AudioExportFormat`): je anschließen oder löschen.
+- [ ] **[A] Duplikate laut deep-audit (`npm run audit:deep:static`, grün):** 50 jscpd-Funde, keiner kritisch; die ungenutzten Variablen sind seit 2026-12-13 weg.
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[A] E2E-Ausbau** (`docs/AUDIO_FLOW_TESTPLAN.md` §7): Audio-Messung per `OfflineAudioContext` statt DOM, Netz-Profile als Fixture (offline, 1 Mbit/s, 10 % Verlust), Geräte-Matrix WebKit/Firefox mit Fake-Media, Unterbrechungen auf realen Geräten als Nachtlauf; zusätzlich einen Zwei-Kontext-Kollaborations-Smoke in Nightly (heute in CI nur `audio-smoke.spec.ts`).
-- [ ] **[A] Messzahlen datieren:** README-Zahlen und `docs/PERFORMANCE_BUDGETS_2026.md` widersprechen sich zeitlich unmarkiert.
-- [ ] **[A] Worklet-Integrität:** echte SHA-256 je Worklet im Build erzeugen und im Loader prüfen (Platzhalter-Hashes sind seit 2026-12-02 entfernt, eine Prüfung gibt es nicht).
+- [ ] **[A] E2E-Ausbau** (`docs/AUDIO_FLOW_TESTPLAN.md` §7): Audio-Messung per `OfflineAudioContext` statt DOM, weitere Netz-Profile (offline, 1 Mbit/s; Paketverlust kann CDP nicht, braucht netem) – vier WAN-Profile laufen seit 2026-12-13 in `tests/e2e/wan.spec.ts` (`npm run test:e2e:wan`), Geräte-Matrix WebKit/Firefox mit Fake-Media, Unterbrechungen auf realen Geräten als Nachtlauf; zusätzlich einen Zwei-Kontext-Kollaborations-Smoke in Nightly (heute in CI nur `audio-smoke.spec.ts`).
 
 ## 8. Handprüfungen (nur mit Menschen oder Hardware möglich)
 
@@ -324,7 +319,7 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 - [ ] **[B] Physische Hardware:** Xonar U7, 2.1-System, MIDI-Controller.
 - [ ] **[B] Hörqualität** der V2-Drum-/Synth-Stimmen.
 - [ ] **[B] GPU-Live-Kosten und Langzeitverhalten** bei Vollbetrieb.
-- [ ] **[B] Cookie-Sicherheit im Portal-Worker** (HttpOnly/Secure/SameSite).
+- [ ] **[B] Cookie-Sicherheit im Portal-Worker – Restbefund F-1:** Attribute (HttpOnly, Secure, SameSite=Lax, Path=/, kein Domain) und Signaturprüfung (jetzt zeitkonstant) sind seit 2026-12-13 in `tests/portalWorkerCookies.test.ts` belegt. Offen: im Standardmodus trägt das Cookie den Master-Token; `STUDIO_SESSION_MODE=session` mit gleichem `SESSION_SECRET` in Worker und app-1 setzen und im Browser prüfen (Achtung: `install-idle-shutdown.sh` kann auf dem App-Knoten ein eigenes `SESSION_SECRET` erzeugen).
 - [ ] **[B] Geschmack der Visuals** (Session-Ende-Umfrage).
 - [ ] **[B] Physische Monitorlatenz < 20 ms** mit kalibriertem Loopback; PA-Latenz nicht aus RTP/JS-Uhren ableiten.
 

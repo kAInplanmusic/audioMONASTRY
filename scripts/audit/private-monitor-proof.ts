@@ -101,13 +101,13 @@ try{
    const ctx=new AudioContext();await ctx.resume();const analyser=ctx.createAnalyser();analyser.fftSize=1024;
    const sink=ctx.createGain();sink.gain.value=0;analyser.connect(sink);sink.connect(ctx.destination);
    const state=window as any;state.manager=manager;state.context=ctx;state.analyser=analyser;state.monitorErrors=[];state.deliveries=0;
-   state.monitor=new PrivateMonitorTransport({sendSignal:signal=>manager.sendMonitorSignal(signal),subscribeSignals:listener=>manager.addMonitorSignalListener(listener),getRtcConfiguration:()=>rtcConfig,
-    onAudioStream:stream=>{
+   state.monitor=new PrivateMonitorTransport({sendSignal:(signal: any)=>manager.sendMonitorSignal(signal),subscribeSignals:(listener: any)=>manager.addMonitorSignalListener(listener),getRtcConfiguration:()=>rtcConfig,
+    onAudioStream:(stream: any)=>{
      state.remoteSource?.disconnect();state.remoteSource=null;state.remoteStream=stream;
      if(!stream)return;
      state.deliveries++;const audio=document.createElement('audio');audio.muted=true;audio.srcObject=stream;document.body.appendChild(audio);void audio.play().catch(e=>state.monitorErrors.push(e.name));
      state.remoteSource=ctx.createMediaStreamSource(stream);state.remoteSource.connect(analyser);
-    },onError:error=>state.monitorErrors.push(error.message)});
+    },onError:(error: any)=>state.monitorErrors.push(error.message)});
   });
   await page.waitForFunction(()=>Boolean((window as any).manager?.mainOutOwnerId),undefined,{timeout:15000});
  }
@@ -125,16 +125,16 @@ try{
   const state=window as any,started=performance.now(),trace:{ms:number;rms:number}[]=[],values=new Float32Array(1024);
   while(performance.now()-started<5000){state.analyser.getFloatTimeDomainData(values);trace.push({ms:performance.now()-started,rms:Math.sqrt(values.reduce((n,v)=>n+v*v,0)/values.length)});await new Promise(r=>setTimeout(r,20));}
   const rows:Record<string,unknown>[]=[];
-  for(const peer of state.monitor.peers.values()){const stats=await peer.pc.getStats();stats.forEach(r=>{if(['inbound-rtp','outbound-rtp'].includes(r.type))rows.push(Object.fromEntries(['type','kind','packetsReceived','packetsSent','bytesReceived','bytesSent','totalSamplesReceived','concealedSamples','totalAudioEnergy'].filter(k=>r[k]!==undefined).map(k=>[k,r[k]])));});}
-  return {userId:state.manager.userId,durationMs:performance.now()-started,rmsMean:trace.reduce((n,x)=>n+x.rms,0)/trace.length,rmsMin:Math.min(...trace.map(x=>x.rms)),rmsMax:Math.max(...trace.map(x=>x.rms)),samples:trace.length,trace,rows,trackKinds:state.remoteStream.getTracks().map(t=>t.kind),directions:[...state.monitor.peers.values()].flatMap(p=>p.pc.getTransceivers().map(t=>t.direction)),errors:state.monitorErrors};
+  for(const peer of state.monitor.peers.values()){const stats=await peer.pc.getStats();stats.forEach((r: any)=>{if(['inbound-rtp','outbound-rtp'].includes(r.type))rows.push(Object.fromEntries(['type','kind','packetsReceived','packetsSent','bytesReceived','bytesSent','totalSamplesReceived','concealedSamples','totalAudioEnergy'].filter(k=>r[k]!==undefined).map(k=>[k,r[k]])));});}
+  return {userId:state.manager.userId,durationMs:performance.now()-started,rmsMean:trace.reduce((n,x)=>n+x.rms,0)/trace.length,rmsMin:Math.min(...trace.map(x=>x.rms)),rmsMax:Math.max(...trace.map(x=>x.rms)),samples:trace.length,trace,rows,trackKinds:state.remoteStream.getTracks().map((t: any)=>t.kind),directions:[...state.monitor.peers.values()].flatMap(p=>p.pc.getTransceivers().map((t: any)=>t.direction)),errors:state.monitorErrors};
  })));
- const owner=await pages[0].evaluate(()=>{const s=window as any;const result={peerCount:s.monitor.peers.size,directions:[...s.monitor.peers.values()].flatMap(p=>p.pc.getTransceivers().map(t=>t.direction)),mainOutStreamExists:!!s.manager.getMainStream(),borrowedTrackStates:s.fixtureStream.getAudioTracks().map(t=>t.readyState),errors:s.monitorErrors};s.monitor.dispose();return{...result,borrowedTrackStatesAfterDispose:s.fixtureStream.getAudioTracks().map(t=>t.readyState)};});
+ const owner=await pages[0].evaluate(()=>{const s=window as any;const result={peerCount:s.monitor.peers.size,directions:[...s.monitor.peers.values()].flatMap(p=>p.pc.getTransceivers().map((t: any)=>t.direction)),mainOutStreamExists:!!s.manager.getMainStream(),borrowedTrackStates:s.fixtureStream.getAudioTracks().map((t: any)=>t.readyState),errors:s.monitorErrors};s.monitor.dispose();return{...result,borrowedTrackStatesAfterDispose:s.fixtureStream.getAudioTracks().map((t: any)=>t.readyState)};});
  const sources=['src/core/audio/monitor/privateMonitorTransport.ts','src/utils/WebRTCManager.ts','server/monitorSignaling.ts','server/realtime.ts'];
  report={scope:'four local browser contexts, private headphone transport fixed oscillator fixture; not B3, WAN, PA or AI inference',mode:'private-monitor-loopback-proof',hostname:hostname(),at:new Date().toISOString(),commitBase:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),sourceHashes:Object.fromEntries(sources.map(path=>[path,createHash('sha256').update(readFileSync(path)).digest('hex')])),browserVersion:browser.version(),inventory,owner,measurements,errors,directory};
  writeFileSync(join(directory,'private-monitor-proof.json'),JSON.stringify(report,null,2),{mode:0o600});
  console.log(JSON.stringify({...report,measurements:measurements.map(({trace:_trace,...result})=>result)},null,2));
  assert.equal(owner.peerCount,3);assert.ok(owner.directions.every(x=>x==='sendonly'));assert.equal(owner.mainOutStreamExists,false);
- assert.ok(owner.borrowedTrackStatesAfterDispose.every(x=>x==='live'));
+ assert.ok(owner.borrowedTrackStatesAfterDispose.every((x: any)=>x==='live'));
  for(const row of measurements){assert.ok(row.rmsMean>0);assert.ok(row.durationMs>=5000);assert.ok(row.rows.some(x=>x.type==='inbound-rtp'&&Number(x.packetsReceived)>0));assert.deepEqual(row.trackKinds,['audio']);assert.ok(row.directions.every(x=>x==='recvonly'));assert.deepEqual(row.errors,[]);}
  assert.deepEqual(errors,[]);
 } catch(error){writeFileSync(join(directory,'failure.json'),JSON.stringify({error:error instanceof Error?error.stack:String(error),errors,report},null,2),{mode:0o600});throw error;}

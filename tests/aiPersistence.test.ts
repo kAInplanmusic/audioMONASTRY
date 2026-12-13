@@ -131,7 +131,7 @@ describe('AI-Supabase-Persistenz (AITodo Phase 12, gemockt)', () => {
 describe('AI-P1-007 · loadEvaluations + Supabase-URL-Alias', () => {
   afterEach(() => setAiPersistenceClientForTests(null));
 
-  function createReadClient(rows: unknown[], error: unknown = null, calls: Array<{ table: string; filters: Array<[string, unknown]> }> = []) {
+  function createReadClient(rows: unknown[] | null, error: unknown = null, calls: Array<{ table: string; filters: Array<[string, unknown]> }> = []) {
     const chain: Record<string, unknown> = {};
     const entry = { table: '', filters: [] as Array<[string, unknown]> };
     chain.select = () => chain;

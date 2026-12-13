@@ -597,7 +597,7 @@ class AudioEngine {
     const wanted = Tone.getContextOptions();
     const desired = { sampleRate: wanted.sampleRate ?? null, latencyHint: wanted.latencyHint ?? null };
     const info = Tone.activeAudioContextInfo();
-    const active = info ? { sampleRate: info.sampleRate, latencyHint: info.latencyHint, optionsRejected: info.optionsRejected } : null;
+    const active = info ? { sampleRate: info.sampleRate, latencyHint: info.latencyHint ?? null, optionsRejected: info.optionsRejected } : null;
     const restartRequired = active !== null
       && ((desired.sampleRate !== null && active.sampleRate !== desired.sampleRate)
         || active.latencyHint !== desired.latencyHint);
@@ -1616,7 +1616,7 @@ class AudioEngine {
         this.drumBufferPromises.set(key, pending);
       }
       try {
-        buffer = await pending;
+        buffer = (await pending) ?? undefined;
       } finally {
         this.drumBufferPromises.delete(key);
       }
@@ -2938,7 +2938,7 @@ class AudioEngine {
     this.ensureInitialized();
     this.ensureChannelNode(track);
     const source = this.channelStrip.panNode(track);
-    if (!source) return false;
+    if (!source?.connect) return false;
     const previous = this.spatialTapTargets.get(track);
     if (previous === target) return true;
     if (target) {
@@ -2949,7 +2949,7 @@ class AudioEngine {
       this.spatialTapTargets.delete(track);
     }
     if (previous) {
-      try { source.disconnect(previous); } catch { /* alter Tap bereits entfernt */ }
+      try { source.disconnect?.(previous); } catch { /* alter Tap bereits entfernt */ }
     }
     return true;
   }

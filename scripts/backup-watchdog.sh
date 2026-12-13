@@ -22,10 +22,10 @@ JSON=0
 
 log() { [[ "$JSON" == "1" ]] || echo "[watchdog $(date -Is)] $*"; }
 
-command -v node >/dev/null 2>&1 || { echo "[watchdog FEHLER] node fehlt" >&2; exit 2; }
+bash scripts/r2-backup-run.sh --check >/dev/null || { echo "[watchdog FEHLER] weder node noch App-Image fuer r2-backup" >&2; exit 2; }
 
 newest_age_h() {  # $1 = prefix  -> gibt Alter in Stunden aus ("-1" wenn leer)
-  node scripts/r2-backup.mjs list "$1" 2>/dev/null \
+  bash scripts/r2-backup-run.sh list "$1" 2>/dev/null \
     | awk -v p="$1" '$1 ~ "^"p {print $1, $NF}' \
     | sort -k2 \
     | tail -1 \
@@ -41,7 +41,7 @@ newest_age_h() {  # $1 = prefix  -> gibt Alter in Stunden aus ("-1" wenn leer)
 # Alter aus der Zusammenfassungszeile ziehen ist unzuverlaessig -> direkt rechnen.
 age_of_prefix() {
   local prefix="$1" line latest
-  latest="$(node scripts/r2-backup.mjs list "$prefix" 2>/dev/null | awk -v p="$prefix" '$1 ~ "^"p {print $NF}' | sort | tail -1)"
+  latest="$(bash scripts/r2-backup-run.sh list "$prefix" 2>/dev/null | awk -v p="$prefix" '$1 ~ "^"p {print $NF}' | sort | tail -1)"
   if [[ -z "$latest" ]]; then echo -1; return; fi
   local epoch
   epoch="$(date -d "$latest" +%s 2>/dev/null || echo 0)"

@@ -516,28 +516,32 @@ erreichbar. Nachgemessen: `anon_lesen_tabellen = 2`.
 typecheck → lint → test → test:python → security → audio:gate → check:deadfiles → audit:deep:static
 ```
 
-Gemessener Stand **2026-09-23** (dieser Zweig):
+Gemessener Stand: jede Zeile trägt ihr Messdatum. Nicht neu gemessene Zeilen bleiben mit
+ihrem alten Datum stehen, statt stillschweigend als aktuell zu gelten.
 
-| Prüfung | Ergebnis |
-|---|---|
-| `tsc --noEmit` | **0 Fehler** |
-| `eslint . --max-warnings=0` | **0 Fehler** |
-| `vitest run` | **284/284 Dateien, 2 169/2 169 Tests** |
-| `npm run verify` (vollständig) | **exit 0** |
-| `knip --include files,dependencies` | keine unerreichbaren Dateien, keine ungenutzten Pakete |
-| Grenzprüfung der Schnittstellen | 422 Dateien, 0 Verstöße |
-| `npm audit` | 0 blockierende Befunde |
-| Audio-Gate | I = −12,0 LUFS · TPK = −8,4 dBTP |
-| `proof:ffmpeg-whitelist` | 6/6, inkl. Gegenprobe |
-| `test:python:master` | 10/10 |
-| `tests/legalPages.test.ts` | 18/18 |
+| Prüfung | Ergebnis | gemessen |
+|---|---|---|
+| `tsc --noEmit` | **0 Fehler** | 2026-12-13 |
+| `eslint . --max-warnings=0` | **0 Fehler** | 2026-12-13 |
+| `vitest run` | **540/540 Dateien, 4 385/4 385 Tests** | 2026-12-13 |
+| `npm run verify` (vollständig) | **exit 0** | 2026-09-23 (seitdem nur Einzel-Gates, s. Zeilen) |
+| `knip --include files,dependencies` | keine unerreichbaren Dateien, keine ungenutzten Pakete | 2026-12-13 |
+| Grenzprüfung der Schnittstellen | 593 Dateien, 0 Verstöße | 2026-12-13 |
+| `npm audit` | 0 Befunde | 2026-12-13 |
+| Audio-Gate | I = −11,8 LUFS · TPK = −8,0 dBTP | 2026-12-13 |
+| `audit:rt:gate` | 20/20 Grenzen | 2026-12-13 |
+| Bundle-Startlast (`check:bundle`) | 1,29 MB eager (Warn 1,50 / Fail 2,00 MB) | 2026-12-13 |
+| `proof:ffmpeg-whitelist` | 6/6, inkl. Gegenprobe | 2026-09-23 |
+| `test:python:master` | 10/10 | 2026-09-23 |
+| `tests/legalPages.test.ts` | 18/18 | 2026-09-23 |
 
-**Warum das Totcode-Gate nur Dateien und Pakete prüft:** der vollständige knip-Bericht trägt
-zusätzlich ~199 ungenutzte Exporte und ~90 ungenutzte Typen. Das ist ein Kaskadenthema
-(`QUAL-P2-003`) und würde als Freigabekriterium dauerhaft rot stehen — ein Gate, das immer rot
-ist, wird ignoriert. Der vollständige Bericht bleibt mit `npm run check:deadcode` abrufbar.
+**Warum das Totcode-Gate nur Dateien und Pakete prüft:** der vollständige knip-Bericht
+(`npm run check:deadcode`) trug lange Hunderte ungenutzte Exporte (2026-09-23: ~199 + ~90 Typen;
+2026-12-02: 342 + 173). Am 2026-12-13 abgebaut auf **7 Exporte + 10 Typen**; ein dauerhaft rotes Gate
+würde ignoriert, deshalb bleibt der volle Bericht Abrufwerkzeug und kein Freigabekriterium.
 
-**Bekannte Warnung:** `jscpd` meldet 4 Duplikate. Sie sind bekannt und nicht blockierend.
+**Bekannte Warnung:** `jscpd` meldet Duplikate (2026-12-13: 50 Befunde im `audit:deep:static`,
+keiner kritisch). Sie sind nicht blockierend.
 
 ---
 
@@ -609,5 +613,5 @@ Erfahrung gemacht, dass eine grüne Prüfung und eine wahre Aussage nicht dassel
 `docs/HETZNER_DEPLOY.md`, `docs/PERFORMANCE_BUDGETS_2026.md`,
 `docs/QUALITY_TOOLING_2026.md`, `docs/LICENSE_EXTERNAL_RESOURCES.md`
 
-**Zahlen in diesem Dokument** sind am 2026-09-23 gemessen. Steht irgendwo eine Zahl ohne
+**Zahlen in diesem Dokument** tragen ihr Messdatum (Prüftabelle oben: je Zeile). Steht irgendwo eine Zahl ohne
 Belegweg, ist sie zu prüfen, nicht zu glauben.

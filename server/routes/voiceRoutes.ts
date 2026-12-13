@@ -505,8 +505,8 @@ function cleanVoiceText(raw: unknown, max = 500): string {
  * Schema) - er liegt deshalb genau einmal hier.
  */
 function buildMusicGenRequest(data: {
-  prompt: string;
-  durationSeconds: number;
+  prompt?: string;
+  durationSeconds?: number;
   style?: string;
   bpm?: number;
 }) {
