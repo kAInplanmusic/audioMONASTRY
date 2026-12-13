@@ -52,7 +52,7 @@ Reproduzierbarer Aufruf, für `AAAA` und `CNAME` analog:
 
 ```sh
 LD_LIBRARY_PATH=/workspace/work/a1-dig/root/usr/lib/x86_64-linux-gnu \
-  /workspace/work/a1-dig/root/usr/bin/dig +time=2 +tries=1 +short A hallerbans.de
+  /workspace/work/a1-dig/root/usr/bin/dig +time=2 +tries=1 +short A audiomonastry.de
 ```
 
 Der DNS-Scope ist ein konservatives Superset: alle zum Zeitpunkt der
@@ -78,11 +78,11 @@ Diese Supersetnamen sind keine behaupteten Produktionsendpunkte.
 
 | DNS-Endpunkt | beobachtetes A | AAAA | CNAME | Beleg |
 | --- | --- | --- | --- | --- |
-| hallerbans.de | 104.21.78.253; 172.67.138.231 | 2606:4700:3034::ac43:8ae7; 2606:4700:3037::6815:4efd | unbekannt (NOTIMP) | R2-A1-DNS-1257 |
-| www.hallerbans.de | 104.21.78.253; 172.67.138.231 | 2606:4700:3034::ac43:8ae7; 2606:4700:3037::6815:4efd | unbekannt (NOTIMP) | R2-A1-DNS-2919 |
-| origin.hallerbans.de | 135.181.111.103 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-1865 |
-| sfu.hallerbans.de | 135.181.251.14 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-2424 |
-| master.hallerbans.de | 77.42.8.166 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-1598 |
+| audiomonastry.de | 104.21.78.253; 172.67.138.231 | 2606:4700:3034::ac43:8ae7; 2606:4700:3037::6815:4efd | unbekannt (NOTIMP) | R2-A1-DNS-1257 |
+| www.audiomonastry.de | 104.21.78.253; 172.67.138.231 | 2606:4700:3034::ac43:8ae7; 2606:4700:3037::6815:4efd | unbekannt (NOTIMP) | R2-A1-DNS-2919 |
+| origin.audiomonastry.de | 135.181.111.103 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-1865 |
+| sfu.audiomonastry.de | 135.181.251.14 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-2424 |
+| master.audiomonastry.de | 77.42.8.166 | Resolver: NXDOMAIN | unbekannt (NOTIMP) | R2-A1-DNS-1598 |
 
 Jeder Kandidat wurde per `dig +short` für A, AAAA und CNAME abgefragt.
 Zusätzliche `+noall +comments`-Abfragen bewahren die DNS-Statusheader, da

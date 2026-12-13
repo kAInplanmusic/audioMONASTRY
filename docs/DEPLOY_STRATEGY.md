@@ -114,7 +114,7 @@ python3 scripts/hetzner/restore-from-snapshots.py
 ```
 
 Danach `DEPLOY_HOST=<ip>` in `.env.deploy` eintragen und den A-Record der Ziel-Domain
-auf die IP setzen (`scripts/hetzner/cf-dns-ensure.py`). **HTTPS/Mikrofon am iPhone
+auf die IP setzen (`scripts/production/wire-dns.py`, Hetzner DNS). **HTTPS/Mikrofon am iPhone
 braucht die echte Domain** – ohne sie kein `getUserMedia` außerhalb von localhost.
 
 **TLS-Modus und DNS müssen zusammenpassen** (der Preflight prüft es):

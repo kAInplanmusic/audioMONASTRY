@@ -56,7 +56,7 @@ class IdlePolicyTests(unittest.TestCase):
     def test_public_authenticated_signal_uses_thirty_minute_boundary(self):
         with patch.object(idle,'http_json',return_value=(200,{'verdict':'idle'})) as call:
             self.assertEqual('idle',idle.idle_signal('1.1.1.1','test-auth')[0])
-        self.assertEqual('https://hallerbans.de/api/idle-signal?thresholdSec=1800',call.call_args.args[0])
+        self.assertEqual('https://audiomonastry.de/api/idle-signal?thresholdSec=1800',call.call_args.args[0])
         self.assertEqual({'x-studio-token':'test-auth'},call.call_args.args[1])
 
     def test_missing_app_cleans_up_other_roles_after_thirty_minute_grace(self):

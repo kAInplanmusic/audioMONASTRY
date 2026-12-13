@@ -229,7 +229,6 @@ describe('RT-AUDIT-P1-014-F1 · keine Cloud-AI-Secrets in der Knoten-Provisionie
   const DEPLOY_FILES = [
     'services/portal-worker/src/index.js',
     'services/portal-worker/wrangler.toml',
-    'scripts/hetzner/fix-fleet-20261006.sh',
   ];
   const REMOVED_KEYS = [
     'REPLICATE_API_TOKEN', 'HF_API_KEY', 'GROQ_API_KEY', 'MISTRAL_API_KEY', 'OPENAI_API_KEY',

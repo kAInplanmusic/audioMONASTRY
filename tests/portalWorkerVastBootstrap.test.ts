@@ -21,7 +21,7 @@ describe('Portal cold start uses the migrated application configuration', () => 
   });
   it('passes only the public Supabase values into the frontend build and retains the SFU URL', () => {
     const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_PUB: 'public-anon',
-      SUPABASE_SERVICE_ROLE: 'private-service-role', SFU_SIGNALING_URL: 'https://sfu.hallerbans.de' };
+      SUPABASE_SERVICE_ROLE: 'private-service-role', SFU_SIGNALING_URL: 'https://sfu.audiomonastry.de' };
     const app = parsed(env, 'app');
     expect(app.VITE_SUPABASE_URL).toBe(env.SUPABASE_URL);
     expect(app.VITE_SB_URL).toBe(env.SUPABASE_URL);
@@ -48,9 +48,9 @@ describe('New-domain routing and dynamic service DNS', () => {
   afterEach(() => vi.unstubAllGlobals());
   it('redirects www to the canonical HTTPS origin without waking a fleet', async () => {
     const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
-    const res = await portalWorker.fetch(new Request('https://www.hallerbans.de/portal?next=studio'), {});
+    const res = await portalWorker.fetch(new Request('https://www.audiomonastry.de/portal?next=studio'), {});
     expect(res.status).toBe(308);
-    expect(res.headers.get('location')).toBe('https://hallerbans.de/portal?next=studio');
+    expect(res.headers.get('location')).toBe('https://audiomonastry.de/portal?next=studio');
     expect(fetch).not.toHaveBeenCalled();
   });
   it('creates service DNS only from observed service IPs, without proxying media traffic', async () => {
@@ -70,8 +70,8 @@ describe('New-domain routing and dynamic service DNS', () => {
     });
     expect(result.ok).toBe(true);
     expect(created).toEqual([
-      { type: 'A', name: 'sfu.hallerbans.de', content: '198.51.100.7', proxied: false, ttl: 300 },
-      { type: 'A', name: 'master.hallerbans.de', content: '203.0.113.8', proxied: false, ttl: 300 },
+      { type: 'A', name: 'sfu.audiomonastry.de', content: '198.51.100.7', proxied: false, ttl: 300 },
+      { type: 'A', name: 'master.audiomonastry.de', content: '203.0.113.8', proxied: false, ttl: 300 },
     ]);
   });
 });
@@ -84,7 +84,7 @@ describe('Portal login round trip', () => {
       SESSION_SECRET: 'test-only-session-key', HCLOUD_TOKEN: 'test-only-hcloud', STUDIO_ACCESS_TOKEN: 'test-only-studio' };
     const provider = vi.fn(async () => Response.json({ servers: [] }));
     vi.stubGlobal('fetch', provider);
-    const login = await portalWorker.fetch(new Request('https://hallerbans.de/api/login', {
+    const login = await portalWorker.fetch(new Request('https://audiomonastry.de/api/login', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ user: env.ADMIN_USER, pass: env.ADMIN_PASSWORD }),
     }), env);
@@ -94,7 +94,7 @@ describe('Portal login round trip', () => {
     expect(cookies.every((cookie) => cookie.includes('HttpOnly') && cookie.includes('Secure'))).toBe(true);
     expect(provider).not.toHaveBeenCalled();
     const cookie = cookies.find((value) => value.startsWith('portal='))!.split(';')[0];
-    const status = await portalWorker.fetch(new Request('https://hallerbans.de/api/status', { headers: { cookie } }), env);
+    const status = await portalWorker.fetch(new Request('https://audiomonastry.de/api/status', { headers: { cookie } }), env);
     const result = await status.json();
     expect(result.locked).not.toBe(true);
     expect(result.state).toBe('off');

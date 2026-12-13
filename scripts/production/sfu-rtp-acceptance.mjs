@@ -5,7 +5,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 const token = process.env.STUDIO_ACCESS_TOKEN;
 if (!token || token.length < 32) throw new Error('RTP_STUDIO_AUTH_MISSING');
 const bundle = await readFile('public/sfu-rtp-test.js','utf8');
-const virtual = 'https://hallerbans.de/__production-rtp-acceptance';
+const virtual = 'https://audiomonastry.de/__production-rtp-acceptance';
 const session = 'production-rtp-' + process.env.GITHUB_RUN_ID;
 const proxyUrl=process.env.HTTPS_PROXY || process.env.https_proxy;
 const report = { stage:'failed', commit:process.env.GITHUB_SHA, producers:[], consumers:[], echo:null,
@@ -26,11 +26,11 @@ async function open(mode, producerId) {
       failureCode:/^net::[A-Z_0-9]+$/.test(failure) ? failure : 'NETWORK_FAILURE'});
   });
   page.on('response',response=>{
-    if (new URL(response.url()).hostname === 'sfu.hallerbans.de') network.push({
+    if (new URL(response.url()).hostname === 'sfu.audiomonastry.de') network.push({
       httpStatus:response.status(),method:response.request().method(),
       allowOrigin:response.headers()['access-control-allow-origin'] ?? null});
   });
-  const response = await context.request.get('https://hallerbans.de/api/sfu-ticket?sessionId='+encodeURIComponent(session),{
+  const response = await context.request.get('https://audiomonastry.de/api/sfu-ticket?sessionId='+encodeURIComponent(session),{
     headers:{'x-studio-token':token,'User-Agent':'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'}});
   if (!response.ok()) throw new Error('RTP_TICKET_FAILED');
   const issued = await response.json();
@@ -40,7 +40,7 @@ async function open(mode, producerId) {
   await page.route(virtual+'**',route=>route.fulfill({status:200,contentType:'text/html',
     body:'<!doctype html><body><script>'+bundle.replaceAll('</script','<\\/script')+'</script></body>'}));
   const url = new URL(virtual);
-  for (const [key,value] of Object.entries({server:'https://sfu.hallerbans.de',token:issued.ticket,session,mode,
+  for (const [key,value] of Object.entries({server:'https://sfu.audiomonastry.de',token:issued.ticket,session,mode,
     ...(producerId ? {producerId} : {})})) url.searchParams.set(key,value);
   phase='navigation';
   await page.goto(url.toString(),{waitUntil:'domcontentloaded',timeout:20000});

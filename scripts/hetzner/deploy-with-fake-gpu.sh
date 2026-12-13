@@ -26,7 +26,7 @@ cd "$(dirname "$0")/../.."
 if [[ -f .env.deploy ]]; then set -a; . ./.env.deploy; set +a; fi
 
 SSH_KEY="${DEPLOY_SSH_KEY:-$HOME/.ssh/id_ed25519}"
-DOMAIN="${DEPLOY_DOMAIN:-hallerbans.de}"
+DOMAIN="${DEPLOY_DOMAIN:-audiomonastry.de}"
 APP_URL="https://$DOMAIN"
 
 # Fake-Pod Konfiguration

@@ -8,7 +8,7 @@
 #   3. Cross-Node-Firewall-Regeln auf die AKTUELLEN Knoten-IPs abgleichen
 #      (INFRA-HETZNER-014; abschaltbar: FLEET_FIREWALL_ENSURE=0)
 #   4. Auf Cloud-Init/SSH warten
-#   5. app-1 deployen (Caddy + App + Signaling, HTTPS via hallerbans.de)
+#   5. app-1 deployen (Caddy + App + Signaling, HTTPS via audiomonastry.de)
 #   6. sfu-1 (Mediasoup + master-player), edge-1 (NUR Monitoring-Stack)
 #      (v2, 4-Rollen-Layout: app/sfu/media/edge — ai und master entfallen,
 #       AI_MODE=off; der master-player laeuft auf dem sfu-Knoten mit)
@@ -46,7 +46,7 @@ cd "$(dirname "$0")/../.."
 if [[ -f .env.deploy ]]; then set -a; . ./.env.deploy; set +a; fi
 
 SSH_KEY="${DEPLOY_SSH_KEY:-$HOME/.ssh/id_ed25519}"
-DOMAIN="${DEPLOY_DOMAIN:-hallerbans.de}"
+DOMAIN="${DEPLOY_DOMAIN:-audiomonastry.de}"
 APP_URL="https://$DOMAIN"
 
 # PERF-P1-005 (2026-09-21): der Image-Weg des App-Deploys (Schritt 5).
@@ -315,19 +315,10 @@ done
 # will, setzt DEPLOY_SYNC_ENV=1 in der Umgebung dieses Skripts.
 step "5/9 app-1 deployen (Caddy + App + Signaling, HTTPS)"
 echo "  .env-Sync: DEPLOY_SYNC_ENV=${DEPLOY_SYNC_ENV:-0} (0 = Knoten-.env des Portal-Workers bleibt)"
-# INFRA-HETZNER-019-Fix (gemessen 2026-10-20): deploy.sh ruft compose up mit
-# caddy auf - auf einem FRISCHEN Knoten existiert das Caddy-DNS-Image noch
-# NICHT. Der Compose-Start schlaegt dann fehl ('pull access denied'). Deshalb:
-# Caddy-DNS-Image VOR deploy.sh bauen (auf app-1; die anderen Knoten in 5b).
-echo "  Caddy-DNS-Image auf app-1 bauen (VOR deploy)..."
-ssh_host "$APP_IP" "cd /opt/audiomonastry && mkdir -p .caddybuild && cat > .caddybuild/Dockerfile <<'DOCKER'
-FROM caddy:2.9-builder AS builder
-RUN xcaddy build --with github.com/caddy-dns/cloudflare
-FROM caddy:2.9-alpine
-COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-DOCKER
-cd .caddybuild && docker build -t audiomonastry-caddy-dns:2.9 . 2>&1 | tail -3 && docker run --rm audiomonastry-caddy-dns:2.9 caddy list-modules 2>/dev/null | grep -q dns.providers.cloudflare && echo '  ✓ Caddy-Image bereit'" \
-    || echo "  ⚠ Caddy-Image-Bau fehlgeschlagen (Compose-Starts mit caddy scheitern)"
+# TLS-Terminator: Stock-Image caddy:2.9-alpine (ACME HTTP-01/TLS-ALPN,
+# Domain audiomonastry.de auf Hetzner DNS). Kein Cloudflare-DNS-Plugin-Build mehr.
+ssh_host "$APP_IP" "docker pull -q caddy:2.9-alpine >/dev/null && echo '  ✓ Caddy-Image bereit'" \
+    || echo "  ⚠ caddy:2.9-alpine nicht gezogen (Compose-Starts mit caddy scheitern)"
 
 echo "  Image-Weg: DEPLOY_REMOTE_BUILD=$DEPLOY_REMOTE_BUILD  ->  $DEPLOY_IMAGE_WEG"
 echo "    gemessen 2026-09-21: ~1 MB/s hoch, Transfer-Weg ~2,65 GB = 25-40 min;"
@@ -341,7 +332,7 @@ RSYNC_E="${RSYNC_E:-ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new}"
 if python3 scripts/hetzner/lib/env_token_override.py > /tmp/.token-override-app; then
   rsync -az -e "$RSYNC_E" /tmp/.token-override-app "root@$APP_IP:/tmp/.token-override"
   rm -f /tmp/.token-override-app
-  ssh_host "$APP_IP" 'cd /opt/audiomonastry && grep -vE "^(STUDIO_ACCESS_TOKEN|SCRAPE_TOKEN|AI_MODE|CF_DNS_API_TOKEN)=" .env > .env.tmp && cat /tmp/.token-override >> .env.tmp && mv .env.tmp .env && rm -f /tmp/.token-override'
+  ssh_host "$APP_IP" 'cd /opt/audiomonastry && grep -vE "^(STUDIO_ACCESS_TOKEN|SCRAPE_TOKEN|AI_MODE)=" .env > .env.tmp && cat /tmp/.token-override >> .env.tmp && mv .env.tmp .env && rm -f /tmp/.token-override'
   echo "  ✓ Deploy-Keys auf app-1 gesetzt"
 else
   echo "  ⚠ Token-Override nicht erzeugt" >&2
@@ -355,33 +346,16 @@ ensure_caddyfile "$APP_IP" "$(caddyfile_fuer_app "$APP_IP")" \
   || echo "  ⚠ Caddyfile auf app-1 nicht sichergestellt - der TLS-Terminator startet nicht (siehe oben)."
 
 
-# --- 5b. Caddy-Image bauen (INFRA-HETZNER-019, Henne-Ei) ----------------------
-# Das Image wird HIER gebaut, BEVOR die Compose-Starts es brauchen. Stand der Bau
-# nur in Schritt 9b/9, lief jeder Compose-Start mit caddy vorher ins Leere:
-#   'caddy Error pull access denied for audiomonastry-caddy-dns'
-# -> Schritt 7 (up -d caddy audiomonastry auf app-1 UND sfu-1) scheiterte, der
-# -> Container wurde nie erstellt, Schritt 9b baute das Image DANN erst und fand
-#    keinen Container ('Caddy-Container existiert nicht').
-# Das Image ist rollenunabhaengig (xcaddy + Cloudflare-DNS-Plugin).
-step "5b/9 Caddy-DNS-Image auf ALLEN Knoten bauen (Voraussetzung fuer die Compose-Starts)"
-# BEFUND 2026-10-06: Das Image wurde nur auf app-1 gebaut. sfu-1 und media-1
-# haben damit keinen lokalen Tag; jeder Compose-Start mit `caddy` bricht dort ab:
-#   'caddy Error pull access denied for audiomonastry-caddy-dns'
-# Das Image ist rollenunabhaengig (xcaddy + Cloudflare-DNS-Plugin) und wird daher
-# auf JEDEM Knoten gebaut, der den caddy-Service startet.
-build_caddy_image() {
-  ssh_host "$1" "cd /opt/audiomonastry && mkdir -p .caddybuild && cat > .caddybuild/Dockerfile <<'DOCKER'
-FROM caddy:2.9-builder AS builder
-RUN xcaddy build --with github.com/caddy-dns/cloudflare
-FROM caddy:2.9-alpine
-COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-DOCKER
-cd .caddybuild && docker build -t audiomonastry-caddy-dns:2.9 . 2>&1 | tail -3 && docker run --rm audiomonastry-caddy-dns:2.9 caddy list-modules 2>/dev/null | grep -q dns.providers.cloudflare && echo '  ✓ Caddy-Image mit Cloudflare-DNS-Plugin bereit'" \
-    || echo "  ⚠ Caddy-Image-Bau fehlgeschlagen (Compose-Starts mit caddy werden scheitern)"
+# --- 5b. Caddy-Image ziehen ---------------------------------------------------
+# Rollenunabhaengig, vor jedem Compose-Start mit `caddy` (INFRA-HETZNER-019).
+step "5b/9 caddy:2.9-alpine auf ALLEN Knoten ziehen (Voraussetzung fuer die Compose-Starts)"
+pull_caddy_image() {
+  ssh_host "$1" "docker pull -q caddy:2.9-alpine >/dev/null && echo '  ✓ Caddy-Image bereit'" \
+    || echo "  ⚠ caddy:2.9-alpine nicht gezogen (Compose-Starts mit caddy werden scheitern)"
 }
-build_caddy_image "$APP_IP"
-build_caddy_image "$SFU_IP"
-build_caddy_image "$MEDIA_IP"
+pull_caddy_image "$APP_IP"
+pull_caddy_image "$SFU_IP"
+pull_caddy_image "$MEDIA_IP"
 
 # --- 6. Übrige Rollen ---------------------------------------------------------
 step "6/9 sfu-1 (+master-player), media-1, edge-1 einrichten"
@@ -495,11 +469,10 @@ ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOS
 # jetzt vollstaendig verdrahtet; die oeffentliche IP ermittelt der Knoten zur
 # Laufzeit (wire-rtc.sh -> lib/rtc-fleet.sh).
 step "7/9 RTC-Verdrahtung (ENABLE_SFU + SFU_ANNOUNCED_IP + TURN/coturn)"
-# DNS-Update für SFU-Host sicherstellen (F6)
-if [[ -n "${CLOUDFLARE_API_TOKEN:-}" ]]; then
-  python3 scripts/hetzner/cf-dns-ensure.py --apply \
-    || echo "  ⚠ DNS-Aktualisierung fehlgeschlagen (pruefen!)"
-fi
+# DNS (Hetzner DNS, Zone audiomonastry.de) auf die neuen Knoten setzen (F6)
+HETZNER_PRODUCTION_TOKEN="${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" \
+  python3 scripts/production/wire-dns.py --apply \
+  || echo "  ⚠ DNS-Aktualisierung fehlgeschlagen (pruefen!)"
 TURN_SECRET="${TURN_STATIC_AUTH_SECRET:-}"
 if [[ -z "$TURN_SECRET" ]]; then
   TURN_SECRET="$(openssl rand -hex 32)"
@@ -635,12 +608,12 @@ echo "  SFU-RTP-Echtpfad gegen sfu-1 ($SFU_IP) …"
 # sfuRtpPageUrl() haengt ihn als ?token= an die Test-URL, die Testseite
 # uebergibt ihn als auth:{token} im socket.io-Handshake.
 # GEMESSEN 2026-10-20: die NAKTE IP (http://$SFU_IP) laeuft in den Caddy-308
-# auf https und scheitert am Zertifikats-Mismatch (das DNS-01-Zertifikat gilt
-# fuer sfu.hallerbans.de, nicht fuer die IP) - der Test braucht die
+# auf https und scheitert am Zertifikats-Mismatch (das ACME-Zertifikat gilt
+# fuer sfu.audiomonastry.de, nicht fuer die IP) - der Test braucht die
 # SFU-DOMAIN. Voraussetzung ist der SIGNALING_ALLOWED_ORIGINS-Eintrag fuer den
 # Runner-Origin (http://127.0.0.1:8123, in .env.deploy + Override) und der
-# CF_DNS_API_TOKEN-Alias (env_token_override.py), sonst steht Caddy nie auf.
-SIGNALING_URL="https://sfu.hallerbans.de"
+# DNS-Eintrag sfu.audiomonastry.de (wire-dns.py), sonst holt Caddy kein Zertifikat.
+SIGNALING_URL="https://sfu.audiomonastry.de"
 STUDIO_ACCESS_TOKEN="${STUDIO_ACCESS_TOKEN:-}" BASE_URL="$SIGNALING_URL" node scripts/hetzner/sfu-rtp-run.mjs || echo "  ⚠ SFU-RTP-Test fehlgeschlagen (prüfen!)"
 
 # --- 9b. TLS-Terminator: PRUEFEN, nicht annehmen (PROD-P0-F1) -------------------

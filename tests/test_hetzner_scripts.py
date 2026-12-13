@@ -38,7 +38,7 @@ pruefen zwei zusaetzliche Klassen genau diese drei Aussagen:
     nicht mehr beilaeufig installieren.
   * Der neue Unterbefehl `dns` in fleet-preflight.sh prueft die DNS-Verdrahtung
     lesend und meldet den echten Cloudflare-Fehler (z. B. 9109 Invalid access
-    token) statt still zu scheitern: genau das liess origin.hallerbans.de auf
+    token) statt still zu scheitern: genau das liess origin.audiomonastry.de auf
     Cloudflare-IPs zeigen. Der Test laeuft gegen einen LOKALEN HTTP-Stub
     (CF_API_BASE=http://127.0.0.1:PORT/client/v4) - kein Test kontaktiert
     Cloudflare oder Hetzner.
@@ -125,7 +125,6 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 HETZNER = ROOT / "scripts" / "hetzner"
 
 DNS_SCRIPT = HETZNER / "dns_setup.py"
-CF_DNS_ENSURE = HETZNER / "cf-dns-ensure.py"
 #: PROD-P1-011: Token-Diagnose inkl. Schreibtest (Zone:DNS:Edit belegen).
 CF_TOKEN_DIAGNOSE = HETZNER / "cf-token-diagnose.py"
 #: INFRA-HETZNER-021: die Firewall-Werkzeuge loesen ROLLEN auf statt fester IPs.
@@ -195,12 +194,6 @@ def load_module(name: str, path: pathlib.Path) -> Any:
 
 
 dns = load_module("hetzner_dns_setup", DNS_SCRIPT)
-# PROD-P1-F1: eigenes Cloudflare-DNS-Werkzeug (A-Records fuer App/SFU).
-# INFRA-HETZNER-018: ohne .env.deploy laden, damit die echte Betreiber-Datei
-# (Token, Knoten-IPs) keinen Testlauf faerbt. Den Datei-Rueckfall selbst prueft
-# CloudflareTokenAusEnvDateiTest mit eigenen Fixture-Dateien.
-with mock.patch.dict(os.environ, {"CF_ENV_FILE": "none"}):
-    cf_dns = load_module("hetzner_cf_dns_ensure", CF_DNS_ENSURE)
 
 
 class _Response:
@@ -243,7 +236,7 @@ class FakeHetznerApi:
             self.payloads.append(json.loads(data.decode("utf-8")))
         path = url[len(dns.API_BASE):]
         if method == "GET" and path.startswith("/zones?"):
-            zones = [{"id": 4711, "name": "hallerbans.de"}] if self.zone_exists else []
+            zones = [{"id": 4711, "name": "audiomonastry.de"}] if self.zone_exists else []
             return _Response(json.dumps({"zones": zones}).encode("utf-8"))
         if method == "GET" and "/rrsets/" in path:
             if self.rrset is None:
@@ -278,9 +271,9 @@ class DnsSetupLauffaehigkeitTest(unittest.TestCase):
     def test_zonen_suche_mit_query_passiert_die_eigene_validierung(self) -> None:
         fake = FakeHetznerApi()
         with self._patch(fake):
-            zone = dns.find_zone("token", "hallerbans.de")
-        self.assertEqual(zone, {"id": 4711, "name": "hallerbans.de"})
-        self.assertIn("/zones?name=hallerbans.de", fake.paths())
+            zone = dns.find_zone("token", "audiomonastry.de")
+        self.assertEqual(zone, {"id": 4711, "name": "audiomonastry.de"})
+        self.assertIn("/zones?name=audiomonastry.de", fake.paths())
         built_paths_pass_own_validation(fake)
 
     def test_apex_rrset_pfad_mit_at_zeichen_passiert_die_eigene_validierung(self) -> None:
@@ -319,14 +312,14 @@ class DnsSetupLauffaehigkeitTest(unittest.TestCase):
     def test_main_setzt_zone_und_alle_drei_records_ohne_valueerror(self) -> None:
         """Vollstaendiger Skriptlauf gegen die Attrappe: Zone + A/CNAME/TXT."""
         fake = FakeHetznerApi(rrset=None)
-        argv = ["dns_setup.py", "--domain", "hallerbans.de", "--target-ip", "91.98.104.74", "--token", "token"]
+        argv = ["dns_setup.py", "--domain", "audiomonastry.de", "--target-ip", "91.98.104.74", "--token", "token"]
         stdout = io.StringIO()
         with self._patch(fake), mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(stdout):
             dns.main()
         built_paths_pass_own_validation(fake)
         names = [p["name"] for p in fake.payloads if "name" in p]
         self.assertEqual(names, ["@", "www", "_acme-challenge"])
-        self.assertIn("DNS-Fertig: hallerbans.de", stdout.getvalue())
+        self.assertIn("DNS-Fertig: audiomonastry.de", stdout.getvalue())
 
     def test_validierung_weist_weiterhin_feindliche_pfade_ab(self) -> None:
         # Die Sicherheitszusage bleibt: nur Pfade auf der API-Basis, keine
@@ -347,7 +340,7 @@ class DnsSetupLauffaehigkeitTest(unittest.TestCase):
     def test_kein_pfad_kann_die_api_basis_verlassen(self) -> None:
         # Auch ein auffaelliger, aber formal erlaubter Pfad bleibt am Ende auf dem
         # festen API-Host: die Basis wird vorangestellt, nicht ersetzt.
-        for candidate in ("//evil.example.org/zones", "/../etc/passwd", "/zones?name=hallerbans.de"):
+        for candidate in ("//evil.example.org/zones", "/../etc/passwd", "/zones?name=audiomonastry.de"):
             with self.subTest(path=candidate):
                 url = dns._safe_url(candidate)
                 self.assertEqual(urllib.parse.urlsplit(url).netloc, "api.hetzner.cloud")
@@ -355,7 +348,7 @@ class DnsSetupLauffaehigkeitTest(unittest.TestCase):
 
     def test_validierung_akzeptiert_die_eigenen_aufrufpfade(self) -> None:
         for good in (
-            "/zones?name=hallerbans.de",
+            "/zones?name=audiomonastry.de",
             "/zones",
             "/zones/4711/rrsets/@/A",
             "/zones/4711/rrsets/@/A/actions/set_records",
@@ -367,81 +360,6 @@ class DnsSetupLauffaehigkeitTest(unittest.TestCase):
                 self.assertEqual(dns._safe_url(good), dns.API_BASE + good)
 
 
-class CloudflareTokenAusEnvDateiTest(unittest.TestCase):
-    """INFRA-HETZNER-018: Token/IP auch aus .env.deploy/.env.portal.
-
-    Vorher las `cf-dns-ensure.py` AUSSCHLIESSLICH die Umgebung. Im Flottenstart
-    stand der Token aber nur in `.env.deploy`, und der Lauf brach mit "keine Zone
-    fuer hallerbans.de" ab, obwohl der Token vorhanden war; erst ein
-    manuelles `export` half. Die Konstanten des Skripts entstehen beim Import,
-    deshalb wird das Modul je Fall mit gepatchter Umgebung frisch geladen.
-    """
-
-    _counter = 0
-
-    def _fresh_module(self, env_file: str | None, extra_env: dict | None = None) -> Any:
-        """Skript mit definierter Umgebung laden; CF_ENV_FILE steuert die Datei."""
-        managed = (
-            "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN", "CF_ENV_FILE",
-            "DOMAIN", "APP_IP", "SFU_IP", "APP_HOST", "SUBDOMAIN",
-        )
-        saved = {key: os.environ.pop(key, None) for key in managed}
-        try:
-            os.environ["CF_ENV_FILE"] = "none" if env_file is None else env_file
-            for key, value in (extra_env or {}).items():
-                os.environ[key] = value
-            CloudflareTokenAusEnvDateiTest._counter += 1
-            return load_module(f"cf_dns_env_{CloudflareTokenAusEnvDateiTest._counter}", CF_DNS_ENSURE)
-        finally:
-            for key, value in saved.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
-
-    def test_token_kommt_aus_der_env_datei_wenn_die_umgebung_leer_ist(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            env_file = pathlib.Path(tmp) / ".env.deploy"
-            env_file.write_text(
-                "# Kommentar, darf nicht als Wert enden\nCLOUDFLARE_API_TOKEN=token-aus-datei\n",
-                encoding="utf-8",
-            )
-            module = self._fresh_module(str(env_file))
-            self.assertEqual(module.TOKEN, "token-aus-datei")
-
-    def test_die_umgebung_gewinnt_gegen_die_datei(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            env_file = pathlib.Path(tmp) / ".env.deploy"
-            env_file.write_text("CLOUDFLARE_API_TOKEN=token-aus-datei\n", encoding="utf-8")
-            module = self._fresh_module(str(env_file), {"CLOUDFLARE_API_TOKEN": "token-aus-umgebung"})
-            self.assertEqual(module.TOKEN, "token-aus-umgebung")
-
-    def test_knoten_ips_und_domain_kommen_ebenfalls_aus_der_datei(self) -> None:
-        # Der Deep-Test-Befund nannte ausdruecklich APP_IP/SFU_IP als mit-exportierte
-        # Werte: ohne sie lief die Verdrahtung ebenfalls nicht.
-        with tempfile.TemporaryDirectory() as tmp:
-            env_file = pathlib.Path(tmp) / ".env.deploy"
-            env_file.write_text(
-                "CLOUDFLARE_API_TOKEN=t\nAPP_IP=10.0.0.1\nSFU_IP=10.0.0.2\n"
-                "export ORIGIN_HOST=origin.deeptest.hallerbans.de\n",
-                encoding="utf-8",
-            )
-            module = self._fresh_module(str(env_file))
-            self.assertEqual(module.APP_IP, "10.0.0.1")
-            self.assertEqual(module.SFU_IP, "10.0.0.2")
-            self.assertEqual(module.ORIGIN_HOST, "origin.deeptest.hallerbans.de")
-
-    def test_ohne_token_und_ohne_datei_meldet_der_lauf_den_fehlenden_token(self) -> None:
-        module = self._fresh_module(None)
-        self.assertEqual(module.TOKEN, "")
-        with mock.patch.object(sys, "argv", ["cf-dns-ensure.py"]):
-            self.assertEqual(module.main(), 1)
-
-    def test_cf_env_file_none_laedt_keine_datei(self) -> None:
-        # CI/Testkonvention: "none" schaltet das Laden ab, damit die echte
-        # .env.deploy eines Betreiber-Rechners keinen Testlauf faerbt.
-        module = self._fresh_module(None)
-        self.assertEqual(module.ENV_FILES, ())
 
 
 def memory_limits_mib(compose_path: pathlib.Path) -> dict[str, int]:
@@ -1458,349 +1376,10 @@ class DeployOriginTlsTest(unittest.TestCase):
         self.assertIn("CADDYFILE_MODUS=acme", acme.stdout)
 
 
-class _CloudflareStub:
-    """Lokaler HTTP-Stub der Cloudflare-API (kein Test spricht ins Internet).
-
-    Beantwortet genau die beiden GET-Pfade, die `fleet-preflight.sh dns` braucht,
-    und protokolliert jede Methode - so laesst sich die Zusage "nur lesend"
-    pruefen. Schreibversuche werden mit 405 abgewiesen.
-    """
-
-    def __init__(
-        self,
-        zone: tuple[int, dict] | None = None,
-        records: tuple[int, dict] | None = None,
-        records_by_name: dict[str, tuple[int, dict]] | None = None,
-    ) -> None:
-        self.zone = zone or (200, {"success": True, "errors": [], "result": [{"id": "zone-4711", "name": "hallerbans.de"}]})
-        self.records = records or (200, {"success": True, "errors": [], "result": []})
-        # Je Host eine eigene Antwort (Origin und SFU haben verschiedene Ziele).
-        self.records_by_name = records_by_name or {}
-        self.requests: list[tuple[str, str]] = []
-
-    def __enter__(self) -> "_CloudflareStub":
-        stub = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 - Name kommt von BaseHTTPRequestHandler
-                stub.requests.append(("GET", self.path))
-                status, payload = stub.response_for(self.path)
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(status)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def do_POST(self) -> None:  # noqa: N802
-                stub.requests.append(("POST", self.path))
-                self.send_error(405, "dieser Stub schreibt nicht")
-
-            def do_PUT(self) -> None:  # noqa: N802
-                stub.requests.append(("PUT", self.path))
-                self.send_error(405, "dieser Stub schreibt nicht")
-
-            def log_message(self, *args: Any) -> None:  # Testausgabe ruhig halten
-                return
-
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc: object) -> Literal[False]:
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
-        return False
-
-    @property
-    def api_base(self) -> str:
-        host, port = self.server.server_address[0], self.server.server_address[1]
-        return f"http://{host}:{port}/client/v4"
-
-    def response_for(self, path: str) -> tuple[int, dict]:
-        if path.startswith("/client/v4/zones?"):
-            return self.zone
-        if "/dns_records" in path:
-            query = urllib.parse.parse_qs(urllib.parse.urlparse(path).query)
-            name = (query.get("name") or [""])[0]
-            if name and name in self.records_by_name:
-                return self.records_by_name[name]
-            return self.records
-        return 404, {"success": False, "errors": [{"code": 9999, "message": "unbekannter Pfad"}]}
-
-    def methods(self) -> list[str]:
-        return [method for method, _path in self.requests]
-
-    def paths(self) -> list[str]:
-        return [path for _method, path in self.requests]
 
 
-class _CloudflareWriteStub:
-    """Schreibender Cloudflare-Stub fuer `cf-dns-ensure.py` (offline, kein Netz).
-
-    Haelt die Records im Speicher, damit Trockenlauf (kein Schreibzugriff),
-    Anlegen/Korrigieren und Idempotenz echt pruefbar sind - die Zusage
-    "Trockenlauf schreibt nichts" waere sonst nur ein Textversprechen.
-    """
-
-    def __init__(self, records: list[dict] | None = None) -> None:
-        self.records = list(records or [])
-        self.requests: list[tuple[str, str]] = []
-        self.payloads: list[dict] = []
-
-    def __enter__(self) -> "_CloudflareWriteStub":
-        stub = self
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def _send(self, status: int, payload: dict) -> None:
-                body = json.dumps(payload).encode("utf-8")
-                self.send_response(status)
-                self.send_header("content-type", "application/json")
-                self.send_header("content-length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-
-            def _record_request(self) -> bytes:
-                length = int(self.headers.get("content-length") or 0)
-                raw = self.rfile.read(length) if length else b""
-                if raw:
-                    stub.payloads.append(json.loads(raw.decode("utf-8")))
-                return raw
-
-            def do_GET(self) -> None:  # noqa: N802 - Name kommt von BaseHTTPRequestHandler
-                stub.requests.append(("GET", self.path))
-                if self.path.startswith("/client/v4/zones?"):
-                    # Zonen-Lookup ist NAME-abhaengig (wie die echte API): wird
-                    # hier eine SUBDOMAIN als DOMAIN uebergeben, kommt KEINE Zone
-                    # zurueck. Genau daran ist Phase T2 am 2026-09-29 gescheitert
-                    # ("keine Zone fuer deeptest.hallerbans.de").
-                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                    name = (query.get("name") or [""])[0]
-                    if name and name != "hallerbans.de":
-                        return self._send(200, {"success": True, "errors": [], "result": []})
-                    return self._send(200, {"success": True, "errors": [], "result": [
-                        {"id": "zone-4711", "name": "hallerbans.de"},
-                    ]})
-                if "/dns_records" in self.path:
-                    query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
-                    name = (query.get("name") or [""])[0]
-                    result = [r for r in stub.records if not name or r["name"] == name]
-                    return self._send(200, {"success": True, "errors": [], "result": result})
-                return self._send(404, {"success": False, "errors": [{"code": 9999, "message": "unbekannter Pfad"}]})
-
-            def do_POST(self) -> None:  # noqa: N802
-                stub.requests.append(("POST", self.path))
-                payload = json.loads(self._record_request().decode("utf-8"))
-                record = {"id": f"neu-{len(stub.records) + 1}", **payload}
-                stub.records.append(record)
-                self._send(200, {"success": True, "errors": [], "result": record})
-
-            def do_PUT(self) -> None:  # noqa: N802
-                stub.requests.append(("PUT", self.path))
-                payload = json.loads(self._record_request().decode("utf-8"))
-                record_id = self.path.rsplit("/", 1)[-1]
-                for record in stub.records:
-                    if record["id"] == record_id:
-                        record.update(payload)
-                        return self._send(200, {"success": True, "errors": [], "result": record})
-                self._send(404, {"success": False, "errors": [{"code": 81044, "message": "record not found"}]})
-
-            def log_message(self, *args: Any) -> None:  # Testausgabe ruhig halten
-                return
-
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-        return self
-
-    def __exit__(self, *exc: object) -> Literal[False]:
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=5)
-        return False
-
-    @property
-    def api_base(self) -> str:
-        host, port = self.server.server_address[0], self.server.server_address[1]
-        return f"http://{host}:{port}/client/v4"
-
-    def methods(self) -> list[str]:
-        return [method for method, _path in self.requests]
-
-    def record_for(self, name: str) -> dict:
-        for record in self.records:
-            if record.get("name") == name:
-                return record
-        raise AssertionError(f"kein Record fuer {name}: {self.records}")
 
 
-class CfDnsEnsureTest(unittest.TestCase):
-    """PROD-P1-F1: `cf-dns-ensure.py` haelt den DNS-Vertrag ein - offline geprueft.
-
-    Der Vertrag (identisch mit dem Portal-Worker): beide Records sind A-Records,
-    DNS-only, direkt auf den Knoten. Anlass war der Live-Befund vom 2026-09-21:
-    `origin.hallerbans.de` stand auf einem alten Server und war proxied, der
-    SFU-Record fehlte ganz - die Domain lief in HTTP 521/522, WebRTC haette per
-    `ws://` gegen Mixed Content verloren.
-    """
-
-    ORIGIN = "origin.hallerbans.de"
-    SFU = "sfu.hallerbans.de"
-    APP_IP = "203.0.113.10"
-    SFU_IP = "203.0.113.20"
-
-    def setUp(self) -> None:
-        self.python = sys.executable
-
-    def _run(self, stub: _CloudflareWriteStub | None, *args: str, token: str | None = "cf-token-test",
-             **extra: str | None):
-        base: dict[str, str | None] = dict(
-            CF_API_BASE=(stub.api_base if stub is not None else "http://127.0.0.1:9/client/v4"),
-            # INFRA-HETZNER-018: das Skript zieht fehlende Werte aus .env.deploy.
-            # Im Test muss das aus sein, sonst liefert die echte Betreiber-Datei
-            # einen Token und der Fall "kein Token -> exit 1" kann nie greifen.
-            CF_ENV_FILE="none",
-            CLOUDFLARE_API_TOKEN=token,
-            CLOUDFLARE_TOKEN=None,
-            DOMAIN="hallerbans.de",
-            ORIGIN_HOST=self.ORIGIN,
-            APP_IP=self.APP_IP,
-            SFU_SUBDOMAIN="sfu",
-            SFU_HOST=self.SFU,
-            SFU_IP=self.SFU_IP,
-        )
-        base.update(extra)
-        return subprocess.run(
-            [self.python, str(CF_DNS_ENSURE), *args],
-            capture_output=True, text=True, cwd=ROOT, timeout=60,
-            env=clean_env(**base),
-        )
-
-    def test_trockenlauf_schreibt_nichts(self) -> None:
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub)
-        combined = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("Trockenlauf", combined)
-        self.assertIn("wuerde angelegt", combined)
-        # Nur GET-Requests, kein POST/PUT - das ist die Kernzusage.
-        self.assertEqual(stub.methods(), ["GET", "GET"])
-        self.assertEqual(stub.records, [])
-
-    def test_apply_legt_beide_records_als_dns_only_an(self) -> None:
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub, "--apply")
-        combined = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 0, combined)
-        self.assertEqual(stub.methods(), ["GET", "GET", "POST", "POST"])
-        for name, ip in ((self.ORIGIN, self.APP_IP), (self.SFU, self.SFU_IP)):
-            record = stub.record_for(name)
-            self.assertEqual(record["type"], "A")
-            self.assertEqual(record["content"], ip)
-            self.assertIs(record["proxied"], False, f"{name} muss DNS-only sein")
-
-    def test_drift_wird_korrigiert_und_ist_danach_idempotent(self) -> None:
-        # Live-Zustand vom 2026-09-21: falscher Server + proxied=true.
-        stub = _CloudflareWriteStub(records=[
-            {"id": "rec-origin", "name": self.ORIGIN, "type": "A", "content": "46.225.253.71", "proxied": True},
-        ])
-        with stub:
-            first = self._run(stub, "--apply")
-            second = self._run(stub, "--apply")
-        combined = first.stdout + first.stderr
-        self.assertEqual(first.returncode, 0, combined)
-        self.assertIn("korrigiert", combined)
-        self.assertIn("proxied=true", combined)
-        record = stub.record_for(self.ORIGIN)
-        self.assertEqual(record["content"], self.APP_IP)
-        self.assertIs(record["proxied"], False)
-        # Zweiter Lauf: nichts mehr zu tun, keine weiteren Schreibzugriffe.
-        self.assertEqual(stub.methods(), ["GET", "GET", "PUT", "POST", "GET", "GET"])
-        self.assertIn("Nichts zu tun", second.stdout)
-
-    def test_ohne_token_kein_request_und_token_nie_im_output(self) -> None:
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub, "--apply", token=None)
-        combined = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("CLOUDFLARE_API_TOKEN/CLOUDFLARE_TOKEN fehlt", combined)
-        self.assertEqual(stub.requests, [])
-
-        with stub:
-            ok = self._run(stub, "--apply", token="cf-geheim-4711")
-        self.assertNotIn("cf-geheim-4711", ok.stdout + ok.stderr)
-
-    # --- Deep-Test-Vertrag (Befund 2026-09-29) -------------------------------
-
-    def test_zone_lookup_mit_subdomain_statt_zone_schlaegt_fehl(self) -> None:
-        """Der T2-Ausfall vom 2026-09-29 als Regressionstest.
-
-        `deep-test-run.sh` uebergab DOMAIN=$DEPLOY_DOMAIN (Subdomain). Der
-        Zonen-Lookup GET /zones?name=<subdomain> liefert keine Zone – T2 brach
-        ab, obwohl der Token gueltig war. Der Stub bildet den Namensbezug nach.
-        """
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub, "--apply", DOMAIN="deeptest.hallerbans.de")
-        combined = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("keine Zone fuer deeptest.hallerbans.de", combined)
-        self.assertEqual(len(stub.requests), 1, f"Nach dem Zonen-Fehlschlag darf kein weiterer Request folgen: {stub.requests}")
-        self.assertEqual(stub.requests[0][0], "GET")
-
-    def test_scope_guard_blockt_produktionsnamen_vor_jedem_schreiben(self) -> None:
-        """Der harte Guard: SUBDOMAIN=deeptest + Produktionshosts = Abbruch, kein POST/PUT.
-
-        Ohne diesen Guard haette ein Lauf mit Default-Hosts die Produktions-
-        records origin./sfu.hallerbans.de auf die Testknoten umgebogen.
-        """
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub, "--apply", SUBDOMAIN="deeptest")  # ORIGIN/SFU = Produktionsnamen
-        combined = result.stdout + result.stderr
-        self.assertEqual(result.returncode, 1, combined)
-        self.assertIn("ABBRUCH (Scope-Guard)", combined)
-        self.assertIn(self.ORIGIN, combined)
-        self.assertEqual([m for m in stub.methods() if m != "GET"], [], "Der Guard muss VOR jedem Schreibzugriff greifen")
-        self.assertEqual(stub.records, [])
-
-    def test_scope_guard_erlaubt_test_subdomain_und_haelt_dns_vertrag(self) -> None:
-        """Mit korrektem Scope: origin/sfu innerhalb *.deeptest (DNS-only) + App-Host proxied."""
-        origin = "origin.deeptest.hallerbans.de"
-        sfu = "sfu.deeptest.hallerbans.de"
-        app = "deeptest.hallerbans.de"
-        stub = _CloudflareWriteStub()
-        with stub:
-            dry = self._run(stub, DOMAIN="hallerbans.de", SUBDOMAIN="deeptest",
-                            ORIGIN_HOST=origin, SFU_HOST=sfu, APP_HOST=app)
-            self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
-            self.assertEqual(stub.methods(), ["GET", "GET"], "Trockenlauf schreibt nichts")
-            self.assertEqual(stub.records, [])
-            self.assertIn(app, dry.stdout)
-
-            applied = self._run(stub, "--apply", DOMAIN="hallerbans.de", SUBDOMAIN="deeptest",
-                                ORIGIN_HOST=origin, SFU_HOST=sfu, APP_HOST=app)
-        combined = applied.stdout + applied.stderr
-        self.assertEqual(applied.returncode, 0, combined)
-        for name, ip, proxied in ((origin, self.APP_IP, False), (sfu, self.SFU_IP, False), (app, self.APP_IP, True)):
-            record = stub.record_for(name)
-            self.assertEqual(record["type"], "A")
-            self.assertEqual(record["content"], ip)
-            self.assertIs(record["proxied"], proxied,
-                          f"{name}: proxied={proxied} erwartet (origin/sfu DNS-only, App-Host proxied)")
-
-    def test_ohne_app_host_bleibt_der_zwei_record_vertrag(self) -> None:
-        """APP_HOST ist optional – ohne ihn verhaelt sich das Werkzeug wie vorher (2 Records)."""
-        stub = _CloudflareWriteStub()
-        with stub:
-            result = self._run(stub, "--apply")
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(len(stub.records), 2)
 
 
 class ModellDownloadTest(unittest.TestCase):
@@ -1920,267 +1499,6 @@ class CfTokenSetTest(unittest.TestCase):
             self.assertNotIn("neuer-token-1234", result.stdout + result.stderr)
 
 
-class FleetPreflightDnsTest(unittest.TestCase):
-    """INFRA-HETZNER-002: `dns` prueft lesend - offline gegen einen lokalen Stub."""
-
-    ORIGIN = "origin.hallerbans.de"
-
-    def setUp(self) -> None:
-        self.bash = bash_path()
-
-    def _run_dns(
-        self,
-        stub: _CloudflareStub | None,
-        *args: str,
-        token: str | None = FAKE_TOKEN,
-        app_ip: str | None = None,
-        sfu_ip: str | None = "198.51.100.7",
-        portal_domain: str = "hallerbans.de",
-        origin_host: str | None = None,
-    ) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [self.bash, str(FLEET_PREFLIGHT), "dns", *args],
-            capture_output=True, text=True, cwd=ROOT, timeout=120,
-            env=clean_env(
-                CF_API_BASE=(stub.api_base if stub is not None else "http://127.0.0.1:9/client/v4"),
-                PORTAL_DOMAIN=portal_domain,
-                ORIGIN_HOST=origin_host or f"origin.{portal_domain}",
-                CLOUDFLARE_API_TOKEN=token,
-                APP_IP=app_ip,
-                SFU_IP=sfu_ip,
-            ),
-        )
-
-    @staticmethod
-    def _combined(result: subprocess.CompletedProcess) -> str:
-        return result.stdout + result.stderr
-
-    def test_9109_wird_im_klartext_gemeldet_und_der_token_nie_ausgegeben(self) -> None:
-        stub = _CloudflareStub(zone=(403, {
-            "success": False,
-            "errors": [{"code": 9109, "message": "Invalid access token"}],
-            "messages": [],
-            "result": None,
-        }))
-        with stub:
-            result = self._run_dns(stub)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("Token ohne Zone:DNS:Edit", combined)
-        self.assertIn("9109", combined)
-        self.assertIn("Invalid access token", combined)
-        self.assertIn("docs/ORIGIN_TLS_DNS_RUNBOOK.md", combined)
-        self.assertNotIn(FAKE_TOKEN, combined)
-        # Nach dem Token-Fehler wird nichts weiter abgefragt - und nur gelesen.
-        self.assertEqual(stub.methods(), ["GET"])
-
-    def test_leeres_zonen_result_ist_ebenfalls_ein_klartextfehler(self) -> None:
-        stub = _CloudflareStub(zone=(200, {"success": True, "errors": [], "result": []}))
-        with stub:
-            result = self._run_dns(stub)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("Token ohne Zone:DNS:Edit", combined)
-        self.assertNotIn(FAKE_TOKEN, combined)
-
-    def test_proxied_record_wird_abgelehnt(self) -> None:
-        stub = _CloudflareStub(records=(200, {"success": True, "errors": [], "result": [
-            {"id": "rec-1", "type": "A", "name": self.ORIGIN, "content": "91.98.104.74", "proxied": True},
-        ]}))
-        with stub:
-            result = self._run_dns(stub, app_ip="91.98.104.74")
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("proxied=true", combined)
-        self.assertIn("DNS-only", combined)
-        self.assertIn(self.ORIGIN, combined)
-        # Zone + Record: zwei GETs, kein Schreibzugriff.
-        self.assertEqual(stub.methods(), ["GET", "GET"])
-
-    def test_falsche_ziel_ip_wird_gemeldet(self) -> None:
-        stub = _CloudflareStub(records=(200, {"success": True, "errors": [], "result": [
-            {"id": "rec-1", "type": "A", "name": self.ORIGIN, "content": "1.1.1.1", "proxied": False},
-        ]}))
-        with stub:
-            result = self._run_dns(stub, app_ip="203.0.113.5")
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("1.1.1.1", combined)
-        self.assertIn("APP_IP", combined)
-        self.assertIn("203.0.113.5", combined)
-
-    def test_falscher_record_typ_wird_gemeldet(self) -> None:
-        stub = _CloudflareStub(records=(200, {"success": True, "errors": [], "result": [
-            {"id": "rec-1", "type": "CNAME", "name": self.ORIGIN, "content": "app.example", "proxied": False},
-        ]}))
-        with stub:
-            result = self._run_dns(stub)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("CNAME", combined)
-
-    def test_fehlender_record_wird_gemeldet(self) -> None:
-        stub = _CloudflareStub(records=(200, {"success": True, "errors": [], "result": []}))
-        with stub:
-            result = self._run_dns(stub)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("existiert nicht", combined)
-
-    def test_ohne_token_klartextfehler_ohne_netz(self) -> None:
-        stub = _CloudflareStub()
-        with stub:
-            result = self._run_dns(stub, token=None)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("CLOUDFLARE_API_TOKEN nicht gesetzt", combined)
-        self.assertIn("docs/ORIGIN_TLS_DNS_RUNBOOK.md", combined)
-        # Ohne Token darf kein Request entstehen.
-        self.assertEqual(stub.requests, [])
-
-    def test_gruener_fall_gibt_remediation_und_verify_aus(self) -> None:
-        origin = "origin.hallerbans.de"
-        sfu = "sfu.hallerbans.de"
-        stub = _CloudflareStub(records_by_name={
-            origin: (200, {"success": True, "errors": [], "result": [
-                {"id": "rec-1", "type": "A", "name": origin, "content": "203.0.113.5", "proxied": False},
-            ]}),
-            sfu: (200, {"success": True, "errors": [], "result": [
-                {"id": "rec-2", "type": "A", "name": sfu, "content": "198.51.100.7", "proxied": False},
-            ]}),
-        })
-        with stub:
-            result = self._run_dns(stub, app_ip="203.0.113.5")
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 0, combined)
-        self.assertIn("DNS-Verdrahtung ok", combined)
-        self.assertIn(origin, combined)
-        self.assertIn("203.0.113.5", combined)
-        # F1: der SFU-Record wird mitgeprueft (eigener Host, eigene IP).
-        self.assertIn(sfu, combined)
-        self.assertIn("198.51.100.7", combined)
-        # Das Verify-Kommando steht mit dem curl-Statusplatzhalter im Output.
-        self.assertIn("curl -sS -o /dev/null", combined)
-        self.assertIn("%{http_code}", combined)
-        self.assertIn("https://hallerbans.de/api/health", combined)
-        self.assertIn("cf-dns-ensure.py", combined)
-        # Zone + Origin + SFU: drei GETs, kein Schreibzugriff.
-        self.assertEqual(stub.methods(), ["GET", "GET", "GET"])
-        self.assertIn("/client/v4/zones/", stub.paths()[1])
-        self.assertIn(f"name={origin}", stub.paths()[1])
-        self.assertIn(f"name={sfu}", stub.paths()[2])
-
-    def test_sfu_record_proxied_wird_abgelehnt(self) -> None:
-        """WebRTC ist kein HTTP - ein proxied SFU-Record bricht die Signalisierung."""
-        origin = "origin.hallerbans.de"
-        sfu = "sfu.hallerbans.de"
-        stub = _CloudflareStub(records_by_name={
-            origin: (200, {"success": True, "errors": [], "result": [
-                {"id": "rec-1", "type": "A", "name": origin, "content": "203.0.113.5", "proxied": False},
-            ]}),
-            sfu: (200, {"success": True, "errors": [], "result": [
-                {"id": "rec-2", "type": "A", "name": sfu, "content": "198.51.100.7", "proxied": True},
-            ]}),
-        })
-        with stub:
-            result = self._run_dns(stub, app_ip="203.0.113.5")
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn(sfu, combined)
-        self.assertIn("proxied=true", combined)
-        self.assertEqual(stub.methods(), ["GET", "GET", "GET"])
-
-    def test_fehlender_sfu_record_wird_gemeldet(self) -> None:
-        origin = "origin.hallerbans.de"
-        stub = _CloudflareStub(records_by_name={
-            origin: (200, {"success": True, "errors": [], "result": [
-                {"id": "rec-1", "type": "A", "name": origin, "content": "203.0.113.5", "proxied": False},
-            ]}),
-            "sfu.hallerbans.de": (200, {"success": True, "errors": [], "result": []}),
-        })
-        with stub:
-            result = self._run_dns(stub, app_ip="203.0.113.5")
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("sfu.hallerbans.de", combined)
-        self.assertIn("existiert nicht", combined)
-        self.assertIn("cf-dns-ensure.py", combined)
-
-    def test_token_gesetzt_aber_zone_nicht_erreichbar(self) -> None:
-        # CF_API_BASE auf einen toten Port: der Zustand wird gemeldet, nicht verschluckt.
-        result = self._run_dns(None)
-        combined = self._combined(result)
-        self.assertEqual(result.returncode, 2, combined)
-        self.assertIn("nicht erreichbar", combined)
-        self.assertNotIn(FAKE_TOKEN, combined)
-
-    def test_print_config_ohne_netz_und_ohne_werte(self) -> None:
-        stub = _CloudflareStub()
-        with stub:
-            with_token = self._run_dns(stub, "--print-config", token=FAKE_TOKEN, app_ip="203.0.113.5")
-            without_token = self._run_dns(stub, "--print-config", token=None)
-        for result in (with_token, without_token):
-            self.assertEqual(result.returncode, 0, self._combined(result))
-            self.assertIn("CF_API_BASE=", result.stdout)
-            self.assertIn(f"ORIGIN_HOST={self.ORIGIN}", result.stdout)
-        self.assertIn("CLOUDFLARE_API_TOKEN gesetzt: ja", with_token.stdout)
-        self.assertIn("CLOUDFLARE_API_TOKEN gesetzt: nein", without_token.stdout)
-        self.assertIn("APP_IP=203.0.113.5", with_token.stdout)
-        self.assertNotIn(FAKE_TOKEN, with_token.stdout + with_token.stderr)
-        # Der Trockenlauf darf keinen Request ausloesen.
-        self.assertEqual(stub.requests, [])
-
-    def test_print_config_ueber_deploy_print_config_env(self) -> None:
-        result = subprocess.run(
-            [self.bash, str(FLEET_PREFLIGHT), "dns"],
-            capture_output=True, text=True, cwd=ROOT, timeout=120,
-            env=clean_env(DEPLOY_PRINT_CONFIG="1", PORTAL_DOMAIN="hallerbans.de",
-                          CF_API_BASE="http://127.0.0.1:9/client/v4", CLOUDFLARE_API_TOKEN=None),
-        )
-        self.assertEqual(result.returncode, 0, self._combined(result))
-        self.assertIn("CLOUDFLARE_API_TOKEN gesetzt: nein", result.stdout)
-
-    def test_env_datei_schalter_steuert_das_laden(self) -> None:
-        """FLEET_ENV_FILE: 'none' laedt nichts, ein Pfad laedt genau diese Datei.
-
-        Ohne diesen Schalter liest fleet-preflight.sh auf dem Betreiber-Rechner
-        die echte .env.deploy und ueberschreibt die Testwerte - die drei
-        DnsTest-Tests waren am 2026-09-20 genau deshalb rot. Der Test haelt
-        beide Richtungen fest: Isolation UND echtes Laden.
-        """
-        with tempfile.TemporaryDirectory() as tmp:
-            env_file = pathlib.Path(tmp) / "fleet.env"
-            env_file.write_text(f"CLOUDFLARE_API_TOKEN={FAKE_TOKEN}\n", encoding="utf-8")
-            args = [self.bash, str(FLEET_PREFLIGHT), "dns", "--print-config"]
-            isolated = subprocess.run(
-                args, capture_output=True, text=True, cwd=ROOT, timeout=120,
-                env=clean_env(FLEET_ENV_FILE="none", CLOUDFLARE_API_TOKEN=None),
-            )
-            from_file = subprocess.run(
-                args, capture_output=True, text=True, cwd=ROOT, timeout=120,
-                env=clean_env(FLEET_ENV_FILE=str(env_file), CLOUDFLARE_API_TOKEN=None),
-            )
-        self.assertEqual(isolated.returncode, 0, self._combined(isolated))
-        self.assertIn("CLOUDFLARE_API_TOKEN gesetzt: nein", isolated.stdout)
-        self.assertEqual(from_file.returncode, 0, self._combined(from_file))
-        self.assertIn("CLOUDFLARE_API_TOKEN gesetzt: ja", from_file.stdout)
-        # Der Token selbst darf nie im Klartext auftauchen.
-        self.assertNotIn(FAKE_TOKEN, from_file.stdout + from_file.stderr)
-
-    def test_bash_syntax_ist_sauber(self) -> None:
-        result = subprocess.run([self.bash, "-n", str(FLEET_PREFLIGHT)], capture_output=True, text=True, cwd=ROOT, timeout=60)
-        self.assertEqual(result.returncode, 0, result.stderr)
-
-    def test_check_verweist_auf_dns_ohne_token_zugriff(self) -> None:
-        # Der bestehende check-Pfad bleibt bestehen und nennt 'dns' als Bruecke.
-        text = FLEET_PREFLIGHT.read_text(encoding="utf-8")
-        self.assertIn("bash scripts/hetzner/fleet-preflight.sh dns", text)
-        self.assertIn("check) cmd_check ;;", text)
-        self.assertIn("apply) cmd_apply ;;", text)
-        # Der Token erscheint nie in einer Ausgabezeile.
-        for line in text.splitlines():
-            if "CLOUDFLARE_API_TOKEN" in line and line.strip().startswith("echo"):
-                self.assertNotIn("$CLOUDFLARE_API_TOKEN", line)
 
 
 class _HealthStub:
@@ -6225,87 +5543,34 @@ class DeepTestHarnessGuardTest(unittest.TestCase):
         self.assertIn("WAISE-TOT", result.stdout, "Die verwaiste Prozessgruppe muss beendet werden")
 
 
-class FlottenIpsGegenAbgeschalteteFleetTest(unittest.TestCase):
-    """Die Knoten-IPs der DNS-Werkzeuge duerfen KEINE Konstante mehr sein.
 
-    Warum: die Defaults stammten von der September-Flotte (142.132.229.71 /
-    142.132.231.146) und waren nach dem Neuaufbau abgeschaltet. Der Trockenlauf
-    am 2026-10-11 wollte damit `origin.hallerbans.de` auf einen toten Server
-    umbiegen - ein `--apply` haette die oeffentliche App zerlegt. Der Fix
-    INFRA-HETZNER-021 nagelte daraufhin die Messung vom 2026-10-12 als neue
-    Konstante fest (app-1 = 78.47.65.129, sfu-1 = 2.31.36.78) - die ging beim
-    naechsten Rebuild GENAUSO hinterher: gemessen 2026-10-21 zeigte origin.
-    nach dem Rebuild auf die alte IP (HTTP 521), bis der Operator die IPs von
-    Hand mitgab. INFRA-HETZNER-028 hat die Konstante deshalb ganz entfernt:
-    ohne APP_IP/SFU_IP loest cf-dns-ensure.py die Knoten zur Laufzeit ueber den
-    ROLLENNAMEN aus der LIVE-Hetzner-API auf (Klasse InfraHetzner028Test). Hier
-    bleiben der Umgebung-Vorrang und die Quelletext-Zusagen.
-    """
+class FleetPreflightDnsTest(unittest.TestCase):
+    """`fleet-preflight.sh dns`: Hetzner DNS (audiomonastry.de), nur lesend."""
 
-    #: Gemessen 2026-10-12 per Hetzner-API (GET /servers): app-1 = 78.47.65.129,
-    #: sfu-1 = 2.31.36.78, media-1 = 178.105.96.144, edge-1 = 2.28.101.4. Dieselbe
-    #: Flotte steht in .hermes/plans/2026-10-10_190000-verify-audiomonastry-fleet.md;
-    #: die Vorflotten (September und der 2026-10-07-Deploy; deren Snapshot-Doku
-    #: ist 2026-10-19 in den Deploy-SSOT docs/HETZNER_DEPLOY.md §0 aufgegangen)
-    #: nennt andere Werte - beides
-    #: sind Messungen, keine Konstanten. Seit dem Flottenabbau 2026-10-19 existiert
-    #: KEINE audiomonastry-Flotte mehr; die Defaults sind damit zwei Rebuilds
-    #: hinterher und duerfen ohne APP_IP/SFU_IP-Override NICHT mehr angewendet
-    #: werden (dauerhafte Hebung: Rollennamen-Aufloesung, INFRA-HETZNER-028).
-    APP_IP_GEMESSEN = "78.47.65.129"
-    SFU_IP_GEMESSEN = "2.31.36.78"
-    ALTE_IPS = ("142.132.229.71", "142.132.231.146", "162.55.185.245")
-
-    def _modul_ohne_umgebung(self) -> Any:
-        with mock.patch.dict(os.environ, {"CF_ENV_FILE": "none"}, clear=False):
-            for key in ("APP_IP", "SFU_IP"):
-                os.environ.pop(key, None)
-            return load_module("hetzner_cf_dns_ensure_flottenips", CF_DNS_ENSURE)
-
-    def test_ohne_umgebung_keine_gepinnte_default_ip_mehr(self) -> None:
-        """INFRA-HETZNER-028: ohne APP_IP/SFU_IP bleibt die Quelle LEER.
-
-        Die Aufloesung passiert zur Laufzeit ueber den ROLLENNAMEN aus der
-        LIVE-Flotte (Klasse InfraHetzner028Test); der alte Mechanismus
-        (`_APP_IP_DEFAULT`/`_SFU_IP_DEFAULT` als Konstante) ist entfernt.
-        """
-        module = self._modul_ohne_umgebung()
-        self.assertEqual(module.APP_IP, "")
-        self.assertEqual(module.SFU_IP, "")
-        text = CF_DNS_ENSURE.read_text(encoding="utf-8")
-        self.assertNotIn("_APP_IP_DEFAULT", text)
-        self.assertNotIn("_SFU_IP_DEFAULT", text)
-
-    def test_umgebung_gewinnt_weiterhin(self) -> None:
-        with mock.patch.dict(
-            os.environ,
-            {"CF_ENV_FILE": "none", "APP_IP": "10.1.2.3", "SFU_IP": "10.1.2.4"},
-            clear=False,
-        ):
-            module = load_module("hetzner_cf_dns_ensure_envvorrang", CF_DNS_ENSURE)
-        self.assertEqual(module.APP_IP, "10.1.2.3")
-        self.assertEqual(module.SFU_IP, "10.1.2.4")
-
-    def _ohne_kommentarzeilen(self, text: str) -> str:
-        """Nur ausgefuehrte Zeilen: die alten IPs duerfen in der Erklaerung
-        stehen (dokumentierter Grund), aber nicht mehr als gesetzter Wert."""
-        return "\n".join(
-            line for line in text.splitlines() if not line.lstrip().startswith("#")
+    def _run(self, *args: str, **env: str | None) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [bash_path(), str(FLEET_PREFLIGHT), "dns", *args],
+            capture_output=True, text=True, cwd=ROOT, timeout=60,
+            env=clean_env(FLEET_ENV_FILE="none", **env),
         )
 
-    def test_alte_flotten_ips_sind_aus_den_werkzeugen_verschwunden(self) -> None:
-        dns_text = CF_DNS_ENSURE.read_text(encoding="utf-8")
-        # Nur der erklaerende Kommentar darf die alten Werte noch nennen.
-        for alt in self.ALTE_IPS:
-            self.assertNotIn(f'"{alt}"', dns_text, f"{alt} darf kein Default mehr sein")
-        preflight_aktiv = self._ohne_kommentarzeilen(FLEET_PREFLIGHT.read_text(encoding="utf-8"))
-        self.assertNotIn(self.ALTE_IPS[1], preflight_aktiv)
-        self.assertIn(self.SFU_IP_GEMESSEN, preflight_aktiv)
+    def test_ohne_token_klartextfehler_exit_2(self) -> None:
+        result = self._run(HETZNER_PRODUCTION_TOKEN=None, HCLOUD_TOKEN=None)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("HETZNER_PRODUCTION_TOKEN/HCLOUD_TOKEN nicht gesetzt", result.stderr)
 
-    # Die fruehere Gegenprobe gegen den Fleet-Plan vom 2026-10-10 (.hermes/plans/...)
-    # entfaellt: der Plan ist seit 2026-12-02 in TODO.md/SSOT.md aufgegangen und
-    # nicht mehr im Baum (Historie in git), und `cf-dns-ensure.py` hat ohnehin keine
-    # IP-Defaults mehr (siehe test oben: APP_IP/SFU_IP == "").
+    def test_print_config_ohne_netz_und_ohne_tokenwert(self) -> None:
+        result = self._run("--print-config", HCLOUD_TOKEN="hc-geheim-123")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Hetzner Cloud DNS", result.stdout)
+        self.assertIn("Token gesetzt: ja", result.stdout)
+        self.assertNotIn("hc-geheim-123", result.stdout + result.stderr)
+
+    def test_kein_cloudflare_pfad_mehr(self) -> None:
+        text = FLEET_PREFLIGHT.read_text(encoding="utf-8")
+        self.assertNotIn("api.cloudflare.com", text)
+        self.assertNotIn("cf-dns-ensure", text)
+        self.assertIn("scripts/production/dns-preflight.py", text)
 
 
 class CfTokenDiagnoseSchreibtestTest(unittest.TestCase):
@@ -7264,7 +6529,7 @@ class InfraHetzner027Test(unittest.TestCase):
                 "SCRAPE_TOKEN=scrape-portal-token-456\n"
                 "AI_MODE=off\n"
                 "CLOUDFLARE_API_TOKEN=cloudflare-dns-edit-token\n"
-                "SIGNALING_ALLOWED_ORIGINS=http://127.0.0.1:8123,https://hallerbans.de\n",
+                "SIGNALING_ALLOWED_ORIGINS=http://127.0.0.1:8123,https://audiomonastry.de\n",
                 encoding="utf-8",
             )
             result = subprocess.run(
@@ -7279,11 +6544,9 @@ class InfraHetzner027Test(unittest.TestCase):
         # LIVE-P1-004: AI_MODE=off gehoert auf alle Flottenknoten - der
         # Override schreibt es zusammen mit den Tokens aus .env.deploy.
         self.assertEqual(lines[2], "AI_MODE=off")
-        # DNS-01 auf sfu-1: CF_DNS_API_TOKEN wird aus CLOUDFLARE_API_TOKEN
-        # gebildet (Alias - in .env.deploy heisst der Zone:DNS:Edit-Token so).
-        # Gemessen 2026-10-20: ohne den Alias crashte Caddy auf dem frischen
-        # sfu-Knoten im Restart-Loop ('acme_dns: missing API token').
-        self.assertEqual(lines[3], "CF_DNS_API_TOKEN=cloudflare-dns-edit-token")
+        # Seit Hetzner DNS + ACME HTTP-01 gelangt KEIN DNS-Token mehr auf Knoten.
+        self.assertFalse(any(line.startswith("CF_DNS_API_TOKEN=") for line in lines))
+        self.assertFalse(any("cloudflare-dns-edit-token" in line for line in lines))
 
     def test_env_token_override_helper_fehlende_keys_scheitert(self) -> None:
         helper = HETZNER / "lib" / "env_token_override.py"
@@ -7300,226 +6563,6 @@ class InfraHetzner027Test(unittest.TestCase):
         self.assertEqual(result.stdout.strip(), "")
 
 
-class InfraHetzner028Test(unittest.TestCase):
-    """INFRA-HETZNER-028 - cf-dns-ensure.py loest Knoten-IPs aus der LIVE-Flotte.
-
-    Warum: _APP_IP_DEFAULT/_SFU_IP_DEFAULT waren gemessene Werte als Konstanten
-    (zuletzt app-1 = 78.47.65.129, sfu-1 = 2.31.36.78) und gingen bei jedem
-    Rebuild hinterher - gemessen 2026-10-21 zeigte origin. nach dem Rebuild auf
-    die alte IP (HTTP 521), bis der Operator die IPs von Hand mitgab. Jetzt
-    werden fehlende IPs default-maessig ueber den ROLLENNAMEN aus der
-    LIVE-Hetzner-API aufgeloest (GET /servers?name=<FLEET_PREFIX><rolle>-1,
-    Label app=audiomonastry, scripts/lib/fleetnodes.py). Diese Tests fahren das
-    Werkzeug mit einer ERFUNDENEN Flotte ueber eine gefaelschte urllib-Schicht
-    und ohne Netz - nur so ist belegt, dass der Wert aus der Flotte kommt und
-    nicht aus einer Konstante.
-    """
-
-    #: TEST-NET-2-Adressen (RFC 5737): sie stehen NUR in der Fake-Flotte, in
-    #: keinem Produktionsdokument und nirgends im Quelltext des Werkzeugs -
-    #: tauchen sie in der Ausgabe auf, beweist das die Flotten-Herkunft.
-    APP_IP_FAKE = "198.51.100.23"
-    SFU_IP_FAKE = "198.51.100.24"
-    #: Die alte gepinnte "Messung" - darf im Lauf NIE mehr als Ziel auftauchen.
-    IP_ALT_GEMESSEN = ("78.47.65.129", "2.31.36.78")
-
-    _counter = 0
-
-    def _modul(self, extra: dict[str, str | None] | None = None) -> Any:
-        """Skript mit definierter Umgebung laden; None im extra entfernt den Key."""
-        managed = (
-            "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_TOKEN", "CF_ENV_FILE", "DOMAIN",
-            "ORIGIN_HOST", "APP_IP", "SFU_SUBDOMAIN", "SFU_HOST", "SFU_IP",
-            "APP_HOST", "APP_HOST_PROXIED", "SUBDOMAIN", "HCLOUD_TOKEN",
-            "FLEET_PREFIX",
-        )
-        saved = {key: os.environ.pop(key, None) for key in managed}
-        try:
-            os.environ["CF_ENV_FILE"] = "none"
-            os.environ["CLOUDFLARE_API_TOKEN"] = "cf-test-token"
-            os.environ["HCLOUD_TOKEN"] = "hc-test-token"
-            for key, value in (extra or {}).items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
-            InfraHetzner028Test._counter += 1
-            return load_module(f"cf_dns_028_{InfraHetzner028Test._counter}", CF_DNS_ENSURE)
-        finally:
-            for key, value in saved.items():
-                if value is None:
-                    os.environ.pop(key, None)
-                else:
-                    os.environ[key] = value
-
-    def _gefaelschte_flotte(self) -> list[dict]:
-        return [
-            {"id": 1, "name": "audiomonastry-app-1", "status": "running",
-             "public_net": {"ipv4": {"ip": self.APP_IP_FAKE}}},
-            {"id": 2, "name": "audiomonastry-sfu-1", "status": "running",
-             "public_net": {"ipv4": {"ip": self.SFU_IP_FAKE}}},
-            {"id": 3, "name": "fremder-server", "status": "running",
-             "public_net": {"ipv4": {"ip": "203.0.113.99"}}},
-        ]
-
-    def _urlopen_ersatz(self, flotte: list[dict], *, hetzner_verboten: bool = False):
-        """Attrappe fuer urllib.request.urlopen: Hetzner-Flotte + Cloudflare-Zone.
-
-        Merkt sich jede URL. `hetzner_verboten=True` laesst jede Hetzner-Frage
-        bewusst scheitern - Beweis dafuer, dass ein Lauf mit Overrides die
-        Flotte nicht einmal fragt.
-        """
-        anfragen: list[str] = []
-
-        def fake(request: Any, timeout: int | None = None) -> "_Response":
-            url = request.full_url
-            anfragen.append(url)
-            if "api.hetzner.cloud" in url:
-                if hetzner_verboten:
-                    raise AssertionError(
-                        f"Hetzner-API haette nicht gefragt werden duerfen: {url}"
-                    )
-                query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-                name = (query.get("name") or [""])[0]
-                treffer = [s for s in flotte if not name or s.get("name") == name]
-                body = {"servers": treffer,
-                        "meta": {"pagination": {"page": 1, "last_page": 1}}}
-                return _Response(json.dumps(body).encode("utf-8"))
-            if "api.cloudflare.com" in url:
-                if "/zones?" in url:
-                    return _Response(json.dumps({"result": [
-                        {"id": "zone-4711", "name": "hallerbans.de"},
-                    ]}).encode("utf-8"))
-                if "/dns_records" in url:
-                    return _Response(json.dumps({"result": []}).encode("utf-8"))
-            raise AssertionError(f"unerwartete Anfrage: {url}")
-
-        fake.anfragen = anfragen  # type: ignore[attr-defined]
-        return fake
-
-    def _lauf(
-        self, module: Any, flotte: list[dict] | None, *, hetzner_verboten: bool = False
-    ) -> tuple[int, str, list[str]]:
-        """main() mit gefaelschter urllib-Schicht (kein Netz, kein Token-File)."""
-        ersatz = self._urlopen_ersatz(flotte or [], hetzner_verboten=hetzner_verboten)
-        out = io.StringIO()
-        with mock.patch.object(sys, "argv", [str(module.__file__)]), mock.patch(
-            "urllib.request.urlopen", ersatz
-        ), mock.patch.object(sys, "stdout", out), mock.patch.object(sys, "stderr", out):
-            code = module.main()
-        return code, out.getvalue(), ersatz.anfragen  # type: ignore[attr-defined]
-
-    def test_ip_kommt_aus_der_gefakten_flotte_nicht_aus_einer_konstante(self) -> None:
-        """Die aufgeloesten IPs stehen NUR in der Fake-Flotte - nie im Werkzeug."""
-        module = self._modul()
-        code, out, anfragen = self._lauf(module, self._gefaelschte_flotte())
-        self.assertEqual(code, 0, out)
-        # Beweis Flotten-Herkunft: die TEST-NET-IPs erscheinen in der Aufloesung
-        # UND im DNS-Ziel, obwohl sie im Quelltext nirgends stehen.
-        self.assertIn(f"Rolle app -> audiomonastry-app-1 = {self.APP_IP_FAKE}", out)
-        self.assertIn(f"Rolle sfu -> audiomonastry-sfu-1 = {self.SFU_IP_FAKE}", out)
-        self.assertIn(f"origin.hallerbans.de A -> {self.APP_IP_FAKE}", out)
-        self.assertIn(f"sfu.hallerbans.de A -> {self.SFU_IP_FAKE}", out)
-        # Rollennamen-Abfrage mit Flotten-Label (Ticket-Vertrag: name + labels).
-        hetzner_anfragen = [url for url in anfragen if "api.hetzner.cloud" in url]
-        self.assertTrue(
-            any(
-                "name=audiomonastry-app-1" in url
-                and "label_selector=app%3Daudiomonastry" in url
-                for url in hetzner_anfragen
-            ),
-            f"Rollennamen-Abfrage fehlt: {hetzner_anfragen}",
-        )
-        self.assertTrue(
-            any("name=audiomonastry-sfu-1" in url for url in hetzner_anfragen),
-            f"SFU-Abfrage fehlt: {hetzner_anfragen}",
-        )
-        # Die alte gemessene Konstante darf nirgends mehr auftauchen.
-        for alt in self.IP_ALT_GEMESSEN:
-            self.assertNotIn(alt, out)
-
-    def test_fehlende_rolle_bricht_mit_flottenliste_ab(self) -> None:
-        """Ohne sfu-Knoten: Exit != 0 MIT Liste der laufenden Flotte, kein Rat."""
-        module = self._modul()
-        flotte = [
-            n for n in self._gefaelschte_flotte() if n["name"] != "audiomonastry-sfu-1"
-        ]
-        code, out, _anfragen = self._lauf(module, flotte)
-        self.assertNotEqual(code, 0)
-        self.assertIn("Kein Knoten fuer die Rolle 'sfu'", out)
-        self.assertIn("audiomonastry-sfu-1", out)
-        # Liste der laufenden Flotte im Output (fleetnodes.fleet_report-Format).
-        self.assertIn(f"audiomonastry-app-1={self.APP_IP_FAKE}", out)
-        # Kein Rueckfall auf die alte Konstante.
-        for alt in self.IP_ALT_GEMESSEN:
-            self.assertNotIn(alt, out)
-
-    def test_leeres_konto_meldet_keine_server_statt_default(self) -> None:
-        """Der gemessene Live-Fall (Flottenabbau 2026-10-19): leerer Konto-Stand
-        wird gemeldet, statt still eine alte IP zu verwenden."""
-        module = self._modul()
-        code, out, _anfragen = self._lauf(module, [])
-        self.assertNotEqual(code, 0)
-        self.assertIn("Kein Knoten fuer die Rolle 'app'", out)
-        self.assertIn("keine Server im Konto", out)
-
-    def test_keine_gepinnte_ipv4_als_zuweisung_im_quelltext(self) -> None:
-        """Quelletext-Scan: KEINE IPv4 als String im ausfuehrbaren Code.
-
-        Die Historie (78.47.65.129 usw.) darf ausschliesslich in
-        Kommentarzeilen stehen - jede `"d.d.d.d"`-Zuweisung ist verboten, denn
-        genau so kamen die Rebuild-hinterher-Defaults ins Werkzeug.
-        """
-        muster = re.compile(r'"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}"')
-        treffer = [
-            (nr, zeile.strip())
-            for nr, zeile in enumerate(
-                CF_DNS_ENSURE.read_text(encoding="utf-8").splitlines(), 1
-            )
-            if not zeile.lstrip().startswith("#") and muster.search(zeile)
-        ]
-        self.assertEqual(treffer, [], f"gepinnte IPv4 im Code: {treffer}")
-
-    def test_override_gewinnt_gegen_die_fakete_flotte(self) -> None:
-        """APP_IP/SFU_IP aus der Umgebung GEWINNEN - die Flotte wird nicht
-        einmal gefragt (gemessener Aufruf APP_IP=... SFU_IP=... --apply)."""
-        module = self._modul({"APP_IP": "203.0.113.91", "SFU_IP": "203.0.113.92"})
-        code, out, anfragen = self._lauf(
-            module, self._gefaelschte_flotte(), hetzner_verboten=True
-        )
-        self.assertEqual(code, 0, out)
-        self.assertIn("origin.hallerbans.de A -> 203.0.113.91", out)
-        self.assertIn("sfu.hallerbans.de A -> 203.0.113.92", out)
-        self.assertNotIn(self.APP_IP_FAKE, out)
-        self.assertNotIn(self.SFU_IP_FAKE, out)
-        # Keine Hetzner-Anfrage - die Attrappe haette sonst abgebrochen.
-        self.assertFalse([url for url in anfragen if "api.hetzner.cloud" in url])
-
-    def test_ohne_hcloud_token_klarer_fehler_ohne_irgendeine_anfrage(self) -> None:
-        """Fehlen APP_IP/SFU_IP UND HCLOUD_TOKEN: Klartext-Abbruch, kein Netz."""
-        module = self._modul({"HCLOUD_TOKEN": None})
-        code, out, anfragen = self._lauf(
-            module, self._gefaelschte_flotte(), hetzner_verboten=True
-        )
-        self.assertNotEqual(code, 0)
-        self.assertIn("HCLOUD_TOKEN", out)
-        self.assertIn("APP_IP", out)  # Hinweis auf den expliziten Override
-        # Es wurde GAR NICHTS angefragt - auch nicht Cloudflare.
-        self.assertEqual(anfragen, [])
-
-    def test_fleet_prefix_aus_der_umgebung_steuert_die_abfrage(self) -> None:
-        """FLEET_PREFIX (Konvention aus fleet-names.sh) landet im Knotennamen."""
-        module = self._modul({"FLEET_PREFIX": "pa-"})
-        flotte = [
-            {"id": 7, "name": "pa-app-1", "status": "running",
-             "public_net": {"ipv4": {"ip": self.APP_IP_FAKE}}},
-            {"id": 8, "name": "pa-sfu-1", "status": "running",
-             "public_net": {"ipv4": {"ip": self.SFU_IP_FAKE}}},
-        ]
-        code, out, anfragen = self._lauf(module, flotte)
-        self.assertEqual(code, 0, out)
-        self.assertTrue(any("name=pa-app-1" in url for url in anfragen))
-        self.assertIn(f"pa-app-1 = {self.APP_IP_FAKE}", out)
 
 
 if __name__ == "__main__":

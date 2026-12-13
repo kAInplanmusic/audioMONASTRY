@@ -21,21 +21,21 @@ services:
       ENABLE_SFU: "0"
       MASTER_PLAYER_URL: ${MASTER_PLAYER_URL:-http://master-1:8000}
       REDIS_URL: ${REDIS_URL:-}
-      SFU_SIGNALING_URL: ${SFU_SIGNALING_URL:-https://sfu.anunnakitools.de}
+      SFU_SIGNALING_URL: ${SFU_SIGNALING_URL:-https://sfu.audiomonastry.de}
     ports:
       - "8080:8080"
     networks:
       - audiomonastry_net
 
   caddy-app:
-    image: audiomonastry-caddy-dns:2.9
+    image: caddy:2.9-alpine
     container_name: audiomonastry-caddy-app
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:-anunnakitools.de}
+      DOMAIN: ${DOMAIN:-audiomonastry.de}
     networks:
       - audiomonastry_net
 
@@ -59,14 +59,14 @@ services:
       - audiomonastry_net
 
   caddy-sfu:
-    image: audiomonastry-caddy-dns:2.9
+    image: caddy:2.9-alpine
     container_name: audiomonastry-caddy-sfu
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
     environment:
-      DOMAIN: ${DOMAIN:-sfu.anunnakitools.de}
+      DOMAIN: ${DOMAIN:-sfu.audiomonastry.de}
     networks:
       - audiomonastry_net
 

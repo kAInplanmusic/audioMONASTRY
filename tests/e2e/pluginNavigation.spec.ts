@@ -6,7 +6,7 @@ import { newStudioContext } from './helpers/studioAuth';
  * E2E-Plugin-Navigation: Alle 16 MONK-Plugins über die Studio-Navigation
  * ansteuern und auf Sichtbarkeit prüfen.
  *
- * Läuft gegen E2E_BASE_URL (z. B. https://hallerbans.de) oder lokalen
+ * Läuft gegen E2E_BASE_URL (z. B. https://audiomonastry.de) oder lokalen
  * Dev-Server (http://localhost:8080).
  *
  * Ersetzt das gelöschte r8-subagents.spec.ts (Playwright API-Inkompatibilität:

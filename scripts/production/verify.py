@@ -38,7 +38,7 @@ def main():
             report['checks']['supabaseReadPassed']=str(cloud.get('supabase','')).startswith('ok')
             report['checks']['r2WritePassed']=cloud.get('r2',{}).get('ok') is True
             if role in ('app','sfu'):
-                public = request('https://' + ('hallerbans.de' if role == 'app' else 'sfu.hallerbans.de') + '/api/health')
+                public = request('https://' + ('audiomonastry.de' if role == 'app' else 'sfu.audiomonastry.de') + '/api/health')
                 report['checks']['publicTlsHealthAndCommit']=public.get('status')=='ok' and public.get('commit')==health.get('commit')
         if role=='app':
             report['checks']['masterAudioSelftest']=request('http://127.0.0.1:8000/selftest',False).get('selfTest')=='ok'

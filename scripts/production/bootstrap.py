@@ -65,30 +65,6 @@ def run(args, env=None, timeout=1800):
         raise RuntimeError('COMMAND_FAILED')
 
 
-def snapshot_caddy_override():
-    """Reuse the exact DNS-capable Caddy artifact retained in the role snapshot.
-
-    The old registry tag is unavailable. An image ID from the existing container
-    is content addressed; a mutable tag or a fresh unpinned plugin build is not
-    needed to recover this deployment.
-    """
-    result = subprocess.run(['docker', 'inspect', '--format', '{{.Image}}', 'audiomonastry-caddy'],
-                            capture_output=True, text=True, check=True)
-    image = result.stdout.strip()
-    import re
-    if not re.fullmatch(r'sha256:[0-9a-f]{64}', image):
-        raise RuntimeError('CADDY_SNAPSHOT_IMAGE_INVALID')
-    modules = subprocess.run(['docker', 'run', '--rm', '--entrypoint', '/usr/bin/caddy', image, 'list-modules'],
-                             capture_output=True, text=True, timeout=60, check=True)
-    if 'dns.providers.cloudflare' not in modules.stdout.splitlines():
-        raise RuntimeError('CADDY_DNS_MODULE_MISSING')
-    path = ROOT / 'runtime/production-caddy.json'
-    path.parent.mkdir(mode=0o700, exist_ok=True)
-    path.write_text(json.dumps({'services': {'caddy': {'image': image, 'pull_policy': 'never'}}}))
-    path.chmod(0o600)
-    return path, image
-
-
 def main():
     os.umask(0o077)
     config=json.loads(Path('/root/audiomonastry-production.json').read_text())
@@ -128,13 +104,13 @@ def main():
         # Retain Git metadata for build identity, but never a credentialed remote.
         run(['git','-c','safe.directory='+str(ROOT),'init','-q'])
         run(['git','-c','safe.directory='+str(ROOT),'config','user.name','audioMONASTRY Production'])
-        run(['git','-c','safe.directory='+str(ROOT),'config','user.email','production@hallerbans.de'])
+        run(['git','-c','safe.directory='+str(ROOT),'config','user.email','production@audiomonastry.de'])
         # Build source identity is also passed explicitly to the Docker build.
         updates=dict(config['updates'])
         updates.update(IDLE_SHUTDOWN_MINUTES='15',IDLE_MINUTES='15',AI_FLEET_AUTOSTOP_IDLE_MS='900000')
-        updates.update({'DOMAIN':'hallerbans.de','ORIGIN_HOST':'origin.hallerbans.de',
-            'SIGNALING_ALLOWED_ORIGINS':'https://hallerbans.de,https://www.hallerbans.de',
-            'SFU_SIGNALING_URL':'https://sfu.hallerbans.de','SFU_SIGNALING_PATH':'/sfu-signaling',
+        updates.update({'DOMAIN':'audiomonastry.de',
+            'SIGNALING_ALLOWED_ORIGINS':'https://audiomonastry.de,https://www.audiomonastry.de',
+            'SFU_SIGNALING_URL':'https://sfu.audiomonastry.de','SFU_SIGNALING_PATH':'/sfu-signaling',
             'SFU_ANNOUNCED_IP':config['nodes']['sfu'],'ENABLE_SFU':'1' if role=='sfu' else '0'})
         url=updates.get('SUPABASE_URL') or existing.get('SUPABASE_URL') or existing.get('SB_URL') or existing.get('VITE_SUPABASE_URL') or existing.get('VITE_SB_URL')
         if not url or not url.startswith('https://'):raise RuntimeError('SUPABASE_URL_INVALID')
@@ -153,11 +129,8 @@ def main():
         login=subprocess.run(['docker','login','ghcr.io','--username',updates['GHCR_USERNAME'],'--password-stdin'],input=updates['GHCR_PASSWORD'].encode(),capture_output=True)
         if login.returncode:raise RuntimeError('REGISTRY_LOGIN_FAILED')
         compose=['docker','compose','-f','docker-compose.hetzner.yml']
-        caddy_override = None
-        if role in ('app', 'sfu'):
-            caddy_override, caddy_image = snapshot_caddy_override()
-            report['caddyImageId'] = caddy_image
-            report['checks']['caddyDnsModuleVerified'] = True
+        # Caddy: Standard-Image caddy:2.9-alpine aus der Compose-Datei (ACME HTTP-01,
+        # Hetzner-DNS ohne Proxy). Kein Cloudflare-DNS-Plugin mehr.
         if role=='edge':
             run(compose+['-f','docker-compose.monitoring.yml','stop','caddy','audiomonastry','master-player'])
             run(compose+['-f','docker-compose.monitoring.yml','up','-d','node-exporter','cadvisor','prometheus','alertmanager','grafana'])
@@ -165,17 +138,15 @@ def main():
             if role=='sfu':
                 shutil.copyfile(ROOT/'scripts/hetzner/Caddyfile.sfu',ROOT/'Caddyfile')
                 compose+=['-f','docker-compose.sfu.yml','-f','docker-compose.turn.yml']
-                rt=os.environ.copy();rt.update(SFU_ANNOUNCED_IP=config['nodes']['sfu'],SFU_PUBLIC_URL='https://sfu.hallerbans.de')
+                rt=os.environ.copy();rt.update(SFU_ANNOUNCED_IP=config['nodes']['sfu'],SFU_PUBLIC_URL='https://sfu.audiomonastry.de')
                 run(['bash','scripts/hetzner/wire-rtc.sh','sfu'],env=rt)
             elif role=='app':
                 caddy=(ROOT/'scripts/hetzner/Caddyfile.dns01').read_text().split('# SFU-TKnoten:')[0]
                 (ROOT/'Caddyfile').write_text(caddy)
-                rt=os.environ.copy();rt.update(SFU_PUBLIC_IP=config['nodes']['sfu'],SFU_PUBLIC_URL='https://sfu.hallerbans.de')
+                rt=os.environ.copy();rt.update(SFU_PUBLIC_IP=config['nodes']['sfu'],SFU_PUBLIC_URL='https://sfu.audiomonastry.de')
                 run(['bash','scripts/hetzner/wire-rtc.sh','app'],env=rt)
             if role=='app' and (ROOT/'media/orchestral').is_dir():
                 compose+=['-f','docker-compose.media.yml']
-            if caddy_override is not None:
-                compose += ['-f', str(caddy_override)]
             publish('building')
             run(compose+['build','--build-arg','BUILD_COMMIT='+config['commit'],'audiomonastry'],timeout=2400)
             if role=='app':run(compose+['build','master-player'],timeout=1200)

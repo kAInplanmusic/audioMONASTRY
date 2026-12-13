@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       base_url:
-        description: 'Basis-URL der Live-Instanz (z. B. https://hallerbans.de)'
+        description: 'Basis-URL der Live-Instanz (z. B. https://audiomonastry.de)'
         required: true
-        default: 'https://hallerbans.de'
+        default: 'https://audiomonastry.de'
 
 jobs:
   live-stress:

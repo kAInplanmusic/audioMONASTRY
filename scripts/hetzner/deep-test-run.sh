@@ -27,9 +27,9 @@
 #     waehrend der Bewertung unveraendert bleibt (junit_guard).
 #   * Kosten-Zeile je Phase (echte cx23-Stundensätze aus der Hetzner-Pricing-API,
 #     Fallback DEEPTEST_COST_EUR_H)
-#   * DNS-Vertrag (T2): DOMAIN=<ZONE>, Zielhosts in *.$DEPLOY_DOMAIN,
-#     Scope-Guard in cf-dns-ensure.py (SUBDOMAIN=...) verhindert jeden Schreib-
-#     zugriff auf die Produktionsnamen origin./sfu.hallerbans.de.
+#   * DNS-Vertrag (T2): der Subdomain-Pfad lief ueber Cloudflare (cf-dns-ensure.py,
+#     entfernt 2026-12-13, Domain jetzt auf Hetzner DNS). Bis zur Portierung
+#     bricht T2 fail-closed ab, statt Produktionsnamen zu beschreiben.
 #   * Observability (Betreiber-Pflicht): je Phase Timestamped-Log in
 #     ~/MONK/logs/deeptest-<ts>/phase-<n>.log + progress.json (Phase, Status,
 #     Zeit, Kosten-Schätzung); Playwright-Artefakte nach
@@ -41,7 +41,7 @@
 #   bash scripts/hetzner/deep-test-run.sh                 # voller Lauf T0→T5
 #   bash scripts/hetzner/deep-test-run.sh --from T2       # T0/T1 als erledigt ansehen
 #   bash scripts/hetzner/deep-test-run.sh --stop-after T1 # nur bis T1 (keine Kosten)
-#   DEEPTEST_DNS_DOMAIN=hallerbans.de DEEPTEST_SUBDOMAIN=deeptest ...
+#   DEEPTEST_DNS_DOMAIN=audiomonastry.de DEEPTEST_SUBDOMAIN=deeptest ...
 # =============================================================================
 set -uo pipefail
 
@@ -54,7 +54,7 @@ GIT_SHA="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 if [[ -f .env.deploy ]]; then set -a; . ./.env.deploy; set +a; fi   # HCLOUD/CF/ADMIN/TURN
 if [[ -f .env ]]; then set -a; . ./.env; set +a; set +x 2>/dev/null; fi  # STUDIO/Supabase/…
 
-DNS_DOMAIN="${DEEPTEST_DNS_DOMAIN:-hallerbans.de}"   # Hauptdomain für die Zone
+DNS_DOMAIN="${DEEPTEST_DNS_DOMAIN:-audiomonastry.de}"   # Hauptdomain für die Zone
 SUBDOMAIN="${DEEPTEST_SUBDOMAIN:-deeptest}"             # Test-Subdomain (Betreiber-OK)
 DEPLOY_DOMAIN="${DEPLOY_DOMAIN_OVERRIDE:-${SUBDOMAIN}.${DNS_DOMAIN}}"  # ÜBERSTEUERUNG: nie die Produktionsdomain
 PHASE_TIMEOUT="${DEEPTEST_PHASE_TIMEOUT:-}"              # globaler Override (leer = je Phase s. u.)
@@ -367,7 +367,6 @@ t0() {
   log "T0: Git-Stand einfrieren: $GIT_SHA"
   echo "$GIT_SHA" > "$RUNROOT/git-sha.txt"
   [[ -n "${HCLOUD_TOKEN:-}" ]] || { echo "HCLOUD_TOKEN fehlt (.env.deploy)"; return 1; }
-  [[ -n "${CLOUDFLARE_API_TOKEN:-}" || -n "${CF_API_KEY:-}" ]] || { echo "Cloudflare-Tokens fehlen (.env.deploy) – DNS-Vertrag nicht erfüllbar"; return 1; }
   [[ -n "${STUDIO_ACCESS_TOKEN:-}" ]] || { echo "STUDIO_ACCESS_TOKEN fehlt (lokale .env) – Studio-Gate des Deploys würde fail-closed bleiben"; return 1; }
   [[ -n "${ADMIN_USER:-}" && -n "${ADMIN_PASSWORD:-}" ]] || echo "WARN: ADMIN_USER/ADMIN_PASSWORD leer – Monitoring-Logins ggf. ungesetzt."
 
@@ -624,29 +623,14 @@ PY
 # T2 – Flotte hochziehen (Subdomain, AI_MODE=off) + Smoke
 # =============================================================================
 t2() {
-  # --- DNS-Vertrag (Befund Deep-Test 2026-09-29) -------------------------------
-  # `DOMAIN` in cf-dns-ensure.py ist die ZONE (Lookup: GET /zones?name=$DOMAIN).
-  # Hier stand vorher DOMAIN="$DEPLOY_DOMAIN" (Subdomain!) – der Lookup findet
-  # dann keine Zone und T2 wird rot, obwohl der Token gueltig ist. Richtig:
-  #   DOMAIN=<Zone>, ORIGIN_HOST=origin.$DEPLOY_DOMAIN, SFU_HOST=sfu.$DEPLOY_DOMAIN,
-  #   APP_HOST=$DEPLOY_DOMAIN (der oeffentliche Smoke-Zielhost).
-  # Der Scope-Guard (SUBDOMAIN=...) ist dabei hart: nichts darf ausserhalb von
-  # $DEPLOY_DOMAIN geschrieben werden (die Produktions-Records
-  # origin./sfu.hallerbans.de sind in der Zone belegt und duerfen sich NIE
-  # aendern).
-  local CF_TOKEN="${CLOUDFLARE_API_TOKEN:-${CF_API_KEY:-}}"
-  [[ -n "$CF_TOKEN" ]] || { echo "CLOUDFLARE_API_TOKEN/CF_API_KEY fehlt (.env.deploy) – DNS-Vertrag nicht erfuellbar."; return 1; }
-
-  log "T2: DNS-Vorcheck (Trockenlauf, KEIN Schreibzugriff) – Zone $DNS_DOMAIN, Zielhosts in *.$DEPLOY_DOMAIN, Scope-Guard aktiv"
-  local dns_probe
-  dns_probe="$(CLOUDFLARE_API_TOKEN="$CF_TOKEN" DOMAIN="$DNS_DOMAIN" \
-    ORIGIN_HOST="origin.$DEPLOY_DOMAIN" SFU_HOST="sfu.$DEPLOY_DOMAIN" APP_HOST="$DEPLOY_DOMAIN" \
-    SUBDOMAIN="$SUBDOMAIN" \
-    python3 scripts/hetzner/cf-dns-ensure.py 2>&1 || true)"
-  echo "$dns_probe" | sed 's/^/  /'
-  echo "$dns_probe" | grep -q "keine Zone" && { echo "ABBRUCH-KRITERIUM: keine Zone für $DNS_DOMAIN – Produktionsdomain würde genutzt. Phase T2 bricht ab."; return 1; }
-  echo "$dns_probe" | grep -q "ABBRUCH (Scope-Guard)" && { echo "ABBRUCH-KRITERIUM: Scope-Guard hat den DNS-Trockenlauf gestoppt – Zielhosts liegen ausserhalb von *.$DEPLOY_DOMAIN."; return 1; }
-  echo "$dns_probe" | grep -q "FRISCHE\|Traceback" && { echo "ABBRUCH-KRITERIUM: cf-dns-ensure.py meldete einen Fehler (siehe oben)."; return 1; }
+  # --- DNS-Vertrag -------------------------------------------------------------
+  # Der Deep-Test schrieb A-Records fuer *.$DEPLOY_DOMAIN mit Scope-Guard ueber
+  # Cloudflare (cf-dns-ensure.py). Seit 2026-12-13 liegt audiomonastry.de auf
+  # Hetzner DNS; scripts/production/wire-dns.py setzt nur die festen
+  # Produktionsnamen. Ohne Subdomain-faehigen Hetzner-Pfad darf T2 nicht laufen
+  # (sonst wuerden Produktionsnamen beschrieben) -> fail-closed.
+  echo "ABBRUCH-KRITERIUM: Deep-Test-Subdomain-DNS ($DEPLOY_DOMAIN) ist noch nicht auf Hetzner DNS portiert (TODO.md). Phase T2 bricht ab."
+  return 1
 
   log "T2: Flotte hochfahren (bring-up-fleet.sh --yes, DEPLOY_DOMAIN=$DEPLOY_DOMAIN, Snapshots 2026-09-25)"
   log "    Entlastung im Autolauf: Smoke/Stress/SFU-Echtpfad macht T2-Tail selbst, Deep-Test macht T4."
@@ -683,12 +667,6 @@ PY
   EDGE_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['edge'])")"
   export APP_IP SFU_IP AI_IP MASTER_IP EDGE_IP
 
-  log "T2: DNS-Records für die Test-Subdomain setzen – A/DNS-only: origin.$DEPLOY_DOMAIN + sfu.$DEPLOY_DOMAIN; A/proxied: $DEPLOY_DOMAIN (öffentlicher Smoke-Host)"
-  CLOUDFLARE_API_TOKEN="$CF_TOKEN" DOMAIN="$DNS_DOMAIN" \
-  ORIGIN_HOST="origin.$DEPLOY_DOMAIN" SFU_HOST="sfu.$DEPLOY_DOMAIN" APP_HOST="$DEPLOY_DOMAIN" \
-  SUBDOMAIN="$SUBDOMAIN" \
-  SFU_IP="$SFU_IP" APP_IP="$APP_IP" \
-    python3 scripts/hetzner/cf-dns-ensure.py --apply || { echo "DNS-Einrichtung FEHLGESCHLAGEN – Abbruch, keine Verwendung der Produktionsdomain."; return 1; }
   # Nachweis: der oeffentliche Smoke-Host muss in DNS existieren (der Smoke in
   # T2-Tail laeuft gegen https://$DEPLOY_DOMAIN). Ohne diesen Record lief T2
   # frueher in einen Zeitueberschlag bei ensure-tls-terminator.sh.
@@ -960,7 +938,7 @@ t5() {
     echo "# DEEP-TEST-REPORT $TS (Hetzner-only, docs/DEEP-TEST-PLAN.md)"
     echo
     echo "- **Git-Deploy-SHA:** $GIT_SHA"
-    echo "- **Test-Subdomain:** $BASE_URL (Produktionsdomain hallerbans.de unberührt)"
+    echo "- **Test-Subdomain:** $BASE_URL (Produktionsdomain audiomonastry.de unberührt)"
     echo "- **Flotte:** 5 Knoten (app/sfu/ai/master/edge, cx23, Snapshots 2026-09-25) – nach dem Lauf via lifecycle.sh stop wieder gelöscht (Snapshots verbleiben)"
     echo "- **AI-OFF-Nachweis:** AI_MODE=off auf allen 5 Knoten (T3-Env-Check), Negativ-Suite (tests/e2e/aiNegative.spec.ts): /api/ai/* mit Token → 503 AI_DISABLED, ohne Token → fail-closed; Netzprobe auf ai-1 während der Suite: $(cat "$RUNROOT/t4-ai-probe-mode.txt" 2>/dev/null || echo 'n/a') – Auswertung t4-ai1-*.txt, keine RunPod-Ziele"
     echo "- **Kosten-Schätzung:** $(cat "$RUNROOT/t0-cost.txt" 2>/dev/null || echo "Fallback-Satz: 5×$COST_EUR_H_FALLBACK EUR/h") · tatsächlich abgerechnet: Stunden der 5 Knoten bis lifecycle stop"

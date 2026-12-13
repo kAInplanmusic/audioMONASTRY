@@ -7,7 +7,7 @@
  */
 
 const TRUSTED_HOST_SUFFIXES = [
-  'hallerbans.de',
+  'audiomonastry.de',
   '.r2.cloudflarestorage.com',
   '.supabase.co',
 ];

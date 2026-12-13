@@ -19,23 +19,18 @@ OVERRIDE_KEYS = (
     "STUDIO_ACCESS_TOKEN",
     "SCRAPE_TOKEN",
     "AI_MODE",
-    "CF_DNS_API_TOKEN",
     # ZUK/Apptest 2026-10-24: der SFU-RTP-Runner (origin http://127.0.0.1:8123)
     # braucht einen ACAO-Header - bei LEERER/fehlender Allowlist sendet die
     # Signaling-Logik keinen, der Browser blockt das Polling-XHR
     # ('No Access-Control-Allow-Origin header', xhr poll error, steps=[]).
-    # Der Wert steht in .env.deploy (SIGNALING_ALLOWED_ORIGINS=http://127.0.0.1:8123,https://hallerbans.de).
+    # Der Wert steht in .env.deploy (SIGNALING_ALLOWED_ORIGINS=http://127.0.0.1:8123,https://audiomonastry.de).
     "SIGNALING_ALLOWED_ORIGINS",
 )
 
-#: CF_DNS_API_TOKEN (DNS-01 fuer Caddy auf sfu-1, docker-compose.hetzner.yml:86)
-#: steht nicht unter diesem Namen in .env.deploy - dort heisst der Token mit
-#: Zone:DNS:Edit CLOUDFLARE_API_TOKEN. Der Alias wird hier gebildet statt in
-#: einer zweiten Datei gepflegt zu werden. Gemessen 2026-10-20: ohne den
-#: Alias crashte Caddy auf dem FRISCHEN Knoten im Restart-Loop
-#: ('acme_dns: missing API token', Caddyfile.sfu:42) und nahm RTP-/Stress-
-#: Tests mit (Port 8000 tot, ERR_CONNECTION_REFUSED).
-ALIASES = {"CF_DNS_API_TOKEN": "CLOUDFLARE_API_TOKEN"}
+#: Frueher bildete ALIASES CF_DNS_API_TOKEN (Caddy-DNS-01 ueber Cloudflare).
+#: Seit 2026-12-13 liegt audiomonastry.de auf Hetzner DNS und Caddy holt die
+#: Zertifikate per ACME HTTP-01 mit dem Stock-Image - kein DNS-Token auf Knoten.
+ALIASES: dict[str, str] = {}
 
 
 def main() -> int:

@@ -255,7 +255,7 @@ describe('P0-1 · Produktions-Origin-Allowlist', () => {
     resetAuthEnv({
       NODE_ENV: 'production',
       STUDIO_ACCESS_TOKEN: 'test-studio-token',
-      API_ALLOWED_ORIGINS: 'https://hallerbans.de',
+      API_ALLOWED_ORIGINS: 'https://audiomonastry.de',
     });
   });
 
@@ -277,7 +277,7 @@ describe('P0-1 · Produktions-Origin-Allowlist', () => {
     const res = await fetch(`${baseUrl}/api/metrics`, {
       headers: {
         'x-studio-token': 'test-studio-token',
-        origin: 'https://hallerbans.de',
+        origin: 'https://audiomonastry.de',
       },
     });
     expect(res.status).toBe(200);

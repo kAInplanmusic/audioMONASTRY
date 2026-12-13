@@ -44,21 +44,10 @@ class ProductionCleanupTests(unittest.TestCase):
                 cleanup.cleanup('43200000000/foreign')
         instances.assert_not_called()
 
-    def test_caddy_recovery_uses_verified_image_hash_and_disables_pulls(self):
-        image = 'sha256:' + 'a' * 64
-        with tempfile.TemporaryDirectory() as temp, patch.object(bootstrap, 'ROOT', Path(temp)), \
-                patch.object(bootstrap.subprocess, 'run', side_effect=[Mock(stdout=image),
-                    Mock(stdout='dns.providers.cloudflare\n')]):
-            path, actual = bootstrap.snapshot_caddy_override()
-            self.assertEqual(image, actual)
-            self.assertIn('"pull_policy": "never"', path.read_text())
-            self.assertEqual(0o600, path.stat().st_mode & 0o777)
-
-    def test_caddy_without_dns_module_is_rejected(self):
-        with patch.object(bootstrap.subprocess, 'run', side_effect=[Mock(stdout='sha256:' + 'a' * 64),
-                Mock(stdout='http.handlers.reverse_proxy\n')]):
-            with self.assertRaisesRegex(RuntimeError, 'DNS_MODULE_MISSING'):
-                bootstrap.snapshot_caddy_override()
+    def test_bootstrap_no_longer_requires_cloudflare_dns_caddy(self):
+        source = (Path(bootstrap.__file__)).read_text()
+        self.assertNotIn('dns.providers.cloudflare', source)
+        self.assertNotIn('snapshot_caddy_override', source)
 
 
 if __name__ == '__main__':

@@ -40,9 +40,9 @@ behandelt HTTP 503 nicht als Prozessfehler.
 
 | Vorgeschlagenes Ziel | DNS A / AAAA | letzter HEAD-Status | Bewertung |
 | --- | --- | --- | --- |
-| hallerbans.de | 104.21.78.253, 172.67.138.231 / 2606:4700:3034::ac43:8ae7, 2606:4700:3037::6815:4efd | HTTP/2 200, text/html, Cloudflare | HTTPS-Antwort erhalten; keine App-Health- oder GPU-Aussage |
-| origin.hallerbans.de | 135.181.111.103 / kurze Ausgabe leer | HTTP/2 503 | Dienst nicht als gesund erreichbar |
-| sfu.hallerbans.de | 135.181.251.14 / kurze Ausgabe leer | HTTP/2 503 | Dienst nicht als gesund erreichbar |
+| audiomonastry.de | 104.21.78.253, 172.67.138.231 / 2606:4700:3034::ac43:8ae7, 2606:4700:3037::6815:4efd | HTTP/2 200, text/html, Cloudflare | HTTPS-Antwort erhalten; keine App-Health- oder GPU-Aussage |
+| origin.audiomonastry.de | 135.181.111.103 / kurze Ausgabe leer | HTTP/2 503 | Dienst nicht als gesund erreichbar |
+| sfu.audiomonastry.de | 135.181.251.14 / kurze Ausgabe leer | HTTP/2 503 | Dienst nicht als gesund erreichbar |
 
 Kurze leere CNAME-Ausgaben beweisen keinen fehlenden Record; gemäß A1 liefert
 der Resolver NOTIMP, der CNAME-Status bleibt unbekannt. Leere AAAA-Ausgaben

@@ -5,7 +5,6 @@
 	servers {
 		protocols h1 h2
 	}
-	acme_dns cloudflare {$CF_DNS_API_TOKEN}
 }
 
 (app_rumpf) {
@@ -53,24 +52,15 @@
 	header /api/* Cache-Control "no-store"
 }
 
-# HTTPS: Zertifikat per DNS-01
-{$ORIGIN_HOST:origin.hallerbans.de}, {$DOMAIN:hallerbans.de} {
-	tls {
-		dns cloudflare {$CF_DNS_API_TOKEN}
-	}
-	import app_rumpf
-}
-
-# HTTP: für Portal-Worker
-http://{$DOMAIN:hallerbans.de} {
+# HTTPS: Zertifikat per ACME (HTTP-01/TLS-ALPN). DNS liegt seit 2026-12-13 im
+# Hetzner-Cloud-DNS ohne Proxy davor, 80/443 sind offen - kein DNS-Plugin noetig.
+# HTTP leitet Caddy automatisch auf HTTPS um.
+{$DOMAIN:audiomonastry.de}, www.{$DOMAIN:audiomonastry.de} {
 	import app_rumpf
 }
 
 # SFU-TKnoten: Socket.IO Signaling
-{$SFU_HOST:sfu.hallerbans.de} {
-	tls {
-		dns cloudflare {$CF_DNS_API_TOKEN}
-	}
+{$SFU_HOST:sfu.audiomonastry.de} {
 
 	encode zstd gzip
 

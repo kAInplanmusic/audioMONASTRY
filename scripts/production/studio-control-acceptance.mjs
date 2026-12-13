@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 import { mkdir,writeFile } from 'node:fs/promises';
-const base='https://hallerbans.de';
+const base='https://audiomonastry.de';
 const token=process.env.STUDIO_ACCESS_TOKEN;
 const expected=new Set(JSON.parse(process.env.EXPECTED_POD_IDS));
 const report={stage:'failed',targetRunId:process.env.TARGET_RUN_ID,checks:{}};

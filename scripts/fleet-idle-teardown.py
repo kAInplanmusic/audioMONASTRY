@@ -123,7 +123,7 @@ def idle_signal(ip: str, studio_token: str) -> tuple[str, dict]:
     if not ip:
         return "unknown", {}
     status, data = http_json(
-        "https://hallerbans.de/api/idle-signal?thresholdSec=1800",
+        "https://audiomonastry.de/api/idle-signal?thresholdSec=1800",
         {"x-studio-token": studio_token} if studio_token else {},
     )
     if status != 200:

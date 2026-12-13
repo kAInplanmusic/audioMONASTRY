@@ -6,7 +6,7 @@
 #     docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml \
 #                    -f docker-compose.turn.yml up -d caddy audiomonastry coturn
 # Auf dem Knoten liefen aber NUR audiomonastry und coturn - kein Caddy, kein
-# Listener auf 80/443. Folge: https://sfu.hallerbans.de war nicht erreichbar,
+# Listener auf 80/443. Folge: https://sfu.audiomonastry.de war nicht erreichbar,
 # und der SFU-RTP-Test des Flottenstarts scheiterte mit
 # "xhr poll error / ERR_CONNECTION_REFUSED".
 #
@@ -15,37 +15,21 @@
 # /etc/caddy/certs/origin.crt|key. Fehlt es, startet Caddy nicht, sondern laeuft
 # in eine Absturzschleife ("open ...: no such file or directory").
 #
-# Geloest wird es wie auf app-1 ueber DNS-01: Caddy holt sich das Zertifikat
-# selbst ueber die Cloudflare-DNS-API. Das braucht KEINEN eingehenden Port fuer
-# die Pruefung - wichtig hier, weil die Hetzner-Firewall nur Cloudflare
-# hereinlaesst und Let's Encrypt sonst nicht validieren koennte. Das Ergebnis ist
-# ein oeffentlich vertrautes Zertifikat, das Cloudflares "strict" akzeptiert, und
-# es erneuert sich selbst.
-#
-# VORAUSSETZUNG: das Image braucht das Plugin. caddy:2.8-alpine hat es NICHT
-# (gemessen: 0 Treffer bei `caddy list-modules | grep dns.providers.cloudflare`).
-# Gebaut wird deshalb:
-#     FROM caddy:2.9-builder AS builder
-#     RUN xcaddy build --with github.com/caddy-dns/cloudflare
-#     FROM caddy:2.9-alpine
-#     COPY --from=builder /usr/bin/caddy /usr/bin/caddy
+# Geloest wird es ueber normales ACME (HTTP-01/TLS-ALPN): seit 2026-12-13 liegt
+# DNS im Hetzner-Cloud-DNS ohne Proxy, die Firewall der Rolle sfu laesst 80/443
+# herein. Das Standard-Image caddy:2.9-alpine reicht, kein DNS-Plugin, kein Token.
 #
 # Umgebungsvariablen:
-#   SFU_HOST          sfu.hallerbans.de  (DNS-only bei Cloudflare!)
-#   CF_DNS_API_TOKEN  Cloudflare-Token MIT Zone:DNS:Edit
+#   SFU_HOST          sfu.audiomonastry.de  (A-Record auf sfu-1, Hetzner DNS)
 # =============================================================================
 
 {
 	servers {
 		protocols h1 h2
 	}
-	acme_dns cloudflare {$CF_DNS_API_TOKEN}
 }
 
-{$SFU_HOST:sfu.hallerbans.de} {
-	tls {
-		dns cloudflare {$CF_DNS_API_TOKEN}
-	}
+{$SFU_HOST:sfu.audiomonastry.de} {
 
 	encode zstd gzip
 

@@ -32,15 +32,15 @@ weiter).
    (~3,3 GB: orchestral 3,0 G + htdemucs 291 M; music nur mit `--with-music` und
    Betreiber-Freigabe, Lizenz siehe Skriptkopf). Ohne Medien läuft die App, aber
    Orchester-Library und lokaler Demucs-Pfad sind leer.
-3. Code-Stand auf die Knoten: `bash scripts/hetzner/fleet-deploy-live.sh` (v2:
-   rollenspezifische Caddyfiles, app-1 mit Origin-Zertifikat, sfu-1 mit DNS-01 +
-   `CF_DNS_API_TOKEN` in der Knoten-.env — INFRA-HETZNER-024/026).
-4. DNS neu setzen: `origin.`/`sfu.`-A-Records zeigen sonst auf die Vorflotte.
-   `cf-dns-ensure.py` mit `APP_IP`/`SFU_IP`-Overrides (die Skript-DEFAULTS sind
-   eine Messung vom 2026-10-12 und seit zwei Rebuilds hinterher — Fix als
-   INFRA-HETZNER-028: Auflösung über den Rollennamen `scripts/lib/fleetnodes.py`,
-   nicht über gepinnte IPs). Der Apex läuft über die Cloudflare-Worker-Custom-Domain
-   und braucht keinen A-Record.
+3. Code-Stand auf die Knoten: `bash scripts/hetzner/fleet-deploy-live.sh`
+   (rollenspezifische Caddyfiles, Stock-Image `caddy:2.9-alpine`, Zertifikate per
+   ACME HTTP-01/TLS-ALPN — seit 2026-12-13 kein Cloudflare-DNS-01 und kein
+   DNS-Token mehr auf den Knoten).
+4. DNS neu setzen: Domain **audiomonastry.de** liegt seit 2026-12-13 auf
+   **Hetzner DNS** (Zone im Projekt audioMONASTRY; hallerbans.de ist abgelöst).
+   `python3 scripts/production/wire-dns.py --apply` setzt `@`/`www` → app,
+   `sfu` → sfu, `master` → media (nur Knoten mit Label `app=audiomonastry`,
+   `role=<rolle>`); `scripts/production/dns-preflight.py` prüft nur lesend.
 5. Idle-Timer prüfen: `bash scripts/hetzner/check-idle-shutdown.sh` — der spart
    Ressourcen, KEIN Geld (abgerechnet wird ab Erstellung); Kosten stoppen nur
    `delete-fleet.sh`.
@@ -143,14 +143,14 @@ Das Skript erstellt idempotent:
 ```bash
 # Zone + A/CNAME/TXT idempotent setzen (Floating IP als Ziel):
 HCLOUD_TOKEN=dein-token TARGET_IP=91.98.104.74 \
-  python3 scripts/hetzner/dns_setup.py --domain hallerbans.de
+  python3 scripts/hetzner/dns_setup.py --domain audiomonastry.de
 ```
 
 > **Zwei DNS-Pfade – nicht gleichzeitig produktiv (INFRA-HETZNER-003):** Dieses
 > Skript schreibt die Zone bei **Hetzner DNS** (`api.hetzner.cloud`, seit
 > 27.05.2026 die gültige Console-API). Im Portalbetrieb läuft der Verkehr
-> dagegen über den **Cloudflare-Worker**: `hallerbans.de` → Worker →
-> `origin.hallerbans.de` (A-Record auf die aktuelle app-1-IP, synchronisiert
+> dagegen über den **Cloudflare-Worker**: `audiomonastry.de` → Worker →
+> `origin.audiomonastry.de` (A-Record auf die aktuelle app-1-IP, synchronisiert
 > `POST /api/wire-fleet`). Wer den Worker-Pfad fährt, braucht dieses Skript
 > nicht; wer den Hetzner-Pfad fährt, braucht den Worker nicht.
 
@@ -184,7 +184,7 @@ sudo ufw enable
 ```bash
 # Im Repo audiomonastry/ (Floating IP + Domain sind vorbereitet):
 DEPLOY_HOST=91.98.104.74 \
-DEPLOY_DOMAIN=hallerbans.de \
+DEPLOY_DOMAIN=audiomonastry.de \
 DEPLOY_SYNC_ENV=1 \
 bash deploy.sh
 ```
@@ -252,7 +252,7 @@ ssh root@IP 'docker tag audiomonastry:hetzner-rollback audiomonastry:hetzner && 
 > Preflight, Portal-Wake und `deploy.sh` melden dann `Flotte laeuft Stand <alt>, Repo ist <neu>` und
 > blockieren ohne Freigabe (`--allow-stale` / `DEPLOY_ALLOW_STALE=1` / Worker-Variable
 > `ALLOW_STALE="1"`). Prüfen, welcher Stand läuft:
-> `curl -s https://hallerbans.de/api/health | python3 -m json.tool` → `commit`/`buildTime`.
+> `curl -s https://audiomonastry.de/api/health | python3 -m json.tool` → `commit`/`buildTime`.
 
 > Ohne `DEPLOY_DOMAIN` wird nur HTTP auf der IP getestet – das geht im Desktop-Browser,
 > aber **nicht** mit iPhone/iPad-Mikrofon (HTTPS-Pflicht).
@@ -308,10 +308,10 @@ UPLOAD_MAX_MB=100
 > Ohne HTTPS (nur `http://IP:8080`) funktioniert die App zwar im Browser,
 > aber **getUserMedia (Mikrofon/WebRTC) wird auf iPhone/iPad blockiert**.
 
-### 4a. Fleet-Wake & Cloudflare-Portal (Produktionssetup hallerbans.de)
+### 4a. Fleet-Wake & Cloudflare-Portal (Produktionssetup audiomonastry.de)
 
 Die Produktionsdomain läuft **hinter dem Cloudflare-Portal-Worker** (`audiomonastry-portal`).
-Der Worker bedient `hallerbans.de/*` und proxied App-Traffic an `origin.hallerbans.de`
+Der Worker bedient `audiomonastry.de/*` und proxied App-Traffic an `origin.audiomonastry.de`
 (DNS-Record, der auf die **app-1-Floating-IP** zeigen muss). Zwei Fallstricke und ihre
 Lösung – beide am 2026-09-06 live verifiziert:
 
@@ -340,20 +340,20 @@ echo "$ORIGIN_KEY"  | base64 -d | ssh root@<app-1-ip> 'cat > /opt/audiomonastry/
 ssh root@<app-1-ip> 'cp /opt/audiomonastry/scripts/hetzner/Caddyfile.origin /opt/audiomonastry/Caddyfile && cd /opt/audiomonastry && docker compose -f docker-compose.hetzner.yml up -d caddy && docker compose -f docker-compose.hetzner.yml restart caddy'
 ```
 
-**2) origin.hallerbans.de zeigt nach Fleet-Neuaufbau auf eine alte IP:**
+**2) origin.audiomonastry.de zeigt nach Fleet-Neuaufbau auf eine alte IP:**
 Der Worker löst `ORIGIN_HOST` per DNS auf. Nach jedem provision-Wurf (neue IPs)
 muss der A-Record `origin` auf die neue app-1-IP gesetzt werden – das macht
 normalerweise `POST /api/wire-fleet` am Portal (Login + „ANMELDEN & STARTEN"),
 alternativ manuell über die Cloudflare-API:
 
 ```bash
-# Zone-ID via /zones?name=hallerbans.de, dann:
+# Zone-ID via /zones?name=audiomonastry.de, dann:
 curl -X PATCH "https://api.cloudflare.com/client/v4/zones/<zone>/dns_records/<rec-id>" \
   -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
   -H "Content-Type: application/json" -d '{"content": "<neue-app-1-ip>"}'
 ```
 
-Nach dem Wake: `curl https://hallerbans.de/api/health` → `{"status":"ok"}`
+Nach dem Wake: `curl https://audiomonastry.de/api/health` → `{"status":"ok"}`
 (mit Token-Header für geschützte Pfade, siehe Stress-/Smoke-Tests).
 
 **SFU-Knoten (sfu-1) zusätzlich:** Damit der Browser→SFU-Media-Pfad hinter
@@ -365,7 +365,7 @@ ENABLE_SFU=1
 SFU_ANNOUNCED_IP=<öffentliche-IP-von-sfu-1>   # Mediasoup ICE-Kandidaten
 SFU_SIGNALING_PATH=/sfu-signaling
 SFU_SIGNALING_URL=http://<öffentliche-IP-von-sfu-1>
-TURN_REALM=hallerbans.de
+TURN_REALM=audiomonastry.de
 TURN_URLS=turn:<ip>:3478?transport=udp,turn:<ip>:3478?transport=tcp
 TURN_TTL_SECONDS=3600
 ```
@@ -442,11 +442,11 @@ Die Zahlen stehen identisch in `scripts/hetzner/lib/rtc-fleet.sh`,
 | `ENABLE_SFU` | sfu | `1` startet Mediasoup + `/sfu-signaling` in der App |
 | `SFU_ANNOUNCED_IP` | sfu | öffentliche IP für ICE-Kandidaten. Leer = der Server ermittelt sie beim Start selbst (Metadata → Cloud-Init-Datei → `api.ipify.org`); eine private Adresse wird nie akzeptiert |
 | `SFU_SIGNALING_URL` | app + sfu | absolute Basis-URL der Signalisierung. **Ohne sie verbindet der Client nicht mehr same-origin**, sondern meldet die Ursache |
-| `SFU_PUBLIC_URL` | Aufrufer von `wire-rtc.sh` | setzt `SFU_SIGNALING_URL` explizit, z. B. `https://sfu.hallerbans.de` |
+| `SFU_PUBLIC_URL` | Aufrufer von `wire-rtc.sh` | setzt `SFU_SIGNALING_URL` explizit, z. B. `https://sfu.audiomonastry.de` |
 | `TURN_URLS` | app + sfu | CSV mit `turn:`-URLs (UDP **und** TCP) |
 | `TURN_STATIC_AUTH_SECRET` | app + sfu | Secret des coturn-REST-Verfahrens; bleibt serverseitig, der Client bekommt nur kurzlebige Credentials |
 | `TURN_TTL_SECONDS` | app + sfu | Gültigkeit der Credentials (Default 3600) |
-| `TURN_REALM` | sfu | coturn-Realm (Default `hallerbans.de`) |
+| `TURN_REALM` | sfu | coturn-Realm (Default `audiomonastry.de`) |
 
 ### Produktion: SFU über HTTPS (Mixed Content)
 
@@ -455,8 +455,8 @@ Produktions-App läuft über HTTPS (Cloudflare) — der Browser blockiert ein
 `http://`-Ziel dann als Mixed Content. Für den Produktivbetrieb deshalb:
 
 ```bash
-# auf sfu-1: DNS-Record (A, DNS-only) sfu.hallerbans.de -> <sfu-1-ip> anlegen
-TURN_STATIC_AUTH_SECRET=<secret> SFU_PUBLIC_URL=https://sfu.hallerbans.de \
+# auf sfu-1: DNS-Record (A, DNS-only) sfu.audiomonastry.de -> <sfu-1-ip> anlegen
+TURN_STATIC_AUTH_SECRET=<secret> SFU_PUBLIC_URL=https://sfu.audiomonastry.de \
   bash scripts/hetzner/wire-rtc.sh sfu     # setzt auch DOMAIN=<sfu-host> für Caddy/ACME
 ```
 
@@ -1408,7 +1408,7 @@ ssh root@<sfu-1-ip> 'cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=audiomonastry
 Voraussetzung: `DOMAIN=sfu.<domain>` steht in der Knoten-`.env` (setzt
 `wire-rtc.sh sfu` aus `SFU_PUBLIC_URL=https://sfu.<domain>`) und der A-Record
 `sfu.<domain>` ist **DNS-only** auf sfu-1 gerichtet
-(`python3 scripts/hetzner/cf-dns-ensure.py --apply`).
+(`python3 scripts/production/wire-dns.py --apply`, Hetzner DNS).
 
 **Beleg (ohne Netz):** `SfuCaddyRestzustandTest` in `tests/test_hetzner_scripts.py`
 fährt die sfu-Rolle echt mit `CADDYFILE=<nicht vorhanden>` und belegt: Exit 0,

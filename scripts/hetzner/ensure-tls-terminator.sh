@@ -32,18 +32,18 @@
 set -uo pipefail
 
 APP_IP="${APP_IP:-}"
-DOMAIN="${DOMAIN:-hallerbans.de}"
+DOMAIN="${DOMAIN:-audiomonastry.de}"
 # INFRA-HETZNER-019: Die TLS-Pruefung muss den Namen anfragen, den der Caddyfile-
 # Site-Block auch bedient. Der Block lautet `{$DOMAIN}` - also genau $DOMAIN
-# (z. B. deeptest.hallerbans.de). Stand hier `origin.$DOMAIN`, fragte die
+# (z. B. deeptest.audiomonastry.de). Stand hier `origin.$DOMAIN`, fragte die
 # Pruefung einen Host an, fuer den es KEINEN Site-Block gibt: Caddy antwortete
 # ohne 200, das Skript meldete "Der Ursprung antwortet nicht mit 200 - das
 # Zertifikat fehlt oder passt nicht" und T2 wurde rot, obwohl Caddy stabil lief
-# und das Origin-Zertifikat (SAN *.hallerbans.de) den Namen abdeckt.
+# und das Origin-Zertifikat (SAN *.audiomonastry.de) den Namen abdeckt.
 # Das Zertifikat bleibt unveraendert; nur die geprueften SNI-Namen sind korrekt.
 # ORIGIN_HOST bleibt als Override erhalten, default ist jetzt $DOMAIN.
 ORIGIN_HOST="${ORIGIN_HOST:-$DOMAIN}"
-IMAGE="${CADDY_IMAGE:-audiomonastry-caddy-dns:2.9}"
+IMAGE="${CADDY_IMAGE:-caddy:2.9-alpine}"
 DEPLOY_DIR="${DEPLOY_DIR:-/opt/audiomonastry}"
 NUR_PRUEFEN="${NUR_PRUEFEN:-0}"
 
@@ -83,20 +83,9 @@ if [ "$NUR_PRUEFEN" != "1" ]; then
   if auf "docker image inspect $IMAGE >/dev/null 2>&1"; then
     echo "  ✓ Image $IMAGE vorhanden"
   else
-    echo "  → Image $IMAGE fehlt - wird gebaut (Caddy mit Cloudflare-DNS-Plugin)"
-    auf "mkdir -p $DEPLOY_DIR-caddybuild && cat > $DEPLOY_DIR-caddybuild/Dockerfile <<'DOCKER'
-FROM caddy:2.9-builder AS builder
-RUN xcaddy build --with github.com/caddy-dns/cloudflare
-FROM caddy:2.9-alpine
-COPY --from=builder /usr/bin/caddy /usr/bin/caddy
-DOCKER
-cd $DEPLOY_DIR-caddybuild && docker build -t $IMAGE . 2>&1 | tail -3" || {
-      echo "❌ Image-Bau fehlgeschlagen." >&2; exit 1
-    }
-    auf "docker run --rm $IMAGE caddy list-modules 2>/dev/null | grep -q dns.providers.cloudflare" || {
-      echo "❌ Das gebaute Image hat das Cloudflare-DNS-Plugin NICHT." >&2; exit 1
-    }
-    echo "  ✓ Image gebaut, Plugin nachgewiesen"
+    echo "  → Image $IMAGE fehlt - wird gezogen (Standard-Caddy, ACME HTTP-01)"
+    auf "docker pull $IMAGE >/dev/null" || { echo "❌ docker pull $IMAGE fehlgeschlagen." >&2; exit 1; }
+    echo "  ✓ Image gezogen"
   fi
 else
   echo "  (NUR_PRUEFEN=1 - kein Bau)"
@@ -160,7 +149,7 @@ if [ "${OEFFENTLICH:-000}" != "200" ]; then
   echo "" >&2
   echo "❌ DIE INSTANZ IST NICHT ÖFFENTLICH ERREICHBAR (HTTP ${OEFFENTLICH:-000})." >&2
   echo "   Der Knoten selbst ist in Ordnung - die Ursache liegt davor. Reihenfolge zum Pruefen:" >&2
-  echo "     1. DNS: zeigt $DOMAIN auf $APP_IP?  (scripts/hetzner/cf-dns-ensure.py)" >&2
+  echo "     1. DNS: zeigt $DOMAIN auf $APP_IP?  (scripts/production/wire-dns.py)" >&2
   echo "     2. Worker-Route: ist die Hauptdomain eine Worker-Custom-Domain? Dann schickt der" >&2
   echo "        Worker SNI der Hauptdomain - die muss im TLS-Block der Caddyfile stehen." >&2
   echo "     3. Cloudflare-Status: 521 = Ursprung antwortet nicht, 525 = TLS-Handshake," >&2

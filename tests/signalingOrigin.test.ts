@@ -53,7 +53,7 @@ describe('Signaling-Origin im lokalen Betrieb', () => {
   });
 
   it('echter Host: same-origin, keine absolute URL', async () => {
-    stubWindow({ hostname: 'hallerbans.de', origin: 'https://hallerbans.de', protocol: 'https:', host: 'hallerbans.de' });
+    stubWindow({ hostname: 'audiomonastry.de', origin: 'https://audiomonastry.de', protocol: 'https:', host: 'audiomonastry.de' });
     const rt = await loadRuntime();
     expect(rt.SOCKET_IO_SIGNALING_URL).toBe('');
     expect(rt.SIGNALING_WS_URL).toBe('');

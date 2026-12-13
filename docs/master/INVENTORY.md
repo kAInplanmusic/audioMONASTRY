@@ -71,12 +71,12 @@ Zusätzlich: audioMONASTRY-r16 (release/v1.0.0, Commit 7cc6686f)
 - **Nginx:** Port 80/443
 
 ## DNS Status
-- hallerbans.de → 135.181.251.14 (proxied=false ✅)
-- www.hallerbans.de → CNAME hallerbans.de (proxied=false ✅)
+- audiomonastry.de → 135.181.251.14 (proxied=false ✅)
+- www.audiomonastry.de → CNAME audiomonastry.de (proxied=false ✅)
 
 ## SSL Status
 - Let's Encrypt Zertifikat gültig bis 2027-02-15
-- Domains: hallerbans.de, www.hallerbans.de
+- Domains: audiomonastry.de, www.audiomonastry.de
 
 ## Worktree Status
 - Branches erstellt: 16/16 ✅
@@ -97,7 +97,7 @@ Zusätzlich: audioMONASTRY-r16 (release/v1.0.0, Commit 7cc6686f)
 
 ## Phase E: Produktion & Validierung
 - ✅ Server online (PM2, PID 23302)
-- ✅ HTTPS https://hallerbans.de → HTTP 200
+- ✅ HTTPS https://audiomonastry.de → HTTP 200
 - ✅ HTTP http://135.181.251.14 → HTTP 200
 - ✅ SSL gültig bis 2027-02-15
 - ✅ Neuer E2E-Test: tests/e2e/pluginNavigation.spec.ts (16 Plugins, 4 parallele Kontexte)

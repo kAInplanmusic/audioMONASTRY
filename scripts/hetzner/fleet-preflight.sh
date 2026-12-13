@@ -28,18 +28,13 @@
 #     laut gemeldet.
 #
 # Konfiguration (env oder .env.deploy im Repo-Root):
-#   PORTAL_URL         https://hallerbans.de
-#   DEPLOY_DOMAIN      hallerbans.de
+#   PORTAL_URL         https://audiomonastry.de
+#   DEPLOY_DOMAIN      audiomonastry.de
 #   ADMIN_USER         Portal-Admin-User
 #   ADMIN_PASSWORD     Portal-Admin-Passwort
 #   DEPLOY_SSH_KEY     Pfad zum SSH-Key (Default ~/.ssh/id_ed25519)
 #   HCLOUD_TOKEN       optional: für Status der übrigen Rollen
-#   CLOUDFLARE_API_TOKEN  nur für 'dns': Token mit Zone:DNS:Edit (wird NIE ausgegeben)
-#   PORTAL_DOMAIN      nur für 'dns': Zone (Default hallerbans.de)
-#   ORIGIN_HOST        nur für 'dns': Default origin.$PORTAL_DOMAIN
-#   APP_IP             nur für 'dns': erwartete app-1-IP (Abweichung = Fehler)
-#   CF_API_BASE        nur für 'dns': API-Basis (Default Cloudflare v4; für den
-#                      Teststub umstellbar, z. B. http://127.0.0.1:PORT/client/v4)
+#   HETZNER_PRODUCTION_TOKEN/HCLOUD_TOKEN  'dns': liest die Hetzner-DNS-Zone (wird NIE ausgegeben)
 #   FLEET_ENV_FILE     Datei statt .env.deploy; "none" laedt gar nichts
 #                      (Tests/CI - sonst ueberschreibt die echte .env.deploy des
 #                      Betreiber-Rechners die Testwerte)
@@ -52,12 +47,13 @@
 #   bash scripts/hetzner/fleet-preflight.sh dns --print-config   (ohne Netz)
 #   bash scripts/hetzner/fleet-preflight.sh check --allow-stale  (bewusst abweichend)
 #
-# Betreiber-Schritte bei 'dns'-Fehlern (Details: docs/ORIGIN_TLS_DNS_RUNBOOK.md):
-#   1. Token mit Zone:DNS:Edit prüfen (Fehlercode 9109 = Token ungültig).
-#   2. A-Record ORIGIN_HOST -> app-1-IP anlegen, type A, proxied=false (DNS-only).
-#   3. Origin-Zertifikat auf den Knoten bringen: deploy.sh mit ORIGIN_CERT/ORIGIN_KEY
-#      (Caddyfile-Quelle: scripts/hetzner/Caddyfile.origin).
-#   4. Verify: curl -sS -o /dev/null -w '%{http_code}\n' https://PORTAL_DOMAIN/api/health
+# Betreiber-Schritte bei 'dns'-Fehlern:
+#   1. Zone audiomonastry.de im Hetzner-Projekt audioMONASTRY pruefen (Nameserver
+#      beim Registrar = Hetzner).
+#   2. python3 scripts/production/wire-dns.py --apply (@/www -> app, sfu -> sfu,
+#      master -> media; nur Knoten mit Label app=audiomonastry, role=<rolle>).
+#   3. Caddy holt die Zertifikate per ACME HTTP-01 (Ports 80/443 offen).
+#   4. Verify: curl -sS -o /dev/null -w '%{http_code}\n' https://audiomonastry.de/api/health
 # =============================================================================
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -86,7 +82,7 @@ done
 # Tokens. Das FLEET_ENV_FILE-Override (Default .env.deploy, "none" = nichts
 # laden) erlaubt Tests und Trockenlaeufen, sich davon zu loesen - sonst haengt
 # das Ergebnis von der Maschine ab (3 Tests von tests/test_hetzner_scripts.py
-# wurden rot, weil CLOUDFLARE_API_TOKEN aus .env.deploy kam).
+# wurden rot, weil Tokens aus .env.deploy kamen).
 FLEET_ENV_FILE="${FLEET_ENV_FILE:-.env.deploy}"
 if [[ "$FLEET_ENV_FILE" != "none" && -f "$FLEET_ENV_FILE" ]]; then
   set -a; . "$FLEET_ENV_FILE"; set +a
@@ -102,24 +98,12 @@ fi
 # 1/0 haelt Worker-Seite, Portal und Shell auf derselben Schreibweise).
 if [[ "$ALLOW_STALE" == "1" ]]; then ALLOW_STALE_JSON=1; else ALLOW_STALE_JSON=0; fi
 
-PORTAL_URL="${PORTAL_URL:-https://hallerbans.de}"
-DEPLOY_DOMAIN="${DEPLOY_DOMAIN:-hallerbans.de}"
+PORTAL_URL="${PORTAL_URL:-https://audiomonastry.de}"
+DEPLOY_DOMAIN="${DEPLOY_DOMAIN:-audiomonastry.de}"
 DEPLOY_SSH_KEY="${DEPLOY_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 COOKIE_JAR="/tmp/audiomonastry-portal.cookies"
 SSH_OPTS=(-i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o BatchMode=yes)
 
-# --- Cloudflare-DNS (Unterbefehl 'dns') -------------------------------------
-# Alles Nur-Lesen: der Unterbefehl prueft und meldet, er repariert nichts.
-CLOUDFLARE_API_TOKEN="${CLOUDFLARE_API_TOKEN:-}"
-PORTAL_DOMAIN="${PORTAL_DOMAIN:-hallerbans.de}"
-ORIGIN_HOST="${ORIGIN_HOST:-origin.$PORTAL_DOMAIN}"
-APP_IP="${APP_IP:-}"
-# sfu-1 (WebRTC-Signalisierung + TURN). Der A-Record darf NICHT proxied sein.
-# Rueckfallwert = gemessene Flotte 2026-10-12 (Hetzner-API): sfu-1 = 2.31.36.78.
-# Nach einem Neuaufbau aendert sich die IP -> SFU_IP explizit setzen.
-SFU_IP="${SFU_IP:-2.31.36.78}"
-SFU_SUBDOMAIN="${SFU_SUBDOMAIN:-sfu}"
-CF_API_BASE="${CF_API_BASE:-https://api.cloudflare.com/client/v4}"
 
 # Toleranter Zustands-Lookup: 'dns' darf nicht davon abhaengen, dass node/git
 # im PATH liegen (der Unterbefehl kommt ohne beides aus).
@@ -374,197 +358,28 @@ cmd_apply() {
 }
 
 # =============================================================================
-# dns - Cloudflare-DNS-Verdrahtung pruefen (INFRA-HETZNER-002)
+# dns - Hetzner-DNS-Verdrahtung pruefen (Zone audiomonastry.de, nur lesend)
 # -----------------------------------------------------------------------------
-# Nur GET-Requests: dieser Unterbefehl repariert nichts, er meldet. Fehler ->
-# exit 2 (Operateur muss handeln), damit ein Skript/Automat den Zustand erkennt.
-# Der Token wird NIE ausgegeben - nur 'gesetzt: ja/nein'.
+# Seit 2026-12-13 liegt die Domain bei Hetzner DNS; Caddy holt Zertifikate per
+# ACME HTTP-01. Der Unterbefehl delegiert an scripts/production/dns-preflight.py
+# (nur GET). Setzen/Korrigieren: scripts/production/wire-dns.py --apply.
 # =============================================================================
-cf_get() {
-  # $1 = API-Pfad, $2 = Datei fuer den Antwortkoerper. Gibt den HTTP-Status aus.
-  # Ohne -X: curl macht einen GET (die Zusage "nicht destruktiv" steckt hier).
-  curl -sS --max-time 20 -o "$2" -w '%{http_code}' \
-    -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-    -H 'accept: application/json' \
-    "${CF_API_BASE}${1}"
-}
-
-cf_parse() {
-  # Bewertet eine Cloudflare-Antwort: $1 = Modus (zone|record), $2 = Bodydatei,
-  # $3 = HTTP-Status, $4.. = erwartete Werte. Bei einem Befund wird der Klartext
-  # nach stderr geschrieben und mit exit 2 abgebrochen (set -e beendet das Skript
-  # damit an genau dieser Stelle); im Erfolgsfall steht der Nutzwert auf stdout.
-  python3 - "$@" <<'PY'
-import json
-import pathlib
-import sys
-
-mode, body_path, http_status = sys.argv[1], sys.argv[2], sys.argv[3]
-extra = sys.argv[4:]
-RUNBOOK = "   Betreiber-Schritte + Kommandos: docs/ORIGIN_TLS_DNS_RUNBOOK.md"
-# PROD-P1-F1: derselbe Befund ist mit dem eigenen Werkzeug behebbar (schreibt die
-# A-Records fuer App und SFU, Trockenlauf per Default). Der Hinweis steht bei
-# JEDEM DNS-Befund, nicht nur im Erfolgsfall.
-AUTO_FIX = "   Automatisch: python3 scripts/hetzner/cf-dns-ensure.py [--apply]"
-
-
-def fail(lines):
-    print("\n".join([*lines, AUTO_FIX]), file=sys.stderr)
-    sys.exit(2)
-
-
-def http_code(raw):
-    try:
-        return int(str(raw).strip() or "0")
-    except ValueError:
-        return 0
-
-
-def detail(payload):
-    """Cloudflare-Fehlercode + Message im Klartext (z. B. '9109 Invalid access token')."""
-    if not isinstance(payload, dict):
-        return "keine JSON-Antwort"
-    parts = []
-    for err in payload.get("errors") or []:
-        if isinstance(err, dict):
-            parts.append(f"{err.get('code')} {err.get('message') or ''}".strip())
-    if parts:
-        return "; ".join(parts)
-    return "keine Fehlermeldung im Body"
-
-
-raw = pathlib.Path(body_path).read_text(encoding="utf-8") if pathlib.Path(body_path).exists() else ""
-try:
-    payload = json.loads(raw or "{}")
-except ValueError as exc:
-    payload = None
-    parse_error = str(exc)
-else:
-    parse_error = None
-
-code = http_code(http_status)
-results = payload.get("result") if isinstance(payload, dict) else None
-
-if mode == "zone":
-    domain = extra[0]
-    if parse_error is not None or not isinstance(payload, dict):
-        fail([f"Cloudflare-Zonenabfrage '{domain}' lieferte kein auswertbares JSON (HTTP {code}): {parse_error}",
-              "DNS-Verdrahtung fehlt: Token ohne Zone:DNS:Edit",
-              RUNBOOK])
-    if code >= 400 or not payload.get("success") or not results:
-        fail([f"Cloudflare-Zonenabfrage '{domain}' fehlgeschlagen (HTTP {code}): {detail(payload)}",
-              "DNS-Verdrahtung fehlt: Token ohne Zone:DNS:Edit",
-              RUNBOOK])
-    print(results[0].get("id") or "")
-    sys.exit(0)
-
-if mode == "record":
-    host = extra[0]
-    expected_ip = extra[1] if len(extra) > 1 else ""
-    if parse_error is not None or not isinstance(payload, dict):
-        fail([f"Cloudflare-DNS-Abfrage '{host}' lieferte kein auswertbares JSON (HTTP {code}): {parse_error}",
-              RUNBOOK])
-    if code >= 400 or not payload.get("success"):
-        fail([f"Cloudflare-DNS-Abfrage '{host}' fehlgeschlagen (HTTP {code}): {detail(payload)}", RUNBOOK])
-    if not results:
-        fail([f"DNS-Verdrahtung fehlt: A-Record '{host}' existiert nicht in der Zone.",
-              "   Ohne diesen Record erreicht der Cloudflare-Worker den Origin nicht (HTTP 522 am Portal).",
-              RUNBOOK])
-    record = results[0] if isinstance(results[0], dict) else {}
-    record_type = str(record.get("type") or "").upper()
-    proxied = record.get("proxied")
-    content = str(record.get("content") or "")
-    problems = []
-    if record_type != "A":
-        problems.append(f"DNS-Verdrahtung fehlt: Record '{host}' hat type={record_type or '?'} statt A.")
-    if proxied is not False:
-        problems.append(f"DNS-Verdrahtung fehlt: Cloudflare-Proxy ist AN (proxied={str(proxied).lower()}) - "
-                        f"der Record '{host}' muss DNS-only sein (graue Wolke).")
-    if expected_ip and content != expected_ip:
-        problems.append(f"DNS-Verdrahtung fehlt: Record '{host}' zeigt auf {content or '<leer>'} "
-                        f"statt auf APP_IP {expected_ip}.")
-    if problems:
-        fail(problems + [RUNBOOK])
-    print(content)
-    sys.exit(0)
-
-fail([f"Unbekannter Pruefmodus: {mode}", RUNBOOK])
-PY
-}
-
 cmd_dns() {
-  local print_only="nein"
   if [[ "${1:-}" == "--print-config" || "${DEPLOY_PRINT_CONFIG:-0}" == "1" ]]; then
-    print_only="ja"
-  fi
-
-  if [[ "$print_only" == "ja" ]]; then
-    # Trockenlauf: keine Netzwerkzugriffe, keine Werte - nur die effektive Konfiguration.
     local token_state="nein"
-    if [[ -n "$CLOUDFLARE_API_TOKEN" ]]; then token_state="ja"; fi
-    echo "fleet-preflight.sh dns - effektive Konfiguration (kein Netz, nur GET-Pfade)"
-    printf '  CF_API_BASE=%s\n' "$CF_API_BASE"
-    printf '  PORTAL_DOMAIN=%s\n' "$PORTAL_DOMAIN"
-    printf '  ORIGIN_HOST=%s\n' "$ORIGIN_HOST"
-    printf '  APP_IP=%s\n' "${APP_IP:-<nicht gesetzt>}"
-    printf '  CLOUDFLARE_API_TOKEN gesetzt: %s\n' "$token_state"
-    printf '  SFU_SUBDOMAIN=%s\n' "${SFU_SUBDOMAIN:-sfu}"
+    if [[ -n "${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" ]]; then token_state="ja"; fi
+    echo "fleet-preflight.sh dns - effektive Konfiguration (kein Netz)"
+    echo "  Provider: Hetzner Cloud DNS, Zone audiomonastry.de"
+    printf '  Token gesetzt: %s\n' "$token_state"
     return 0
   fi
-
-  # Schritt 1: ohne Token gibt es nichts zu pruefen - Klartextfehler, kein Rateversuch.
-  if [[ -z "$CLOUDFLARE_API_TOKEN" ]]; then
-    echo "DNS-Verdrahtung fehlt: CLOUDFLARE_API_TOKEN nicht gesetzt" >&2
-    echo "   Betreiber-Schritte + Kommandos: docs/ORIGIN_TLS_DNS_RUNBOOK.md" >&2
+  if [[ -z "${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" ]]; then
+    echo "DNS-Verdrahtung fehlt: HETZNER_PRODUCTION_TOKEN/HCLOUD_TOKEN nicht gesetzt" >&2
     exit 2
   fi
-
-  local tmp
-  tmp="$(mktemp -d)"
-  # Aufraeumen in jedem Fall (auch bei exit 2 aus cf_parse). Der Pfad liegt
-  # ausserhalb der lokalen Variablen, sonst ist er im EXIT-Trap nicht mehr gesetzt.
-  DNS_TMP_DIR="$tmp"
-  trap 'rm -rf "${DNS_TMP_DIR:-}"' EXIT
-
-  # Schritt 2: Zone zur Domain aufloesen (Token-Test).
-  local zone_body="$tmp/zones.json" zone_http zone_id
-  if ! zone_http="$(cf_get "/zones?name=$PORTAL_DOMAIN" "$zone_body")"; then
-    echo "DNS-Verdrahtung fehlt: Cloudflare-API nicht erreichbar ($CF_API_BASE)" >&2
-    echo "   Betreiber-Schritte + Kommandos: docs/ORIGIN_TLS_DNS_RUNBOOK.md" >&2
-    exit 2
-  fi
-  zone_id="$(cf_parse zone "$zone_body" "$zone_http" "$PORTAL_DOMAIN")"
-  echo "▶ Zone gefunden: $PORTAL_DOMAIN (id=$zone_id)"
-
-  # Schritt 3: Origin-A-Record pruefen (Existenz, Typ, DNS-only, Ziel-IP).
-  local rec_body="$tmp/records.json" rec_http origin_ip
-  if ! rec_http="$(cf_get "/zones/$zone_id/dns_records?name=$ORIGIN_HOST" "$rec_body")"; then
-    echo "DNS-Verdrahtung fehlt: Cloudflare-API nicht erreichbar ($CF_API_BASE)" >&2
-    echo "   Betreiber-Schritte + Kommandos: docs/ORIGIN_TLS_DNS_RUNBOOK.md" >&2
-    exit 2
-  fi
-  origin_ip="$(cf_parse record "$rec_body" "$rec_http" "$ORIGIN_HOST" "$APP_IP")"
-
-  # Schritt 3b: SFU-A-Record pruefen. Der WebRTC-Signalisierungs-Host ist NICHT
-  # der Origin: er zeigt direkt auf sfu-1 und darf NICHT durch den Cloudflare-
-  # Proxy laufen (WebRTC ist kein HTTP; proxied=true bricht die Signalisierung).
-  # Fehlt er, ist das ein Befund - die SFU ist dann nur ueber die IP erreichbar.
-  local sfu_host="${SFU_SUBDOMAIN:-sfu}.$PORTAL_DOMAIN" sfu_body="$tmp/sfu.json" sfu_http sfu_ip
-  if ! sfu_http="$(cf_get "/zones/$zone_id/dns_records?name=$sfu_host" "$sfu_body")"; then
-    echo "DNS-Verdrahtung fehlt: Cloudflare-API nicht erreichbar ($CF_API_BASE)" >&2
-    exit 2
-  fi
-  sfu_ip="$(cf_parse record "$sfu_body" "$sfu_http" "$sfu_host" "$SFU_IP")"
-
-  # Schritt 4: Erfolg melden + Remediation/Verify fuer den Betreiber.
-  echo "✅ DNS-Verdrahtung ok: $ORIGIN_HOST -> $origin_ip (type A, DNS-only)"
-  echo "✅ DNS-Verdrahtung ok: $sfu_host -> $sfu_ip (type A, DNS-only)"
-  echo "   Remediation (falls sich eine IP aendert oder ein Record fehlt):"
-  echo "     Record '$ORIGIN_HOST' als type A auf die app-1-Floating-IP setzen, proxied=false -"
-  echo "     Record '$sfu_host' als type A auf die sfu-1-IP setzen, proxied=false (WebRTC!),"
-  echo "     dafuer braucht der Token Zone:DNS:Edit; Kommandos: docs/ORIGIN_TLS_DNS_RUNBOOK.md"
-  echo "     Automatisch: python3 scripts/hetzner/cf-dns-ensure.py [--apply]"
-  echo "   Verify: curl -sS -o /dev/null -w '%{http_code}\\n' https://$PORTAL_DOMAIN/api/health   # erwartet 200"
+  HETZNER_PRODUCTION_TOKEN="${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" \
+    python3 scripts/production/dns-preflight.py
+  echo "   Setzen/Korrigieren: python3 scripts/production/wire-dns.py [--apply]"
 }
 
 case "$MODE" in

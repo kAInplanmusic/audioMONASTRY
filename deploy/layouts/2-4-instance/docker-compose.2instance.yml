@@ -29,7 +29,7 @@ x-runtime: &default-runtime
 services:
   # Caddy HTTPS termination
   caddy:
-    image: audiomonastry-caddy-dns:2.9
+    image: caddy:2.9-alpine
     container_name: audiomonastry-caddy
     restart: unless-stopped
     ports:
@@ -39,8 +39,6 @@ services:
     environment:
       DOMAIN: ${DOMAIN:-:80}
       SFU_SIGNALING_URL: ${SFU_SIGNALING_URL:-}
-      ORIGIN_HOST: ${ORIGIN_HOST:-origin.anunnakitools.de}
-      CF_DNS_API_TOKEN: ${CF_DNS_API_TOKEN:-}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./certs:/etc/caddy/certs:ro
