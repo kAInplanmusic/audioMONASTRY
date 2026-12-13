@@ -45,7 +45,7 @@ import {
 import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVoice';
 
 export interface V2SinkMessage {
-  type: 'test-tone' | 'gain-db' | 'pan' | 'master-gain' | 'transport' | 'pattern'
+  type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'master-gain' | 'transport' | 'pattern'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop'
@@ -511,6 +511,11 @@ export class V2SinkEngine {
   /** Setzt das Stereo-Pan (-1..1) auf der V2-Graph-Instanz. */
   setChannelPan(channel: V2Channel, pan: number): void {
     this.studio.setPan(channel, pan);
+  }
+
+  /** mixerMONK: DJ-Kanalfilter (-1..1, Mitte = Bypass) auf der V2-Graph-Instanz. */
+  setChannelFilter(channel: V2Channel, value: number): void {
+    this.studio.setFilter(channel, value);
   }
 
   /** Setzt den Master-Gain (linear, 0..2) auf der V2-Graph-Instanz. */

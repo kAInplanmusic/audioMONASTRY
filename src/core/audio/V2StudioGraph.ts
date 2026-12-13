@@ -10,6 +10,7 @@
  */
 import { AudioGraph } from './AudioGraph';
 import { GainNode, MasterSumNode, SourceNode, StereoPanNode } from './nodes/basicNodes';
+import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
 import { v2GainDbToLinear } from './v2GainDb';
 import type { IProcessingContext } from './types';
 
@@ -34,6 +35,8 @@ export abstract class V2ChannelStripGraph {
   readonly sources = new Map<V2Channel, SourceNode>();
   readonly gains = new Map<V2Channel, GainNode>();
   readonly pans = new Map<V2Channel, StereoPanNode>();
+  /** mixerMONK: DJ-Kanalfilter (Mitte = Bypass) vor dem Fader. */
+  readonly filters = new Map<V2Channel, DjChannelFilterNode>();
 
   // RT-AUDIT-P0-007: Ein unbekannter Kanal (z. B. aus einer Port-Nachricht)
   // wird ignoriert. Vorher warf der `!`-Zugriff einen TypeError – im Render-
@@ -50,6 +53,11 @@ export abstract class V2ChannelStripGraph {
   setPan(track: V2Channel, pan: number): void {
     this.pans.get(track)?.pan.setValue(Math.max(-1, Math.min(1, pan)));
   }
+
+  /** DJ-Kanalfilter: -1..1, Mitte = Bypass, links Tiefpass, rechts Hochpass. */
+  setFilter(track: V2Channel, value: number): void {
+    this.filters.get(track)?.setValue(value);
+  }
 }
 
 export class V2StudioGraph extends V2ChannelStripGraph {
@@ -61,15 +69,19 @@ export class V2StudioGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.master);
     V2_CHANNELS.forEach((track, i) => {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
+      const filter = new DjChannelFilterNode(`filter:${track}`);
       const gain = new GainNode(`gain:${track}`, 1);
       const pan = new StereoPanNode(`pan:${track}`, 0);
       this.graph.addNode(source);
+      this.graph.addNode(filter);
       this.graph.addNode(gain);
       this.graph.addNode(pan);
-      this.graph.connect(source.outputs[0], gain.inputs[0]);
+      this.graph.connect(source.outputs[0], filter.inputs[0]);
+      this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
       this.graph.connect(pan.outputs[0], this.master.inputs[i]);
       this.sources.set(track, source);
+      this.filters.set(track, filter);
       this.gains.set(track, gain);
       this.pans.set(track, pan);
     });

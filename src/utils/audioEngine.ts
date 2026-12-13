@@ -81,7 +81,7 @@ import {
 import { SpatialScene } from '../core/spatial/SpatialScene';
 import { SourceExtractionPipeline, type AudioSourceInput } from '../core/spatial/SourceExtractionPipeline';
 import { GraphPlaybackEngine } from '../core/audio/compat/GraphPlaybackEngine';
-import { V2StudioGraph, V2_CHANNELS } from '../core/audio/V2StudioGraph';
+import { V2StudioGraph, V2_CHANNELS, type V2Channel } from '../core/audio/V2StudioGraph';
 import { roleVoiceFor, syncV2Mix, syncV2Patterns, syncV2Voices } from '../audio/v2SyncMirror';
 import { MonitorRoutingState } from '../audio/monitorRoutingFacade';
 import { MasterStreamTap } from '../audio/masterStreamTap';
@@ -346,7 +346,6 @@ class AudioEngine {
   });
 
   /** DJ-Style Kanal-Filter (Lowpass/Highpass für jedes Kanal-Strip). */
-  private channelFilters: Partial<Record<TrackType, Tone.Filter>> = {};
 
   /**
    * AUDIO-P1-002: Graph-State-Serialisierung liegt in `audio/graphStateIO`.
@@ -1471,29 +1470,17 @@ class AudioEngine {
     this.channelStrip.setSend(track, amount);
   }
 
-  /** DJ-Style Kanal-Filter: -1..1 (links Lowpass, rechts Highpass, 0 = Bypass/Flat). */
+  /**
+   * DJ-Kanalfilter: -1..1 (links Tiefpass, rechts Hochpass, Mitte = Bypass).
+   * Wirkt im V2-Kanalzug (Worklet: Quelle → Filter → Fader/Cue) und im
+   * V2-Studio-Spiegel; Kurve/Koeffizienten: `src/core/dsp/djChannelFilter.ts`.
+   */
   public setChannelFilter(track: TrackType, value: number): void {
     this.ensureInitialized();
-    // Erstelle Filter-Knoten für diesen Kanal, falls noch nicht vorhanden
-    if (!this.channelFilters[track]) {
-      this.channelFilters[track] = new Tone.Filter(800, 'lowpass');
-    }
-    const f = this.channelFilters[track];
-    const v = Math.max(-1, Math.min(1, value));
-    // Tone.js Filter: -1 → Lowpass mit niedriger Frequenz, +1 → Highpass mit hoher Frequenz
-    if (v < -0.01) {
-      f.type = 'lowpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
-      f.frequency.value = 200 + v * 500; // 100..700 Hz
-      f.Q.value = 0.707;
-    } else if (v > 0.01) {
-      f.type = 'highpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
-      f.frequency.value = 800 + v * 700; // 800..1500 Hz
-      f.Q.value = 0.707;
-    } else {
-      f.type = 'lowpass' as 'lowpass' | 'highpass' | 'bandpass' | 'allpass';
-      f.frequency.value = 200;
-      f.Q.value = 0.707;
-    }
+    if (!(V2_CHANNELS as readonly string[]).includes(track)) return;
+    const channel = track as V2Channel;
+    this.v2Studio.setFilter(channel, value);
+    this.v2LiveSink.setChannelFilter(channel, value);
   }
 
   // ==================== MAKRO-METHODEN ====================

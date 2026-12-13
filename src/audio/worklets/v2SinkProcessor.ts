@@ -33,6 +33,7 @@ import { BackendMainSourceRing } from '../../core/audio/backendMainSourceTap';
  * Steuerung über Port-Nachrichten (V2SinkMessage):
  *   { type: 'test-tone',  active, freq?, amplitude? }
  *   { type: 'gain-db',    channel, db }
+ *   { type: 'channel-filter', channel, value }   (DJ-Kanalfilter -1..1, 0 = Bypass)
  *   { type: 'pan',        channel, pan }
  *   { type: 'master-gain', value }
  *   { type: 'transport',  playing, bpm?, swing?, gate?, stepCount?, transportEpoch? }
@@ -352,6 +353,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'pan':
           if (msg.channel && typeof msg.pan === 'number') this.engine.setChannelPan(msg.channel, msg.pan);
+          break;
+        case 'channel-filter':
+          if (msg.channel && typeof msg.value === 'number') this.engine.setChannelFilter(msg.channel, msg.value);
           break;
         case 'master-gain':
           if (typeof msg.value === 'number') this.engine.setMasterGain(msg.value);

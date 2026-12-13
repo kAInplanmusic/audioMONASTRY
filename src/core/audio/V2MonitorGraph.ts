@@ -4,8 +4,11 @@
  * Backend-unabhängiger Mischgraph mit allen 10 V2-Kanälen und dem lokalen
  * Abhörweg aus dem V1-Monitor-System:
  *
- *   Source ─┬→ CueGain(track) → CueBus (pre-fader, PFL)
- *           └→ Gain(dB) → StereoPan → MainBus (Master)
+ *   Source → DJ-Filter ─┬→ CueGain(track) → CueBus (pre-fader, PFL)
+ *                       └→ Gain(dB) → StereoPan → MainBus (Master)
+ *
+ *   DJ-Filter: Mitte = Bypass (Puffer bitgleich durchgereicht), sonst Biquad
+ *   ohne Latenz; wie am DJ-Pult vor Fader und Cue-Abgriff.
  *
  *   MainBus → Master-Kette (… → Mastering, 5 ms Lookahead) → MainMonitorGain ─┐
  *   CueBus  → CuePdc (gleiche 5 ms)                       → CueMonitorGain  ─┴→ MonitorBus
@@ -30,6 +33,7 @@ import {
 } from './nodes/processingNodes';
 import { HqReverbNode, ModMatrixNode } from './nodes/optionalDspNodes';
 import { PdcDelayNode } from './nodes/pdcDelayNode';
+import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
@@ -141,21 +145,25 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
 
     V2_CHANNELS.forEach((track, i) => {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
+      const filter = new DjChannelFilterNode(`filter:${track}`);
       const gain = new GainNode(`gain:${track}`, 1);
       const pan = new StereoPanNode(`pan:${track}`, 0);
       const cueGain = new GainNode(`cue-gain:${track}`, 1);
       this.graph.addNode(source);
+      this.graph.addNode(filter);
       this.graph.addNode(gain);
       this.graph.addNode(pan);
       this.graph.addNode(cueGain);
       // MAIN: post-fader (Gain → Pan → MasterSum)
-      this.graph.connect(source.outputs[0], gain.inputs[0]);
+      this.graph.connect(source.outputs[0], filter.inputs[0]);
+      this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
       this.graph.connect(pan.outputs[0], this.mainBus.inputs[i]);
-      // Cue/PFL: pre-fader parallel zum Kanalzug
-      this.graph.connect(source.outputs[0], cueGain.inputs[0]);
+      // Cue/PFL: pre-fader (nach dem Kanalfilter) parallel zum Kanalzug
+      this.graph.connect(filter.outputs[0], cueGain.inputs[0]);
       this.graph.connect(cueGain.outputs[0], this.cueBus.inputs[i]);
       this.sources.set(track, source);
+      this.filters.set(track, filter);
       this.gains.set(track, gain);
       this.pans.set(track, pan);
       this.cueGains.set(track, cueGain);

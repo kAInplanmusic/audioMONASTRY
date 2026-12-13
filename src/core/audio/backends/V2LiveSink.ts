@@ -203,6 +203,11 @@ export class V2LiveSink {
    */
   private readonly lastGainDb = new Map<V2Channel, number>();
   private readonly lastPan = new Map<V2Channel, number>();
+  /**
+   * mixerMONK: DJ-Kanalfilter je Kanal. Bewusst KEIN Dedupe-Cache, sondern der
+   * Sollzustand: ein frischer Prozessor (connect) bekommt alle Werte ≠ 0 nach.
+   */
+  private readonly channelFilters = new Map<V2Channel, number>();
   private readonly lastMuted = new Map<V2Channel, boolean>();
   private lastMasterGain: number | null = null;
   private lastMonitorPlanKey: string | null = null;
@@ -353,6 +358,10 @@ export class V2LiveSink {
       // AUDIO-2026-11-06-001: Instrument-Config + gehaltene Noten nachziehen –
       // der frische Prozessor hat keine Stimmen (Rebuild/Reconnect).
       this.syncInstrumentState();
+      // mixerMONK: DJ-Kanalfilter-Sollzustand in den frischen Prozessor.
+      for (const [channel, value] of this.channelFilters) {
+        if (value !== 0) this.post({ type: 'channel-filter', channel, value });
+      }
       return true;
     } catch (e) {
       console.warn('[v2-sink] V2-Live-Sink nicht verfügbar – V2 bleibt offline.', e);
@@ -476,6 +485,19 @@ export class V2LiveSink {
     if (this.lastPan.get(channel) === pan) return true;
     this.lastPan.set(channel, pan);
     return this.pushControl(CONTROL_OP.PAN, channel, pan) || this.post({ type: 'pan', channel, pan });
+  }
+
+  /** mixerMONK: DJ-Kanalfilter (-1..1, Mitte = Bypass) im Worklet setzen. */
+  setChannelFilter(channel: V2Channel, value: number): boolean {
+    const v = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+    if (this.channelFilters.get(channel) === v && this.node) return true;
+    this.channelFilters.set(channel, v);
+    return this.post({ type: 'channel-filter', channel, value: v });
+  }
+
+  /** Aktueller Sollwert des DJ-Kanalfilters (0 = Bypass). */
+  getChannelFilter(channel: V2Channel): number {
+    return this.channelFilters.get(channel) ?? 0;
   }
 
   /** Setzt den Master-Gain (linear, 0..2) auf der V2-Graph-Instanz im Worklet. */
