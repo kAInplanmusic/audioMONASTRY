@@ -41,6 +41,7 @@ import { personColor, personLabel, useSessionPeople } from '../../core/session/s
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { CHANNEL_NAMES, DeckController, freshSide, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
+import { sanitizeLoop } from '../../core/mixer/deckLoops';
 
 /* ------------------------------------------------------------------ */
 /* Stand                                                               */
@@ -88,6 +89,8 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
     ch: Math.max(0, Math.min(7, Math.round(s.ch))),
     pitch: Math.max(-1, Math.min(1, s.pitch)),
     cue: Number.isFinite(s.cue) && s.cue >= 0 ? s.cue : 0,
+    loop: sanitizeLoop((saved as { loop?: unknown } | null)?.loop),
+    quant: s.quant === true,
     cues: fix(s.cues, 8, (v) => typeof v === 'number' && Number.isFinite(v), -1) as number[],
     steps: fix(s.steps, 16, (v) => typeof v === 'boolean', false) as boolean[],
     knobs: fix(s.knobs, 6, (v) => typeof v === 'number' && Number.isFinite(v), 0.5) as number[],

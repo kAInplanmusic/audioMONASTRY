@@ -21,6 +21,7 @@ import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
+import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, autoLoop, loopIn, loopOut, quantizeToBeat, reloopExit, sameLoop, type BeatClock, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
 export type PadPage = 'drop' | 'drum' | 'chord' | 'voc';
@@ -36,6 +37,10 @@ export interface DeckSide {
   pitch: number;
   /** CUE-Punkt im Titel (Sekunden). */
   cue: number;
+  /** Aktiver Loop im Titel (Loop In/Out, an/aus) oder null. */
+  loop: SessionLoop | null;
+  /** Hot Cues beim Setzen auf den nächsten Beat quantisieren. */
+  quant: boolean;
   page: PadPage;
   /** 16 Step-Tasten des Pad-Controllers. */
   steps: boolean[];
@@ -44,7 +49,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, quant: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -254,11 +259,26 @@ function CdjSkin(p: DeckControllerProps) {
     s.cues.forEach((pos, i) => {
       if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false);
     });
-  }, [s.cues, s.pitch, s.cue, loadedTitle, deckPlayer, deckReady]);
+    // Loop aus der Session (D4): Laden eines Titels leert ihn im Player.
+    const cur = state.currentLoop;
+    const have: SessionLoop | null = cur ? { start: cur.start, end: cur.end, on: cur.enabled } : null;
+    if (!sameLoop(have, s.loop)) deckPlayer.restoreLoop(s.loop ? { start: s.loop.start, end: s.loop.end, enabled: s.loop.on } : null);
+  }, [s.cues, s.pitch, s.cue, s.loop, loadedTitle, deckPlayer, deckReady]);
   
   const grid = loadedTitle ? audioEngine.getBeatGrid(deckTrack) : null;
   const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
+  const clock: BeatClock | null = trackBpm && trackBpm > 0
+    ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
+    : null;
+
+  // Loop-Tasten (G1): Logik in core/mixer/deckLoops.ts; Session ist die Quelle,
+  // der Player bekommt den Bereich sofort (sample-genau in der Stimme).
+  const putLoop = (next: SessionLoop | null) => {
+    if (disabled || !deckReady || sameLoop(next, s.loop)) return;
+    deckPlayer.restoreLoop(next ? { start: next.start, end: next.end, enabled: next.on } : null);
+    set({ loop: next });
+  };
 
   // CUE wie am CDJ (Logik: core/mixer/deckControls.ts).
   const cuePreview = useRef(false);
@@ -303,7 +323,9 @@ function CdjSkin(p: DeckControllerProps) {
             title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
             onClick={() => {
               // Gespeichert wird die Position im Titel, nicht die Transportzeit.
-              const act = hotCueClick(s.cues, i, { loaded: deckReady, position: deckPlayer.getPosition() });
+              const raw = deckPlayer.getPosition();
+              const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
+              const act = hotCueClick(s.cues, i, { loaded: deckReady, position: at });
               if (act.kind === 'set') set({ cues: act.cues });
               else if (act.kind === 'jump') {
                 audioEngine.deckSeek(p.side, act.position);
@@ -314,6 +336,31 @@ function CdjSkin(p: DeckControllerProps) {
         ))}
       </div>
       
+      {/* Loops, Beat Jump, Quantisieren */}
+      <div className="am-hotcues am-loops" aria-label="Loops und Beat Jump">
+        <button type="button" disabled={disabled || !deckReady} className={s.loop && !s.loop.on ? 'am-on' : ''} title="Loop In"
+          onClick={() => putLoop(loopIn(s.loop, deckPlayer.getPosition()))}>IN</button>
+        <button type="button" disabled={disabled || !deckReady || !s.loop} title="Loop Out (schaltet den Loop ein)"
+          onClick={() => putLoop(loopOut(s.loop, deckPlayer.getPosition()))}>OUT</button>
+        <button type="button" disabled={disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)} className={s.loop?.on ? 'am-on' : ''}
+          title={s.loop?.on ? 'Loop verlassen (Exit)' : 'Reloop: Loop einschalten und zum Anfang'}
+          onClick={() => {
+            const r = reloopExit(s.loop);
+            putLoop(r.loop);
+            if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
+          }}>{s.loop?.on ? 'EXIT' : 'RELOOP'}</button>
+        {AUTO_LOOP_BEATS.map((n) => (
+          <button key={`al${n}`} type="button" disabled={disabled || !deckReady || !clock} title={`Auto-Loop ${n} Beat${n > 1 ? 's' : ''}`}
+            onClick={() => { if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop); }}>{n}</button>
+        ))}
+        {BEAT_JUMP_BEATS.flatMap((n) => [-n, n]).sort((a, b) => a - b).map((n) => (
+          <button key={`bj${n}`} type="button" disabled={disabled || !deckReady || !trackBpm} title={`Beat Jump ${n > 0 ? '+' : ''}${n}`}
+            onClick={() => { if (trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); }}>{n > 0 ? `+${n}` : n}</button>
+        ))}
+        <button type="button" disabled={disabled} className={s.quant ? 'am-on' : ''} aria-pressed={s.quant}
+          title="Quantisieren: Hot Cues auf den nächsten Beat setzen" onClick={() => set({ quant: !s.quant })}>Q</button>
+      </div>
+
       {/* Body mit CUE/PLAY, Jogwheel, Tempo */}
       <div className="am-cdjbody">
         <div className="am-cdjbtns">

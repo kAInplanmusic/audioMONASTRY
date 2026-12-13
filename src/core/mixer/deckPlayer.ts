@@ -344,6 +344,15 @@ export class DeckPlayer {
     }
   }
 
+  /**
+   * Loop aus der Mixer-Session übernehmen (D4) oder `null` = kein Loop.
+   * Läuft das Deck, geht der Bereich sofort sample-genau an die Stimme.
+   */
+  restoreLoop(loop: { start: number; end: number; enabled: boolean } | null): void {
+    this.state.currentLoop = loop ? { start: loop.start, end: loop.end, enabled: loop.enabled && loop.end > loop.start } : null;
+    this.applyLoop();
+  }
+
   /** Loop aktivieren/deaktivieren (Reloop/Exit). */
   toggleLoop(): void {
     if (this.state.currentLoop && this.state.currentLoop.enabled) {
