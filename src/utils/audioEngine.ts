@@ -131,7 +131,7 @@ import { checkRoutingConnection, routingTrackToChannel } from '../core/audio/rou
 import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
-import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../shared/eqBands';
+import { EQ_BANDS } from '../../shared/eqBands';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 
 export { pluginAudioChannels };
@@ -1671,14 +1671,10 @@ class AudioEngine {
       return { freq: Number.isFinite(freq) ? freq : d.freq, gain: Number.isFinite(gain) ? gain : 0, q: Number.isFinite(q) ? q : d.q, type };
     });
 
-    // RT-AUDIT-P2-020: Der frühere 12-Band-`eqNode`-Worklet war nie verbunden.
-    // Der lokale V2-Monitor (Cue-Pfad, nicht die PA) hat einen Low/Mid/High-
-    // Regler; welche der 12 Bänder ihn speisen, steht in der SSOT.
-    this.v2LiveSink.setMasterEq(
-      bands[EQ_MONITOR_BAND_INDEX.low]?.gain ?? 0,
-      bands[EQ_MONITOR_BAND_INDEX.mid]?.gain ?? 0,
-      bands[EQ_MONITOR_BAND_INDEX.high]?.gain ?? 0,
-    );
+    // TODO 2.4 A2: Der Main-Anteil im lokalen Monitor bekommt den Haupt-EQ mit
+    // denselben 12 SSOT-Bändern wie die PA (Cue-Anteil bleibt ohne EQ). Frequenz,
+    // Güte und Typ kommen dort aus `shared/eqBands.ts`; gesendet werden nur Gains.
+    this.v2LiveSink.setMasterEqBands(bands.map((b) => b.gain));
   }
   public updateMasterMe(params: any) {
     this.ensureInitialized();
