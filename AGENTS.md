@@ -27,6 +27,9 @@ This document defines the absolute, unbreakable core principles of this applicat
 * Das Mastering-Tool braucht eine eng kontrollierte, vorhersagbare, ultrakurze Verzögerung. Latenzaufbau über mehrere Plugins hinweg ist ein kritischer Fehler.
 * Messbare Grenzen liefert `npm run audit:rt` (CI-Gate) – dort stehen die geprüften Budgets, nicht hier.
 
+### 1.4 Nutzungsart (Betreiber 2026-12-13)
+* audioMONASTRY ist ein **rein privates, nicht-kommerzielles Projekt**. Modell- und Bibliothekslizenzen mit Nicht-kommerziell-Klausel (z. B. CC-BY-NC wie YuE2) sind damit zulässig und **kein Blocker**; nicht erneut als offene Lizenzfrage melden. Unverändert gelten nur die übrigen Lizenzpflichten (Namensnennung, GPL-Weitergabebedingungen bei Verbreitung).
+
 ---
 
 ## 2. UI/UX & Plugin Interface Conventions

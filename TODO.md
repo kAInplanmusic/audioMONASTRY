@@ -337,7 +337,7 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 10. Maßgebliche Mastering-Kette (Browser-Monitor oder Backend-Main).
 11. TypeScript `strict`: Stufenplan ja/nein.
 12. Unterstützte Browser festlegen (Chromium/Edge, Firefox, Safari macOS, iPadOS) und was bei fehlenden Funktionen gilt.
-13. Time-Stretch-Bibliothek für Key-Lock (z. B. Rubber Band: GPL/kommerziell, SoundTouch: LGPL) – Lizenz passend zum Projekt wählen.
+13. Time-Stretch-Bibliothek für Key-Lock (z. B. Rubber Band: GPL/kommerziell, SoundTouch: LGPL) – Projekt ist rein privat/nicht-kommerziell (AGENTS.md 1.4); Auswahl nach Qualität.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
