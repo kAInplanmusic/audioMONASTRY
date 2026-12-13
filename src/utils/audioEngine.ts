@@ -132,7 +132,7 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../shared/eqBands';
-import { DeckPlayer, createDeckPlayers } from '../core/mixer/deckPlayer';
+import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 
 export { pluginAudioChannels };
 
@@ -220,6 +220,11 @@ class AudioEngine {
   private readonly spatialTapTargets = new Map<TrackType, AudioNode>();
   /** Deck-Player für DJ-Decks (links/rechts) – unabhängige Abspielköpfe. */
   private readonly deckPlayers = createDeckPlayers();
+  /**
+   * Kanal, dem jedes Deck folgt (bindDeck), und das Sample, das es gerade
+   * spielt (`null`, solange der Kanal noch nichts geladen hat).
+   */
+  private readonly deckBindings: Record<'L' | 'R', { track: TrackType; buffer: AudioBuffer | null } | null> = { L: null, R: null };
   // PDC: Die Masterkette verzögert das Signal um ihren echten Lookahead.
   // Monitor-/Cue-Pfade werden um denselben Betrag verzögert, damit Cue und
   // Main-Mix phasenrichtig sind. Quelle ist `masteringLookaheadSamples()`
@@ -1762,11 +1767,68 @@ class AudioEngine {
     return this.deckPlayers[side];
   }
 
-  /** Lädt ein Sample in den Deck-Player (links/rechts). */
+  /**
+   * Hörbare Stimme eines Decks: die Sample-Stimme seines Kanals im V2-Sink.
+   * Damit läuft das Deck durch denselben Kanalzug, Monitor und Backend-Main
+   * wie jede andere Quelle; es gibt keinen zweiten Ausgangspfad. Alle Befehle
+   * gehen über den Nachrichtenport, damit Start/Rate/Loop geordnet ankommen.
+   * Starten darf nur, wer auch `triggerEvent` darf (Main-Halter bzw.
+   * attestierte R10-Quelle dieses Kanals).
+   */
+  private makeDeckVoice(track: TrackType): DeckVoice {
+    return {
+      now: () => this.v2LiveSink.getAudioContext()?.currentTime ?? Tone.now(),
+      start: (offset, rate, loop) => {
+        if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(track)) return false;
+        const buffer = this.samplePlayers[track]?.buffer?.get?.();
+        if (!buffer || buffer.numberOfChannels === 0) return false;
+        // Kanal-Zuordnung sicherstellen (zwischengespeichert, sendet nur bei Wechsel).
+        this.bridgeAudioBufferToV2(track, buffer);
+        return this.v2LiveSink.startDeckSample(track, { offset, rate, loop });
+      },
+      stop: () => { this.v2LiveSink.stopSample(track); },
+      setRate: (rate) => { this.v2LiveSink.setSampleRate(track, rate); },
+      setLoop: (loop) => { this.v2LiveSink.setSampleLoop(track, loop); },
+    };
+  }
+
+  /**
+   * Bindet ein Deck an den Titel, der auf `track` geladen ist. Gleicher Kanal
+   * mit gleichem Sample ist ein No-op (CUE/Hot Cues bleiben); ein neuer Titel
+   * lädt das Deck neu. Ohne geladenes Sample bleibt das Deck getrennt, folgt
+   * dem Kanal aber weiter: sobald loadTrackSample dort fertig ist, bindet es.
+   * @returns ob das Deck jetzt einen abspielbaren Titel hat.
+   */
+  public bindDeck(side: 'L' | 'R', track: TrackType | null): boolean {
+    const deck = this.deckPlayers[side];
+    const buffer = track ? this.samplePlayers[track]?.buffer?.get?.() ?? null : null;
+    if (!track || !buffer || buffer.numberOfChannels === 0) {
+      this.deckBindings[side] = track ? { track, buffer: null } : null;
+      deck.setVoice(null);
+      return false;
+    }
+    const bound = this.deckBindings[side];
+    if (bound && bound.track === track && bound.buffer === buffer) return true;
+    this.deckBindings[side] = { track, buffer };
+    // Erst die Stimme (stoppt die alte), dann laden: die Lade-Meldung an die
+    // Oberfläche sieht so schon ein abspielbares Deck.
+    deck.setVoice(this.makeDeckVoice(track));
+    void deck.loadSample(buffer, track);
+    return true;
+  }
+
+  /** Lädt ein Sample in den Deck-Player (links/rechts) über dessen Kanal. */
   public async loadDeckSample(side: 'L' | 'R', buffer: AudioBuffer, trackType: TrackType): Promise<void> {
+    // Das Sample muss im Kanal liegen, sonst hört man das Deck nicht: Der
+    // Kanal ist die einzige hörbare Stimme. Fremde Buffer werden deshalb nur
+    // angezeigt, bis der Titel über loadTrackSample auf dem Kanal liegt.
+    if (this.samplePlayers[trackType]?.buffer?.get?.() === buffer) {
+      this.bindDeck(side, trackType);
+      return;
+    }
+    this.deckBindings[side] = null;
+    this.deckPlayers[side].setVoice(null);
     await this.deckPlayers[side].loadSample(buffer, trackType);
-    // Deck-Player-Ausgabe in den entsprechenden Kanal routen
-    // TODO: Audio-Routing zum Kanal (channel1 für L, channel2 für R)
   }
 
   /** Deck-Play/Pause. */
@@ -2055,6 +2117,12 @@ class AudioEngine {
     // Fallback-Instrument + Preview-Player entsorgen (Leak-Schutz).
     this.instrumentSynth.dispose();
     this.samplePreview.reset();
+
+    // Decks trennen (ihre Stimme hängt am V2-Sink, der hier abgebaut wird).
+    for (const side of ['L', 'R'] as const) {
+      this.deckBindings[side] = null;
+      this.deckPlayers[side].dispose();
+    }
 
     // Sample-Player-Zustand zurücksetzen.
     this.samplePlayers = {};
@@ -2837,6 +2905,10 @@ class AudioEngine {
 
   public async loadTrackSample(track: TrackType, url: string | null) {
     await this.samplePreview.loadTrackSample(track, url);
+    // Decks auf diesem Kanal folgen dem neuen Titel (oder werden getrennt).
+    for (const side of ['L', 'R'] as const) {
+      if (this.deckBindings[side]?.track === track) this.bindDeck(side, track);
+    }
   }
 
   /**

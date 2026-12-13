@@ -205,19 +205,36 @@ function CdjSkin(p: DeckControllerProps) {
   const { s, set, sources, tracks, titles, info, bpm, playing, disabled } = p;
   const color = amColor(sources[s.ch]);
   const title = titles[s.ch]?.name ?? `${CHANNEL_NAMES[s.ch]} – kein Titel`;
-  const secs = audioEngine.getTransportSeconds();
-  
-  // Deck-Player für diesen Seiten (L/R)
+  // Deck-Player für diese Seite (L/R)
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
-  // Der DeckPlayer ist noch nicht an Kontext/Kanal angeschlossen
-  // (audioEngine.loadDeckSample: Routing-TODO). Ohne geladenen Titel bleiben
-  // die Tasten beim bisherigen Transport-/Kanalverhalten, statt stumm zu sein.
-  const deckReady = deckState.buffer !== null;
-  
-  // D4: DeckPlayer-Status aus Session beim Laden wiederherstellen
-  // Hot Cues, Position, Rate und CuePoint werden aus dem State wiederhergestellt
   const loadedTitle = titles[s.ch]?.name;
+  const deckTrack = tracks[s.ch];
+
+  // Deck an den Kanal binden: hörbar wird es über die Sample-Stimme dieses
+  // Kanals im V2-Sink (Kanalzug → Monitor/Backend-Main). Lädt der Kanal erst
+  // noch, bindet loadTrackSample das Deck nach dem Dekodieren nach.
+  const [deckReady, setDeckReady] = useState(() => deckPlayer.hasVoice());
+  const [deckPlaying, setDeckPlaying] = useState(() => deckState.playing);
+  const [deckSec, setDeckSec] = useState(() => Math.floor(deckState.position));
+  useEffect(() => {
+    // Zuerst abonnieren, dann binden: Binden/Trennen meldet sich hierüber.
+    // Nur Wechsel rendern neu (gleiche Werte lässt React fallen).
+    deckPlayer.setPositionChangeCallback((pos) => {
+      setDeckReady(deckPlayer.hasVoice());
+      setDeckPlaying(deckPlayer.getState().playing);
+      setDeckSec(Math.floor(pos));
+    });
+    return () => deckPlayer.setPositionChangeCallback(() => {});
+  }, [deckPlayer]);
+  useEffect(() => {
+    audioEngine.bindDeck(p.side, loadedTitle ? deckTrack : null);
+  }, [p.side, deckTrack, loadedTitle]);
+  const shownPlaying = deckReady ? deckPlaying : playing;
+  const secs = deckReady ? deckSec : audioEngine.getTransportSeconds();
+
+  // D4: DeckPlayer-Status aus Session beim Laden wiederherstellen
+  // Hot Cues und Rate werden aus dem State wiederhergestellt
   useEffect(() => {
     if (!loadedTitle) return; // Track geladen?
     const state = deckPlayer.getState();
@@ -232,14 +249,14 @@ function CdjSkin(p: DeckControllerProps) {
     s.cues.forEach((pos, i) => {
       if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false);
     });
-  }, [s.cues, s.pitch, loadedTitle, deckPlayer]);
+  }, [s.cues, s.pitch, loadedTitle, deckPlayer, deckReady]);
   
   return (
     <>
       {/* Bildschirm und Info */}
       <div className="am-screen am-cdjscreen">
-        <div className="am-ttl"><span>{s.ch + 1} · {title}</span><span>{playing ? '▶' : '■'}</span></div>
-        <ScopeStrip color={color} playing={playing} height={54} />
+        <div className="am-ttl"><span>{s.ch + 1} · {title}</span><span>{shownPlaying ? '▶' : '■'}</span></div>
+        <ScopeStrip color={color} playing={shownPlaying} height={54} />
         <div className="am-cdjinfo">
           <div><span>PLAYER</span><b>{s.ch + 1}</b></div>
           <div><span>TEMPO</span><b>{s.pitch >= 0 ? '+' : ''}{(s.pitch * 8).toFixed(1)}%</b></div>
@@ -278,7 +295,7 @@ function CdjSkin(p: DeckControllerProps) {
       <div className="am-cdjbody">
         <div className="am-cdjbtns">
           <button type="button" className="am-cdjround am-cue" disabled={disabled} title="CUE: Deck anspielen" onClick={() => (deckReady ? audioEngine.deckStopToCue(p.side) : audioEngine.triggerEvent(tracks[s.ch], 0.9))}>CUE</button>
-          <button type="button" className={`am-cdjround am-play ${playing ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
+          <button type="button" className={`am-cdjround am-play ${shownPlaying ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
             onClick={() => {
               if (!deckReady) {
                 if (playing) audioEngine.stop();

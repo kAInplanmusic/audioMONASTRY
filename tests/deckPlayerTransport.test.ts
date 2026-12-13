@@ -1,58 +1,47 @@
 /**
- * DeckPlayer (TODO 2.5 Paket D/E/G): Transport-Mathematik gegen einen
- * Fake-AudioContext. Deckt die Fehler ab, die eine Simulation am 2026-12-13
- * gefunden hat:
- *  - play()/seek() setzten playbackRate immer auf 1.0 (Tempo-Fader wirkungslos),
- *  - seek() während der Wiedergabe stoppte die alte Quelle nicht (Stapeln),
- *  - die Positionsanzeige zählte den Startpunkt doppelt,
- *  - Loops liefen über einen 50-ms-Timer und stapelten pro Umlauf eine Quelle.
+ * DeckPlayer (TODO 2.5 Paket D/E/G): Transport gegen eine Fake-Stimme.
+ * Hörbar ist ein Deck nur über die Sample-Stimme seines V2-Kanals
+ * (`DeckVoice`); hier wird geprüft, dass der DeckPlayer diese Stimme richtig
+ * führt und die Position aus der Audio-Uhr ankert. Abgedeckt sind die Fehler
+ * der Simulation vom 2026-12-13: Rate 1.0 bei play()/seek(), Stapeln beim
+ * Hot Cue, doppelt gezählter Startpunkt, Timer-Loops.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DeckPlayer } from '../src/core/mixer/deckPlayer';
+import { DeckPlayer, type DeckVoice, type DeckVoiceLoop } from '../src/core/mixer/deckPlayer';
 
 let now = 0;
-const active = new Set<FakeSource>();
 
-class FakeSource {
-  buffer: unknown = null;
-  loop = false;
-  loopStart = 0;
-  loopEnd = 0;
-  playbackRate = {
-    value: 1,
-    setValueAtTime(v: number) {
-      this.value = v;
-    },
-  };
-  onended: (() => void) | null = null;
+interface Call { op: string; args: unknown[] }
+
+class FakeVoice implements DeckVoice {
+  calls: Call[] = [];
+  allow = true;
+  running = false;
   offset = 0;
-  connect<T>(n: T): T {
-    return n;
-  }
-  start(_when: number, offset: number) {
+  rate = 1;
+  loop: DeckVoiceLoop | null = null;
+  now() { return now; }
+  start(offset: number, rate: number, loop: DeckVoiceLoop | null) {
+    this.calls.push({ op: 'start', args: [offset, rate, loop] });
+    if (!this.allow) return false;
+    this.running = true;
     this.offset = offset;
-    active.add(this);
+    this.rate = rate;
+    this.loop = loop;
+    return true;
   }
-  stop() {
-    active.delete(this);
-  }
+  stop() { this.calls.push({ op: 'stop', args: [] }); this.running = false; }
+  setRate(rate: number) { this.calls.push({ op: 'rate', args: [rate] }); this.rate = rate; }
+  setLoop(loop: DeckVoiceLoop | null) { this.calls.push({ op: 'loop', args: [loop] }); this.loop = loop; }
+  count(op: string) { return this.calls.filter((c) => c.op === op).length; }
 }
 
-const ctx = {
-  get currentTime() {
-    return now;
-  },
-  createBufferSource: () => new FakeSource(),
-  createGain: () => ({ gain: { value: 1 }, connect: <T>(n: T): T => n, disconnect() {} }),
-  destination: {},
-};
-
-function makeDeck(duration = 300): DeckPlayer {
+function makeDeck(duration = 300): { d: DeckPlayer; v: FakeVoice } {
   const d = new DeckPlayer('L');
-  d.setAudioContext(ctx as unknown as AudioContext);
-  d.setDestination({} as AudioNode);
+  const v = new FakeVoice();
+  d.setVoice(v);
   void d.loadSample({ duration } as AudioBuffer, 'kick' as never);
-  return d;
+  return { d, v };
 }
 
 function advance(sec: number) {
@@ -60,25 +49,27 @@ function advance(sec: number) {
   vi.advanceTimersByTime(sec * 1000);
 }
 
-describe('DeckPlayer-Transport', () => {
+describe('DeckPlayer-Transport über die V2-Stimme', () => {
   beforeEach(() => {
     now = 0;
-    active.clear();
     vi.useFakeTimers();
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('play() übernimmt die Deck-Rate des Tempo-Faders', () => {
-    const d = makeDeck();
+  it('play() startet die Stimme mit der Deck-Rate des Tempo-Faders', () => {
+    const { d, v } = makeDeck();
     d.setRate(1.08);
     d.play();
-    expect([...active][0].playbackRate.value).toBeCloseTo(1.08);
+    expect(v.running).toBe(true);
+    expect(v.rate).toBeCloseTo(1.08);
+    expect(v.offset).toBe(0);
+    expect(d.getState().playing).toBe(true);
   });
 
   it('Positionsanzeige entspricht der tatsächlich gespielten Stelle', () => {
-    const d = makeDeck();
+    const { d } = makeDeck();
     d.seek(10);
     d.setRate(1.08);
     d.play();
@@ -86,81 +77,168 @@ describe('DeckPlayer-Transport', () => {
     expect(d.getPosition()).toBeCloseTo(10 + 2 * 1.08, 1);
   });
 
-  it('Hot-Cue-Sprung während der Wiedergabe lässt genau eine Quelle laufen', () => {
-    const d = makeDeck();
+  it('Hot-Cue-Sprung startet die eine Kanalstimme neu an der Zielstelle', () => {
+    const { d, v } = makeDeck();
     d.play();
     advance(1);
     d.setHotCue(0, 60);
     d.hotCue(0, 'jump');
-    expect(active.size).toBe(1);
-    expect([...active][0].offset).toBe(60);
+    expect(v.count('start')).toBe(2);
+    expect(v.offset).toBe(60);
     advance(1);
     expect(d.getPosition()).toBeCloseTo(61, 1);
   });
 
-  it('Ratenwechsel während der Wiedergabe springt nicht in der Anzeige', () => {
-    const d = makeDeck();
+  it('Hot Cue setzen nimmt die laufende Stelle, nicht den letzten Timerwert', () => {
+    const { d } = makeDeck();
+    d.play();
+    now += 1.234; // ohne Timer-Tick
+    d.hotCue(1, 'set');
+    expect(d.getState().hotCues[0].position).toBeCloseTo(1.234, 6);
+  });
+
+  it('Ratenwechsel während der Wiedergabe geht an die Stimme, ohne Anzeigesprung', () => {
+    const { d, v } = makeDeck();
     d.play();
     advance(10);
     d.setRate(1.5);
+    expect(v.rate).toBe(1.5);
+    expect(v.count('start')).toBe(1);
     expect(d.getPosition()).toBeCloseTo(10, 1);
     advance(2);
     expect(d.getPosition()).toBeCloseTo(13, 1);
   });
 
-  it('pause() behält die Position, play() setzt dort fort', () => {
-    const d = makeDeck();
+  it('Rate wird auf den Bereich der V2-Stimme begrenzt', () => {
+    const { d } = makeDeck();
+    d.setRate(0.1);
+    expect(d.getState().rate).toBe(0.25);
+    d.setRate(9);
+    expect(d.getState().rate).toBe(4);
+  });
+
+  it('Nudge während der Wiedergabe und Rückkehr zur Basis', () => {
+    const { d, v } = makeDeck();
+    d.setRate(1.04);
+    d.play();
+    d.nudge(0.04);
+    expect(v.rate).toBeCloseTo(1.04 * 1.04);
+    d.nudge(0);
+    expect(v.rate).toBeCloseTo(1.04);
+  });
+
+  it('pause() stoppt die Stimme und behält die Position, play() setzt dort fort', () => {
+    const { d, v } = makeDeck();
     d.play();
     advance(5);
     d.pause();
-    expect(active.size).toBe(0);
+    expect(v.running).toBe(false);
     expect(d.getPosition()).toBeCloseTo(5, 1);
     advance(3);
     d.play();
-    expect([...active][0].offset).toBeCloseTo(5, 1);
+    expect(v.offset).toBeCloseTo(5, 1);
   });
 
-  it('Auto-Loop läuft nativ (loopStart/loopEnd) ohne Neustarts und ohne Stapeln', () => {
-    const d = makeDeck();
+  it('CUE während der Wiedergabe: einmal stoppen, zurück zum CUE-Punkt, kein Neustart', () => {
+    const { d, v } = makeDeck();
+    d.seek(20);
+    d.cue(); // CUE-Punkt 20 setzen
+    d.play();
+    advance(4);
+    d.cue();
+    expect(d.getState().playing).toBe(false);
+    expect(d.getPosition()).toBe(20);
+    expect(v.count('start')).toBe(1);
+    expect(v.running).toBe(false);
+  });
+
+  it('Auto-Loop geht als Bereich an die Stimme, ohne Neustart', () => {
+    const { d, v } = makeDeck();
     const beat = 60 / 128;
     const grid = Array.from({ length: 200 }, (_, i) => i * beat);
     d.play();
     advance(1.0); // zwischen Beat 2 und 3
     d.autoLoop(1, grid);
-    const src = [...active][0];
-    expect(src.loop).toBe(true);
-    expect(src.loopStart).toBeCloseTo(2 * beat);
-    expect(src.loopEnd).toBeCloseTo(3 * beat);
+    expect(v.loop?.start).toBeCloseTo(2 * beat);
+    expect(v.loop?.end).toBeCloseTo(3 * beat);
     for (let i = 0; i < 400; i++) advance(0.01);
-    expect(active.size).toBe(1);
-    expect([...active][0]).toBe(src);
+    expect(v.count('start')).toBe(1);
     const pos = d.getPosition();
     expect(pos).toBeGreaterThanOrEqual(2 * beat - 1e-6);
     expect(pos).toBeLessThan(3 * beat);
   });
 
-  it('Loop-Exit schaltet die native Schleife ab', () => {
-    const d = makeDeck();
+  it('Loop-Exit löst den Bereich an der Stimme', () => {
+    const { d, v } = makeDeck();
     d.play();
     advance(1);
     d.setLoopIn();
     advance(0.5);
     d.setLoopOut();
-    expect([...active][0].loop).toBe(true);
+    expect(v.loop).not.toBeNull();
     d.toggleLoop();
-    expect([...active][0].loop).toBe(false);
+    expect(v.loop).toBeNull();
+  });
+
+  it('Loop Out vor Loop In wird ignoriert', () => {
+    const { d, v } = makeDeck();
+    d.seek(10);
+    d.setLoopIn();
+    d.seek(5);
+    d.setLoopOut();
+    expect(d.getState().currentLoop?.enabled).toBe(false);
+    expect(v.count('loop')).toBe(0);
+  });
+
+  it('Trackende ohne Loop beendet das Deck und meldet es', () => {
+    const { d, v } = makeDeck(2);
+    const ended = vi.fn();
+    d.setEndedCallback(ended);
+    d.play();
+    advance(2.2);
+    expect(d.getState().playing).toBe(false);
+    expect(d.getPosition()).toBe(2);
+    expect(ended).toHaveBeenCalledTimes(1);
+    expect(v.running).toBe(false);
+    d.play(); // am Ende: wieder von vorn
+    expect(v.offset).toBe(0);
+  });
+
+  it('abgelehnter Start (kein Main-Halter) lässt das Deck gestoppt', () => {
+    const { d, v } = makeDeck();
+    v.allow = false;
+    d.play();
+    expect(d.getState().playing).toBe(false);
+  });
+
+  it('Stimmenwechsel stoppt die alte Stimme', () => {
+    const { d, v } = makeDeck();
+    d.play();
+    const next = new FakeVoice();
+    d.setVoice(next);
+    expect(v.running).toBe(false);
+    expect(d.getState().playing).toBe(false);
+    expect(d.hasVoice()).toBe(true);
   });
 
   it('seek() ignoriert NaN statt die Position zu zerstören', () => {
-    const d = makeDeck();
+    const { d } = makeDeck();
     d.seek(42);
     d.seek(Number.NaN);
     expect(d.getPosition()).toBe(42);
   });
 
-  it('ohne AudioContext bleibt play() wirkungslos statt zu werfen', () => {
+  it('ohne Stimme bleibt play() wirkungslos statt zu werfen', () => {
     const d = new DeckPlayer('R');
     expect(() => d.play()).not.toThrow();
     expect(d.getState().playing).toBe(false);
+  });
+
+  it('Tonart folgt der Rate (Camelot-Suche fand vorher nie einen Treffer)', () => {
+    const { d } = makeDeck();
+    d.setTrackMetadata(128, '8A', 'Am');
+    d.setRate(Math.pow(2, 1 / 12)); // +1 Halbton
+    expect(d.getEffectiveKey()).toBe('3A');
+    expect(d.getEffectiveNote()).toBe('A#m');
   });
 });

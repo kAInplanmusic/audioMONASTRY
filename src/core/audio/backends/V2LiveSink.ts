@@ -823,6 +823,34 @@ export class V2LiveSink {
     return this.post({ type: 'sample-stop', channel });
   }
 
+  /**
+   * DJ-Deck: startet die Sample-Stimme eines Kanals ab `offset` (s) mit Rate
+   * und optionalem Loop-Bereich (s). Bewusst über den Nachrichtenport statt
+   * den Steuer-Ring, damit Start, `setSampleRate` und `setSampleLoop` in
+   * Sendereihenfolge ankommen (Ring und Port haben keine gemeinsame Ordnung).
+   */
+  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null }): boolean {
+    return this.post({
+      type: 'sample-trigger',
+      channel,
+      offset: options.offset,
+      rate: options.rate,
+      loop: options.loop !== null,
+      loopStart: options.loop?.start,
+      loopEnd: options.loop?.end,
+    });
+  }
+
+  /** DJ-Deck: Rate der laufenden Sample-Stimme ändern (ohne Positionssprung). */
+  setSampleRate(channel: V2Channel, rate: number): boolean {
+    return this.post({ type: 'sample-rate', channel, rate });
+  }
+
+  /** DJ-Deck: Loop-Bereich (s) der Sample-Stimme setzen, `null` löst ihn. */
+  setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null): boolean {
+    return this.post({ type: 'sample-loop', channel, loopStart: loop?.start, loopEnd: loop?.end });
+  }
+
   /** Registriert eine Synth-/Step-Quelle für einen V2-Kanal. */
   setSynthSource(
     channel: V2Channel,
