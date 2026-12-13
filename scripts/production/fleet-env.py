@@ -1,0 +1,82 @@
+"""Build .env and .env.deploy for bring-up-fleet.sh on a CI runner.
+
+Reads the JSON secret AUDIO_PROD_PROVIDER_ENV and HETZNER_PRODUCTION_TOKEN from
+the environment and writes both files with mode 600. No value is printed; newly
+generated secrets are registered as GitHub log masks first.
+
+Node .env never receives GPU-provider keys (VAST_API_KEY, AI_POD_TOKEN) or
+registry credentials: AI_MODE=off for the Generalprobe.
+"""
+import json
+import os
+import secrets
+import sys
+from pathlib import Path
+
+DOMAIN = 'audiomonastry.de'
+NOT_ON_NODES = {'VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD'}
+ALIASES = {
+    'SUPABASE_URL': ('SB_URL', 'VITE_SB_URL'),
+    'SUPABASE_ANON_PUB': ('SB_PUBLISHABLE', 'VITE_SB_ANON_PUB'),
+    'CFS3_BUCKET': ('VITE_CFS3_BUCKET',),
+}
+
+
+def mask(value):
+    if os.environ.get('GITHUB_ACTIONS') == 'true':
+        print('::add-mask::' + value, flush=True)
+
+
+def write(path, values):
+    for key, value in values.items():
+        if '\n' in value:
+            raise SystemExit('FLEET_ENV_MULTILINE_VALUE:' + key)
+    Path(path).write_text(''.join(f'{k}={v}\n' for k, v in values.items()), encoding='utf-8')
+    os.chmod(path, 0o600)
+
+
+def main():
+    token = os.environ.get('HETZNER_PRODUCTION_TOKEN', '').strip()
+    provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
+    if not token:
+        raise SystemExit('FLEET_ENV_MISSING:HETZNER_PRODUCTION_TOKEN')
+    if not str(provider.get('STUDIO_ACCESS_TOKEN') or '').strip():
+        raise SystemExit('FLEET_ENV_MISSING:STUDIO_ACCESS_TOKEN (im Secret AUDIO_PROD_PROVIDER_ENV)')
+
+    generated = {}
+    for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET'):
+        if not str(provider.get(key) or '').strip():
+            generated[key] = secrets.token_hex(32)
+            mask(generated[key])
+
+    node = {'NODE_ENV': 'production', 'PORT': '8080', 'DOMAIN': DOMAIN,
+            'AI_MODE': 'off', 'STUDIO_SESSION_MODE': 'session',
+            'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN}'}
+    for key, value in provider.items():
+        if key in NOT_ON_NODES or value in (None, ''):
+            continue
+        node[key] = str(value).strip()
+        for alias in ALIASES.get(key, ()):
+            node.setdefault(alias, node[key])
+    for key, value in generated.items():
+        node.setdefault(key, value)
+
+    deploy = {
+        'HCLOUD_TOKEN': token,
+        'DEPLOY_DOMAIN': DOMAIN,
+        'DEPLOY_SSH_KEY': os.environ.get('DEPLOY_SSH_KEY', str(Path.home() / '.ssh' / 'audiomonastry_ci')),
+        'DEPLOY_INSTALL_CADDYFILE': '1',
+        'STUDIO_ACCESS_TOKEN': node['STUDIO_ACCESS_TOKEN'],
+        'SCRAPE_TOKEN': node['SCRAPE_TOKEN'],
+        'AI_MODE': 'off',
+        'SIGNALING_ALLOWED_ORIGINS': node['SIGNALING_ALLOWED_ORIGINS'],
+        'TURN_STATIC_AUTH_SECRET': node['TURN_STATIC_AUTH_SECRET'],
+    }
+    write('.env', node)
+    write('.env.deploy', deploy)
+    print(json.dumps({'nodeEnvKeys': sorted(node), 'deployEnvKeys': sorted(deploy),
+                      'generated': sorted(generated)}), flush=True)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

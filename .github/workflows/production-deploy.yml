@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down]
         default: inspect
 permissions:
   contents: read
@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   production:
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -49,3 +50,47 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - run: python3 scripts/production/cleanup-run.py
+  # Frischer Flottenaufbau (bring-up-fleet.sh) bzw. Abbau auf 0 EUR (delete-fleet.sh)
+  # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
+  # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
+  fleet:
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HETZNER_PRODUCTION_TOKEN: ${{ secrets.HETZNER_PRODUCTION_TOKEN }}
+      HCLOUD_TOKEN: ${{ secrets.HETZNER_PRODUCTION_TOKEN }}
+      AUDIO_PROD_SSH_KEY: ${{ secrets.AUDIO_PROD_SSH_KEY }}
+      AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
+      DEPLOY_SSH_KEY: /home/runner/.ssh/audiomonastry_ci
+      SSH_KEY_PATH: /home/runner/.ssh/audiomonastry_ci.pub
+      FLEET_TYPE_APP: cpx32
+      FLEET_TYPE_SFU: cpx32
+      FLEET_TYPE_MEDIA: cpx32
+      FLEET_TYPE_EDGE: cx23
+      LOCATION: nbg1
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: SSH-Schluessel bereitstellen
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$AUDIO_PROD_SSH_KEY" > "$DEPLOY_SSH_KEY"
+          chmod 600 "$DEPLOY_SSH_KEY"
+          ssh-keygen -y -f "$DEPLOY_SSH_KEY" > "$SSH_KEY_PATH"
+      - name: Env-Dateien aus Secrets bauen
+        run: python3 scripts/production/fleet-env.py
+      - name: Abhaengigkeiten fuer Smoke-/RTP-Tests
+        if: inputs.mode == 'fleet-up'
+        run: npm ci --no-audit --no-fund
+      - name: Flotte hochfahren
+        if: inputs.mode == 'fleet-up'
+        run: bash scripts/hetzner/bring-up-fleet.sh --yes
+      - name: DNS-Kontrolle (nur lesend)
+        if: always() && inputs.mode == 'fleet-up'
+        run: python3 scripts/production/dns-preflight.py
+      - name: Flotte loeschen (0 EUR, ohne Snapshot)
+        if: inputs.mode == 'fleet-down'
+        run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
+      - name: Env-Dateien entfernen
+        if: always()
+        run: rm -f .env .env.deploy ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub
