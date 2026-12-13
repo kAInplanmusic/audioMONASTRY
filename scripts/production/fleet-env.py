@@ -59,7 +59,35 @@ def legal_values():
     return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
 
 
+APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3_', 'VITE_CFR2_', 'LEGAL_')
+
+
+def app_env_values():
+    """Werte fuer app-1: LEGAL_JSON plus optional eine mit age entschluesselte
+    KEY=VALUE-Datei (APP_ENV_FILE). Nur erlaubte Praefixe - kein Token-,
+    GPU- oder Registry-Schluessel kann so auf den Knoten gelangen."""
+    values = legal_values()
+    path = os.environ.get('APP_ENV_FILE')
+    if path and Path(path).exists():
+        for raw in Path(path).read_text(encoding='utf-8').splitlines():
+            if '=' not in raw or raw.lstrip().startswith('#'):
+                continue
+            key, value = raw.split('=', 1)
+            key, value = key.strip(), value.strip()
+            if value and key.startswith(APP_ENV_PREFIXES):
+                values[key] = value
+                mask(value)
+    return values
+
+
 def main():
+    if '--app-env' in sys.argv:
+        values = app_env_values()
+        if not values:
+            raise SystemExit('FLEET_ENV_MISSING:LEGAL_JSON/APP_ENV_FILE')
+        write('app.env', values)
+        print(json.dumps({'appEnvKeys': sorted(values)}), flush=True)
+        return
     if '--legal-only' in sys.argv:
         values = legal_values()
         if not values.get('LEGAL_NAME'):
