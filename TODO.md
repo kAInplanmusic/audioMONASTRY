@@ -25,7 +25,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 1. Sofort: Fehler (P0)
 
-- [ ] **[B] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Der Server meldet fehlende Angaben jetzt beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
+- [ ] **[A] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Werte liegen seit 2026-12-13 in den Umgebungsvariablen der Cloud-Umgebung (Name, Straße, Ort, Land, E-Mail; via `scripts/sync-env-values.mjs` in die Knoten-`.env`); beim nächsten Deploy mitnehmen. Hinweis für den Betreiber: beim Namen ist ein ausgeschriebener Vorname rechtlich sicherer als Initialen. Der Server meldet fehlende Angaben beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
 - [ ] **[B] Cloudflare Global API Key rotieren.** Er war im Chat sichtbar; das Löschen aus `.env` macht ihn nicht ungültig. Danach den Hash in den Wächter `tests/noRetiredSecrets.test.ts` aufnehmen.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
@@ -302,7 +302,6 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 - [ ] **[B] `SCRAPE_TOKEN`** in die `.env` von app-1 und edge-1 (Prometheus-App-Job bleibt sonst 401).
 - [ ] **[B] `sfu.<domain>`:** DNS-Record und Zertifikat auf sfu-1 für HTTPS-Signalisierung (sonst blockt der Browser Mixed Content).
 - [ ] **[B] Repo-Secrets `SB_URL` und `SB_SERVICE_ROLE`** anlegen, damit der nächtliche RLS-Abgleich wirklich läuft (Nightly reicht sie seit 2026-12-02 durch).
-- [ ] **[A] Migration 017 einspielen** (`npm run supabase:apply`), sobald das Supabase-Projekt wieder aktiv ist (Stand 2026-12-02: pausiert).
 - [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1 (`bash scripts/r2-backup-run.sh --check` → `docker:…`, danach Upload + Restore mit gleichem SHA-256).
 - [ ] **[B] TURN über TLS umsetzen:** Sechs-Schritte-Plan steht seit 2026-12-13 in `docs/OPS_RUNBOOK.md` (Restrisiken → „TURN ohne TLS“); der Server akzeptiert `turns:` bereits. Braucht DNS `turn.<domain>`, Zertifikat auf sfu-1 und eine Firewall-Regel (Betreiber).
 

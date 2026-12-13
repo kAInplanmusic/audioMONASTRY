@@ -53,7 +53,14 @@ drop policy if exists "anon_read_ai_eval_runs" on public.ai_eval_runs;
 -- sie); sample_tags und library_links werden nur serverseitig bzw. gar nicht
 -- gelesen (`rg -l "\.from\('library_links'\)" src/ server/` -> 0 Treffer).
 drop policy if exists "anon_read_tags" on public.sample_tags;
-drop policy if exists "anon_read_links" on public.library_links;
+-- library_links wurde mit 015 entfernt; "drop policy if exists" prueft nur die
+-- Policy, nicht die Tabelle. Damit 007 wiederholbar bleibt, nur bei Existenz.
+do $$
+begin
+  if to_regclass('public.library_links') is not null then
+    drop policy if exists "anon_read_links" on public.library_links;
+  end if;
+end $$;
 
 -- --- Nachweis fuer die Migrationstabelle ------------------------------------
 insert into public.ai_migrations (version, description)
