@@ -3,7 +3,7 @@
  * Simuliert 4 Bot-Verbindungen mit Network-Throttling über lokalen Browser
  */
 
-import { test, Page, BrowserContext } from '@playwright/test';
+import type { Page, BrowserContext } from '@playwright/test';
 
 interface BotScenario {
   name: string;

@@ -170,7 +170,7 @@ function decode(ctx: AudioContext, ab: ArrayBuffer): Promise<AudioBuffer> {
 function toMonoMono(buffer: AudioBuffer, maxSec = 180): { ch: Float32Array; sr: number; duration: number } {
   const sr = buffer.sampleRate;
   const duration = buffer.duration;
-  let len = Math.floor(sr * Math.min(duration, maxSec));
+  const len = Math.floor(sr * Math.min(duration, maxSec));
   const n = Math.min(buffer.numberOfChannels, 8);
   const ch = new Float32Array(len);
   for (let i = 0; i < len; i++) {
@@ -338,12 +338,8 @@ function energyAndDance(ch: Float32Array, sr: number): { energy: number; danceab
 
   // Spectral Flux als Danceability-Proxy (schnelle Transienten → tanzen).
   const fluxArr = computeFlux(ch, sr);
-  let fluxSum = 0, fn = 0;
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- bewusst beibehalten
-  for (let i = 0; i < fluxArr.length; i++) {
-    fluxSum += fluxArr[i];
-    fn++;
-  }
+  let fluxSum = 0;
+  for (let i = 0; i < fluxArr.length; i++) fluxSum += fluxArr[i];
   const flux = fluxArr.length ? fluxSum / fluxArr.length : 0;
   const danceability = Math.max(0, Math.min(1, Math.min(1, flux * 40)));
 

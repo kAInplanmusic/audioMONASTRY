@@ -110,9 +110,8 @@ export function normalizePitch(pitch: number, range: PitchRange = 0.08): number 
  * @param nudgePercent - Nudge-Intensität (±0.01 für ±1%)
  * @returns Phasenverschiebung in Sekunden
  */
-export function nudgePhase(rate: number, bpm: number, nudgePercent: number = 0.01): number {
-  // Nudge ändert die Rate kurzzeitig
-  const durationBeats = 1; // 1 Beat
+export function nudgePhase(_rate: number, bpm: number, nudgePercent: number = 0.01): number {
+  // Nudge ändert die Rate kurzzeitig für die Dauer eines Beats
   const durationSeconds = 60 / bpm;
   // Phasenverschiebung = Rate-änderung × Zeit
   return durationSeconds * nudgePercent;
