@@ -115,11 +115,11 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - Abnahme: Klick liegt sample-genau auf dem Beatgrid (Messung im Test), Count-in startet die Aufnahme exakt auf der Eins, Klick ist auf dem Main-Ausgang nicht messbar.
 
 **Paket J – Aufnahme und Export**
-- [ ] **[A] J1 Export ehrlich:** *(Teil: `RecorderTerminal` zeigt das Aufnahmeformat WAV/WebM·PCM/WebM·Opus an; Dither und FLAC fehlen)* im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
+- [ ] **[A] J1 Export ehrlich:** *(Teil: Formatanzeige in `RecorderTerminal`; `encodeWav()` in `src/utils/wavEncode.ts` kann 16/24-Bit-PCM mit TPDF-Dither und 32-Bit-Float bitgleich, getestet, aber noch an keinen Download angeschlossen – `recordingDownload.ts` nutzt weiter 16 Bit ohne Dither)* Formatwahl 16/24/32f im recordMONK-Download verdrahten; FLAC als Exportziel fehlt: im Browser gibt es keinen FLAC-Encoder (nur serverseitig ffmpeg in `server/backendMainTransport.ts`), also serverseitigen Export-Endpunkt bauen statt Browser-Encoder.
 - [ ] **[A] J2 Punch-in/Punch-out** und **Take-Lanes** (jeder nimmt einen Take, beste Version zusammenstellen, nicht destruktiv).
 - [ ] **[A] J3 Rückwirkende Aufnahme** *(Teil: `CaptureControl` im mastergraphMONK übernimmt die letzten 60 s Main + 16 Takte Eingaben; in recordMONK/Take-Lanes fehlt es)* („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
 - [ ] **[A] J4 Capture Automation:** Reglerbewegungen ohne Aufnahme nachträglich als Automations-Lane.
-- [ ] **[A] J5 Stem-Paket-Export:** alle 8 Kanäle als WAV/FLAC mit gleicher Länge und Startpunkt, dazu MIDI und Tempo-Map.
+- [ ] **[A] J5 Stem-Paket-Export:** *(Teil: `src/utils/stemPackage.ts` richtet Kanäle auf gleiche Länge/Startpunkt aus, schreibt je Kanal WAV plus JSON (BPM, Taktart, Kanalnamen) und lädt nacheinander herunter – keine ZIP-Abhängigkeit vorhanden; getestet, ohne UI)* Es fehlt eine kanalgetrennte Audioquelle: der Capture-Ring (`src/core/capture/audioCapture.ts`, `captureTapProcessor`) greift nur den Stereo-Main am V2-Ausgang ab. Nötig ist ein Tap je Mixerkanal (bzw. je V2-Quelle vor dem Monitorgraphen) mit gemeinsamem Startframe, danach Button in recordMONK. FLAC, MIDI und Tempo-Map fehlen ebenfalls.
 - [ ] **[A] J6 Mastering-Zielprofile** (Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B.
 
 **Paket K – Stabilität und Plattform**
