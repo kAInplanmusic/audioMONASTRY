@@ -25,6 +25,7 @@
  */
 import { PluginDelegationAuthority } from './pluginDelegation';
 import { AuthoritativeSession, MemorySessionPersistence, type AuthoritativeSessionPersistence, type SerializedAuthoritativeSession } from '../src/core/session/authoritativeSession';
+import { PluginUndoHistory } from './pluginUndoHistory';
 import { SnapshotStore, createMemoryKeyValueStore, type KeyValueStore } from '../src/core/persistence/snapshotStore';
 import {
   createMemoryPluginLockStore,
@@ -74,6 +75,8 @@ export interface RedisLikeClient {
 
 export interface SessionRuntime {
   readonly delegations: PluginDelegationAuthority;
+  /** Paket H: Undo/Redo-Verlauf je Plugin (flüchtig, nicht persistiert). */
+  readonly undoHistory: PluginUndoHistory;
   get session(): AuthoritativeSession;
   /** Austausch des Zustands - NUR fuer die Wiederherstellung (Redis/Snapshot). */
   setSession(session: AuthoritativeSession): void;
@@ -188,6 +191,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
   let lockStore: PluginLockStore = options.lockStore ?? createMemoryPluginLockStore();
   const sharedLocks = (): boolean => lockStore.kind === 'redis';
   const delegations = new PluginDelegationAuthority(() => session, () => lockStore.kind === 'memory');
+  const undoHistory = new PluginUndoHistory();
 
   /** Uebernimmt einen Store-Stand in die lokale Session-Sicht (nur Leser). */
   const mirrorLock = (record: PluginLockRecord, now = Date.now()): void => {
@@ -220,8 +224,9 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
 
   const runtime: SessionRuntime = {
     delegations,
+    undoHistory,
     get session() { return session; },
-    setSession(next) { delegations.clear(); session = next; },
+    setSession(next) { delegations.clear(); undoHistory.clear(); session = next; },
     getPersistence: () => persistence,
     setPersistence(next) { persistence = next; },
     getSnapshotStore: () => snapshotStore,
@@ -374,7 +379,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         },
       };
       const restoredState = await redisPersistence.load();
-      if (restoredState) { delegations.clear(); session = AuthoritativeSession.restore(restoredState, { lockTtlMs }); }
+      if (restoredState) { delegations.clear(); undoHistory.clear(); session = AuthoritativeSession.restore(restoredState, { lockTtlMs }); }
       persistence = redisPersistence;
       // PERSIST-P1-003: Snapshots ueberleben den Prozess-Neustart, weil der
       // Store jetzt auf Redis schreibt (vorher nur In-Memory).
@@ -385,7 +390,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         // fehlt, den neuesten GUELTIGEN Snapshot wiederherstellen.
         const snapshot = await snapshotStore.restore('latest');
         if (snapshot?.payload) {
-          delegations.clear();
+          delegations.clear(); undoHistory.clear();
           session = AuthoritativeSession.restore(snapshot.payload, { lockTtlMs });
           snapshotRestored = true;
           log(`Session aus Snapshot wiederhergestellt (id=${snapshot.id}, rev=${session.revision}).`);
@@ -395,7 +400,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     },
     async restoreFromPersistence(next) {
       const state = await next.load().catch(() => null);
-      if (state) { delegations.clear(); session = AuthoritativeSession.restore(state, { lockTtlMs }); }
+      if (state) { delegations.clear(); undoHistory.clear(); session = AuthoritativeSession.restore(state, { lockTtlMs }); }
       persistence = next;
       return { restored: Boolean(state) };
     },
@@ -452,7 +457,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
       }
     },
     stop() {
-      delegations.clear();
+      delegations.clear(); undoHistory.clear();
       if (snapshotTimer) { clearInterval(snapshotTimer); snapshotTimer = null; }
       if (sweepTimer) { clearInterval(sweepTimer); sweepTimer = null; }
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
