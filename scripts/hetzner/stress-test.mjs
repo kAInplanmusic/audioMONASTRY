@@ -83,9 +83,12 @@ async function httpPhase() {
 
   const perEndpoint = new Map();
   const record = (path, status, ms) => {
-    if (!perEndpoint.has(path)) perEndpoint.set(path, { ok: 0, fail: 0, samples: [] });
+    if (!perEndpoint.has(path)) perEndpoint.set(path, { ok: 0, fail: 0, limited: 0, samples: [] });
     const rec = perEndpoint.get(path);
     if (status >= 200 && status < 400) { rec.ok++; rec.samples.push(ms); }
+    // 429 = Rate-Limit pro IP greift (gewollter Schutz, alle Last kommt hier
+    // von EINER Quell-IP) - getrennt gezaehlt, kein Fehler (gemessen 2026-12-13).
+    else if (status === 429) rec.limited++;
     else rec.fail++;
   };
 
@@ -123,14 +126,16 @@ async function httpPhase() {
   const totalMs = Date.now() - started;
   const totalOk = [...perEndpoint.values()].reduce((s, r) => s + r.ok, 0);
   const totalFail = [...perEndpoint.values()].reduce((s, r) => s + r.fail, 0);
+  const totalLimited = [...perEndpoint.values()].reduce((s, r) => s + r.limited, 0);
   const allSamples = [...perEndpoint.values()].flatMap((r) => r.samples);
 
   return {
     clients: HTTP_CLIENTS,
     requestsPerClient: HTTP_REQUESTS,
-    totalRequests: totalOk + totalFail,
+    totalRequests: totalOk + totalFail + totalLimited,
     ok: totalOk,
     fail: totalFail,
+    limited: totalLimited,
     rps: totalMs > 0 ? Math.round((totalOk / totalMs) * 1000) : 0,
     durationMs: totalMs,
     overall: summarize('http-overall', allSamples, totalMs),
@@ -138,6 +143,7 @@ async function httpPhase() {
       path,
       ok: r.ok,
       fail: r.fail,
+      limited: r.limited,
       ...summarize('http', r.samples, totalMs),
     })),
     errors,
@@ -233,7 +239,10 @@ async function socketPhase() {
         // `{on:true, round}` – das schlug die Validierung fehl und der Handler stieg
         // STILL aus (kein Relay, kein Fehler), was als "timeout waiting for
         // plugin-state" erschien. Der Relay war nie kaputt, der Aufruf war veraltet.
-        a.emit('plugin-state', { pluginId: 'mixer', state: 'OFF', round: r });
+        // Fix 2026-12-13: mixerMONK darf nie OFF (COLLAB-P0-004, rbac-denied) -
+        // der Relay wird deshalb an einem regulaeren Plugin (eq) gemessen, das
+        // abwechselnd PRO/OFF geschaltet wird (gleicher Halter, kein Fremd-Lock).
+        a.emit('plugin-state', { pluginId: 'eq', state: r % 2 === 0 ? 'PRO' : 'OFF', round: r });
         await received;
         relayLat.push(Date.now() - t0);
       } catch (e) {
@@ -289,12 +298,12 @@ async function main() {
   console.log(`[stress] Ziel: ${BASE_URL}  (http=${HTTP_CLIENTS}x${HTTP_REQUESTS}, ws=${WS_CLIENTS})`);
   console.log('[stress] HTTP-Phase ...');
   const http = await httpPhase();
-  console.log(`[stress] HTTP fertig: ${http.ok}/${http.totalRequests} ok, ${http.rps} req/s, Fehler ${http.fail}`);
+  console.log(`[stress] HTTP fertig: ${http.ok}/${http.totalRequests} ok, ${http.rps} req/s, Fehler ${http.fail}, rate-limitiert (429) ${http.limited}`);
   console.log('[stress] Socket.io-Phase ...');
   const ws = await socketPhase();
   const summary = { baseUrl: BASE_URL, http, socketio: ws };
   console.log(JSON.stringify(summary, null, 2));
-  const exitCode = http.fail === 0 && ws.failed === 0 && ws.sessionFullEnforced ? 0 : 1;
+  const exitCode = http.fail === 0 && http.ok > 0 && ws.failed === 0 && ws.sessionFullEnforced && ws.relay.count > 0 ? 0 : 1;
   process.exit(exitCode);
 }
 
