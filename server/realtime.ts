@@ -606,6 +606,11 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
 
         socket.data.sessionUserId = userId;
         socket.data.sessionRoom = SESSION_ROOM_ID;
+        // Die serverautoritative Kennung (sub-Claim) sofort an den Client: jede
+        // Halterpruefung im Browser vergleicht mit seiner eigenen Kennung. Ohne
+        // diese Meldung hielt der Browser seine eigenen Plugins fuer fremd
+        // (live 2026-12-13 nach der Anmeldung am App-Server). VOR dem Lock-Sync.
+        socket.emit('session-identity', { userId });
         socket.data.sessionMode = mode;
         // ROLLENSYSTEM ENTFERNT: alle Session-User sind gleich; nur der
         // mixerMONK-Lock-Owner ist besonders (Main-Out).

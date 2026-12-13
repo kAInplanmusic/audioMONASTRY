@@ -548,6 +548,17 @@ class WebRTCManager {
       if (this.endpointReport) this.socket?.emit('endpoint-report', this.endpointReport);
     });
 
+    // Serverautoritative Kennung (sub-Claim der Anmeldung) übernehmen. Der
+    // Server ignoriert die selbst erzeugte Kennung; alle Halterprüfungen
+    // vergleichen mit `userId`, darum muss sie dieselbe sein wie beim Server.
+    this.socket.on('session-identity', (data: { userId?: unknown }) => {
+      const id = String(data?.userId ?? '').trim();
+      if (!id || id === this.sessionUserId) return;
+      this.sessionUserId = id;
+      setSessionIdentity(id);
+      this.emitSessionUpdate();
+    });
+
     this.socket.on('session-members', (data: SessionMembersPayload) => {
       this.sessionFull = false;
       this.sessionJoined = true;
