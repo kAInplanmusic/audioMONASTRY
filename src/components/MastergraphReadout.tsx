@@ -7,14 +7,15 @@
 export interface TransportReadout {
   /** mm:ss */
   time: string;
-  /** Takt.Schlag, 1-basiert (4/4). */
+  /** Takt.Schlag, 1-basiert (Taktart des Projekts; x/8 zählt Achtel). */
   position: string;
 }
 
-export function transportReadout(seconds: number, bpm: number, beatsPerBar = 4): TransportReadout {
+export function transportReadout(seconds: number, bpm: number, beatsPerBar = 4, beatUnit: 4 | 8 = 4): TransportReadout {
   const sec = Number.isFinite(seconds) && seconds > 0 ? seconds : 0;
   const tempo = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
-  const beats = Math.floor((sec * tempo) / 60 + 1e-9);
+  // BPM zählt Viertel; bei x/8 ist der Schlag die Achtel.
+  const beats = Math.floor(((sec * tempo) / 60) * (beatUnit / 4) + 1e-9);
   const bar = Math.floor(beats / beatsPerBar) + 1;
   const beat = (beats % beatsPerBar) + 1;
   const whole = Math.floor(sec);

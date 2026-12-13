@@ -61,6 +61,7 @@ const DspRack = lazyWithRetry(() => import('./components/am/DspRack'), (m) => m.
 const SpatialRack = lazyWithRetry(() => import('./components/am/SpatialRack'), (m) => m.SpatialRack, { name: 'SpatialRack' });
 import { webRTCManager } from './utils/WebRTCManager';
 import { storageGetJson, storageSetJson } from './utils/storage';
+import { MetronomeControl } from './components/am/MetronomeControl';
 
 /** Main-Visual an/aus – gilt für die ganze Session (Studio-Speicher am Server). */
 const VISUALS_KEY = 'am.visuals.on';
@@ -1003,6 +1004,7 @@ function AppComponent() {
               <option value="MIX">Main + eigene aktive Plugins</option>
               <option value="PLUGIN_ONLY">Nur eigene aktive Plugins</option>
             </select>}
+            <MetronomeControl />
             {!mainHolder && monitorMix !== 'PLUGIN_ONLY' && privateMonitorStatus !== 'receiving' && backendMonitor.status !== 'playing'
               ? <span role="status" data-backend-monitor={backendMonitor.status} className="am-hint">
                   {backendMonitor.status === 'error' ? `Backend-Main-Monitor: ${backendMonitor.error}`

@@ -26,6 +26,7 @@
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { V2MonitorGraph } from '../V2MonitorGraph';
 import { V2OutputGraph } from '../V2OutputGraph';
+import { V2Metronome } from './V2Metronome';
 import { V2PreStereoSpatialBus } from '../../spatial/v2/v2PreStereoSpatialBus';
 import type {ClubPlan} from '../../spatial/v2/clubPlanner';
 import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
@@ -56,7 +57,9 @@ export interface V2SinkMessage {
     /** RT-AUDIT-P0-005: Worklet → Main: Mess-SAB einmalig übergeben. */
     /** AUDIO-P0-BEATMATCH-B1: Time-Stretch, Key-Lock, Phase-Lock */
     | 'time-stretch' | 'key-lock' | 'phase-lock'
-    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position';
+    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position'
+    /** TODO 2.6 I1/I3: lokales Metronom (an/aus, Lautstärke) und Taktart. */
+    | 'metronome';
   /** RT-AUDIT-P0-005: Mess-SAB (Worklet → Main). */
   sab?: SharedArrayBuffer;
   /** DSP-P1-OVS-001: Oversampling-Faktor des Master-DSP-Saettigers (1 | 2 | 4). */
@@ -82,6 +85,10 @@ export interface V2SinkMessage {
    * eines bereits gestoppten Laufs verwerfen kann.
    */
   transportEpoch?: number;
+  /** TODO 2.6 I1/I3: `metronome`-Nachricht. */
+  metronomeEnabled?: boolean;
+  metronomeVolume?: number;
+  timeSignature?: string;
   steps?: boolean[];
   /**
    * RT-AUDIT-P1-010: Sample-Pool. `sample-load {id, left, right, sourceRate}`
@@ -354,6 +361,8 @@ class V2Voice {
 
 export class V2SinkEngine {
   readonly studio: V2MonitorGraph;
+  /** TODO 2.6 I1: lokaler Metronom-Klick (nur Monitor, nie Main). */
+  readonly metronome: V2Metronome;
   readonly outputGraph: V2OutputGraph;
   private spatialSourceBus:V2PreStereoSpatialBus|null=null;
   private spatialSourceFrame:readonly Float32Array[]|null=null;
@@ -464,6 +473,7 @@ export class V2SinkEngine {
 
   constructor(sampleRate = 48000, blockSize = 128) {
     this.studio = new V2MonitorGraph(sampleRate, blockSize);
+    this.metronome = new V2Metronome(sampleRate);
     this.outputGraph = new V2OutputGraph(sampleRate);
     this.lastBlockSize = blockSize;
     for (let v = 0; v < V2_MAX_VOICES; v++) this.voices.push(new V2Voice());
@@ -946,6 +956,9 @@ export class V2SinkEngine {
 
         // Phase 4: Der Live-Output ist der lokale Monitor-Ausgang (MAIN/Cue/Monitor).
         const rendered = this.studio.renderMonitor(ctx);
+        // TODO 2.6 I1: Metronom nur in den lokalen Monitor-Ausgang (nach dem
+        // Monitor-Mischer); Main-Bus und Backend-Main-Abgriff bleiben unberührt.
+        if (rendered) this.metronome.mixInto(rendered[0], rendered[1], length);
         this.spatialSourceFrame=this.spatialSourceBus?.renderFromProcessedGraph(this.studio,length)??null;
         const stereo = rendered ?? this.silentStereo;
         // Phase 4: Ausgangs-Graph für 2.1-/Mehrkanal-Layouts (Stereo bleibt Stereo).
@@ -972,6 +985,7 @@ export class V2SinkEngine {
   /** Setzt Engine und V2-Graph in den Ausgangszustand. */
   reset(): void {
     this.studio.reset();
+    this.metronome.resetBar();
     this.outputGraph.reset();
     this.outputLayoutId = 'stereo';
     this.outputGraph.setLayout('stereo');

@@ -16,6 +16,8 @@ import { AmMeter } from './amUi';
 import { useBackendWaveform, type BackendWaveformState } from '../../hooks/useBackendWaveform';
 import { CaptureControl } from './CaptureControl';
 import { AutomationPanel } from './AutomationPanel';
+import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+import { timeSignatureLabel, timeSignatureParts, type TimeSignature } from '../../core/audio/live/V2Metronome';
 
 const HISTORY = 240;
 
@@ -31,6 +33,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
   const [readout, setReadout] = useState<Readout>(EMPTY_READOUT);
   const { seconds, lufs, lufsM, truePeak } = readout;
   const [key, setKey] = useState('–');
+  const [timeSig, setTimeSig] = useState<TimeSignature>('4/4');
   const [title] = useState(() => loadAutoloadSong()?.name ?? 'Main Out');
   // R16 §P3: the shared Main waveform comes from the finished backend block. Local
   // meters are no longer a substitute; when telemetry is missing the header says so.
@@ -43,6 +46,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
     const read = () => {
       const k = (readPluginSettings('mixer') as { desk?: { key?: unknown } } | null)?.desk?.key;
       setKey(typeof k === 'string' ? k : '–');
+      setTimeSig(readProjectTimeSignature());
     };
     read();
     const id = window.setInterval(read, 1000);
@@ -105,7 +109,8 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
     return () => window.clearInterval(id);
   }, [isPlaying]);
 
-  const r = transportReadout(seconds, bpm);
+  const sig = timeSignatureParts(timeSig);
+  const r = transportReadout(seconds, bpm, sig.numerator, sig.denominator);
   return (
     <>
       <section id="rack-mastergraph" className="am-box am-mp" aria-label="Mastergraph, nur Ansicht">
@@ -125,7 +130,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
         <dl className="am-mpi" style={{ gridTemplateColumns: 'repeat(4, auto)' }}>
           <div><dt>ZEIT</dt><dd className="am-big">{r.time}</dd></div>
           <div><dt>BPM</dt><dd>{bpm.toFixed(1)}</dd></div>
-          <div><dt>TAKT</dt><dd>4 / 4</dd></div>
+          <div><dt>TAKT</dt><dd>{timeSignatureLabel(timeSig)}</dd></div>
           <div><dt>TRANSPORT</dt><dd>{isPlaying ? 'PLAY' : 'STOP'}</dd></div>
           <div><dt>POSITION</dt><dd>{r.position}</dd></div>
           <div><dt>TONART</dt><dd>{key}</dd></div>
