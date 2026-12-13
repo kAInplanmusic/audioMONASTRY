@@ -50,7 +50,7 @@ export interface V2SinkMessage {
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
-    | 'master-eq' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
+    | 'master-eq' | 'master-eq-bands' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
     | 'it-config' | 'it-note-on' | 'it-note-off' | 'it-all-off' | 'it-automate'
     /** RT-AUDIT-P0-005: Worklet → Main: Mess-SAB einmalig übergeben. */
@@ -121,6 +121,8 @@ export interface V2SinkMessage {
   modIndex?: number;
   // AUDIO-P0-004: Master-Processing-Payloads
   lowDb?: number;
+  /** TODO 2.4 A2: `master-eq-bands` – 12 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). */
+  gains?: number[];
   midDb?: number;
   highDb?: number;
   cutoff?: number;
@@ -524,6 +526,11 @@ export class V2SinkEngine {
 
   setMasterEq(lowDb: number, midDb: number, highDb: number): void {
     this.studio.setMasterEq(lowDb, midDb, highDb);
+  }
+
+  /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
+  setMasterEqBands(gains: ArrayLike<number>): boolean {
+    return this.studio.setMasterEqBands(gains);
   }
 
   setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number): void {

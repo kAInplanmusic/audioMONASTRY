@@ -93,3 +93,27 @@ export function toEqBandValues(values: unknown, fill: number): number[] {
   }
   return EQ_BANDS.map(() => fill);
 }
+
+/**
+ * Prüft 12 Band-Gains (dB) für den Haupt-EQ (`master-eq-bands`) und schreibt
+ * sie geklemmt auf ±24 dB nach `out`. Falsche Länge oder ein nicht-finiter
+ * Wert verwirft den ganzen Satz (Rückgabe `false`, `out` unverändert).
+ * Allokationsfrei, damit auch der Worklet-Nachrichtenpfad es nutzen kann.
+ */
+export function sanitizeEqBandGains(
+  gains: unknown,
+  out: { length: number; [i: number]: number },
+): boolean {
+  if (gains == null || typeof gains !== 'object') return false;
+  const src = gains as ArrayLike<unknown>;
+  if (src.length !== EQ_BAND_COUNT || out.length < EQ_BAND_COUNT) return false;
+  for (let i = 0; i < EQ_BAND_COUNT; i++) {
+    const v = src[i];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return false;
+  }
+  for (let i = 0; i < EQ_BAND_COUNT; i++) {
+    const v = src[i] as number;
+    out[i] = v < EQ_GAIN_MIN_DB ? EQ_GAIN_MIN_DB : v > EQ_GAIN_MAX_DB ? EQ_GAIN_MAX_DB : v;
+  }
+  return true;
+}

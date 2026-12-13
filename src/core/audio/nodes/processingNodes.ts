@@ -206,6 +206,8 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
    */
   private readonly coeffs: BiquadCoefficients[];
   private readonly coeffGain: Float64Array;
+  /** 1 = Band ist bei 0 dB exakt transparent und wird im Sample-Loop übersprungen. */
+  private readonly bandFlat: Uint8Array;
   private coeffSampleRate = Number.NaN;
 
   constructor(id: string, bands: EqBandSpec[] = DEFAULT_EQ_BANDS) {
@@ -220,6 +222,7 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     this.bandParams = bands.map((band) => this.bandGains.get(band.id));
     this.coeffs = bands.map(() => createBiquadCoefficients());
     this.coeffGain = new Float64Array(bands.length).fill(Number.NaN);
+    this.bandFlat = new Uint8Array(bands.length);
   }
 
   setBandGain(bandId: string, gainDb: number): void {
@@ -243,7 +246,15 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       if (!sampleRateChanged && Object.is(gain, this.coeffGain[b])) continue;
       this.coeffGain[b] = gain;
       const band = this.bands[b];
-      computeBiquadCoefficients(band.type, band.freq, gain, band.q, ctx.sampleRate, this.coeffs[b]);
+      const co = computeBiquadCoefficients(band.type, band.freq, gain, band.q, ctx.sampleRate, this.coeffs[b]);
+      const flat = co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
+      // Flaches Band: überspringen und Zustand leeren, damit beim Wiedereinschalten
+      // kein veralteter Filterzustand nachklingt.
+      if (flat && !this.bandFlat[b]) {
+        const bandStates = this.states[b];
+        for (let ch = 0; ch < bandStates.length; ch++) bandStates[ch]?.reset();
+      }
+      this.bandFlat[b] = flat;
     }
     for (let ch = 0; ch < input.length; ch++) {
       if (!this.states[0][ch]) {
@@ -256,7 +267,7 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       for (let i = 0; i < len; i++) {
         let s = out[ch][i];
         for (let band = 0; band < this.bands.length; band++) {
-          s = this.states[band][ch].process(s);
+          if (this.bandFlat[band] === 0) s = this.states[band][ch].process(s);
         }
         out[ch][i] = Number.isFinite(s) ? s : 0;
       }

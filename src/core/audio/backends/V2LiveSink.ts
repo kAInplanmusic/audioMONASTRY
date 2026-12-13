@@ -70,6 +70,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
+import { EQ_BAND_COUNT, EQ_MONITOR_BAND_INDEX, sanitizeEqBandGains } from '../../../../shared/eqBands';
 
 /**
  * RT-AUDIT-P1-010-F1: kanonischer Schlüssel eines MonitorRoutingPlans für den
@@ -222,7 +223,8 @@ export class V2LiveSink {
   }
 
   /** Letzte gesendeten Master-Parameter (für Neuaufbau-Transfer, RT-AUDIT-P0-007-F1). */
-  private lastMasterEq: [number, number, number] | null = null;
+  /** TODO 2.4 A2: letzter gültiger 12-Band-Haupt-EQ-Stand (dB). */
+  private lastMasterEqBands: number[] | null = null;
   private lastMasterDsp: [number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
@@ -552,10 +554,28 @@ export class V2LiveSink {
   // AUDIO-P0-004: Master-Processing (EQ/DSP/FX/Dynamics/Mastering)
   // -------------------------------------------------------------------------
 
-  /** Master-EQ: 3-Band-Gains in dB. */
+  /**
+   * TODO 2.4 A2: Haupt-EQ mit allen 12 SSOT-Bändern (Gains in dB). Falsche Länge
+   * oder nicht-finite Werte werden verworfen, Gains auf ±24 dB geklemmt. Der
+   * Stand wird beim Neuaufbau der Master-Kette wieder eingespielt.
+   */
+  setMasterEqBands(gains: ArrayLike<number>): boolean {
+    const next = new Array<number>(EQ_BAND_COUNT);
+    if (!sanitizeEqBandGains(gains, next)) return false;
+    this.lastMasterEqBands = next;
+    return this.post({ type: 'master-eq-bands', gains: next.slice() });
+  }
+
+  /**
+   * Altpfad (TODO 2.4 A4): Low/Mid/High speisen die Bänder aus
+   * `EQ_MONITOR_BAND_INDEX`; die übrigen Bänder behalten ihren letzten Stand.
+   */
   setMasterEq(lowDb: number, midDb: number, highDb: number): boolean {
-    this.lastMasterEq = [lowDb, midDb, highDb];
-    return this.post({ type: 'master-eq', lowDb, midDb, highDb });
+    const next = this.lastMasterEqBands ? this.lastMasterEqBands.slice() : new Array<number>(EQ_BAND_COUNT).fill(0);
+    next[EQ_MONITOR_BAND_INDEX.low] = lowDb;
+    next[EQ_MONITOR_BAND_INDEX.mid] = midDb;
+    next[EQ_MONITOR_BAND_INDEX.high] = highDb;
+    return this.setMasterEqBands(next);
   }
 
   /** Master-DSP: dynamisches Lowpass + Drive. */
@@ -632,7 +652,7 @@ export class V2LiveSink {
    * Nur gesetzte Blöcke werden gesendet (null = nie gesetzt).
    */
   syncMasterChain(): void {
-    if (this.lastMasterEq) this.setMasterEq(...this.lastMasterEq);
+    if (this.lastMasterEqBands) this.setMasterEqBands(this.lastMasterEqBands);
     if (this.lastMasterDsp) this.setMasterDsp(...this.lastMasterDsp);
     if (this.lastMasterDspOversampling) this.setMasterDspOversampling(this.lastMasterDspOversampling);
     if (this.lastMasterModMatrix) this.setMasterModMatrix(...this.lastMasterModMatrix);
@@ -643,7 +663,7 @@ export class V2LiveSink {
 
   /** Setzt den Master-Sync-Zustand zurück (neuer Prozessor, leerer Zustand). */
   resetMasterState(): void {
-    this.lastMasterEq = null;
+    this.lastMasterEqBands = null;
     this.lastMasterDsp = null;
     this.lastMasterDspOversampling = null;
     this.lastMasterModMatrix = null;

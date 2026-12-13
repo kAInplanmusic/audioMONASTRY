@@ -35,6 +35,19 @@ import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
 import type { IProcessingContext } from './types';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_MONITOR_BAND_INDEX, sanitizeEqBandGains } from '../../../shared/eqBands';
+
+/**
+ * TODO 2.4 A1: Haupt-EQ des Monitors = dieselben 12 SSOT-Bänder wie Backend-Main/PA
+ * (`server/backendMainProcessors.ts`, gleiche IDs `b0`…`b11`). Nur Gains ändern sich.
+ */
+export const MONITOR_MASTER_EQ_SPECS = EQ_BANDS.map((band, index) => ({
+  id: `b${index}`,
+  type: band.type,
+  freq: band.freq,
+  q: band.q,
+}));
+const MASTER_EQ_BAND_IDS: readonly string[] = MONITOR_MASTER_EQ_SPECS.map((spec) => spec.id);
 
 export interface V2MonitorRenderResult {
   /** Post-Fader-Master (Hauptmischung, wird durch Monitor-Wahl nicht verändert). */
@@ -71,6 +84,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly monitorBus: StereoSumNode;
 
   private routingPlan: MonitorRoutingPlan;
+  /** Zuletzt gültige 12 Haupt-EQ-Gains (dB); Puffer für die Prüfung ohne Allokation. */
+  private readonly masterEqGains = new Float64Array(EQ_BAND_COUNT);
+  private readonly masterEqScratch = new Float64Array(EQ_BAND_COUNT);
   /**
    * RT-AUDIT-P0-002: EIN Ergebnisobjekt für alle `render()`-Aufrufe (vorher ein
    * neues Objekt pro Block). Der Aufrufer liest es bis zum nächsten Render.
@@ -84,7 +100,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.cueBus = new StereoSumNode('cue:sum', V2_CHANNELS.length, 1, 2);
     // AUDIO-P0-004: Master-Inserts im V2-Live-Graph. Defaults sind Bypass bzw.
     // V1-äquivalent (Mastering immer aktiv, Dynamics als Bypass-Insert).
-    this.masterEq = new ParametricEqNode('master:eq');
+    this.masterEq = new ParametricEqNode('master:eq', MONITOR_MASTER_EQ_SPECS);
     this.masterDsp = new DspFilterNode('master:dsp');
     this.masterDsp.cutoff.setValue(20000);
     this.masterDsp.depth.setValue(0);
@@ -176,11 +192,35 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   // AUDIO-P0-004: Master-Processing-Setter (EQ/DSP/FX/Dynamics/Mastering)
   // -------------------------------------------------------------------------
 
-  /** 3-Band-Master-EQ (lowshelf/peaking/highshelf), Gain in dB. */
+  /**
+   * TODO 2.4 A2: alle 12 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). Falsche Länge
+   * oder nicht-finite Werte verwerfen den Satz (`false`); Gains auf ±24 dB geklemmt.
+   */
+  setMasterEqBands(gains: ArrayLike<number>): boolean {
+    if (!sanitizeEqBandGains(gains, this.masterEqScratch)) return false;
+    for (let i = 0; i < EQ_BAND_COUNT; i++) {
+      this.masterEqGains[i] = this.masterEqScratch[i];
+      this.masterEq.setBandGain(MASTER_EQ_BAND_IDS[i], this.masterEqScratch[i]);
+    }
+    return true;
+  }
+
+  /** Zuletzt angewandte 12 Haupt-EQ-Gains (Kopie, für Tests/Diagnose). */
+  getMasterEqBands(): number[] {
+    return Array.from(this.masterEqGains);
+  }
+
+  /**
+   * Altpfad (TODO 2.4 A4, wird abgebaut): Low/Mid/High speisen die SSOT-Bänder
+   * `EQ_MONITOR_BAND_INDEX`; die übrigen Bänder behalten ihren Stand.
+   */
   setMasterEq(lowDb: number, midDb: number, highDb: number): void {
-    this.masterEq.setBandGain('low', lowDb);
-    this.masterEq.setBandGain('mid', midDb);
-    this.masterEq.setBandGain('high', highDb);
+    const next = this.masterEqScratch;
+    for (let i = 0; i < EQ_BAND_COUNT; i++) next[i] = this.masterEqGains[i];
+    if (Number.isFinite(lowDb)) next[EQ_MONITOR_BAND_INDEX.low] = lowDb;
+    if (Number.isFinite(midDb)) next[EQ_MONITOR_BAND_INDEX.mid] = midDb;
+    if (Number.isFinite(highDb)) next[EQ_MONITOR_BAND_INDEX.high] = highDb;
+    this.setMasterEqBands(next);
   }
 
   /** DSP-Filter (dynamisches Lowpass + Drive). */
