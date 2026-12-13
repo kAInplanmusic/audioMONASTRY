@@ -30,6 +30,7 @@ const MEMORY_ONLY_KEYS: readonly string[] = [
   'audiomonastry_user_*', // Name/Farbe/ID dieses Fensters
   'audiomonastry_module_states', // Modul-Zustände – Wahrheit ist die Session
   'spatialmonk-scene-snapshot', // Undo-Punkt im Spatial-Plugin
+  'audiomonastry_metronome', // Metronom an/aus + Lautstärke – privat, nur dieses Gerät (TODO 2.6 I1)
   // AUDIT-2026-10-30-P0-002: `audiomonastry_local_presets`/`dropmonk_presets`
   // standen hier (DA-2026-09-29-034, Kollisionen im Multi-User-Mirroring).
   // Folge: die Legacy-Migration hat die Schluessel nie uebernommen, aber das

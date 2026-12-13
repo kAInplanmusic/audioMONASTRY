@@ -42,6 +42,7 @@ import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { CHANNEL_NAMES, DeckController, freshSide, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop } from '../../core/mixer/deckLoops';
+import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 
 /* ------------------------------------------------------------------ */
 /* Stand                                                               */
@@ -56,7 +57,10 @@ interface DeskState {
   channels: DeskChannel[];
   xfd: number; curve: 'smooth' | 'cut'; master: number;
   bank: 'A' | 'B'; fxLock: boolean; keyLock: boolean;
-  key: string; macros: { flt: number; fx: number; build: number };
+  key: string;
+  /** TODO 2.6 I3: Taktart des Projekts (gemeinsam, nur der Halter schreibt). */
+  timeSig: TimeSignature;
+  macros: { flt: number; fx: number; build: number };
   left: DeckSide; right: DeckSide;
 }
 
@@ -73,7 +77,7 @@ const freshChannel = (): DeskChannel => ({
 });
 const freshState = (): DeskState => ({
   channels: Array.from({ length: 8 }, freshChannel),
-  xfd: 0.5, curve: 'smooth', master: 0.8, bank: 'A', fxLock: false, keyLock: false, key: 'A-Moll',
+  xfd: 0.5, curve: 'smooth', master: 0.8, bank: 'A', fxLock: false, keyLock: false, key: 'A-Moll', timeSig: '4/4',
   macros: { flt: 0, fx: 0, build: 0 },
   left: freshSide('cdj', 0), right: freshSide('pads', 2),
 });
@@ -113,6 +117,7 @@ function restoreState(saved: unknown): DeskState {
     ...base,
     ...flat,
     key: KEYS.includes(flat.key) ? flat.key : base.key,
+    timeSig: sanitizeTimeSignature(desk.timeSig),
     curve: desk.curve === 'cut' ? 'cut' : 'smooth',
     bank: desk.bank === 'B' ? 'B' : 'A',
     macros: mergeKnown(base.macros, desk.macros),
@@ -426,6 +431,12 @@ export const MixerDesk = React.memo(function MixerDesk() {
           {KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
         </select>
         <AmToggle on={s.keyLock} disabled={disabled} onClick={() => update((p) => ({ ...p, keyLock: !p.keyLock }))} title="Tonart fixieren">TONART FIX</AmToggle>
+        <span className="am-lbl">Takt</span>
+        <select className="am-sel" aria-label="Taktart" value={s.timeSig} disabled={disabled}
+          title="Taktart des Projekts (Metronom, Taktzählung)"
+          onChange={(e) => update((prev) => ({ ...prev, timeSig: sanitizeTimeSignature(e.target.value) }))}>
+          {TIME_SIGNATURES.map((t) => <option key={t} value={t}>{t.replace('/', ' / ')}</option>)}
+        </select>
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>

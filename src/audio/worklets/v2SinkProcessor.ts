@@ -381,6 +381,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (typeof msg.playing === 'boolean') {
             // RT-AUDIT-P0-003: Stopp/Neustart verwirft vorgemerkte Steps.
             this.stepQueue.clear();
+            // TODO 2.6 I1: Start/Stopp → nächster Klick ist die Eins.
+            this.engine.metronome.resetBar();
             if (msg.playing) {
               this.clock.reset();
               this.clock.playing = true;
@@ -392,6 +394,12 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           }
           break;
         }
+        case 'metronome':
+          // TODO 2.6 I1/I3: nur Zustand setzen (Message-Handler, nicht process()).
+          if (typeof msg.metronomeEnabled === 'boolean') this.engine.metronome.setEnabled(msg.metronomeEnabled);
+          if (typeof msg.metronomeVolume === 'number') this.engine.metronome.setVolume(msg.metronomeVolume);
+          if (typeof msg.timeSignature === 'string') this.engine.metronome.setTimeSignature(msg.timeSignature);
+          break;
         case 'pattern':
           if (msg.channel && Array.isArray(msg.steps) && (msg.steps.length === 16 || msg.steps.length === 32)) {
             this.patterns.set(msg.channel, [...msg.steps]);
@@ -700,6 +708,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     for (let k = 0; k < fired; k++) {
       const startSample = this.firedStart[k];
       const step = this.firedStep[k];
+      // TODO 2.6 I1: Metronom aus derselben Transport-Uhr, sample-genau, um die
+      // Main-Latenz verzögert (Klick fällt mit dem hörbaren Main zusammen).
+      this.engine.metronome.onStep(step, startSample, this.pdcLookaheadSamples);
 
       // UI-/State-Sync: Step-Impuls mit exakter Audio-Zeit an den Main-Thread –
       // erst jetzt, wo der Step tatsächlich erklingt.

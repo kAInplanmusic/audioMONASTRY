@@ -71,6 +71,10 @@ export interface V2MeterValues {
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
 import { EQ_BAND_COUNT, EQ_MONITOR_BAND_INDEX, sanitizeEqBandGains } from '../../../../shared/eqBands';
+import { sanitizeTimeSignature } from '../live/V2Metronome';
+
+/** Stand eines frischen Prozessors (`V2Metronome`-Defaults). */
+const METRONOME_DEFAULT_KEY = 'false|0.5|4/4';
 
 /**
  * RT-AUDIT-P1-010-F1: kanonischer Schlüssel eines MonitorRoutingPlans für den
@@ -351,6 +355,10 @@ export class V2LiveSink {
       // AUDIO-2026-11-06-002: frischer Prozessor, frische Epoch-Zaehlung.
       this.transportEpoch = 0;
       this.post({ type: 'output-layout', layoutId: this.outputLayoutId });
+      // TODO 2.6 I1/I3: Metronom-Stand in den frischen Prozessor – nur wenn er
+      // vom Prozessor-Default (aus, 0,5, 4/4) abweicht.
+      this.lastMetronomeKey = METRONOME_DEFAULT_KEY;
+      this.setMetronome({});
       this.attachControlRing();
       // RT-AUDIT-P1-010-F1: frischer Prozessor → Dedupe-Cache leeren, damit der
       // nächste Sync (syncV2FromV1) wirklich alles einmal sendet.
@@ -705,6 +713,27 @@ export class V2LiveSink {
     this.lastMuted.clear();
     this.lastMasterGain = null;
     this.lastMonitorPlanKey = null;
+  }
+
+  /** TODO 2.6 I1/I3: lokaler Metronom-Stand (nur Arbeitsspeicher, nur dieser Sink). */
+  private lastMetronomeKey: string = METRONOME_DEFAULT_KEY;
+  private readonly metronomeState = { metronomeEnabled: false, metronomeVolume: 0.5, timeSignature: '4/4' };
+
+  /**
+   * TODO 2.6 I1/I3: Metronom an/aus, Lautstärke (0..1), Taktart. Der Klick
+   * entsteht im Prozessor aus der Transport-Uhr und geht nur in den lokalen
+   * Monitor-Ausgang dieses Geräts.
+   */
+  setMetronome(config: { enabled?: boolean; volume?: number; timeSignature?: string }): boolean {
+    const st = this.metronomeState;
+    if (typeof config.enabled === 'boolean') st.metronomeEnabled = config.enabled;
+    if (typeof config.volume === 'number' && Number.isFinite(config.volume)) st.metronomeVolume = Math.max(0, Math.min(1, config.volume));
+    if (typeof config.timeSignature === 'string') st.timeSignature = sanitizeTimeSignature(config.timeSignature);
+    const key = `${st.metronomeEnabled}|${st.metronomeVolume}|${st.timeSignature}`;
+    if (key === this.lastMetronomeKey) return true;
+    const ok = this.post({ type: 'metronome', ...st });
+    if (ok) this.lastMetronomeKey = key;
+    return ok;
   }
 
   /** Phase 4: Überträgt den lokalen MonitorRoutingPlan in den V2-Sink. */

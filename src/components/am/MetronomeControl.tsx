@@ -1,0 +1,51 @@
+/**
+ * TODO 2.6 I1: Metronom-Schalter + Lautstärke im Bereich „Dein Monitor“.
+ * Privat und gerätebezogen: der Stand liegt nur im Arbeitsspeicher
+ * (`audiomonastry_metronome` in MEMORY_ONLY_KEYS), nie in der Session.
+ * Der Klick entsteht im Worklet aus der Transport-Uhr und geht nur in den
+ * lokalen Monitor-Ausgang – nie auf Main/PA/Backend-Main.
+ * Die Taktart (I3) kommt aus dem gemeinsamen mixerMONK-Stand.
+ */
+import React, { useEffect, useState } from 'react';
+import { audioEngine } from '../../utils/audioEngine';
+import { storageGetJson, storageSetJson } from '../../utils/storage';
+import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+
+export const METRONOME_KEY = 'audiomonastry_metronome';
+
+interface MetronomeSettings { on: boolean; volume: number }
+
+function readSettings(): MetronomeSettings {
+  const raw = storageGetJson<Partial<MetronomeSettings>>(METRONOME_KEY);
+  const volume = typeof raw?.volume === 'number' && Number.isFinite(raw.volume) ? Math.max(0, Math.min(1, raw.volume)) : 0.5;
+  return { on: raw?.on === true, volume };
+}
+
+export function MetronomeControl(): React.ReactElement {
+  const [settings, setSettings] = useState<MetronomeSettings>(readSettings);
+
+  useEffect(() => {
+    storageSetJson(METRONOME_KEY, settings);
+    const push = () => audioEngine.v2LiveSink.setMetronome({
+      enabled: settings.on, volume: settings.volume, timeSignature: readProjectTimeSignature(),
+    });
+    push();
+    // Taktart kann der mixerMONK-Halter jederzeit ändern (UI-Takt, nicht Audio-Thread).
+    const id = window.setInterval(push, 1000);
+    return () => window.clearInterval(id);
+  }, [settings]);
+
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+      <button type="button" className="am-btn" aria-pressed={settings.on}
+        aria-label="Metronom im eigenen Monitor"
+        title="Klick nur in deinem Monitor, nie auf Main"
+        onClick={() => setSettings((p) => ({ ...p, on: !p.on }))}>
+        {settings.on ? 'KLICK AN' : 'KLICK AUS'}
+      </button>
+      <input type="range" min={0} max={1} step={0.05} value={settings.volume}
+        aria-label="Metronom-Lautstärke" style={{ width: 64 }}
+        onChange={(e) => setSettings((p) => ({ ...p, volume: Number(e.target.value) }))} />
+    </span>
+  );
+}
