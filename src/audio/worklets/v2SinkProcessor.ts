@@ -64,6 +64,7 @@ import { V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
 import { SfzVoiceBankCore, type SfzSourceMap } from '../../core/instrument/sfzVoiceBankCore';
 import { V2RenderFaultGuard } from '../../core/audio/live/V2RenderFaultGuard';
+import { watchdogReasonName, type WatchdogReason } from '../../core/audio/live/workletWatchdog';
 import {
   CONTROL_FIELD,
   CONTROL_OP,
@@ -245,6 +246,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    * Stille für diesen Block, Zähler, gedrosselte `render-error`-Meldung.
    */
   private readonly faults = new V2RenderFaultGuard(sampleRate);
+  /** TODO K1: vorallokierte Watchdog-Meldung an den Main-Thread. */
+  private readonly watchdogMsg: { type: 'watchdog-trip'; channel: V2Channel; reason: WatchdogReason } = {
+    type: 'watchdog-trip', channel: 'channel1', reason: 'nan',
+  };
   /** V2Meters for audio metering (RT-AUDIT-P0-005). */
   private readonly meters: V2Meters;
   /**
@@ -434,6 +439,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (msg.ring && msg.ring.state instanceof SharedArrayBuffer && msg.ring.data instanceof SharedArrayBuffer) {
             this.controlRing = ControlRing.attach(msg.ring);
           }
+          break;
+        case 'watchdog-reset':
+          if (msg.channel) this.engine.resetWatchdog(msg.channel);
           break;
         case 'sample-unload':
           // Nur aus dem Pool nehmen; ein noch zugeordneter Kanal behält seine Referenz.
@@ -765,6 +773,13 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     renderCtx.quantum = length / sampleRate;
     renderCtx.currentTime = currentTime;
     const rendered = this.engine.render(renderCtx);
+    // TODO K1: Watchdog-Auslösung genau einmal melden (vorallokierte Meldung).
+    for (let w = this.engine.watchdog.takeReport(); w >= 0; w = this.engine.watchdog.takeReport()) {
+      const msg = this.watchdogMsg;
+      msg.channel = V2_CHANNELS[w];
+      msg.reason = watchdogReasonName(this.engine.watchdog.reasonOf(w)) ?? 'nan';
+      this.port.postMessage(msg);
+    }
     if (this.spatialTransport && length === 128) {
       const frame = this.engine.getSpatialSourceFrame();
       if (frame) this.spatialTransport.publish(frame);

@@ -60,6 +60,7 @@ class WebRTCManager {
   /** Letzte Ausgänge-Liste vom Server – neue Zuhörer (z. B. ein spät geöffnetes Panel) bekommen sie sofort. */
   private lastSessionEndpoints: unknown = null;
   private outputBusyListeners = new Set<() => void>();
+  private workletWatchdogListeners = new Set<(msg: unknown) => void>();
   private pluginSettingsListeners = new Set<(msg: any) => void>();
   private pluginUndoStateListeners = new Set<(msg: any) => void>();
   private storeUpdateListeners = new Set<(msg: any) => void>();
@@ -605,6 +606,7 @@ class WebRTCManager {
     this.socket.on('monitor-signal', (signal: PrivateMonitorSignal) => { this.monitorSignalListeners.forEach(listener => listener(signal)); });
     this.socket.on('plugin-lock', (data: any) => this.pluginLockListeners.forEach((l) => l(data)));
     this.socket.on('output-busy', () => this.outputBusyListeners.forEach((l) => l()));
+    this.socket.on('worklet-watchdog', (data: unknown) => this.workletWatchdogListeners.forEach((l) => l(data)));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-states', (data: any) => {
@@ -1057,6 +1059,16 @@ class WebRTCManager {
   public sendEndpointReport(report: Record<string, unknown>): void {
     this.endpointReport = report;
     if (this.socket?.connected) this.socket.emit('endpoint-report', report);
+  }
+
+  /** TODO K1: Watchdog-Bypass an alle Session-Nutzer melden (Server relaisiert an den ganzen Raum). */
+  public sendWorkletWatchdog(info: { channel: string; reason: string }): void {
+    this.socket?.emit('worklet-watchdog', info);
+  }
+
+  public onWorkletWatchdog(cb: (msg: unknown) => void): () => void {
+    this.workletWatchdogListeners.add(cb);
+    return () => { this.workletWatchdogListeners.delete(cb); };
   }
 
   /** Session-Ausgänge: dieser Main-Ausgang ist schon von einem anderen Gerät belegt (Server weist ab). */

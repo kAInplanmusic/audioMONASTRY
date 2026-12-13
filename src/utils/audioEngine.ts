@@ -104,6 +104,7 @@ import {
   type GraphStateSource,
 } from '../audio/graphStateIO';
 import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
+import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
 import { EventCaptureLog } from '../core/capture/eventCaptureLog';
@@ -2376,7 +2377,22 @@ class AudioEngine {
     onTransportStarted: (frame, timeSec) => { this.onV2TransportStarted(frame, timeSec); },
     // AUDIO-2026-11-06-002: Step-Impulse (Lampen + dropMONK-Clock).
     onStep: (info) => { this.onV2Step(info); },
+    // TODO K1: Watchdog-Bypass einer Quelle an Abonnenten (App → Session-Meldung).
+    onWatchdogTrip: (info) => { this.v2WatchdogListeners.forEach((l) => { try { l(info); } catch { /* ignore */ } }); },
   });
+
+  private readonly v2WatchdogListeners = new Set<(info: { channel: V2Channel; reason: WatchdogReason }) => void>();
+
+  /** TODO K1: Watchdog-Auslösungen des V2-Live-Sinks abonnieren. */
+  public onV2WatchdogTrip(cb: (info: { channel: V2Channel; reason: WatchdogReason }) => void): () => void {
+    this.v2WatchdogListeners.add(cb);
+    return () => { this.v2WatchdogListeners.delete(cb); };
+  }
+
+  /** TODO K1: Watchdog-Bypass eines Kanals aufheben (explizite Nutzeraktion). */
+  public resetV2Watchdog(channel: V2Channel): boolean {
+    return this.v2LiveSink.resetWatchdog(channel);
+  }
 
   /**
    * RT-AUDIT-P0-007: Fehlerpfad des V2-Live-Sinks. `processorerror` (Prozessor

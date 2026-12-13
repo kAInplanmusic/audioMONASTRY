@@ -1224,6 +1224,19 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         socket.to(`session:${roomId}`).emit('session-nav', payload);
       });
 
+      // TODO K1: Worklet-Watchdog hat lokal eine Quelle in den Bypass gesetzt.
+      // Reine Meldung an ALLE Session-Nutzer (inkl. Absender); kein Zustand.
+      socket.on('worklet-watchdog', (data: any) => {
+        markSocketActivity();
+        const roomId = socket.data?.sessionRoom;
+        if (!roomId || !canMutateSessionSocket(socket.data)) return;
+        const channel = String(data?.channel ?? '');
+        const reason = data?.reason === 'clip' ? 'clip' : data?.reason === 'nan' ? 'nan' : '';
+        if (!/^channel[1-8]$/.test(channel) || !reason) return;
+        const senderUserId = String(socket.data?.sessionUserId ?? socket.id);
+        io.to(`session:${roomId}`).emit('worklet-watchdog', { channel, reason, senderUserId, ts: Date.now() });
+      });
+
       // P0-1: Server-validierter Main-Out-Parameterkanal (MixerMONK exklusiv).
       // Clients, die Main-Out-Parameter (masterVolume, Fades, …) ändern wollen,
       // senden hierhin statt über den unkontrollierten Peer-Pfad. Der Server

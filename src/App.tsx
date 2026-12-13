@@ -51,6 +51,7 @@ import { MoaAssistant } from './components/MoaAssistant';
 import { Scratchpad } from './components/Scratchpad';
 import { SessionScratchpadPanel } from './components/SessionScratchpadPanel';
 import { getPluginRoute, routeModuleState } from './core/pluginAudioRouter';
+import { watchdogNoticeText } from './core/audio/live/workletWatchdog';
 import { controlBus } from './core/events/ControlBus';
 import { buildSessionSnapshot, createScratchpadSnapshot, type SessionScratchpadItem } from './core/session/sessionScratchpad';
 const PerformanceMonitorTerminal = lazyWithRetry(() => import('./components/PerformanceMonitorTerminal'), (m) => m.PerformanceMonitorTerminal, { name: 'PerformanceMonitorTerminal' });
@@ -200,6 +201,20 @@ function AppComponent() {
   // UI2-P0-002: Hinweiszeile fuer abgelehnte Moduswechsel (fremdes Plugin, Mixer).
   const [modeNotice, setModeNotice] = useState('');
   useEffect(() => webRTCManager.onSessionFeedback(setModeNotice), []);
+  // TODO K1: Worklet-Watchdog → eigene Anzeige + Meldung an alle Session-Nutzer.
+  useEffect(() => {
+    const offTrip = audioEngine.onV2WatchdogTrip(({ channel, reason }) => {
+      setModeNotice(watchdogNoticeText(channel, reason));
+      webRTCManager.sendWorkletWatchdog({ channel, reason });
+    });
+    const offNotice = webRTCManager.onWorkletWatchdog((msg) => {
+      const m = msg as { channel?: unknown; reason?: unknown; senderUserId?: unknown } | null;
+      if (!m || typeof m.channel !== 'string' || (m.reason !== 'nan' && m.reason !== 'clip')) return;
+      if (m.senderUserId === webRTCManager.userId) return;
+      setModeNotice(`${watchdogNoticeText(m.channel, m.reason)} (bei ${String(m.senderUserId ?? '?')})`);
+    });
+    return () => { offTrip(); offNotice(); };
+  }, []);
   useEffect(() => {
     const openSettings = () => setSettingsOpen(true);
     const unlearn = controlBus.on('monk:midi-learn', openSettings);

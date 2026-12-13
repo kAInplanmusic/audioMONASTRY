@@ -27,6 +27,7 @@ import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { V2MonitorGraph } from '../V2MonitorGraph';
 import { V2OutputGraph } from '../V2OutputGraph';
 import { V2Metronome } from './V2Metronome';
+import { WorkletWatchdog } from './workletWatchdog';
 import { V2PreStereoSpatialBus } from '../../spatial/v2/v2PreStereoSpatialBus';
 import type {ClubPlan} from '../../spatial/v2/clubPlanner';
 import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
@@ -52,6 +53,8 @@ export interface V2SinkMessage {
     | 'sample-rate' | 'sample-loop'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
     | 'master-eq' | 'master-eq-bands' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
+    /** TODO K1: Watchdog-Bypass eines Kanals per Nutzeraktion aufheben. */
+    | 'watchdog-reset'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
     | 'it-config' | 'it-note-on' | 'it-note-off' | 'it-all-off' | 'it-automate'
     /** RT-AUDIT-P0-005: Worklet → Main: Mess-SAB einmalig übergeben. */
@@ -471,7 +474,16 @@ export class V2SinkEngine {
     return new Float32Array(length);
   }
 
+  /** TODO K1: NaN/Dauer-Clipping-Watchdog je Quellkanal (Bypass bis Nutzer-Reset). */
+  readonly watchdog: WorkletWatchdog;
+
+  /** TODO K1: Watchdog-Bypass eines Kanals aufheben (nur explizite Nutzeraktion). */
+  resetWatchdog(channel: V2Channel): void {
+    this.watchdog.reset(V2_CHANNELS.indexOf(channel));
+  }
+
   constructor(sampleRate = 48000, blockSize = 128) {
+    this.watchdog = new WorkletWatchdog(V2_CHANNELS.length, sampleRate, blockSize);
     this.studio = new V2MonitorGraph(sampleRate, blockSize);
     this.metronome = new V2Metronome(sampleRate);
     this.outputGraph = new V2OutputGraph(sampleRate);
@@ -952,6 +964,16 @@ export class V2SinkEngine {
         for (let c = 0; c < channelCount; c++) {
           if (this.channelUsed[c]) continue;
           this.studio.setSourceBuffer(V2_CHANNELS[c], this.silenceBlock);
+        }
+        // TODO K1: Watchdog je Quelle. Ausgelöst (NaN/Inf, Dauer-Clipping) →
+        // transparenter Bypass dieser Quelle (Stille), bis der Nutzer zurücksetzt.
+        for (let c = 0; c < channelCount; c++) {
+          if (!this.channelUsed[c]) continue;
+          const channel = V2_CHANNELS[c];
+          const src = this.studio.sources.get(channel)?.sourceBuffer;
+          if (this.watchdog.check(c, src, length)) {
+            this.studio.setSourceBuffer(channel, this.silenceBlock);
+          }
         }
 
         // Phase 4: Der Live-Output ist der lokale Monitor-Ausgang (MAIN/Cue/Monitor).

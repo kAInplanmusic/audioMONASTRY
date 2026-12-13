@@ -1,4 +1,5 @@
 import { BackendMainSourceRing } from '../backendMainSourceTap';
+import type { WatchdogReason } from '../live/workletWatchdog';
 import type { PluginAudioBlock } from '../../../plugins/plugin_interface';
 /**
  * audioMONASTRY · V2LiveSink
@@ -116,6 +117,8 @@ export interface V2LiveSinkOptions {
    * AudioContext-Sekunden). Main-Thread, nicht im Audio-Thread aufgerufen.
    */
   onTransportStarted?: (frame: number, timeSec: number) => void;
+  /** TODO K1: Worklet-Watchdog hat eine Quelle in den Bypass gesetzt (einmal je Auslösung). */
+  onWatchdogTrip?: (info: { channel: V2Channel; reason: WatchdogReason }) => void;
   /**
    * AUDIO-2026-11-06-002: Step-Impuls aus dem Prozessor (hörbarer Frame des
    * Steps, inkl. PDC-Lookahead). Träger für Step-Lampen und die dropMONK-Clock.
@@ -163,6 +166,7 @@ export class V2LiveSink {
   onFault: ((info: V2SinkFaultInfo) => void) | null;
   /** IDEA-2026-10-07-A-F1: Transport-Start-Callback; kann jederzeit gesetzt werden. */
   onTransportStarted: ((frame: number, timeSec: number) => void) | null;
+  onWatchdogTrip: ((info: { channel: V2Channel; reason: WatchdogReason }) => void) | null;
   /** AUDIO-2026-11-06-002: Step-Callback; kann jederzeit gesetzt werden. */
   onStep: ((info: V2StepInfo) => void) | null;
   /**
@@ -245,6 +249,7 @@ export class V2LiveSink {
   constructor(options: V2LiveSinkOptions = {}) {
     this.onFault = options.onFault ?? null;
     this.onTransportStarted = options.onTransportStarted ?? null;
+    this.onWatchdogTrip = options.onWatchdogTrip ?? null;
     this.onStep = options.onStep ?? null;
     this.samplePoolBudgetBytes = Math.max(0, options.samplePoolBudgetBytes ?? V2_SAMPLE_POOL_BUDGET_BYTES);
     this.useControlRing = options.controlRing ?? sharedMemoryAvailable();
@@ -999,6 +1004,11 @@ export class V2LiveSink {
   }
 
   /** SFZ-Note-Off an die V2-Quelle des Kanals senden. */
+  /** TODO K1: Watchdog-Bypass eines Kanals aufheben (nur explizite Nutzeraktion). */
+  resetWatchdog(channel: V2Channel): boolean {
+    return this.post({ type: 'watchdog-reset', channel });
+  }
+
   sfzNoteOff(channel: V2Channel, note: number): boolean {
     if (!Number.isFinite(note)) return false;
     return this.post({ type: 'sfz-note-off', channel, note });
@@ -1068,6 +1078,15 @@ export class V2LiveSink {
       if (data.type === 'meter-sab' && data.sab instanceof SharedArrayBuffer) {
         this.meterSab = data.sab;
         this.meterView = new Float32Array(data.sab);
+        return;
+      }
+      // TODO K1: Watchdog-Auslösung (NaN/Dauer-Clipping) → Bypass-Meldung.
+      if (data.type === 'watchdog-trip') {
+        const d = data as { channel?: unknown; reason?: unknown };
+        if (typeof d.channel !== 'string' || (d.reason !== 'nan' && d.reason !== 'clip')) return;
+        try { this.onWatchdogTrip?.({ channel: d.channel as V2Channel, reason: d.reason }); } catch (e) {
+          console.warn('[v2-sink] Watchdog-Callback fehlgeschlagen:', e);
+        }
         return;
       }
       if (data.type !== 'render-error' && data.type !== 'message-error') return;
