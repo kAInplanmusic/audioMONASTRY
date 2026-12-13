@@ -10,7 +10,7 @@
 // Aufruf:
 //   BASE_URL=http://49.13.65.150 node scripts/hetzner/sfu-rtp-run.mjs
 // =============================================================================
-import { createSfuRtpServer, launchRtpBrowser, openRtpPage, sfuRtpPageUrl } from './sfu-rtp-helpers.mjs';
+import { createSfuRtpServer, launchRtpBrowser, openRtpPage, sfuRtpTicketPageUrl } from './sfu-rtp-helpers.mjs';
 
 const LOCAL_PORT = Number(process.env.LOCAL_PORT || 8123);
 const BASE_URL = (process.env.BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -19,7 +19,7 @@ const server = await createSfuRtpServer(LOCAL_PORT);
 const browser = await launchRtpBrowser();
 // INFRA-HETZNER-027: sfuRtpPageUrl() haengt $STUDIO_ACCESS_TOKEN als ?token=
 // an die Test-URL (fail-closed SFU-Handshake, siehe sfu-rtp-helpers.mjs).
-const { result } = await openRtpPage(browser, sfuRtpPageUrl(LOCAL_PORT, BASE_URL), {
+const { result } = await openRtpPage(browser, await sfuRtpTicketPageUrl(LOCAL_PORT, BASE_URL), {
   logConsole: true,
 });
 

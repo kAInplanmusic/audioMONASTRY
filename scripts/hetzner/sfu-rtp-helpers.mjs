@@ -56,12 +56,13 @@ export function launchRtpBrowser() {
  * gesourced) und wird als Query-Parameter an die Testseite gereicht - dort
  * landet er als auth:{token} im socket.io-Handshake (sfu-rtp-entry.js).
  */
-export function sfuRtpPageUrl(localPort, baseUrl, { mode, producerId } = {}) {
+export function sfuRtpPageUrl(localPort, baseUrl, { mode, producerId, token: explicitToken, session } = {}) {
   const url = new URL(`http://127.0.0.1:${localPort}/sfu-rtp-test.html`);
   url.searchParams.set('server', String(baseUrl ?? '').replace(/\/+$/, ''));
   if (mode) url.searchParams.set('mode', mode);
   if (producerId) url.searchParams.set('producerId', producerId);
-  const token = String(process.env.STUDIO_ACCESS_TOKEN ?? '').trim();
+  if (session) url.searchParams.set('session', session);
+  const token = String(explicitToken ?? process.env.STUDIO_ACCESS_TOKEN ?? '').trim();
   if (token) url.searchParams.set('token', token);
   return url.toString();
 }
@@ -80,4 +81,27 @@ export async function openRtpPage(browser, url, { logConsole = false } = {}) {
   await page.waitForFunction(() => window.__SFU_RTP_RESULT !== undefined, null, { timeout: 45_000 });
   const result = await page.evaluate(() => window.__SFU_RTP_RESULT);
   return { context, page, result };
+}
+
+/**
+ * DB-005: Die SFU nimmt nur ein signiertes, sessiongebundenes 90-s-Ticket an
+ * (server/realtime.ts sfuIo.use -> verifySfuTicket), nicht den Studio-Token.
+ * Das Ticket stellt die App unter /api/sfu-ticket aus (Studio-Token als
+ * x-studio-token). App-Adresse: $SFU_TICKET_URL, sonst BASE_URL ohne 'sfu.'.
+ * Ohne Studio-Token bleibt es beim alten Verhalten (Token direkt).
+ */
+export async function sfuRtpTicketPageUrl(localPort, baseUrl, opts = {}) {
+  const session = opts.session || 'rtp-multi';
+  const studio = String(process.env.STUDIO_ACCESS_TOKEN ?? '').trim();
+  if (!studio) return sfuRtpPageUrl(localPort, baseUrl, { ...opts, session });
+  const app = (process.env.SFU_TICKET_URL
+    || String(baseUrl).replace(/\/\/sfu\./, '//')).replace(/\/+$/, '');
+  const res = await fetch(`${app}/api/sfu-ticket?sessionId=${encodeURIComponent(session)}`, {
+    headers: { 'x-studio-token': studio },
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error(`SFU-Ticket HTTP ${res.status} von ${app}`);
+  const { ticket } = await res.json();
+  if (typeof ticket !== 'string' || !ticket) throw new Error('SFU-Ticket fehlt');
+  return sfuRtpPageUrl(localPort, baseUrl, { ...opts, session, token: ticket });
 }
