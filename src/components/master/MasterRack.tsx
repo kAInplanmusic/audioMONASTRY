@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
+import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
 import { AmCard, AmKnob } from '../am/amUi';
 
@@ -17,8 +18,9 @@ type MasterMe = (typeof MASTERING_PRESETS)[PresetKey]['master_me'];
 type ToneShift = (typeof MASTERING_PRESETS)[PresetKey]['tone_shift'];
 const FIRST = Object.keys(MASTERING_PRESETS)[0] as PresetKey;
 
-function restore(): { preset: PresetKey; me: MasterMe; tone: ToneShift; saved: boolean } {
-  const raw = readPluginSettings<{ activePreset?: unknown; masterMe?: unknown; toneShift?: unknown }>('master');
+type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown };
+
+function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')): { preset: PresetKey; me: MasterMe; tone: ToneShift; saved: boolean } {
   const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? (raw.activePreset as PresetKey) : FIRST;
   const base = MASTERING_PRESETS[preset];
   const me = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : base.master_me;
@@ -40,6 +42,13 @@ export const MasterRack = React.memo(function MasterRack() {
     audioEngine.updateMasterMe(init.me);
     audioEngine.updateToneShiftEQ(init.tone as never);
   }, [init]);
+  // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
+  useLivePluginSettings<MasterRaw>('master', (raw) => {
+    const next = restore(raw);
+    audioEngine.updateMasterMe(next.me);
+    audioEngine.updateToneShiftEQ(next.tone as never);
+    setPreset(next.preset); setMe(next.me); setTone(next.tone);
+  });
   useEffect(() => {
     writePluginSettings('master', { activePreset: preset, masterMe: me, toneShift: tone });
   }, [preset, me, tone]);

@@ -26,6 +26,7 @@
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
+import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { AmCard, AmKnob, AmToggle, AmTabs, AmLed } from './amUi';
 
 type ModuleId = 'filter' | 'sat' | 'comp' | 'lim';
@@ -76,8 +77,7 @@ const DEFAULTS: DspState = {
   limCeiling: DEFAULT_LIMITER_CEILING_DB,
 };
 
-function restore(): DspState {
-  const raw = readPluginSettings<Partial<DspState>>('dsp');
+function restore(raw: Partial<DspState> | null = readPluginSettings<Partial<DspState>>('dsp')): DspState {
   const ceiling = raw?.limCeiling;
   // The old 0.98 default was linear. A saved value in the dB control's
   // actual range remains valid, including 0 dB.
@@ -118,6 +118,13 @@ export const DspRack = React.memo(function DspRack() {
     applyToEngine(state);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
+
+  // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
+  useLivePluginSettings<Partial<DspState>>('dsp', (raw) => {
+    const next = restore(raw);
+    applyToEngine(next);
+    setState(next);
+  });
 
   useEffect(() => {
     writePluginSettings('dsp', state);

@@ -20,6 +20,7 @@
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
+import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { AmCard, AmKnob, AmToggle, AmCollapsible, AmLed } from './amUi';
 
 interface FxParams {
@@ -60,8 +61,7 @@ const DEFAULTS: EffectSettings = {
   reverb: { enabled: false, mix: 0.3, decayS: 2.5, damping: 0.5, sizeScale: 1 },
 };
 
-function restore(): EffectSettings {
-  const raw = readPluginSettings<Partial<EffectSettings>>('effect');
+function restore(raw: Partial<EffectSettings> | null = readPluginSettings<Partial<EffectSettings>>('effect')): EffectSettings {
   return {
     character: raw?.character ?? DEFAULTS.character,
     fx: { ...DEFAULTS.fx, ...raw?.fx },
@@ -77,6 +77,13 @@ export const EffectRack = React.memo(function EffectRack({ fxLock = false }: { f
     applyToEngine(settings);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
+
+  // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
+  useLivePluginSettings<Partial<EffectSettings>>('effect', (raw) => {
+    const next = restore(raw);
+    applyToEngine(next);
+    setSettings(next);
+  });
 
   // Persistieren (Session-Stand)
   useEffect(() => {

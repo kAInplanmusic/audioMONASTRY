@@ -2,6 +2,7 @@ import { preserveMainSettings } from '../core/audio/backendMainProcessorSettings
 import { webRTCManager } from './WebRTCManager';
 import { storageGetJson } from './storage';
 import { PluginSettingsStore, type PluginSettings } from '../core/session/pluginSettingsSync';
+import { emitPluginSettings, subscribedPluginIds } from './pluginSettingsEvents';
 import {
   buildPluginPresetFile,
   importPluginPresetText,
@@ -49,6 +50,15 @@ function notifySpatialSettings():void{
   const settings=store.read<PluginSettings>('spatial');
   spatialSettingsListeners.forEach(listener=>listener(settings));
 }
+/** Offene Terminals über einen vom Server übernommenen Stand informieren. */
+function notifyPlugin(pluginId:string):void{
+  emitPluginSettings(pluginId,store.read<PluginSettings>(pluginId));
+  if(pluginId==='spatial')notifySpatialSettings();
+}
+function notifyAll():void{
+  const ids=new Set([...subscribedPluginIds(),'spatial']);
+  ids.forEach(notifyPlugin);
+}
 
 let started = false;
 
@@ -59,10 +69,10 @@ export function startPluginSettingsSync(): void {
   webRTCManager.onSessionFeedback((_message, event) => {
     if (event !== 'session-reset') return;
     store.reset();
-    notifySpatialSettings();
+    notifyAll();
   });
-  webRTCManager.onSessionState((snapshot: unknown) => { store.acceptSnapshot(snapshot); notifySpatialSettings(); });
-  webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if(store.accept(String(msg?.pluginId ?? ''), msg) && msg?.pluginId==='spatial') notifySpatialSettings(); });
+  webRTCManager.onSessionState((snapshot: unknown) => { store.acceptSnapshot(snapshot); notifyAll(); });
+  webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { const id = String(msg?.pluginId ?? ''); if (store.accept(id, msg)) notifyPlugin(id); });
   window.addEventListener('pagehide', () => store.flushAll());
 }
 

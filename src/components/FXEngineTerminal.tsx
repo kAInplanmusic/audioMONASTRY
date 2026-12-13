@@ -14,6 +14,7 @@ import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmKnob, AmToggle } from './am/amUi';
 
 /** intensity 50 = Preset-Werte unverändert (Stand wie vor dem XY-Feld). */
@@ -82,6 +83,10 @@ export const FXEngineTerminal = React.memo(function FXEngineTerminal() {
   useEffect(() => {
     writePluginSettings('effect', { power, activeFx, wetDry, intensity });
   }, [power, activeFx, wetDry, intensity]);
+  useLivePluginSettings('effect', (raw) => {
+    const next = mergeKnown(DEFAULT_FX, raw);
+    setPower(next.power); setActiveFx(next.activeFx); setWetDry(next.wetDry); setIntensity(next.intensity);
+  });
   const [sourceSample, setSourceSample] = useState<AudioSample | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const xyRef = useRef<HTMLDivElement>(null);

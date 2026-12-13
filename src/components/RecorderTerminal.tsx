@@ -15,6 +15,7 @@ import { openAudioActionMenu } from './AudioActionMenuHost';
 import { sampleToContent } from '../core/audio/audioContent';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
@@ -115,6 +116,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   useEffect(() => {
     writePluginSettings('record', { inputSource });
   }, [inputSource]);
+  useLivePluginSettings('record', (raw) => {
+    setInputSource(mergeKnown({ inputSource: 'MASTER_OUT' }, raw).inputSource);
+  });
   const [bounceBusy, setBounceBusy] = useState(false);
   const [bounceInfo, setBounceInfo] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);

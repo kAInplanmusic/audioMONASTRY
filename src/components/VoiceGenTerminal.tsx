@@ -9,6 +9,7 @@ import { useAudio } from '../context/AudioContext';
 import { requestUserMedia } from '../utils/mediaDevices';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
@@ -29,6 +30,11 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   useEffect(() => {
     writePluginSettings('voice', { prompt, style, voice, ttsMode });
   }, [prompt, style, voice, ttsMode]);
+  useLivePluginSettings('voice', (raw) => {
+    const next = mergeKnown({ prompt, style, voice, ttsMode: ttsMode as string }, raw);
+    setPrompt(next.prompt); setStyle(next.style); setVoice(next.voice);
+    setTtsMode(next.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
+  });
   const [isRecordingMidi, setIsRecordingMidi] = useState(false);
   const midiIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const { audioContext } = useAudio();

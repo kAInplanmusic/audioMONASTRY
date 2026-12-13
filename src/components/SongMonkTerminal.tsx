@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePluginState } from '../hooks/usePluginState';
 import { controlBus } from '../core/events/ControlBus';
 import { isPluginSettingsHolder, mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { useSamples } from '../context/SampleContext';
 import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
@@ -30,6 +31,10 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
   useEffect(() => {
     writePluginSettings('song', { prompt, style, bpm, duration });
   }, [prompt, style, bpm, duration]);
+  useLivePluginSettings('song', (raw) => {
+    const next = mergeKnown({ prompt, style, bpm, duration }, raw);
+    setPrompt(next.prompt); setStyle(next.style); setBpm(next.bpm); setDuration(next.duration);
+  });
   const [busy, setBusy] = useState(false);
   const generationPending=useRef(false);
   const [log, setLog] = useState<string[]>([]);

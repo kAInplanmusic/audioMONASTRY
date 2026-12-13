@@ -7,6 +7,7 @@ import { APPLY_PATTERNS_EVENT } from '../core/audio/sequencerPatternApply';
 import { generateRhythmicPattern } from '../utils/aiRhythmGenerator';
 import { random } from '../utils/random';
 import { isPluginSettingsHolder, mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
 import { AmCard, AmSeg } from './am/amUi';
@@ -65,6 +66,11 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
   useEffect(() => {
     writePluginSettings('sound', { description, kind });
   }, [description, kind]);
+  useLivePluginSettings('sound', (raw) => {
+    const next = mergeKnown({ description, kind: kind as string }, raw);
+    setDescription(next.description);
+    if (KINDS.includes(next.kind as GeneratorKind)) setKind(next.kind as GeneratorKind);
+  });
   const [busy, setBusy] = useState<GeneratorKind | null>(null);
   const generating = useRef(false);
   const [log, setLog] = useState<string[]>([]);

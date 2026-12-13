@@ -30,6 +30,7 @@ import { separateStemsWithDemucs } from '../ai/localDemucs';
 import { loadStemUsage, recordStemExtraction, formatUsd, type StemProvider } from '../utils/stemUsage';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { FIVE_STEMS, fiveStemLibraryEntries, type FiveStemKey } from '../plugins/adapters/StemPluginAdapter';
 
 /** Fünf Stem-Spuren nach Spezifikation (#11, Reihenfolge/Label aus dem Adapter) – Farbe je Spur. */
@@ -112,6 +113,13 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
   useEffect(() => {
     writePluginSettings('stem', { providerChoice, warp: warpOn, targetKey });
   }, [providerChoice, warpOn, targetKey]);
+  useLivePluginSettings('stem', (raw) => {
+    const next = mergeKnown({ providerChoice: providerChoice as string, warp: warpOn, targetKey }, raw);
+    const v = next.providerChoice === 'api' ? 'rp5' : next.providerChoice;
+    setProviderChoice(v === 'local' || v === 'rp5' || v === '4stem' ? v : 'auto');
+    setWarpOn(next.warp !== false);
+    setTargetKey(TARGET_KEYS.includes(next.targetKey) ? next.targetKey : '');
+  });
   const [stemStatus, setStemStatus] = useState<{ provider: string; serverActive: boolean; rp5Active?: boolean; fourStemActive?: boolean; model?: string | null; estimateUsdPerSong: number } | null>(null);
   /** Ergebnis der letzten Trennung (Anzeige: Art, Spuren, Kanäle, Hinweise). */
   const [result, setResult] = useState<StemRunResult | null>(null);
