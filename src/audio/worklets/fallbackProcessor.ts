@@ -5,7 +5,7 @@
 // NaN/Inf werden zu 0, fehlende Eingangskanäle liefern Stille. So kann ein
 // Fallback niemals Rauschen oder Denormal-Müll auf den Main-Bus schicken.
 class FallbackProcessor extends AudioWorkletProcessor {
-  process(inputs, outputs) {
+  process(inputs: Float32Array[][], outputs: Float32Array[][]) {
     const input = inputs[0] ?? [];
     const output = outputs[0] ?? [];
     for (let channel = 0; channel < output.length; ++channel) {

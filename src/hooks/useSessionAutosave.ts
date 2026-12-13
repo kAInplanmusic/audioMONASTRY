@@ -61,7 +61,7 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
  * `sending` = Übertragung läuft
  * `synced`  = alles bestätigt
  */
-export type AutosaveSyncState = 'idle' | 'sending' | 'synced' | 'pending' | 'failed';
+type AutosaveSyncState = 'idle' | 'sending' | 'synced' | 'pending' | 'failed';
 
 export interface AutosaveSyncStatus {
   state: AutosaveSyncState;

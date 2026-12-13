@@ -47,7 +47,7 @@ function media(query: string): boolean {
   }
 }
 
-export function readDeviceSignals(): DeviceSignals {
+function readDeviceSignals(): DeviceSignals {
   const vv = window.visualViewport;
   return {
     viewportWidth: window.innerWidth || vv?.width || 0,
@@ -67,14 +67,14 @@ export function readDeviceSignals(): DeviceSignals {
   };
 }
 
-export function fullscreenSupported(): boolean {
+function fullscreenSupported(): boolean {
   if (!hasWindow()) return false;
   const d = document as unknown as FullscreenDoc;
   const el = document.documentElement as unknown as FullscreenEl;
   return !!(d.fullscreenEnabled || d.webkitFullscreenEnabled) && !!(el.requestFullscreen || el.webkitRequestFullscreen);
 }
 
-export function fullscreenActive(): boolean {
+function fullscreenActive(): boolean {
   if (!hasWindow()) return false;
   const d = document as unknown as FullscreenDoc;
   return !!(d.fullscreenElement || d.webkitFullscreenElement);

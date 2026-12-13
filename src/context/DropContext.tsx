@@ -48,7 +48,7 @@ export interface LoopState {
 }
 
 /** Session Plugin Settings for Drop (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl) */
-export interface DropPluginSettings {
+interface DropPluginSettings {
   quantization: QuantizationLevel;
   padParameters: Record<string, PadParameters>;
   loopState: LoopState;

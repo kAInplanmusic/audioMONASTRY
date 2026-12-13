@@ -36,7 +36,7 @@
  */
 
 /** Umgebungsvariablen, die den Schalter ausloesen (erste gesetzte gewinnt). */
-export const KILL_SWITCH_ENV_KEYS = ['KILL_SWITCH', 'MAINTENANCE_MODE'] as const;
+const KILL_SWITCH_ENV_KEYS = ['KILL_SWITCH', 'MAINTENANCE_MODE'] as const;
 
 /** Werte, die als "ein" gelten. Alles andere (auch '0', 'false', '') ist aus. */
 const TRUTHY_VALUES = new Set(['1', 'true', 'yes', 'on', 'enabled', 'an', 'ja']);
@@ -55,7 +55,7 @@ export const KILL_SWITCH_RETRY_AFTER_SECONDS = 300;
  * `/api/health` = Liveness/Rollback-Nachweis, `/api/metrics` = Prometheus-Scrape.
  * Der CSP-Meldeweg kommt zur Laufzeit dazu (siehe `killSwitchAllowedPaths`).
  */
-export const KILL_SWITCH_BASE_ALLOWED_PATHS = ['/api/health', '/api/metrics'] as const;
+const KILL_SWITCH_BASE_ALLOWED_PATHS = ['/api/health', '/api/metrics'] as const;
 
 /**
  * DA-2026-09-29-049 (F12): Die EINE Auswertung der Schalter-ENV.

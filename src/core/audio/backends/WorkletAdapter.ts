@@ -5,7 +5,7 @@
  */
 import { AudioParameter, AudioPort } from '../AudioGraph';
 import { ensureBufferSet } from '../PortBuffers';
-import type { IAudioNode, IAudioPort, IProcessingContext } from '../types';
+import type { IAudioNode, IProcessingContext } from '../types';
 
 const NO_CHANNELS: Float32Array[] = [];
 
@@ -63,4 +63,4 @@ export class WorkletProcessorAdapter implements IAudioNode {
   }
 }
 
-export type { IAudioPort };
+;

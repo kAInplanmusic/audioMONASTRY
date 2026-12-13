@@ -121,7 +121,7 @@ const R2_BUCKET_ENV_KEYS = ['CFS3_BUCKET', 'CFR2_BUCKET', 'VITE_CFS3_BUCKET', 'V
 export type EnvLike = Record<string, string | undefined>;
 
 /** `https://host[:port]` einer einzelnen URL – ohne Pfad/Query; '' wenn unbrauchbar. */
-export function hostSource(raw: unknown): string {
+function hostSource(raw: unknown): string {
   const value = String(raw ?? '').trim();
   if (!value) return '';
   try {

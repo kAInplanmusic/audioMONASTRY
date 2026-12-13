@@ -12,7 +12,7 @@ Abstrahiert Klangsynthese, Sample-Aufruf, Mixer, Effekte und tempo.
 | Beschreibung | Datei |
 |---|---|
 | Interface | [`interfaces.ts`](./interfaces.ts) |
-| Referenz | [`WebAudioBackend.ts`](./WebAudioBackend.ts) – wrapper um die Tone.js/Engine-Kette |
+| Referenz | [`audio/backends/WebAudioBackend.ts`](./audio/backends/WebAudioBackend.ts) (der frühere Wrapper `core/WebAudioBackend.ts` war unbenutzt und wurde am 2026-12-13 gelöscht) |
 
 **Erfolgskriterium 1.1.1:** Kernmodule kommunizieren nur noch über dieses Interface.
 
@@ -113,8 +113,6 @@ backends.transport.broadcast({ type: 'tempo', value: 126 });
 | Baustein | Pfad | Beschreibung |
 |----------|------|--------------|
 | WebGPU | [`gpu/WebGPUKernel.ts`](./gpu/WebGPUKernel.ts) | Tiled-GEMM + ReLU/Sigmoid/Tanh (WGSL) – Matrix-/GI-Basis |
-| Worker-Pool | [`workers/WorkerPool.ts`](./workers/WorkerPool.ts) | Multi-Core-Offline-Compute mit CPU-Fallback |
-| Local-Compute | [`computeLocal.ts`](./computeLocal.ts) | Komfort-Wrapper um den Worker-Pool |
 | SFU-Transport | [`transport/MediasoupTransport.ts`](./transport/MediasoupTransport.ts) | Client-SFU (mediasoup-client) – Skalierung >4 Nutzer |
 | instrumentMONK | [`instrument/`](./instrument/) | 50+50 Instrumenten-Katalog + Hybrid-Synthese-Engine |
 

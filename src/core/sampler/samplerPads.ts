@@ -64,7 +64,7 @@ export interface SamplerPad {
 
 export type PadsByBank = Record<SamplerBank, SamplerPad[]>;
 /** Persistierter Reglerstand eines Pads (ohne Audio/Füllstand). */
-export type PadTuning = Pick<SamplerPad, 'slice' | 'loop' | 'reverse' | 'pitch'>;
+type PadTuning = Pick<SamplerPad, 'slice' | 'loop' | 'reverse' | 'pitch'>;
 export type PadsTuning = Record<SamplerBank, PadTuning[]>;
 
 /** Eindeutiger Schlüssel eines Pads über beide Bänke. */
@@ -77,7 +77,7 @@ export const padTrack = (bank: SamplerBank, index: number): TrackType => {
   return tracks[i % tracks.length];
 };
 
-export const emptyPads = (): SamplerPad[] =>
+const emptyPads = (): SamplerPad[] =>
   PAD_COLORS.map((color, i) => ({
     name: `PAD ${String(i + 1).padStart(2, '0')}`,
     filled: false,

@@ -24,7 +24,7 @@
  */
 
 /** Quellen, aus denen die öffentliche IP stammen kann. */
-export type AnnouncedIpSource = 'env' | 'hetzner-metadata' | 'ipify' | 'none';
+type AnnouncedIpSource = 'env' | 'hetzner-metadata' | 'ipify' | 'none';
 
 export interface AnnouncedIpResolution {
   announcedIp: string | null;

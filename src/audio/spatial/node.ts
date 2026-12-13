@@ -9,6 +9,7 @@
  */
 import type { SpatialSource, TrackType } from '../../types';
 import { compileHrtfConvWasm } from './wasmHrtf';
+import { addVerifiedModule } from '../../core/audio/workletIntegrity';
 
 export type SpatialQuality = 'low' | 'medium' | 'high';
 
@@ -38,7 +39,7 @@ async function ensureSpatialProcessorModule(ctx: BaseAudioContext): Promise<void
   if (!aw || typeof aw.addModule !== 'function') {
     throw new Error('AudioWorklet nicht verfügbar');
   }
-  const load = aw.addModule(WORKLET_URL);
+  const load = addVerifiedModule(aw, WORKLET_URL);
   workletModules.set(ctx, load);
   // Fehlgeschlagene Loads dürfen später erneut versucht werden.
   void load.catch(() => {
@@ -369,27 +370,6 @@ export class SpatialCluster {
     this.instances = [];
     this.sourceInstance.clear();
   }
-}
-
-/** Übersetzt alte spatial-Message-Formate auf das neue Kommando-Protokoll. */
-export function translateLegacySpatialMessage(msg: any): any | null {
-  if (!msg || typeof msg !== 'object') return null;
-  if (msg.cmd) return msg; // bereits neues Format
-  const type = String(msg.type ?? '');
-  if (type === 'spatial:set' || type === 'spatial:position') {
-    const az = typeof msg.az === 'number' ? msg.az : typeof msg.x === 'number' ? msg.x * 90 : 0;
-    return { cmd: 'setPos', id: msg.id ?? msg.sourceId ?? 1, az, el: msg.el, dist: msg.dist, gain: msg.gain, rampTime: msg.rampTime };
-  }
-  if (type === 'spatial:add') {
-    return { cmd: 'addSource', id: msg.id ?? Date.now(), az: msg.az ?? 0, el: msg.el ?? 0, dist: msg.dist ?? 1, gain: msg.gain ?? 1, name: msg.name };
-  }
-  if (type === 'spatial:remove') {
-    return { cmd: 'removeSource', id: msg.id };
-  }
-  if (type === 'spatial:global') {
-    return { cmd: 'setGlobal', quality: msg.quality, listenerRot: msg.listenerRot, masterGain: msg.masterGain };
-  }
-  return null;
 }
 
 /**

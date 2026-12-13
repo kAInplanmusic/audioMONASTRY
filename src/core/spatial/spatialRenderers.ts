@@ -146,7 +146,3 @@ export class MultichannelSpatialRenderer implements ISpatialRenderer {
   }
 }
 
-/** Instanzen für Hot-Swapping (Registry in createBackends()). */
-export const stereoSpatialRenderer = new StereoSpatialRenderer();
-export const binauralSpatialRenderer = new BinauralSpatialRenderer();
-export const multichannelSpatialRenderer = new MultichannelSpatialRenderer();

@@ -37,7 +37,7 @@ export const PLUGIN_IDS = EVAL_PLUGIN_IDS;
 export const PROMPT_ROLE_IDS = ROLE_IDS;
 
 /** Wird geworfen, wenn eine verbindliche Rolle keinen Systemprompt hat. */
-export class MissingRolePromptError extends Error {
+class MissingRolePromptError extends Error {
   constructor(readonly roleIds: readonly string[]) {
     super(`Systemprompt fehlt für verbindliche Rolle(n): ${roleIds.join(', ')}`);
     this.name = 'MissingRolePromptError';

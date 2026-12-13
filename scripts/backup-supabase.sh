@@ -168,7 +168,7 @@ log "Dump fertig: ${SIZE_MB} MB · $TABLES CREATE TABLE"
 
 # --- 4) Offsite-Upload ------------------------------------------------------
 REMOTE_KEY="db/$(basename "$OUT")"
-if ! node scripts/r2-backup.mjs upload "$OUT" "$REMOTE_KEY"; then
+if ! bash scripts/r2-backup-run.sh upload "$OUT" "$REMOTE_KEY"; then
   loud_fail "Offsite-Upload fehlgeschlagen ($REMOTE_KEY). Lokale Kopie bleibt: $OUT" 3
 fi
 log "Offsite ok: $REMOTE_KEY"
@@ -177,11 +177,11 @@ log "Offsite ok: $REMOTE_KEY"
 find "$OUT_DIR" -name 'audiomonastry_db_*.sql.gz' -mtime "+$KEEP_LOCAL" -delete 2>/dev/null || true
 
 if [[ "$KEEP_REMOTE" =~ ^[0-9]+$ && "$KEEP_REMOTE" -gt 0 ]]; then
-  mapfile -t REMOTE_KEYS < <(node scripts/r2-backup.mjs list db/ | awk '/^  db\/audiomonastry_db_.*\.sql\.gz/ {print $1}' | sort)
+  mapfile -t REMOTE_KEYS < <(bash scripts/r2-backup-run.sh list db/ | awk '/^  db\/audiomonastry_db_.*\.sql\.gz/ {print $1}' | sort)
   TOTAL="${#REMOTE_KEYS[@]}"
   if (( TOTAL > KEEP_REMOTE )); then
     for k in "${REMOTE_KEYS[@]:0:$((TOTAL - KEEP_REMOTE))}"; do
-      node scripts/r2-backup.mjs delete "$k" >/dev/null && log "Remote-Retention: entfernt $k"
+      bash scripts/r2-backup-run.sh delete "$k" >/dev/null && log "Remote-Retention: entfernt $k"
     done
   fi
   log "Remote-Dumps: $TOTAL (behalten werden $KEEP_REMOTE)"

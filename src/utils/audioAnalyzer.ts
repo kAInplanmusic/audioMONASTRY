@@ -13,7 +13,7 @@ import { createAnalysisAudioContext } from './audioContextFactory';
 import { storageGet, storageSet } from './storage';
 
 // Typdefinitionen für Track-Analyse
-export interface WaveformData {
+interface WaveformData {
   points: number[];
   duration: number;
   sampleRate: number;
@@ -45,7 +45,7 @@ let analysisCache: Record<string, TrackAnalysis> = {};
  * Lädt Audio-Analyse aus Supabase (falls implementiert).
  * Prüft zuerst den lokalen Cache, dann den Server.
  */
-export async function loadAnalysisFromSupabase(url: string): Promise<TrackAnalysis | null> {
+async function loadAnalysisFromSupabase(url: string): Promise<TrackAnalysis | null> {
   // Lokaler Cache prüfen
   if (analysisCache[url]) return analysisCache[url];
   
@@ -82,7 +82,7 @@ export async function loadAnalysisFromSupabase(url: string): Promise<TrackAnalys
 /**
  * Speichert Audio-Analyse in Supabase (falls implementiert).
  */
-export async function saveAnalysisToSupabase(
+async function saveAnalysisToSupabase(
   url: string,
   analysis: TrackAnalysis
 ): Promise<boolean> {
@@ -123,21 +123,6 @@ async function getSupabase() {
   if (typeof window === 'undefined' || !window.supabase) return null;
   supabase = window.supabase;
   return supabase;
-}
-
-/** Wandelt einen Key-Namen (z. B. "A-Moll", "C#m", "G-Dur", "E") in Camelot um. */
-export function pitchToCamelot(keyName: string): string {
-  if (!keyName) return '8B';
-  const normalized = keyName.trim().toUpperCase().replace(/[♯#]/g, '#').replace(/[♭B]/g, 'b');
-  // Parsing: "A-MOLL" / "AM" / "A#M" / "GM" / "GM" / "F#" etc.
-  let root = normalized[0] || 'C';
-  if (normalized[1] === '#' || normalized[1] === 'B') {
-    root += normalized[1];
-  }
-  const isMinor = /M$|MINOR|MOLL/.test(normalized);
-  const idx = KEY_NAMES.indexOf(root);
-  if (idx === -1) return '8B';
-  return isMinor ? CAMELOT_MINOR[idx] : CAMELOT_MAJOR[idx];
 }
 
 /** Lädt und dekodiert eine Audio-Datei (offline, ohne Wiedergabe). */
@@ -346,45 +331,6 @@ function energyAndDance(ch: Float32Array, sr: number): { energy: number; danceab
   return { energy, danceability, loudness, flux };
 }
 
-/**
- * Komputiert Waveform-Daten für die Visualisierung.
- */
-export async function computeWaveform(url: string, numPoints = 512): Promise<WaveformData | null> {
-  try {
-    const buf = await fetchAudioBuffer(url);
-    if (!buf) return null;
-    
-    const { ch, sr, duration } = toMonoMono(buf, buf.duration);
-    const points: number[] = [];
-    const step = Math.max(1, Math.floor(ch.length / numPoints));
-    
-    for (let i = 0; i < numPoints; i++) {
-      const start = i * step;
-      const end = Math.min((i + 1) * step, ch.length);
-      let sum = 0;
-      let count = 0;
-      for (let j = start; j < end; j++) {
-        sum += Math.abs(ch[j] || 0);
-        count++;
-      }
-      points.push(sum / (count || 1));
-    }
-    
-    // Normalisieren
-    const max = Math.max(...points, 1);
-    const normalized = points.map(p => Math.max(-1, Math.min(1, p / max)));
-    
-    return {
-      points: normalized,
-      duration,
-      sampleRate: sr,
-    };
-  } catch (e) {
-    console.warn('Waveform-Berechnung fehlgeschlagen:', e);
-    return null;
-  }
-}
-
 /** Haupt-Analysefunktion: gibt - für eine url - BPM/Key/etc (offline). */
 export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
   // Prüfe Cache
@@ -419,92 +365,6 @@ export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
     return analysis;
   } catch (err) {
     console.warn('Audio-Analyse fehlgeschlagen:', url, err);
-    return null;
-  }
-}
-
-/**
- * Throttled-Analyse: teilt große Audiodateien in Stücke auf und analysiert
- * sie nacheinander mit Pausen, um CPU-Auslastung während Playback nicht zu sprengen.
- */
-export async function throttleAnalysis(
-  url: string,
-  chunkSizeSec = 30,
-  pauseMs = 100,
-  onProgress?: (done: number, total: number) => void
-): Promise<TrackAnalysis | null> {
-  // Erst einmal ganze Analyse für kleine Dateien
-  try {
-    const buf = await fetchAudioBuffer(url);
-    if (!buf) return null;
-    if (buf.duration <= chunkSizeSec) {
-      // Klein genug für eine einzelne Analyse
-      return analyzeMusic(url);
-    }
-    // Große Datei: teilen und nacheinander analysieren
-    const { ch, sr } = toMonoMono(buf, buf.duration);
-    const chunks = Math.ceil(buf.duration / chunkSizeSec);
-    const bpmCandidates: number[] = [];
-    const keyCandidates: { key: string; camelot: string }[] = [];
-
-    for (let i = 0; i < chunks; i++) {
-      const startSec = i * chunkSizeSec;
-      const endSec = Math.min((i + 1) * chunkSizeSec, buf.duration);
-
-      // Sample-Bereich berechnen
-      const startSample = Math.floor(startSec * sr);
-      const endSample = Math.floor(endSec * sr);
-      const chunkLen = endSample - startSample;
-
-      if (chunkLen <= 0) continue;
-
-      const chunk = new Float32Array(chunkLen);
-      for (let j = 0; j < chunkLen; j++) {
-        chunk[j] = ch[startSample + j] || 0;
-      }
-
-      bpmCandidates.push(detectBpm(chunk, sr));
-      keyCandidates.push(detectKey(chunk, sr));
-
-      onProgress?.(i + 1, chunks);
-
-      // Pause einlegen, außer es ist der letzte Chunk
-      if (i < chunks - 1) {
-        await new Promise(r => setTimeout(r, pauseMs));
-      }
-    }
-
-    // Besten BPM und Key aus den Kandidaten wählen (Mehrheit oder Durchschnitt)
-    const bpm = Math.round(bpmCandidates.reduce((a, b) => a + b, 0) / bpmCandidates.length);
-
-    // Key mit höchster Übereinstimmung wählen
-    let bestKey = keyCandidates[0];
-    let bestScore = -1;
-    for (const kc of keyCandidates) {
-      const score = Math.abs(CAMELOT_MAJOR.indexOf(kc.camelot) - CAMELOT_MAJOR.indexOf(keyCandidates[0].camelot));
-      if (score > bestScore) {
-        bestScore = score;
-        bestKey = kc;
-      }
-    }
-
-    const energy = Math.min(1, bpm / 140); // Grobe Schätzung
-    const analysis: TrackAnalysis = {
-      bpm,
-      key: bestKey.key,
-      camelot: bestKey.camelot,
-      energy,
-      danceability: 0.5,
-      loudness: -12,
-      duration: buf.duration,
-      flux: 0.5,
-    };
-
-    analysisCache[url] = analysis;
-    await saveAnalysisToSupabase(url, analysis);
-    return analysis;
-  } catch (err) {
-    console.warn('Throttled Audio-Analyse fehlgeschlagen:', url, err);
     return null;
   }
 }

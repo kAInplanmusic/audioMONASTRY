@@ -20,7 +20,7 @@ import type { SfzRegion } from './sfzRegion';
 
 // RT-AUDIT-P1-010: Regionen-Typ und `matchRegion()` liegen parserfrei in
 // `sfzRegion.ts` (der Audio-Thread braucht sie, den Text-Parser nicht).
-export { matchRegion, type RegionMatchOptions, type SfzRegion } from './sfzRegion';
+export { matchRegion,   } from './sfzRegion';
 
 export interface SfzParseResult {
   globals: Record<string, string>;

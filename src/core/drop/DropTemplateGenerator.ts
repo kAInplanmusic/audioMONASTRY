@@ -39,7 +39,7 @@ const CATEGORIES: DropCategory[] = ['buildup', 'breakdown', 'transition', 'fill'
 const QUANTIZATIONS: QuantizationType[] = ['1bar', '2bar', '4bar', '1/2bar', '1/4bar', '1/8bar', 'instant'];
 
 /** Parameter, die dropMONK sicher bedienen kann (Server-Whitelist). */
-export const SUPPORTED_DROP_PARAMETERS: ReadonlyArray<{ pluginId: string; parameterId: string }> = [
+const SUPPORTED_DROP_PARAMETERS: ReadonlyArray<{ pluginId: string; parameterId: string }> = [
   { pluginId: 'synthesizer', parameterId: 'cutoff' },
   { pluginId: 'synthesizer', parameterId: 'resonance' },
   { pluginId: 'effect', parameterId: 'mix' },
@@ -72,13 +72,13 @@ const isSupported = (pluginId: string, parameterId: string): boolean =>
 export const barsToMs = (bars: number, bpm: number): number => (bars * 240000) / Math.max(1, bpm);
 
 /** Style → Intensität. */
-export const intensityForStyle = (style: DropStyle = 'moderate'): number =>
+const intensityForStyle = (style: DropStyle = 'moderate'): number =>
   style === 'subtle' ? 0.3 : style === 'extreme' ? 0.95 : 0.65;
 
 const MAX_SEED_INPUT_LENGTH = 2000;
 
 /** Stabiler Seed aus dem Prompt (deterministischer Fallback). */
-export function promptSeed(prompt: string): number {
+function promptSeed(prompt: string): number {
   let hash = 2166136261;
   // Harte Obergrenze: verhindert unbegrenzte Schleifen bei fremd gesteuerten Eingaben.
   const len = Math.min(String(prompt ?? '').length, MAX_SEED_INPUT_LENGTH);

@@ -37,7 +37,7 @@ const MEDIA_KEYS = new Set(['audioBase64', 'imageBase64', 'videoBase64', 'dataUr
 /** Immer erlaubt: die Rechteangabe wertet `McpRuntime.invoke` selbst aus. */
 const PERMISSION_KEY = 'permission';
 
-export interface ToolArgPolicy {
+interface ToolArgPolicy {
   /** Erlaubte Parameter. Unbekannte werden verworfen. */
   allow: readonly string[];
   /** Pflichtparameter (muessen nach dem Filtern vorhanden sein). */
@@ -76,7 +76,7 @@ const GENERATION_ARGS = [
 ] as const;
 
 /** Allowlist je registriertem Werkzeug (Namen siehe mcpRuntime.ts). */
-export const TOOL_ARG_POLICIES: Readonly<Record<string, ToolArgPolicy>> = {
+const TOOL_ARG_POLICIES: Readonly<Record<string, ToolArgPolicy>> = {
   'session.getState': { allow: [] },
   'runtime.status': { allow: [] },
   'fleet.status': { allow: [] },
@@ -124,7 +124,7 @@ const GENERIC_POLICY: ToolArgPolicy = { allow: [] };
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const SAFE_KEY = /^[A-Za-z][A-Za-z0-9_.-]*$/;
 
-export interface ToolArgsOk {
+interface ToolArgsOk {
   ok: true;
   args: Record<string, unknown>;
   /** Verworfene Schluessel (nur Namen, keine Werte). */

@@ -12,7 +12,7 @@
  * und die Verdrahtung still wirkungslos machen (genau dieser Fehler ist bei einer
  * früheren Extraktion in dieser Datei schon einmal passiert).
  */
-export interface FleetTargets {
+interface FleetTargets {
   masterPlayer: string;
   stemAi: string;
 }

@@ -92,7 +92,7 @@ export function wavDurationSeconds(data: string): number | null {
 }
 
 /** Messwerte eines Master-Bodys: Größe (übergeben), Spurenzahl, längste WAV-Spur. */
-export function masterRequestFacts(payload: Record<string, unknown>, serializedBytes: number): MasterPayloadFacts {
+function masterRequestFacts(payload: Record<string, unknown>, serializedBytes: number): MasterPayloadFacts {
   const entries = masterTrackEntries(payload);
   let longestTrackSeconds: number | null = null;
   for (const entry of entries) {

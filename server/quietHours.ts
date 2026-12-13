@@ -45,7 +45,7 @@ export const DEFAULT_QUIET_HOURS: QuietHoursConfig = { startHour: 22, endHour: 7
 const CRITICAL_SEVERITIES = new Set(['critical', 'fatal', 'page']);
 
 /** Obergrenze des Puffers - danach wird gezaehlt statt still verworfen. */
-export const QUIET_HOURS_BUFFER_MAX = 100;
+const QUIET_HOURS_BUFFER_MAX = 100;
 
 /**
  * Ruhe-Fenster aus der Umgebung lesen.
@@ -190,4 +190,3 @@ export function createHeldBuffer(max = QUIET_HOURS_BUFFER_MAX) {
   };
 }
 
-export type HeldBuffer = ReturnType<typeof createHeldBuffer>;

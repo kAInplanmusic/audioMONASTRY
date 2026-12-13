@@ -60,4 +60,3 @@ export class EdgeRouter {
   }
 }
 
-export const edgeRouter = new EdgeRouter();

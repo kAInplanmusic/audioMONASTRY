@@ -141,7 +141,7 @@ export function analyzeAudioKey(key: string, fileSize?: number): AudioMetadata |
 }
 
 /** Listet alle Audio-Objekte im R2-Bucket. */
-export async function listR2Audio(): Promise<{ key: string; size?: number }[]> {
+async function listR2Audio(): Promise<{ key: string; size?: number }[]> {
   const s3 = r2Client();
   if (!s3) throw new Error('R2 not configured (CFS3_ENDPOINT/CFS3_ACCESS_KEY/CFS3_SECRET_KEY/CFR2_ACCOUNT_ID)');
   const bucket = (env.CFS3_BUCKET ?? env.CFR2_BUCKET)?.trim() || 'audiomonastrysamples';
@@ -231,47 +231,6 @@ export async function syncR2ToSupabase(): Promise<{ total: number; ok: number; f
     else errors.push(`${res.key}: ${res.error ?? 'unbekannt'}`);
   }
   return { total: files.length, ok, failed: errors.length, errors: errors.slice(0, 20) };
-}
-
-// ---------------------------------------------------------------------------
-// VisualMONK: Generierungen + Feedback ablegen (Migration 008)
-// ---------------------------------------------------------------------------
-
-/** VisualMONK: eine Bild-Generierung ablegen (best effort). */
-export async function insertVisualGeneration(row: {
-  prompt: string;
-  style?: string;
-  energy?: number;
-  bpm?: number;
-  seed?: number;
-  r2Key?: string;
-  r2Url?: string;
-  durationMs?: number;
-  model?: string;
-  sessionId?: string;
-  userId?: string;
-}): Promise<{ ok: boolean; id?: string; error?: string }> {
-  const db = supabaseAdmin();
-  if (!db) return { ok: false, error: 'supabase-not-configured' };
-  const { data, error } = await db
-    .from('visual_generations')
-    .insert({
-      prompt: row.prompt,
-      style: row.style ?? null,
-      energy: row.energy ?? null,
-      bpm: row.bpm ?? null,
-      seed: row.seed ?? null,
-      r2_key: row.r2Key ?? null,
-      r2_url: row.r2Url ?? null,
-      duration_ms: row.durationMs ?? null,
-      model: row.model ?? null,
-      session_id: row.sessionId ?? null,
-      user_id: row.userId ?? null,
-    })
-    .select('id')
-    .single();
-  if (error) return { ok: false, error: String(error.message).slice(0, 160) };
-  return { ok: true, id: (data as { id?: string } | null)?.id };
 }
 
 /** VisualMONK: Bewertung ablegen (Session-Ende-Umfrage; ein Eintrag je Nutzer). */

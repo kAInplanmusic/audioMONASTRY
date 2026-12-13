@@ -94,9 +94,6 @@ export const AM_PATH = {
   redo: 'M21 12a9 9 0 1 1-6.73-15.42L12 4l2.27 2.27A7 7 0 1 0 7 12',
 } as const;
 
-/** Die vier Nutzerfarben (Reihenfolge des Beitritts). */
-export const AM_USER_COLORS = ['#4cc9f0', '#ffb703', '#e879f9', '#a3e635'] as const;
-
 export function AmSvg({ d, className }: { d: string; className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
@@ -132,9 +129,9 @@ export function AmDefs() {
 /* Werte                                                               */
 /* ------------------------------------------------------------------ */
 
-export type AmUnit = 'db' | 'pct' | 'flt' | 'bi' | 'hz' | 'int' | 'x' | 'ms' | 'raw';
+type AmUnit = 'db' | 'pct' | 'flt' | 'bi' | 'hz' | 'int' | 'x' | 'ms' | 'raw';
 
-export function amFormat(v: number, unit: AmUnit = 'raw'): string {
+function amFormat(v: number, unit: AmUnit = 'raw'): string {
   switch (unit) {
     case 'db': return (v > 0.05 ? '+' : '') + v.toFixed(Math.abs(v) < 10 ? 1 : 0);
     case 'pct': return `${Math.round(v * 100)}%`;
@@ -560,138 +557,6 @@ export const AmXyPad = React.memo(function AmXyPad({
 });
 
 /* ------------------------------------------------------------------ */
-/* Step-Sequenzer Grid (8×16, 16×16, etc.)                             */
-/* ------------------------------------------------------------------ */
-
-export interface AmStepGridProps {
-  steps: boolean[][];
-  onToggle: (row: number, step: number) => void;
-  accentSteps?: number[][];
-  labels?: string[];
-  cols?: number;
-  _rows?: number;
-  disabled?: boolean;
-  showStepNumbers?: boolean;
-}
-
-/** Step-Grid für Drum-Patterns, Synth-Sequencer, etc. */
-export const AmStepGrid = React.memo(function AmStepGrid({
-  steps, onToggle, accentSteps, labels, cols = 16, _rows = 8, disabled, showStepNumbers = true,
-}: AmStepGridProps) {
-  return (
-    <div className="am-stepgrid" role="grid" aria-label="Step-Sequenzer" aria-readonly={disabled || undefined}>
-      {showStepNumbers && (
-        <div className="am-stepgrid-head" aria-hidden="true">
-          {Array.from({ length: cols }, (_, i) => (
-            <span key={i} className={i % 4 === 0 ? 'am-beat' : ''}>{i + 1}</span>
-          ))}
-        </div>
-      )}
-      <div className="am-stepgrid-body">
-        {steps.map((rowSteps, r) => (
-          <div key={r} className="am-stepgrid-row" role="row">
-            {labels && <span className="am-stepgrid-label" role="rowheader">{labels[r]}</span>}
-            {rowSteps.map((on, c) => (
-              <button
-                key={c}
-                type="button"
-                role="gridcell"
-                aria-selected={on}
-                aria-label={`Step ${c + 1}${labels ? `, ${labels[r]}` : ''}: ${on ? 'an' : 'aus'}`}
-                className={`am-step ${on ? 'am-on' : ''} ${accentSteps?.[r]?.[c] ? 'am-accent' : ''} ${c % 4 === 0 ? 'am-beat' : ''}`}
-                disabled={disabled}
-                onClick={() => !disabled && onToggle(r, c)}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-});
-
-/* ------------------------------------------------------------------ */
-/* Parameter-Row: Label + Regler + Wert (für kompakte Listen)          */
-/* ------------------------------------------------------------------ */
-
-export interface AmParamRowProps {
-  label: string;
-  value: number;
-  onChange: (v: number) => void;
-  min?: number;
-  max?: number;
-  unit?: AmUnit;
-  def?: number;
-  log?: boolean;
-  size?: '' | 's' | 'xs';
-  disabled?: boolean;
-}
-
-/** Eine Zeile: Label links, Knob rechts, Wert dazwischen. */
-export const AmParamRow = React.memo(function AmParamRow({
-  label, value, onChange, min = 0, max = 1, unit = 'raw', def, log, size = 'xs', disabled,
-}: AmParamRowProps) {
-  const r: Range = { min, max, log };
-  const n = clamp(toNorm(value, r), 0, 1);
-  const text = amFormat(value, unit);
-  const bi = min < 0 && max > 0 && !log;
-  const z = bi ? toNorm(0, r) : 0;
-  const dash = bi ? `${Math.abs(n - z) * AL} ${AL * 2}` : `${n * AL} ${AL * 2}`;
-  const off = bi ? -Math.min(n, z) * AL : 0;
-  const drag = useRef<{ y: number; n: number } | null>(null);
-
-  return (
-    <div className="am-paramrow" style={{ ['--c' as string]: 'var(--cue)' }}>
-      <label className="am-paramrow-label" htmlFor={`param-${label}`}>{label}</label>
-      <div
-        id={`param-${label}`}
-        className={`am-kn ${size ? `am-${size}` : ''}`}
-        role="slider"
-        tabIndex={disabled ? -1 : 0}
-        aria-label={label}
-        aria-disabled={disabled || undefined}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(n * 100)}
-        aria-valuetext={text}
-        title={`${label} · ziehen, Doppelklick = Standard`}
-        style={disabled ? { opacity: 0.45, cursor: 'not-allowed' } : undefined}
-        onPointerDown={(e) => {
-          if (disabled) return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-          e.currentTarget.focus({ preventScroll: true });
-          drag.current = { y: e.clientY, n };
-        }}
-        onPointerMove={(e) => {
-          const d = drag.current;
-          if (!d) return;
-          onChange(fromNorm(d.n + (d.y - e.clientY) / (e.shiftKey ? 600 : 160), r));
-        }}
-        onPointerUp={() => { drag.current = null; }}
-        onPointerCancel={() => { drag.current = null; }}
-        onDoubleClick={() => { if (!disabled && def !== undefined) onChange(def); }}
-        onKeyDown={(e) => {
-          if (disabled) return;
-          const s = keyStep(e);
-          if (!s) return;
-          e.preventDefault();
-          onChange(fromNorm(n + s, r));
-        }}
-      >
-        <svg viewBox="0 0 40 40">
-          <path className="am-kb" d={ARC} />
-          <path className="am-ka" d={ARC} style={{ strokeDasharray: dash, strokeDashoffset: off }} />
-          <circle className="am-kc" cx="20" cy="20" r="11" />
-          <line className="am-ki" x1="20" y1="20" x2="20" y2="10" transform={`rotate(${-135 + n * 270} 20 20)`} />
-        </svg>
-        <b>{text}</b>
-      </div>
-    </div>
-  );
-});
-
-/* ------------------------------------------------------------------ */
 /* LED-Indikator (Status, Clip, Sync, etc.)                           */
 /* ------------------------------------------------------------------ */
 
@@ -725,36 +590,6 @@ export const AmLed = React.memo(function AmLed({ on, color = 'ok', size = 'm', p
         borderColor: on ? c : 'var(--ln2)',
       }}
     />
-  );
-});
-
-/* ------------------------------------------------------------------ */
-/* Pegelkette (Multi-Meter für Mixer-Kanäle, Busse)                   */
-/* ------------------------------------------------------------------ */
-
-export interface AmMeterStackProps {
-  levels: number[];
-  peaks?: number[];
-  labels?: string[];
-  width?: number;
-  height?: number;
-  gap?: number;
-}
-
-/** Vertikale Meter nebeneinander (Mixer-Kanal-Pegel, Bus-Pegel). */
-export const AmMeterStack = React.memo(function AmMeterStack({
-  levels, peaks, labels, width = 6, height = 120, gap = 2,
-}: AmMeterStackProps) {
-  return (
-    <div className="am-meterstack" style={{ gap }} role="img" aria-label="Pegelanzeige" aria-readonly="true">
-      {levels.map((level, i) => (
-        <div key={i} className="am-meterstack-ch" style={{ width, height }}>
-          {labels && <span className="am-meterstack-label" style={{ bottom: 'auto', top: -14 }}>{labels[i]}</span>}
-          <AmMeter level={level} peak={peaks?.[i]} width={width} height={height} />
-          {labels && <span className="am-meterstack-label">{labels[i]}</span>}
-        </div>
-      ))}
-    </div>
   );
 });
 
@@ -822,65 +657,3 @@ export const AmTabs = React.memo(function AmTabs({ tabs, active, onChange, disab
   );
 });
 
-/* ------------------------------------------------------------------ */
-/* Color Swatch / Theme Picker                                        */
-/* ------------------------------------------------------------------ */
-
-export interface AmColorSwatchProps {
-  color: string;
-  onClick: () => void;
-  active?: boolean;
-  size?: number;
-  label?: string;
-}
-
-/** Farb-Wahl für Modul-Themes, User-Farben, etc. */
-export const AmColorSwatch = React.memo(function AmColorSwatch({ color, onClick, active, size = 24, label }: AmColorSwatchProps) {
-  return (
-    <button
-      type="button"
-      className={`am-swatch ${active ? 'am-on' : ''}`}
-      onClick={onClick}
-      aria-label={label ?? `Farbe ${color}`}
-      aria-pressed={active}
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: color,
-        borderColor: active ? 'var(--tx)' : 'var(--ln2)',
-        boxShadow: active ? `0 0 0 2px var(--tx), 0 0 8px ${color}` : 'none',
-      }}
-    />
-  );
-});
-
-/* ------------------------------------------------------------------ */
-/* Preset Selector (Dropdown mit Vorschau)                            */
-/* ------------------------------------------------------------------ */
-
-export interface AmPresetSelectProps<T extends string> {
-  presets: { id: T; name: string; description?: string }[];
-  value: T;
-  onChange: (id: T) => void;
-  disabled?: boolean;
-  _placeholder?: string;
-}
-
-/** Preset-Auswahl mit Beschreibung. */
-export const AmPresetSelect = React.memo(function AmPresetSelect<T extends string>({
-  presets, value, onChange, disabled, _placeholder = 'Preset wählen…',
-}: AmPresetSelectProps<T>) {
-  return (
-    <select
-      className="am-sel"
-      value={value}
-      onChange={(e) => onChange(e.target.value as T)}
-      disabled={disabled}
-      aria-label="Preset wählen"
-    >
-      {presets.map((p) => (
-        <option key={p.id} value={p.id}>{p.name}</option>
-      ))}
-    </select>
-  );
-});

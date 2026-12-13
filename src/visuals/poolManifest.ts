@@ -17,7 +17,7 @@
 import { IMPORTED_CLIPS } from './importedBank.generated';
 
 /** Woher ein Eintrag stammt — entscheidet Lizenz-/Datenschutz-Behandlung. */
-export type PoolSource =
+type PoolSource =
   | 'erzeugtes-video'; // Wan 2.2 Image-to-Video, gehört uns
 
 /** Grobe Stimmung — steuert die Rotation (düster ↔ cool ↔ lustig ↔ neutral). */
@@ -177,16 +177,6 @@ export function poolEntryBySrc(src: string): PoolEntry | null {
   return POOL_BY_SRC.get(src) ?? null;
 }
 
-/** Hilfsfunktion: Einträge nach Mood filtern. */
-export function poolByMood(mood: PoolMood): readonly PoolEntry[] {
-  return ALL_POOL.filter(e => e.mood === mood);
-}
-
-/** Hilfsfunktion: Einträge nach Energy filtern. */
-export function poolByEnergy(energy: PoolEnergy): readonly PoolEntry[] {
-  return ALL_POOL.filter(e => e.energy === energy);
-}
-
 /**
  * Energie aus BPM ableiten — Grundlogik für den Nachschub-Pfad.
  * - Unter 100: ruhig (langsame, atmosphärische Beats)
@@ -220,39 +210,3 @@ export function pickWeighted<T>(items: T[], weights: number[], rng: () => number
   return items[items.length - 1];
 }
 
-/** Deterministischer 32-bit PRNG (aus canvasRenderer.ts). */
-export function mulberry32(a: number): () => number {
-  return function() {
-    let t = a += 0x6D2B79F5;
-    t = Math.imul(t ^ t >>> 15, t | 1);
-    t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-    return ((t ^ t >>> 14) >>> 0) / 4294967296;
-  };
-}
-
-/**
- * Zufällige Auswahl (deterministisch über Seed).
- *
- * Fisher-Yates statt `sort(() => rng() - 0.5)`: der Comparator-Vergleich ist
- * von der Sortier-Implementierung der Engine abhängig und damit NICHT
- * reproduzierbar — der Determinismus-Zusage („gleicher Seed → gleiche Wahl")
- * widerspricht das.
- */
-export function poolSample(n: number, seed: number): readonly PoolEntry[] {
-  const rng = mulberry32(seed);
-  const pool = [...ALL_POOL];
-  for (let i = pool.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(rng() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  return pool.slice(0, n);
-}
-
-/**
- * Die Vorlagen-Einträge des Pools (8 Clips, Basisdatei). Bewusst OHNE
- * `filter(!id.includes('_'))` — die Vorlagen-IDs enthalten selbst
- * Unterstriche (`neon_stage`), ein solcher Filter lieferte nur `geometrie`.
- */
-export function poolFromBank(): PoolEntry[] {
-  return [...VISUAL_POOL];
-}

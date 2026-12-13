@@ -14,7 +14,7 @@ import { ALL_TRACKS } from '../../types';
 import type { CaptureBar, CaptureDrumHit, CaptureNote } from './quantizeCapture';
 
 export const CAPTURE_PATTERNS_KEY = 'audiomonastry_capture_patterns';
-export const CAPTURE_PATTERN_LIMIT = 32;
+const CAPTURE_PATTERN_LIMIT = 32;
 
 export interface SavedCapturePattern {
   id: string;

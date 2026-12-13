@@ -43,6 +43,7 @@ import { METER_LAYOUT, isMainUnderrun } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
 import type { MonitorRoutingPlan } from '../monitorRouting';
 import { v2OutputChannelCount } from '../V2OutputGraph';
+import { WorkletIntegrityError, addVerifiedModule } from '../workletIntegrity';
 import {
   DEFAULT_SATURATOR_OVERSAMPLING,
   normalizeOversamplingFactor,
@@ -89,7 +90,7 @@ const V2_SINK_WORKLET_URL = '/worklets/v2SinkProcessor.js';
  * verdrängt; darüber hinaus fliegen die am längsten unbenutzten zuerst raus.
  * Ein verdrängtes Sample wird bei erneutem Gebrauch einmal neu geladen.
  */
-export const V2_SAMPLE_POOL_BUDGET_BYTES = 128 * 1024 * 1024;
+const V2_SAMPLE_POOL_BUDGET_BYTES = 128 * 1024 * 1024;
 /** Präfix der IDs des Kompatibilitätswegs `setSampleBuffer` (nie wiederverwendet). */
 const ANON_SAMPLE_PREFIX = 'anon:';
 
@@ -309,8 +310,13 @@ export class V2LiveSink {
 
     this.disconnect();
     try {
-      await ctx.audioWorklet.addModule(V2_SINK_WORKLET_URL);
+      await addVerifiedModule(ctx.audioWorklet, V2_SINK_WORKLET_URL);
     } catch (e) {
+      // Ein manipulierter/veralteter Worklet darf nicht als „schon geladen" gelten.
+      if (e instanceof WorkletIntegrityError) {
+        console.error('[v2-sink]', e.message);
+        return false;
+      }
       console.warn(`[v2-sink] Worklet-Modul konnte nicht geladen werden (wird als bereits geladen behandelt):`, e);
     }
 
@@ -821,6 +827,34 @@ export class V2LiveSink {
   /** Stoppt die Sample-Wiedergabe eines Kanals im V2-Sink. */
   stopSample(channel: V2Channel): boolean {
     return this.post({ type: 'sample-stop', channel });
+  }
+
+  /**
+   * DJ-Deck: startet die Sample-Stimme eines Kanals ab `offset` (s) mit Rate
+   * und optionalem Loop-Bereich (s). Bewusst über den Nachrichtenport statt
+   * den Steuer-Ring, damit Start, `setSampleRate` und `setSampleLoop` in
+   * Sendereihenfolge ankommen (Ring und Port haben keine gemeinsame Ordnung).
+   */
+  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null }): boolean {
+    return this.post({
+      type: 'sample-trigger',
+      channel,
+      offset: options.offset,
+      rate: options.rate,
+      loop: options.loop !== null,
+      loopStart: options.loop?.start,
+      loopEnd: options.loop?.end,
+    });
+  }
+
+  /** DJ-Deck: Rate der laufenden Sample-Stimme ändern (ohne Positionssprung). */
+  setSampleRate(channel: V2Channel, rate: number): boolean {
+    return this.post({ type: 'sample-rate', channel, rate });
+  }
+
+  /** DJ-Deck: Loop-Bereich (s) der Sample-Stimme setzen, `null` löst ihn. */
+  setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null): boolean {
+    return this.post({ type: 'sample-loop', channel, loopStart: loop?.start, loopEnd: loop?.end });
   }
 
   /** Registriert eine Synth-/Step-Quelle für einen V2-Kanal. */

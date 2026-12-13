@@ -41,7 +41,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 export const PROTECTED_MEDIA_PREFIXES = ['/music'] as const;
 
 /** Woher kam der akzeptierte Token? (fuer Log/Audit, nie der Wert selbst) */
-export type MediaAccessVia = 'open' | 'header' | 'query' | 'cookie' | 'session';
+type MediaAccessVia = 'open' | 'header' | 'query' | 'cookie' | 'session';
 
 export interface MediaAccessInput {
   /** Token aus dem Header `x-studio-token`. */

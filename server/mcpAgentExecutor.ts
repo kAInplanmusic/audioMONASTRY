@@ -42,7 +42,7 @@ export interface McpToolSpecLike {
   category?: string;
 }
 
-export interface McpInvoker {
+interface McpInvoker {
   listTools(): McpToolSpecLike[];
   invoke(name: string, payload?: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; error?: string }>;
 }
@@ -67,7 +67,7 @@ export function isReadOnlyTool(tool: McpToolSpecLike): boolean {
  * Parameter werden NICHT erfunden: nur Werkzeuge mit dokumentierter
  * Parameter-Konvention (siehe PARAM_HINTS) bekommen ein `(… )` im Katalog.
  */
-export const PARAM_HINTS: Record<string, string> = {
+const PARAM_HINTS: Record<string, string> = {
   'sample.search': 'query',
   'audio.classify': 'audioBase64, model?',
   'audio.transcribe': 'audioBase64, model?',

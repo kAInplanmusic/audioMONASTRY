@@ -128,12 +128,3 @@ export class AutomationTransportBridge {
   }
 }
 
-/**
- * Factory für schnelle Instanziierung (optional, für Tests bequem).
- */
-export function createAutomationTransportBridge(
-  coalescer: V2NodeAutomationCoalescer,
-  maxBackwardSec = 0,
-): AutomationTransportBridge {
-  return new AutomationTransportBridge({ coalescer, maxBackwardSec });
-}

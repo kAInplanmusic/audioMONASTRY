@@ -9,6 +9,7 @@ import {
   parseOptionalDspPreset,
   parseOptionalDspPresets,
   serializeOptionalDspPresets,
+  type OptionalDspPreset,
 } from '../src/core/dsp/dspPresets';
 import { createPluginAdapters } from '../src/plugins/adapters';
 import { audioEngine } from '../src/utils/audioEngine';
@@ -220,7 +221,7 @@ describe('Preset-Schema der optionalen Bausteine (FEAT-P3-002)', () => {
   });
 
   it('serialisiert und liest Presets verlustfrei zurück', () => {
-    const presets = [
+    const presets: OptionalDspPreset[] = [
       { block: 'mod-matrix' as const, enabled: true, params: { rate: 1.5, depth: 0.6 } },
       { block: 'phase-distortion' as const, enabled: false, params: { freq: 330, amount: 0.4 } },
     ];

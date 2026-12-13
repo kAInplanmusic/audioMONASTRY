@@ -40,7 +40,7 @@ export function newCorrelationId(prefix = 'ai'): string {
 }
 
 /** Schneidet einen Upstream-Body fuer das Log (nie fuer den Client). */
-export function logDetail(err: unknown, max = 300): string {
+function logDetail(err: unknown, max = 300): string {
   if (err instanceof UpstreamError) {
     return String(err.internalDetail ?? err.message ?? '').slice(0, max);
   }

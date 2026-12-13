@@ -47,16 +47,6 @@ export interface UndoRedoState {
   future: UndoEntry[];
 }
 
-export interface PluginUndoRedo {
-  [pluginId: string]: UndoRedoState;
-}
-
-/** Serialisierte Form für Session-Persistenz. */
-export interface SerializedUndoRedo {
-  version: 1;
-  pluginHistory: PluginUndoRedo;
-}
-
 /** Optionen für das Undo/Redo-System. */
 export interface UndoRedoOptions {
   /** Maximale History-Tiefe pro Plugin (Default: 50). */
@@ -123,7 +113,7 @@ export function isCurrentHolder(
 /**
  * Prüft, ob zwei PluginSnapshot gleich sind (für No-Op-Erkennung).
  */
-export function snapshotsEqual(a: PluginSnapshot, b: PluginSnapshot): boolean {
+function snapshotsEqual(a: PluginSnapshot, b: PluginSnapshot): boolean {
   if (a.pluginId !== b.pluginId) return false;
   if (a.state !== b.state) return false;
   const aKeys = Object.keys(a.parameters);
@@ -400,42 +390,6 @@ export function transferHistory(
   return { ok: true, state: history };
 }
 
-/**
- * Serialisiert die gesamte Undo/Redo-History für Persistenz (Redis/Snapshot).
- */
-export function serializeUndoRedo(session: AuthoritativeSession): SerializedUndoRedo {
-  const pluginHistory: PluginUndoRedo = {};
-  // Wir iterieren über alle Plugins, die History haben könnten
-  // (In der Praxis: nur Plugins, die in pluginSettings oder modules vorkommen)
-  const snap = session.snapshot();
-  const allPluginIds = new Set<string>([
-    ...Object.keys(snap.pluginSettings),
-    ...Object.keys(snap.modules),
-  ]);
-
-  for (const pluginId of Array.from(allPluginIds)) {
-    const state = getPluginUndoRedoState(session, pluginId);
-    if (state && (state.past.length > 0 || state.future.length > 0)) {
-      pluginHistory[pluginId] = state;
-    }
-  }
-
-  return { version: 1, pluginHistory };
-}
-
-/**
- * Stellt die Undo/Redo-History aus serialisierter Form wieder her.
- */
-export function restoreUndoRedo(
-  session: AuthoritativeSession,
-  data: SerializedUndoRedo,
-): void {
-  if (!data || data.version !== 1) return;
-  for (const [pluginId, state] of Object.entries(data.pluginHistory)) {
-    setPluginUndoRedoState(session, pluginId, state);
-  }
-}
-
 // ---------------------------------------------------------------------------
 // Interne Hilfsfunktionen: History in der Session speichern
 // ---------------------------------------------------------------------------
@@ -474,169 +428,3 @@ function setPluginUndoRedoState(session: AuthoritativeSession, pluginId: string,
   });
 }
 
-// ---------------------------------------------------------------------------
-// Convenience: History mit PluginSnapshot erzeugen aus Plugin-adAPTER
-// ---------------------------------------------------------------------------
-
-/**
- * Hilfsfunktion: Erstellt einen PluginSnapshot aus einem Adapter.
- * Für Aufrufer, die den Adapter direkt haben und nicht manuell Snapshots bauen wollen.
- */
-export function snapFromAdapter(adapter: { snapshot(): PluginSnapshot }): PluginSnapshot {
-  return adapter.snapshot();
-}
-
-/**
- * Hilfsfunktion: Stellt einen Snapshot in einem Adapter wieder her.
- * Gibt `true` zurück, wenn restore erfolgreich war.
- */
-export function restoreToAdapter(adapter: { restore(snapshot: PluginSnapshot): void }, snapshot: PluginSnapshot): boolean {
-  try {
-    adapter.restore(snapshot);
-    return true;
-  } catch (err) {
-    console.warn('[undoRedo] restore failed', err);
-    return false;
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Parameter-Dragging API (Coalescing)
-// ---------------------------------------------------------------------------
-
-/**
- * Initialisiert einen Parameter-Drag-Modus (Coalescing beginnt).
- * @param session Die authoritative Session
- * @param pluginId Das Plugin
- * @param holderId Der aktuelle Halter
- * @param beforeSnapshot Der Zustand vor dem Drag
- * @param label Label für den zusammengefassten Eintrag
- */
-export function beginParameterDrag(
-  session: AuthoritativeSession,
-  pluginId: CanonicalPluginId,
-  holderId: string,
-  beforeSnapshot: PluginSnapshot,
-  label: string,
-  options: UndoRedoOptions & { kind?: UndoEntryKind } = {},
-): void {
-  const state = getPluginUndoRedoState(session, pluginId);
-  if (!state) {
-    // Sollte nicht passieren, aber Safety
-    setPluginUndoRedoState(session, pluginId, { past: [], future: [] });
-    return;
-  }
-
-  // Markiere, dass wir in einem Drag-Modus sind
-  // Wir speichern den Anfangszustand und das Label in den Einstellungen
-  const dragMeta = {
-    ...session.getPluginSettings(pluginId)?.settings,
-    [UNDO_REDO_META_KEY]: state,
-    '__dragBefore': beforeSnapshot,
-    '__dragLabel': label,
-    '__dragKind': options.kind ?? 'user',
-    '__dragStartedAt': Date.now(),
-  };
-  const existing = session.getPluginSettings(pluginId);
-  const pluginSettingsMap = (session as any).pluginSettings as Map<string, PluginSettingsEntry>;
-  pluginSettingsMap.set(pluginId, {
-    settings: dragMeta,
-    revision: existing?.revision ?? 0,
-    updatedBy: existing?.updatedBy ?? 'system',
-    updatedAt: Date.now(),
-  });
-}
-
-/**
- * Aktualisiert während eines Drags (wird ge-coalesced).
- * Optional: Timer kann verwendet werden, um automatisches Beenden nach Inaktivität.
- */
-export function updateParameterDrag(
-  session: AuthoritativeSession,
-  pluginId: CanonicalPluginId,
-  holderId: string,
-  currentSnapshot: PluginSnapshot,
-): boolean {
-  // Prüfen, ob ein Drag-Modus aktiv ist
-  const settings = session.getPluginSettings(pluginId)?.settings as Record<string, unknown>;
-  if (!settings?.['__dragBefore']) {
-    return false;
-  }
-
-  // No-Op prüfen
-  const before = settings['__dragBefore'] as PluginSnapshot;
-  if (snapshotsEqual(before, currentSnapshot)) {
-    return false;
-  }
-
-  // Aktualisiere nur den "before"-Snapshot mit dem aktuellen Wert
-  // (wird beim endParameterDrag verwendet)
-  const dragMeta = {
-    ...settings,
-    '__dragBefore': currentSnapshot,
-    '__dragUpdatedAt': Date.now(),
-  };
-  const existing = session.getPluginSettings(pluginId);
-  const pluginSettingsMap = (session as any).pluginSettings as Map<string, PluginSettingsEntry>;
-  pluginSettingsMap.set(pluginId, {
-    settings: dragMeta,
-    revision: existing?.revision ?? 0,
-    updatedBy: existing?.updatedBy ?? 'system',
-    updatedAt: Date.now(),
-  });
-
-  return true;
-}
-
-/**
- * Beendet einen Parameter-Drag und erstellt einen einzigen History-Eintrag.
- */
-export function endParameterDrag(
-  session: AuthoritativeSession,
-  pluginId: CanonicalPluginId,
-  holderId: string,
-  currentSnapshot: PluginSnapshot,
-  options: UndoRedoOptions & { kind?: UndoEntryKind; delegationId?: string } = {},
-): { ok: true; entry: UndoEntry; state: UndoRedoState } | { ok: false; reason: 'not-holder' | 'invalid' | 'no-change' } {
-  // Berechtigungsprüfung
-  if (!isCurrentHolder(session, pluginId, holderId, Date.now())) {
-    return { ok: false, reason: 'not-holder' };
-  }
-
-  const settings = session.getPluginSettings(pluginId)?.settings as Record<string, unknown>;
-  const beforeSnapshot = settings?.['__dragBefore'] as PluginSnapshot | undefined;
-  const label = (settings?.['__dragLabel'] as string) ?? 'Parameter geändert';
-  const kind = (settings?.['__dragKind'] as UndoEntryKind) ?? 'user';
-
-  // Clean up drag metadata
-  if (settings) {
-    delete (settings as Record<string, unknown>)['__dragBefore'];
-    delete (settings as Record<string, unknown>)['__dragLabel'];
-    delete (settings as Record<string, unknown>)['__dragKind'];
-    delete (settings as Record<string, unknown>)['__dragStartedAt'];
-    delete (settings as Record<string, unknown>)['__dragUpdatedAt'];
-  }
-
-  if (!beforeSnapshot) {
-    return { ok: false, reason: 'invalid' };
-  }
-
-  // No-Op prüfen
-  if (snapshotsEqual(beforeSnapshot, currentSnapshot)) {
-    // Clean up on no-change
-    const hist = getPluginUndoRedoState(session, pluginId);
-    if (hist) setPluginUndoRedoState(session, pluginId, hist);
-    return { ok: false, reason: 'no-change' };
-  }
-
-  // Push to history with explicit label from drag
-  return pushUndoEntry(
-    session,
-    pluginId,
-    holderId,
-    beforeSnapshot,
-    currentSnapshot,
-    label,
-    { ...options, kind },
-  ) as { ok: true; entry: UndoEntry; state: UndoRedoState };
-}

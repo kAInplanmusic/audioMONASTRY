@@ -34,7 +34,7 @@ export type { LlmProviderId } from './orchestrator/types';
 export type LlmComplexity = 'simple' | 'moderate' | 'complex';
 
 /** Externe Provider, die überhaupt freigeschaltet werden DÜRFEN (Betreiber-Vorgabe). */
-export const EXTERNAL_LLM_PROVIDERS = ['deepseek-pro', 'deepseek-flash'] as const;
+const EXTERNAL_LLM_PROVIDERS = ['deepseek-pro', 'deepseek-flash'] as const;
 export type ExternalLlmProviderId = (typeof EXTERNAL_LLM_PROVIDERS)[number];
 
 export interface LlmCompletion {
@@ -174,10 +174,10 @@ export async function* readOpenAiSse(resp: Response): AsyncIterable<string> {
  * jeder LLM-Aufruf scheiterte, und aufrufende Features fielen STILL auf lokale
  * Ersatzpfade zurueck (z.B. der Drop-Generator auf seinen lokalen Generator).
  */
-export const OPENAI_COMPAT_BRAIN_MODEL_DEFAULT = 'Qwen/Qwen3-14B-AWQ';
+const OPENAI_COMPAT_BRAIN_MODEL_DEFAULT = 'Qwen/Qwen3-14B-AWQ';
 
 /** Modellname fuer den OpenAI-kompatiblen Weg (per Env ueberschreibbar). */
-export function openAiCompatBrainModel(): string {
+function openAiCompatBrainModel(): string {
   if (usesVast()) return 'Qwen/Qwen3.8-27B-FP8';
   return envKey('VAST_BRAIN_OPENAI_MODEL') || envKey('VAST_BRAIN_OPENAI_MODEL') || (fleetMode() === 'pods' ? 'Qwen/Qwen3.8-27B-FP8' : OPENAI_COMPAT_BRAIN_MODEL_DEFAULT);
 }
@@ -592,7 +592,7 @@ export class LlmRouter {
     return order
       .filter((id) => LOCAL_LLM_PROVIDERS.has(id) || allowed.has(id as ExternalLlmProviderId))
       .map((id) => this.providers.get(id))
-      .filter((p): p is ILlmProvider => Boolean(p) && p.available);
+      .filter((p): p is ILlmProvider => p !== undefined && p.available);
   }
 
   /** Breaker eines Providers (wird bei Bedarf angelegt). */

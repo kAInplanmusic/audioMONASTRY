@@ -10,7 +10,7 @@ interface Track { sequence: number; segments: Segment[]; bytes: number; /** War 
  * frontend must show "unknown" rather than fall back to a local meter reading.
  * R20: truePeakL/truePeakR now populated from limiter True-Peak detection (4x oversampling).
  */
-export interface MainWaveform { frame: number; frames: number; sampleRate: number; peakL: number; peakR: number; rmsL: number; rmsR: number; clipped: number; truePeakL?: number; truePeakR?: number }
+interface MainWaveform { frame: number; frames: number; sampleRate: number; peakL: number; peakR: number; rmsL: number; rmsR: number; clipped: number; truePeakL?: number; truePeakR?: number }
 export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; missingSamplesByTrack: Map<string, number>; waveform: MainWaveform }
 /** R20: True-Peak to linear amplitude conversion factor. */
 const TP_LIN_FACTOR = Math.LN10 / 20;

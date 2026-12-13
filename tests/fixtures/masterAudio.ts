@@ -20,7 +20,7 @@ export interface WavOptions {
 }
 
 /** WAV als Bytes (Header + Stille-Nutzdaten). */
-export function wavBytes(opts: WavOptions): Buffer {
+function wavBytes(opts: WavOptions): Buffer {
   const byteRate = opts.sampleRate * opts.channels * (opts.bits / 8);
   const dataSize = Math.round(byteRate * opts.seconds);
   const declared = opts.declaredDataSize ?? dataSize;

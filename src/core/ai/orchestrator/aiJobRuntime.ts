@@ -25,7 +25,7 @@
 
 export type AiRuntimeJobStatus = 'queued' | 'running' | 'completed' | 'failed' | 'cancelled' | 'timeout';
 
-export class AiJobTimeoutError extends Error {
+class AiJobTimeoutError extends Error {
   readonly code = 'AI_JOB_TIMEOUT';
   constructor(message: string) {
     super(message);
@@ -33,7 +33,7 @@ export class AiJobTimeoutError extends Error {
   }
 }
 
-export class AiJobCancelledError extends Error {
+class AiJobCancelledError extends Error {
   readonly code = 'AI_JOB_CANCELLED';
   constructor(message = 'AI-Job abgebrochen') {
     super(message);
@@ -190,7 +190,6 @@ export class AiJobRuntime {
       queued: this.queue.length,
       running: this.active.size,
       maxConcurrent: this.maxConcurrent,
-      peakRunning: this.stats.peakRunning,
       ...this.stats,
     };
   }

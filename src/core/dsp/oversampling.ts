@@ -43,7 +43,7 @@ export interface SampleShaper {
 
 /** Default fuer alle Echtzeit-Saettiger: 2x, minimalphasig. */
 export const DEFAULT_SATURATOR_OVERSAMPLING: OversamplingFactor = 2;
-export const DEFAULT_SATURATOR_PHASE: OversamplingPhase = 'minimum';
+const DEFAULT_SATURATOR_PHASE: OversamplingPhase = 'minimum';
 
 /** Normalisiert beliebige Eingaben (Port-Nachricht, Parameter) auf 1 | 2 | 4. */
 export function normalizeOversamplingFactor(value: unknown, fallback: OversamplingFactor = DEFAULT_SATURATOR_OVERSAMPLING): OversamplingFactor {
@@ -208,7 +208,7 @@ export function groupDelaySamples(h: Float64Array, f: number): number {
 export const STAGE1_TAPS = 47;
 const STAGE1_BETA = 7;
 /** Stufe 2 (2Fs ↔ 4Fs). */
-export const STAGE2_TAPS = 19;
+const STAGE2_TAPS = 19;
 const STAGE2_BETA = 6;
 
 interface StageDesign {

@@ -5,7 +5,7 @@
  * Keine React-/Canvas-Abhängigkeit → vollständig testbar.
  */
 
-export type InstrumentCanvasKind = 'guitar' | 'theremin' | 'hang' | 'drums';
+type InstrumentCanvasKind = 'guitar' | 'theremin' | 'hang' | 'drums';
 
 export interface CanvasZone {
   /** Eindeutige Zone-Id (für Tests/UI). */

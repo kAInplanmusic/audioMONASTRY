@@ -11,7 +11,7 @@ import { parseSessionSnapshot, type BridgeModuleState } from '../core/session/se
 
 const VALID_PLUGIN_IDS = new Set<string>(EVAL_PLUGIN_IDS);
 
-export type ModuleState = 'OFF' | 'AUTO_AI' | 'PRO';
+type ModuleState = 'OFF' | 'AUTO_AI' | 'PRO';
 
 const STORAGE_KEY = 'audiomonastry_module_states';
 

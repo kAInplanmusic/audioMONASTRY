@@ -18,7 +18,7 @@
  * deterministisch testbar ist.
  */
 
-export type V2SinkFaultKind = 'processorerror' | 'render-error' | 'message-error';
+type V2SinkFaultKind = 'processorerror' | 'render-error' | 'message-error';
 
 export interface V2SinkFaultInfo {
   kind: V2SinkFaultKind;
@@ -42,7 +42,7 @@ export interface SinkRecoveryOptions {
   renderErrorWindowMs?: number;
 }
 
-export const SINK_RECOVERY_DEFAULTS: Required<SinkRecoveryOptions> = {
+const SINK_RECOVERY_DEFAULTS: Required<SinkRecoveryOptions> = {
   maxRebuilds: 3,
   rebuildWindowMs: 60_000,
   renderErrorThreshold: 50,

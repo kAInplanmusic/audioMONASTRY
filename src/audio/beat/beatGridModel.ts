@@ -14,8 +14,3 @@ export interface BeatMarker {
   bpm: number;          // BPM at that position
 }
 
-/** Export for worker communication */
-export interface BeatGridPayload {
-  grid: BeatGridInfo;
-  rawFluxPeaks?: number[];  // For debugging/analysis
-}

@@ -72,7 +72,7 @@ export interface DirectorCandidate {
 }
 
 /** Energie-Präferenz einer Szene → Auswahlgewicht bei gegebenem Energielevel. */
-export function energyFitWeight(entryEnergy: PoolEnergy | null | undefined, energy: number): number {
+function energyFitWeight(entryEnergy: PoolEnergy | null | undefined, energy: number): number {
   // ruhige Quelle passt bei niedriger Energie, harte bei hoher.
   switch (entryEnergy) {
     case 'ruhig': return 1.6 - energy * 0.8;   // 1.6 (ruhig) → 0.8 (hart)
@@ -83,7 +83,7 @@ export function energyFitWeight(entryEnergy: PoolEnergy | null | undefined, ener
 }
 
 /** Stimmungs-Rotation: bevorzugt die Stimmung, die NICHT die letzte war. */
-export function moodFitWeight(mood: PoolMood | null | undefined, lastMood: PoolMood | null): number {
+function moodFitWeight(mood: PoolMood | null | undefined, lastMood: PoolMood | null): number {
   if (mood == null || lastMood === null) return 1.0;
   return mood === lastMood ? 0.35 : 1.0;
 }
@@ -161,7 +161,7 @@ export function createDirectorState(seed = 4711, nowMs = 0): DirectorState {
   return { seed, index: 0, startedAtMs: nowMs, energyRef: 0, lastMood: null, transitions: 0, recent: [0] };
 }
 
-export type DirectorAdvanceReason = 'duration' | 'beat' | 'energy' | null;
+type DirectorAdvanceReason = 'duration' | 'beat' | 'energy' | null;
 
 export interface DirectorTick {
   state: DirectorState;

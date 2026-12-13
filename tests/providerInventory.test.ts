@@ -21,13 +21,13 @@ describe('A1b read-only projection and unknown-cost contracts', () => {
   it('only establishes zero when all supplied accounts actually return complete empty lists', () => {
     const r = inventory(empty);
     expect(r.gpuTotal).toBe(0); expect(r.costsPerHour.vast.total).toBe(0);
-    expect(r.requests.every(x => x.method === 'GET')).toBe(true);
+    expect(r.requests.every((x: any) => x.method === 'GET')).toBe(true);
     expect(r.ipAssignments['77.42.8.166'].status).toBe('unknown host, not in queried own accounts');
   });
   it('keeps HTTP errors and malformed list structures unknown rather than empty', () => {
     const r = inventory({ ...empty, '/api/v1/instances/': { body: { success: false, error: 'unauthorized' }, status: 401 } });
     expect(r.providers.vast.complete).toBe(false); expect(r.gpuTotal).toBeNull(); expect(r.costsPerHour.vast.total).toBeNull();
-    expect(r.requests.find(x => x.provider === 'vast')).toMatchObject({ status: 401, error: 'unauthorized' });
+    expect(r.requests.find((x: any) => x.provider === 'vast')).toMatchObject({ status: 401, error: 'unauthorized' });
     expect(r.ipAssignments['77.42.8.166'].status).toContain('remaining accounts unknown');
   });
   it('marks an incomplete page count unknown and never exports unselected raw credential fields', () => {

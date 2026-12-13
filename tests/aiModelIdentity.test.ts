@@ -95,7 +95,7 @@ describe('Vast authoritative deployment inventory replaces the removed serverles
     expect(fleetPlan.visPod.enabledNote).toMatch(/Live-Visual-Renderer aus vorhandenen Bildern\/Videos/);
     for (const role of ['imageHq', 'videoReal', 'videoAbstract']) {
       expect(fleetPlan.retiredRoles).toContain(role);
-      expect(fleetPlan.pods.map(pod => pod.role)).not.toContain(role);
+      expect(fleetPlan.pods.map((pod: any) => pod.role)).not.toContain(role);
     }
   });
 });

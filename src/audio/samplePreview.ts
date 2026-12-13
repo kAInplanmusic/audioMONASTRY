@@ -19,7 +19,7 @@ export interface AudioPlayerLike {
 }
 
 /** Strukturelle Sicht auf einen `Tone.ToneAudioBuffer`. */
-export interface ToneBufferLike {
+interface ToneBufferLike {
   get?(): AudioBuffer | undefined;
 }
 

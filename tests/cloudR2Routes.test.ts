@@ -3,7 +3,7 @@
  * =======================================================================
  * Geprüft wird die ganze Kette über die echten Routen (`../server`):
  *
- *   GET  /api/cloud/health    (i) gültige Probe, (ii) SignatureDoesNotMatch,
+ *   POST /api/cloud/health/probe (i) gültige Probe, (ii) SignatureDoesNotMatch,
  *                             (iii) fehlende Credentials, (iv) widersprüchliche
  *                             Quellen  → je Zustand + Grund im JSON
  *   GET  /api/metrics         → cloud.r2 / cloud.writes sichtbar (F2/b+c)
@@ -42,6 +42,11 @@ const AUTOSAVE_ENVELOPE = {
   savedAt: 1_000,
   payload: { moduleStates: { eq: 'AUTO_AI' }, bpm: 128 },
 };
+
+/** Frische Schreibprobe über den authentifizierten POST (Testserver: offener Testmodus). */
+function probe(): Promise<Response> {
+  return fetch(`${baseUrl}/api/cloud/health/probe`, { method: 'POST' });
+}
 
 async function postAutosave(): Promise<{ status: number; body: Record<string, unknown> }> {
   const res = await fetch(`${baseUrl}/api/session/autosave`, {
@@ -126,12 +131,25 @@ afterAll(async () => {
   });
 });
 
-describe('GET /api/cloud/health – echte R2-Schreibprobe', () => {
+describe('POST /api/cloud/health/probe – echte R2-Schreibprobe', () => {
+  it('GET /api/cloud/health schreibt nie in R2, sondern zeigt den letzten Probe-Stand', async () => {
+    putMode = 'ok';
+    await probe();
+    const before = putCount;
+    const res = await fetch(`${baseUrl}/api/cloud/health`);
+    expect(res.status).toBe(200);
+    const body = await res.json() as Record<string, any>;
+    expect(body.r2.state).toBe('ok');
+    expect(body.r2.checkedAt).toBeTypeOf('number');
+    await fetch(`${baseUrl}/api/cloud/health`);
+    expect(putCount).toBe(before);
+  });
+
   it('(i) gültige Probe → ok, mit Probeobjekt und benannter Credential-Quelle', async () => {
     putMode = 'ok';
     putCount = 0;
     deleteCount = 0;
-    const res = await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+    const res = await probe();
     expect(res.status).toBe(200);
     const body = await res.json() as Record<string, any>;
 
@@ -155,7 +173,7 @@ describe('GET /api/cloud/health – echte R2-Schreibprobe', () => {
     putMode = 'signature';
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const res = await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+      const res = await probe();
       expect(res.status).toBe(200); // die Route selbst antwortet
       const body = await res.json() as Record<string, any>;
 
@@ -189,7 +207,7 @@ describe('GET /api/cloud/health – echte R2-Schreibprobe', () => {
     delete process.env.CFS3_BUCKET;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const res = await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+      const res = await probe();
       const body = await res.json() as Record<string, any>;
       expect(body.r2.ok).toBe(false);
       expect(body.r2.state).toBe('unconfigured');
@@ -211,7 +229,7 @@ describe('GET /api/cloud/health – echte R2-Schreibprobe', () => {
     process.env.CFR2_ACCESS_KEY_ID = 'c'.repeat(32);
     vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const res = await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+      const res = await probe();
       const body = await res.json() as Record<string, any>;
       expect(body.r2.ok).toBe(false);      // Signatur stimmt, Konfiguration nicht
       expect(body.r2.state).toBe('degraded');
@@ -332,7 +350,7 @@ describe('GET /api/metrics – cloud.r2 und cloud.writes', () => {
       // beide Zustände müssen in den Metriken stehen.
       const failed = await postAutosave();
       expect(failed.status).toBe(502);
-      await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+      await probe();
       const res = await fetch(`${baseUrl}/api/metrics`);
       expect(res.status).toBe(200);
       const body = await res.json() as Record<string, any>;
@@ -375,7 +393,7 @@ describe('GET /api/metrics – cloud.r2 und cloud.writes', () => {
     delete process.env.CFS3_BUCKET;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      await fetch(`${baseUrl}/api/cloud/health?probe=1`);
+      await probe();
       const res = await fetch(`${baseUrl}/api/metrics`);
       const body = await res.json() as Record<string, any>;
       expect(body.cloud.r2.state).toBe('unconfigured');

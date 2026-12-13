@@ -29,15 +29,13 @@ import {
 } from "../../shared/schemas";
 
 export function registerCloudRoutes(app: Express): void {
-  // F2: `?probe=1` erzwingt eine frische R2-Schreibprobe (TTL-Cache aus). Das
-  // Portal-Ladebild und der Smoke-Test pollen die Route; ohne Cache würde jede
-  // Abfrage ein PUT/DELETE in R2 auslösen, ohne Force kann der Betreiber nach
-  // einer Credential-Korrektur nicht sofort nachmessen.
-  // TODO: Move write probe to authenticated POST endpoint (e.g., POST /api/cloud/health/probe)
-  app.get('/api/cloud/health', async (req, res) => {
+  // GET ist rein lesend: Supabase-Lese-Ping und der letzte R2-Probe-Stand
+  // (`r2.checkedAt` sagt, wie alt er ist). Vorher löste ein GET nach Ablauf
+  // der TTL selbst einen PUT/DELETE in R2 aus. Die Schreibprobe läuft beim
+  // Serverstart und auf ausdrücklichen Aufruf über den POST unten.
+  app.get('/api/cloud/health', async (_req, res) => {
     try {
-      // GET must be read-only; write probe removed
-      const health = await cloudHealth({ force: false });
+      const health = await cloudHealth({ r2: 'cached' });
       res.json(health);
     } catch (e) {
       console.error('[cloud] /api/cloud/health fehlgeschlagen:', e);
@@ -45,11 +43,12 @@ export function registerCloudRoutes(app: Express): void {
     }
   });
 
-  // Write probe for R2 (requires auth)
-  app.post('/api/cloud/health/probe', async (req, res) => {
+  // Frische R2-Schreibprobe (PUT+DELETE), z. B. nach einer Credential-
+  // Korrektur. Authentifiziert wie jede /api-Route außer /api/health (Studio-
+  // Token oder Session-Cookie, server.ts) und vom API-Limiter gedrosselt.
+  app.post('/api/cloud/health/probe', async (_req, res) => {
     try {
-      const force = req.query.probe === '1' || req.query.force === '1';
-      const health = await cloudHealth({ force });
+      const health = await cloudHealth({ r2: 'force' });
       res.json(health);
     } catch (e) {
       console.error('[cloud] /api/cloud/health/probe fehlgeschlagen:', e);

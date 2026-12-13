@@ -113,7 +113,7 @@ export interface SessionRoutesDeps {
  * Tests setzen `R2_AUTOSAVE_RETRY_BASE_MS=0` und `…_ATTEMPTS=1`, um die
  * SDK-eigene Wiederholung als einzige Variable auszuschließen.
  */
-export function autosaveRetryOptions(
+function autosaveRetryOptions(
   env: Record<string, string | undefined> = process.env,
   override?: RetryOptions,
 ): RetryOptions {
@@ -132,7 +132,7 @@ export function autosaveRetryOptions(
 }
 
 /** Zaehlbare Sicht auf einen Snapshot — dieselben Zahlen im Log und im JSON. */
-export function summarizeAuthoritativeSession(
+function summarizeAuthoritativeSession(
   snapshot: AuthoritativeSessionSnapshot,
 ): { revision: number; moduleStates: number; locks: number } {
   return {

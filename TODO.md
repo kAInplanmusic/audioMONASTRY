@@ -1,13 +1,12 @@
 # TODO · audioMONASTRY
 
-**Die einzige To-do-Liste des Projekts.** Stand: 2026-12-13 (Prüfung gegen `main` @ `1f226e6`).
+**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-13, geprüft gegen `main` @ `d9e5de0`.
 
-> **Wiederhergestellt am 2026-12-13.** Der Commit `b1999ac` („chore: sync local work … before
-> agent run“, 2026-12-07) hatte 188 offene Punkte gelöscht (201 → 13), ohne dass sie erledigt
-> waren – u. a. mixerMONK 2.1, EQ-Pakete A–C, Pakete I–K, Backend-Main 3.2–3.5 und die
-> Abschnitte 4–12. Diese Fassung baut auf dem letzten vollständigen Stand (`aaff089`) auf und
-> übernimmt nur, was seitdem nachweislich erledigt ist. Status-Behauptungen der Agentenrunde vom
-> 2026-12-07 wurden einzeln gegen den Code geprüft (Vermerk **Prüfung 12-13**).
+**Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
+nachdem `b1999ac` 188 offene Punkte ohne Erledigung gelöscht hatte. Jeder Punkt wurde gegen den Code
+geprüft; entfernt wurde nur, was vollständig im echten Pfad wirkt. Seit der Vollprüfung vom 2026-12-02
+geänderter Code wurde Zeile für Zeile bewertet, unveränderte Bereiche (Flotte, spatialMONK, Betrieb)
+stichprobenartig. Teilfortschritt steht kursiv beim jeweiligen Punkt (**Prüfung 12-13**).
 
 Zusammengeführt am 2026-12-02 aus allen To-do-Listen, Plänen und Statusberichten des
 Repos (Liste der Quellen ganz unten). Jeder Punkt wurde gegen den Code geprüft, soweit
@@ -26,18 +25,17 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 1. Sofort: Fehler (P0)
 
-- [ ] **[B] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Der Server meldet fehlende Angaben jetzt beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
+- [ ] **[A] Impressum: `LEGAL_*` auf den live erreichbaren Instanzen setzen** (§ 5 DDG). Werte liegen seit 2026-12-13 in den Umgebungsvariablen der Cloud-Umgebung (Name, Straße, Ort, Land, E-Mail; via `scripts/sync-env-values.mjs` in die Knoten-`.env`); beim nächsten Deploy mitnehmen. Hinweis für den Betreiber: beim Namen ist ein ausgeschriebener Vorname rechtlich sicherer als Initialen. Der Server meldet fehlende Angaben beim Start in Production. Prüfung: `curl https://<domain>/impressum | grep -c "noch unvollständig"` muss 0 ergeben.
 - [ ] **[B] Cloudflare Global API Key rotieren.** Er war im Chat sichtbar; das Löschen aus `.env` macht ihn nicht ungültig. Danach den Hash in den Wächter `tests/noRetiredSecrets.test.ts` aufnehmen.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
 ### 2.1 mixerMONK (`src/components/mixer/MixerDesk.tsx`)
-- [ ] **[A] Filter je Kanal** (`c.filter`, Z. 172): wird nur gespeichert, erreicht keine Engine-Funktion.
-- [ ] **[A] Send je Kanal** (`c.send`, Z. 174): nur gespeichert, kein Effekt-Send in der Engine.
-- [ ] **[A] Makro 1–3** (`macros.flt/fx/build`, Z. 526-528): nur gespeichert, keine Wirkung auf Summe, Returns oder Build-up.
-- [ ] **[A] FX LOCK** (Z. 455): ohne wirksame Makros wirkungslos.
-- [ ] **[A] „Main Out“ in der Signalkette** (Z. 443): `<button>` ohne Aktion → als Statusanzeige (`<span role="status">`) oder Aktion zuweisen.
-- [ ] **[A/B] Sechs Pad-Regler je Deck** (`src/components/mixer/DeckControllers.tsx`, `s.knobs[i]`): nur Zustand. Ziel festlegen (Pad-FX? Sampler-Parameter?) und anbinden oder entfernen.
+- [ ] **[A] Filter je Kanal** (`c.filter`, Z. 174): wird nur gespeichert, erreicht keine Engine-Funktion. *Prüfung 12-13: `audioEngine.setChannelFilter()` legt jetzt einen `Tone.Filter` je Kanal an, der aber **nirgends in den Signalweg verbunden** ist – keine hörbare Wirkung, kein Test.*
+- [ ] **[A] Send je Kanal** (`c.send`, Z. 176): nur gespeichert, kein Effekt-Send in der Engine. *Prüfung 12-13: `setChannelSend()` → `channelStrip.setSend()` speichert den Wert „für zukünftige Implementierung“, kein Send-Weg.*
+- [ ] **[A] Makro 1–3** (`macros.flt/fx/build`): nur gespeichert, keine Wirkung auf Summe, Returns oder Build-up. *Prüfung 12-13: Makros rufen jetzt `setMasterFilter`/`setMasterEffectLevel`/`applyBuildUp` am **lokalen V2-Monitor** des Mixer-Halters auf; Backend-Main/PA bleibt unverändert (Main wird laut R9 im Backend gerendert). Filterkurve fehlerhaft (Tiefpass `200 + v·500` wird für v < −0,3 auf 50 Hz geklemmt), kein Test.*
+- [ ] **[A] FX LOCK:** ohne wirksame Makros wirkungslos. *Prüfung 12-13: sperrt jetzt Makro 2/3, wirkt damit ebenfalls nur am lokalen Monitor.*
+- [ ] **[A/B] Sechs Pad-Regler je Deck** (`src/components/mixer/DeckControllers.tsx`, `s.knobs[i]`): nur Zustand. Ziel festlegen (Pad-FX? Sampler-Parameter?) und anbinden oder entfernen. *Prüfung 12-13: Regler 1 → Kanal-Filter (unverbunden, s. o.), Regler 2 → **globale** BPM (widerspricht E2), Regler 3–6 nur Zustand; Betreiberentscheidung 9.8 weiter offen.*
 
 ### 2.2 Plugin-Zustand in der Session (Regel AGENTS.md 2.2: Einstellungen leben in der Session)
 - [ ] **[A] biblio:** Ordner, Suche, Seite nur lokaler `useState` (`src/components/LibraryTerminal.tsx`); kein Session-Stand. *Prüfung 12-13: schreibt seit `f9d14d7` per `writePluginSettings('biblio', …)` und liest beim Mount; Nachweis fehlt (kein Test für Halterwechsel, Fremd-Updates werden nach dem Mount nicht übernommen).*
@@ -82,27 +80,27 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 **Befund:** Die Decks haben keinen eigenen Abspielkopf. PLAY/PAUSE steuert den globalen Transport, CUE und Hot Cues spielen nur `triggerEvent` (Sample von vorn) statt an eine Stelle zu springen, Tempo-Fader und Jogwheel stellen die globale BPM (`setBpm(base * (1 + v * 0.08))`, Jog `setBpm(bpm * (1 + d * 0.04))`). „KEY LOCK“ (`MixerDesk.tsx:385`) sperrt die Projekt-Tonart. Loops gibt es nur als An/Aus + Pegel im dropMONK (`src/components/drop/LoopControls.tsx`). Das Deck des Halters rendert lokal und schickt sein PCM an Backend-Main; alles unten wirkt deshalb automatisch auch auf der PA.
 
-**Prüfung 12-13 (Agentenrunde 2026-12-07):** `src/core/mixer/deckPlayer.ts` (Abspielkopf je Deck) und `deckTempo.ts` sind entstanden, der DeckPlayer ist aber **nicht angeschlossen**: `setAudioContext()` wird nirgends aufgerufen, `audioEngine.loadDeckSample()` wird nirgends aufgerufen und hat selbst ein Routing-TODO. Die CDJ-Tasten riefen dadurch einen stummen Player auf (Regression gegenüber dem bisherigen Transport-Verhalten; am 2026-12-13 mit Rückfall auf das alte Verhalten abgefangen, solange kein Titel im Deck liegt). Eine Simulation fand außerdem: Rate nach play()/seek() immer 1.0, seek() ohne Stopp der alten Quelle (Stapeln), doppelt gezählte Position, Loops über einen 50-ms-Timer (1-Beat-Loop: 82 gleichzeitige Quellen nach 4 s). Behoben am 2026-12-13 mit `tests/deckPlayerTransport.test.ts`. Alles unten bleibt offen, bis der Player im echten Pfad hörbar ist.
+**Stand 2026-12-13 (angeschlossen):** Der `DeckPlayer` spielt jetzt über die Sample-Stimme seines Kanals im V2-Sink (`DeckVoice`, `audioEngine.bindDeck()`): derselbe Kanalzug, derselbe Monitor, derselbe Backend-Main wie jede andere Quelle, kein zweiter Ausgangspfad. Start nur mit derselben Berechtigung wie `triggerEvent` (Main-Halter bzw. attestierte R10-Quelle). Die V2-Stimme kann dafür Start ab Offset mit Loop-Bereich, Ratenwechsel ohne Positionssprung und Loop setzen/lösen (`sample-trigger`/`sample-rate`/`sample-loop` über den Port, damit die Reihenfolge hält). `CdjSkin` bindet das Deck an den Kanal des geladenen Titels; ohne Titel bleibt das alte Transport-Verhalten. Tests: `tests/deckPlayerTransport.test.ts` (Fake-Stimme), `tests/deckV2Voice.test.ts` (Engine). **Grenzen:** Ein Kanal hat genau eine Sample-Stimme – Sequenzer-/Pad-Trigger auf demselben Kanal (`triggerEvent`) starten sie neu, und zwei Decks auf demselben Kanal teilen sie. Die Hermite-Interpolation nimmt am Loop-Rand die Nachbarn aus dem ganzen Puffer (kleiner Klick möglich). Nicht im Browser mit Hardware abgenommen.
 
 **Paket D – Deck-Player (Grundlage für alles Weitere)**
-- [ ] **[A] D1 Abspielkopf je Deck:** *(Teil: `DeckPlayer` mit Transport-Tests; fehlt: Kontext, Laden des Titels, Ausgabe in den Deck-Kanal, Abnahme im echten Pfad)* geladener Titel als eigener Puffer mit Position, Play/Pause und Rate je Deck (unabhängig vom globalen Transport); Ausgabe in den Kanal des Decks. Abnahme: zwei Decks laufen mit verschiedener Position, Pause an Deck 1 lässt Deck 2 weiterlaufen.
+- [ ] **[A] D1 Abspielkopf je Deck:** *(Teil seit 2026-12-13: angeschlossen über die V2-Kanalstimme, siehe Stand oben; fehlt: Abnahme im Browser, eigene Stimme je Deck statt geteilter Kanalstimme (Sequenzer-Trigger auf dem Kanal stören das Deck), Pad-Skin)* geladener Titel als eigener Puffer mit Position, Play/Pause und Rate je Deck (unabhängig vom globalen Transport); Ausgabe in den Kanal des Decks. Abnahme: zwei Decks laufen mit verschiedener Position, Pause an Deck 1 lässt Deck 2 weiterlaufen.
 - [ ] **[A] D2 CUE wie am CDJ:** im Pausenzustand setzt CUE den Cue-Punkt, gedrückt halten spielt ab dort, loslassen springt zurück; im Spielen springt CUE zum Cue-Punkt und pausiert.
 - [ ] **[A] D3 Hot Cues A–H springen:** gespeicherter Wert ist die Position im Titel (nicht `getTransportSeconds()`), Klick springt dorthin, optional quantisiert auf den nächsten Beat; Doppelklick löscht (bleibt).
 - [ ] **[A] D4 Zustand in der Session:** *(Teil: Hot Cues und Pitch liegen in `s.cues`/`s.pitch` der Mixer-Session; `DeckPlayer.serialize()/deserialize()` wird nirgends benutzt; Loops/Cue-Punkt nicht in der Session)* Cue-Punkt, Hot Cues, Loops, Rate je Deck in `writePluginSettings('mixer', …)`; Halterwechsel übernimmt alles.
 
 **Paket E – Tempo-Fader und Sync** (nachgebaut aus dem nie gepushten Zweig `feat/dj-deck-tempo-keylock`: Rechenmodell `deckTempo.ts`, Rate-Durchreichung)
 - [ ] **[A] E1 Rechenmodell `src/core/mixer/deckTempo.ts`** (rein, getestet): *(Prüfung 12-13: Modul vorhanden, aber **kein einziger Test** importiert es)* `rate = 1 + pitch × range`, Bereich wählbar ±8/±16/±50 %; `deckBpm = trackBpm × rate`; `rateForSync(trackBpm, masterBpm)` mit Klemmen auf den Bereich; Umkehrung Rate → Fader-Stellung.
-- [ ] **[A] E2 Tempo-Fader stellt nur die Deck-Rate** (D1), nie die globale BPM; Anzeige Deck-BPM und Prozent. *(Prüfung 12-13: CDJ-Skin gibt die Rate an den – noch stummen – DeckPlayer; der „Pitch“-Regler im Pad-Skin (`DeckControllers.tsx`, Pad-Regler 2) stellt weiterhin die **globale** BPM)*
+- [ ] **[A] E2 Tempo-Fader stellt nur die Deck-Rate** (D1), nie die globale BPM; Anzeige Deck-BPM und Prozent. *(CDJ-Skin: Rate geht seit 2026-12-13 hörbar an die Deck-Stimme; offen: der „Pitch“-Regler im Pad-Skin (`DeckControllers.tsx`, Pad-Regler 2) stellt weiterhin die **globale** BPM)*
 - [ ] **[A] E3 SYNC** *(Prüfung 12-13: `rateForSync`/`calculateSync` werden nirgends aufgerufen)* setzt die Deck-Rate auf die Master-BPM und gleicht die Phase auf den nächsten Takt an (Beatgrid aus `src/audio/beat/beatGridModel.ts`); Master-Deck/Master-BPM sichtbar.
-- [ ] **[A] E4 Jogwheel/Nudge** *(Teil: `DeckPlayer.nudge()`; wirkt erst mit D1)* verschiebt nur die Phase des eigenen Decks kurzzeitig (Rate ± wenige Prozent, danach zurück), nicht die globale BPM.
+- [ ] **[A] E4 Jogwheel/Nudge** *(Teil: `DeckPlayer.nudge()`, seit 2026-12-13 hörbar im CDJ-Skin; offen: Pad-Skin, Abnahme im Browser)* verschiebt nur die Phase des eigenen Decks kurzzeitig (Rate ± wenige Prozent, danach zurück), nicht die globale BPM.
 - Abnahme Paket E: Tempo an Deck 1 ändert weder Deck 2 noch den globalen Transport; SYNC bringt zwei Titel mit verschiedener BPM taktgleich; Tests für `deckTempo`.
 
 **Paket F – Key Lock**
-- [ ] **[A] F2 Echtes Key Lock je Deck** *(Prüfung 12-13: `timeStretchWorklet.ts` heißt WSOLA, ist aber lineares Resampling pro 128er-Block: Tonhöhe verschiebt sich um 1200·log2(rate) (+133 Cent bei +8 %), bei rate > 1 Nullen am Blockende (7,8 % der Ausgabe = Schnarren mit 375 Hz). Ein Worklet mit gleicher Ein-/Ausgabelänge kann ohne eigenen Quellpuffer gar nicht zeitdehnen. Lizenzentscheidung weiter offen)* (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt.
-- [ ] **[A] F3 Tonart-Anzeige je Deck** *(`KeyDisplay.tsx` war nie eingebunden, am 2026-12-13 gelöscht)* mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend).
+- [ ] **[A] F2 Echtes Key Lock je Deck** *(Der Schein-Worklet aus `timeStretchWorklet.ts` wurde am 2026-12-13 entfernt; Key Lock ist bis dahin nur ein Zustandsflag, und die Pitch-/Tonart-Anzeige zeigt ehrlich die Verschiebung durch die Rate. Befund dazu: Der Worklet hieß WSOLA, war aber lineares Resampling pro 128er-Block: Tonhöhe verschiebt sich um 1200·log2(rate) (+133 Cent bei +8 %), bei rate > 1 Nullen am Blockende (7,8 % der Ausgabe = Schnarren mit 375 Hz). Ein Worklet mit gleicher Ein-/Ausgabelänge kann ohne eigenen Quellpuffer gar nicht zeitdehnen. Lizenzentscheidung weiter offen)* (Master Tempo: Tempo ändern ohne Tonhöhe): Time-Stretch als AudioWorklet (WSOLA oder Phase-Vocoder; Bibliothek nach Lizenzentscheidung in Abschnitt 9), Schalter je Deck. Abnahme: bei ±8 % bleibt die gemessene Grundfrequenz eines Testtons innerhalb ±5 Cent; keine Aussetzer im `audit:rt`; Latenz des Stretchers gemessen und im PDC berücksichtigt.
+- [ ] **[A] F3 Tonart-Anzeige je Deck** *(`KeyDisplay.tsx` war nie eingebunden, am 2026-12-13 gelöscht; `DeckPlayer.getEffectiveKey()` fand die Camelot-Werte nie und lieferte immer die Ausgangstonart – am 2026-12-13 behoben und getestet; offen: Anzeige im Deck)* mit Rate (Tonhöhe verschiebt sich ohne Key Lock um 12·log2(rate) Halbtöne; Camelot-Wert entsprechend).
 
 **Paket G – Loops und weitere Deck-Funktionen**
-- [ ] **[A] G1 Loop In / Loop Out** *(Teil seit 2026-12-13: native, sample-genaue Loops im DeckPlayer inkl. Auto-Loop am letzten Beat; wirkt erst mit D1; keine Loop-Tasten im CDJ-Skin)* je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
+- [ ] **[A] G1 Loop In / Loop Out** *(Teil seit 2026-12-13: sample-genaue Loops in der V2-Stimme, vom DeckPlayer geführt, inkl. Auto-Loop am letzten Beat und MIDI-Zielen; offen: Loop-Tasten im CDJ-Skin, gespeicherte Loops)* je Deck (Punkte setzen, Schleife läuft sample-genau), **Reloop/Exit**, **Halbieren/Verdoppeln**, Auto-Loop 1/2/4/8/16 Beats auf dem Beatgrid, gespeicherte Loops (D4).
 - [ ] **[A] G2 Beat Jump** ±1/4/16 Beats. *(Teil: `DeckPlayer.beatJump()`, MIDI-Ziel −1/−½/+½/+1; keine Taste im Deck, keine 4/16)*
 - [ ] **[A] G3 Slip-Mode:** *(Prüfung 12-13: nur ein Flag, keine Logik)* bei Hot Cue, Loop und Scratch läuft die Position im Hintergrund weiter und wird danach übernommen.
 - [ ] **[A] G4 MIDI-Learn** *(Teil: Ziele `deck.L|R.*` im Dispatcher `useMappingApply.ts`, Grenzfälle am 2026-12-13 behoben; `MidiLearn.tsx` war nie eingebunden und wurde gelöscht (vorhandenes MIDI-Learn-Panel nutzen); der frühere `tests/MidiLearn.test.ts` prüfte nur Konstanten ohne Import aus `src/` und wurde ersetzt)* für Deck-Play/Cue, Hot Cues, Tempo, Loop, Beat Jump, Key Lock (vorhandenes MIDI-Learn-Panel).
@@ -111,7 +109,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] G7 Warnung bei zwei Ausgabegeräten:** *(Teil: `AudioSinkWarning.tsx` mit echten Tests seit 2026-12-13; nirgends eingebunden, Cue hat heute keinen eigenen Sink)* gehen Cue und Main auf verschiedene `sinkId`s, Hinweis auf Taktdrift.
 
 **Aus der Prüfung 2026-12-13**
-- [ ] **[A] DeckPlayer anschließen:** `audioEngine` übergibt Kontext und Kanal-Eingang (`setAudioContext`, `setDestination`), `loadDeckSample()` wird beim Laden eines Titels aufgerufen, danach den Rückfall in `CdjSkin` entfernen. Abnahme wie D1.
 - [ ] **[A] Nicht eingebunden:** `AudioSinkWarning.tsx` und `throttleAnalysis()` (siehe G6/G7). `MidiLearn.tsx`, `KeyDisplay.tsx` und der Schein-Benchmark `tests/timeStretchBenchmark.ts` (erfundene Messwerte) wurden am 2026-12-13 gelöscht, weil `check:deadfiles` daran rot war; bei Bedarf aus git (`1f226e6`) zurückholen.
 
 ### 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
@@ -130,9 +127,9 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - Abnahme: Klick liegt sample-genau auf dem Beatgrid (Messung im Test), Count-in startet die Aufnahme exakt auf der Eins, Klick ist auf dem Main-Ausgang nicht messbar.
 
 **Paket J – Aufnahme und Export**
-- [ ] **[A] J1 Export ehrlich:** im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
+- [ ] **[A] J1 Export ehrlich:** *(Teil: `RecorderTerminal` zeigt das Aufnahmeformat WAV/WebM·PCM/WebM·Opus an; Dither und FLAC fehlen)* im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
 - [ ] **[A] J2 Punch-in/Punch-out** und **Take-Lanes** (jeder nimmt einen Take, beste Version zusammenstellen, nicht destruktiv).
-- [ ] **[A] J3 Rückwirkende Aufnahme** („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
+- [ ] **[A] J3 Rückwirkende Aufnahme** *(Teil: `CaptureControl` im mastergraphMONK übernimmt die letzten 60 s Main + 16 Takte Eingaben; in recordMONK/Take-Lanes fehlt es)* („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
 - [ ] **[A] J4 Capture Automation:** Reglerbewegungen ohne Aufnahme nachträglich als Automations-Lane.
 - [ ] **[A] J5 Stem-Paket-Export:** alle 8 Kanäle als WAV/FLAC mit gleicher Länge und Startpunkt, dazu MIDI und Tempo-Map.
 - [ ] **[A] J6 Mastering-Zielprofile** (Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B.
@@ -305,22 +302,15 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 - [ ] **[B] `SCRAPE_TOKEN`** in die `.env` von app-1 und edge-1 (Prometheus-App-Job bleibt sonst 401).
 - [ ] **[B] `sfu.<domain>`:** DNS-Record und Zertifikat auf sfu-1 für HTTPS-Signalisierung (sonst blockt der Browser Mixed Content).
 - [ ] **[B] Repo-Secrets `SB_URL` und `SB_SERVICE_ROLE`** anlegen, damit der nächtliche RLS-Abgleich wirklich läuft (Nightly reicht sie seit 2026-12-02 durch).
-- [ ] **[A] Migration 017 einspielen** (`npm run supabase:apply`), sobald das Supabase-Projekt wieder aktiv ist (Stand 2026-12-02: pausiert).
-- [ ] **[A] Off-Site-Backup:** `node` fehlt auf dem Knoten; `scripts/r2-backup.mjs` von einem Rechner mit Node aus fahren oder Node bereitstellen.
-- [ ] **[A] TURN über TLS** (Zertifikat per Caddy DNS-01) einplanen; heute `--no-tls` (Restrisiko im OPS_RUNBOOK).
+- [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1 (`bash scripts/r2-backup-run.sh --check` → `docker:…`, danach Upload + Restore mit gleichem SHA-256).
+- [ ] **[B] TURN über TLS umsetzen:** Sechs-Schritte-Plan steht seit 2026-12-13 in `docs/OPS_RUNBOOK.md` (Restrisiken → „TURN ohne TLS“); der Server akzeptiert `turns:` bereits. Braucht DNS `turn.<domain>`, Zertifikat auf sfu-1 und eine Firewall-Regel (Betreiber).
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] Workflow "Audio Flow" auf `main` rot** (seit mindestens 2026-11-17): Ursache prüfen.
-- [ ] **[A] Toter Code laut knip (`npm run check:deadcode`):** zuletzt 342 ungenutzte Exporte, 173 ungenutzte Typen, 3 doppelte Exporte (`PianoRollTerminal`, `PianoRoll`, `TICKS_PER_16TH`), 3 nicht auflösbare Importe in `scripts/ice-recovery-live-proof.mjs` und `scripts/webgpu-live-proof.mjs`. (Ungenutzte *Dateien* sind seit 2026-12-02 bei 0.)
-- [ ] **[A] deep-audit (`npm run audit:deep:static`):** 91 Befunde, keiner kritisch (50 Duplikate, 35 ungenutzte Variablen, 3 `exhaustive-deps`); Gate rot nur wegen `project-gate`.
-- [ ] **[A] Cloud-Health-Schreibprobe** auf einen authentifizierten POST verlegen (`server/routes/cloudRoutes.ts:36`, TODO im Code).
-- [ ] **[A] WAN-Testläufer:** Netzwerkdrosselung per CDP fehlt (`tests/wan-test.runner.ts:47`, TODO im Code).
-- [ ] **[B] TypeScript `strict`/`strictNullChecks`:** Stufenplan (zuerst `server/` und neue Module) oder bewusste Entscheidung dagegen dokumentieren.
+- [ ] **[A] Toter-Code-Rest (`npm run check:deadcode`):** am 2026-12-13 von 342 Exporten + 173 Typen auf 7 Exporte + 10 Typen abgebaut. Der Rest ist API, die noch angeschlossen werden soll (`AudioDeviceManager` mit Typen, `useSession`, `eqPluginBands`/`EQ_PLUGIN_GAIN_LIMIT_DB` für Paket A in 2.4, `uploadSampleBlobToCloud`, `categoryOf`, `IComputeJob`/`ComputeMode`, `AudioExportFormat`): je anschließen oder löschen.
+- [ ] **[A] Duplikate laut deep-audit (`npm run audit:deep:static`, grün):** 50 jscpd-Funde, keiner kritisch; die ungenutzten Variablen sind seit 2026-12-13 weg.
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[A] E2E-Ausbau** (`docs/AUDIO_FLOW_TESTPLAN.md` §7): Audio-Messung per `OfflineAudioContext` statt DOM, Netz-Profile als Fixture (offline, 1 Mbit/s, 10 % Verlust), Geräte-Matrix WebKit/Firefox mit Fake-Media, Unterbrechungen auf realen Geräten als Nachtlauf; zusätzlich einen Zwei-Kontext-Kollaborations-Smoke in Nightly (heute in CI nur `audio-smoke.spec.ts`).
-- [ ] **[A] Messzahlen datieren:** README-Zahlen und `docs/PERFORMANCE_BUDGETS_2026.md` widersprechen sich zeitlich unmarkiert.
-- [ ] **[A] Worklet-Integrität:** echte SHA-256 je Worklet im Build erzeugen und im Loader prüfen (Platzhalter-Hashes sind seit 2026-12-02 entfernt, eine Prüfung gibt es nicht).
+- [ ] **[A] E2E-Ausbau** (`docs/AUDIO_FLOW_TESTPLAN.md` §7): Audio-Messung per `OfflineAudioContext` statt DOM, weitere Netz-Profile (offline, 1 Mbit/s; Paketverlust kann CDP nicht, braucht netem) – vier WAN-Profile laufen seit 2026-12-13 in `tests/e2e/wan.spec.ts` (`npm run test:e2e:wan`), Geräte-Matrix WebKit/Firefox mit Fake-Media, Unterbrechungen auf realen Geräten als Nachtlauf; zusätzlich einen Zwei-Kontext-Kollaborations-Smoke in Nightly (heute in CI nur `audio-smoke.spec.ts`).
 
 ## 8. Handprüfungen (nur mit Menschen oder Hardware möglich)
 
@@ -328,7 +318,7 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 - [ ] **[B] Physische Hardware:** Xonar U7, 2.1-System, MIDI-Controller.
 - [ ] **[B] Hörqualität** der V2-Drum-/Synth-Stimmen.
 - [ ] **[B] GPU-Live-Kosten und Langzeitverhalten** bei Vollbetrieb.
-- [ ] **[B] Cookie-Sicherheit im Portal-Worker** (HttpOnly/Secure/SameSite).
+- [ ] **[B] Cookie-Sicherheit im Portal-Worker – Restbefund F-1:** Attribute (HttpOnly, Secure, SameSite=Lax, Path=/, kein Domain) und Signaturprüfung (jetzt zeitkonstant) sind seit 2026-12-13 in `tests/portalWorkerCookies.test.ts` belegt. Offen: im Standardmodus trägt das Cookie den Master-Token; `STUDIO_SESSION_MODE=session` mit gleichem `SESSION_SECRET` in Worker und app-1 setzen und im Browser prüfen (Achtung: `install-idle-shutdown.sh` kann auf dem App-Knoten ein eigenes `SESSION_SECRET` erzeugen).
 - [ ] **[B] Geschmack der Visuals** (Session-Ende-Umfrage).
 - [ ] **[B] Physische Monitorlatenz < 20 ms** mit kalibriertem Loopback; PA-Latenz nicht aus RTP/JS-Uhren ableiten.
 
@@ -381,7 +371,6 @@ Diese Punkte standen in den alten Listen, gelten aber nicht mehr:
 - **„Acht A40-Pods“** (podliste.md, AI_FLEET_6X48_PLAN): Karten je Rolle stehen in `deploy/gpu/pod-fleet.json`; die dort verlinkte RUNPOD_FLEET_SSOT gibt es nicht mehr.
 - **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen; der WAN-Nachweis steht als Handprüfung in Abschnitt 8.
 - **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus 2.4 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
-- **Erledigt bei der Prüfung am 2026-12-02** (nicht mehr offen): DSP-Limiter-Ceiling-Einheit, Interne Befehle ohne Empfänger (`controlBus`, alle neun haben jetzt Listener), Server-Meldungen ohne Anzeige (alle in `WebRTCManager.ts` übersetzt), Lint-Warnungen, `clipPipeline.ts`, knip ungenutzte Dateien, UniverSR-Entfernung (S1/S1-U), EQ 12 Bänder, Pseudo-GPU-Routing, Migrations-Registry.
 
 ## 13. Automatische Funde (audit:deep)
 

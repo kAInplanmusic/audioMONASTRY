@@ -120,7 +120,7 @@ const waitForStatus = async (runId: string, statuses: string[], attempts = 80) =
   for (let i = 0; i < attempts; i += 1) {
     const res = await fetch(`${baseUrl}/api/ai/agent/runs/${runId}`);
     const body = await res.json() as { run?: { status?: string; executedCount?: number } };
-    if (statuses.includes(String(body.run?.status))) return body.run;
+    if (body.run && statuses.includes(String(body.run.status))) return body.run;
     await sleepMs(15);
   }
   throw new Error(`Lauf ${runId} erreichte ${statuses.join('/')} nicht`);

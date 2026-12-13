@@ -50,7 +50,7 @@ export function splitSseEvents(buffer: string): { events: SseEvent[]; rest: stri
 }
 
 /** Streaming-Aufruf im Browser über den Server-Proxy (SSE). */
-export async function streamLlm(req: LlmRequest, onToken: (token: string) => void): Promise<LlmCompletion> {
+async function streamLlm(req: LlmRequest, onToken: (token: string) => void): Promise<LlmCompletion> {
   if (typeof window === 'undefined') return llmRouter.completeStream(req, onToken);
   const resp = await fetch('/api/ai/complete/stream', {
     method: 'POST',

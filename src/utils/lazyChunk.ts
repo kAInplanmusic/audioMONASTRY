@@ -62,7 +62,7 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 const CHUNK_URL_PATTERN = /(?:dynamically imported module|module script)[^:]*:\s*(https?:\/\/\S+)/i;
 
-export function chunkUrlFromError(error: unknown): string | null {
+function chunkUrlFromError(error: unknown): string | null {
   const message = error instanceof Error ? error.message : String(error ?? '');
   const match = message.match(CHUNK_URL_PATTERN);
   if (!match) return null;
@@ -79,7 +79,7 @@ export function chunkUrlFromError(error: unknown): string | null {
 let retryToken = 0;
 
 /** Haengt einen Cache-Buster an die Chunk-URL (Umgehung der Module-Map). */
-export function withRetryParam(url: string): string {
+function withRetryParam(url: string): string {
   retryToken += 1;
   try {
     const parsed = new URL(url);
@@ -95,7 +95,7 @@ export function withRetryParam(url: string): string {
  * Laedt ein Modul-Chunk mit Retry + exponentiellem Backoff.
  * Der letzte Fehler wird weitergereicht, damit die Fehlergrenze ihn zeigt.
  */
-export async function importChunkWithRetry<T>(
+async function importChunkWithRetry<T>(
   load: () => Promise<T>,
   options: ChunkRetryOptions = {},
 ): Promise<T> {

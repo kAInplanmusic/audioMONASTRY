@@ -46,7 +46,7 @@ const SILENCE_LIN = 1e-9;
 // Typen / Vertrag
 // ---------------------------------------------------------------------------
 
-export type BiquadKind = 'lowpass' | 'highpass' | 'bandpass';
+type BiquadKind = 'lowpass' | 'highpass' | 'bandpass';
 
 export interface FilterParams {
   kind: BiquadKind;

@@ -5,14 +5,14 @@
  * metres, +X right, +Y front, listener-relative azimuth 0° = front.
  * Rendering, hardware routing and permissions are separate responsibilities.
  */
-export const SPATIAL_SCENE_VERSION = 2 as const;
+const SPATIAL_SCENE_VERSION = 2 as const;
 
 export interface SpatialVec2 { x: number; y: number }
 export interface SpatialRoomV2 { widthM: number; depthM: number }
-export type SpatialObjectKindV2 = 'mono' | 'stereo-pair' | 'bed';
-export type SpatialAlgorithmV2 = 'vbap2d' | 'dbap2d' | 'hoa2d';
+type SpatialObjectKindV2 = 'mono' | 'stereo-pair' | 'bed';
+type SpatialAlgorithmV2 = 'vbap2d' | 'dbap2d' | 'hoa2d';
 
-export interface SpatialObjectV2 {
+interface SpatialObjectV2 {
   id: string;
   pluginId: string;
   channelId: string;
@@ -72,7 +72,7 @@ const validPoint = (p: unknown): p is SpatialVec2 => {
 
 export function validateSpatialSceneV2(scene: SpatialSceneV2): string[] {
   const errors: string[] = [];
-  if (!scene || scene.schemaVersion !== 2) return ['Unsupported scene version'];
+  if (!scene || scene.schemaVersion !== SPATIAL_SCENE_VERSION) return ['Unsupported scene version'];
   if (!safeRevision(scene.revision)) errors.push('Invalid scene revision');
   if (!scene.room || !finite(scene.room.widthM) || !finite(scene.room.depthM) ||
       scene.room.widthM <= 0 || scene.room.depthM <= 0) errors.push('Invalid room dimensions');
@@ -160,7 +160,7 @@ export function createPerimeterSpeakers(
 
 export function createSpatialSceneV2(room: SpatialRoomV2 = { widthM: 4, depthM: 4 }): SpatialSceneV2 {
   return {
-    schemaVersion: 2, revision: 0,
+    schemaVersion: SPATIAL_SCENE_VERSION, revision: 0,
     room: { ...room }, listenerM: { x: 0, y: 0 },
     objects: [], speakers: createPerimeterSpeakers(room, 16),
     algorithm: 'vbap2d',

@@ -119,7 +119,7 @@ export interface SampleUploadResult {
  * (Betriebs-/Konfigurationsfehler, nach Behebung sofort wieder gut),
  * 500 = unerwarteter Schreib-/Lesefehler des Dateisystems.
  */
-export function localStorageFailureBody(error: LocalStorageError): SampleUploadResult {
+function localStorageFailureBody(error: LocalStorageError): SampleUploadResult {
   return {
     httpStatus: error.problem === 'dir-unwritable' ? 503 : 500,
     body: {

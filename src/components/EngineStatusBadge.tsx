@@ -39,7 +39,7 @@ export interface SinkFaultNotice {
 }
 
 /** RT-AUDIT-P0-007: Hinweistext zum Fehlerpfad des V2-Live-Sinks (null = nichts anzeigen). */
-export function sinkFaultNoticeOf(state: SinkRecoveryState | undefined): SinkFaultNotice | null {
+function sinkFaultNoticeOf(state: SinkRecoveryState | undefined): SinkFaultNotice | null {
   if (state === 'failed') {
     return {
       label: 'Audio-Engine gestört – bitte neu laden',

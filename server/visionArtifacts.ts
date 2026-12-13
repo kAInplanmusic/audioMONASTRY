@@ -16,7 +16,6 @@
  * Medium wirklich liegt (`r2` oder `local`).
  */
 
-import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,22 +136,6 @@ export function dataUriToBuffer(dataUri: string): Buffer | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Speichert einen data-URI als Artefakt. Liefert `null`, wenn der data-URI
- * unbrauchbar ist (dann bleibt der Aufrufer beim data-URI im Response).
- */
-export async function persistDataUri(
-  dataUri: string,
-  opts: { keyPrefix: string; ext: string },
-): Promise<StoredArtifact | null> {
-  const buf = dataUriToBuffer(dataUri);
-  if (!buf || buf.length === 0) return null;
-  const contentType = contentTypeForArtifact(`x.${opts.ext}`) ?? 'application/octet-stream';
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const rand = randomBytes(3).toString('hex');
-  return saveArtifact(`${opts.keyPrefix}/${stamp}-${rand}.${opts.ext}`, buf, contentType);
 }
 
 /** Liest ein lokal abgelegtes Artefakt (nur validierte Namen). */

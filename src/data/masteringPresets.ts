@@ -1,4 +1,3 @@
-export type BiquadFilterType = 'lowpass' | 'highpass' | 'bandpass' | 'lowshelf' | 'highshelf' | 'peaking' | 'notch' | 'allpass';
 export const MASTERING_PRESETS = {
   'techno_club': {
     name: 'Techno Club',

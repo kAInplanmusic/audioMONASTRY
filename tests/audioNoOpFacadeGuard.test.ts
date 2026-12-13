@@ -35,11 +35,13 @@ const existsRel = (rel: string): boolean => {
 };
 
 /** Klassen der Facade, die einen Audio-Knoten nur vortäuschen (No-Op). */
+// FeedbackDelay, Compressor, Limiter, MultibandCompressor, Analyser,
+// MembraneSynth, MetalSynth, NoiseSynth und MonoSynth waren unbenutzt und sind
+// am 2026-12-13 aus der Facade gelöscht (knip/ESLint); ohne Klasse gibt es
+// auch keinen No-Op-Knoten mehr, den dieser Wächter finden müsste.
 const NOOP_NODE_CLASSES = [
-  'NodeBase', 'Volume', 'Gain', 'Panner', 'Filter', 'FeedbackDelay', 'Compressor',
-  'Limiter', 'MultibandCompressor', 'Analyser', 'Oscillator', 'Noise',
-  'AmplitudeEnvelope', 'Synth', 'MembraneSynth', 'MetalSynth', 'NoiseSynth',
-  'MonoSynth', 'Player', 'ToneAudioBuffer',
+  'NodeBase', 'Volume', 'Gain', 'Panner', 'Filter', 'Oscillator', 'Noise',
+  'AmplitudeEnvelope', 'Synth', 'Player', 'ToneAudioBuffer',
 ] as const;
 
 /** Die Facade selbst – Definitionsort der No-Op-Klassen, kein Nutzer. */

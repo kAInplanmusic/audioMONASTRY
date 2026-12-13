@@ -35,7 +35,7 @@ import {
 // Typen
 // ---------------------------------------------------------------------------
 
-export type R2State = 'ok' | 'degraded' | 'error' | 'unconfigured' | 'unknown';
+type R2State = 'ok' | 'degraded' | 'error' | 'unconfigured' | 'unknown';
 
 export type R2ProblemCode =
   | 'not-configured'
@@ -85,7 +85,7 @@ export interface R2HealthSnapshot extends R2ProbeResult {
   };
 }
 
-export interface R2DeviationInfo {
+interface R2DeviationInfo {
   field: string;
   chosen: string;
   values: { name: string; fingerprint: string; length: number }[];
@@ -110,7 +110,7 @@ export interface R2CloudStatus {
 }
 
 /** Minimal-Schnittstelle des S3-Clients, die der Probe braucht (Test-Double-fähig). */
-export interface R2ClientLike {
+interface R2ClientLike {
   send(command: unknown, options?: { abortSignal?: AbortSignal; requestTimeout?: number }): Promise<unknown>;
 }
 
@@ -139,11 +139,11 @@ function envInt(name: string, fallback: number): number {
   return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : fallback;
 }
 
-export function r2ProbeTimeoutMs(): number {
+function r2ProbeTimeoutMs(): number {
   return Math.max(250, envInt('R2_PROBE_TIMEOUT_MS', DEFAULT_PROBE_TIMEOUT_MS));
 }
 
-export function r2HealthTtlMs(): number {
+function r2HealthTtlMs(): number {
   return envInt('R2_HEALTH_TTL_MS', DEFAULT_TTL_MS);
 }
 
@@ -207,7 +207,7 @@ export function suppressedR2LogCount(signature: string): number {
  * Drosselung wird deshalb SEPARAT gehalten und vom Reset ausgenommen; der Reset
  * gilt nur den Fehler-Klassen, die sich tatsächlich erholt haben.
  */
-export const R2_STATE_THROTTLE_SIGNATURES: readonly string[] = [
+const R2_STATE_THROTTLE_SIGNATURES: readonly string[] = [
   'r2:deviation',
   'r2:ignored-keys',
   'r2:degraded',
@@ -413,7 +413,7 @@ async function withTimeout<T>(work: Promise<T>, timeoutMs: number): Promise<T> {
 }
 
 /** Standard-Client für die Probe: EIN Versuch, damit die Probe schnell und ohne stilles Wiederholen bleibt. */
-export function createProbeClient(config: R2Config, opts: { maxAttempts: number }): R2ClientLike {
+function createProbeClient(config: R2Config, opts: { maxAttempts: number }): R2ClientLike {
   return new S3Client({
     region: config.region,
     endpoint: config.endpoint,
@@ -610,8 +610,14 @@ function unconfiguredSnapshot(config: R2Config, now: () => number): R2HealthSnap
 
 export interface RunR2HealthCheckOptions extends R2ProbeOptions {
   env?: R2Env;
-  /** true = TTL-Cache ignorieren (Operator-Aufruf `?probe=1`). */
+  /** true = TTL-Cache ignorieren (Operator-Aufruf `POST /api/cloud/health/probe`). */
   force?: boolean;
+  /**
+   * true = nie schreiben: letzter Snapshot (auch wenn älter als die TTL) bzw.
+   * „unknown“, solange noch keine Probe lief. Für `GET /api/cloud/health` –
+   * ein GET darf keinen PUT/DELETE in R2 auslösen.
+   */
+  cacheOnly?: boolean;
 }
 
 /**
@@ -619,7 +625,7 @@ export interface RunR2HealthCheckOptions extends R2ProbeOptions {
  *
  * Der Cache ist bewusst gesetzt: `/api/cloud/health` wird vom Portal-Ladebild
  * und den Smoke-Tests gepollt; ohne TTL würde jede Abfrage ein PUT/DELETE in R2
- * auslösen. `force` (Query `?probe=1`) misst immer neu.
+ * auslösen. `force` misst immer neu, `cacheOnly` schreibt nie.
  */
 export async function runR2HealthCheck(options: RunR2HealthCheckOptions = {}): Promise<R2HealthSnapshot> {
   const now = options.now ?? (() => Date.now());
@@ -632,6 +638,8 @@ export async function runR2HealthCheck(options: RunR2HealthCheckOptions = {}): P
     logMissingCredentialsOnce(config);
     return snapshot;
   }
+
+  if (options.cacheOnly) return getR2HealthSnapshot();
 
   const ttl = r2HealthTtlMs();
   if (!options.force && lastSnapshot && ttl > 0 && lastSnapshot.checkedAt !== null && now() - lastSnapshot.checkedAt < ttl) {
@@ -697,7 +705,7 @@ function logMissingCredentialsOnce(config: R2Config): void {
 }
 
 /** Letzter Snapshot bzw. ein „unknown“-Platzhalter (synchron, für Metriken). */
-export function getR2HealthSnapshot(): R2HealthSnapshot {
+function getR2HealthSnapshot(): R2HealthSnapshot {
   if (lastSnapshot) return lastSnapshot;
   return {
     ok: false,
@@ -787,7 +795,7 @@ export function recordAutosaveOutcome(outcome: R2WriteOutcome): R2WriteStatus {
 }
 
 /** Teilstatus eines Schreibpfads (synchron). */
-export function getR2WriteStatus(source: R2WriteSource): R2WriteStatus {
+function getR2WriteStatus(source: R2WriteSource): R2WriteStatus {
   return { ...writeStatus[source] };
 }
 

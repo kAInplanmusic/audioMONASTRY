@@ -49,8 +49,8 @@ export const CONTROL_OP = {
 export type ControlOp = (typeof CONTROL_OP)[keyof typeof CONTROL_OP];
 
 /** Felder im Int32-Zustand. */
-export const CONTROL_STATE = { READ: 0, WRITE: 1, OVERFLOW: 2, CAPACITY: 3 } as const;
-export const CONTROL_STATE_LENGTH = 4;
+const CONTROL_STATE = { READ: 0, WRITE: 1, OVERFLOW: 2, CAPACITY: 3 } as const;
+const CONTROL_STATE_LENGTH = 4;
 
 /** Wörter (je 4 Byte) pro Datensatz: 3 × Int32 + 3 × Float32. */
 export const CONTROL_RECORD_WORDS = 6;
@@ -62,7 +62,7 @@ const W_B = 4;
 const W_C = 5;
 
 /** Default-Kapazität (Datensätze). 4096 × 24 B = 96 KiB. */
-export const CONTROL_RING_DEFAULT_CAPACITY = 4096;
+const CONTROL_RING_DEFAULT_CAPACITY = 4096;
 
 /** Übertragbare Beschreibung des Rings (SharedArrayBuffer werden geteilt, nicht kopiert). */
 export interface ControlRingBuffers {

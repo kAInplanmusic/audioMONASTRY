@@ -33,7 +33,7 @@ export interface ShowLayer {
 }
 
 /** Voreinstellung: alle sieben Schichten aktiv, L0/L1 am stärksten. */
-export const DEFAULT_LAYERS: readonly ShowLayer[] = [
+const DEFAULT_LAYERS: readonly ShowLayer[] = [
   { id: 'L0', enabled: true, weight: 1 },
   { id: 'L1', enabled: true, weight: 0.85 },
   { id: 'L2', enabled: true, weight: 0.6 },
@@ -82,13 +82,3 @@ export function composeLayers(
   };
 }
 
-/**
- * Bindet das Show-Canvas an den Live Main Out.
- *
- * Derselbe Weg, den `VisualMonkOverlay` schon für die Ghostuser/Beamer benutzt
- * (`canvas.captureStream`); hier nur explizit an einer Stelle benannt, damit der
- * Anschluss nicht über die Komponente verteilt ist.
- */
-export function bindToMainOut(canvas: HTMLCanvasElement, fps = 30): MediaStream {
-  return canvas.captureStream(fps);
-}

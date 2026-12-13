@@ -207,7 +207,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
         channels[key] = resolveStemChannel(key);
       });
       // Server-URLs: addSample lädt NICHT erneut hoch (nur blob:-URLs würden hochgeladen).
-      entries.forEach((e) => addSample({ id: e.id, name: e.name, category: e.category, type: 'Stem', description: e.description, url: e.url, tags: e.tags, parameters: {} }));
+      entries.forEach((e) => addSample({ id: e.id, name: e.name, category: e.category, type: 'Stem', description: e.description, url: e.url, tags: "tags" in e ? e.tags : undefined, parameters: {} }));
       const notes = [...(data.notes ?? [])];
       if (data.fallbackReason) notes.unshift(data.fallbackReason);
       if (data.warp?.applied) {

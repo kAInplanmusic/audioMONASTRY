@@ -9,37 +9,11 @@
  * Bewusst ohne Netz-/Prozess-Abhängigkeiten → vollständig testbar.
  */
 import type { ControlEvent } from '../interfaces';
-import { controlMessageToEvent, nowMs } from './controlEvent';
+import { controlMessageToEvent } from './controlEvent';
 import { parseControlAddress } from './oscCodec';
-import type { OscArgument, OscMessage, OscPacket } from './oscCodec';
-
-export interface BridgeOscMessage {
-  type: 'osc';
-  address: string;
-  args: { type: string; value: unknown }[];
-}
-
-export interface BridgeMidiMessage {
-  type: 'midi';
-  bytes: number[];
-}
-
-export type BridgeMessage = BridgeOscMessage | BridgeMidiMessage;
+import type { OscArgument, OscMessage } from './oscCodec';
 
 const clamp7 = (v: number): number => Math.max(0, Math.min(127, Math.round(v)));
-
-/**
- * Übersetzt einen OSC-Pfad `/control/...` oder `/midi/...` in ein
- * transportagnostisches ControlEvent (für die Mapping-Engine).
- */
-export function oscPacketToControlEvents(packet: OscPacket, sourceDevice: string): ControlEvent[] {
-  const messages: OscMessage[] = packet.kind === 'bundle'
-    ? packet.elements.filter((p): p is OscMessage => p.kind === 'message')
-    : [packet];
-  const out: ControlEvent[] = [];
-  for (const m of messages) out.push(...oscMessageToControlEvents(m, sourceDevice));
-  return out;
-}
 
 export function oscMessageToControlEvents(m: OscMessage, sourceDevice: string): ControlEvent[] {
   // 1) App-Konvention /control/<kind>/<id>[/<value>[/<channel>]]
@@ -156,4 +130,4 @@ function secondNumber(args: OscArgument[]): number | undefined {
   return a && (a.type === 'f' || a.type === 'i' || a.type === 'd') ? (a as { value: number }).value : undefined;
 }
 
-export { nowMs };
+;

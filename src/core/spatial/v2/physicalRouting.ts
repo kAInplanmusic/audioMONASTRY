@@ -9,7 +9,7 @@ import { validateSpatialSceneV2 } from './model';
 import type { SpatialOutputCapabilities } from './outputPolicy';
 import { resolveSpatialOutput } from './outputPolicy';
 
-export interface SpatialPhysicalRoute {
+interface SpatialPhysicalRoute {
   speakerId: string;
   speakerIndex: number;
   deviceChannel: number;

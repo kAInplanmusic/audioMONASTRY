@@ -33,12 +33,11 @@ import {
   CONTRACT_BY_ID,
   signalTopology,
   mergeLatencyFrames,
-  compensationFrames,
 } from '../../plugins/pluginContract';
 import { pluginAudioChannels } from './pluginChannelMap';
 import type { IProcessingContext, IAudioPort } from './types';
 
-export const C0_CHANNELS = [
+const C0_CHANNELS = [
   'channel1', 'channel2', 'channel3', 'channel4',
   'channel5', 'channel6', 'channel7', 'channel8',
 ] as const;
@@ -49,7 +48,7 @@ export type C0Channel = (typeof C0_CHANNELS)[number];
  * Die Prozessor-Namen sind identisch mit `public/plugin-manifest.json`; dass
  * sie zum Vertrag passen, prueft `pluginManifestContract.test.ts`.
  */
-export const WORKLET_BINDING: Readonly<Record<string, string>> = {
+const WORKLET_BINDING: Readonly<Record<string, string>> = {
   eq: 'eq-processor',
   dsp: 'dsp-processor',
   master: 'mastering-processor',
@@ -57,7 +56,6 @@ export const WORKLET_BINDING: Readonly<Record<string, string>> = {
   spatial: 'spatial-processor',
   itSynth: 'itSynth-processor',
 };
-
 
 /** Kanal → Plugin-ID, direkt aus dem Vertrag (channel1 → drop, …). */
 function channelPluginOf(track: string): string {
@@ -379,7 +377,3 @@ export function c0ChannelOf(pluginId: string): C0Channel | null {
   return (tracks[0] as C0Channel) ?? null;
 }
 
-/** Kompensation eines Kanalpfades gegenüber der Referenz (Frames). */
-export function c0ChannelCompensation(channelPathFrames: number, reference: number): number {
-  return compensationFrames(channelPathFrames, reference);
-}

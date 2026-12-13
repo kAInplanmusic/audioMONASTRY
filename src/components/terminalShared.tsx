@@ -1,14 +1,9 @@
 import { useCallback, useRef, useState } from 'react';
-import type { ComponentType, ReactNode } from 'react';
-import { Play, Square, Wand2 } from 'lucide-react';
 import { moaAgent, type MoaStep } from '../core/ai/MoaAgent';
 import { requestDawPlan } from '../core/ai/clientDawExecutor';
 import { PLUGIN_COMMAND_IDS } from '../core/voice/pluginCommandRegistry';
 import { moaHistory } from '../core/ai/MoaHistory';
 import { routeModuleState } from '../core/pluginAudioRouter';
-import { audioEngine } from '../utils/audioEngine';
-import { webRTCManager } from '../utils/WebRTCManager';
-import type { PluginState } from '../plugins/types';
 import { exportPluginPreset, importPluginPreset, isPluginSettingsHolder } from '../utils/pluginSettings';
 import { pickUserTextFile, PRESET_FILE_TYPE, saveTextToUserFile } from '../utils/userExport';
 
@@ -102,27 +97,6 @@ export function useMoaRun({
   return { run, results, meta, busy, live };
 }
 
-export interface QuickAction {
-  label: string;
-  icon: ComponentType<{ className?: string }>;
-  run: () => void;
-}
-
-export function useQuickActions(run: (cmd: string) => void | Promise<void>): QuickAction[] {
-  // P0-1 (revidiert): PLAY/STOP gibt es ausschließlich für den mixerMONK-Halter
-  // (DJ). Alle anderen Plugins/User haben KEINE Transport-Kontrolle.
-  if (!webRTCManager.isMainOutOwner) {
-    return [
-      { label: 'KI-PATTERN', icon: Wand2, run: () => { void run('Erzeuge ein Techno-Pattern für den Sequencer und wende es an'); } },
-    ];
-  }
-  return [
-    { label: '▶ PLAY', icon: Play, run: () => { void audioEngine.play(); } },
-    { label: '⏹ STOP', icon: Square, run: () => { audioEngine.stop(); } },
-    { label: 'KI-PATTERN', icon: Wand2, run: () => { void run('Erzeuge ein Techno-Pattern für den Sequencer und wende es an'); } },
-  ];
-}
-
 // --------------------------------------------------------------------------- //
 // STORE-P1-001: Preset als Datei exportieren/importieren – für alle Plugins.
 // Ausnahme „eigene Presets" (AGENTS.md §2.2): nur per Nutzeraktion, Datei-
@@ -203,82 +177,3 @@ export const PluginPresetFileControls = ({ pluginId, name, ownedByMe, onImported
   );
 };
 
-// --------------------------------------------------------------------------- //
-// TerminalFrame: gemeinsamer Lock-Wrapper und Header.
-// Wird von RecorderTerminal und VoiceGenTerminal genutzt.
-// --------------------------------------------------------------------------- //
-
-type Accent = 'cyan' | 'indigo' | 'orange';
-
-const ACCENT = {
-  cyan: {
-    header: 'bg-linear-to-r from-cyan-900/20 to-[#111] border-b border-cyan-900/30',
-    iconBox: 'bg-cyan-500/20 border-cyan-500/50',
-    icon: 'text-cyan-400',
-    badge: 'text-cyan-400 border-cyan-500/30',
-  },
-  indigo: {
-    header: 'bg-linear-to-r from-indigo-900/20 to-[#111] border-b border-indigo-900/30',
-    iconBox: 'bg-indigo-500/20 border-indigo-500/50 shadow-[0_0_15px_rgba(99,102,241,0.3)]',
-    icon: 'text-indigo-400',
-    badge: 'text-indigo-400 border-indigo-500/30',
-  },
-  orange: {
-    header: 'bg-linear-to-r from-orange-900/20 to-[#111] border-b border-orange-900/30',
-    iconBox: 'bg-orange-500/20 border-orange-500/50 shadow-[0_0_15px_rgba(249,115,22,0.3)]',
-    icon: 'text-orange-400',
-    badge: 'text-orange-400 border-orange-500/30',
-  },
-} as const;
-
-export interface TerminalFrameProps {
-  pluginId: string;
-  moaPlaceholder: string;
-  title: string;
-  badge?: string;
-  icon: ComponentType<{ className?: string }>;
-  accent: Accent;
-  lockStatus: { active: boolean; lockedBy: string | null };
-  state: PluginState;
-  updateState: (s: PluginState) => void;
-  children: ReactNode;
-}
-
-export const TerminalFrame = ({
-  pluginId,
-  title,
-  badge,
-  icon: Icon,
-  accent,
-  lockStatus,
-  state,
-  updateState,
-  children,
-}: TerminalFrameProps) => {
-  const a = ACCENT[accent];
-  const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
-
-  return (
-    <div className={`w-full h-full flex flex-col bg-[#111] rounded-xl border ${lockStatus.active ? 'border-red-500' : 'border-neutral-800'} overflow-hidden text-neutral-300 font-sans shadow-2xl relative ${locked ? 'opacity-50 grayscale' : ''}`}>
-      <div className={`flex items-center justify-between px-6 py-4 ${a.header}`}>
-        <div className="flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-full ${a.iconBox} flex items-center justify-center border`}>
-            <Icon className={`w-5 h-5 ${a.icon}`} />
-          </div>
-          <div>
-            <h2 className="text-xl font-black tracking-widest text-neutral-100 uppercase flex items-center gap-2">
-              {title}{badge && <span className={`text-[10px] font-mono ${a.badge} border px-2 py-0.5 rounded-sm`}>{badge}</span>}
-            </h2>
-          </div>
-        </div>
-        <PluginPresetFileControls pluginId={pluginId} name={title} ownedByMe={lockStatus.active && lockStatus.lockedBy === webRTCManager.userId} className="bg-black text-white text-xs px-2 py-1 rounded" />
-        <select value={state} onChange={(e) => updateState(e.target.value as PluginState)} className="bg-black text-white text-xs p-1 rounded">
-          <option value="OFF">Aus</option>
-          <option value="AUTO_AI">KI-gesteuert</option>
-          <option value="PRO">An</option>
-        </select>
-      </div>
-      {children}
-    </div>
-  );
-};

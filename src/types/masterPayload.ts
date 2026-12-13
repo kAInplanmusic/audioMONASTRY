@@ -51,7 +51,7 @@ export const MASTER_PAYLOAD_LIMITS: MasterPayloadLimits = {
   maxSecondsPerTrack: 120,
 };
 
-export type MasterPayloadViolationCode = 'payload_too_large' | 'too_many_tracks' | 'track_too_long';
+type MasterPayloadViolationCode = 'payload_too_large' | 'too_many_tracks' | 'track_too_long';
 
 /** Messwerte, die Aufrufer liefern (Server: exakt aus dem Body, Client: über denselben Weg). */
 export interface MasterPayloadFacts {
@@ -64,7 +64,7 @@ export interface MasterPayloadFacts {
 }
 
 /** Ist-Werte, wie sie in Antwort und Logzeile stehen (nur Zahlen, keine Nutzdaten). */
-export interface MasterPayloadActual {
+interface MasterPayloadActual {
   bytes: number;
   tracks: number | null;
   longestTrackSeconds: number | null;

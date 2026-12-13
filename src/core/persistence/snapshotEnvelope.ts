@@ -33,7 +33,7 @@ type SnapshotMigration = (raw: RawRecord) => RawRecord | null;
  * Migrationskette: `version → Migration auf version + 1`.
  * v1: roher Zustand ohne Umschlag (Revision/Key/Zeitstempel fehlten).
  */
-export const SNAPSHOT_MIGRATIONS: Record<number, SnapshotMigration> = {
+const SNAPSHOT_MIGRATIONS: Record<number, SnapshotMigration> = {
   1: (raw) => {
     const revision = typeof raw.revision === 'number' && Number.isFinite(raw.revision) ? raw.revision : 0;
     return {
@@ -48,7 +48,7 @@ export const SNAPSHOT_MIGRATIONS: Record<number, SnapshotMigration> = {
 };
 
 /** Erzeugt den Idempotenz-Schlüssel eines Stands (stabil je Revision). */
-export function idempotencyKeyFor(revision: number, savedAt: number): string {
+function idempotencyKeyFor(revision: number, savedAt: number): string {
   return `rev-${revision}-${savedAt}`;
 }
 

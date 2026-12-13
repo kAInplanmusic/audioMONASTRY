@@ -74,7 +74,7 @@ export interface I420Packer {
   dispose(): void;
 }
 
-export function i420Supported(width: number, height: number): boolean {
+function i420Supported(width: number, height: number): boolean {
   return width > 0 && height > 0 && width % 4 === 0 && height % 2 === 0;
 }
 

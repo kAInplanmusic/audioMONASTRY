@@ -46,7 +46,7 @@ interface OrchestrateResult {
 interface AiOrchestratorOptions {
   endpointClient?: EndpointClient;
   sessionIdleTimeoutMs?: number;
-  jobMaxConcurrency?: ConstructorParameters<typeof JobManager>[0]['maxConcurrency'];
+  jobMaxConcurrency?: NonNullable<ConstructorParameters<typeof JobManager>[0]>['maxConcurrency'];
   /** AI-P1-002: Gesamtzahl gleichzeitiger Provider-Aufrufe. */
   jobRuntimeConcurrency?: number;
   /** AI-P1-002: Per-Job-Timeout (ms); 0 = kein Timeout. */

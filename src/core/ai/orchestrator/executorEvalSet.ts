@@ -94,7 +94,7 @@ export const MOCK_NOISE_VARIANTS = [
   'non-json-then-clean',
   'bare-array',
 ] as const;
-export type MockNoiseVariant = (typeof MOCK_NOISE_VARIANTS)[number];
+type MockNoiseVariant = (typeof MOCK_NOISE_VARIANTS)[number];
 
 function splitArgs(command: string): { name: string; args: string[] } {
   const open = command.indexOf('(');
@@ -103,7 +103,7 @@ function splitArgs(command: string): { name: string; args: string[] } {
 }
 
 /** Wendet die Fehlform auf die erwarteten Kommandos an (rein, deterministisch). */
-export function renderMockAnswer(expected: readonly ExecutorCommand[], variant: MockNoiseVariant, attempt: number): string {
+function renderMockAnswer(expected: readonly ExecutorCommand[], variant: MockNoiseVariant, attempt: number): string {
   const clean = JSON.stringify({ commands: expected });
   switch (variant) {
     case 'clean':

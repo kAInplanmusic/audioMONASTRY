@@ -17,7 +17,7 @@ export interface User {
   password: string; // Plain for test (in production: bcrypt hash)
 }
 
-export interface Session {
+interface Session {
   id: SessionId;
   userId: string;
   username: string;
@@ -27,7 +27,7 @@ export interface Session {
 }
 
 // 4 test accounts
-export const TEST_USERS: User[] = [
+const TEST_USERS: User[] = [
   { id: 'user-1', username: 'dj', role: 'dj', password: 'dj' },
   { id: 'user-2', username: 'producer', role: 'producer', password: 'producer' },
   { id: 'user-3', username: 'engineer', role: 'engineer', password: 'engineer' },
@@ -56,30 +56,3 @@ export function createSession(userId: string, username: string, role: UserRole):
   return id;
 }
 
-export function getSession(id: string): Session | undefined {
-  const session = TEST_SESSIONS.get(id);
-  if (!session) return undefined;
-  if (Date.now() > session.expiresAt) {
-    TEST_SESSIONS.delete(id);
-    return undefined;
-  }
-  return session;
-}
-
-export function validateSession(id: string): Session | null {
-  const session = getSession(id);
-  return session ?? null;
-}
-
-export function hasRole(sessionId: string, requiredRole: UserRole): boolean {
-  const session = getSession(sessionId);
-  if (!session) return false;
-  const roleOrder: UserRole[] = ['dj', 'producer', 'engineer', 'admin'];
-  const sessionRank = roleOrder.indexOf(session.role);
-  const requiredRank = roleOrder.indexOf(requiredRole);
-  return sessionRank >= requiredRank;
-}
-
-export function deleteAllSessions(): void {
-  TEST_SESSIONS.clear();
-}

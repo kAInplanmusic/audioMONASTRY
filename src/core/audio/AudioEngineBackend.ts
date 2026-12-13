@@ -14,7 +14,7 @@ import type { IAudioBackend } from '../../core/interfaces';
 
 const AE = audioEngine as any;
 
-export class AudioEngineBackend implements IAudioBackend {
+class AudioEngineBackend implements IAudioBackend {
   public readonly id = 'audio-engine-backend';
 
   init(): Promise<void> {

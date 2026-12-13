@@ -11,7 +11,7 @@
  *
  * Zusätzlich: Xonar-U7-Kanalzuordnung (8 Kanäle pro Gerät) für 1/3/4 Stück.
  */
-import { getSetup, SPATIAL_SETUPS, type SpatialSetup } from '../../utils/spatialMath';
+import { getSetup } from '../../utils/spatialMath';
 import { calculateSquarePerimeterSpeakers } from './v2/squareRoom';
 
 export interface RoomDimensions {
@@ -41,13 +41,6 @@ export interface RoomPlan {
   room: RoomDimensions;
   speakers: SpeakerPlacement[];
 }
-
-export const ROOM_PLAN_FAMILIES = [
-  { family: 12 as const, base: '12' },
-  { family: 16 as const, base: '16' },
-  { family: 18 as const, base: '18' },
-  { family: 24 as const, base: '24' },
-];
 
 /**
  * Square reference layout — uses EXACTLY the same algorithm and speaker IDs
@@ -92,22 +85,10 @@ export function planRoom(setupId: string, room: RoomDimensions): RoomPlan {
   };
 }
 
-/** Calculate square plans for 12/16/18/24 with 0..2 subwoofers. */
-export function planAllSetups(room: RoomDimensions): RoomPlan[] {
-  return SPATIAL_SETUPS
-    .filter((setup) => [12, 16, 18, 24].includes(setup.numChannels))
-    .map((setup) => planRoom(setup.id, room));
-}
-
 // ============================================================================
 // Xonar U7 – a channel-number PROPOSAL, not proof of synchronized devices.
 // ============================================================================
-export const XONAR_U7_CHANNELS = 8;
-export interface XonarDeviceAssignment {
-  deviceIndex: number;
-  deviceChannel: number; // 0..7 in each U7
-  channelName: string;
-}
+const XONAR_U7_CHANNELS = 8;
 export const XONAR_U7_CHANNEL_NAMES = ['FL', 'FR', 'C', 'LFE', 'RL', 'RR', 'SL', 'SR'];
 
 /** Reference mapping only. Reject insufficient device count, never wrap channels. */
@@ -134,4 +115,4 @@ export function isXonarU7(name: string): boolean {
   return /xonar|u7|asus/i.test(name);
 }
 
-export type { SpatialSetup };
+;

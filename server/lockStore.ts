@@ -47,7 +47,7 @@ export interface PluginLockRecord {
   renewals: number;
 }
 
-export interface LockAcquireResult {
+interface LockAcquireResult {
   ok: boolean;
   /** Nur bei `ok === false`: wer den Lock haelt. */
   lockedBy?: string;
@@ -55,7 +55,7 @@ export interface LockAcquireResult {
   record?: PluginLockRecord;
 }
 
-export type LockStoreKind = 'memory' | 'redis';
+type LockStoreKind = 'memory' | 'redis';
 
 /**
  * Der Vertrag, den Session-Laufzeit und Signaling benutzen. Alle Methoden sind

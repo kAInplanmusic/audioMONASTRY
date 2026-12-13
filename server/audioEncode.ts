@@ -22,7 +22,6 @@ import {
   AUDIO_EXPORT_FORMATS,
   exportFileName,
   exportFormatInfo,
-  type AudioExportFormat,
   type ExportFormatInfo,
 } from '../src/utils/audioExportFormats';
 import { execFile } from 'node:child_process';
@@ -41,7 +40,7 @@ export type AudioEncodeErrorCode = 'UNKNOWN_FORMAT' | 'EMPTY_INPUT' | 'NO_FFMPEG
 // Eine Quelle fuer Namen/Endungen/MIME-Typen: die UI-Auswahl (Terminal) und die
 // Auslieferung (diese Route) duerfen nicht auseinanderlaufen.
 export { AUDIO_EXPORT_FORMATS, exportFileName, exportFormatInfo };
-export type { AudioExportFormat, ExportFormatInfo };
+export type {  ExportFormatInfo };
 
 export class AudioEncodeError extends Error {
   readonly code: AudioEncodeErrorCode;
@@ -147,7 +146,7 @@ export function buildEncodeArgs(
 }
 
 /** ffmpeg-Binary wie in `server/visionShow.ts` (`FFMPEG_PATH` oder PATH). */
-export function ffmpegPath(): string {
+function ffmpegPath(): string {
   return (process.env.FFMPEG_PATH || '').trim() || 'ffmpeg';
 }
 

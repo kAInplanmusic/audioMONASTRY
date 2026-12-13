@@ -28,13 +28,13 @@ export interface V2FaultPort {
   postMessage(message: unknown): void;
 }
 
-export interface V2RenderErrorMessage {
+interface V2RenderErrorMessage {
   type: 'render-error';
   message: string;
   count: number;
 }
 
-export interface V2MessageErrorMessage {
+interface V2MessageErrorMessage {
   type: 'message-error';
   messageType: string;
   message: string;

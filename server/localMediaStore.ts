@@ -89,7 +89,7 @@ function describeCause(cause: unknown): string {
 }
 
 /** Reparatur-Hinweis je Problem – landet im Log UND im HTTP-Body. */
-export function localStorageProblemHint(problem: LocalStorageProblem): string {
+function localStorageProblemHint(problem: LocalStorageProblem): string {
   switch (problem) {
     case 'dir-unwritable':
       return 'AUDIOMONASTRY_MEDIA_DIR prüfen. Im Container läuft die App als `node` mit `read_only: true`; '
@@ -136,13 +136,13 @@ export class LocalStorageError extends Error {
 }
 
 /** Nur einfache Dateinamen – kein Pfad, keine Steuerzeichen. */
-export function safeMediaName(name: string): string | null {
+function safeMediaName(name: string): string | null {
   const base = String(name ?? '').trim();
   if (!/^[a-z0-9][a-z0-9._-]{0,150}$/i.test(base) || base.includes('..') || base === INDEX_FILE) return null;
   return base;
 }
 
-export function mediaUrlFor(fileName: string): string {
+function mediaUrlFor(fileName: string): string {
   return `/api/media/uploads/${encodeURIComponent(fileName)}`;
 }
 

@@ -52,9 +52,9 @@ export class OutboundUrlError extends Error {
 }
 
 /** Standard-Obergrenze fuer einen Audio-/Bild-Download (DA-011, 64 MiB). */
-export const DEFAULT_MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
+const DEFAULT_MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024;
 /** Standard-Anzahl erlaubter Redirect-Hops. */
-export const DEFAULT_MAX_REDIRECTS = 3;
+const DEFAULT_MAX_REDIRECTS = 3;
 
 /** Private/reservierte IPv4-Bereiche als [Basis, Praefixlaenge]. */
 const PRIVATE_IPV4_RANGES: ReadonlyArray<readonly [string, number]> = [
@@ -173,7 +173,7 @@ export function hostMatchesPattern(host: string, pattern: string): boolean {
 }
 
 /** Hosts aus `AUDIO_FETCH_ALLOWED_HOSTS` (Komma-getrennt). */
-export function configuredAudioHosts(): string[] {
+function configuredAudioHosts(): string[] {
   if (typeof process === 'undefined' || !process.env) return [];
   return String(process.env.AUDIO_FETCH_ALLOWED_HOSTS ?? '')
     .split(',')

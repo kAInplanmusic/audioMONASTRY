@@ -202,7 +202,7 @@ try {
   // Install passive timing after the player modules have loaded and before playback.
   await Promise.all(pages.map(page => page.evaluate(async () => {
     const state = (window as any).__r10;
-    const manager=(window as any).__webRTCManager;const ticket=manager.requestBackendMainTicket.bind(manager);manager.requestBackendMainTicket=async(...args)=>{const startWall=Date.now();try{return await ticket(...args);}finally{state.handshakes.push({phase:'ticket',plugin:args[1],startWall,endWall:Date.now()});}};
+    const manager=(window as any).__webRTCManager;const ticket=manager.requestBackendMainTicket.bind(manager);manager.requestBackendMainTicket=async(...args: any[])=>{const startWall=Date.now();try{return await ticket(...args);}finally{state.handshakes.push({phase:'ticket',plugin:args[1],startWall,endWall:Date.now()});}};
     state.clocks = []; state.ring = []; state.src = { calls: 0, totalMs: 0, maxMs: 0 };
     const enginePath = '/src/utils/audioEngine.ts'; const { audioEngine } = await import(enginePath);
     const srcPath = '/src/core/audio/backendMainResampler.ts'; const { BackendMainResampler } = await import(srcPath);
@@ -218,7 +218,7 @@ try {
     BackendMainSourceRing.prototype.read = function (channel: string, rate: number) {
       const h0=(Number(channel.slice(7))-1)*4;const before=Number(Atomics.load(this.header as Int32Array,h0+2))>>>0;const write=Number(Atomics.load(this.header as Int32Array,h0+1))>>>0;const start=performance.now();
       const block = read.call(this, channel, rate), now = Date.now();
-      if(block)state.taps.push({wall:now,channel,rate,frames:block.frameCount,timestamp:block.timestamp,readBefore:before,write,readAfter:Number(Atomics.load(this.header as Int32Array,h0+2))>>>0,readMs:performance.now()-start,nonzero:block.channels.some(c=>c.some(x=>x!==0))});
+      if(block)state.taps.push({wall:now,channel,rate,frames:block.frameCount,timestamp:block.timestamp,readBefore:before,write,readAfter:Number(Atomics.load(this.header as Int32Array,h0+2))>>>0,readMs:performance.now()-start,nonzero:block.channels.some((c: any)=>c.some((x: any)=>x!==0))});
       if (now - (last[channel] ?? 0) >= 500) {
         last[channel] = now; const h = (Number(channel.slice(7)) - 1) * 4;
         state.ring.push({ wall: now, channel, rate, available: !!block,

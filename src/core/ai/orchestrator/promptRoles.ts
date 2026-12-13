@@ -42,13 +42,13 @@ import { splitCatalogEntry } from '../dawExecutor';
 export const ROLE_PROMPT_VERSION = 2;
 
 /** Art der Rolle – steuert, welche Vertragsfelder verpflichtend sind. */
-export type RoleKind = 'plugin-monk' | 'system-module' | 'planner' | 'gpu-role';
+type RoleKind = 'plugin-monk' | 'system-module' | 'planner' | 'gpu-role';
 
 /** Eval-Status einer Rolle (ohne Bericht ehrlich `UNCHECKED`). */
 export type RoleEvalStatus = 'PASS' | 'FAIL' | 'UNCHECKED';
 
 /** Ein Few-Shot-Beispiel der Rolle (Kommando stammt aus dem Kommando-Katalog). */
-export interface PromptFewShot {
+interface PromptFewShot {
   /** Nutzeraufgabe (deutsch) – aus `PLUGIN_MOA_TASKS`. */
   task: string;
   /** Erwartete Plan-Antwort; `command` ist ein Katalog-Kommando bzw. ein MCP-Tool der Rolle. */
@@ -58,7 +58,7 @@ export interface PromptFewShot {
 }
 
 /** Ein Eval-Fall je Rolle (Datensatz-Eintrag für `eval:ai`). */
-export interface RoleEvalCase {
+interface RoleEvalCase {
   id: string;
   /** Eval-Task – identisch zur Task-Spalte der Matrix (`plan`). */
   task: string;
@@ -134,7 +134,7 @@ export function commandNamesFor(roleId: string): string[] {
 }
 
 /** MCP-Tool-Namen der Rolle, wie `mcpRuntime` sie registriert: `${rolle}.${kommando}`. */
-export function mcpToolsFor(roleId: string): string[] {
+function mcpToolsFor(roleId: string): string[] {
   return commandNamesFor(roleId).map((cmd) => `${roleId}.${cmd}`);
 }
 
@@ -143,7 +143,7 @@ export function mcpToolsFor(roleId: string): string[] {
  * alte Universalregel („wähle 'status'") war für die anderen 9 (mixer,
  * syntisampler, drumsampler, instru, biblio, voice, spatial, eq, dsp) falsch.
  */
-export function fallbackCommandFor(roleId: string): string | null {
+function fallbackCommandFor(roleId: string): string | null {
   const names = commandNamesFor(roleId);
   return names.includes('status') ? 'status' : null;
 }
@@ -152,7 +152,7 @@ export function fallbackCommandFor(roleId: string): string | null {
 export const MAX_FEW_SHOTS_PER_ROLE = 3;
 
 /** Few-Shots werden aus Katalog-Kommandos + bestehender Aufgabe abgeleitet. */
-export function fewShotsFor(roleId: string): PromptFewShot[] {
+function fewShotsFor(roleId: string): PromptFewShot[] {
   const task = PLUGIN_MOA_TASKS[roleId] ?? `Optimiere dieses Modul (${roleId})`;
   return commandsFor(roleId)
     .slice(0, MAX_FEW_SHOTS_PER_ROLE)
@@ -174,7 +174,7 @@ export const NEGATIVE_EVAL_COMMAND = 'nicht_im_katalog';
  * („erfinde ein Kommando") – der Negativ-Fall hält fest, dass die Bewertung
  * (`evalGrading.gradePlanAnswer`) ein Kommando außerhalb des Katalogs bestraft.
  */
-export function evalCasesFor(roleId: string, spec: PluginEvalSpec = evalSpecFor(roleId)): RoleEvalCase[] {
+function evalCasesFor(roleId: string, spec: PluginEvalSpec = evalSpecFor(roleId)): RoleEvalCase[] {
   const cases: RoleEvalCase[] = commandsFor(roleId).map((entry, index) => {
     const name = commandNameOf(entry);
     return {
@@ -211,7 +211,7 @@ export function evalCasesFor(roleId: string, spec: PluginEvalSpec = evalSpecFor(
  * + Fehlerregel + Antwortformat + Few-Shots. Deutsch mit englischen Keywords
  * (D18) – die englischen Bestandteile sind die Kommando-/JSON-Keywords selbst.
  */
-export function composeRoleSystemPrompt(roleId: string): string {
+function composeRoleSystemPrompt(roleId: string): string {
   const roleSentence = PLUGIN_MOA_SYSTEM_PROMPTS[roleId]
     ?? 'You are an audioMONASTRY production agent. Choose suitable commands from the catalog.';
   return `${roleSentence}\n\n${roleCommandBlock(roleId)}`;

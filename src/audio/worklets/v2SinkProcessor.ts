@@ -429,11 +429,22 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'sample-trigger':
           if (msg.channel) {
-            this.engine.triggerSample(msg.channel, { loop: msg.loop, rate: msg.rate, offset: msg.offset });
+            this.engine.triggerSample(msg.channel, { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd });
           }
           break;
         case 'sample-stop':
           if (msg.channel) this.engine.stopSample(msg.channel);
+          break;
+        case 'sample-rate':
+          if (msg.channel && typeof msg.rate === 'number') this.engine.setSampleRate(msg.channel, msg.rate);
+          break;
+        case 'sample-loop':
+          if (msg.channel) {
+            this.engine.setSampleLoop(
+              msg.channel,
+              typeof msg.loopStart === 'number' && typeof msg.loopEnd === 'number' ? { start: msg.loopStart, end: msg.loopEnd } : null,
+            );
+          }
           break;
         case 'synth-source':
           if (msg.channel && typeof msg.freq === 'number') {
@@ -502,7 +513,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           this.engine.configureSpatialSourceBus(null);
           break;
         case 'spatial-track-position':
-          try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position);}catch{/* invalid position */}
+          try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position!);}catch{/* invalid position */}
           break;
         case 'output-layout':
           if (typeof msg.layoutId === 'string') {

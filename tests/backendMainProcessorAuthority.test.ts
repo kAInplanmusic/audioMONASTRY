@@ -14,7 +14,7 @@ describe('Main processors consume existing authoritative state', () => {
     mode('PRO');
     expect(runtime.session.setPluginSettings(id, 'a', { backendMain: { gain: 0.5 } }).ok).toBe(true);
     expect(runtime.session.setPluginSettings(id, 'viewer', { backendMain: { gain: 2 } }).ok).toBe(false);
-    const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations);
+    const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations) as Record<string, NonNullable<ReturnType<typeof mainProcessorSnapshot>[keyof ReturnType<typeof mainProcessorSnapshot>]>>;
     const first = read()[id]; expect(first.active).toBe(true); expect(first.parameters.gain).toBe(0.5);
     const mixer = new BackendMainMixer(48000, read);
     const block = () => { mixer.enqueue('drop', mixer.frame, mixer.frame, pcm(1000000)); return mixer.mix(480); };
@@ -33,7 +33,7 @@ describe('Main processors consume existing authoritative state', () => {
     await runtime.acquirePluginLock(id, 'a');
     runtime.session.setPluginSettings(id, 'a', { backendMain: { gain: 0.5 } });
     const grant = runtime.delegations.start(id, 'a');
-    const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations);
+    const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations) as Record<string, NonNullable<ReturnType<typeof mainProcessorSnapshot>[keyof ReturnType<typeof mainProcessorSnapshot>]>>;
     const mixer = new BackendMainMixer(48000, read);
     expect(read()[id].active).toBe(true);
     mixer.enqueue('song', 0, 0, pcm(1000000)); expect(mixer.mix(480).pcm.some(Boolean)).toBe(true);

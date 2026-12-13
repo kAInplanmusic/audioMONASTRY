@@ -23,8 +23,6 @@ const MasteringOverlay = lazy(() => import('../components/MasteringOverlay').the
 const StemExtractorTerminal = lazy(() => import('../components/StemExtractorTerminal').then(m => ({ default: m.StemExtractorTerminal })));
 const SpatialScene = lazy(() => import('../components/SpatialScene').then(m => ({ default: m.SpatialScene })));
 const RecorderTerminal = lazy(() => import('../components/RecorderTerminal').then(m => ({ default: m.RecorderTerminal })));
-const PerformanceMonitorTerminal = lazy(() => import('../components/PerformanceMonitorTerminal').then(m => ({ default: m.PerformanceMonitorTerminal })));
-const AiMonkTerminal = lazy(() => import('../components/AiMonkTerminal').then(m => ({ default: m.AiMonkTerminal })));
 
 const ICON_MAP: Record<string, any> = {
   Sliders, Keyboard, Grid3X3, Box, Music, Speaker, Sparkles, Waves, 
@@ -73,17 +71,6 @@ const COMPONENT_MAP: Record<string, any> = {
   record: RecorderTerminal,
 };
 
-/** System-Module (bewusst außerhalb der 16er-Registry). */
-export const SYSTEM_MODULES = {
-  mastergraph: { name: 'mastergraphMONK', short: 'MGR', icon: 'Activity', component: null },
-  ai: { name: 'aiMONK', short: 'AI', icon: 'Bot', component: AiMonkTerminal },
-  perfor: { name: 'perforMONK', short: 'PRF', icon: 'Gauge', component: PerformanceMonitorTerminal },
-} as const;
-
-export function resolveComponent(id: string): any {
-  return COMPONENT_MAP[id];
-}
-
 const DEFAULT_PLUGIN_METADATA: Record<string, { name: string; short: string; icon: string }> = {
   mixer: { name: 'mixerMONK', short: 'MIX', icon: 'Sliders' },
   drop: { name: 'dropMONK', short: 'DRP', icon: 'Zap' },
@@ -106,7 +93,7 @@ const DEFAULT_PLUGIN_METADATA: Record<string, { name: string; short: string; ico
 const EXPECTED_PLUGIN_COUNT = 16;
 
 // Kanonische Adapter (ein Adapter pro kanonischer Plugin-ID).
-const pluginAdapters = createPluginAdapters();
+const pluginAdapters: Partial<Record<string, ReturnType<typeof createPluginAdapters>[keyof ReturnType<typeof createPluginAdapters>]>> = createPluginAdapters();
 
 const createFallbackRegistry = () =>
   Object.keys(COMPONENT_MAP).map((id) => {

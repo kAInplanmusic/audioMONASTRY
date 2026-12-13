@@ -489,4 +489,3 @@ export function PianoRoll({
   );
 }
 
-export default PianoRoll;

@@ -61,7 +61,7 @@ export interface SpatialProcessorSource {
 const SCRATCH_GAINS = { left: 0, right: 0 };
 
 /** Wie {@link azToStereoGains}, aber ohne Allokation (Hot-Path-Variante). */
-export function azToStereoGainsInto(azDeg: number, listenerRotDeg = 0): { left: number; right: number } {
+function azToStereoGainsInto(azDeg: number, listenerRotDeg = 0): { left: number; right: number } {
   const az = azDeg - listenerRotDeg;
   const rad = (az * Math.PI) / 180;
   SCRATCH_GAINS.left = Math.cos((rad + Math.PI / 2) / 2);

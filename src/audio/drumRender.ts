@@ -22,7 +22,7 @@ export function makeNoiseBuffer(ctx: BaseAudioContext, seconds: number, sr: numb
 }
 
 /** Baut den nativen WebAudio-Graph eines Drum-Sounds (Offline-Render). */
-export function buildDrumGraph(
+function buildDrumGraph(
   off: OfflineAudioContext,
   out: GainNode,
   sound: DrumSoundPreset,

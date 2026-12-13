@@ -20,7 +20,7 @@
  */
 
 /** Schlüssel (oder Präfixe mit `*`), die nur im Arbeitsspeicher leben. */
-export const MEMORY_ONLY_KEYS: readonly string[] = [
+const MEMORY_ONLY_KEYS: readonly string[] = [
   'moa-log-*', // Assistenten-Verlauf je Plugin (Anzeige)
   'audiomonastry_audit_log', // lokale Audit-Kopie (der Server auditiert selbst)
   'audiomonastry_error_log', // Fehler-Warteschlange für die Telemetrie

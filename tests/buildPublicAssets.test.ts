@@ -90,12 +90,15 @@ describe('planAssetCopy', () => {
   it('ist im npm-Build verdrahtet', () => {
     const pkg = JSON.parse(readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
     expect(pkg.scripts.build).toContain('scripts/build-public-assets.mjs');
-    // Reihenfolge: erst Vite (dist/ anlegen), dann Worklets (schreiben public/
-    // UND dist/ frisch), dann die Assets – sonst ueberschreibt die Kopie die
-    // frisch gebauten Worklets mit alten aus public/.
+    // Reihenfolge: Worklets zuerst (ihre SHA-256 bettet vite.config.ts ins
+    // Bundle ein), dann Vite (leert dist/), dann Worklets erneut (schreiben
+    // public/ UND dist/ frisch, deterministisch dieselben Bytes), dann die
+    // Assets – sonst ueberschreibt die Kopie die frisch gebauten Worklets mit
+    // alten aus public/.
     const build = pkg.scripts.build as string;
-    expect(build.indexOf('vite build')).toBeLessThan(build.indexOf('build-worklets.mjs'));
-    expect(build.indexOf('build-worklets.mjs')).toBeLessThan(build.indexOf('build-public-assets.mjs'));
+    expect(build.indexOf('build-worklets.mjs')).toBeLessThan(build.indexOf('vite build'));
+    expect(build.indexOf('vite build')).toBeLessThan(build.lastIndexOf('build-worklets.mjs'));
+    expect(build.lastIndexOf('build-worklets.mjs')).toBeLessThan(build.indexOf('build-public-assets.mjs'));
   });
 
   it('ersetzt eine Alt-Kopie durch einen relativen Symlink und kopiert den Rest', async () => {

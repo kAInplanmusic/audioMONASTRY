@@ -70,13 +70,6 @@ export function entryButton(page: Page) {
   return page.getByRole('button', { name: /Studio betreten|audioMONASTRY starten/i });
 }
 
-/** Studio betreten und auf die Navigation warten. */
-export async function enterStudio(page: Page): Promise<void> {
-  await page.goto('/');
-  await entryButton(page).click();
-  await expect(navButton(page, 'MIX')).toBeVisible({ timeout: 15_000 });
-}
-
 /** Bekannte Umgebungsfehler (Tone.js Worklet-Blob-Polyfills im Headless-Chromium). */
 const IGNORED_PAGEERRORS = [
   "Unexpected token 'export'",

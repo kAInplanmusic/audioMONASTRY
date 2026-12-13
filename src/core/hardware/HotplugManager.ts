@@ -14,12 +14,7 @@ export interface HardwareDevice {
   connected: boolean;
 }
 
-export interface HardwareState {
-  deviceId: string;
-  state: Record<string, unknown>;
-}
-
-export type HotplugEventKind = 'CONNECTED' | 'DISCONNECTED' | 'CHANGED' | 'RECONNECTED';
+type HotplugEventKind = 'CONNECTED' | 'DISCONNECTED' | 'CHANGED' | 'RECONNECTED';
 
 export interface HotplugEvent {
   kind: HotplugEventKind;

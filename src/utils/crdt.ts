@@ -105,13 +105,3 @@ export class CrdtClockMerger {
   }
 }
 
-/** Vorgeschlagene Nachrichtenstruktur über DataChannel (CRDT-bewusst). */
-export interface CrdtSyncMessage {
-  type: 'CLOCK_SYNC' | 'PLUGIN_STATE_UPDATE';
-  stamp: [number, number];         // Lamport-Zeit, Peer
-  masterTime?: number;             // CLOCK_SYNC
-  masterBpm?: number;
-  pluginId?: string;               // PLUGIN_STATE_UPDATE
-  state?: unknown;
-  revision?: number;
-}

@@ -157,4 +157,3 @@ export const PianoRollTerminal: React.FC<PianoRollTerminalProps> = React.memo(
 
 PianoRollTerminal.displayName = 'PianoRollTerminal';
 
-export default PianoRollTerminal;

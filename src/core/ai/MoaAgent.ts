@@ -194,7 +194,7 @@ export function correctionPromptFor(failures: MoaStepResult[]): string {
 }
 
 /** Zeitlimit um eine Zusage; laeuft die Zeit ab, gibt es eine klare Meldung. */
-export async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
@@ -215,7 +215,7 @@ export async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Pr
  * konfigurierbarem Preis. Das Ergebnis ist ausdruecklich als Schaetzung markiert
  * (`estimated: true`) - so wird es auch angezeigt.
  */
-export function estimateLlmCostUsd(req: LlmRequest, res: LlmCompletion): number {
+function estimateLlmCostUsd(req: LlmRequest, res: LlmCompletion): number {
   const perThousand = envNumber('AI_AGENT_COST_PER_1K_USD', 0.0002);
   const chars = String(req.prompt ?? '').length + String(res?.text ?? '').length;
   return Number(((chars / 4 / 1000) * perThousand).toFixed(6));
@@ -226,7 +226,7 @@ export function estimateLlmCostUsd(req: LlmRequest, res: LlmCompletion): number 
  * (2026-09-18): ein haengender LLM-Aufruf liess den Agent-Lauf endlos in
  * 'running' stehen - ohne Limit gibt es weder Ergebnis noch Abbruchgrund.
  */
-export const DEFAULT_PLAN_TIMEOUT_MS = 45_000;
+const DEFAULT_PLAN_TIMEOUT_MS = 45_000;
 
 /**
  * Env-Wert lesen, OHNE im Browser zu crashen: `process` gibt es dort nicht, und

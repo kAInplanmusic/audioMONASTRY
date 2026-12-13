@@ -61,14 +61,14 @@ export const AI_MAX_FLEET_EUR_PER_HOUR = Math.min(8, envNumber('AI_MAX_FLEET_EUR
 export const AI_MAX_STORAGE_EUR_PER_MONTH = envNumber('AI_MAX_STORAGE_EUR_PER_MONTH', 5);
 
 /** Harte Obergrenze der Hetzner-Server (Rollen app/sfu/ai/master/edge). */
-export const AI_MAX_HETZNER_SERVERS = envNumber('AI_MAX_HETZNER_SERVERS', 5);
+const AI_MAX_HETZNER_SERVERS = envNumber('AI_MAX_HETZNER_SERVERS', 5);
 
 /**
  * Zielband der laufenden Flottenkosten (EUR/h) — weicher Korridor unterhalb der
  * harten Grenze `AI_MAX_FLEET_EUR_PER_HOUR`. Oberhalb `max` soll die Flotte
  * gedrosselt werden, ohne die harte Grenze zu reißen.
  */
-export const AI_TARGET_FLEET_EUR_PER_HOUR = { min: 5, max: 7.5 } as const;
+const AI_TARGET_FLEET_EUR_PER_HOUR = { min: 5, max: 7.5 } as const;
 
 /**
  * Erfahrungswert der laufenden Hetzner-Kosten aller fünf Rollen (app/sfu/ai/
@@ -136,7 +136,7 @@ export function resetBudgetLimits(): AiBudgetLimits {
  * (Bild-/Video-Generierung) und fallen danach per `idleTimeout` auf Null zurück.
  * Alle übrigen Rollen laufen bei "AI an" voll (kein Lazy-Load).
  */
-export const AI_VISUAL_ROLES = [
+const AI_VISUAL_ROLES = [
   'imageHq',
   'videoReal',
   'videoAbstract',
@@ -204,19 +204,6 @@ export function assertGpuEndpointBudget(): void {
   }
 }
 
-/** Wirft, wenn die Hetzner-Serverzahl die Konstitution überschreitet. */
-export function assertHetznerServerBudget(count: number): void {
-  if (!Number.isInteger(count) || count < 0) {
-    throw new Error(`Hetzner-Serverzahl muss eine nicht-negative Ganzzahl sein (erhielt: ${count}).`);
-  }
-  if (count > getBudgetLimits().maxHetznerServers) {
-    throw new Error(
-      `Hetzner-Flotte ${count} Server übersteigt die Konstitution von ${getBudgetLimits().maxHetznerServers} Servern ` +
-        `(app/sfu/ai/master/edge) — siehe SSOT.md (Kapitel 4.0).`,
-    );
-  }
-}
-
 /** Summe der Erfahrungswerte für einen Satz aktiver Rollen (EUR/h). */
 export function estimateFleetEurPerHour(active: readonly GpuEndpointRole[]): number {
   return active.reduce((sum, role) => sum + (FLEET_ROLE_EUR_PER_HOUR[role] ?? 0), 0);
@@ -253,7 +240,7 @@ export function assertStorageBudget(monthlyEur: number): void {
 }
 
 /** Ist-Stand eines Budgets inkl. Bewertung gegen Grenze und Zielband. */
-export interface BudgetCheck {
+interface BudgetCheck {
   /** Ist-Wert (EUR/h bzw. EUR/Monat). */
   value: number;
   /** Harte Grenze aus den Laufzeit-Limits. */
@@ -339,9 +326,6 @@ export const VAST_48GB_USD_PER_HOUR = {
   serverlessFlex: { A40: 1.22, L40S: 1.75 },
 } as const;
 
-export type ResidentBilling = keyof typeof VAST_48GB_USD_PER_HOUR;
-export type ResidentGpu = 'A40' | 'L40S';
-
 /** Nutzbarer VRAM je 48-GB-Karte: Budget minus Sicherheitsmarge (model_manifest.json). */
 export const RESIDENT_USABLE_VRAM_GB = 42;
 
@@ -349,7 +333,7 @@ export const RESIDENT_USABLE_VRAM_GB = 42;
  * Ein dauerhaft residentes Modell. `vramGb` = Gewichte (+ eingebaute Textencoder),
  * GESCHÄTZT (aus HF-Parameterzahlen bzw. Manifest) – keine A40-Messung (FLEET-P1-011).
  */
-export interface ResidentModel {
+interface ResidentModel {
   id: string;
   vramGb: number;
   license: string;
@@ -368,13 +352,10 @@ export interface ResidentModel {
 }
 
 /** Zusätzlich reservierter VRAM ohne eigenes Modell (z. B. vLLM-KV-Cache), geschätzt. */
-export interface ResidentReserve {
+interface ResidentReserve {
   id: string;
   vramGb: number;
 }
-
-/** Modelle, die auf zwei residenten Pods bewusst separat vorgeladen werden. */
-export const AI_RESIDENT_SHARED_MODELS = ['acestep-v15-shared'] as const;
 
 /** Rollen ohne GPU-Instanz: Visuals entstehen aus vorhandenem Material (Betreiber 2026-10-07). */
 
@@ -645,26 +626,3 @@ export function residentVramGb(instance: ResidentInstance): number {
   return models + (instance.reserves ?? []).reduce((sum, r) => sum + r.vramGb, 0);
 }
 
-/** Kosten der residenten Flotte in EUR/h für eine Abrechnungsart und GPU-Klasse. */
-export function estimateResidentFleetEurPerHour(
-  billing: ResidentBilling,
-  gpu: ResidentGpu,
-  instances: number = AI_RESIDENT_FLEET.length,
-): number {
-  return VAST_48GB_USD_PER_HOUR[billing][gpu as keyof (typeof VAST_48GB_USD_PER_HOUR)[typeof billing]] * USD_TO_EUR * instances;
-}
-
-/** Wirft, wenn die residente Flotte den AI-Aufpreis (4 €/h) sprengt. */
-export function assertResidentFleetBudget(
-  billing: ResidentBilling,
-  gpu: ResidentGpu,
-  instances: number = AI_RESIDENT_FLEET.length,
-): void {
-  const total = estimateResidentFleetEurPerHour(billing, gpu, instances);
-  if (total > AI_MAX_AI_EUR_PER_HOUR) {
-    throw new Error(
-      `AI-Flotte ${instances}× ${gpu} (${billing}) kostet ${total.toFixed(2)} €/h und übersteigt ` +
-        `das AI-Budget von ${AI_MAX_AI_EUR_PER_HOUR} €/h.`,
-    );
-  }
-}

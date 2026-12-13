@@ -36,7 +36,7 @@ export interface PluginSettingsTransport {
   clearTimer(handle: unknown): void;
 }
 
-export const PLUGIN_SETTINGS_DEBOUNCE_MS = 250;
+const PLUGIN_SETTINGS_DEBOUNCE_MS = 250;
 
 const isPlainObject = (v: unknown): v is PluginSettings => !!v && typeof v === 'object' && !Array.isArray(v);
 

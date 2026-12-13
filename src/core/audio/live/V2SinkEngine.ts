@@ -47,6 +47,8 @@ import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVo
 export interface V2SinkMessage {
   type: 'test-tone' | 'gain-db' | 'pan' | 'master-gain' | 'transport' | 'pattern'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
+    /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
+    | 'sample-rate' | 'sample-loop'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
     | 'master-eq' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
@@ -95,6 +97,9 @@ export interface V2SinkMessage {
   loop?: boolean;
   rate?: number;
   offset?: number;
+  /** DJ-Deck-Loop-Bereich in Sekunden (`sample-trigger`, `sample-loop`). */
+  loopStart?: number;
+  loopEnd?: number;
   /**
    * RT-AUDIT-P1-010: `sfz-regions` – im Main-Thread geparste Regionen-Tabelle;
    * `sources` kommen per Transfer. Kein SFZ-Text mehr im Audio-Thread.
@@ -169,6 +174,12 @@ export interface V2SampleTriggerOptions {
    * sample-genau am Step statt am Blockanfang. Default 0.
    */
   startSample?: number;
+  /**
+   * Loop-Bereich in Sekunden (nur mit `loop`). Fehlt er oder ist
+   * `loopEnd <= loopStart`, schleift die ganze Datei wie bisher.
+   */
+  loopStart?: number;
+  loopEnd?: number;
 }
 
 interface V2LoadedSample {
@@ -193,6 +204,9 @@ interface V2SamplePlaybackState extends V2LoadedSample {
   pendingPosition: number;
   pendingLoop: boolean;
   pendingRate: number;
+  /** Loop-Bereich in Source-Samples; loopEnd <= loopStart = ganze Datei. */
+  loopStart: number;
+  loopEnd: number;
 }
 
 /** Konfigurierbare Synthese-/Step-Quelle je Kanal (Synth-Source-Registry). */
@@ -581,6 +595,8 @@ export class V2SinkEngine {
       state.right = loaded.right;
       state.sourceRate = loaded.sourceRate;
       state.position = 0;
+      state.loopStart = 0;
+      state.loopEnd = 0;
     } else {
       this.samplePlayback.set(channel, {
         ...loaded,
@@ -592,6 +608,8 @@ export class V2SinkEngine {
         pendingPosition: 0,
         pendingLoop: false,
         pendingRate: 1,
+        loopStart: 0,
+        loopEnd: 0,
       });
     }
   }
@@ -622,7 +640,49 @@ export class V2SinkEngine {
     state.pendingPosition = Math.min(state.left.length - 1, Math.round(offsetSec * state.sourceRate));
     state.pendingLoop = Boolean(options?.loop);
     state.pendingRate = Math.max(0.25, Math.min(4, options?.rate ?? 1));
+    this.applyLoopRegion(state, options?.loopStart, options?.loopEnd);
     return true;
+  }
+
+  /**
+   * DJ-Deck: Rate einer (laufenden oder ausstehenden) Sample-Wiedergabe
+   * ändern, ohne die Position zu verschieben. Greift ab dem nächsten Block.
+   */
+  setSampleRate(channel: V2Channel, rate: number): boolean {
+    const state = this.samplePlayback.get(channel);
+    if (!state || !Number.isFinite(rate)) return false;
+    const r = Math.max(0.25, Math.min(4, rate));
+    state.rate = r;
+    state.pendingRate = r;
+    return true;
+  }
+
+  /**
+   * DJ-Deck: Loop-Bereich (Sekunden) setzen bzw. mit `null` lösen. Eine
+   * laufende Wiedergabe schleift sofort im Bereich bzw. läuft danach weiter.
+   */
+  setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null): boolean {
+    const state = this.samplePlayback.get(channel);
+    if (!state) return false;
+    const on = loop !== null && Number.isFinite(loop.start) && Number.isFinite(loop.end) && loop.end > loop.start;
+    state.loop = on;
+    state.pendingLoop = on;
+    if (on) this.applyLoopRegion(state, loop!.start, loop!.end);
+    else { state.loopStart = 0; state.loopEnd = 0; }
+    return true;
+  }
+
+  private applyLoopRegion(state: V2SamplePlaybackState, startSec?: number, endSec?: number): void {
+    const len = state.left.length;
+    if (startSec === undefined || endSec === undefined || !(endSec > startSec)) {
+      state.loopStart = 0;
+      state.loopEnd = 0;
+      return;
+    }
+    const a = Math.max(0, Math.min(len, Math.round(startSec * state.sourceRate)));
+    const b = Math.max(0, Math.min(len, Math.round(endSec * state.sourceRate)));
+    state.loopStart = a;
+    state.loopEnd = b > a ? b : 0;
   }
 
   /** Stoppt die Sample-Wiedergabe eines Kanals. */
@@ -956,6 +1016,10 @@ export class V2SinkEngine {
         outL[i] = 0;
         if (outR) outR[i] = 0;
         continue;
+      }
+      // DJ-Deck-Loop-Bereich: sample-genau zurück an den Anfang des Bereichs.
+      if (state.loop && state.loopEnd > state.loopStart && state.position >= state.loopEnd) {
+        state.position = state.loopStart + ((state.position - state.loopStart) % (state.loopEnd - state.loopStart));
       }
       let idx = Math.floor(state.position);
       if (idx >= lenL) {

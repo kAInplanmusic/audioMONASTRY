@@ -30,7 +30,7 @@ import { AiProviderError, type AiProviderId, type AiTask } from './types';
 
 export type PodJobClass = 'tts' | 'sfx' | 'default' | 'lego';
 
-export const POD_JOB_PRIORITY: Readonly<Record<PodJobClass, number>> = {
+const POD_JOB_PRIORITY: Readonly<Record<PodJobClass, number>> = {
   tts: 0,
   sfx: 1,
   default: 2,
@@ -40,7 +40,7 @@ export const POD_JOB_PRIORITY: Readonly<Record<PodJobClass, number>> = {
 /** Fehlercode eines zugunsten von TTS unterbrochenen LEGO-Jobs. */
 export const PREEMPTED_CODE = 'PREEMPTED_BY_TTS';
 
-export const PREEMPTED_MESSAGE =
+const PREEMPTED_MESSAGE =
   'LEGO-Auftrag zugunsten einer Sprachausgabe (TTS) unterbrochen. Es wurde nichts gespeichert und nichts berechnet – bitte erneut starten.';
 
 /** Abbruchgrund, an dem der Provider eine Unterbrechung erkennt. */
@@ -65,7 +65,7 @@ export function classifyPodJob(task: AiTask, model?: string, input?: unknown): P
 }
 
 /** Slots je Pod: voice 1 (Pod arbeitet seriell), sonst unbegrenzt. */
-export function podQueueSlots(pod: PodRoleId): number {
+function podQueueSlots(pod: PodRoleId): number {
   const fallback = pod === 'voice' ? 1 : Number.POSITIVE_INFINITY;
   const raw = envNumber(`AI_POD_QUEUE_SLOTS_${pod.toUpperCase()}`, fallback);
   return Number.isFinite(raw) && raw >= 1 ? Math.floor(raw) : fallback;

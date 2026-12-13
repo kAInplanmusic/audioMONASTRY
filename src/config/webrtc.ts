@@ -78,15 +78,6 @@ export const rtcConfig: RTCConfiguration = {
   rtcpMuxPolicy: 'require',
 };
 
-// Hilfskonstrukt: erlaubt späteren Add-TURN zur Laufzeit (z.B. nach
-// erfolgreichem Handshake-Backoff), falls ICE über die anfängliche
-// Konfiguration nicht durchkommt.
-export function addTurnServer(turn: IceServer): void {
-  const cfg = rtcConfig as { iceServers?: IceServer[] };
-  if (!cfg.iceServers) cfg.iceServers = [];
-  cfg.iceServers.push(turn);
-}
-
 /**
  * COLLAB-P0-003: holt die autoritative ICE-Konfiguration vom Server
  * (`GET /api/webrtc-config`, inkl. kurzlebiger TURN-Credentials) und übernimmt

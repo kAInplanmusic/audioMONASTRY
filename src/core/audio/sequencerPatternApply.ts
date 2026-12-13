@@ -35,9 +35,9 @@ export const MAX_PATTERN_SLOTS = 4;
 /** Gültige Rastergrößen des Sequencers. */
 const VALID_STEP_LENGTHS = [16, 32];
 
-export type PatternMatrix = Record<string, boolean[]>;
+type PatternMatrix = Record<string, boolean[]>;
 
-export interface ApplyPatternsDetail {
+interface ApplyPatternsDetail {
   patterns?: PatternMatrix;
   synthNotes?: number[];
   bpm?: number;

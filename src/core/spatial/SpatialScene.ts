@@ -208,4 +208,3 @@ export class SpatialScene {
   }
 }
 
-export const spatialScene = new SpatialScene();

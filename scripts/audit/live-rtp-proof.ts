@@ -131,7 +131,7 @@ try {
         const playback = document.createElement('audio');
         playback.muted = true; document.body.appendChild(playback);
         let source: MediaStreamAudioSourceNode | null = null;
-        manager.onRemoteStream = stream => {
+        manager.onRemoteStream = (stream: any) => {
           (window as any).remoteDeliveryCount = ((window as any).remoteDeliveryCount ?? 0) + 1;
           playback.srcObject = stream;
           void playback.play().catch(error => { (window as any).playbackError = String(error.name); });

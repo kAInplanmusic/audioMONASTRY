@@ -13,7 +13,6 @@ import {
 } from '../../data/instrumentSynths';
 import {
   AcousticDef, InstrumentCategory, InstrumentDefinition,
-  categoryOf,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -42,7 +41,7 @@ function toAcousticDef(p: InstrumentPatch): AcousticDef {
   };
 }
 
-export const ACOUSTIC_INSTRUMENTS: AcousticDef[] = INSTRUMENT_PATCHES.map(toAcousticDef);
+const ACOUSTIC_INSTRUMENTS: AcousticDef[] = INSTRUMENT_PATCHES.map(toAcousticDef);
 
 // ---------------------------------------------------------------------------
 // 2) Synthese-Instrumente aus der NEXT-GEN-Spec
@@ -138,5 +137,5 @@ export function catalogStats(): Record<InstrumentCategory, number> {
   return out;
 }
 
-export { categoryOf };
-export type { InstrumentPatch };
+;
+;

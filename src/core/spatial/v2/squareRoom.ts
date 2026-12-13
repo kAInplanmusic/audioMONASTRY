@@ -9,7 +9,7 @@ import type { SpatialRoomV2, SpatialSpeakerV2, SpatialVec2 } from './model';
 
 export type SquareSpeakerCount = 12 | 16 | 18 | 24;
 export const SQUARE_SPEAKER_COUNTS: readonly SquareSpeakerCount[] = [12, 16, 18, 24] as const;
-export const SOUND_SPEED_MPS = 343.2;
+const SOUND_SPEED_MPS = 343.2;
 
 export interface SquareSpeakerCalibration {
   id: string;

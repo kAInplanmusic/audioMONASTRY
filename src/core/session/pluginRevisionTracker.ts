@@ -41,14 +41,14 @@ export interface PluginRevisionTrackerOptions {
   maxPendingLocalWrites?: number;
 }
 
-export interface PluginRevisionState {
+interface PluginRevisionState {
   /** Zuletzt vom Server bestaetigte Revision fuer dieses Plugin (0 = nie gesehen). */
   revision: number;
   /** Eigene, noch nicht bestaetigte Schreibvorgaenge (in Flug). */
   pendingLocalWrites: number;
 }
 
-export type PluginWriteRejection =
+type PluginWriteRejection =
   | { action: 'retry'; baseRevision: number }
   | { action: 'give-up'; baseRevision: number; reason: 'retries-exhausted' };
 

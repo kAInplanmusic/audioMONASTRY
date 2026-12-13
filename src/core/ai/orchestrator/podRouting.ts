@@ -12,7 +12,7 @@ export type PodRoleId = (typeof POD_ROLE_IDS)[number];
 
 export type FleetMode = 'serverless' | 'pods';
 
-export const POD_PORT = 8000;
+const POD_PORT = 8000;
 
 function env(name: string): string {
   if (typeof process === 'undefined' || !process.env) return '';
@@ -57,7 +57,7 @@ export function isAiGenerationTask(task: AiTask | undefined): boolean {
  * `ACE_STEP_BASE_MODEL` in musicContextTools.ts (Test prüft Gleichheit).
  */
 export const LEGO_BASE_MODEL = 'acestep-v15-xl-base';
-export const LEGO_ACE_TASKS: readonly string[] = ['lego', 'extract', 'complete'];
+const LEGO_ACE_TASKS: readonly string[] = ['lego', 'extract', 'complete'];
 
 function aceTaskOf(input: unknown): string {
   if (!input || typeof input !== 'object') return '';

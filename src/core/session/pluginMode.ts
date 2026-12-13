@@ -22,7 +22,7 @@ export interface ModeLock {
   lockedBy?: string | null;
 }
 
-export const MIXER_ID = 'mixer';
+const MIXER_ID = 'mixer';
 
 /** Halter des Plugins laut Lock, sonst `null`. */
 export function pluginOwnerOf(lock: ModeLock | undefined): string | null {

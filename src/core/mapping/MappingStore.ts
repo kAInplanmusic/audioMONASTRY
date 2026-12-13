@@ -10,13 +10,13 @@ import { largeGetJson, largeSetJson } from '../../utils/indexedDB';
 
 const MAPPINGS_KEY = 'audiomonastry_control_mappings';
 
-export interface MappingBundle {
+interface MappingBundle {
   version: 1;
   rules: MappingRule[];
   exportedAt?: number;
 }
 
-export class MappingStore {
+class MappingStore {
   private engine = new MappingEngine();
   private loaded = false;
 

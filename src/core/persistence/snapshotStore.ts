@@ -60,7 +60,7 @@ export function fnv1aHex(input: string): string {
   return `fnv-${(h >>> 0).toString(16).padStart(8, '0')}`;
 }
 
-export function defaultSnapshotId(now: number, revision: number): string {
+function defaultSnapshotId(now: number, revision: number): string {
   return `${now.toString(36)}-${revision.toString(36)}`;
 }
 

@@ -4,7 +4,7 @@ import type { TrackType } from '../../types';
 export function ownActiveMonitorTracks(
   userId: string,
   states: Readonly<Record<string, string>>,
-  locks: Readonly<Record<string, { active?: boolean; lockedBy?: string } | undefined>>,
+  locks: Readonly<Record<string, { active?: boolean; lockedBy?: string | null } | undefined>>,
   hasOwnDelegation: (pluginId: string) => boolean = () => false,
 ): TrackType[] {
   if (!userId) return [];

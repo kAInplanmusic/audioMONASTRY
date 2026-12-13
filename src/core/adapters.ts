@@ -8,22 +8,18 @@
  * Hardware-Adapter (WebMIDI/HID/OSC) erzeugen sowohl das Legacy-
  * `ControlMessage` als auch das transportagnostische `ControlEvent`.
  */
-import { webRTCManager } from '../utils/WebRTCManager';
+
 import {
-  calculateChannelPan, calculateHRTF, getSetup,
-} from '../utils/spatialMath';
-import { workerPool } from './workers/WorkerPool';
-import {
-  AIBackendKind, AIResult, AudioSignal, ComputeMode, ControlEvent,
-  ControlMessage, IAudioBackend, IAIRuntime, IComputeBackend, IComputeJob,
-  IHardwareAdapter, ISpatialRenderer, SpatialSource, ITransport, TransportMode,
+  AIBackendKind, AIResult, ControlEvent,
+  ControlMessage, IAIRuntime,
+  IHardwareAdapter,
 } from './interfaces';
 import {
   MidiStreamParser, midiEventToControlMessage,
   encodeControlMessage,
 } from './hardware/midiCodec';
 // Rückwärtskompatibler Re-Export (Funktionen liegen jetzt im MIDI-Codec).
-export { midiEventToControlMessage, encodeControlMessage } from './hardware/midiCodec';
+;
 import {
   HidReportDescriptor, HidReportField, HidReportType,
   extractHidReportValues, encodeHidOutputReport,
@@ -34,41 +30,6 @@ import {
 import { controlMessageToEvent, nowMs } from './hardware/controlEvent';
 
 // ---------------------------------------------------------------------------
-// 1.1.6 · WebRTCTransport  (Referenz für ITransport)
-// ---------------------------------------------------------------------------
-export class WebRTCTransport implements ITransport {
-  readonly id = 'webrtc';
-  readonly mode: TransportMode = 'p2p';
-  private _onMessage: (payload: unknown, fromPeerId: string) => void = () => {};
-  private _onPeerJoin: (peerId: string) => void = () => {};
-  private _onPeerLeave: (peerId: string) => void = () => {};
-  private _unsubscribeData: (() => void) | null = null;
-
-  onMessage: ITransport['onMessage'] = (cb) => { this._onMessage = cb; };
-  onPeerJoin: ITransport['onPeerJoin'] = (cb) => { this._onPeerJoin = cb; };
-  onPeerLeave: ITransport['onPeerLeave'] = (cb) => { this._onPeerLeave = cb; };
-
-  async connect(_sessionId: string, _userId: string): Promise<void> {
-    // Der WebRTCManager ist bereits per WebSocket-Signaling verdrahtet.
-    // Multi-Listener (F2-Fix): eigener Listener statt Single-Slot-Überschreiben.
-    this._unsubscribeData = webRTCManager.addDataChannelListener((payload) => this._onMessage(payload, 'peer'));
-  }
-  disconnect(): void {
-    this._unsubscribeData?.();
-    this._unsubscribeData = null;
-  }
-
-  broadcast(payload: unknown): void { webRTCManager.sendData(payload); }
-  sendTo(_peerId: string, payload: unknown): void { webRTCManager.sendData(payload); }
-
-  syncClock(): void {
-    // Das bestehende Clock-Sync-/PLL-Protokoll läuft über WebRTCManager peering.
-  }
-}
-
-export const webRTCTransport = new WebRTCTransport();
-
-// ---------------------------------------------------------------------------
 // 1.1.2 · AIRuntime  (Referenz für IAIRuntime – mit Fallback-Kette)
 // ---------------------------------------------------------------------------
 /**
@@ -76,7 +37,7 @@ export const webRTCTransport = new WebRTCTransport();
  * (stemMONK, voiceMONK, biblioMONK) hängen hier an; der Referenz-Fallback ist
  * deterministisch, damit die App ohne Backend-Fachwissen verwendbar bleibt.
  */
-export class AIRuntime implements IAIRuntime {
+class AIRuntime implements IAIRuntime {
   readonly id = 'ai-default';
 
   canRun(_kind: AIBackendKind, _task: string): boolean { return true; }
@@ -95,98 +56,9 @@ export class AIRuntime implements IAIRuntime {
 export const aiRuntime = new AIRuntime();
 
 // ---------------------------------------------------------------------------
-// 1.1.3 · ComputeBackend  (Referenz für IComputeBackend)
-// ---------------------------------------------------------------------------
-/**
- * Trennt Live- (kurz, vorhersagbar, auf Main-Thread erlaubt) von Offline-
- * (lang, in Web-Worker ausgelagert) Jobs. So blockiert eine schwere Offline-
- * Analyse den Audio-Thread/Echtzeitpfad nie.
- */
-export class ComputeBackend implements IComputeBackend {
-  readonly id = 'compute-default';
-
-  async submit<T, R>(job: IComputeJob<T>): Promise<R> {
-    if (job.mode === 'live') {
-      // Live: synchron/leicht – direkt im Main-Thread ausführen.
-      return await this.runLocal(job);
-    }
-    // Offline: in den echten Web-Worker-Pool auslagern (blockiert nie den
-    // Main-/Audio-Thread); schlägt das fehl, Fallback auf lokale Ausführung.
-    try {
-      const r = await workerPool.submit<unknown, unknown>(job.task, job.input);
-      return r as R;
-    } catch {
-      return await this.runLocal(job);
-    }
-  }
-
-  private async runLocal<T, R>(job: IComputeJob<T>): Promise<R> {
-    const fn = ComputeBackend.registry[job.task];
-    if (!fn) throw new Error(`Compute-Task nicht registriert: ${job.task}`);
-    return fn(job.input) as Promise<R>;
-  }
-
-  private static registry: Record<string, (input: unknown) => unknown> = {};
-
-  /** Registriert eine (typischerweise lokal importierte) rechenintensive Funktion. */
-  static registerTask(task: string, fn: (input: unknown) => unknown | Promise<unknown>): void {
-    ComputeBackend.registry[task] = fn as (input: unknown) => unknown;
-  }
-}
-
-export const computeBackend = new ComputeBackend();
-
-// ---------------------------------------------------------------------------
-// 1.1.4 · SpatialRenderer  (Referenz für ISpatialRenderer)
-// ---------------------------------------------------------------------------
-/**
- * Wrappt die bestehende spatialMath-Mehrkanal-/HRTF-Berechnung hinter ein
- * objektbasiertes, renderer-unabhängiges Interface.
- */
-export class SpatialRenderer implements ISpatialRenderer {
-  readonly id = 'spatial-default';
-  private setupId = '10.0';
-  private sources = new Map<string, SpatialSource>();
-
-  setSource(src: SpatialSource): void { this.sources.set(src.id, src); }
-
-  setSetup(setupId: string): void { this.setupId = setupId; }
-
-  getSetup(): string { return this.setupId; }
-
-  render(signal: AudioSignal, source: SpatialSource): AudioSignal {
-    const setup = getSetup(this.setupId);
-    const pan = calculateChannelPan(source.x, source.y, this.setupId);
-    // HRTF für Stereo-/Binaural-Feinfühlung (ILD).
-    const hrtf = calculateHRTF(source.x, source.y, signal.sampleRate);
-
-    // Mono-Downmix des Eingangs als Basis.
-    const mono = new Float32Array(signal.channelData[0]?.length ?? 0);
-    for (const ch of signal.channelData) {
-      for (let i = 0; i < Math.min(mono.length, ch.length); i++) mono[i] += ch[i] ?? 0;
-    }
-    for (let i = 0; i < mono.length; i++) mono[i] /= Math.max(1, signal.channelData.length);
-
-    const out: Float32Array[] = [];
-    const nCh = Math.max(2, setup.numChannels);
-    for (let c = 0; c < nCh; c++) {
-      const g = pan.channels[c] ?? 0;
-      const buf = new Float32Array(mono.length);
-      for (let i = 0; i < mono.length; i++) buf[i] = mono[i] * g;
-      out.push(buf);
-    }
-    void hrtf; // HRTF-Anteil fließt über spatialMath-Panning ein
-    return { channelData: out, sampleRate: signal.sampleRate };
-  }
-}
-
-export const spatialRenderer = new SpatialRenderer();
-
-
-// ---------------------------------------------------------------------------
 // 1.1.5 · WebMIDIAdapter  (Referenz für IHardwareAdapter)
 // ---------------------------------------------------------------------------
-export class WebMIDIAdapter implements IHardwareAdapter {
+class WebMIDIAdapter implements IHardwareAdapter {
   readonly id = 'webmidi';
   private _onControl: (msg: ControlMessage) => void = () => {};
   private _onControlEvent: (ev: ControlEvent) => void = () => {};
@@ -283,7 +155,6 @@ export class WebMIDIAdapter implements IHardwareAdapter {
     }
   }
 }
-
 
 export const webMIDIAdapter = new WebMIDIAdapter();
 
@@ -385,7 +256,7 @@ export function fieldsFromWebHidCollections(collections: WebHidCollection[] | un
   };
 }
 
-export class HIDAdapter implements IHardwareAdapter {
+class HIDAdapter implements IHardwareAdapter {
   readonly id = 'hid';
 
   private _onControl: (msg: ControlMessage) => void = () => {};
@@ -505,7 +376,7 @@ export const hidAdapter = new HIDAdapter();
 // ---------------------------------------------------------------------------
 // 1.1.5 · OSCAdapter – echter OSC-Codec (UDP via Server-Bridge/WS-Transport)
 // ---------------------------------------------------------------------------
-export class OSCAdapter implements IHardwareAdapter {
+class OSCAdapter implements IHardwareAdapter {
   readonly id = 'osc';
 
   private ws: WebSocket | null = null;
@@ -618,42 +489,4 @@ export class OSCAdapter implements IHardwareAdapter {
 
 export const oscAdapter = new OSCAdapter();
 
-// ---------------------------------------------------------------------------
-// Zentraler Factory/Registry (für künftiges Hot-Swapping)
-// ---------------------------------------------------------------------------
-export interface Backends {
-  audio: IAudioBackend;
-  ai: IAIRuntime;
-  compute: IComputeBackend;
-  spatial: ISpatialRenderer;
-  hardware: IHardwareAdapter;
-  transport: ITransport;
-}
-
-/**
- * Baut die Standard-Suite von Backends (Audio wird lazy geladen).
- * @param opts.transport 'p2p' (Standard) | 'sfu' – wählt den Kollaborations-
- *   Transport. SFU skaliert für 10+ Benutzer (Mediasoup), P2P ist der Default.
- */
-export async function createBackends(opts?: { transport?: 'p2p' | 'sfu' }): Promise<Backends> {
-  const { webAudioBackend } = await import('./WebAudioBackend');
-  let transport: ITransport = webRTCTransport;
-  if (opts?.transport === 'sfu') {
-    try {
-      const { sfuTransport } = await import('./transport/MediasoupTransport');
-      transport = sfuTransport;
-    } catch {
-      transport = webRTCTransport; // SFU deployment nicht verfügbar → P2P-Fallback
-    }
-  }
-  return {
-    audio: webAudioBackend,
-    compute: computeBackend,
-    hardware: webMIDIAdapter,
-    spatial: spatialRenderer,
-    ai: aiRuntime,
-    transport,
-  };
-}
-
-export type { ComputeMode };
+;

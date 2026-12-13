@@ -15,26 +15,10 @@
 import { INSTRUMENT_CATALOG } from './catalog';
 import type { InstrumentDefinition } from './types';
 
-export const MAX_MIDI_PROGRAM = 127;
+const MAX_MIDI_PROGRAM = 127;
 
 /** Programmnummer (0..127) → Instrument-ID. */
-export const INSTRUMENT_PROGRAM_MAP: ReadonlyMap<number, number> = buildProgramMap();
-
-/** Instrument-ID → Programmnummer (0..127). */
-export const INSTRUMENT_TO_PROGRAM: ReadonlyMap<number, number> = (() => {
-  const m = new Map<number, number>();
-  INSTRUMENT_PROGRAM_MAP.forEach((instrumentId, program) => m.set(instrumentId, program));
-  return m;
-})();
-
-/** Flache Tabelle für UI/Registry-Anzeigen (Programm → Instrument). */
-export const PROGRAM_CHANGE_TABLE: { program: number; instrumentId: number; name: string }[] =
-  INSTRUMENT_CATALOG.map((def) => ({
-    program: INSTRUMENT_TO_PROGRAM.get(def.id) ?? -1,
-    instrumentId: def.id,
-    name: def.name,
-  })).filter((row) => row.program >= 0)
-    .sort((a, b) => a.program - b.program);
+const INSTRUMENT_PROGRAM_MAP: ReadonlyMap<number, number> = buildProgramMap();
 
 function buildProgramMap(): Map<number, number> {
   const programToId = new Map<number, number>();
@@ -75,7 +59,3 @@ export function getInstrumentByProgram(program: number): InstrumentDefinition | 
   return INSTRUMENT_CATALOG.find((def) => def.id === id);
 }
 
-/** Liefert die Programmnummer zu einer Instrument-ID (oder `undefined`). */
-export function getProgramForInstrument(id: number): number | undefined {
-  return INSTRUMENT_TO_PROGRAM.get(id);
-}

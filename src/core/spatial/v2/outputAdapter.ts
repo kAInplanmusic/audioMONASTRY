@@ -3,7 +3,7 @@
  * No AudioWorklet, browser or USB-specific assumptions leak into DSP.
  * An adapter is activated only after explicit channel and clock validation.
  */
-export type SpatialOutputTransport='virtual'|'alsa'|'pipewire'|'network'|'custom';
+type SpatialOutputTransport='virtual'|'alsa'|'pipewire'|'network'|'custom';
 export type SpatialChannelCount=12|16|24|32;
 export interface SpatialOutputCapabilities {
   id:string;

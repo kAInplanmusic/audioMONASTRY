@@ -13,6 +13,7 @@
  * Nichts davon landet auf dem Gerät: der Ring lebt nur im Arbeitsspeicher, beim
  * Capture geht das WAV über `addSample` auf den Server.
  */
+import { WorkletIntegrityError, addVerifiedModule } from '../audio/workletIntegrity';
 import {
   CAPTURE_CHANNELS,
   CAPTURE_HEADER_LENGTH,
@@ -20,14 +21,14 @@ import {
   readCaptureRing,
 } from './captureRing';
 
-export const CAPTURE_TAP_PROCESSOR = 'capture-tap-processor';
-export const CAPTURE_TAP_WORKLET_URL = '/worklets/captureTapProcessor.js';
-export const CAPTURE_SECONDS = 60;
+const CAPTURE_TAP_PROCESSOR = 'capture-tap-processor';
+const CAPTURE_TAP_WORKLET_URL = '/worklets/captureTapProcessor.js';
+const CAPTURE_SECONDS = 60;
 /**
  * Sicherheitsreserve im Ring: beim Auslesen von 60 s darf der Audio-Thread
  * weiterschreiben, ohne den ältesten gelesenen Abschnitt zu überholen.
  */
-export const CAPTURE_GUARD_SECONDS = 1;
+const CAPTURE_GUARD_SECONDS = 1;
 
 /** Was der Abgriff vom V2-Sink braucht (V2LiveSink erfüllt das). */
 export interface CaptureSink {
@@ -62,7 +63,7 @@ const loadedContexts = new WeakSet<BaseAudioContext>();
  * Startet den Audio-Abgriff. Liefert `null`, wenn SAB/AudioWorklet fehlen oder
  * der Knoten nicht erzeugt werden kann.
  */
-export async function startAudioCapture(
+async function startAudioCapture(
   ctx: AudioContext,
   sink: CaptureSink,
   seconds = CAPTURE_SECONDS,
@@ -71,8 +72,12 @@ export async function startAudioCapture(
   if (!ctx || typeof ctx.audioWorklet?.addModule !== 'function') return null;
   if (!loadedContexts.has(ctx)) {
     try {
-      await ctx.audioWorklet.addModule(CAPTURE_TAP_WORKLET_URL);
+      await addVerifiedModule(ctx.audioWorklet, CAPTURE_TAP_WORKLET_URL);
     } catch (e) {
+      if (e instanceof WorkletIntegrityError) {
+        console.error('[capture]', e.message);
+        return null;
+      }
       console.warn('[capture] Worklet-Modul nicht geladen (wird als bereits geladen behandelt):', e);
     }
     loadedContexts.add(ctx);

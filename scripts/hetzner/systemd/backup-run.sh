@@ -6,7 +6,7 @@
 # scripts/hetzner/install-backup-timer.sh) und ruft scripts/backup.sh im
 # App-Verzeichnis auf: lokales tar.gz in $BACKUP_DIR (Default
 # /var/backups/audiomonastry, Rotation dort 14 Tage) plus – wenn moeglich – die
-# Off-Site-Kopie ueber scripts/r2-backup.mjs.
+# Off-Site-Kopie ueber scripts/r2-backup-run.sh (Host-node oder App-Image).
 #
 # Off-Site ist BEST EFFORT, aber NIE ein stiller No-Op: fehlen Zugangsdaten
 # (BACKUP_S3_*/HOS_S3_*/CFS3_*/CFR2_*) oder die Node-Abhaengigkeit
@@ -56,11 +56,11 @@ offsite_reason=""
 if [[ "$OFFSITE" == "1" ]]; then
   if [[ -z "${BACKUP_S3_ACCESS_KEY:-}${HOS_S3_ACCESS_KEY:-}${CFS3_ACCESS_KEY:-}${CFR2_ACCESS_KEY_ID:-}" ]]; then
     offsite_reason="keine Backup-S3-Zugangsdaten (BACKUP_S3_*/HOS_S3_*/CFS3_*/CFR2_*) in $APP_DIR/.env oder der Unit-Umgebung"
-  elif ! command -v node >/dev/null 2>&1; then
-    offsite_reason="node fehlt auf diesem Knoten (Off-Site laeuft ueber scripts/r2-backup.mjs)"
-  elif ! node -e "require.resolve('@aws-sdk/client-s3')" >/dev/null 2>&1; then
-    offsite_reason="@aws-sdk/client-s3 fehlt in $APP_DIR (npm ci noetig) - off-site sonst vom Build-Rechner fahren"
+  elif ! offsite_runner="$(bash scripts/r2-backup-run.sh --check 2>/dev/null)"; then
+    # Host-node fehlt in der Regel; dann laeuft r2-backup.mjs im App-Image.
+    offsite_reason="weder node mit @aws-sdk/client-s3 noch das App-Image (R2_BACKUP_IMAGE) fuer scripts/r2-backup-run.sh"
   else
+    log "Off-Site-Weg: $offsite_runner."
     offsite_ready=1
   fi
   [[ "$offsite_ready" == "1" ]] || log "OFFSITE UEBERSPRUNGEN: $offsite_reason."

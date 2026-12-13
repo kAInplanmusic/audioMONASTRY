@@ -61,7 +61,7 @@ import express from 'express';
 import type { Express } from 'express';
 
 /** Zaehler, die server.ts besitzt; hier werden sie gelesen und fortgeschrieben. */
-export interface OpsMetrics {
+interface OpsMetrics {
   requests: number;
   errors: number;
   latencyMsSum: number;
@@ -84,7 +84,7 @@ export interface OpsMetrics {
 }
 
 /** Ein Eintrag des serverseitigen Audit-Logs (P4-2). */
-export interface AuditLogEntry {
+interface AuditLogEntry {
   ts: string;
   userId: string;
   role: string;

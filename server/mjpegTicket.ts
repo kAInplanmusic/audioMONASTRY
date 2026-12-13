@@ -33,7 +33,7 @@ import { createHash, randomBytes } from 'node:crypto';
 export const DEFAULT_MJPEG_TICKET_TTL_MS = 30_000;
 /** Harte Obergrenze — ein Ticket ist kein Dauerzugang. */
 export const MAX_MJPEG_TICKET_TTL_MS = 60_000;
-export const MIN_MJPEG_TICKET_TTL_MS = 1_000;
+const MIN_MJPEG_TICKET_TTL_MS = 1_000;
 /** Obergrenze offener Tickets (Speicherschutz gegen Issue-Flooding). */
 export const MAX_MJPEG_TICKETS = 512;
 /** 32 Zufallsbytes -> 43 Zeichen base64url. */
@@ -43,8 +43,8 @@ const MAX_TICKET_INPUT = 128;
 /** Session-Kennzeichen: identischer Zeichenvorrat wie src/core/session/sessionIdentity.ts. */
 const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:-]{3,63}$/;
 
-export type MjpegTicketSubjectKind = 'session' | 'ip';
-export type MjpegTicketRejection = 'unknown' | 'expired' | 'used' | 'subject-mismatch';
+type MjpegTicketSubjectKind = 'session' | 'ip';
+type MjpegTicketRejection = 'unknown' | 'expired' | 'used' | 'subject-mismatch';
 export type MjpegTicketVerdict = 'ok' | MjpegTicketRejection;
 
 export interface MjpegTicketSubject {
