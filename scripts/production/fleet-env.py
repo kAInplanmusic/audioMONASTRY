@@ -9,8 +9,11 @@ registry credentials: AI_MODE=off for the Generalprobe.
 """
 import json
 import os
+import base64
 import secrets
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 DOMAIN = 'audiomonastry.de'
@@ -27,6 +30,17 @@ def mask(value):
         print('::add-mask::' + value, flush=True)
 
 
+def seal(value, recipient_b64):
+    """Encrypt value to an RSA public key (base64 PEM); only its holder can read it."""
+    with tempfile.NamedTemporaryFile('wb', suffix='.pem') as pem:
+        pem.write(base64.b64decode(recipient_b64))
+        pem.flush()
+        out = subprocess.run(['openssl', 'pkeyutl', '-encrypt', '-pubin', '-inkey', pem.name,
+                              '-pkeyopt', 'rsa_padding_mode:oaep', '-pkeyopt', 'rsa_oaep_md:sha256'],
+                             input=value.encode(), capture_output=True, check=True).stdout
+    return base64.b64encode(out).decode()
+
+
 def write(path, values):
     for key, value in values.items():
         if '\n' in value:
@@ -41,7 +55,13 @@ def main():
     if not token:
         raise SystemExit('FLEET_ENV_MISSING:HETZNER_PRODUCTION_TOKEN')
     if not str(provider.get('STUDIO_ACCESS_TOKEN') or '').strip():
-        raise SystemExit('FLEET_ENV_MISSING:STUDIO_ACCESS_TOKEN (im Secret AUDIO_PROD_PROVIDER_ENV)')
+        recipient = os.environ.get('STUDIO_TOKEN_RECIPIENT', '').strip()
+        if not recipient:
+            raise SystemExit('FLEET_ENV_MISSING:STUDIO_ACCESS_TOKEN (im Secret AUDIO_PROD_PROVIDER_ENV)')
+        provider['STUDIO_ACCESS_TOKEN'] = secrets.token_hex(32)
+        mask(provider['STUDIO_ACCESS_TOKEN'])
+        print(json.dumps({'studioTokenGenerated': True,
+                          'studioTokenSealed': seal(provider['STUDIO_ACCESS_TOKEN'], recipient)}), flush=True)
 
     generated = {}
     for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET'):

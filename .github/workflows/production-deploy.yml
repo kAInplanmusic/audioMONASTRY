@@ -7,6 +7,10 @@ on:
         type: choice
         options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down]
         default: inspect
+      token_recipient:
+        description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
+        required: false
+        default: ''
 permissions:
   contents: read
 concurrency:
@@ -69,6 +73,7 @@ jobs:
       FLEET_TYPE_MEDIA: cpx32
       FLEET_TYPE_EDGE: cx23
       LOCATION: nbg1
+      STUDIO_TOKEN_RECIPIENT: ${{ inputs.token_recipient }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: SSH-Schluessel bereitstellen
