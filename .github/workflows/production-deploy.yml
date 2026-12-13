@@ -110,7 +110,7 @@ jobs:
           test -n "$APP_IP" || { echo "app-1 laeuft nicht"; exit 1; }
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$APP_IP"
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
-          $SSH 'cd /opt/audiomonastry && grep -vE "^LEGAL_[A-Z_]+=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && docker compose up -d --no-build --no-deps --force-recreate audiomonastry'
+          $SSH 'cd /opt/audiomonastry && grep -vE "^LEGAL_[A-Z_]+=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
           for i in $(seq 1 30); do code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/impressum || true); [ "$code" = 200 ] && break; sleep 5; done
           echo "Impressum HTTP $code"
           curl -fsS https://audiomonastry.de/impressum | grep -q "$(python3 -c "import json,os;print(json.loads(os.environ['LEGAL_JSON'])['LEGAL_NAME'])")" && echo "Impressum enthaelt den Namen"
