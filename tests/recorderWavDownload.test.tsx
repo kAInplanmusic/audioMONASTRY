@@ -48,6 +48,7 @@ vi.mock('../src/utils/userExport', async (orig) => ({
 
 import { RecorderTerminal } from '../src/components/RecorderTerminal';
 import { encodeWavFromChannels } from '../src/utils/wavEncode';
+import { parseWav } from '../src/utils/recordingDownload';
 
 afterEach(() => {
   cleanup();
@@ -80,6 +81,10 @@ describe('recordMONK – WAV-Download', () => {
     expect(fetchMock).toHaveBeenCalledWith(`/api/media/uploads/${sampleId.id}.wav`, { cache: 'no-store' });
     const [blob, fileName] = saveBlob.mock.calls[0] as unknown as [Blob, string];
     expect(fileName).toMatch(/^Chain_Bounce_.*\.wav$/);
-    expect(new Uint8Array(await blob.arrayBuffer())).toEqual(new Uint8Array(wav));
+    // J1: Standardformat 24 Bit (TPDF-Dither) – 16-Bit-Server-Take wird neu kodiert.
+    const parsed = parseWav(await blob.arrayBuffer());
+    expect(parsed?.format).toBe('pcm24');
+    expect(parsed?.sampleRate).toBe(48000);
+    expect(Math.abs((parsed?.channels[0][1] ?? 0) - 0.1)).toBeLessThan(1e-4);
   });
 });
