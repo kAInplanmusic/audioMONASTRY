@@ -61,6 +61,7 @@ class WebRTCManager {
   private lastSessionEndpoints: unknown = null;
   private outputBusyListeners = new Set<() => void>();
   private pluginSettingsListeners = new Set<(msg: any) => void>();
+  private pluginUndoStateListeners = new Set<(msg: any) => void>();
   private storeUpdateListeners = new Set<(msg: any) => void>();
   // IDEA-2026-10-07-A-F1: Capture-Relay (Eingaben an den Capture-Halter, gespiegelter Vorschlag).
   private captureRelayListeners = new Set<(msg: unknown) => void>();
@@ -605,6 +606,11 @@ class WebRTCManager {
     this.socket.on('plugin-lock', (data: any) => this.pluginLockListeners.forEach((l) => l(data)));
     this.socket.on('output-busy', () => this.outputBusyListeners.forEach((l) => l()));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
+    this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
+    this.socket.on('plugin-undo-states', (data: any) => {
+      if (!Array.isArray(data?.states)) return;
+      for (const state of data.states) this.pluginUndoStateListeners.forEach((l) => l(state));
+    });
     this.socket.on('store-update', (data: any) => this.storeUpdateListeners.forEach((l) => l(data)));
     this.socket.on('capture-relay', (data: unknown) => this.captureRelayListeners.forEach((l) => l(data)));
     this.socket.on('session-endpoints', (data: any) => {
@@ -1311,12 +1317,18 @@ class WebRTCManager {
 
   /** Sendet Undo-Anfrage für ein Plugin an den Server. */
   public sendPluginUndo(pluginId: string): void {
-    this.socket?.emit('plugin-undo', { pluginId });
+    this.socket?.emit('plugin-undo', { pluginId, delegationGeneration: this.delegationExecution.get(pluginId)?.generationId });
   }
 
   /** Sendet Redo-Anfrage für ein Plugin an den Server. */
   public sendPluginRedo(pluginId: string): void {
-    this.socket?.emit('plugin-redo', { pluginId });
+    this.socket?.emit('plugin-redo', { pluginId, delegationGeneration: this.delegationExecution.get(pluginId)?.generationId });
+  }
+
+  /** Paket H: Verlaufsstand (Anzahl, nächste Schritte) je Plugin vom Server. */
+  public onPluginUndoState(cb: (msg: any) => void): () => void {
+    this.pluginUndoStateListeners.add(cb);
+    return () => { this.pluginUndoStateListeners.delete(cb); };
   }
 
   public onPluginLock(cb: (msg: any) => void): () => void {

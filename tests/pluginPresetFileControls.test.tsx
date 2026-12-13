@@ -26,6 +26,7 @@ vi.mock('../src/utils/WebRTCManager', () => ({
     sendPluginSettings: (pluginId: string, settings: unknown) => sent.push({ pluginId, settings }),
     onSessionState: () => () => undefined,
     onPluginSettings: () => () => undefined,
+    onPluginUndoState: () => () => undefined,
   },
 }));
 vi.mock('../src/core/ai/MoaAgent', () => ({ moaAgent: {} }));

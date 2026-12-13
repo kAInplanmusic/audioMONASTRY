@@ -1,120 +1,77 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { isPluginSettingsHolder, readPluginSettings } from '../utils/pluginSettings';
+import { useEffect, useState, useCallback } from 'react';
+import { flushPluginSettings, isPluginSettingsHolder } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
-import type { UndoEntry, UndoRedoState, UndoEntryKind } from '../core/undoRedo';
-
-const UNDO_REDO_META_KEY = '__undoRedo';
 
 /**
- * Client-seitiger Hook für Undo/Redo.
- * Liest die History aus den Plugin-Settings (Meta-Key `__undoRedo`)
- * und abonniert Änderungen via WebRTC.
- *
- * Die eigentlichen Undo/Redo-Operationen werden an den Server delegiert
- * (Server führt `undoRedo.undo/redo` aus und broadcastet den neuen Stand).
+ * Client-Hook für Undo/Redo (Paket H). Der Verlauf liegt ausschließlich auf
+ * dem Server (`server/pluginUndoHistory.ts`); der Client kennt nur die
+ * Zusammenfassung (Anzahl und Bezeichnung des nächsten Schritts) und sendet
+ * `plugin-undo` / `plugin-redo`. Das Ergebnis kommt als normales
+ * Settings-Update an alle Nutzer der Session.
  */
-function readHistory(pluginId: string): UndoRedoState {
-  const settings = readPluginSettings<Record<string, unknown>>(pluginId);
-  const meta = settings?.[UNDO_REDO_META_KEY] as UndoRedoState | undefined;
-  return meta ?? { past: [], future: [] };
+export interface UndoSummary {
+  pluginId: string;
+  undoCount: number;
+  redoCount: number;
+  undoLabel: string | null;
+  redoLabel: string | null;
 }
 
+const EMPTY = (pluginId: string): UndoSummary => ({ pluginId, undoCount: 0, redoCount: 0, undoLabel: null, redoLabel: null });
+
+// Nur Arbeitsspeicher; Quelle der Wahrheit ist der Server.
+const summaries = new Map<string, UndoSummary>();
+const listeners = new Set<(summary: UndoSummary) => void>();
+
+webRTCManager.onPluginUndoState((msg: Partial<UndoSummary> | null) => {
+  const pluginId = typeof msg?.pluginId === 'string' ? msg.pluginId : '';
+  if (!pluginId) return;
+  const summary: UndoSummary = {
+    pluginId,
+    undoCount: Number(msg?.undoCount) || 0,
+    redoCount: Number(msg?.redoCount) || 0,
+    undoLabel: typeof msg?.undoLabel === 'string' ? msg.undoLabel : null,
+    redoLabel: typeof msg?.redoLabel === 'string' ? msg.redoLabel : null,
+  };
+  summaries.set(pluginId, summary);
+  listeners.forEach((l) => l(summary));
+});
+
 export function useUndoRedo(pluginId: string) {
-  // History pro Plugin; beim Plugin-Wechsel wird sie neu gelesen (State-Ableitung
-  // während des Renderns statt setState im Effect).
-  const [history, setHistory] = useState(() => ({ pluginId, state: readHistory(pluginId) }));
-  const undoRedoState = history.pluginId === pluginId ? history.state : readHistory(pluginId);
-  if (history.pluginId !== pluginId) setHistory({ pluginId, state: undoRedoState });
-  const setUndoRedoState = useCallback(
-    (state: UndoRedoState) => setHistory({ pluginId, state }),
-    [pluginId],
-  );
-  // Echter Halterstatus aus dem zentralen Lock (vorher: jeder Nutzer mit
-  // userId galt als Halter, der Prüf-Timer war leer).
+  const [state, setState] = useState<UndoSummary>(() => summaries.get(pluginId) ?? EMPTY(pluginId));
+  const summary = state.pluginId === pluginId ? state : (summaries.get(pluginId) ?? EMPTY(pluginId));
   const [isHolder, setIsHolder] = useState(() => isPluginSettingsHolder(pluginId));
-  const userIdRef = useRef(webRTCManager.userId);
-
-  // Änderungen von anderen Usern / Server empfangen
-  useEffect(() => {
-    const unsubscribe = webRTCManager.onPluginSettings((msg: { pluginId?: unknown; settings?: unknown; revision?: number }) => {
-      if (msg.pluginId !== pluginId) return;
-      const settings = msg.settings as Record<string, unknown> | undefined;
-      const meta = settings?.[UNDO_REDO_META_KEY] as UndoRedoState | undefined;
-      if (meta) setUndoRedoState(meta);
-    });
-    return unsubscribe;
-  }, [pluginId, setUndoRedoState]);
 
   useEffect(() => {
-    userIdRef.current = webRTCManager.userId;
+    const listener = (next: UndoSummary) => { if (next.pluginId === pluginId) setState(next); };
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  }, [pluginId]);
+
+  useEffect(() => {
     const interval = setInterval(() => setIsHolder(isPluginSettingsHolder(pluginId)), 1000);
     return () => clearInterval(interval);
   }, [pluginId]);
 
-  /** Liefert den nächsten Undo-Schritt (für UI-Label). */
-  const peekUndo = useCallback((): UndoEntry | null => {
-    const { past } = undoRedoState;
-    return past.length > 0 ? past[past.length - 1] : null;
-  }, [undoRedoState]);
+  const peekUndo = useCallback(() => (summary.undoCount > 0 ? { label: summary.undoLabel ?? '' } : null), [summary]);
+  const peekRedo = useCallback(() => (summary.redoCount > 0 ? { label: summary.redoLabel ?? '' } : null), [summary]);
+  const canUndo = useCallback(() => summary.undoCount > 0 && isHolder, [summary.undoCount, isHolder]);
+  const canRedo = useCallback(() => summary.redoCount > 0 && isHolder, [summary.redoCount, isHolder]);
 
-  /** Liefert den nächsten Redo-Schritt. */
-  const peekRedo = useCallback((): UndoEntry | null => {
-    const { future } = undoRedoState;
-    return future.length > 0 ? future[0] : null;
-  }, [undoRedoState]);
-
-  /** Prüft, ob Undo möglich ist. */
-  const canUndo = useCallback((): boolean => {
-    return undoRedoState.past.length > 0 && isHolder;
-  }, [undoRedoState.past.length, isHolder]);
-
-  /** Prüft, ob Redo möglich ist. */
-  const canRedo = useCallback((): boolean => {
-    return undoRedoState.future.length > 0 && isHolder;
-  }, [undoRedoState.future.length, isHolder]);
-
-  /** Sendet Undo-Anfrage an den Server. */
   const undo = useCallback(async (): Promise<boolean> => {
     if (!canUndo()) return false;
-    const userId = userIdRef.current;
-    if (!userId) return false;
-
+    // Noch nicht gesendete eigene Änderung zuerst an den Server, damit sie Teil des Verlaufs ist.
+    flushPluginSettings(pluginId);
     webRTCManager.sendPluginUndo(pluginId);
     return true;
   }, [pluginId, canUndo]);
 
-  /** Sendet Redo-Anfrage an den Server. */
   const redo = useCallback(async (): Promise<boolean> => {
     if (!canRedo()) return false;
-    const userId = userIdRef.current;
-    if (!userId) return false;
-
+    flushPluginSettings(pluginId);
     webRTCManager.sendPluginRedo(pluginId);
     return true;
   }, [pluginId, canRedo]);
 
-  /** Erstellt einen neuen History-Eintrag (von Terminals aufgerufen nach Settings-Änderung). */
-  const pushEntry = useCallback((
-    _beforeSnapshot: unknown,
-    _afterSnapshot: unknown,
-    _label: string,
-    _kind: UndoEntryKind = 'user',
-    _options: { entryId?: string; delegationId?: string } = {}
-  ) => {
-    // Wird vom Server gemacht (pushUndoEntry in undoRedo.ts)
-    // Client kann hier nur optimistisch UI aktualisieren, aber Source of Truth ist Server
-  }, []);
-
-  return {
-    state: undoRedoState,
-    peekUndo,
-    peekRedo,
-    canUndo,
-    canRedo,
-    undo,
-    redo,
-    pushEntry,
-    isHolder,
-  };
+  return { state: summary, peekUndo, peekRedo, canUndo, canRedo, undo, redo, isHolder };
 }
-

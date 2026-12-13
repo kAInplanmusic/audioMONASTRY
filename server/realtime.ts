@@ -641,6 +641,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             pluginSettings: snapshot.pluginSettings,
           });
         }
+        socket.emit('plugin-undo-states', { states: sessionRuntime.undoHistory.all() });
 
         // IDEA-2026-10-07-A-F1: offenen Capture-Vorschlag an Nachzügler spiegeln.
         if (!isListenerMode(mode) && lastCaptureSuggestion?.status === 'open') {
@@ -1144,7 +1145,9 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if ((currentDelegation || (data as any)?.delegationGeneration) && !sessionRuntime.delegations.valid({ pluginId, generationId: (data as any)?.delegationGeneration }, String(socket.data.sessionUserId ?? ''), pluginId)) {
           socket.emit('plugin-settings-rejected', { pluginId, reason: 'valid delegation required' }); return;
         }
-        const result = sessionRuntime.session.setPluginSettings(pluginId, userId, (data as { settings?: unknown })?.settings, Date.now(),
+        const before = sessionRuntime.session.getPluginSettings(pluginId)?.settings ?? null;
+        const now = Date.now();
+        const result = sessionRuntime.session.setPluginSettings(pluginId, userId, (data as { settings?: unknown })?.settings, now,
           () => sessionRuntime.delegations.valid({ pluginId, generationId: (data as any)?.delegationGeneration }, userId, pluginId));
         if ('reason' in result) {
           socket.emit('plugin-settings-rejected', { pluginId, reason: result.reason });
@@ -1152,7 +1155,47 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         sessionRuntime.persist();
         socket.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
+        // Paket H: angenommener Stand wird ein (zusammengefasster) Undo-Schritt.
+        const undoBefore = sessionRuntime.undoHistory.summary(pluginId);
+        sessionRuntime.undoHistory.record(pluginId, before, result.entry.settings, userId, now,
+          (data as any)?.delegationGeneration ? 'ai-delegation' : 'user');
+        const undoAfter = sessionRuntime.undoHistory.summary(pluginId);
+        if (JSON.stringify(undoBefore) !== JSON.stringify(undoAfter)) io.to(`session:${roomId}`).emit('plugin-undo-state', undoAfter);
       });
+
+      // Paket H: Undo/Redo je Plugin. Nur Halter oder gültige Delegation (gleiche
+      // Prüfung wie beim Settings-Schreiben); Ergebnis geht als normales
+      // Settings-Update an alle Geräte der Session.
+      const handleUndoRedo = (direction: 'undo' | 'redo', data: unknown): void => {
+        markSocketActivity();
+        const roomId = socket.data?.sessionRoom;
+        if (!canMutateSessionSocket(socket.data)) return;
+        const userId = String(socket.data?.sessionUserId ?? '');
+        const pluginId = String((data as { pluginId?: unknown })?.pluginId ?? '').trim().slice(0, 64);
+        const generationId = (data as any)?.delegationGeneration;
+        const reject = (reason: string): void => { socket.emit('plugin-undo-rejected', { pluginId, direction, reason }); };
+        if (!pluginId) { reject('invalid'); return; }
+        const currentDelegation = sessionRuntime.delegations.get(pluginId);
+        if ((currentDelegation || generationId) && !sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId)) {
+          reject('valid delegation required'); return;
+        }
+        const step = direction === 'undo' ? sessionRuntime.undoHistory.peekUndo(pluginId) : sessionRuntime.undoHistory.peekRedo(pluginId);
+        const now = Date.now();
+        if (sessionRuntime.session.lockOwner(pluginId, now) !== userId && !(generationId && sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId))) {
+          reject('not-owner'); return;
+        }
+        if (!step) { reject('empty'); return; }
+        const result = sessionRuntime.session.setPluginSettings(pluginId, userId, direction === 'undo' ? step.before : step.after, now,
+          () => sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId));
+        if ('reason' in result) { reject(result.reason); return; }
+        if (direction === 'undo') sessionRuntime.undoHistory.commitUndo(pluginId);
+        else sessionRuntime.undoHistory.commitRedo(pluginId);
+        sessionRuntime.persist();
+        io.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
+        io.to(`session:${roomId}`).emit('plugin-undo-state', sessionRuntime.undoHistory.summary(pluginId));
+      };
+      socket.on('plugin-undo', (data: unknown) => handleUndoRedo('undo', data));
+      socket.on('plugin-redo', (data: unknown) => handleUndoRedo('redo', data));
 
       // Session-Ausgänge: Meldung bereinigen (Art = Modus des Sockets) und an
       // alle Geräte der Session verteilen.
