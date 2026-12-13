@@ -552,9 +552,15 @@ export class DeckPlayer {
     this.onEndedCb = callback;
   }
 
-  /** Aktuelle Position (für UI). */
+  /** Aktuelle Position (für UI), laufend aus der Audio-Uhr. */
   getPosition(): number {
-    return this.state.position;
+    return this.currentPosition();
+  }
+
+  /** Cue-Punkt direkt setzen (Session-Wiederherstellung). */
+  setCuePoint(position: number): void {
+    if (!Number.isFinite(position) || position < 0) return;
+    this.state.cuePoint = Math.min(position, this.state.duration || position);
   }
 
   /** Aktueller Zustand (read-only). */
