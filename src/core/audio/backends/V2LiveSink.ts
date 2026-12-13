@@ -43,6 +43,7 @@ import { METER_LAYOUT, isMainUnderrun } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
 import type { MonitorRoutingPlan } from '../monitorRouting';
 import { v2OutputChannelCount } from '../V2OutputGraph';
+import { WorkletIntegrityError, addVerifiedModule } from '../workletIntegrity';
 import {
   DEFAULT_SATURATOR_OVERSAMPLING,
   normalizeOversamplingFactor,
@@ -89,7 +90,7 @@ const V2_SINK_WORKLET_URL = '/worklets/v2SinkProcessor.js';
  * verdrängt; darüber hinaus fliegen die am längsten unbenutzten zuerst raus.
  * Ein verdrängtes Sample wird bei erneutem Gebrauch einmal neu geladen.
  */
-export const V2_SAMPLE_POOL_BUDGET_BYTES = 128 * 1024 * 1024;
+const V2_SAMPLE_POOL_BUDGET_BYTES = 128 * 1024 * 1024;
 /** Präfix der IDs des Kompatibilitätswegs `setSampleBuffer` (nie wiederverwendet). */
 const ANON_SAMPLE_PREFIX = 'anon:';
 
@@ -309,8 +310,13 @@ export class V2LiveSink {
 
     this.disconnect();
     try {
-      await ctx.audioWorklet.addModule(V2_SINK_WORKLET_URL);
+      await addVerifiedModule(ctx.audioWorklet, V2_SINK_WORKLET_URL);
     } catch (e) {
+      // Ein manipulierter/veralteter Worklet darf nicht als „schon geladen" gelten.
+      if (e instanceof WorkletIntegrityError) {
+        console.error('[v2-sink]', e.message);
+        return false;
+      }
       console.warn(`[v2-sink] Worklet-Modul konnte nicht geladen werden (wird als bereits geladen behandelt):`, e);
     }
 

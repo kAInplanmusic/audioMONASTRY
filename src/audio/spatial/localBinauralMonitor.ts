@@ -2,6 +2,7 @@ import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping';
 import type {SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
+import {addVerifiedModule} from '../../core/audio/workletIntegrity';
 /**
  * Per-user local spatial monitor branch. Connect actual mono spatial stems to
  * input(channel). Does NOT attach to V2LiveSink's already-summed stereo output.
@@ -27,7 +28,7 @@ export class LocalBinauralMonitor {
   static async create(ctx:AudioContext,plan:ClubPlan):Promise<LocalBinauralMonitor>{
     if(![12,16,24,32].includes(plan.satellites.length))throw new RangeError('Invalid channel count');
     const mappedPlan=assignSpatialOutputChannels(plan);
-    await ctx.audioWorklet.addModule('/worklets/virtualBinauralMonitorProcessor.js');
+    await addVerifiedModule(ctx.audioWorklet,'/worklets/virtualBinauralMonitorProcessor.js');
     const node=new AudioWorkletNode(ctx,'virtual-binaural-monitor',{
       numberOfInputs:plan.satellites.length,numberOfOutputs:1,
       outputChannelCount:[2],channelCount:1,channelCountMode:'explicit'

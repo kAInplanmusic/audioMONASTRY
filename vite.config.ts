@@ -2,13 +2,27 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 
 // UI2-P1-005: EINE Versionsquelle. Die Oberflaeche liest die Version aus
 // package.json (ueber __APP_VERSION__), statt sie im Code zu wiederholen.
 const APP_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version as string;
 
-export default defineConfig(() => {
+/**
+ * Worklet-Integrität (TODO 7): SHA-256 je Worklet aus build-worklets.mjs, nur im
+ * Produktions-Build eingebettet. `npm run build` baut die Worklets deshalb VOR
+ * `vite build`. Im Dev-Server bleibt die Tabelle leer (Worklets ändern sich dort).
+ */
+function workletIntegrity(command: string): Record<string, string> {
+  if (command !== 'build') return {};
+  const file = new URL('./public/worklets/integrity.json', import.meta.url);
+  if (!existsSync(file)) {
+    throw new Error('public/worklets/integrity.json fehlt – vor `vite build` `node build-worklets.mjs` ausführen (npm run build tut das).');
+  }
+  return JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+}
+
+export default defineConfig(({ command }) => {
   return {
     plugins: [
       react(),
@@ -16,7 +30,7 @@ export default defineConfig(() => {
       // UI2-P1-005: auch der Seitentitel liest die Version aus package.json.
       { name: 'app-version-html', transformIndexHtml: (html: string) => html.replaceAll('%APP_VERSION%', APP_VERSION) },
     ],
-    define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
+    define: { __APP_VERSION__: JSON.stringify(APP_VERSION), __WORKLET_INTEGRITY__: JSON.stringify(workletIntegrity(command)) },
     build: {
       // P2-5 Bundle-Diät: modernes Browser-Target (Chrome/Edge/Firefox/Safari
       // der Plattform-Matrix) statt ES2020-Downleveling. Spart Transpilierungs-

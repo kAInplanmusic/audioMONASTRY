@@ -1,7 +1,8 @@
 import * as esbuild from 'esbuild';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { readdir, mkdir } from 'fs/promises';
+import { readdir, mkdir, readFile, writeFile } from 'fs/promises';
+import { createHash } from 'crypto';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -38,6 +39,21 @@ async function buildWorklets() {
       }
     }
   }
+  // Worklet-Integrität: SHA-256 je ausgelieferter Datei (SRI-Format). vite.config.ts
+  // bettet public/worklets/integrity.json als __WORKLET_INTEGRITY__ ins Bundle ein;
+  // der Loader (src/core/audio/workletIntegrity.ts) prüft vor addModule().
+  // esbuild baut deterministisch, beide Ausgabeordner haben dieselben Bytes.
+  const integrity = {};
+  for (const file of (await readdir(PUBLIC_OUTPUT)).sort()) {
+    if (!file.endsWith('.js')) continue;
+    const bytes = await readFile(path.join(PUBLIC_OUTPUT, file));
+    integrity[file] = `sha256-${createHash('sha256').update(bytes).digest('base64')}`;
+  }
+  const manifest = `${JSON.stringify(integrity, null, 2)}\n`;
+  for (const dir of [DIST_OUTPUT, PUBLIC_OUTPUT]) {
+    await writeFile(path.join(dir, 'integrity.json'), manifest);
+  }
+  console.log(`Worklet-Integrität: ${Object.keys(integrity).length} Summen in integrity.json`);
   console.log('Worklets built successfully (dist/worklets + public/worklets)!');
 }
 

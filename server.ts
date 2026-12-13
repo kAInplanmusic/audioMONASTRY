@@ -14,6 +14,7 @@ import compression from 'compression';
 import dotenv from 'dotenv';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
+  cloudHealth,
   uploadSampleToR2,
 } from './server/cloud.ts';
 import { resolveAiRateLimits } from './src/config/aiRateLimits';
@@ -1334,6 +1335,12 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
       resolve();
     });
   });
+
+  // Eine R2-Schreibprobe beim Start, damit GET /api/cloud/health (rein lesend)
+  // einen Stand hat. Im Hintergrund; Fehler meldet runR2HealthCheck selbst.
+  if (process.env.VITEST !== 'true' && process.env.NODE_ENV !== 'test') {
+    void cloudHealth({ r2: 'ttl' }).catch((e) => console.warn('[cloud] R2-Startprobe fehlgeschlagen:', e));
+  }
 
   // AI-P1-007: MOS-Hörerwertungen aus der Persistenz zurückholen, damit ein
   // Neustart sie nicht mehr verliert (live belegt 2026-09-17: sechs Wertungen

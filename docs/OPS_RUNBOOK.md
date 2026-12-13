@@ -506,7 +506,7 @@ npx tsx scripts/cloud/r2-health-check.ts --timeout=8000
 #    /opt/audiomonastry/.env – EIN Paar pro Variable, keine Mischung beider Familien.
 
 # 4. Auf dem laufenden Knoten nachmessen (force = TTL-Cache aus, echte Probe):
-curl -s -H "x-studio-token: $STUDIO_ACCESS_TOKEN" "https://<domain>/api/cloud/health?probe=1"
+curl -s -X POST -H "x-studio-token: $STUDIO_ACCESS_TOKEN" "https://<domain>/api/cloud/health/probe"
 curl -s -H "x-studio-token: $STUDIO_ACCESS_TOKEN" "https://<domain>/api/metrics" | grep -o '"cloud":{.*}' 
 ```
 
@@ -544,7 +544,7 @@ EXIT=1
 
 | Ort | Erwartet |
 |---|---|
-| `GET /api/cloud/health?probe=1` | `r2.state: "ok"`, `r2.status: "ok"`, `r2.probe.method: "PUT+DELETE"`, `r2.credentials.deviationCount: 0` |
+| `POST /api/cloud/health/probe` | `r2.state: "ok"`, `r2.status: "ok"`, `r2.probe.method: "PUT+DELETE"`, `r2.credentials.deviationCount: 0` |
 | `GET /api/metrics` (JSON) | `cloud.r2.state`/`cloud.r2.problem`/`cloud.writes.autosave`, `audiomonastry_cloud_r2_ok 1` im Prometheus-Zweig |
 | `POST /api/session/autosave` | 200 `{ok:true}`; bei Fehlschlag `degraded:true`, `reason` (z. B. `signature-mismatch`), `attempts` – und **eine** Log-Zeile je Fehlerklasse |
 | Log auf app-1 | keine wiederholte `SignatureDoesNotMatch`-Flut (Wiederholungen werden gezählt, nicht geloggt) |
@@ -558,7 +558,7 @@ EXIT=1
 Die Signaturprüfung selbst kann offline nicht nachgestellt werden (der Stub
 antwortet mit derselben XML wie R2, prüft aber nicht kryptografisch). Der
 Live-Nachweis der F2-Verifikation ist deshalb: `npm run r2:check` → `EXIT=0`
-auf app-1, `/api/cloud/health?probe=1` → `r2: ok`, Autosave 200 und ein
+auf app-1, `POST /api/cloud/health/probe` → `r2: ok`, Autosave 200 und ein
 3-s-WAV-Upload mit Objekt-Key in `audiomonastrysamples`.
 
 ## TURN-Relay und ICE-Wiederherstellung beweisen (COLLAB-P0-003)

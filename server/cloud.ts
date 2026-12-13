@@ -103,7 +103,7 @@ export function r2ConfigFromEnv(source: NodeJS.ProcessEnv | Record<string, strin
 }
 
 /** S3-Client zu einer bereits aufgelösten Konfiguration (Formatfehler ⇒ null). */
-export function r2ClientFor(config: R2Config): S3Client | null {
+function r2ClientFor(config: R2Config): S3Client | null {
   if (!config.configured) return null;
   return new S3Client({
     region: config.region,
@@ -280,10 +280,14 @@ export async function pushMusicTrackToCloud(
  * R2: ECHTE Schreibprobe (PUT+DELETE eines kleinen Probeobjekts, mit Timeout),
  * siehe `server/r2Health.ts`.
  *
- * `options.force` (Route: `?probe=1`) misst R2 neu und ignoriert den TTL-Cache –
- * für die Betreiber-Diagnose direkt nach einer Credential-Korrektur.
+ * `options.r2`:
+ *  - `cached` (GET /api/cloud/health): nur der letzte Probe-Stand, nie ein
+ *    Schreibzugriff – ein GET hat keine Seiteneffekte in R2.
+ *  - `ttl`: Probe, wenn der Stand älter als die TTL ist (Serverstart).
+ *  - `force` (POST /api/cloud/health/probe, authentifiziert): misst immer neu,
+ *    für die Betreiber-Diagnose direkt nach einer Credential-Korrektur.
  */
-export async function cloudHealth(options: { force?: boolean } = {}) { // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen
+export async function cloudHealth(options: { r2?: 'cached' | 'ttl' | 'force' } = {}) { // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen
   const sb = supabaseAdmin();
 
   let supabase = 'not-configured';
@@ -314,7 +318,8 @@ export async function cloudHealth(options: { force?: boolean } = {}) { // NOSONA
   // Der frühere Check (`ListBuckets`) hat nur „Credentials vorhanden“ geprüft –
   // ein falsches Schlüsselpaar fiel erst beim ersten echten Schreibzugriff auf
   // und landete dann als Log-Flut im Betrieb. Siehe server/r2Health.ts.
-  const r2 = await runR2HealthCheck({ force: options.force === true, env });
+  const r2Mode = options.r2 ?? 'cached';
+  const r2 = await runR2HealthCheck({ force: r2Mode === 'force', cacheOnly: r2Mode === 'cached', env });
 
   return {
     supabase,
