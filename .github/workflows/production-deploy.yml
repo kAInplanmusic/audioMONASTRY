@@ -15,6 +15,10 @@ on:
         description: "app-env: KEY=VALUE-Datei, mit age an den Runner-SSH-Schluessel verschluesselt (base64); nur SB_/SUPABASE_/CFS3_/CFR2_/LEGAL_-Schluessel"
         required: false
         default: ''
+      target:
+        description: "app-env/app-legal: Zielknoten (app oder sfu)"
+        required: false
+        default: app
       legal_json:
         description: "fleet-up/app-legal: Impressum-Angaben als JSON (LEGAL_NAME, LEGAL_STREET, LEGAL_CITY, LEGAL_COUNTRY, LEGAL_EMAIL)"
         required: false
@@ -84,6 +88,7 @@ jobs:
       STUDIO_TOKEN_RECIPIENT: ${{ inputs.token_recipient }}
       LEGAL_JSON: ${{ inputs.legal_json }}
       SEALED_ENV: ${{ inputs.sealed_env }}
+      TARGET_ROLE: ${{ inputs.target || 'app' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: SSH-Schluessel bereitstellen
@@ -100,6 +105,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
+          npm run build:sfu-test
       - name: Flotte hochfahren
         if: inputs.mode == 'fleet-up'
         run: bash scripts/hetzner/bring-up-fleet.sh --yes
@@ -117,9 +123,10 @@ jobs:
           fi
           python3 scripts/production/fleet-env.py --app-env
           mv app.env legal.env
-          APP_IP=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" 'https://api.hetzner.cloud/v1/servers?name=audiomonastry-app-1' \
+          case "$TARGET_ROLE" in app|sfu) ;; *) echo "unbekanntes Ziel $TARGET_ROLE"; exit 1;; esac
+          APP_IP=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$TARGET_ROLE-1" \
             | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")
-          test -n "$APP_IP" || { echo "app-1 laeuft nicht"; exit 1; }
+          test -n "$APP_IP" || { echo "$TARGET_ROLE-1 laeuft nicht"; exit 1; }
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$APP_IP"
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
           $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'

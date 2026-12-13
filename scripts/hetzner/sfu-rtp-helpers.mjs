@@ -36,6 +36,9 @@ export function createSfuRtpServer(localPort) {
 export function launchRtpBrowser() {
   return chromium.launch({
     headless: true,
+    // Optional: vorinstallierter Browser, wenn die Playwright-Version des Repos
+    // keinen passenden eigenen hat (z. B. Cloud-Container).
+    ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}),
     args: [
       '--use-fake-ui-for-media-stream',
       '--use-fake-device-for-media-stream',

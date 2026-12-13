@@ -59,7 +59,8 @@ def legal_values():
     return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
 
 
-APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3_', 'VITE_CFR2_', 'LEGAL_')
+APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3_', 'VITE_CFR2_', 'LEGAL_',
+                    'SIGNALING_ALLOWED_ORIGINS')
 
 
 def app_env_values():
@@ -116,7 +117,9 @@ def main():
 
     node = {'NODE_ENV': 'production', 'PORT': '8080', 'DOMAIN': DOMAIN,
             'AI_MODE': 'off', 'STUDIO_SESSION_MODE': 'session',
-            'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN}'}
+            # 127.0.0.1:8123 = Origin der lokalen SFU-RTP-Testseite (sfu-rtp-run.mjs);
+            # der Handshake bleibt token-pflichtig.
+            'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN},http://127.0.0.1:8123'}
     for key, value in provider.items():
         if key in NOT_ON_NODES or value in (None, ''):
             continue
