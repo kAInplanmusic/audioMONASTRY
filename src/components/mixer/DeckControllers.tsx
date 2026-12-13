@@ -18,6 +18,8 @@ import { SORTED_MUSIC_LIBRARY, type MusicTrack } from '../../data/musicLibrary';
 import { readMainLevel } from '../../core/audio/mainLevel';
 import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
+import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
+import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
 export type PadPage = 'drop' | 'drum' | 'chord' | 'voc';
@@ -31,6 +33,8 @@ export interface DeckSide {
   cues: number[];
   /** Tempo-Fader -1..1 (= ±8 %). */
   pitch: number;
+  /** CUE-Punkt im Titel (Sekunden). */
+  cue: number;
   page: PadPage;
   /** 16 Step-Tasten des Pad-Controllers. */
   steps: boolean[];
@@ -39,7 +43,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -241,16 +245,39 @@ function CdjSkin(p: DeckControllerProps) {
     // Keine Positions-Synchronisation aus s.cues: das sind Hot Cues, nicht die
     // Abspielposition (vorher sprang das Deck beim Setzen eines Hot Cues zu A).
     // Rate aus pitch synchronisieren (Pitch -1..1 → Rate 1 ± 8 %)
-    const deckRate = state.rate;
-    if (Math.abs(deckRate - (1 + s.pitch * 0.08)) > 0.001) {
-      deckPlayer.setRate(1 + s.pitch * 0.08);
-    }
+    const wantRate = rateFromPitch(s.pitch);
+    if (Math.abs(state.rate - wantRate) > 0.001) deckPlayer.setRate(wantRate);
+    deckPlayer.setCuePoint(s.cue);
     // Hot Cues A-H aus Session synchronisieren
     s.cues.forEach((pos, i) => {
       if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false);
     });
-  }, [s.cues, s.pitch, loadedTitle, deckPlayer, deckReady]);
+  }, [s.cues, s.pitch, s.cue, loadedTitle, deckPlayer, deckReady]);
   
+  const grid = loadedTitle ? audioEngine.getBeatGrid(deckTrack) : null;
+  const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
+  const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
+
+  // CUE wie am CDJ (Logik: core/mixer/deckControls.ts).
+  const cuePreview = useRef(false);
+  const runCue = (event: 'down' | 'up') => {
+    if (disabled) return;
+    if (!deckReady) {
+      if (event === 'down') audioEngine.triggerEvent(tracks[s.ch], 0.9);
+      return;
+    }
+    const res = cueButton(event, { playing: deckPlayer.getState().playing, previewing: cuePreview.current });
+    cuePreview.current = res.previewing;
+    res.ops.forEach((op: CueOp) => {
+      if (op === 'setCue') {
+        const at = deckPlayer.getPosition();
+        deckPlayer.setCuePoint(at);
+        if (Math.abs(at - s.cue) > 1e-3) set({ cue: at });
+      } else if (op === 'play') audioEngine.deckPlay(p.side);
+      else audioEngine.deckStopToCue(p.side);
+    });
+  };
+
   return (
     <>
       {/* Bildschirm und Info */}
@@ -259,8 +286,8 @@ function CdjSkin(p: DeckControllerProps) {
         <ScopeStrip color={color} playing={shownPlaying} height={54} />
         <div className="am-cdjinfo">
           <div><span>PLAYER</span><b>{s.ch + 1}</b></div>
-          <div><span>TEMPO</span><b>{s.pitch >= 0 ? '+' : ''}{(s.pitch * 8).toFixed(1)}%</b></div>
-          <div><span>DECK BPM</span><b>{(bpm * deckState.rate).toFixed(1)}</b></div>
+          <div><span>TEMPO</span><b>{s.pitch >= 0 ? '+' : ''}{pitchPercent(s.pitch).toFixed(1)}%</b></div>
+          <div><span>DECK BPM</span><b>{shownDeckBpm > 0 ? shownDeckBpm.toFixed(1) : '–'}</b></div>
           <div><span>BPM</span><b>{bpm.toFixed(1)}</b></div>
           <div><span>ZEIT</span><b>{Math.floor(secs / 60)}:{String(Math.floor(secs % 60)).padStart(2, '0')}</b></div>
         </div>
@@ -273,34 +300,33 @@ function CdjSkin(p: DeckControllerProps) {
           <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
             title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
             onClick={() => {
-              if (s.cues[i] < 0) {
-                // Hot Cue setzen (keine Aktion, CUE-Punkt wird im state der DeckPlayer gehalten)
-                const at = deckReady ? deckPlayer.getState().position : audioEngine.getTransportSeconds();
-                set({ cues: s.cues.map((c, k) => (k === i ? at : c)) });
-              } else {
-                // Hot Cue auslösen: Jump + Play
-                if (!deckReady) {
-                  audioEngine.triggerEvent(tracks[s.ch], 0.9);
-                } else {
-                  audioEngine.deckSeek(p.side, s.cues[i]);
-                  if (!deckState.playing) audioEngine.deckPlay(p.side);
-                }
+              // Gespeichert wird die Position im Titel, nicht die Transportzeit.
+              const act = hotCueClick(s.cues, i, { loaded: deckReady, position: deckPlayer.getPosition() });
+              if (act.kind === 'set') set({ cues: act.cues });
+              else if (act.kind === 'jump') {
+                audioEngine.deckSeek(p.side, act.position);
+                if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
               }
             }}
-            onDoubleClick={() => set({ cues: s.cues.map((c, k) => (k === i ? -1 : c)) })}>{l}</button>
+            onDoubleClick={() => set({ cues: hotCueClear(s.cues, i) })}>{l}</button>
         ))}
       </div>
       
       {/* Body mit CUE/PLAY, Jogwheel, Tempo */}
       <div className="am-cdjbody">
         <div className="am-cdjbtns">
-          <button type="button" className="am-cdjround am-cue" disabled={disabled} title="CUE: Deck anspielen" onClick={() => (deckReady ? audioEngine.deckStopToCue(p.side) : audioEngine.triggerEvent(tracks[s.ch], 0.9))}>CUE</button>
+          <button type="button" className="am-cdjround am-cue" disabled={disabled} title="CUE: in Pause setzen, halten spielt ab Cue, loslassen springt zurück; im Spielen zurück zum Cue und Pause"
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); runCue('down'); }}
+            onPointerUp={() => runCue('up')}
+            onPointerCancel={() => runCue('up')}
+            onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); runCue('down'); } }}
+            onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); runCue('up'); } }}>CUE</button>
           <button type="button" className={`am-cdjround am-play ${shownPlaying ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
             onClick={() => {
               if (!deckReady) {
                 if (playing) audioEngine.stop();
                 else void audioEngine.play();
-              } else if (deckState.playing) audioEngine.deckPause(p.side);
+              } else if (deckPlayer.getState().playing) audioEngine.deckPause(p.side);
               else audioEngine.deckPlay(p.side);
             }}>▶/❚❚</button>
         </div>
@@ -310,18 +336,23 @@ function CdjSkin(p: DeckControllerProps) {
           <input type="range" min={-1} max={1} step={0.01} value={s.pitch} disabled={disabled} aria-label="Tempo-Fader ±8 %"
             onChange={(e) => {
               const v = Number(e.target.value);
-              const desiredRate = 1 + v * 0.08;
               set({ pitch: v });
               // E2: Tempo-Fader stellt nur Deck-Rate, nie globale BPM
-              audioEngine.deckSetRate(p.side, desiredRate);
+              audioEngine.deckSetRate(p.side, rateFromPitch(v));
             }} />
         </div>
         <button type="button" className="am-cdjround am-sync" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`}
           onClick={() => {
-            const desiredRate = bpm / (titles[s.ch]?.bpm ?? bpm);
-            const clampedRate = Math.max(0.1, Math.min(4, desiredRate));
-            audioEngine.deckSetRate(p.side, clampedRate);
-            set({ pitch: Math.max(-1, Math.min(1, (clampedRate - 1) / 0.08)) });
+            // E3: Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
+            const plan = planSync({
+              trackBpm, masterBpm: bpm, grid,
+              deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
+              masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: playing,
+            });
+            if (!plan) return;
+            audioEngine.deckSetRate(p.side, plan.rate);
+            if (plan.seekTo !== null) audioEngine.deckSeek(p.side, plan.seekTo);
+            set({ pitch: plan.pitch });
           }}>SYNC</button>
       </div>
       
