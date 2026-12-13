@@ -1,0 +1,223 @@
+/**
+ * audioMONASTRY · gemeinsame EQ-Mathematik (TODO 2.4 Paket B)
+ * ==========================================================
+ * RBJ-Biquad-Koeffizienten (Audio-EQ-Cookbook), Betragsfrequenzgang einer
+ * Bandkette, Klemmen der Bandparameter, Stabilitätsprüfung und Vorpegel-
+ * Empfehlung. Von Browser (Worklet, Oberfläche) und Backend nutzbar:
+ * keine DOM-/Node-Abhängigkeit, nur `shared/eqBands`.
+ *
+ * Koeffizienten sind auf a0 = 1 normiert und werden als [b0, b1, b2, a1, a2]
+ * geschrieben. `writeBiquadCoefficients` schreibt in ein vorhandenes Array
+ * (allokationsfrei, für den Audio-Pfad) und klemmt NICHT – Aufrufer klemmen
+ * vorher mit `clampEqFreq`/`clampEqQ`/`clampEqGain` oder eigenen Grenzen.
+ */
+import { EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB } from './eqBands';
+
+export type BiquadFilterType =
+  | 'peaking'
+  | 'lowshelf'
+  | 'highshelf'
+  | 'highpass'
+  | 'lowpass'
+  | 'notch'
+  | 'bandpass'
+  | 'allpass';
+
+/** [b0, b1, b2, a1, a2], normiert auf a0 = 1. */
+export type BiquadCoeffs = [number, number, number, number, number];
+
+export interface EqBandParams {
+  type: BiquadFilterType;
+  freq: number;
+  q: number;
+  gainDb: number;
+}
+
+export const EQ_FREQ_MIN_HZ = 20;
+export const EQ_Q_MIN = 0.1;
+export const EQ_Q_MAX = 18;
+
+/** Frequenz auf [20 Hz, knapp unter Nyquist] klemmen; nicht endlich -> 1 kHz. */
+export function clampEqFreq(freq: number, sampleRate: number): number {
+  const nyquist = sampleRate / 2;
+  const max = nyquist * 0.999;
+  const f = Number.isFinite(freq) ? freq : 1000;
+  return Math.min(max, Math.max(Math.min(EQ_FREQ_MIN_HZ, max), f));
+}
+
+/** Q auf [0.1, 18]; nicht endlich, null oder negativ -> Fallback (Standard 0.707). */
+export function clampEqQ(q: number, fallback = Math.SQRT1_2): number {
+  if (!Number.isFinite(q) || q <= 0) return fallback;
+  return Math.min(EQ_Q_MAX, Math.max(EQ_Q_MIN, q));
+}
+
+/** Gain auf die SSOT-Grenzen (±24 dB); nicht endlich -> 0 dB. */
+export function clampEqGain(gainDb: number): number {
+  if (!Number.isFinite(gainDb)) return 0;
+  return Math.min(EQ_GAIN_MAX_DB, Math.max(EQ_GAIN_MIN_DB, gainDb));
+}
+
+/**
+ * RBJ-Koeffizienten in `out` schreiben (out[0..4] = b0, b1, b2, a1, a2).
+ * Die Rechenausdrücke entsprechen exakt denen des bisherigen eqProcessor-
+ * Worklets, damit dessen Ausgabe bitgleich bleibt.
+ */
+export function writeBiquadCoefficients(
+  type: BiquadFilterType,
+  freq: number,
+  gainDb: number,
+  q: number,
+  sampleRate: number,
+  out: { [i: number]: number },
+): void {
+  const w = 2 * Math.PI * freq / sampleRate;
+  const cw = Math.cos(w);
+  const sn = Math.sin(w);
+  let b0: number, b1: number, b2: number, a0: number, a1: number, a2: number;
+  switch (type) {
+    case 'highpass':
+    case 'lowpass': {
+      const high = type === 'highpass';
+      const alpha = sn / (2 * q);
+      const cwTerm = high ? cw : -cw;
+      b0 = (1 + cwTerm) / 2; b1 = (high ? -1 : 1) * (1 + cwTerm); b2 = b0;
+      a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
+      break;
+    }
+    case 'lowshelf':
+    case 'highshelf': {
+      const low = type === 'lowshelf';
+      const a = Math.pow(10, gainDb / 40);
+      const alpha = sn / 2 * Math.sqrt((a + 1 / a) * (1 / q - 1) + 2);
+      const twoSA = 2 * Math.sqrt(a) * alpha;
+      const sign = low ? -1 : 1;
+      b0 = a * ((a + 1) + sign * (a - 1) * cw + twoSA);
+      b1 = low ? 2 * a * ((a - 1) - (a + 1) * cw) : -2 * a * ((a - 1) + (a + 1) * cw);
+      b2 = a * ((a + 1) + sign * (a - 1) * cw - twoSA);
+      a0 = (a + 1) - sign * (a - 1) * cw + twoSA;
+      a1 = low ? -2 * ((a - 1) + (a + 1) * cw) : 2 * ((a - 1) - (a + 1) * cw);
+      a2 = (a + 1) - sign * (a - 1) * cw - twoSA;
+      break;
+    }
+    case 'notch': {
+      const alpha = sn / (2 * q);
+      b0 = 1; b1 = -2 * cw; b2 = 1;
+      a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
+      break;
+    }
+    case 'bandpass': {
+      // Konstante 0-dB-Spitze (Cookbook "BPF, constant 0 dB peak gain").
+      const alpha = sn / (2 * q);
+      b0 = alpha; b1 = 0; b2 = -alpha;
+      a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
+      break;
+    }
+    case 'allpass': {
+      const alpha = sn / (2 * q);
+      b0 = 1 - alpha; b1 = -2 * cw; b2 = 1 + alpha;
+      a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
+      break;
+    }
+    default: { // peaking
+      const a = Math.pow(10, gainDb / 40);
+      const alpha = sn / (2 * q);
+      b0 = 1 + alpha * a; b1 = -2 * cw; b2 = 1 - alpha * a;
+      a0 = 1 + alpha / a; a1 = -2 * cw; a2 = 1 - alpha / a;
+    }
+  }
+  out[0] = b0 / a0;
+  out[1] = b1 / a0;
+  out[2] = b2 / a0;
+  out[3] = a1 / a0;
+  out[4] = a2 / a0;
+}
+
+/** Koeffizienten mit geklemmten Parametern als neues Array (nicht für den Audio-Pfad). */
+export function biquadCoefficients(band: EqBandParams, sampleRate: number): BiquadCoeffs {
+  const out: BiquadCoeffs = [1, 0, 0, 0, 0];
+  const gainDb = clampEqGain(band.gainDb);
+  let q = clampEqQ(band.q);
+  if (band.type === 'lowshelf' || band.type === 'highshelf') {
+    // Shelves nutzen q als Steilheit S; über S_max wird die Wurzel negativ (NaN)
+    // bzw. die Pole liegen auf dem Einheitskreis. Reserve 0.01 im Wurzelargument.
+    const a = Math.pow(10, gainDb / 40);
+    const k = 1 - (2 - 0.01) / (a + 1 / a);
+    if (k > 0) q = Math.min(q, 1 / k);
+  }
+  writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, sampleRate, out);
+  return out;
+}
+
+/**
+ * Stabil, wenn alle Werte endlich und beide Pole strikt im Einheitskreis
+ * liegen (Stabilitätsdreieck: |a2| < 1 und |a1| < 1 + a2).
+ */
+export function isStableBiquad(co: ArrayLike<number>): boolean {
+  if (!co || co.length < 5) return false;
+  for (let i = 0; i < 5; i++) if (!Number.isFinite(co[i])) return false;
+  const a1 = co[3];
+  const a2 = co[4];
+  return Math.abs(a2) < 1 && Math.abs(a1) < 1 + a2;
+}
+
+/** Betrag |H(e^jw)| eines Biquads bei `freq`. */
+export function biquadMagnitude(co: ArrayLike<number>, freq: number, sampleRate: number): number {
+  const w = 2 * Math.PI * freq / sampleRate;
+  const c1 = Math.cos(w), s1 = Math.sin(w);
+  const c2 = Math.cos(2 * w), s2 = Math.sin(2 * w);
+  const nr = co[0] + co[1] * c1 + co[2] * c2;
+  const ni = -(co[1] * s1 + co[2] * s2);
+  const dr = 1 + co[3] * c1 + co[4] * c2;
+  const di = -(co[3] * s1 + co[4] * s2);
+  return Math.sqrt((nr * nr + ni * ni) / (dr * dr + di * di));
+}
+
+/** Linearer Betrag einer Bandkette (Produkt der Einzelbeträge) bei `freq`. */
+export function chainMagnitude(bands: readonly EqBandParams[], freq: number, sampleRate: number): number {
+  let m = 1;
+  for (const band of bands) m *= biquadMagnitude(biquadCoefficients(band, sampleRate), freq, sampleRate);
+  return m;
+}
+
+/** Logarithmisches Frequenzraster [20 Hz, knapp unter Nyquist]. */
+export function logFrequencyGrid(sampleRate: number, points = 512): number[] {
+  const lo = EQ_FREQ_MIN_HZ;
+  const hi = sampleRate / 2 * 0.999;
+  const out: number[] = [];
+  for (let i = 0; i < points; i++) out.push(lo * Math.pow(hi / lo, i / (points - 1)));
+  return out;
+}
+
+/** Betragsfrequenzgang der Kette in dB auf einem Raster. */
+export function chainResponseDb(
+  bands: readonly EqBandParams[],
+  freqs: readonly number[],
+  sampleRate: number,
+): number[] {
+  const cos = bands.map((b) => biquadCoefficients(b, sampleRate));
+  return freqs.map((f) => {
+    let m = 1;
+    for (const co of cos) m *= biquadMagnitude(co, f, sampleRate);
+    return 20 * Math.log10(m);
+  });
+}
+
+/**
+ * Vorpegel-Empfehlung: maximaler Gewinn der Kette (dB, auf dichtem Log-Raster)
+ * plus Reserve, als negativer Wert. Ohne Anhebung 0 dB.
+ */
+export function recommendPreamp(
+  bands: readonly EqBandParams[],
+  sampleRate: number,
+  headroomDb = 0,
+): { maxGainDb: number; preampDb: number } {
+  const grid = logFrequencyGrid(sampleRate, 2048);
+  // Bandmitten zusätzlich prüfen, damit schmale Spitzen nicht zwischen Rasterpunkte fallen.
+  for (const b of bands) grid.push(clampEqFreq(b.freq, sampleRate));
+  const db = chainResponseDb(bands, grid, sampleRate);
+  let maxGainDb = -Infinity;
+  for (const v of db) if (v > maxGainDb) maxGainDb = v;
+  if (!Number.isFinite(maxGainDb)) maxGainDb = 0;
+  const preampDb = maxGainDb > 0 ? -(maxGainDb + Math.max(0, headroomDb)) : 0;
+  return { maxGainDb, preampDb };
+}

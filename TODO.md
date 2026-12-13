@@ -55,15 +55,13 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] A4 Altpfad entfernen:** `EQ_MONITOR_BAND_INDEX`, die Low/Mid/High-Abbildung in `audioEngine.updateToneShiftEQ`, `EqPluginAdapter` (Parameter low/mid/high) und `setBandGain('low'|'mid'|'high')` im Monitor abbauen; `setEqBand` (verwirft heute `freq`/`q`, `audioEngine.ts:1283`) auf Band-Index der SSOT umstellen oder entfernen. Danach `shared/eqBands.ts` ohne Monitor-Projektion, AGENTS.md #7 nachziehen.
 - [ ] **[A] A5 Parität:** Frequenzgang des Main-Anteils im Monitor gleich Backend-Main-EQ (`server/backendMainProcessors.ts`) innerhalb `docs/DSP_PARITY_TOLERANCES.md`; Test für alle 12 Bänder einzeln ±12 dB und ein Preset.
 - [ ] **[A] A6 Offline-Bounce** nutzt dieselbe 12-Band-Kette (sonst weicht der Export vom Gehörten ab).
-- [ ] **[A] A7 Stereo-Fehler im Worklet:** `src/audio/worklets/eqProcessor.ts` teilt pro Band den Biquad-Zustand zwischen L und R; Zustand je Kanal anlegen, Paritätstest.
 - Abnahme Paket A: Monitor nur Cue → kein EQ hörbar/messbar; Monitor mit Main → identischer Frequenzgang wie PA; `audit:rt`, `audio:gate`, Golden-Tests grün.
 
 **Paket B – gemeinsame EQ-Mathematik** (nachgebaut aus dem nie gepushten Zweig `feat/eq-math-headroom`: `eqMath.ts` mit 17 Tests)
-- [ ] **[A] B1 Modul `shared/eqMath.ts`** (von Browser und Backend genutzt): RBJ-Biquad-Koeffizienten für peaking, lowshelf, highshelf, highpass, lowpass, notch, bandpass, allpass; Normierung a0 = 1; Betragsfrequenzgang einer Bandkette; Klemmen von Frequenz (20 Hz bis unter Nyquist), Q (> 0, negatives Q verwerfen) und Gain (±24 dB aus der SSOT).
-- [ ] **[A] B2 `isStableBiquad`:** Pole im Einheitskreis prüfen; instabile oder nicht endliche Sätze werden vor dem Senden an Worklet/Backend verworfen.
+- Stand 2026-12-13: `shared/eqMath.ts` (RBJ für 8 Typen, Kette, Klemmen, `isStableBiquad`, `recommendPreamp`) mit `tests/eqMath.test.ts` (20 Tests) ist da; `eqProcessor` rechnet seine Koeffizienten damit (bitgleich, Test `tests/eqProcessorStereo.test.ts`) und hält den Zustand je Kanal (A7 erledigt). Offen: Verwerfen instabiler Sätze vor dem Senden an Worklet/Backend mit `isStableBiquad` anschließen.
+- [ ] **[A] B7 Backend-/V2-EQ auf `eqMath` umstellen und Low-Shelf-Fehler beheben:** `computeBiquadCoefficients` in `src/core/audio/nodes/processingNodes.ts` (nutzt `ParametricEqNode`, also Backend-Main/PA) rechnet beim Low-Shelf `a1 = -2·((A+1)+(A−1)·cos w)` statt RBJ `-2·((A−1)+(A+1)·cos w)`; außerdem andere Klemmen (5 Hz/Nyquist−1, Q 0.1–18) und 0-dB-Bypass. Umstellung ändert den PA-Klang des Low-Shelf-Bands 0 → nur mit Hör-/Paritätsprüfung (A5).
 - [ ] **[A] B3 `recommendPreamp`:** maximalen Gewinn der Kette berechnen, negativen Vorpegel vorschlagen (mind. größte Anhebung, Reserve bei Faltung); im EQ-Terminal anzeigen und mit einem Klick übernehmen.
 - [ ] **[A] B4 Anzeige = Engine:** `EQPluginTerminal` zeichnet seine Kurve mit `eqMath`; Test vergleicht angezeigte Kurve mit gemessenem Frequenzgang des Backend-EQ.
-- [ ] **[A] B5 Tests** (mindestens die 17 des alten Zweigs): Koeffizienten gegen Referenzwerte, Stabilität, Klemmen, Preamp-Rechnung, Kette bei 0 dB = 1,0.
 - [ ] **[B] B6 Mastering-Presets abhören,** sobald alle 12 Bänder wirken; außerdem entscheiden, ob Presets eigene Frequenzen behalten (dann mitschicken) oder auf SSOT-Frequenzen festgelegt werden (Abschnitt 9).
 
 **Paket C – EQ-Ausbau** (aus dem Abgleich mit Pro-Q, Ozone, Oxford, nach A und B)

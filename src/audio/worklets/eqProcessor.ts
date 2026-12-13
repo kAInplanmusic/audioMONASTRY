@@ -1,4 +1,5 @@
 import { EQ_BAND_COUNT, EQ_BANDS } from '../../../shared/eqBands';
+import { writeBiquadCoefficients } from '../../../shared/eqMath';
 
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
@@ -10,7 +11,8 @@ import { EQ_BAND_COUNT, EQ_BANDS } from '../../../shared/eqBands';
  *   { bands: [{ freq, gain, q, type }], reset? }   ← 12-Band-Protokoll
  *   { band: 'low'|'mid'|'high'|'hp', gain, freq, q } ← Legacy (4-Band)
  *
- * Basiert auf Biquad-Filterkoeffizienten (RBJ Audio EQ Cookbook).
+ * Koeffizienten (RBJ Audio EQ Cookbook) aus shared/eqMath.ts. Der Filterzustand
+ * liegt je Band und je Kanal (TODO 2.4 A7: vorher teilten L und R einen Zustand).
  *
  * Bandzahl, Standardfrequenzen, Güte und Typ kommen aus der SSOT
  * shared/eqBands.ts (appweit 12 Bänder; bis 2026-12-02 stand hier 36).
@@ -20,9 +22,13 @@ type FilterType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
 
 interface BandState {
   type: FilterType;
-  co: number[]; // [b0, b1, b2, a1, a2]
-  z: [number, number];
+  co: Float64Array; // [b0, b1, b2, a1, a2]
+  /** DF2T-Zustand je Kanal: z[2 * ch], z[2 * ch + 1]. */
+  z: Float64Array;
 }
+
+/** Kanäle mit vorab angelegtem Zustand (Stereo); mehr Kanäle wachsen einmalig. */
+const INITIAL_CHANNELS = 2;
 
 const NUM_BANDS = EQ_BAND_COUNT;
 
@@ -46,7 +52,7 @@ export class EqProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     for (let i = 0; i < NUM_BANDS; i++) {
-      this.bands.push({ type: DEFAULT_TYPES[i], co: [1, 0, 0, 0, 0], z: [0, 0] });
+      this.bands.push({ type: DEFAULT_TYPES[i], co: Float64Array.of(1, 0, 0, 0, 0), z: new Float64Array(2 * INITIAL_CHANNELS) });
       this.bandFreq[i] = DEFAULT_FREQS[i];
       this.bandQ[i] = DEFAULT_QS[i];
     }
@@ -56,7 +62,7 @@ export class EqProcessor extends AudioWorkletProcessor {
   private onMessage(m: any) {
     if (!m) return;
     if (m.reset) {
-      this.bands.forEach((b) => { b.z = [0, 0]; });
+      this.bands.forEach((b) => { b.z.fill(0); });
     }
     if (m.type === 'automate' && m.param === 'bandGain' && typeof m.value === 'number') {
       // Band-Gain linear über rampTime (block-genau) rampen – zipper-frei.
@@ -111,53 +117,41 @@ export class EqProcessor extends AudioWorkletProcessor {
     }
   }
 
-  // --- Biquad-Setups (RBJ Cookbook) ---
-  /** Highpass (high=true) / Lowpass (high=false): gleiche Struktur, nur cw-Vorzeichen im Zähler. */
+  // --- Biquad-Setups: Rechnung in shared/eqMath.ts (RBJ Cookbook) ---
   private setPass(f: BandState, freq: number, q: number, high: boolean) {
-    const w = 2 * Math.PI * freq / sampleRate;
-    const alpha = Math.sin(w) / (2 * q);
-    const cw = Math.cos(w);
-    const cwTerm = high ? cw : -cw;
-    const b0 = (1 + cwTerm) / 2, b1 = (high ? -1 : 1) * (1 + cwTerm), b2 = b0;
-    const a0 = 1 + alpha, a1 = -2 * cw, a2 = 1 - alpha;
-    f.co = [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+    writeBiquadCoefficients(high ? 'highpass' : 'lowpass', freq, 0, q, sampleRate, f.co);
   }
-  /** Lowshelf (low=true) / Highshelf (low=false): gleiche Struktur, nur Vorzeichen der cw-Terme. */
   private setShelf(f: BandState, gain: number, freq: number, q: number, low: boolean) {
-    const w = 2 * Math.PI * freq / sampleRate; const a = Math.pow(10, gain / 40);
-    const cw = Math.cos(w), sn = Math.sin(w);
-    const alpha = sn / 2 * Math.sqrt((a + 1 / a) * (1 / q - 1) + 2);
-    const twoSA = 2 * Math.sqrt(a) * alpha;
-    const sign = low ? -1 : 1;
-    const b0 = a * ((a + 1) + sign * (a - 1) * cw + twoSA);
-    const b1 = low ? 2 * a * ((a - 1) - (a + 1) * cw) : -2 * a * ((a - 1) + (a + 1) * cw);
-    const b2 = a * ((a + 1) + sign * (a - 1) * cw - twoSA);
-    const a0 = (a + 1) - sign * (a - 1) * cw + twoSA;
-    const a1 = low ? -2 * ((a - 1) + (a + 1) * cw) : 2 * ((a - 1) - (a + 1) * cw);
-    const a2 = (a + 1) - sign * (a - 1) * cw - twoSA;
-    f.co = [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+    writeBiquadCoefficients(low ? 'lowshelf' : 'highshelf', freq, gain, q, sampleRate, f.co);
   }
   private setPeaking(f: BandState, gain: number, freq: number, q: number) {
-    const w = 2 * Math.PI * freq / sampleRate; const a = Math.pow(10, gain / 40);
-    const cw = Math.cos(w), sn = Math.sin(w);
-    const alpha = sn / (2 * q);
-    const b0 = 1 + alpha * a, b1 = -2 * cw, b2 = 1 - alpha * a;
-    const a0 = 1 + alpha / a, a1 = -2 * cw, a2 = 1 - alpha / a;
-    f.co = [b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0];
+    writeBiquadCoefficients('peaking', freq, gain, q, sampleRate, f.co);
   }
 
   // Biquad übertragen (DF2T) – direkter Index-Zugriff (kein Destructuring pro
   // Sample) und Zustands-Guard: ein nicht-finites Sample darf den Bandzustand
   // nicht dauerhaft vergiften (sonst bleibt das Band für immer still, weil die
   // Ausgabe per Number.isFinite auf 0 maskiert wird).
-  private biquad(f: BandState, x: number): number {
+  private biquad(f: BandState, x: number, ch: number): number {
     const co = f.co;
-    const y = co[0] * x + f.z[0];
-    const z0 = co[1] * x - co[3] * y + f.z[1];
+    const z = f.z;
+    const k = 2 * ch;
+    const y = co[0] * x + z[k];
+    const z0 = co[1] * x - co[3] * y + z[k + 1];
     const z1 = co[2] * x - co[4] * y;
-    f.z[0] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
-    f.z[1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
+    z[k] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
+    z[k + 1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
     return y;
+  }
+
+  /** Nur bei mehr als INITIAL_CHANNELS Kanälen: Zustand einmalig vergrößern. */
+  private ensureChannels(channels: number): void {
+    if (this.bands[0].z.length >= 2 * channels) return;
+    for (const b of this.bands) {
+      const z = new Float64Array(2 * channels);
+      z.set(b.z);
+      b.z = z;
+    }
   }
 
   /** Block-genau: laufende Band-Gain-Rampen einen Schritt bewegen + neu konfigurieren. */
@@ -187,12 +181,13 @@ export class EqProcessor extends AudioWorkletProcessor {
     if (!input || !input[0] || !output || !output[0]) return true;
     this.blockSize = input[0].length || this.blockSize; // A-6
     this.stepRamps(); // block-genaue Band-Gain-Rampen (automate)
+    this.ensureChannels(output.length);
     for (let ch = 0; ch < output.length; ch++) {
       const inCh = input[ch] || input[0];
       const outCh = output[ch];
       for (let i = 0; i < outCh.length; i++) {
         let s = inCh[i] ?? 0;
-        for (let b = 0; b < NUM_BANDS; b++) s = this.biquad(this.bands[b], s);
+        for (let b = 0; b < NUM_BANDS; b++) s = this.biquad(this.bands[b], s, ch);
         outCh[i] = Number.isFinite(s) ? s : 0;
       }
     }
