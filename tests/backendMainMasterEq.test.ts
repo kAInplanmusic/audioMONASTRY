@@ -42,12 +42,14 @@ describe('R16 master 12-band EQ in the backend sum', () => {
   });
 
   it('boosts the addressed low band and leaves a distant band untouched', () => {
-    const low = tone(40);
+    // 20 Hz statt 40 Hz: an der Eckfrequenz liefert ein RBJ-Low-Shelf genau den
+    // halben Gain (+6 dB = 1,995x); erst darunter wirkt er voll (B7, 2026-12-13).
+    const low = tone(20);
     const high = tone(8000);
     const bands = Array(12).fill(0); bands[0] = 12;
     const lowOut = new BackendMainProcessors(SR).process(low, masterOn({ gain: 1, bands }));
     const highOut = new BackendMainProcessors(SR).process(high, masterOn({ gain: 1, bands }));
-    const lowDry = new BackendMainProcessors(SR).process(tone(40), {});
+    const lowDry = new BackendMainProcessors(SR).process(tone(20), {});
     const highDry = new BackendMainProcessors(SR).process(tone(8000), {});
     // settle past the 5 ms activation ramp
     const tail = (a: Float32Array) => peak(a.subarray(a.length - 4096));

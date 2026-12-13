@@ -62,7 +62,7 @@ export {  fromDb, smoothingCoefficient,  } from '../../dsp/dynamicsMath';
  * Berechnet die RBJ-Biquad-Koeffizienten und schreibt sie in `out`
  * (RT-AUDIT-P0-002/P2-017: allokationsfrei, kein Array-Literal/`slice`).
  */
-function computeBiquadCoefficients(
+export function computeBiquadCoefficients(
   type: BiquadType,
   freq: number,
   gainDb: number,
@@ -125,7 +125,9 @@ function computeBiquadCoefficients(
       const b2 = A * ((A + 1) + sign * (A - 1) * cw - twoSqrtAAlpha);
       const a0 = (A + 1) - sign * (A - 1) * cw + twoSqrtAAlpha;
       const a1 = sign < 0
-        ? -2 * ((A + 1) + (A - 1) * cw)
+        // RBJ: a1 = -2·((A−1)+(A+1)·cos w). Vorher stand hier (A+1)+(A−1)·cos w;
+        // damit war a0+a1+a2 = 0, ein Pol genau bei z = 1 (Integrator bei DC).
+        ? -2 * ((A - 1) + (A + 1) * cw)
         : 2 * ((A - 1) - (A + 1) * cw);
       const a2 = (A + 1) - sign * (A - 1) * cw - twoSqrtAAlpha;
       out[0] = b0 / a0;
