@@ -1,13 +1,12 @@
 # TODO · audioMONASTRY
 
-**Die einzige To-do-Liste des Projekts.** Stand: 2026-12-13 (Prüfung gegen `main` @ `1f226e6`).
+**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-13, geprüft gegen `main` @ `d9e5de0`.
 
-> **Wiederhergestellt am 2026-12-13.** Der Commit `b1999ac` („chore: sync local work … before
-> agent run“, 2026-12-07) hatte 188 offene Punkte gelöscht (201 → 13), ohne dass sie erledigt
-> waren – u. a. mixerMONK 2.1, EQ-Pakete A–C, Pakete I–K, Backend-Main 3.2–3.5 und die
-> Abschnitte 4–12. Diese Fassung baut auf dem letzten vollständigen Stand (`aaff089`) auf und
-> übernimmt nur, was seitdem nachweislich erledigt ist. Status-Behauptungen der Agentenrunde vom
-> 2026-12-07 wurden einzeln gegen den Code geprüft (Vermerk **Prüfung 12-13**).
+**Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
+nachdem `b1999ac` 188 offene Punkte ohne Erledigung gelöscht hatte. Jeder Punkt wurde gegen den Code
+geprüft; entfernt wurde nur, was vollständig im echten Pfad wirkt. Seit der Vollprüfung vom 2026-12-02
+geänderter Code wurde Zeile für Zeile bewertet, unveränderte Bereiche (Flotte, spatialMONK, Betrieb)
+stichprobenartig. Teilfortschritt steht kursiv beim jeweiligen Punkt (**Prüfung 12-13**).
 
 Zusammengeführt am 2026-12-02 aus allen To-do-Listen, Plänen und Statusberichten des
 Repos (Liste der Quellen ganz unten). Jeder Punkt wurde gegen den Code geprüft, soweit
@@ -32,12 +31,11 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
 ### 2.1 mixerMONK (`src/components/mixer/MixerDesk.tsx`)
-- [ ] **[A] Filter je Kanal** (`c.filter`, Z. 172): wird nur gespeichert, erreicht keine Engine-Funktion.
-- [ ] **[A] Send je Kanal** (`c.send`, Z. 174): nur gespeichert, kein Effekt-Send in der Engine.
-- [ ] **[A] Makro 1–3** (`macros.flt/fx/build`, Z. 526-528): nur gespeichert, keine Wirkung auf Summe, Returns oder Build-up.
-- [ ] **[A] FX LOCK** (Z. 455): ohne wirksame Makros wirkungslos.
-- [ ] **[A] „Main Out“ in der Signalkette** (Z. 443): `<button>` ohne Aktion → als Statusanzeige (`<span role="status">`) oder Aktion zuweisen.
-- [ ] **[A/B] Sechs Pad-Regler je Deck** (`src/components/mixer/DeckControllers.tsx`, `s.knobs[i]`): nur Zustand. Ziel festlegen (Pad-FX? Sampler-Parameter?) und anbinden oder entfernen.
+- [ ] **[A] Filter je Kanal** (`c.filter`, Z. 174): wird nur gespeichert, erreicht keine Engine-Funktion. *Prüfung 12-13: `audioEngine.setChannelFilter()` legt jetzt einen `Tone.Filter` je Kanal an, der aber **nirgends in den Signalweg verbunden** ist – keine hörbare Wirkung, kein Test.*
+- [ ] **[A] Send je Kanal** (`c.send`, Z. 176): nur gespeichert, kein Effekt-Send in der Engine. *Prüfung 12-13: `setChannelSend()` → `channelStrip.setSend()` speichert den Wert „für zukünftige Implementierung“, kein Send-Weg.*
+- [ ] **[A] Makro 1–3** (`macros.flt/fx/build`): nur gespeichert, keine Wirkung auf Summe, Returns oder Build-up. *Prüfung 12-13: Makros rufen jetzt `setMasterFilter`/`setMasterEffectLevel`/`applyBuildUp` am **lokalen V2-Monitor** des Mixer-Halters auf; Backend-Main/PA bleibt unverändert (Main wird laut R9 im Backend gerendert). Filterkurve fehlerhaft (Tiefpass `200 + v·500` wird für v < −0,3 auf 50 Hz geklemmt), kein Test.*
+- [ ] **[A] FX LOCK:** ohne wirksame Makros wirkungslos. *Prüfung 12-13: sperrt jetzt Makro 2/3, wirkt damit ebenfalls nur am lokalen Monitor.*
+- [ ] **[A/B] Sechs Pad-Regler je Deck** (`src/components/mixer/DeckControllers.tsx`, `s.knobs[i]`): nur Zustand. Ziel festlegen (Pad-FX? Sampler-Parameter?) und anbinden oder entfernen. *Prüfung 12-13: Regler 1 → Kanal-Filter (unverbunden, s. o.), Regler 2 → **globale** BPM (widerspricht E2), Regler 3–6 nur Zustand; Betreiberentscheidung 9.8 weiter offen.*
 
 ### 2.2 Plugin-Zustand in der Session (Regel AGENTS.md 2.2: Einstellungen leben in der Session)
 - [ ] **[A] biblio:** Ordner, Suche, Seite nur lokaler `useState` (`src/components/LibraryTerminal.tsx`); kein Session-Stand. *Prüfung 12-13: schreibt seit `f9d14d7` per `writePluginSettings('biblio', …)` und liest beim Mount; Nachweis fehlt (kein Test für Halterwechsel, Fremd-Updates werden nach dem Mount nicht übernommen).*
@@ -130,9 +128,9 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - Abnahme: Klick liegt sample-genau auf dem Beatgrid (Messung im Test), Count-in startet die Aufnahme exakt auf der Eins, Klick ist auf dem Main-Ausgang nicht messbar.
 
 **Paket J – Aufnahme und Export**
-- [ ] **[A] J1 Export ehrlich:** im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
+- [ ] **[A] J1 Export ehrlich:** *(Teil: `RecorderTerminal` zeigt das Aufnahmeformat WAV/WebM·PCM/WebM·Opus an; Dither und FLAC fehlen)* im UI anzeigen, wenn der Browser statt WAV nur WebM/Opus aufnimmt (`RecorderTerminal.tsx:42`); TPDF-Dither bei 16/24-Bit-WAV; FLAC als Exportziel.
 - [ ] **[A] J2 Punch-in/Punch-out** und **Take-Lanes** (jeder nimmt einen Take, beste Version zusammenstellen, nicht destruktiv).
-- [ ] **[A] J3 Rückwirkende Aufnahme** („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
+- [ ] **[A] J3 Rückwirkende Aufnahme** *(Teil: `CaptureControl` im mastergraphMONK übernimmt die letzten 60 s Main + 16 Takte Eingaben; in recordMONK/Take-Lanes fehlt es)* („letzte 60 s übernehmen“) aus dem vorhandenen Capture-Ringpuffer, Audio und MIDI.
 - [ ] **[A] J4 Capture Automation:** Reglerbewegungen ohne Aufnahme nachträglich als Automations-Lane.
 - [ ] **[A] J5 Stem-Paket-Export:** alle 8 Kanäle als WAV/FLAC mit gleicher Länge und Startpunkt, dazu MIDI und Tempo-Map.
 - [ ] **[A] J6 Mastering-Zielprofile** (Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B.
@@ -311,11 +309,10 @@ Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] Workflow "Audio Flow" auf `main` rot** (seit mindestens 2026-11-17): Ursache prüfen.
 - [ ] **[A] Toter Code laut knip (`npm run check:deadcode`):** zuletzt 342 ungenutzte Exporte, 173 ungenutzte Typen, 3 doppelte Exporte (`PianoRollTerminal`, `PianoRoll`, `TICKS_PER_16TH`), 3 nicht auflösbare Importe in `scripts/ice-recovery-live-proof.mjs` und `scripts/webgpu-live-proof.mjs`. (Ungenutzte *Dateien* sind seit 2026-12-02 bei 0.)
 - [ ] **[A] deep-audit (`npm run audit:deep:static`):** 91 Befunde, keiner kritisch (50 Duplikate, 35 ungenutzte Variablen, 3 `exhaustive-deps`); Gate rot nur wegen `project-gate`.
 - [ ] **[A] Cloud-Health-Schreibprobe** auf einen authentifizierten POST verlegen (`server/routes/cloudRoutes.ts:36`, TODO im Code).
-- [ ] **[A] WAN-Testläufer:** Netzwerkdrosselung per CDP fehlt (`tests/wan-test.runner.ts:47`, TODO im Code).
+- [ ] **[A] WAN-Testläufer** (`tests/wan-test.runner.ts`): CDP-Drosselung ist seit `a507bd4` eingebaut, aber nicht lauffähig: `applyNetworkThrottling()` greift auf `context.pages()[0]` zu, bevor eine Seite existiert; Durchsatz `Mbit × 10⁶` wird als Byte/s übergeben (8× zu schnell); feste Produktions-IP; Paketverlust nicht emuliert; der Läufer wird von keiner Suite aufgerufen.
 - [ ] **[B] TypeScript `strict`/`strictNullChecks`:** Stufenplan (zuerst `server/` und neue Module) oder bewusste Entscheidung dagegen dokumentieren.
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
 - [ ] **[A] E2E-Ausbau** (`docs/AUDIO_FLOW_TESTPLAN.md` §7): Audio-Messung per `OfflineAudioContext` statt DOM, Netz-Profile als Fixture (offline, 1 Mbit/s, 10 % Verlust), Geräte-Matrix WebKit/Firefox mit Fake-Media, Unterbrechungen auf realen Geräten als Nachtlauf; zusätzlich einen Zwei-Kontext-Kollaborations-Smoke in Nightly (heute in CI nur `audio-smoke.spec.ts`).
@@ -381,7 +378,6 @@ Diese Punkte standen in den alten Listen, gelten aber nicht mehr:
 - **„Acht A40-Pods“** (podliste.md, AI_FLEET_6X48_PLAN): Karten je Rolle stehen in `deploy/gpu/pod-fleet.json`; die dort verlinkte RUNPOD_FLEET_SSOT gibt es nicht mehr.
 - **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen; der WAN-Nachweis steht als Handprüfung in Abschnitt 8.
 - **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus 2.4 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
-- **Erledigt bei der Prüfung am 2026-12-02** (nicht mehr offen): DSP-Limiter-Ceiling-Einheit, Interne Befehle ohne Empfänger (`controlBus`, alle neun haben jetzt Listener), Server-Meldungen ohne Anzeige (alle in `WebRTCManager.ts` übersetzt), Lint-Warnungen, `clipPipeline.ts`, knip ungenutzte Dateien, UniverSR-Entfernung (S1/S1-U), EQ 12 Bänder, Pseudo-GPU-Routing, Migrations-Registry.
 
 ## 13. Automatische Funde (audit:deep)
 
