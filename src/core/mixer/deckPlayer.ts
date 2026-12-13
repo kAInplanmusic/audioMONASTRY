@@ -13,17 +13,12 @@
 import type { TrackType } from '../../types';
 import { pitchShiftCents, pitchShiftSemitones } from '../../core/audio/worklets/timeStretchWorklet';
 
-export interface DeckCuePoint {
-  position: number; // Sekunden im Sample
-  label?: string;
-}
-
-export interface DeckHotCue {
+interface DeckHotCue {
   position: number; // Sekunden im Sample
   label: string; // A–H
 }
 
-export interface DeckLoop {
+interface DeckLoop {
   start: number; // Sekunden
   end: number;   // Sekunden
   enabled: boolean;
@@ -50,8 +45,8 @@ export interface DeckVoice {
 }
 
 /** Ratenbereich der V2-Sample-Stimme (`V2SinkEngine`). */
-export const DECK_RATE_MIN = 0.25;
-export const DECK_RATE_MAX = 4;
+const DECK_RATE_MIN = 0.25;
+const DECK_RATE_MAX = 4;
 const clampRate = (rate: number): number =>
   Math.max(DECK_RATE_MIN, Math.min(DECK_RATE_MAX, Number.isFinite(rate) ? rate : 1));
 

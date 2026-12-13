@@ -88,7 +88,7 @@ export interface DropAudioFeatures {
 }
 
 /** Skalarer Auszug aus `DropSpectrum` für den Feature-Vertrag. */
-export interface DropSpectrumSummary {
+interface DropSpectrumSummary {
   bass: number;
   mid: number;
   treble: number;
@@ -99,7 +99,7 @@ export interface DropSpectrumSummary {
 }
 
 /** Woher die Energie im Profil kommt. */
-export type DropEnergySource = 'embedding' | 'spectrum' | 'levels';
+type DropEnergySource = 'embedding' | 'spectrum' | 'levels';
 
 /** Projekt-/Arrangement-Kontext des laufenden Tracks. */
 export interface DropProjectContext {

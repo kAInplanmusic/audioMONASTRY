@@ -51,7 +51,7 @@ export interface MasterRouteDeps {
 }
 
 /** POST-Routen mit Audio-Body - genau sie bekommen die eigene, größere Grenze. */
-export const MASTER_BODY_PATHS = ['/api/master/mix', '/api/master/master', '/api/master/analyze'];
+const MASTER_BODY_PATHS = ['/api/master/mix', '/api/master/master', '/api/master/analyze'];
 
 /**
  * Eigener Body-Weg für die Master-POST-Routen. Aufzurufen VOR dem

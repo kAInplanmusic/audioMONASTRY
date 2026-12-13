@@ -22,7 +22,7 @@
  */
 
 /** Format eines Ports. `stereo` ist die Summe/der Bus, `mono` eine Einzelquelle. */
-export type ChannelFormat = 'mono' | 'stereo';
+type ChannelFormat = 'mono' | 'stereo';
 
 /**
  * Rolle im Signalweg. Bestimmt, WO der Knoten steht - nicht, was er tut.
@@ -33,14 +33,14 @@ export type ChannelFormat = 'mono' | 'stereo';
  * `recorder` = Abgriff, verändert das Signal nicht (record)
  * `utility`  = kein Ton, lädt nur in andere (biblio)
  */
-export type SignalRole = 'source' | 'channel' | 'insert' | 'fxReturn' | 'recorder' | 'utility';
+type SignalRole = 'source' | 'channel' | 'insert' | 'fxReturn' | 'recorder' | 'utility';
 
 /**
  * Wo der Abgriff für den FX-Send liegt. `pre` = vor dem Fader (unabhängig von
  * der Lautstärke), `post` = nach dem Fader (leiser, wenn der Kanal leiser wird).
  * V2_UI_VERKABELUNG.md legt `post` fest („Send in den FX-Bus (post-fader)").
  */
-export type FxSendTap = 'pre' | 'post';
+type FxSendTap = 'pre' | 'post';
 
 /** Der Vertrag eines Plugins im Signalweg. */
 export interface PluginAudioContract {

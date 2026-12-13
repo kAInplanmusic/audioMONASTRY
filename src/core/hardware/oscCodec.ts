@@ -19,7 +19,7 @@ export interface OscMessage {
   args: OscArgument[];
 }
 
-export interface OscBundle {
+interface OscBundle {
   kind: 'bundle';
   /** NTP-Timetag als { seconds, fraction } (seconds seit 1900-01-01). */
   timetag: { seconds: number; fraction: number };
@@ -121,7 +121,7 @@ export function encodeOscBundle(timetagSeconds: number, timetagFraction: number,
   return out;
 }
 
-export function encodeOscPacket(packet: OscPacket): Uint8Array {
+function encodeOscPacket(packet: OscPacket): Uint8Array {
   return packet.kind === 'message' ? encodeOscMessage(packet.address, packet.args) : encodeOscBundle(packet.timetag.seconds, packet.timetag.fraction, packet.elements);
 }
 

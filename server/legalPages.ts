@@ -59,7 +59,7 @@ export interface LegalOperator {
 }
 
 /** Dieselben Schlüssel, die `operatorFromEnv` liest - für Doku und Tests. */
-export const LEGAL_ENV_KEYS: Record<keyof LegalOperator, string> = {
+const LEGAL_ENV_KEYS: Record<keyof LegalOperator, string> = {
   name: 'LEGAL_NAME',
   street: 'LEGAL_STREET',
   city: 'LEGAL_CITY',

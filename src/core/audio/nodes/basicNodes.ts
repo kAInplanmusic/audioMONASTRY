@@ -6,7 +6,7 @@
 import { AudioParameter, AudioPort } from '../AudioGraph';
 import { ensureBufferSet, SilenceBuffer } from '../PortBuffers';
 import { Stereo21Crossover } from '../../output/crossover';
-import type { IAudioNode, IAudioPort, IProcessingContext } from '../types';
+import type { IAudioNode, IProcessingContext } from '../types';
 
 /**
  * Wiederverwendetes Ergebnis von `prepareProcess()` (RT-AUDIT-P0-002: vorher
@@ -409,4 +409,4 @@ export class MultichannelBusNode extends BaseNode {
   }
 }
 
-export type { IAudioPort };
+;

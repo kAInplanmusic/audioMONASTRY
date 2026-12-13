@@ -51,9 +51,9 @@ export const MAX_STREAM_PIXELS = 3840 * 2160;
  */
 export const AUTO_MAX_PIXELS = 1920 * 1080;
 /** Untergrenze je Seite, damit der Stream lesbar bleibt. */
-export const MIN_STREAM_SIDE = 360;
+const MIN_STREAM_SIDE = 360;
 /** Obergrenze je Seite (auch Hochkant-4K). */
-export const MAX_STREAM_SIDE = 3840;
+const MAX_STREAM_SIDE = 3840;
 
 /** Bildschirm, den ein Empfänger (Beamer/PA-Laptop) meldet. */
 export interface OutputDisplay {

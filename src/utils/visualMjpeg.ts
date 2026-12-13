@@ -19,8 +19,8 @@
  */
 import { SESSION_IDENTITY_HEADER, getSessionIdentity } from '../core/session/sessionIdentity';
 
-export const DEFAULT_PUBLISH_MAX_FPS = 12;
-export const DEFAULT_STATUS_INTERVAL_MS = 2_000;
+const DEFAULT_PUBLISH_MAX_FPS = 12;
+const DEFAULT_STATUS_INTERVAL_MS = 2_000;
 /** Authentifizierte Route, die ein Einmal-Ticket fuer den `<img>`-Strom ausgibt. */
 export const MJPEG_TICKET_URL = '/api/visual/mjpeg-ticket';
 
@@ -38,8 +38,8 @@ export function mjpegStreamUrl(ticket: string, sessionId = ''): string {
   return `${base}?ticket=${encodeURIComponent(ticket)}${sid}`;
 }
 
-export const visualFrameUrl = (): string => '/api/visual/frame';
-export const visualStatusUrl = (): string => '/api/visual/status';
+const visualFrameUrl = (): string => '/api/visual/frame';
+const visualStatusUrl = (): string => '/api/visual/status';
 
 /** Studio-Token aus dem eigenen Cookie (das Portal setzt es beim Betreten). */
 export function studioTokenFromCookie(cookie = typeof document === 'undefined' ? '' : document.cookie): string {

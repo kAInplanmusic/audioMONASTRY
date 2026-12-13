@@ -73,7 +73,7 @@ export function normalizeSfuPath(raw: unknown): string {
 }
 
 /** Liest die Build-Zeit-Basis-URL (`VITE_SFU_URL`) aus der Konfigurationsschicht. */
-export function buildTimeSfuUrl(): string | null {
+function buildTimeSfuUrl(): string | null {
   return normalizeSfuUrl(SFU_SIGNALING_URL);
 }
 
@@ -129,11 +129,6 @@ export function cacheServerSfuSignaling(sfu: SfuConfigFragment['sfu'] | null): v
   cachedServerSfu = sfu ?? null;
 }
 
-/** Der zwischengespeicherte Server-Block (null = keiner). */
-export function cachedServerSfuSignaling(): SfuConfigFragment['sfu'] {
-  return cachedServerSfu;
-}
-
 /**
  * Holt die SFU-Adresse vom Server (`GET /api/webrtc-config`). Fehler werden als
  * Begründung zurückgegeben, nicht geworfen: der Aufrufer entscheidet, ob er sie
@@ -170,18 +165,6 @@ export async function fetchSfuSignalingTarget(
     if (fallback.target) return fallback;
     return { target: null, reason: `/api/webrtc-config nicht lesbar (${(e as Error).message}); ${fallback.reason}` };
   }
-}
-
-/**
- * Klartext für die Fehleranzeige: nennt das Ziel (falls vorhanden) und sonst den
- * Grund. So steht im UI, ob die Adresse fehlt oder die Verbindung scheitert.
- */
-export function describeSfuSignaling(
-  target: SfuSignalingTarget | null,
-  reason = '',
-): string {
-  if (target) return `SFU ${target.url}${target.path} (${target.source})`;
-  return `keine SFU-Adresse: ${reason || 'unbekannter Grund'}`;
 }
 
 /**

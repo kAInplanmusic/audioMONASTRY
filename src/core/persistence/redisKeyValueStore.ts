@@ -40,7 +40,7 @@ export interface RedisLikeClient {
   keys(pattern: string): Promise<unknown> | unknown;
 }
 
-export const DEFAULT_REDIS_KV_PREFIX = 'audiomonastry:kv:';
+const DEFAULT_REDIS_KV_PREFIX = 'audiomonastry:kv:';
 
 export interface RedisKeyValueStoreOptions {
   /**

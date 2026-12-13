@@ -46,14 +46,14 @@ export const SPECTRUM_FLOOR_DB = -90;
  * wenige, breite Höhen-Bänder viele Bins), deshalb wird dann bewusst kein
  * Schwerpunkt behauptet.
  */
-export const SPECTRUM_DOMINANCE_RATIO = 1.5;
+const SPECTRUM_DOMINANCE_RATIO = 1.5;
 
 /** Absoluter Nullpunkt für dB-Eingaben (darunter gilt als Stille). */
 const DB_SILENCE = -200;
 
 export type SpectrumBand = 'bass' | 'mid' | 'treble';
 
-export interface SpectrumBandValues {
+interface SpectrumBandValues {
   bass: number;
   mid: number;
   treble: number;

@@ -34,7 +34,7 @@ export interface V2PreparedSample {
 }
 
 /** Vorbereitungsschritt vor `loadSample` (z. B. Resampling, RT-AUDIT-P1-009). */
-export type V2SamplePrepare = (sample: V2PreparedSample) => V2PreparedSample;
+type V2SamplePrepare = (sample: V2PreparedSample) => V2PreparedSample;
 
 export interface V2SampleUploaderDeps {
   getSink(): V2LiveSink;

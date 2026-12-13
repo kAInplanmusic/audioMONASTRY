@@ -18,7 +18,7 @@ export interface DeviceFingerprint {
   serial?: string;
 }
 
-export interface DeviceProfileSettings {
+interface DeviceProfileSettings {
   preferredSampleRate?: number;
   preferredBufferSize?: number;
   /** Geräte-spezifische Routing-Konfiguration (JSON-serialisierbar). */

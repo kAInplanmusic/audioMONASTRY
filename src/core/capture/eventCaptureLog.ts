@@ -43,11 +43,11 @@ export interface CaptureEvent {
   soundId?: string;
 }
 
-export const CAPTURE_LOG_CAPACITY = 4096;
+const CAPTURE_LOG_CAPACITY = 4096;
 /** Standard-Fenster für den Pattern-Vorschlag. */
 export const CAPTURE_BARS = 16;
 /** Kein Ton (Pad-Trigger). */
-export const CAPTURE_NO_NOTE = -1;
+const CAPTURE_NO_NOTE = -1;
 
 /** Länge eines 4/4-Takts in Sekunden. */
 export function barSeconds(bpm: number): number {

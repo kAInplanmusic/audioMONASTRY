@@ -39,8 +39,8 @@ import {
 } from './lockStore';
 
 export const DEFAULT_PLUGIN_LOCK_TTL_MS = 60_000;
-export const DEFAULT_PLUGIN_LOCK_SWEEP_MS = 15_000;
-export const DEFAULT_SNAPSHOT_INTERVAL_MS = 60_000;
+const DEFAULT_PLUGIN_LOCK_SWEEP_MS = 15_000;
+const DEFAULT_SNAPSHOT_INTERVAL_MS = 60_000;
 export const SESSION_STATE_REDIS_KEY = 'audiomonastry:session-state';
 
 export interface SessionRuntimeOptions {
@@ -152,7 +152,7 @@ export interface SessionRuntime {
 }
 
 /** Nachweis eines Checkpoints (FLEET-P1-012). */
-export interface SessionCheckpoint {
+interface SessionCheckpoint {
   ok: true;
   revision: number;
   snapshotId: string;

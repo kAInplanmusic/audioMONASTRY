@@ -8,7 +8,7 @@ import type { AudioContext } from './DropContextAnalyzer';
 import type { DropProfile, GeneratedDropProfile, ParameterTransformation } from './types/DropProfile';
 import { DROP_PROFILES } from './types/DropProfile';
 
-export interface AiDropRequest {
+interface AiDropRequest {
   context: AudioContext;
   userPrompt: string; // z.B. "Techno Transition mit Bass-Drop"
   targetPlugins?: string[];
@@ -21,7 +21,7 @@ export interface AiDropRequest {
  * AI Drop Generator
  * Nutzt DeepSeek/HF für intelligente Drop-Generierung
  */
-export class AiDropGenerator {
+class AiDropGenerator {
   private apiEndpoint: string = '/api/ai/generate-drop'; // Server-seitig
   private cacheMap: Map<string, GeneratedDropProfile> = new Map();
   private requestQueue: Promise<any> = Promise.resolve();

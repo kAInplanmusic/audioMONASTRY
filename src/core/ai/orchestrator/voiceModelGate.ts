@@ -27,7 +27,7 @@ import runtimeManifest from '../../../../services/audiomonastry-ai-runtime/model
 /** Status eines Modells gegen das MOS-Gate. */
 export type VoiceModelGateStatus = 'ok' | 'provisional' | 'unrated' | 'blocked';
 
-export interface VoiceModelCandidate {
+interface VoiceModelCandidate {
   model: string;
   status: VoiceModelGateStatus;
   evaluators: number;

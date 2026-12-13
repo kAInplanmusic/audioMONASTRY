@@ -63,7 +63,7 @@ export interface AgentRunRecord {
   cancelRequested: boolean;
 }
 
-export const emptyRunCost = (): MoaRunCost => ({ totalUsd: 0, planningUsd: 0, correctionsUsd: 0, estimated: true });
+const emptyRunCost = (): MoaRunCost => ({ totalUsd: 0, planningUsd: 0, correctionsUsd: 0, estimated: true });
 
 export function agentRunSummary(record: AgentRunRecord): {
   runId: string;
@@ -194,7 +194,7 @@ export class AgentRunStore {
   }
 }
 
-export function agentRunDir(): string {
+function agentRunDir(): string {
   // Kein ungeschuetzter `process`-Zugriff: diese Datei liegt unter src/ und kann
   // ueber einen Client-Import ins Browser-Bundle geraten, wo es `process` nicht
   // gibt (siehe tests/browserSafeModules.test.ts).

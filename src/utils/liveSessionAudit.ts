@@ -1,9 +1,9 @@
 /** Opt-in diagnostics outside the render loop. Unknown is null, never zero. */
-export const LIVE_METRICS = [
+const LIVE_METRICS = [
   'audioInToPaOutMs', 'jitterBufferMs', 'droppedBlocks', 'cpuPercent',
   'networkRttMs', 'networkJitterMs', 'concealedSamples', 'receivedSamples', 'renderedBlocks', 'rendererMainThreadCpuPercent',
 ] as const;
-export type LiveMetric = typeof LIVE_METRICS[number];
+type LiveMetric = typeof LIVE_METRICS[number];
 export type LiveValues = Record<LiveMetric, number | null>;
 export interface LiveObservation {
   userId: string;
@@ -140,7 +140,7 @@ export function validateLiveRun(value: unknown): asserts value is LiveRun {
   }
 }
 
-export const RTP_AUDIT_FIELDS = [
+const RTP_AUDIT_FIELDS = [
   'id', 'type', 'kind', 'mediaType', 'state', 'nominated', 'selected', 'jitter',
   'currentRoundTripTime', 'jitterBufferDelay', 'jitterBufferEmittedCount',
   'concealedSamples', 'totalSamplesReceived',

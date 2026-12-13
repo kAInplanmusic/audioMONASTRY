@@ -76,7 +76,7 @@ export interface CaptureRelayTimers {
 }
 
 /** Kapazität des Ausgangsrings (überzählige Eingaben bis zum Flush werden verworfen). */
-export const CAPTURE_RELAY_OUTBOX = 512;
+const CAPTURE_RELAY_OUTBOX = 512;
 
 interface OutSlot {
   perfMs: number;

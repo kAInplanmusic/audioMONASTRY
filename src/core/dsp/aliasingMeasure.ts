@@ -17,7 +17,7 @@
 /** Analyse-Laenge (Zweierpotenz nicht noetig, die DFT laeuft nur auf einem Bin). */
 export const ALIAS_TEST_N = 8192;
 /** DFT-Bin des Testsinus (teilerfremd zu N, damit sich Oberwellen nicht stapeln). */
-export const ALIAS_TEST_BIN = 3243;
+const ALIAS_TEST_BIN = 3243;
 
 /** Frequenz des Testsinus bei gegebener Sample-Rate (≈ 0,396·Fs). */
 export function aliasTestFrequency(sampleRate: number): number {

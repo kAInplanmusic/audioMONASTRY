@@ -38,7 +38,7 @@
 import { ALL_TRACKS, type TrackType } from '../../types';
 import { CAPTURE_BARS, barSeconds, isDrumCaptureKind, type CaptureEvent } from './eventCaptureLog';
 
-export const CAPTURE_STEPS_PER_BAR = 16;
+const CAPTURE_STEPS_PER_BAR = 16;
 
 export type CaptureBar = Record<TrackType, boolean[]>;
 
@@ -78,14 +78,14 @@ export interface QuantizeOptions {
   maxBars?: number;
 }
 
-export function emptyCaptureBar(): CaptureBar {
+function emptyCaptureBar(): CaptureBar {
   const bar = {} as CaptureBar;
   for (const t of ALL_TRACKS) bar[t] = new Array<boolean>(CAPTURE_STEPS_PER_BAR).fill(false);
   return bar;
 }
 
 /** Hat der Takt mindestens einen aktiven Step? */
-export function barHasHits(bar: CaptureBar): boolean {
+function barHasHits(bar: CaptureBar): boolean {
   return ALL_TRACKS.some((t) => bar[t].some(Boolean));
 }
 

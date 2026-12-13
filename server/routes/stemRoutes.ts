@@ -42,7 +42,7 @@ import {
 } from '../stemSeparation.ts';
 
 /** Zaehler, die server.ts besitzt und die hier fortgeschrieben werden. */
-export interface StemMetrics {
+interface StemMetrics {
   stemRequests: number;
   stemFailures: number;
 }

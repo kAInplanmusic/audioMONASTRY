@@ -12,7 +12,7 @@ import type { V2SynthVoice } from '../core/audio/live/V2SinkEngine';
 import type { MonitorRoutingPlan } from '../core/audio/monitorRouting';
 import { TRACK_ROLE_MAP, type TrackType } from '../types';
 
-export interface V2ChannelMix {
+interface V2ChannelMix {
   gainDb: number;
   pan: number;
   muted: boolean;

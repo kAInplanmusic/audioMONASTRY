@@ -28,7 +28,7 @@ export const TICKS_PER_QUARTER = 960;
 export const TICKS_PER_16TH = TICKS_PER_QUARTER / 4;
 
 /** Kleinster MIDI-Pitch (C-1). */
-export const MIN_PITCH = 0;
+const MIN_PITCH = 0;
 
 /** Größter MIDI-Pitch (G9). */
 export const MAX_PITCH = 127;
@@ -40,13 +40,13 @@ export const MIN_VELOCITY = 0;
 export const MAX_VELOCITY = 127;
 
 /** Kürzeste Note, die das Modell zulässt (nie 0 – sonst wäre sie unhörbar/unsichtbar). */
-export const MIN_NOTE_LENGTH_TICKS = 1;
+const MIN_NOTE_LENGTH_TICKS = 1;
 
 /** Standard-Velocity für neu angelegte Noten. */
 export const DEFAULT_VELOCITY = 100;
 
 /** Standard-Länge für neu angelegte Noten (ein 16tel). */
-export const DEFAULT_NOTE_LENGTH_TICKS = TICKS_PER_16TH;
+export const DEFAULT_NOTE_LENGTH_TICKS = TICKS_PER_QUARTER / 4; // eigener Default, heute eine 16tel
 
 /** Akkord-Qualitäten des Stempels. */
 export type ChordQuality = 'major' | 'minor' | '7' | 'dim';

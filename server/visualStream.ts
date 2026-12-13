@@ -44,8 +44,8 @@ import type { IncomingMessage } from 'node:http';
 
 export const MJPEG_BOUNDARY = 'audiomonastryframe';
 export const MAX_FRAME_BYTES = 512 * 1024;
-export const DEFAULT_MAX_FPS = 12;
-export const ALLOWED_FRAME_TYPES = ['image/jpeg', 'image/webp'] as const;
+const DEFAULT_MAX_FPS = 12;
+const ALLOWED_FRAME_TYPES = ['image/jpeg', 'image/webp'] as const;
 
 export interface VisualFrame {
   data: Buffer;

@@ -55,8 +55,8 @@ export interface VideoOptions {
 }
 
 /** Bildmodell (FLUX.1-dev) und Videomodell (Wan2.2) der Visual-Rollen. */
-export const VISION_IMAGE_MODEL = 'flux-dev';
-export const VISION_VIDEO_MODEL = 'wan2.2';
+const VISION_IMAGE_MODEL = 'flux-dev';
+const VISION_VIDEO_MODEL = 'wan2.2';
 
 /**
  * Der FLUX.1-dev-Graph fuer den ComfyUI-Worker.
@@ -66,7 +66,7 @@ export const VISION_VIDEO_MODEL = 'wan2.2';
  * CFG 1.0 ist bei FLUX.1-dev richtig — der Negative-Knoten bleibt verdrahtet,
  * wirkt aber nicht; ComfyUI verlangt den Eingang.
  */
-export function fluxVisionWorkflow(opts: {
+function fluxVisionWorkflow(opts: {
   prompt: string;
   steps?: number;
   width?: number;

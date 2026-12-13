@@ -79,7 +79,7 @@ function flush(): void {
 }
 
 /** Server-Antwort (Werte als JSON-Text) in Rohtexte für den Adapter wandeln. */
-export function decodeServerEntries(entries: unknown): Record<string, string> {
+function decodeServerEntries(entries: unknown): Record<string, string> {
   const out: Record<string, string> = {};
   if (!entries || typeof entries !== 'object') return out;
   for (const [key, raw] of Object.entries(entries as Record<string, unknown>)) {

@@ -31,7 +31,7 @@ export interface UmpMidi1ChannelVoice {
   data2: number;
 }
 
-export interface UmpMidi2NoteOn {
+interface UmpMidi2NoteOn {
   kind: 'midi2NoteOn';
   group: number;
   channel: number; // 1..16
@@ -51,7 +51,7 @@ interface UmpMidi2NoteOff {
   attribute: number;
 }
 
-export interface UmpMidi2Controller {
+interface UmpMidi2Controller {
   kind: 'midi2Controller';
   group: number;
   channel: number;

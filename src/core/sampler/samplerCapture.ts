@@ -10,7 +10,7 @@ import { encodeWavFromChannels } from '../../utils/wavEncode';
 import { trimLeadingSilence, trimTrailingSilence } from '../capture/captureRing';
 import type { CaptureResult } from '../capture/captureSession';
 
-export interface PadClip {
+interface PadClip {
   blob: Blob;
   /** Länge des hörbaren Ausschnitts in Sekunden. */
   seconds: number;

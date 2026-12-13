@@ -61,10 +61,6 @@ export async function loadSessionScratchpad(): Promise<SessionScratchpadItem | n
   return largeGetJson<SessionScratchpadItem>(SCRATCHPAD_KEY);
 }
 
-export async function clearSessionScratchpad(): Promise<void> {
-  await largeSetJson(SCRATCHPAD_KEY, null);
-}
-
 // ---------------------------------------------------------------------------
 // Mehrere Snapshots (Overlay-Sidebar)
 // ---------------------------------------------------------------------------

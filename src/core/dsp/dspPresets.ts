@@ -21,7 +21,7 @@
 
 export type OptionalDspBlock = 'mod-matrix' | 'phase-distortion' | 'electric-piano' | 'hq-reverb';
 
-export type OptionalDspMonk = 'dsp' | 'syntisampler' | 'instru' | 'effect';
+type OptionalDspMonk = 'dsp' | 'syntisampler' | 'instru' | 'effect';
 
 export interface OptionalDspBlockSpec {
   block: OptionalDspBlock;
@@ -74,13 +74,6 @@ export const OPTIONAL_DSP_BLOCKS: Readonly<Record<OptionalDspBlock, OptionalDspB
     ranges: { mix: [0, 1], decayS: [0.05, 30], damping: [0, 1], sizeScale: [0.2, 3] },
   },
 };
-
-export const OPTIONAL_DSP_BLOCK_IDS: readonly OptionalDspBlock[] = [
-  'mod-matrix',
-  'phase-distortion',
-  'electric-piano',
-  'hq-reverb',
-] as const;
 
 export function optionalDspSpec(block: OptionalDspBlock): OptionalDspBlockSpec {
   return OPTIONAL_DSP_BLOCKS[block];

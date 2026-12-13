@@ -13,7 +13,7 @@
 import type { Express } from 'express';
 
 /** Zaehler aus server.ts; hier nur gelesen (Debug-Ausgabe). */
-export interface AdminMetrics {
+interface AdminMetrics {
   startedAt: number;
 }
 /** Von server.ts gereichte Abhaengigkeiten (siehe Modul-Kommentar). */

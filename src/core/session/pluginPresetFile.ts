@@ -22,7 +22,7 @@ export const MAX_PLUGIN_PRESET_FILE_CHARS = MAX_PLUGIN_SETTINGS_CHARS + 4 * 1024
 
 const settingsSchema = z.record(z.string(), z.unknown());
 
-export const pluginPresetFileSchema = z.object({
+const pluginPresetFileSchema = z.object({
   format: z.literal(PLUGIN_PRESET_FORMAT),
   schemaVersion: z.number().int().positive(),
   pluginId: z.string().min(1).max(64),
@@ -33,7 +33,7 @@ export const pluginPresetFileSchema = z.object({
 
 export type PluginPresetFile = z.infer<typeof pluginPresetFileSchema>;
 
-export type PresetImportError =
+type PresetImportError =
   | 'TOO_LARGE'
   | 'INVALID_JSON'
   | 'INVALID_SCHEMA'
@@ -46,7 +46,7 @@ export type PresetParseResult =
   | { ok: false; error: PresetImportError; message: string };
 
 /** Gleiche Plugin-Identität, auch über Legacy-Aliase (z. B. recording → record). */
-export function samePluginId(a: string, b: string): boolean {
+function samePluginId(a: string, b: string): boolean {
   if (a === b) return true;
   const ca = resolveCanonicalPluginId(a);
   return ca !== null && ca === resolveCanonicalPluginId(b);

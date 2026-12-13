@@ -29,14 +29,14 @@
  */
 
 /** Sicht auf einen Socket im Socket.io-Registry (Stub-fähig). */
-export interface SocketRegistryView {
+interface SocketRegistryView {
   id: string;
   /** `false` = getrennt; `true`/`undefined` = im Registry als verbunden geführt. */
   connected?: boolean;
 }
 
 /** Buchhaltung je Socket: wann war er zuletzt aktiv, wann wurde er zuletzt getrennt? */
-export interface SocketLivenessEntry {
+interface SocketLivenessEntry {
   id: string;
   lastSeenAt: number;
   /** Zeitpunkt eines erzwungenen Disconnects (verhindert Wiederholungs-Hämmern). */

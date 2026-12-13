@@ -74,9 +74,8 @@ import {
 
 const DEFAULT_REST_BASE = 'https://rest.vast.ai/v1';
 
-
 /** Grund, warum ein Flotten-Lauf gar nicht erst gestartet wurde. */
-export type FleetBlockReason = 'ai-off' | 'visuals-off' | 'budget';
+type FleetBlockReason = 'ai-off' | 'visuals-off' | 'budget';
 
 /** Status einer Rolle nach einem Wake-/Sleep-Lauf. */
 interface FleetRoleStatus {
@@ -127,7 +126,7 @@ function flagEnabled(name: string): boolean {
 }
 
 /** Idle-Fenster, nach dem eine bei Abruf gestartete Visual-Rolle auf 0 fällt. */
-export function visualIdleMs(): number {
+function visualIdleMs(): number {
   const raw = Number(env('AI_VISUAL_IDLE_MS') || 900_000);
   return Number.isFinite(raw) && raw >= 0 ? raw : 900_000;
 }
@@ -442,58 +441,6 @@ async function doWake(options: WakeOptions): Promise<FleetReport> {
 }
 
 let visualSleepTimers = new Map<GpuRoleId, ReturnType<typeof setTimeout>>();
-
-/**
- * Legt eine bei Abruf gestartete Visual-Rolle nach `AI_VISUAL_IDLE_MS` wieder
- * schlafen (`workersMin=0`). Das ist die zweite Hälfte der Visual-Regel aus der
- * Konstitution (§2: „fallen danach auf Null zurück“) – Vast-Pods eigener
- * idleTimeout greift nicht, solange `workersMin=1` gesetzt ist.
- */
-export function scheduleVisualIdleSleep(role: GpuRoleId, idleMs = visualIdleMs()): void {
-  if (!isVisualRole(role)) return;
-  const previous = visualSleepTimers.get(role);
-  if (previous) clearTimeout(previous);
-  const timer = setTimeout(() => {
-    visualSleepTimers.delete(role);
-    const resolved = resolveGpuRoles().find((r) => r.role === role);
-    if (!resolved) return;
-    void setWorkersMin(resolved, 0).then((done) => {
-      aiLogger.info('visual role idle-sleep', { role, workersMinSet: done, idleMs });
-    });
-  }, Math.max(0, idleMs));
-  // Node: der Timer darf einen Shutdown nicht aufhalten.
-  (timer as { unref?: () => void }).unref?.();
-  visualSleepTimers.set(role, timer);
-}
-
-/**
- * Weckt EINE Rolle bedarfsgesteuert (Visual-Abruf). Best effort: Fehler werden
- * als Status gemeldet, nie geworfen – der eigentliche Job folgt direkt danach
- * und würde bei kaltem Worker ohnehin nur länger warten.
- */
-export async function wakeRoleOnDemand(role: GpuRoleId, signal?: AbortSignal): Promise<FleetRoleStatus | null> {
-  const resolved = resolveGpuRoles().find((r) => r.role === role);
-  if (!resolved) return null;
-  if (!resolved.endpointId) return unconfiguredStatus(resolved, `Endpoint-ID fehlt (${resolved.endpointIdEnv})`);
-  if (!isRoleAllowed(role)) {
-    const code = roleBlockCode(role);
-    aiLogger.info('on-demand wake suppressed', { role, block: code });
-    return {
-      role,
-      endpointId: resolved.endpointId,
-      configured: true,
-      workersMinSet: false,
-      warmupMode: resolved.warmupMode,
-      warmup: null,
-      skipped: true,
-      error: code ?? 'blocked',
-    };
-  }
-  const status = await wakeRole(resolved, signal);
-  scheduleVisualIdleSleep(role);
-  aiLogger.info('visual role started on demand', { role, workersMinSet: status.workersMinSet, idleMs: visualIdleMs() });
-  return status;
-}
 
 /** Setzt die Flotte schlafen (`workersMin=0`) – nach Session-Ende/Idle-Timeout. */
 export async function sleepFleet(signal?: AbortSignal): Promise<FleetReport> {

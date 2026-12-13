@@ -24,7 +24,7 @@ export interface SfzBridgeDeps {
 }
 
 /** Zwischenspeicher-Größe des SFZ-Streaming-Caches (Bytes). */
-export const SFZ_STREAM_CACHE_BYTES = 64 * 1024 * 1024;
+const SFZ_STREAM_CACHE_BYTES = 64 * 1024 * 1024;
 
 export class SfzBridge {
   private bank: SfzVoiceBank | null = null;

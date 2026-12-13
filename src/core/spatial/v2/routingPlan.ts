@@ -11,9 +11,9 @@ import {
   type SpatialOutputDecision,
 } from './outputPolicy';
 
-export type StereoAudienceV2 = 'dj' | 'monitor' | 'stream' | 'recorder' | 'collaborator';
+type StereoAudienceV2 = 'dj' | 'monitor' | 'stream' | 'recorder' | 'collaborator';
 
-export interface SpatialInjectionV2 {
+interface SpatialInjectionV2 {
   id: string;
   format: 'mono' | 'stereo';
   destination: 'spatial-only';

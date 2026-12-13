@@ -21,17 +21,6 @@ export interface Preset {
   connections?: Array<{ source: string; destination: string }>;
 }
 
-interface GeminiPreset {
-  name?: string;
-  bpm: number;
-  cutoff: number;
-  resonance: number;
-  decay: number;
-  engine?: 'SUBTRACTIVE' | 'FM' | 'WAVETABLE';
-  patterns?: Record<string, boolean[]>;
-  synthNotes?: number[];
-}
-
 function isObj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);
 }
@@ -76,18 +65,6 @@ export function validatePreset(data: unknown): Preset {
     }
   }
   return data as unknown as Preset;
-}
-
-export function validateGeminiPreset(data: unknown): GeminiPreset {
-  if (!isObj(data)) throw new Error('Gemini-Preset muss ein Objekt sein');
-  const { name, bpm, cutoff, resonance, decay, engine } = data;
-  if (name !== undefined) assert(isStr(name), 'name muss ein String sein');
-  assert(isNum(bpm) && bpm >= 60 && bpm <= 250, 'bpm muss 60..250 sein');
-  assert(isNum(cutoff) && cutoff >= 20 && cutoff <= 20000, 'cutoff muss 20..20000 sein');
-  assert(isNum(resonance) && resonance >= 0 && resonance <= 20, 'resonance muss 0..20 sein');
-  assert(isNum(decay) && decay >= 0 && decay <= 1, 'decay muss 0..1 sein');
-  if (engine !== undefined) assert(engine === 'SUBTRACTIVE' || engine === 'FM' || engine === 'WAVETABLE', 'engine muss SUBTRACTIVE/FM/WAVETABLE sein');
-  return data as unknown as GeminiPreset;
 }
 
 // --- Track-Role-Validierung (einheitliches Datenmodell) ---

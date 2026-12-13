@@ -20,7 +20,7 @@ export const RENDER_SAMPLE_RATE = 48_000;
 /** 8n bei 120 BPM – identisch zu `triggerAttackRelease(freq, '8n')`. */
 export const NOTE_SECONDS = 0.25;
 export const ENVELOPE = { attack: 0.005, sustain: 0.02, release: 0.12 } as const;
-export const OSCILLATOR_TYPES = ['sine', 'triangle', 'square', 'sawtooth'] as const;
+const OSCILLATOR_TYPES = ['sine', 'triangle', 'square', 'sawtooth'] as const;
 
 export interface RenderParams {
   frequency?: number;
@@ -32,7 +32,7 @@ export interface RenderParams {
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 /** Bandbegrenzter Momentanwert der vier im App-Pfad erlaubten Wellenformen. */
-export function oscillatorValue(type: string, phase: number, freq: number, sampleRate = RENDER_SAMPLE_RATE): number {
+function oscillatorValue(type: string, phase: number, freq: number, sampleRate = RENDER_SAMPLE_RATE): number {
   const harmonics = Math.max(1, Math.floor(sampleRate / 2 / freq));
   switch (type) {
     case 'sawtooth': {
@@ -56,7 +56,7 @@ export function oscillatorValue(type: string, phase: number, freq: number, sampl
 }
 
 /** Hüllkurve wie der App-Pfad: attack -> decay auf sustain -> halten -> release. */
-export function envelopeValue(t: number, decay: number, noteEnd = NOTE_SECONDS): number {
+function envelopeValue(t: number, decay: number, noteEnd = NOTE_SECONDS): number {
   const { attack, sustain, release } = ENVELOPE;
   if (t < 0) return 0;
   if (t < attack) return t / attack;

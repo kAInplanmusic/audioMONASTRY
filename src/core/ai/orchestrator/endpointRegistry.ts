@@ -332,7 +332,7 @@ export function resolveGpuRoles(): ResolvedGpuRole[] {
 }
 
 /** Eine Endpoint-ID, die von mehreren Rollen benutzt wird (INFRA-VAST-007). */
-export interface EndpointIdCollision {
+interface EndpointIdCollision {
   endpointId: string;
   roles: GpuRoleId[];
   /**

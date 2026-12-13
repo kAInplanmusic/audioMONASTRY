@@ -38,14 +38,6 @@ export type AiOperatingMode = 'off' | 'on-no-visuals' | 'on-with-visuals' | 'pse
 /** Möglicher Grund, warum eine Rolle nicht laufen darf. */
 export type AiGateBlockCode = 'AI_DISABLED' | 'AI_VISUALS_OFF' | 'AI_PSEUDO_GPU_FALLBACK';
 
-/** Rolle des Aufrufers, der eine Sperre gemeldet hat (Logs/Diagnose). */
-export interface AiGateContext {
-  /** Wo wurde geprüft (z. B. 'fleet-wake', 'vast', 'vision'). */
-  source: string;
-  /** Rolle, die blockiert wurde. */
-  role: GpuEndpointRole;
-}
-
 /** Fehler einer geschlossenen AI-Gate - nie wiederholbar (Zustand, kein Netzfehler). */
 export class AiGateError extends Error {
   readonly code: AiGateBlockCode;
@@ -139,7 +131,7 @@ export function getAiOperatingMode(): AiOperatingMode {
 }
 
 /** Woher der aktuelle Modus kommt ('default' | 'env' | 'module-state' | 'api' | 'test'). */
-export function getAiOperatingModeSource(): string {
+function getAiOperatingModeSource(): string {
   ensureMode();
   return modeSource;
 }
@@ -232,12 +224,12 @@ export function assertRoleAllowed(role: GpuEndpointRole, source = 'ai'): void {
 }
 
 /** Rollen, die im aktuellen Modus laufen duerfen (Reihenfolge bleibt stabil). */
-export function allowedRoles(roles: readonly GpuEndpointRole[]): GpuEndpointRole[] {
+function allowedRoles(roles: readonly GpuEndpointRole[]): GpuEndpointRole[] {
   return roles.filter((role) => isRoleAllowed(role));
 }
 
 /** Rollen, die im aktuellen Modus gesperrt sind. */
-export function blockedRoles(roles: readonly GpuEndpointRole[]): GpuEndpointRole[] {
+function blockedRoles(roles: readonly GpuEndpointRole[]): GpuEndpointRole[] {
   return roles.filter((role) => !isRoleAllowed(role));
 }
 

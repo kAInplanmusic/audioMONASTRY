@@ -41,7 +41,7 @@ function loadPresets(): Record<OptionalDspBlock, OptionalDspPreset> {
 }
 
 /** Schreibt ein Preset in den hörbaren V2-Pfad. */
-export function applyOptionalDspPreset(preset: OptionalDspPreset): void {
+function applyOptionalDspPreset(preset: OptionalDspPreset): void {
   switch (preset.block) {
     case 'mod-matrix':
       audioEngine.setOptionalModMatrix({ enabled: preset.enabled, rate: preset.params.rate, depth: preset.params.depth });

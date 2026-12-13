@@ -38,7 +38,7 @@ export interface SpatialMotionPlan {
 }
 
 const finite = (n: number): boolean => Number.isFinite(n);
-export function validateSpatialMotionPlan(plan: SpatialMotionPlan): void {
+function validateSpatialMotionPlan(plan: SpatialMotionPlan): void {
   if (!plan || !SPATIAL_MOTION_OPTIONS.some((o) => o.value === plan.kind)) {
     throw new Error('Unknown 2D motion');
   }

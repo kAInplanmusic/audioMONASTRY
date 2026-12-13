@@ -21,7 +21,7 @@ export const BACKEND_MAIN_ADAPTERS = {
   record: { classification: 'sink', tapSource: null, status: 'none', reason: 'Recorder consumes the shared bus and has no independent source.' },
 } as const;
 export type BackendMainPluginId = keyof typeof BACKEND_MAIN_ADAPTERS;
-export type BackendMainSourceChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
+type BackendMainSourceChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
 export interface BackendMainAuthority {
   mode: 'OFF' | 'PRO' | 'AUTO_AI';
   userId: string;

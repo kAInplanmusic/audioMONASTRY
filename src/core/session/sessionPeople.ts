@@ -8,9 +8,9 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export const USER_COLORS = ['#4cc9f0', '#ffb703', '#e879f9', '#a3e635'] as const;
+const USER_COLORS = ['#4cc9f0', '#ffb703', '#e879f9', '#a3e635'] as const;
 
-export interface SessionPerson {
+interface SessionPerson {
   userId: string;
   /** 1..4 */
   no: number;
@@ -26,7 +26,7 @@ interface PeopleState {
 let state: PeopleState = { me: '', people: [] };
 const listeners = new Set<() => void>();
 
-export function computePeople(me: string, others: readonly string[]): SessionPerson[] {
+function computePeople(me: string, others: readonly string[]): SessionPerson[] {
   const ids = Array.from(new Set([me, ...others].filter(Boolean))).sort();
   return ids.slice(0, 4).map((userId, i) => ({ userId, no: i + 1, color: USER_COLORS[i], me: userId === me }));
 }
@@ -42,7 +42,7 @@ export function setSessionPeople(me: string, others: readonly string[]): void {
   listeners.forEach((l) => l());
 }
 
-export function getSessionPeople(): PeopleState {
+function getSessionPeople(): PeopleState {
   return state;
 }
 

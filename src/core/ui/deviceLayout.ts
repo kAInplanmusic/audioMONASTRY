@@ -17,7 +17,7 @@
 
 export type DeviceKind = 'phone' | 'tablet' | 'desktop';
 export type LayoutKind = 'phone-landscape' | 'phone-portrait' | 'tablet-landscape' | 'tablet-portrait' | 'desktop';
-export type Orientation = 'landscape' | 'portrait';
+type Orientation = 'landscape' | 'portrait';
 
 export interface DeviceSignals {
   /** Sichtbare Fläche in CSS-Pixeln (innerWidth/innerHeight). */
@@ -55,7 +55,7 @@ export interface DeviceLayout {
 }
 
 /** Kürzere Bildschirmseite, ab der ein Touch-Gerät als Pad gilt (CSS-Pixel). */
-export const TABLET_MIN_SHORT_SIDE = 600;
+const TABLET_MIN_SHORT_SIDE = 600;
 /** Referenzbreite der Oberfläche: Handy und Pad zeigen genau diese Kopie, verkleinert. */
 export const DESIGN_WIDTH = 1440;
 

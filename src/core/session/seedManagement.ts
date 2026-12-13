@@ -116,4 +116,3 @@ export class SeedManager {
   }
 }
 
-export const seedManager = new SeedManager();

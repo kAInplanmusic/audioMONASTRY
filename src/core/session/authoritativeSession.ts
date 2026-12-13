@@ -97,9 +97,9 @@ export interface StudioStoreEntry {
   updatedBy: string;
   updatedAt: number;
 }
-export const MAX_STORE_KEY_CHARS = 128;
-export const MAX_STORE_VALUE_CHARS = 512 * 1024;
-export const MAX_STORE_TOTAL_CHARS = 16 * 1024 * 1024;
+const MAX_STORE_KEY_CHARS = 128;
+const MAX_STORE_VALUE_CHARS = 512 * 1024;
+const MAX_STORE_TOTAL_CHARS = 16 * 1024 * 1024;
 export type StudioStoreResult = { ok: true } | { ok: false; reason: 'invalid' | 'too-large' | 'full' };
 
 export interface AuthoritativeSessionSnapshot {

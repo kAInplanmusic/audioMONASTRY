@@ -42,7 +42,7 @@ export function normalizeJsonObject(value: unknown): JsonObject | null {
 }
 
 /** Entfernt Markdown-Zaeune (```json … ```) und Whitespace. */
-export function stripJsonFence(raw: string): string {
+function stripJsonFence(raw: string): string {
   let text = String(raw ?? '').trim();
   if (text.startsWith('```json')) text = text.slice(7);
   else if (text.startsWith('```')) text = text.slice(3);

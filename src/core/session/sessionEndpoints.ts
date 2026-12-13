@@ -24,9 +24,9 @@ import { sanitizeOutputDisplay } from '../visual/streamResolution';
 export const MAX_UI_ENDPOINTS = 4;
 
 export type EndpointMode = 'member' | 'master-out' | 'visual-out';
-export type OutputState = 'connecting' | 'waiting' | 'live' | 'error';
+type OutputState = 'connecting' | 'waiting' | 'live' | 'error';
 
-export interface UiReport {
+interface UiReport {
   kind: 'ui';
   layout: LayoutKind;
   width: number;
@@ -34,7 +34,7 @@ export interface UiReport {
   devicePixelRatio: number;
 }
 
-export interface SoundReport {
+interface SoundReport {
   kind: 'sound';
   state: OutputState;
   /** Abtastrate des ankommenden Main-Tons (Hz), 0 = unbekannt. */
@@ -43,7 +43,7 @@ export interface SoundReport {
   channels: number;
 }
 
-export interface VisualReport {
+interface VisualReport {
   kind: 'visual';
   state: OutputState;
   /** Bildschirm des Beamers (CSS-Pixel) und Pixeldichte. */

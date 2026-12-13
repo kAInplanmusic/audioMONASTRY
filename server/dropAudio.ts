@@ -41,12 +41,12 @@ export const DROP_AUDIO_MODEL = ACE_STEP_TURBO_MODEL;
 /** Turbo ist auf 8 Diffusionsschritte destilliert. */
 export const DROP_AUDIO_STEPS = 8;
 /** ACE-Step nimmt 10..600 s; ein Drop/Loop bleibt kurz. */
-export const DROP_AUDIO_MIN_SECONDS = 10;
-export const DROP_AUDIO_MAX_SECONDS = 60;
+const DROP_AUDIO_MIN_SECONDS = 10;
+const DROP_AUDIO_MAX_SECONDS = 60;
 /** Wartezeit, die der Client bei POD_NOT_READY vor dem naechsten Versuch einhaelt. */
-export const DROP_AUDIO_RETRY_AFTER_MS = 15_000;
+const DROP_AUDIO_RETRY_AFTER_MS = 15_000;
 
-export const DropAudioRequestSchema = z
+const DropAudioRequestSchema = z
   .object({
     prompt: z.string().trim().min(1, 'prompt fehlt').max(500),
     bpm: z.number().min(40).max(220).optional(),
@@ -61,7 +61,6 @@ export const DropAudioRequestSchema = z
     name: z.string().trim().min(1).max(120).optional(),
   })
   .strict();
-export type DropAudioRequest = z.infer<typeof DropAudioRequestSchema>;
 
 /** Dauer aus Takten (4/4) und BPM, auf ACE-Steps Bereich begrenzt. */
 export function dropDurationSeconds(bpm: number, bars = 8, explicit?: number): number {
@@ -102,7 +101,7 @@ function envInt(name: string, fallback: number): number {
  * der Bibliothek (ID/URL/Metadaten), nicht das Audio selbst – der Speicher
  * waechst also nicht mit der Audiogroesse. TTL/Obergrenze per Env.
  */
-export const dropAudioCache: DropCache = createDropCache({
+const dropAudioCache: DropCache = createDropCache({
   ttlMs: envInt('AI_DROP_AUDIO_CACHE_TTL_MS', 30 * 60 * 1000),
   maxEntries: envInt('AI_DROP_AUDIO_CACHE_MAX_ENTRIES', 100),
   keyVersion: 'audio-v1',

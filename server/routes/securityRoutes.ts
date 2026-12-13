@@ -52,10 +52,10 @@ import {
 } from '../csp.ts';
 
 /** Höchstzahl der im Speicher gehaltenen Verstöße (Diagnose, kein Archiv). */
-export const MAX_LOGGED_CSP_VIOLATIONS = 20;
+const MAX_LOGGED_CSP_VIOLATIONS = 20;
 
 /** Maximal akzeptierte Report-Größe (Browser senden wenige hundert Bytes). */
-export const MAX_CSP_REPORT_BYTES = 32 * 1024;
+const MAX_CSP_REPORT_BYTES = 32 * 1024;
 
 /** Ablesestelle der Auswertung (tokenpflichtig, siehe Modul-Kommentar). */
 export const CSP_REPORTS_STATUS_PATH = '/api/security/csp-reports';

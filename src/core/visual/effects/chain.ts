@@ -12,7 +12,7 @@ import type { AudioFeatures } from '../types';
 
 type GL = WebGLRenderingContext | WebGL2RenderingContext;
 
-export interface ChainFrame {
+interface ChainFrame {
   timeS: number;
   width: number;
   height: number;

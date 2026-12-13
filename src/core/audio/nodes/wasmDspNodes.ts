@@ -29,9 +29,9 @@ import { ReferenceDspKernel } from '../../../audio/wasm/dspReference';
 const SCRATCH_BLOCK = 2048;
 
 /** Biquad-Modus als Zahl (C-ABI-konform). */
-export const BIQUAD_MODE_LOWPASS = 0;
-export const BIQUAD_MODE_HIGHPASS = 1;
-export const BIQUAD_MODE_BANDPASS = 2;
+const BIQUAD_MODE_LOWPASS = 0;
+const BIQUAD_MODE_HIGHPASS = 1;
+const BIQUAD_MODE_BANDPASS = 2;
 
 /** Basisklasse für alle WASM-DSP-Nodes (gemeinsame Bypass-Logik, Scratch-Buffer). */
 abstract class WasmDspNode extends BaseNode implements AutomatableV2Node {

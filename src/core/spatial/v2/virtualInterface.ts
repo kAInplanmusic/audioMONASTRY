@@ -4,7 +4,7 @@
  * never infer meters from intended geometry or UI animation.
  */
 export type VirtualChannelCount = 12|16|24|32;
-export interface ChannelMeter { channel:number; peak:number; rms:number; active:boolean; clipped:boolean }
+interface ChannelMeter { channel:number; peak:number; rms:number; active:boolean; clipped:boolean }
 export interface VirtualFrame { sequence:number; sampleRate:number; frameLength:number; channels:ChannelMeter[] }
 export interface VirtualInterfaceOptions { channels:VirtualChannelCount; sampleRate?:number; thresholdDbfs?:number }
 export class VirtualSpatialInterface {

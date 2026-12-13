@@ -23,7 +23,7 @@ import {
 import fleetLayout from '../../../../deploy/gpu/pod-fleet.json';
 import type { AiTask } from './types';
 
-export type PodWakeState = 'off' | 'starting' | 'ready' | 'failed' | 'blocked';
+type PodWakeState = 'off' | 'starting' | 'ready' | 'failed' | 'blocked';
 export type PodWakeBlock = 'ai-off' | 'kill-switch' | 'budget' | 'disabled';
 
 /** GPU-Rollen, die ein Pod abdeckt (für den AI-Schalter je Rolle). */
@@ -323,7 +323,7 @@ function remember(report: PodTriggerReport): PodTriggerReport {
  * (oder gescheitert/gesperrt) sind. `only` begrenzt auf einen Pod (Lazy-Wake
  * aus einem Job heraus).
  */
-export async function triggerPodStart(
+async function triggerPodStart(
   trigger: PodStartTrigger,
   reason: string,
   options: { only?: PodRoleId; signal?: AbortSignal } = {},
@@ -479,14 +479,14 @@ export function markPodStale(pod: PodRoleId, why: string): void {
  * Entscheidung ist rein (kein Netzaufruf) und deshalb einzeln testbar; erst
  * `stopIdlePods` spricht die Vast-REST-API an.
  */
-export const POD_AUTOSTOP_IDLE_DEFAULT_MS = 15 * 60 * 1000;
+const POD_AUTOSTOP_IDLE_DEFAULT_MS = 15 * 60 * 1000;
 
-export function podAutoStopIdleMs(): number {
+function podAutoStopIdleMs(): number {
   return envNumber('AI_POD_AUTOSTOP_IDLE_MS', POD_AUTOSTOP_IDLE_DEFAULT_MS);
 }
 
 /** Aktivitaet fuer einen Pod vermerken (Wecken oder laufender Auftrag). */
-export function markPodActivity(pod: PodRoleId, atMs: number = Date.now()): void {
+function markPodActivity(pod: PodRoleId, atMs: number = Date.now()): void {
   rt(pod).lastActivityAt = atMs;
 }
 
@@ -503,16 +503,6 @@ setJobFinishedHook((pod) => markPodActivity(pod));
  * (Widerspruch zu RT-AUDIT-P1-015 "Brain warm halten, solange Nutzer im Studio sind").
  */
 let studioSessionActive = false;
-
-/** Session-Zustand setzen (Realtime-Hub). */
-export function setStudioSessionActive(active: boolean): void {
-  studioSessionActive = active;
-}
-
-/** Ist eine Studio-Session aktiv? (fuer Status und Tests) */
-export function podSessionActive(): boolean {
-  return studioSessionActive;
-}
 
 /**
  * Praesenzmeldung aus dem Realtime-Hub: Session-Zustand fuehren UND die bereiten Pods
@@ -539,7 +529,7 @@ export function noteStudioPresence(members: number): void {
  *    reines Kostenleck. Die Uhr laeuft ab `since` (Beginn des Weckversuchs).
  * Nicht gestoppt wird, waehrend jemand im Studio ist (`studioSessionActive`).
  */
-export function autoStopCandidates(nowMs: number, idleMs: number = podAutoStopIdleMs()): PodRoleId[] {
+function autoStopCandidates(nowMs: number, idleMs: number = podAutoStopIdleMs()): PodRoleId[] {
   if (studioSessionActive) return [];
   return POD_ROLE_IDS.filter((pod) => {
     const r = rt(pod);
@@ -557,7 +547,7 @@ export function autoStopCandidates(nowMs: number, idleMs: number = podAutoStopId
  * beschaeftigten Pod nicht stoppen: ein Video-/LEGO-Lauf dauert laenger als die
  * Leerlaufzeit, und ein wartender Auftrag hat den Pod gerade erst angefordert.
  */
-export function podBusy(pod: PodRoleId): boolean {
+function podBusy(pod: PodRoleId): boolean {
   const queue = podQueue(pod);
   return queue.runningCount() > 0 || queue.waitingCount() > 0;
 }
@@ -605,7 +595,7 @@ export async function adoptRunningPods(signal?: AbortSignal): Promise<PodRoleId[
 }
 
 /** Takt des Leerlauf-Aufraeumers (`AI_POD_AUTOSTOP_SWEEP_MS`, Default 60 s). */
-export const POD_AUTOSTOP_SWEEP_DEFAULT_MS = 60 * 1000;
+const POD_AUTOSTOP_SWEEP_DEFAULT_MS = 60 * 1000;
 
 export function podAutoStopSweepMs(): number {
   return envNumber('AI_POD_AUTOSTOP_SWEEP_MS', POD_AUTOSTOP_SWEEP_DEFAULT_MS);

@@ -35,7 +35,7 @@ export const API_JSON_LIMIT_DEFAULT = '1mb';
 /** Grenze der Routen mit nachweislich grossen Payloads (base64-Medien). */
 export const API_JSON_LIMIT_LARGE = '50mb';
 /** Grenze fuer den Session-Autosave: Umschlag mit unbegrenztem `payload`. */
-export const API_JSON_LIMIT_AUTOSAVE = '10mb';
+const API_JSON_LIMIT_AUTOSAVE = '10mb';
 
 export interface LargeJsonBodyRoute {
   /** Pfad-Praefix, auf den der Parser angewendet wird. */

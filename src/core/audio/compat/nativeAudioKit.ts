@@ -246,33 +246,6 @@ class NodeBase {
 class Volume extends NodeBase {}
 class Gain extends NodeBase {}
 class Panner extends NodeBase {}
-class FeedbackDelay extends NodeBase {}
-class Compressor extends NodeBase {
-  constructor(opts?: Record<string, number>) {
-    super();
-    if (opts) {
-      if (opts.threshold !== undefined) this.threshold.value = opts.threshold;
-      if (opts.ratio !== undefined) this.ratio.value = opts.ratio;
-      if (opts.attack !== undefined) this.attack.value = opts.attack;
-      if (opts.release !== undefined) this.release.value = opts.release;
-      if (opts.knee !== undefined) this.knee.value = opts.knee;
-    }
-  }
-}
-class Limiter extends NodeBase {
-  constructor(threshold?: number) {
-    super();
-    if (threshold !== undefined) this.threshold.value = threshold;
-  }
-}
-class MultibandCompressor extends NodeBase {
-  low = new NodeBase();
-  mid = new NodeBase();
-  high = new NodeBase();
-  constructor(_opts?: unknown) {
-    super();
-  }
-}
 class Filter extends NodeBase {
   constructor(freq?: number | Record<string, unknown>, type = 'lowpass', _rolloff?: number) {
     super();
@@ -285,17 +258,6 @@ class Filter extends NodeBase {
       if (typeof o.type === 'string') this.type = o.type;
       if (typeof o.Q === 'number') this.Q.value = o.Q;
     }
-  }
-}
-class Analyser extends NodeBase {
-  input = new Gain(1);
-  size = 256;
-  constructor(_type?: string, size?: number) {
-    super();
-    if (size) this.size = size;
-  }
-  getValue(): Float32Array {
-    return new Float32Array(this.size);
   }
 }
 
@@ -332,10 +294,6 @@ class SynthBase extends NodeBase {
   }
 }
 class Synth extends SynthBase {}
-class MembraneSynth extends SynthBase {}
-class MetalSynth extends SynthBase {}
-class NoiseSynth extends SynthBase {}
-class MonoSynth extends SynthBase {}
 
 class Player extends NodeBase {
   autostart = false;
@@ -585,33 +543,27 @@ function Time(value: string): { toSeconds(): number } {
   return { toSeconds: () => 60 / (Transport.bpm.value || 120) * 4 };
 }
 
-// ---------------------------------------------------------------------------
-// Tone-kompatible Typen (für nativeAudioKit Fallback)
-// ---------------------------------------------------------------------------
-
-export type FilterType = 'lowpass' | 'highpass' | 'bandpass' | 'allpass' | 'lowshelf' | 'highshelf' | 'peaking' | 'notch' | 'bandreject';
-
 export {
   // Klassen
-  NodeBase,
-  Param,
+  
+  
   Volume,
   Gain,
   Panner,
   Filter,
-  FeedbackDelay,
-  Compressor,
-  Limiter,
-  MultibandCompressor,
-  Analyser,
+  
+  
+  
+  
+  
   Oscillator,
   Noise,
   AmplitudeEnvelope,
   Synth,
-  MembraneSynth,
-  MetalSynth,
-  NoiseSynth,
-  MonoSynth,
+  
+  
+  
+  
   Player,
   ToneAudioBuffer,
   Frequency,

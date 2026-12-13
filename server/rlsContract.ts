@@ -153,7 +153,7 @@ export function summarizeRls(rows: readonly RlsReportRow[]): RlsSummary {
 /**
  * Ein Verweis auf eine Policy: Tabelle + Name.
  */
-export interface PolicyRef {
+interface PolicyRef {
   table: string;
   name: string;
 }
@@ -284,7 +284,7 @@ export function mergeMigrationState(
  * Policies, die in den Dateien per `drop` entfernt werden und danach NICHT
  * wieder angelegt werden. Sie duerfen in der Datenbank nicht mehr stehen.
  */
-export function nieWiederAngelegt(dateien: readonly { name: string; sql: string }[]): PolicyRef[] {
+function nieWiederAngelegt(dateien: readonly { name: string; sql: string }[]): PolicyRef[] {
   return mergeMigrationState(dateien).erwartetWeg;
 }
 

@@ -76,7 +76,7 @@ return createHash('sha256').update(ID_HASH_SALT + String(value), 'utf8').digest(
  * bei einer Formatänderung still auseinanderlaufen – der Limiter fiele dann
  * lautlos auf das IP-Budget zurück, ohne dass ein Test das bemerkt.
  */
-export function isStudioSessionToken(token: string): boolean {
+function isStudioSessionToken(token: string): boolean {
   return looksLikeStudioSession(token);
 }
 
@@ -84,7 +84,7 @@ export function isStudioSessionToken(token: string): boolean {
  * Liest das `sub`-Merkmal aus einem Session-Token `v1.<exp>[.<sub>].<sig>`.
  * Leer, wenn kein `sub` enthalten ist (dann ist das Token selbst die Identität).
  */
-export function studioSessionSubject(token: string): string {
+function studioSessionSubject(token: string): string {
   const value = String(token ?? '').trim();
   if (!value.startsWith(STUDIO_SESSION_PREFIX)) return '';
   const parts = value.slice(STUDIO_SESSION_PREFIX.length).split('.');
@@ -98,7 +98,7 @@ export function studioSessionSubject(token: string): string {
  * Schlüsseln geflutet werden kann; ungültige Werte werden ignoriert (Fallback
  * auf die nächste Stufe der Kette).
  */
-export function declaredSessionId(headerValue: unknown): string {
+function declaredSessionId(headerValue: unknown): string {
   const raw = String(headerValue ?? '').trim();
   if (!raw || raw.length > 64) return '';
   return /^[A-Za-z0-9][A-Za-z0-9._:-]{3,63}$/.test(raw) ? raw : '';

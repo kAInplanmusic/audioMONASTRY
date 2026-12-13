@@ -29,12 +29,6 @@ export function createBeatDetectionWorker(): Worker {
   return beatDetectionWorker;
 }
 
-/** Beendet den Beat-Detection-Worker (z. B. bei Hot-Reload/Unmount). */
-export function disposeBeatDetectionWorker(): void {
-  beatDetectionWorker?.terminate();
-  beatDetectionWorker = null;
-}
-
 /** Beendet den Visualizer-Worker (z. B. bei Hot-Reload/Unmount). */
 export function disposeVisualizerWorker(): void {
   visualizerWorker?.terminate();

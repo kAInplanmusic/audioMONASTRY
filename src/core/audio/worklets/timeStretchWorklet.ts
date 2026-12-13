@@ -23,12 +23,3 @@ export function pitchShiftSemitones(rate: number): number {
   return 12 * Math.log2(rate);
 }
 
-/**
- * Converts a pitch adjustment in cents to the nearest note name.
- */
-export function centsToNoteName(cents: number): string {
-  const semitones = cents / 100;
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const normalized = ((semitones % 12) + 12) % 12;
-  return noteNames[Math.round(normalized)];
-}

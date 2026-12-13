@@ -21,7 +21,7 @@ export const MUSIC_OPUS_CODEC_OPTIONS = {
 } as const;
 
 /** fmtp-Parameter, die für Musik gesetzt (bzw. überschrieben) werden. */
-export const MUSIC_OPUS_FMTP: Readonly<Record<string, string>> = {
+const MUSIC_OPUS_FMTP: Readonly<Record<string, string>> = {
   stereo: '1',
   'sprop-stereo': '1',
   maxaveragebitrate: String(MUSIC_OPUS_CODEC_OPTIONS.opusMaxAverageBitrate),

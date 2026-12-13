@@ -44,7 +44,7 @@ export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
 
-export const PAD_PAGES: Record<PadPage, { name: string; ch: number; labels: string[] }> = {
+const PAD_PAGES: Record<PadPage, { name: string; ch: number; labels: string[] }> = {
   drop: { name: 'DROPS', ch: 0, labels: ['Sirene', 'Air Horn', 'Hey!', 'Riser', 'Impact', 'Rewind', 'Laser', 'Sub Drop', 'Loop 1', 'Loop 2', 'Loop 3', 'Loop 4', 'Loop 5', 'Loop 6', 'Loop 7', 'Loop 8'] },
   drum: { name: 'DRUMS', ch: 2, labels: ['BD', 'SD', 'CP', 'CH', 'OH', 'LT', 'HT', 'CY', 'BD+', 'SD+', 'CP+', 'CH+', 'OH+', 'LT+', 'HT+', 'CY+'] },
   chord: { name: 'AKKORD', ch: 4, labels: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'V/vi', 'I↑', 'II↑', 'III↑', 'IV↑', 'V↑', 'VI↑', 'VII↑', 'V/vi↑'] },

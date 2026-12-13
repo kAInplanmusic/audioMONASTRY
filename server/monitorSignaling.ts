@@ -1,6 +1,6 @@
 /** Private member-monitor signaling. This event never touches Main-Out peers. */
-export const MONITOR_SIGNAL_EVENT = 'monitor-signal';
-export const MONITOR_SIGNAL_MAX_BYTES = 64 * 1024;
+const MONITOR_SIGNAL_EVENT = 'monitor-signal';
+const MONITOR_SIGNAL_MAX_BYTES = 64 * 1024;
 export interface MonitorParticipant { userId: string; sessionId: string; mode: string; socketId: string }
 export interface MonitorActor { userId: string; sessionId: string; mode: string }
 export interface MonitorSignal {

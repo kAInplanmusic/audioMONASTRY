@@ -1,6 +1,3 @@
-import React, { useEffect, useState } from 'react';
-import { audioEngine } from '../utils/audioEngine';
-
 /**
  * UI2-P1-002 · Mastergraph = reine Ansicht
  * Zeit, Takt.Schlag und Lautheit des Main-Ausgangs. Keine Bedienelemente:
@@ -31,36 +28,3 @@ export function lufsLabel(value: number): string {
   return Number.isFinite(value) && value > -70 && value !== 0 ? value.toFixed(1) : '—';
 }
 
-const Cell = ({ value, label, wide = false }: { value: string; label: string; wide?: boolean }) => (
-  <div className={wide ? 'hidden sm:block' : undefined}>
-    <div className="font-mono text-sm font-bold text-white tabular-nums">{value}</div>
-    <div className="text-[7px] font-mono text-neutral-500 tracking-widest">{label}</div>
-  </div>
-);
-
-export const MastergraphReadout = React.memo(function MastergraphReadout({
-  bpm,
-  isPlaying,
-  pollMs = 100,
-}: { bpm: number; isPlaying: boolean; pollMs?: number }) {
-  const [seconds, setSeconds] = useState(0);
-  const [lufs, setLufs] = useState(0);
-  useEffect(() => {
-    const read = () => {
-      setSeconds(audioEngine.getTransportSeconds());
-      setLufs(audioEngine.getLufsValue());
-    };
-    read();
-    if (!isPlaying) return;
-    const id = window.setInterval(read, pollMs);
-    return () => window.clearInterval(id);
-  }, [isPlaying, pollMs]);
-  const r = transportReadout(seconds, bpm);
-  return (
-    <>
-      <Cell value={r.time} label="ZEIT" />
-      <Cell value={r.position} label="TAKT" />
-      <Cell value={lufsLabel(lufs)} label="LUFS" wide />
-    </>
-  );
-});

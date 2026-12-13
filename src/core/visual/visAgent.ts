@@ -28,13 +28,13 @@ import { EFFECT_IDS } from './effects/registry';
 import type { PoolEnergy, PoolMood } from '../../visuals/poolManifest';
 
 export type AgentMode = 'off' | 'auto';
-export type Section = 'intro' | 'build' | 'drop' | 'break' | 'outro' | 'unknown';
+type Section = 'intro' | 'build' | 'drop' | 'break' | 'outro' | 'unknown';
 export type Tier = 'rules' | 'small' | 'large';
 
-export const MOODS: readonly PoolMood[] = ['duester', 'cool', 'lustig', 'neutral'];
-export const ENERGIES: readonly PoolEnergy[] = ['ruhig', 'mittel', 'hart'];
+const MOODS: readonly PoolMood[] = ['duester', 'cool', 'lustig', 'neutral'];
+const ENERGIES: readonly PoolEnergy[] = ['ruhig', 'mittel', 'hart'];
 
-export interface MusicState {
+interface MusicState {
   bpm: number;
   /** Geglättete Energie 0..1. */
   energy: number;
@@ -43,7 +43,7 @@ export interface MusicState {
   sectionIndex: number;
 }
 
-export interface VisualLook {
+interface VisualLook {
   effects: 'auto' | 'off' | Array<{ id: string; amount: number }>;
   maxEffects: number;
   presetId: string | null;
@@ -73,7 +73,7 @@ export interface AgentContext {
 // ---- Entscheidung (Schema) ------------------------------------------------
 
 const EffectPickSchema = z.object({ id: z.string().max(40), amount: z.number().optional() });
-export const DecisionSchema = z.object({
+const DecisionSchema = z.object({
   look: z.object({
     effects: z.union([z.enum(['auto', 'off']), z.array(EffectPickSchema).max(6)]).optional(),
     maxEffects: z.number().optional(),
@@ -366,7 +366,3 @@ export class VisAgent {
   }
 }
 
-/** Wendet eine Entscheidung auf den aktuellen Look an (nur gültige Felder). */
-export function applyDecision(look: VisualLook, decision: Decision): VisualLook {
-  return { ...look, ...decision.look };
-}

@@ -60,7 +60,7 @@ import { fleetMode, isLegoJob } from './podRouting';
 import type { AiProviderId, AiTask } from './types';
 
 /** ACE-Step-1.5-Spurnamen (Available Tracks, INFERENCE.md). */
-export const MUSIC_TRACK_TYPES = [
+const MUSIC_TRACK_TYPES = [
   'vocals',
   'backing_vocals',
   'drums',
@@ -77,7 +77,7 @@ export const MUSIC_TRACK_TYPES = [
 export type MusicTrackType = (typeof MUSIC_TRACK_TYPES)[number];
 
 /** Unsere Kontext-Tasks → ACE-Step-1.5-`task_type`. */
-export const ACE_STEP_TASK_TYPES = {
+const ACE_STEP_TASK_TYPES = {
   lego: 'lego',
   extract: 'extract',
   complete: 'complete',
@@ -113,7 +113,7 @@ export const MUSIC_CONTEXT_DEFAULT_MODEL: Readonly<Record<'lego' | 'extract' | '
 /** LM-Planer, den music.repaint bisher als Modell trug – jetzt als Planer-Hinweis. */
 export const ACE_STEP_LM_PLANNER = 'acestep-5hz-lm-4b';
 
-export const REPAINT_MODES = ['conservative', 'balanced', 'aggressive'] as const;
+const REPAINT_MODES = ['conservative', 'balanced', 'aggressive'] as const;
 export type RepaintMode = (typeof REPAINT_MODES)[number];
 
 /** Eigene Abbildung Modus → audio_cover_strength (Naehe zur Quelle). */
@@ -233,10 +233,10 @@ function buildSchemas(limits: MusicContextLimits) {
   };
 }
 
-export type MusicLegoArgs = z.infer<ReturnType<typeof buildSchemas>['lego']>;
-export type MusicExtractArgs = z.infer<ReturnType<typeof buildSchemas>['extract']>;
-export type MusicCompleteArgs = z.infer<ReturnType<typeof buildSchemas>['complete']>;
-export type MusicRepaintArgs = z.infer<ReturnType<typeof buildSchemas>['repaint']>;
+type MusicLegoArgs = z.infer<ReturnType<typeof buildSchemas>['lego']>;
+type MusicExtractArgs = z.infer<ReturnType<typeof buildSchemas>['extract']>;
+type MusicCompleteArgs = z.infer<ReturnType<typeof buildSchemas>['complete']>;
+type MusicRepaintArgs = z.infer<ReturnType<typeof buildSchemas>['repaint']>;
 type ParsedArgs = MusicLegoArgs | MusicExtractArgs | MusicCompleteArgs | MusicRepaintArgs;
 
 /** Validiert die Werkzeug-Argumente (ohne `permission`). Wirft mit lesbarer Meldung. */

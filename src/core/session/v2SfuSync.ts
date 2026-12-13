@@ -10,7 +10,6 @@
  */
 import type { AudioGraphState } from '../../utils/audioGraphSerialization';
 import type { V2SessionTransportState, V2SfuProducerInfo } from './v2SessionState';
-import { createV2TransportState } from './v2SessionState';
 
 function canonicalStringify(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
@@ -34,20 +33,6 @@ export function fingerprintV2GraphState(state: AudioGraphState): string {
     patterns: state.patterns ?? {},
     synthNotes: state.synthNotes ?? [],
   });
-}
-
-/** Erzeugt einen Transport-State für die SFU-Kopplung. */
-export function createSfuTransportState(
-  sessionId: string | null = null,
-  mode: V2SessionTransportState['mode'] = 'local',
-  connected = false,
-): V2SessionTransportState {
-  return {
-    ...createV2TransportState(),
-    mode,
-    connected,
-    sessionId,
-  };
 }
 
 /** Aktualisiert die Graph-Revision eines Transport-State. */

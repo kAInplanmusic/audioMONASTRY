@@ -12,7 +12,7 @@ import { deriveSessionSeed } from '../visuals/visualDirector';
 import { poolEntryBySrc } from '../visuals/poolManifest';
 
 /** Ein Element, das gezeichnet werden kann (Clip oder Standbild). */
-export type ShowMedia = HTMLVideoElement | HTMLImageElement;
+type ShowMedia = HTMLVideoElement | HTMLImageElement;
 
 interface AddSceneInput {
   prompt: string;

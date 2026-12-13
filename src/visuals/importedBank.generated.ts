@@ -12365,8 +12365,3 @@ export const IMPORTED_CLIPS: readonly ImportedClip[] = [
   }
 ] as const;
 
-/** Alle Varianten-Dateien je Clip (Basis zuerst), als Bank-IDs für die Route. */
-export const IMPORTED_BANK_IDS: readonly string[] = IMPORTED_CLIPS.flatMap((c) => [
-  c.id,
-  ...c.varianten.map((v) => `${c.id}_${v}`),
-]);

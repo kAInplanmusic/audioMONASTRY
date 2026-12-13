@@ -68,7 +68,7 @@ export interface PromptIterationOptions {
 }
 
 /** Zeitlimit je Modellaufruf im Loop (env `AI_ITERATE_TIMEOUT_MS`, Default 60 s). */
-export function iterationTimeoutMs(): number {
+function iterationTimeoutMs(): number {
   const raw = Number(process.env.AI_ITERATE_TIMEOUT_MS ?? '');
   return Number.isFinite(raw) && raw > 0 ? raw : 60_000;
 }

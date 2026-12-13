@@ -33,10 +33,10 @@ import type { AiTask } from '../src/core/ai/orchestrator/types';
 
 export const RP5_STEM_MODEL = 'bs-roformer-sw-6stem';
 /** Erlaubte RP5-Trennmodelle (scnet-xl-ihf = 4-Stem-Fallback, sobald gepinnt). */
-export const RP5_STEM_MODELS = new Set([RP5_STEM_MODEL, 'scnet-xl-ihf']);
+const RP5_STEM_MODELS = new Set([RP5_STEM_MODEL, 'scnet-xl-ihf']);
 export const FIVE_STEM_KEYS = ['vocals', 'lows', 'mids', 'highs', 'melody'] as const;
-export const FOUR_STEM_KEYS = ['vocals', 'bass', 'drums', 'other'] as const;
-export type StemCategory = 'bass' | 'mids' | 'highs';
+const FOUR_STEM_KEYS = ['vocals', 'bass', 'drums', 'other'] as const;
+type StemCategory = 'bass' | 'mids' | 'highs';
 
 const CATEGORY: Record<string, StemCategory> = {
   vocals: 'mids', lows: 'bass', mids: 'mids', highs: 'highs', melody: 'mids',
@@ -48,7 +48,7 @@ const CATEGORY: Record<string, StemCategory> = {
  * enden bei ca. 512 MB; 5 Stems float32 stereo sind ca. 1,9 MB/s Audio (Base64).
  * Grenze daher bewusst niedrig; darüber verlangt der Pod R2 (klare Meldung).
  */
-export const INLINE_MAX_SECONDS = Math.max(30, Number(process.env.STEM_INLINE_MAX_SECONDS ?? 240));
+const INLINE_MAX_SECONDS = Math.max(30, Number(process.env.STEM_INLINE_MAX_SECONDS ?? 240));
 const PRESIGN_TTL_S = 3600;
 
 // ---------------------------------------------------------------------------
@@ -113,7 +113,7 @@ export class StemRequestError extends Error {
 // ---------------------------------------------------------------------------
 // Ablage
 // ---------------------------------------------------------------------------
-export interface StoredStem {
+interface StoredStem {
   url: string;
   storage: 'r2' | 'server';
 }
@@ -173,7 +173,7 @@ export const defaultStemStorage: StemStorage = {
   },
 };
 
-export function safeStemBase(filename: string): string {
+function safeStemBase(filename: string): string {
   const base = String(filename || '').replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   return (base || 'stem').slice(0, 60);
 }
@@ -199,7 +199,7 @@ export interface StemLibraryEntry {
 export type LibraryWriter = (entry: StemLibraryEntry, storage: StoredStem['storage']) => Promise<void>;
 
 /** Server-Bibliothek: lokale Liste (Server-Ablage) bzw. Supabase (R2), best effort. */
-export const defaultLibraryWriter: LibraryWriter = async (entry, storage) => {
+const defaultLibraryWriter: LibraryWriter = async (entry, storage) => {
   const sample = {
     id: entry.id, name: entry.name, category: entry.category, type: entry.type,
     url: entry.url, description: entry.description, tags: entry.tags, parameters: {},

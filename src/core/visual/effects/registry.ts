@@ -12,7 +12,7 @@
  */
 import type { AudioFeatures } from '../types';
 
-export type EffectGroup = 'geo' | 'mosaic' | 'stylize' | 'trail' | 'post';
+type EffectGroup = 'geo' | 'mosaic' | 'stylize' | 'trail' | 'post';
 
 type Driver = 'bass' | 'mid' | 'treble' | 'onset' | 'energy';
 

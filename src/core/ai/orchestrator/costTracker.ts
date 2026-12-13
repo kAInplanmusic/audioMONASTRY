@@ -176,7 +176,7 @@ export function formatEurPerHour(eurPerHour: number): string {
   return `${value.toFixed(2).replace('.', ',')} €/h`;
 }
 
-export class PodCostMeter {
+class PodCostMeter {
   private rate = 0;
   private pods = 0;
   private accrued = 0;

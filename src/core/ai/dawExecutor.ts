@@ -331,7 +331,7 @@ export function validateExecutorOutput(raw: unknown): ExecutorValidation {
 }
 
 /** Executor-Prompt: Aufgabe + Katalog + Ausgabeformat. */
-export function buildExecutorPrompt(task: string, correction?: string[]): string {
+function buildExecutorPrompt(task: string, correction?: string[]): string {
   const catalog = Object.entries(PLUGIN_COMMAND_CATALOG).map(([id, cmds]) => `${id}: ${cmds}`).join('\n');
   const lines = [
     'Du bist der DAW-Executor von audioMONASTRY. Übersetze die Aufgabe in Plugin-Kommandos.',

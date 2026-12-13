@@ -25,12 +25,12 @@ export interface CreditsPanelProps {
  * ein eigener Blob-Download hier war ein Verstoss (Befund 2026-11-05).
  * Nur der Klick loest das aus, es wird nichts auf dem Geraet gespeichert.
  */
-export const CREDITS_FILE_TYPE: UserFileType = {
+const CREDITS_FILE_TYPE: UserFileType = {
   description: 'Namensnennung (Textdatei)',
   accept: { 'text/plain': ['.txt'] },
 };
 
-export async function downloadCreditsText(text: string, fileName: string): Promise<boolean> {
+async function downloadCreditsText(text: string, fileName: string): Promise<boolean> {
   try {
     const result = await saveTextToUserFile(text, fileName, CREDITS_FILE_TYPE);
     return result !== 'cancelled';

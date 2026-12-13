@@ -118,5 +118,3 @@ export function useUndoRedo(pluginId: string) {
   };
 }
 
-/** Typ-Export für Komponenten. */
-export type UseUndoRedoReturn = ReturnType<typeof useUndoRedo>;

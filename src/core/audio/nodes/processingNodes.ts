@@ -56,7 +56,7 @@ function createBiquadCoefficients(): BiquadCoefficients {
 // (die V2-Paritaetstests lesen toDb/fromDb von diesem Modul).
 // ---------------------------------------------------------------------------
 
-export { compressorCurveDb, fromDb, smoothingCoefficient, toDb } from '../../dsp/dynamicsMath';
+export {  fromDb, smoothingCoefficient,  } from '../../dsp/dynamicsMath';
 
 /**
  * Berechnet die RBJ-Biquad-Koeffizienten und schreibt sie in `out`

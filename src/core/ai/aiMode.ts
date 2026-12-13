@@ -58,7 +58,7 @@ export function currentAiMode(): AiOperatingMode {
  * der Moduswechsel im Client muss auch ohne API-Erreichbarkeit funktionieren
  * (die lokale Kante sperrt weiterhin jeden Aufruf in diesem Tab).
  */
-export function syncAiModeToServer(mode: AiOperatingMode = getAiOperatingMode()): void {
+function syncAiModeToServer(mode: AiOperatingMode = getAiOperatingMode()): void {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return;
   void fetch('/api/ai/mode', {
     method: 'POST',

@@ -10,7 +10,7 @@ import { largeDelete, largeGetJson, largeSetJson } from '../../utils/indexedDB';
 import { createMemoryStore, type AsyncKeyValueStore } from './sessionAutosave';
 
 /** Store auf der bestehenden IndexedDB-Schicht. */
-export function createIndexedDbStore(): AsyncKeyValueStore {
+function createIndexedDbStore(): AsyncKeyValueStore {
   return {
     async get(key) {
       const value = await largeGetJson<string>(key);

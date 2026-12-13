@@ -37,10 +37,10 @@ import path from 'node:path';
 
 /** Chunk-Groesse (Default 4 MB): gross genug fuer Durchsatz, klein genug fuer Resume. */
 export const DEFAULT_CHUNK_SIZE = 4 * 1024 * 1024;
-export const MIN_CHUNK_SIZE = 256 * 1024;
-export const MAX_CHUNK_SIZE = 32 * 1024 * 1024;
+const MIN_CHUNK_SIZE = 256 * 1024;
+const MAX_CHUNK_SIZE = 32 * 1024 * 1024;
 /** Aufraeum-Alter: aeltere, nie fortgesetzte Uploads werden verworfen. */
-export const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ChunkUploadMeta {
   uploadId: string;
@@ -188,7 +188,7 @@ export function validateInitMeta(input: {
   return { filename, size, chunkSize };
 }
 
-export function chunkUploadDir(): string {
+function chunkUploadDir(): string {
   return (process.env.UPLOAD_CHUNK_DIR || '').trim() || path.join(tmpdir(), 'audiomonastry-uploads');
 }
 

@@ -35,12 +35,10 @@ const ALLOWED = new Set([
   'core/audio/monitor/privateMonitorTransport.ts', // ITransport-Referenz (WebRTC für Headphone-Monitor)
   'hooks/useBackendMainMonitor.ts',   // ITransport-Anbindung (Monitor-Stream)
   'utils/audioContextFactory.ts',  // AudioContext-Factory (Analyse/Diagnose)
-  'core/WebAudioBackend.ts',       // IAudioBackend-Referenz
   'core/audio/backends/WebAudioBackend.ts', // IAudioGraphBackend-Referenz (WebAudio)
   'core/adapters.ts',              // alle Referenz-Adapter
   'core/transport/MediasoupTransport.ts',
   'core/transport/browserWebSocket.ts', // Plattformadapter für Browser-WebSocket
-  'core/workers/WorkerPool.ts',    // IComputeBackend-Referenz
   'hooks/useMIDI.ts',              // IHardwareAdapter-Anbindung
   'hooks/useHID.ts',
   'hooks/useWebRTC.ts',            // ITransport-Anbindung (WebRTC-Hook)

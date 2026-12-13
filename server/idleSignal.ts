@@ -38,7 +38,7 @@ export const DEFAULT_IDLE_SHUTDOWN_MINUTES = 30;
  * weiterschieben — sonst hält sich die Instanz über Prometheus-Scrapes selbst
  * wach (der Beobachtungsfall aus F9 in der Gegenrichtung).
  */
-export const IDLE_MONITORING_PATHS: readonly string[] = [
+const IDLE_MONITORING_PATHS: readonly string[] = [
   '/api/health',
   '/api/metrics',
   '/api/online',
@@ -79,7 +79,7 @@ export interface IdleSignalFacts {
   signalOk: boolean;
 }
 
-export type IdleVerdict = 'active' | 'idle' | 'unknown';
+type IdleVerdict = 'active' | 'idle' | 'unknown';
 
 export interface IdleSignalEvaluation {
   verdict: IdleVerdict;

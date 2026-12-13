@@ -55,7 +55,7 @@ export interface AcousticDef extends InstrumentBase {
 }
 
 // --- Analog subtraktiv ---
-export interface SynthDef extends InstrumentBase {
+interface SynthDef extends InstrumentBase {
   kind: 'synth';
   osc: OscillatorType;
   filter: BiquadFilterType;
@@ -66,7 +66,7 @@ export interface SynthDef extends InstrumentBase {
 }
 
 // --- FM ---
-export interface FmDef extends InstrumentBase {
+interface FmDef extends InstrumentBase {
   kind: 'fm';
   carrier: OscillatorType;
   modulator: OscillatorType;
@@ -76,7 +76,7 @@ export interface FmDef extends InstrumentBase {
 }
 
 // --- Drum / Percussion ---
-export interface DrumDef extends InstrumentBase {
+interface DrumDef extends InstrumentBase {
   kind: 'drum';
   freqStart?: number;
   freqEnd?: number;
@@ -88,7 +88,7 @@ export interface DrumDef extends InstrumentBase {
 }
 
 // --- FX / Experimentell ---
-export interface FxDef extends InstrumentBase {
+interface FxDef extends InstrumentBase {
   kind: 'fx';
   wave: OscillatorType;
   lfoRate?: number;

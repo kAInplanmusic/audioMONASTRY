@@ -62,8 +62,8 @@ import {
 export const POD_NAME_PREFIX = 'audiomonastry-pod-';
 
 export type AutostopReason = 'presence-grace' | 'idle-no-jobs' | 'sleep-fleet' | 'manual';
-export type AutostopAbort = 'disabled' | 'serverless' | 'rejoined' | 'jobs-running';
-export type AutostopStep = 'checkpoint' | 'list' | 'terminate' | 'verify';
+type AutostopAbort = 'disabled' | 'serverless' | 'rejoined' | 'jobs-running';
+type AutostopStep = 'checkpoint' | 'list' | 'terminate' | 'verify';
 
 /** Nachweis, dass der Session-Zustand vor dem Stop geschrieben wurde. */
 export interface CheckpointProof {
@@ -79,7 +79,7 @@ export interface CheckpointProof {
   error?: string;
 }
 
-export interface FleetPodInfo {
+interface FleetPodInfo {
   id: string;
   name: string;
   desiredStatus: string;
@@ -142,7 +142,7 @@ export function autostopEnabled(): boolean {
   return fleetMode() === 'pods' && flagOn('AI_FLEET_AUTOSTOP', true);
 }
 
-export function autostopDryRun(): boolean {
+function autostopDryRun(): boolean {
   return flagOn('AI_FLEET_AUTOSTOP_DRYRUN', false);
 }
 
@@ -152,7 +152,7 @@ export function autostopGraceMs(): number {
 }
 
 /** Idle-Fenster ohne Jobs bei leerer Session. */
-export function autostopIdleMs(): number {
+function autostopIdleMs(): number {
   return envMs('AI_FLEET_AUTOSTOP_IDLE_MS', 1_800_000);
 }
 
@@ -580,7 +580,7 @@ function onIdleTimer(): void {
 }
 
 /** Pod-Aktivität (Job/Wake). Bei leerer Session startet bzw. verlängert sie den Idle-Timer. */
-export function noteFleetActivity(why: string): void {
+function noteFleetActivity(why: string): void {
   lastActivityAt = Date.now();
   if (members() === 0) armIdleTimer(why);
 }

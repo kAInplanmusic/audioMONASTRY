@@ -88,7 +88,7 @@ export const R2_CANONICAL_ENV_KEYS = {
 } as const;
 
 /** Ein gesetzter Wert samt Herkunft (Name) – Wert nur als Fingerabdruck. */
-export interface R2SourceValue {
+interface R2SourceValue {
   name: string;
   /** Erste 8 Hex-Zeichen von sha256(Wert) – identifiziert Werte, ohne sie zu zeigen. */
   fingerprint: string;
@@ -106,7 +106,7 @@ export interface R2Deviation {
 }
 
 /** Format einer S3-Kennung falsch (z. B. Access-Key mit falscher Länge). */
-export type R2ConfigProblem =
+type R2ConfigProblem =
   | 'access-key-missing'
   | 'secret-missing'
   | 'access-key-shape'
@@ -149,7 +149,7 @@ export interface R2Config {
  * JSON zu schreiben. Bei 64-Hex-Secrets (256 Bit Entropie) verrät ein
  * 8-Hex-Zeichen-Hash-Prefix nichts über den Wert.
  */
-export function fingerprintValue(value: string): string {
+function fingerprintValue(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex').slice(0, 8);
 }
 
