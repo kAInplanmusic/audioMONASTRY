@@ -1,0 +1,199 @@
+/**
+ * audioMONASTRY · Studio-Anmeldung direkt am App-Server
+ * ======================================================
+ * Warum: Das `studio`-Cookie setzte bisher nur der Cloudflare-Portal-Worker
+ * (`POST /api/login`). Seit der Umstellung auf audiomonastry.de mit Hetzner-DNS
+ * hat der Worker keine Route mehr. Live belegt (Generalprobe 2026-12-13): Die
+ * Oberfläche lud, aber jede API-Anfrage und die Signalisierung endeten mit 401
+ * „unauthorized“. Niemand wurde Halter von mixerMONK, kein Plugin ließ sich
+ * übernehmen. Mit gesetztem Cookie war derselbe Browser sofort Halter.
+ *
+ * Diese Datei stellt deshalb am App-Server selbst bereit:
+ *   GET  /login   → schlichte Anmeldeseite (ohne Skript, ohne Fremdressource)
+ *   POST /login   → prüft den Studio-Zugang, setzt ein kurzlebiges, signiertes
+ *                   Session-Cookie (`v1.<exp>.<sub>.<hmac>`, nie den
+ *                   Master-Token) und leitet zurück ins Studio
+ *   GET  /logout  → löscht das Cookie
+ * und eine Weiche, die HTML-Seitenaufrufe ohne gültigen Zugang auf /login
+ * umleitet. Skripte, Bilder und /api bleiben davon unberührt (die API hat
+ * ihre eigene 401-Prüfung).
+ *
+ * Jede Anmeldung bekommt eine eigene zufällige Kennung (`sub`). Der Server
+ * nutzt sie als Nutzeridentität der Signalisierung (DB-003). So bleiben vier
+ * Browser vier getrennte Nutzer, obwohl alle denselben Zugang eintippen.
+ */
+import { randomBytes } from 'node:crypto';
+import express from 'express';
+import type { Express, Request, Response, NextFunction } from 'express';
+
+export interface StudioLoginDeps {
+  /** Ist die Anfrage bereits angemeldet (Master-Token oder gültige Session)? */
+  isAuthenticated: (req: Request) => Promise<boolean>;
+  /** Konstantzeit-Vergleich mit dem Master-Token. */
+  checkAccessToken: (candidate: string) => boolean;
+  /** Signiert ein Session-Token; `null`, wenn kein SESSION_SECRET vorliegt. */
+  signSession: (opts: { ttlS: number; sub: string }) => Promise<string | null>;
+  /** Anmeldung abgeschaltet (Dev-/Test-Modus ohne Token oder fehlender Token). */
+  disabled: boolean;
+  /** Secure-Flag am Cookie (Produktion hinter TLS). */
+  secureCookie: boolean;
+  ttlS?: number;
+  now?: () => number;
+}
+
+export const STUDIO_LOGIN_DEFAULT_TTL_S = 12 * 60 * 60;
+const MAX_FAILURES = 10;
+const FAILURE_WINDOW_MS = 15 * 60 * 1000;
+
+/** Pfade, die ohne Anmeldung als Seite erreichbar bleiben. */
+const PUBLIC_PAGE_PATHS = new Set(['/login', '/logout', '/impressum', '/datenschutz']);
+
+/** Nur interne, relative Ziele zulassen (kein offener Redirect). */
+export function safeNextPath(raw: unknown): string {
+  const value = String(raw ?? '').trim();
+  if (!value.startsWith('/') || value.startsWith('//') || value.startsWith('/\\')) return '/';
+  if (value.startsWith('/login') || value.startsWith('/logout')) return '/';
+  if (/[\r\n]/.test(value)) return '/';
+  return value.slice(0, 512);
+}
+
+/** Ist das ein Seitenaufruf (HTML), den die Weiche schützen soll? */
+export function isGuardedPageRequest(req: Pick<Request, 'method' | 'path' | 'headers'>): boolean {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  const p = req.path;
+  if (PUBLIC_PAGE_PATHS.has(p)) return false;
+  if (p.startsWith('/api/') || p === '/api' || p.startsWith('/socket.io')) return false;
+  // Dateien mit Endung (Skripte, Bilder, Worklets, Modelle) sind keine Seiten.
+  // Ausnahme: index.html selbst.
+  const last = p.split('/').pop() ?? '';
+  if (last.includes('.') && last !== 'index.html') return false;
+  const accept = String(req.headers?.accept ?? '');
+  // Browser-Navigation schickt text/html. Ohne Accept (curl) ebenfalls schützen.
+  return accept === '' || accept.includes('text/html') || accept.includes('*/*');
+}
+
+const escapeHtml = (s: string): string =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
+
+export function renderLoginPage(opts: { next: string; error?: string }): string {
+  const error = opts.error
+    ? `<p class="err" role="alert">${escapeHtml(opts.error)}</p>`
+    : '';
+  return `<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>audioMONASTRY · Anmelden</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#07070a;color:#e8e6f0;font:16px/1.5 system-ui,sans-serif}
+main{width:min(92vw,380px);padding:32px;border:1px solid #2a2836;border-radius:14px;background:#0f0e15}
+h1{margin:0 0 4px;font-size:22px;letter-spacing:.08em}
+p.sub{margin:0 0 24px;color:#9a97ab;font-size:13px}
+label{display:block;font-size:13px;color:#b9b6c8;margin-bottom:6px}
+input{box-sizing:border-box;width:100%;padding:12px;border-radius:8px;border:1px solid #3a3848;background:#15141d;color:#fff;font-size:16px}
+button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;background:#7c5cff;color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.err{color:#ff7a7a;font-size:14px}
+footer{margin-top:20px;font-size:12px;color:#77748a;text-align:center}
+footer a{color:#9a97ab}
+</style></head>
+<body><main>
+<h1>audioMONASTRY</h1>
+<p class="sub">Studio betreten</p>
+${error}
+<form method="post" action="/login">
+<input type="hidden" name="next" value="${escapeHtml(opts.next)}">
+<label for="token">Studio-Zugang</label>
+<input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+<button type="submit">Anmelden</button>
+</form>
+<footer><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></footer>
+</main></body></html>`;
+}
+
+function cookieHeader(value: string, maxAgeS: number, secure: boolean): string {
+  return `studio=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? '; Secure' : ''}`;
+}
+
+export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): void {
+  const ttlS = Math.max(60, Math.floor(deps.ttlS ?? STUDIO_LOGIN_DEFAULT_TTL_S));
+  const now = deps.now ?? Date.now;
+  const failures = new Map<string, { count: number; since: number }>();
+
+  const blocked = (ip: string): boolean => {
+    const entry = failures.get(ip);
+    if (!entry) return false;
+    if (now() - entry.since > FAILURE_WINDOW_MS) {
+      failures.delete(ip);
+      return false;
+    }
+    return entry.count >= MAX_FAILURES;
+  };
+  const noteFailure = (ip: string): void => {
+    const entry = failures.get(ip);
+    if (!entry || now() - entry.since > FAILURE_WINDOW_MS) failures.set(ip, { count: 1, since: now() });
+    else entry.count += 1;
+    if (failures.size > 10_000) failures.clear();
+  };
+
+  const sendPage = (res: Response, status: number, next: string, error?: string): void => {
+    res.status(status);
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(renderLoginPage({ next, error }));
+  };
+
+  app.get('/login', async (req, res) => {
+    const next = safeNextPath(req.query?.next);
+    if (!deps.disabled && (await deps.isAuthenticated(req))) {
+      res.redirect(303, next);
+      return;
+    }
+    sendPage(res, 200, next);
+  });
+
+  app.post('/login', express.urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {
+    const next = safeNextPath(req.body?.next);
+    if (deps.disabled) {
+      res.redirect(303, next);
+      return;
+    }
+    const ip = String(req.ip ?? req.socket?.remoteAddress ?? 'unknown');
+    if (blocked(ip)) {
+      res.setHeader('Retry-After', String(Math.ceil(FAILURE_WINDOW_MS / 1000)));
+      sendPage(res, 429, next, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.');
+      return;
+    }
+    const candidate = String(req.body?.token ?? '').trim();
+    if (!candidate || !deps.checkAccessToken(candidate)) {
+      noteFailure(ip);
+      sendPage(res, 401, next, 'Der Studio-Zugang stimmt nicht.');
+      return;
+    }
+    failures.delete(ip);
+    const session = await deps.signSession({ ttlS, sub: randomBytes(12).toString('hex') });
+    if (!session) {
+      // Ohne SESSION_SECRET kein kurzlebiges Token. Den Master-Token ins Cookie
+      // zu legen, wäre der alte Befund F-1 (dauerhafter Zugang im Browser).
+      sendPage(res, 503, next, 'Der Server ist nicht vollständig eingerichtet (SESSION_SECRET fehlt).');
+      return;
+    }
+    res.setHeader('Set-Cookie', cookieHeader(session, ttlS, deps.secureCookie));
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(303, next);
+  });
+
+  app.get('/logout', (_req, res) => {
+    res.setHeader('Set-Cookie', cookieHeader('', 0, deps.secureCookie));
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(303, '/login');
+  });
+
+  // Weiche: Seitenaufrufe ohne Zugang landen auf /login (mit Rücksprungziel).
+  app.use(async (req: Request, res: Response, next: NextFunction) => {
+    if (deps.disabled || !isGuardedPageRequest(req)) return next();
+    if (await deps.isAuthenticated(req)) return next();
+    res.setHeader('Cache-Control', 'no-store');
+    const target = safeNextPath(req.originalUrl);
+    res.redirect(302, target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`);
+  });
+}

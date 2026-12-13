@@ -48,7 +48,7 @@ import { mosHarness } from './src/core/ai/orchestrator/mosHarness';
 import { aiPersistence } from './src/core/ai/orchestrator/aiPersistence';
 import { promptStore } from './src/core/ai/orchestrator/promptStore';
 import { AuthoritativeSession } from './src/core/session/authoritativeSession';
-import { looksLikeStudioSession, verifyStudioSession } from './src/core/session/studioSession';
+import { looksLikeStudioSession, signStudioSession, verifyStudioSession } from './src/core/session/studioSession';
 import { resolveMainOutUserId } from './src/core/session/mainOutGuard';
 import { LatencyHistogram } from './src/core/observability/latencyHistogram';
 import { createSessionRuntime, DEFAULT_PLUGIN_LOCK_TTL_MS } from './server/sessionRuntime.ts';
@@ -77,6 +77,7 @@ import {
 } from './server/mediaAccess.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { legalStartupWarning, registerLegalRoutes } from './server/legalPages.ts';
+import { registerStudioLoginRoutes, STUDIO_LOGIN_DEFAULT_TTL_S } from './server/studioLogin.ts';
 import { isAppActivityRequest } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
@@ -1142,6 +1143,23 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
   // oder erfundene Anschrift zu behaupten.
   // ---------------------------------------------------------------------------
   registerLegalRoutes(app, process.env as Record<string, string | undefined>);
+
+  // Studio-Anmeldung am App-Server (vorher nur im Portal-Worker, der seit dem
+  // Domainwechsel keine Route mehr hat). Details: server/studioLogin.ts.
+  registerStudioLoginRoutes(app, {
+    disabled: studioAuthOpen || studioTokenMissing,
+    secureCookie: isProductionEnv,
+    ttlS: Number(process.env.STUDIO_SESSION_TTL_S) || STUDIO_LOGIN_DEFAULT_TTL_S,
+    checkAccessToken: (candidate) => safeTokenEqual(candidate, STUDIO_ACCESS_TOKEN),
+    signSession: async ({ ttlS, sub }) =>
+      STUDIO_SESSION_SECRET ? signStudioSession(STUDIO_SESSION_SECRET, { ttlS, sub }) : null,
+    isAuthenticated: async (req) => {
+      const token = studioTokenFromRequest(req);
+      if (!token) return false;
+      if (safeTokenEqual(token, STUDIO_ACCESS_TOKEN)) return true;
+      return looksLikeStudioSession(token) && (await verifyStudioSession(token, STUDIO_SESSION_SECRET));
+    },
+  });
   if (isProductionEnv) {
     const legalWarning = legalStartupWarning(process.env as Record<string, string | undefined>);
     if (legalWarning) console.error(legalWarning);

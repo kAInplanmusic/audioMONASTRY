@@ -23,13 +23,23 @@ export class MoaHistoryStore {
   private listeners = new Set<() => void>();
 
   constructor() {
-    // Async-Load aus IndexedDB; UI subscribed und rendert nach dem Laden.
-    void largeGetJson<MoaHistoryEntry[]>(STORAGE_KEY).then((loaded) => {
-      if (loaded && Array.isArray(loaded)) {
-        this.entries = loaded.slice(-MAX_ENTRIES);
-        this.listeners.forEach((cb) => cb());
-      }
-    });
+    // Async-Load; UI subscribed und rendert nach dem Laden.
+    // Erst NACH der Modul-Initialisierung lesen: `moaHistory` entsteht beim
+    // Laden dieses Moduls. Im Produktions-Bundle liegen MoaHistory (ai-core)
+    // und storage.ts (audio-core) in Chunks, die sich gegenseitig importieren.
+    // Ein sofortiger Zugriff traf storage.ts vor seiner Initialisierung
+    // (live 2026-12-13: „Cannot access 'Ua' before initialization“).
+    void Promise.resolve()
+      .then(() => largeGetJson<MoaHistoryEntry[]>(STORAGE_KEY))
+      .then((loaded) => {
+        if (loaded && Array.isArray(loaded)) {
+          this.entries = loaded.slice(-MAX_ENTRIES);
+          this.listeners.forEach((cb) => cb());
+        }
+      })
+      .catch(() => {
+        // Verlauf ist reine Anzeige; ohne geladenen Stand bleibt er leer.
+      });
   }
 
   add(entry: MoaHistoryEntry): void {
