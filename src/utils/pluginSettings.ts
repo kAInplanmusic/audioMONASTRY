@@ -1,4 +1,5 @@
 import { preserveMainSettings } from '../core/audio/backendMainProcessorSettings';
+import { preserveAutomationSettings } from '../core/automation/automationSession';
 import { webRTCManager } from './WebRTCManager';
 import { storageGetJson } from './storage';
 import { PluginSettingsStore, type PluginSettings } from '../core/session/pluginSettingsSync';
@@ -88,7 +89,8 @@ export function readPluginSettings<T = PluginSettings>(pluginId: string, opts: P
 }
 
 export function writePluginSettings(pluginId: string, settings: object, opts: PluginSettingsOptions = {}): void {
-  const next = opts.section ? settings : preserveMainSettings(pluginId, settings, store.read(pluginId));
+  const previous = store.read<PluginSettings>(pluginId);
+  const next = opts.section ? settings : preserveAutomationSettings(preserveMainSettings(pluginId, settings, previous), previous);
   store.write(pluginId, next as PluginSettings, opts.section);
 }
 

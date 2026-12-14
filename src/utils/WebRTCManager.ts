@@ -64,6 +64,8 @@ class WebRTCManager {
   private workletWatchdogResetListeners = new Set<(msg: unknown) => void>();
   private pluginSettingsListeners = new Set<(msg: any) => void>();
   private pluginUndoStateListeners = new Set<(msg: any) => void>();
+  private captureLaneListeners = new Set<(msg: any) => void>();
+  private captureRejectedListeners = new Set<(msg: any) => void>();
   private storeUpdateListeners = new Set<(msg: any) => void>();
   // IDEA-2026-10-07-A-F1: Capture-Relay (Eingaben an den Capture-Halter, gespiegelter Vorschlag).
   private captureRelayListeners = new Set<(msg: unknown) => void>();
@@ -611,6 +613,8 @@ class WebRTCManager {
     this.socket.on('worklet-watchdog-reset', (data: unknown) => this.workletWatchdogResetListeners.forEach((l) => l(data)));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
+    this.socket.on('capture-automation-lane', (data: any) => this.captureLaneListeners.forEach((l) => l(data)));
+    this.socket.on('capture-automation-rejected', (data: any) => this.captureRejectedListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-states', (data: any) => {
       if (!Array.isArray(data?.states)) return;
       for (const state of data.states) this.pluginUndoStateListeners.forEach((l) => l(state));
@@ -1337,6 +1341,21 @@ class WebRTCManager {
    */
   public sendPluginLockTransfer(pluginId: string, toUserId: string): void {
     this.socket?.emit('plugin-lock-transfer', { pluginId, toUserId });
+  }
+
+  /** J4 „Automation übernehmen“ (nur Halter; Server prüft). */
+  public sendCaptureAutomationCommit(req: { pluginId: string; path: string; fromStep: number; toStep: number; bpm: number }): void {
+    this.socket?.emit('capture-automation-commit', req);
+  }
+
+  public onCaptureAutomationLane(cb: (msg: any) => void): () => void {
+    this.captureLaneListeners.add(cb);
+    return () => { this.captureLaneListeners.delete(cb); };
+  }
+
+  public onCaptureAutomationRejected(cb: (msg: any) => void): () => void {
+    this.captureRejectedListeners.add(cb);
+    return () => { this.captureRejectedListeners.delete(cb); };
   }
 
   /** Sendet Undo-Anfrage für ein Plugin an den Server. */
