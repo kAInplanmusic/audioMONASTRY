@@ -227,6 +227,10 @@ export class V2LiveSink {
    * Sollzustand: ein frischer Prozessor (connect) bekommt alle Werte ≠ 0 nach.
    */
   private readonly channelFilters = new Map<V2Channel, number>();
+  /** TODO 2.1: Sollzustand der FX-Sends (wie `channelFilters`, für frische Prozessoren). */
+  private readonly channelSends = new Map<V2Channel, number>();
+  private sendMacro = 0;
+  private sendEffect: { active: boolean; wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number } | null = null;
   private readonly lastMuted = new Map<V2Channel, boolean>();
   private lastMasterGain: number | null = null;
   private lastMonitorPlanKey: string | null = null;
@@ -391,6 +395,11 @@ export class V2LiveSink {
       for (const [channel, value] of this.channelFilters) {
         if (value !== 0) this.post({ type: 'channel-filter', channel, value });
       }
+      for (const [channel, value] of this.channelSends) {
+        if (value !== 0) this.post({ type: 'channel-send', channel, value });
+      }
+      if (this.sendMacro !== 0) this.post({ type: 'send-macro', value: this.sendMacro });
+      if (this.sendEffect) this.post({ type: 'send-effect', ...this.sendEffect });
       return true;
     } catch (e) {
       console.warn('[v2-sink] V2-Live-Sink nicht verfügbar – V2 bleibt offline.', e);
@@ -700,6 +709,28 @@ export class V2LiveSink {
       reverbDamping: damping,
       reverbSizeScale: sizeScale,
     });
+  }
+
+  /** TODO 2.1: Pult-Send (0..1, post-fader) eines Kanals auf den FX-Send-Bus. */
+  setChannelSend(channel: V2Channel, value: number): boolean {
+    const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    if (this.channelSends.get(channel) === v && this.node) return true;
+    this.channelSends.set(channel, v);
+    return this.post({ type: 'channel-send', channel, value: v });
+  }
+
+  /** TODO 2.1: Makro 2 (0..1) skaliert nur die Pult-Sends (wie Backend-Main). */
+  setSendMacro(value: number): boolean {
+    const v = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    if (this.sendMacro === v && this.node) return true;
+    this.sendMacro = v;
+    return this.post({ type: 'send-macro', value: v });
+  }
+
+  /** TODO 2.1: effectMONK auf dem Send-Bus (gleiche Parameter wie Backend-Main). */
+  setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number }): boolean {
+    this.sendEffect = { active, ...params };
+    return this.post({ type: 'send-effect', ...this.sendEffect });
   }
 
   /** Master-FX: Reverb/Delay/Chorus-Mix. */

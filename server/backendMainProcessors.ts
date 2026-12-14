@@ -5,6 +5,7 @@ import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/ds
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet, shouldApplyMacro } from '../src/core/mixer/macroCurves';
+import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandDefault, type EqBandType } from '../shared/eqBands';
@@ -210,10 +211,7 @@ export class BackendMainProcessors {
     const effectWet = this.ramp('effect:active', snapshot.effect?.active ? 1 : 0, n);
     if (effect && (effect.active || effectWet.some(value => value > 0))) {
       const p = effect.parameters;
-      for (const [name, fallback, min, max] of [
-        ['wet', 0, 0, 1], ['feedback', 0.6, 0, 0.9], ['rate', 0.5, 0.05, 10],
-        ['depth', 0.5, 0, 1], ['bits', 8, 2, 16], ['sampleReduction', 1, 1, 64],
-      ] as const) this.effect.getParameter(name)?.setValue(number(p[name], fallback, min, max));
+      for (const [name, fallback, min, max] of EFFECT_SEND_PARAMS) this.effect.getParameter(name)?.setValue(number(p[name], fallback, min, max));
       const out = this.run(this.effect, effectBus);
       stages.effect.outputEnergy = energy(out);
       let returned = 0;
