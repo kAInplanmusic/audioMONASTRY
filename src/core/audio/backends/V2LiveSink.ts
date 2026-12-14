@@ -1036,6 +1036,11 @@ export class V2LiveSink {
     return this.post({ type: 'sample-rate', channel, rate });
   }
 
+  /** F2: Key Lock der Sample-Stimme (Tempo ohne Tonhöhe, WSOLA im Sink). */
+  setSampleKeyLock(channel: V2Channel, keyLock: boolean): boolean {
+    return this.post({ type: 'sample-keylock', channel, keyLock });
+  }
+
   /** DJ-Deck: Loop-Bereich (s) der Sample-Stimme setzen, `null` löst ihn. */
   setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null): boolean {
     return this.post({ type: 'sample-loop', channel, loopStart: loop?.start, loopEnd: loop?.end });

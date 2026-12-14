@@ -519,6 +519,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'sample-rate':
           if (msg.channel && typeof msg.rate === 'number') this.engine.setSampleRate(msg.channel, msg.rate);
           break;
+        case 'sample-keylock':
+          if (msg.channel) this.engine.setSampleKeyLock(msg.channel, msg.keyLock === true);
+          break;
         case 'sample-loop':
           if (msg.channel) {
             this.engine.setSampleLoop(
