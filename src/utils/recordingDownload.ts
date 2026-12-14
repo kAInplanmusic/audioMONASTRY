@@ -157,6 +157,48 @@ async function toWav(data: ArrayBuffer, target: WavExportFormat, deps: Recording
   }
 }
 
+/**
+ * WAV → FLAC über `POST /api/record/export-flac` (ffmpeg serverseitig, nichts
+ * wird dort gespeichert). Gemeinsamer Weg für Take-Download, Bounce und Stems.
+ */
+export async function encodeFlacOnServer(
+  wav: Blob,
+  name: string,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+): Promise<Blob> {
+  try {
+    const res = await fetchFn(`${RECORD_FLAC_ENDPOINT}?name=${encodeURIComponent(safeBase(name))}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav' },
+      body: wav,
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return new Blob([await res.arrayBuffer()], { type: 'audio/flac' });
+  } catch (e) {
+    throw new RecordingDownloadError('FLAC_FAILED', `FLAC-Export fehlgeschlagen: ${(e as Error).message}`);
+  }
+}
+
+/**
+ * TODO J1: fertig gerendertes Audio (z. B. Bounce) im Recorder-Exportformat
+ * kodieren: 16/24 Bit mit TPDF-Dither, 32 Bit Float, FLAC über den Server
+ * (aus 24-Bit-WAV mit Dither).
+ */
+export async function encodeRecordExport(
+  channels: readonly Float32Array[],
+  sampleRate: number,
+  format: RecordExportFormat,
+  name: string,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+): Promise<{ blob: Blob; fileName: string; format: RecordExportFormat }> {
+  const fmt = isRecordExportFormat(format) ? format : DEFAULT_RECORD_EXPORT_FORMAT;
+  if (fmt !== 'flac') return { blob: encodeWav(channels, sampleRate, { format: fmt }), fileName: exportFileName(name, fmt), format: fmt };
+  const wav = encodeWav(channels, sampleRate, { format: 'pcm24' });
+  return { blob: await encodeFlacOnServer(wav, name, fetchFn), fileName: exportFileName(name, 'flac'), format: 'flac' };
+}
+
 /** Lädt den Take vom Server und speichert ihn im gewählten Format (Nutzeraktion). */
 export async function downloadRecording(
   url: string | undefined | null,
@@ -171,20 +213,7 @@ export async function downloadRecording(
   }
   // FLAC: 16/24-Bit-PCM unverändert schicken (verlustfrei), sonst 24 Bit mit Dither.
   const wav = await toWav(data, 'pcm24', deps, true);
-  let flac: Blob;
-  try {
-    const res = await deps.fetch(`${RECORD_FLAC_ENDPOINT}?name=${encodeURIComponent(safeBase(name))}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'audio/wav' },
-      body: wav,
-      credentials: 'same-origin',
-      cache: 'no-store',
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    flac = new Blob([await res.arrayBuffer()], { type: 'audio/flac' });
-  } catch (e) {
-    throw new RecordingDownloadError('FLAC_FAILED', `FLAC-Export fehlgeschlagen: ${(e as Error).message}`);
-  }
+  const flac = await encodeFlacOnServer(wav, name, deps.fetch);
   return deps.save(flac, exportFileName(name, 'flac'), 'flac');
 }
 

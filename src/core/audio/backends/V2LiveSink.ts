@@ -39,7 +39,7 @@ import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
 import type {SpatialVec2} from '../../spatial/v2/model';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
-import { StemCaptureRing, type StemCaptureData } from '../../capture/stemCaptureRing';
+import { StemCaptureRing, stemArmChannels, type StemCaptureData } from '../../capture/stemCaptureRing';
 import { CONTROL_OP, ControlRing, sharedMemoryAvailable, type ControlOp } from '../live/controlRing';
 import { METER_LAYOUT, isMainUnderrun } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
@@ -170,10 +170,12 @@ export class V2LiveSink {
    * (Main-Thread) vorab mit fester Kapazität angelegt; das Worklet schreibt
    * nur, solange er scharf ist. `null` ohne aktiven Sink/SharedArrayBuffer.
    */
-  armStemCapture(seconds: number): StemCaptureRing | null {
+  armStemCapture(seconds: number, activeChannels?: readonly number[]): StemCaptureRing | null {
     if (!this.node || !this.context || !sharedMemoryAvailable()) return null;
     const capacity = Math.ceil(Math.max(1, seconds) * this.context.sampleRate);
-    const ring = StemCaptureRing.create(V2_CHANNELS.length, capacity);
+    // Nur beim Scharfschalten aktive Kanäle bekommen Speicher; ohne Angabe alle acht.
+    const active = stemArmChannels(activeChannels, V2_CHANNELS.length);
+    const ring = StemCaptureRing.create(active.length, capacity, active);
     if (!this.post({ type: 'stem-capture-ring', buffer: ring.buffer })) return null;
     this.stemCaptureRing = ring;
     return ring;

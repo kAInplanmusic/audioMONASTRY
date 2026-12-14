@@ -4,8 +4,8 @@
  * Baut aus kanalgetrennten Aufnahmen ein Paket: je Kanal eine WAV-Datei mit
  * GLEICHER Länge und GLEICHEM Startpunkt (früheste Startposition aller Kanäle,
  * fehlende Abschnitte als Stille) plus eine kleine JSON-Datei mit BPM,
- * Taktart und Kanalnamen. Es gibt keine ZIP-Abhängigkeit im Projekt, deshalb
- * werden die Dateien bei EINER Nutzeraktion nacheinander heruntergeladen
+ * Taktart, Tempo-Map und Kanalnamen. Download bei EINER Nutzeraktion als
+ * Einzeldateien oder als ein ZIP („stored“, `storeZip.ts`, ohne Abhängigkeit)
  * (Ausnahme „Nutzerexporte“, AGENTS.md §2.2; Speichern über userExport.ts).
  *
  * Reine Funktionen; erfundene Daten gibt es nicht: der Aufrufer liefert
@@ -13,6 +13,7 @@
  */
 import { encodeWav, type WavExportFormat } from './wavEncode';
 import { downloadBlob } from './userExport';
+import { buildStoreZip } from './storeZip';
 
 export interface StemInput {
   /** Kanalname, z. B. „Kanal 1 – Drums“. */
@@ -43,6 +44,8 @@ export interface StemPackageManifest {
   startFrame: number;
   bpm: number | null;
   timeSignature: [number, number] | null;
+  /** Tempo-Map (heute ein Eintrag: konstantes Projekttempo ab Frame 0 des Pakets). */
+  tempoMap: { frame: number; bpm: number; timeSignature: [number, number] | null }[];
   channels: { index: number; name: string; file: string }[];
 }
 
@@ -108,8 +111,10 @@ export function buildStemPackage(input: StemPackageInput): StemPackage {
     startFrame,
     bpm,
     timeSignature: ts && ts[0] > 0 && ts[1] > 0 ? [ts[0], ts[1]] : null,
+    tempoMap: [],
     channels,
   };
+  if (bpm !== null) manifest.tempoMap.push({ frame: 0, bpm, timeSignature: manifest.timeSignature });
   files.push({
     fileName: `${base}.json`,
     blob: new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),
@@ -124,4 +129,10 @@ export function buildStemPackage(input: StemPackageInput): StemPackage {
 export function downloadStemPackage(pkg: StemPackage, save: (blob: Blob, fileName: string) => void = downloadBlob): number {
   for (const f of pkg.files) save(f.blob, f.fileName);
   return pkg.files.length;
+}
+
+/** TODO J5: alle Dateien des Pakets als EIN ZIP („stored“) – nur aus einer Nutzeraktion. */
+export async function stemPackageZip(files: readonly StemPackageFile[]): Promise<Blob> {
+  const entries = await Promise.all(files.map(async (f) => ({ name: f.fileName, data: new Uint8Array(await f.blob.arrayBuffer()) })));
+  return new Blob([buildStoreZip(entries)], { type: 'application/zip' });
 }

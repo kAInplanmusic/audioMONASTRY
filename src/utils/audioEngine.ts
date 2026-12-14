@@ -109,7 +109,7 @@ import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
-import { EventCaptureLog } from '../core/capture/eventCaptureLog';
+import { EventCaptureLog, type CaptureEvent } from '../core/capture/eventCaptureLog';
 import { AudioCaptureTap } from '../core/capture/audioCapture';
 import { buildCaptureResult, mergeCaptureBar, type CaptureResult } from '../core/capture/captureSession';
 import type { CaptureBar } from '../core/capture/quantizeCapture';
@@ -2544,8 +2544,28 @@ class AudioEngine {
 
   /** TODO J3: Capture-Ring lesen (letzte `seconds`), null ohne Abgriff. */
   /** TODO J5: kanalgetrennten Stem-Abgriff der acht V2-Quellen scharfschalten. */
-  public armStemCapture(seconds: number): boolean {
-    return this.v2LiveSink.armStemCapture(seconds) !== null;
+  public armStemCapture(seconds: number, activeChannels?: readonly number[]): boolean {
+    return this.v2LiveSink.armStemCapture(seconds, activeChannels ?? this.stemActiveChannels()) !== null;
+  }
+
+  /**
+   * TODO J5: V2-Kanäle (Index 0 = channel1), die beim Scharfschalten aktiv
+   * sind: geladenes Sample oder Eingaben in den letzten Takten. Leer → der
+   * Ring nimmt alle acht (siehe `stemArmChannels`).
+   */
+  public stemActiveChannels(): number[] {
+    const out: number[] = [];
+    const recent = new Set(this.captureLog.snapshot(this.ctx?.currentTime ?? 0, this.getBpm(), 4).map((e) => e.track));
+    for (let i = 0; i < 8; i++) {
+      const track = `channel${i + 1}` as TrackType;
+      if (this.isTrackLoaded(track) || recent.has(track)) out.push(i);
+    }
+    return out;
+  }
+
+  /** TODO J5: aufgezeichnete Eingaben (Noten/Pads) im Zeitfenster [from, to] (AudioContext-Sekunden). */
+  public captureEventsBetween(fromSec: number, toSec: number): CaptureEvent[] {
+    return this.captureLog.eventsBetween(fromSec, toSec);
   }
 
   /** TODO J5: Stem-Abgriff beenden; ausgerichtete Kanäle + Abtastrate (oder null). */
