@@ -14,7 +14,7 @@
  */
 import { MASTERING_PRESETS } from '../data/masteringPresets';
 import { readPluginSettings } from '../utils/pluginSettings';
-import { EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
+import { EQ_BANDS, sanitizeEqPreampDb, toEqBandValues } from '../../shared/eqBands';
 import { EQ_GAIN_PARAMS, EQ_Q_PARAMS } from './adapters/EqPluginAdapter';
 import type { PluginSnapshot } from './plugin_interface';
 
@@ -52,7 +52,7 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
   return { pluginId: 'master', state, parameters };
 }
 
-export type EqRaw = { gains?: unknown; qs?: unknown; power?: unknown };
+export type EqRaw = { gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown };
 
 /**
  * Snapshot für den Bounce-eqMONK aus dem Session-Stand (`writePluginSettings('eq', …)`).
@@ -63,7 +63,7 @@ export function eqBounceSnapshot(raw: EqRaw | null, state: PluginState = 'PRO'):
   if (!raw) return null;
   const gains = toEqBandValues(raw.gains, 0);
   const qs = toEqBandValues(raw.qs, Number.NaN);
-  const parameters: Record<string, number | boolean> = { power: raw.power !== false };
+  const parameters: Record<string, number | boolean> = { power: raw.power !== false, preamp: sanitizeEqPreampDb(raw.preampDb) };
   EQ_BANDS.forEach((band, i) => {
     parameters[EQ_GAIN_PARAMS[i]] = gains[i];
     parameters[EQ_Q_PARAMS[i]] = Number.isFinite(qs[i]) && qs[i] > 0 ? qs[i] : band.q;

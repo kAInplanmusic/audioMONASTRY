@@ -7,7 +7,8 @@ import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
-import { EQ_BAND_COUNT, EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
+import { EQ_BAND_COUNT, EQ_BANDS, sanitizeEqPreampDb, toEqBandValues } from '../../shared/eqBands';
+import { eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
@@ -15,10 +16,12 @@ import { EQ_BAND_COUNT, EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
  * 12-Band-Para-EQ in einer kompakten Zeile (SSOT shared/eqBands.ts, appweit
  * 12 Bänder; bis 2026-12-02 waren es hier 36):
  * - links Preset · A/B-Vergleich · FLAT · Bypass
- * - Mitte farbige ECHTE Frequenzgang-Kurve (RBJ-Biquad-Magnitude) mit
+ * - Mitte farbige ECHTE Frequenzgang-Kurve (`shared/eqMath.ts`, dieselbe
+ *   Rechnung wie Engine und Bounce-Adapter, inkl. Vorpegel) mit
  *   Bandpunkten über dem Analyzer (Fan-out-Tap am Ausgang), darunter die
  *   12 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
- * - rechts Werte des gewählten Bands (Gain, Q, Typ)
+ * - rechts Werte des gewählten Bands (Gain, Q, Typ) und Vorpegel mit
+ *   Empfehlung (`recommendPreamp`), „übernehmen“ nur für den Halter
  * Stand in der Session (`writePluginSettings('eq', …)`).
  */
 
@@ -48,75 +51,9 @@ const PRESETS: Record<string, { label: string; gains: number[] }> = PRESETS_12;
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const round01 = (v: number) => Math.round(v * 10) / 10;
 
-// ---------------------------------------------------------------------------
-// RBJ-Biquad-Magnitude (identisch zur eqProcessor-Koeffizientenberechnung)
-// ---------------------------------------------------------------------------
-
-interface Biquad { b0: number; b1: number; b2: number; a0: number; a1: number; a2: number; }
-
-function rbjCoeffs(type: 'lowshelf' | 'highshelf' | 'peaking', gainDb: number, f0: number, q: number, fs: number): Biquad {
-  const A = Math.pow(10, gainDb / 40);
-  const w0 = (2 * Math.PI * f0) / fs;
-  const cos = Math.cos(w0);
-  const sin = Math.sin(w0);
-  const alpha = sin / (2 * Math.max(0.1, q));
-  const sqA = Math.sqrt(A);
-
-  if (type === 'peaking') {
-    return {
-      b0: 1 + alpha * A, b1: -2 * cos, b2: 1 - alpha * A,
-      a0: 1 + alpha / A, a1: -2 * cos, a2: 1 - alpha / A,
-    };
-  }
-  if (type === 'lowshelf') {
-    return {
-      b0: A * ((A + 1) - (A - 1) * cos + 2 * sqA * alpha),
-      b1: 2 * A * ((A - 1) - (A + 1) * cos),
-      b2: A * ((A + 1) - (A - 1) * cos - 2 * sqA * alpha),
-      a0: (A + 1) + (A - 1) * cos + 2 * sqA * alpha,
-      a1: -2 * ((A - 1) + (A + 1) * cos),
-      a2: (A + 1) + (A - 1) * cos - 2 * sqA * alpha,
-    };
-  }
-  return {
-    b0: A * ((A + 1) + (A - 1) * cos + 2 * sqA * alpha),
-    b1: -2 * A * ((A - 1) + (A + 1) * cos),
-    b2: A * ((A + 1) + (A - 1) * cos - 2 * sqA * alpha),
-    a0: (A + 1) - (A - 1) * cos + 2 * sqA * alpha,
-    a1: 2 * ((A - 1) - (A + 1) * cos),
-    a2: (A + 1) - (A - 1) * cos - 2 * sqA * alpha,
-  };
-}
-
-function biquadDb(c: Biquad, f: number, fs: number): number {
-  const w = (2 * Math.PI * f) / fs;
-  const cosW = Math.cos(w);
-  const sinW = Math.sin(w);
-  const cos2W = Math.cos(2 * w);
-  const sin2W = Math.sin(2 * w);
-  const reN = c.b0 + c.b1 * cosW + c.b2 * cos2W;
-  const imN = -(c.b1 * sinW + c.b2 * sin2W);
-  const reD = c.a0 + c.a1 * cosW + c.a2 * cos2W;
-  const imD = -(c.a1 * sinW + c.a2 * sin2W);
-  const mag2 = (reN * reN + imN * imN) / Math.max(1e-12, reD * reD + imD * imD);
-  return 20 * Math.log10(Math.sqrt(mag2));
-}
-
-
 type BandType = 'lowshelf' | 'highshelf' | 'peaking';
 const bandType = (i: number): BandType => BANDS[i]?.type ?? 'peaking';
 const BAND_TYPE_LABEL: Record<BandType, string> = { lowshelf: 'Low-Shelf', highshelf: 'High-Shelf', peaking: 'Glocke' };
-
-/** Koeffizienten aller Bänder einmal je Änderung berechnen. */
-function bandCoeffs(gains: number[], qs: number[], fs = 48000): Biquad[] {
-  return BANDS.map((b, i) => rbjCoeffs(bandType(i), gains[i], b.freq, qs[i], fs));
-}
-
-function responseDb(coeffs: Biquad[], f: number, fs = 48000): number {
-  let db = 0;
-  for (const c of coeffs) db += biquadDb(c, f, fs);
-  return db;
-}
 
 // ---------------------------------------------------------------------------
 // Kurven-Geometrie
@@ -133,6 +70,9 @@ const fOf = (x: number) => F_MIN * Math.pow(F_MAX / F_MIN, clamp(x, 0, CV_W) / C
 const yOf = (db: number) => CV_H / 2 - (clamp(db, -DB_RANGE, DB_RANGE) / DB_RANGE) * (CV_H / 2);
 /** Farbe eines Bands (Regenbogen über das Spektrum). */
 const bandHue = (i: number) => (190 + (i * 200) / (BAND_COUNT - 1)) % 360;
+/** Frequenzen der Kurvenpunkte (ein Punkt je CURVE_STEP Pixel) und der Bandpunkte. */
+const CURVE_FREQS: readonly number[] = Array.from({ length: Math.floor(CV_W / CURVE_STEP) + 1 }, (_, k) => fOf(k * CURVE_STEP));
+const BAND_FREQS: readonly number[] = BANDS.map((b) => b.freq);
 const GRID_FREQS = [30, 60, 100, 200, 500, 1000, 2000, 5000, 10000];
 
 /** Nächstes Band zu einer Frequenz (logarithmischer Abstand). */
@@ -221,7 +161,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [loadedEqState] = useState(() => {
     try {
       const parsed = readPluginSettings<{
-        gains?: number[]; qs?: number[]; power?: boolean;
+        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number;
         ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
@@ -231,7 +171,10 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
           ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
         const slot: 'A' | 'B' = parsed.ab?.slot === 'B' ? 'B' : 'A';
-        return { gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other };
+        return {
+          gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
+          preampDb: sanitizeEqPreampDb(parsed.preampDb),
+        };
       }
     } catch { /* ignore */ }
     return null;
@@ -239,6 +182,8 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [power, setPower] = useState(loadedEqState?.power ?? true);
   const [gainValues, setGainValues] = useState<number[]>(loadedEqState?.gains ?? BANDS.map(() => 0));
   const [qValues, setQValues] = useState<number[]>(loadedEqState?.qs ?? DEFAULT_QS);
+  // TODO 2.4 B3: Vorpegel (dB, ≤ 0) vor den Bändern, Stand in der Session.
+  const [preampDb, setPreampDb] = useState<number>(loadedEqState?.preampDb ?? 0);
   // A/B-Vergleich: aktiver Slot + Stand des anderen Slots (beides in der Session).
   const [abSlot, setAbSlot] = useState<'A' | 'B'>(loadedEqState?.slot ?? 'A');
   const [abOther, setAbOther] = useState<AbStore | null>(loadedEqState?.other ?? null);
@@ -248,8 +193,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasDrag = useRef(false);
 
-  const pushEq = (gains: number[], qs: number[]) => {
+  const pushEq = (gains: number[], qs: number[], pre: number) => {
     audioEngine.updateToneShiftEQ({
+      preampDb: pre,
       bands: BANDS.map((b, i) => ({
         freq: b.freq,
         gain: gains[i],
@@ -264,8 +210,8 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   useEffect(() => {
     if (didInitPushRef.current) return;
     didInitPushRef.current = true;
-    pushEq(gainValues, qValues);
-  }, [gainValues, qValues]);
+    pushEq(gainValues, qValues, power ? preampDb : 0);
+  }, [gainValues, qValues, power, preampDb]);
 
   // Direktbefehle (aiMONK-Regeln, `eq.shift_gain`) ändern die Gains außerhalb des Terminals.
   useEffect(() => controlBus.on<number[]>(EQ_GAINS_CHANGED_EVENT, (gains) => {
@@ -278,7 +224,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
-    gains?: unknown; qs?: unknown; power?: unknown;
+    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown;
     ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
@@ -288,30 +234,32 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
       ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
     const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
-    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, ab: { slot, other } });
+    const nextPreamp = sanitizeEqPreampDb(s.preampDb);
+    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, ab: { slot, other } });
     setGainValues(gains);
     setQValues(qs);
     setPower(nextPower);
+    setPreampDb(nextPreamp);
     setAbSlot(slot);
     setAbOther(other);
     if (nextPower) lastGainsRef.current = gains;
-    pushEq(gains, qs);
+    pushEq(gains, qs, nextPower ? nextPreamp : 0);
   });
 
   // Persistenz speichern.
   useEffect(() => {
-    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, ab: { slot: abSlot, other: abOther } });
+    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } });
     if (json === appliedRef.current) return;
     appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
-    writePluginSettings('eq', { gains: gainValues, qs: qValues, power, ab: { slot: abSlot, other: abOther } });
-  }, [gainValues, qValues, power, abSlot, abOther]);
+    writePluginSettings('eq', { gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } });
+  }, [gainValues, qValues, power, preampDb, abSlot, abOther]);
 
   const handleGainChange = (idx: number, gain: number) => {
     setGainValues((prev) => {
       const next = [...prev];
       next[idx] = gain;
-      pushEq(next, qValues);
+      pushEq(next, qValues, power ? preampDb : 0);
       if (power) lastGainsRef.current = next;
       return next;
     });
@@ -321,7 +269,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     setQValues((prev) => {
       const next = [...prev];
       next[idx] = q;
-      pushEq(gainValues, next);
+      pushEq(gainValues, next, power ? preampDb : 0);
       return next;
     });
   };
@@ -331,8 +279,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     const flatQ = DEFAULT_QS;
     setGainValues(flat);
     setQValues(flatQ);
+    setPreampDb(0);
     lastGainsRef.current = flat;
-    pushEq(flat, flatQ);
+    pushEq(flat, flatQ, 0);
   };
 
   const applyPreset = (key: string) => {
@@ -340,7 +289,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     if (!p) return;
     setGainValues(p.gains);
     lastGainsRef.current = p.gains;
-    pushEq(p.gains, qValues);
+    pushEq(p.gains, qValues, preampDb);
     if (!power) setPower(true);
   };
 
@@ -349,12 +298,12 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       // Bypass: flach an die Engine senden, Zustand merken.
       const flat = BANDS.map(() => 0);
       setGainValues(flat);
-      pushEq(flat, qValues);
+      pushEq(flat, qValues, 0);
       setPower(false);
     } else {
       const restore = lastGainsRef.current;
       setGainValues(restore);
-      pushEq(restore, qValues);
+      pushEq(restore, qValues, preampDb);
       setPower(true);
     }
   };
@@ -369,17 +318,24 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     setGainValues(next.gains);
     setQValues(next.qs);
     lastGainsRef.current = next.gains;
-    pushEq(next.gains, next.qs);
+    pushEq(next.gains, next.qs, preampDb);
   };
 
-  // Kurve (echte Biquad-Antwort) nur bei Änderung neu berechnen.
+  // Kurve (shared/eqMath, wie Engine) nur bei Änderung neu berechnen.
   const curve = useMemo(() => {
-    const coeffs = bandCoeffs(gainValues, qValues);
-    const pts: number[] = [];
-    for (let px = 0; px <= CV_W; px += CURVE_STEP) pts.push(responseDb(coeffs, fOf(px)));
-    const bandDb = BANDS.map((b) => responseDb(coeffs, b.freq));
+    const pts = eqTerminalCurveDb(gainValues, qValues, preampDb, CURVE_FREQS);
+    const bandDb = eqTerminalCurveDb(gainValues, qValues, preampDb, BAND_FREQS);
     return { pts, bandDb };
-  }, [gainValues, qValues]);
+  }, [gainValues, qValues, preampDb]);
+
+  // TODO 2.4 B3: Vorpegel-Empfehlung (größte Anhebung der Kette + Reserve).
+  const preampHint = useMemo(() => eqTerminalPreampSuggestion(gainValues, qValues), [gainValues, qValues]);
+  const applyPreamp = (db: number) => {
+    if (lockedByOther || !power) return;
+    const next = sanitizeEqPreampDb(db);
+    setPreampDb(next);
+    pushEq(gainValues, qValues, next);
+  };
 
   // Zeichenstand für die rAF-Schleife (Refs, damit die Schleife nicht neu startet).
   const drawRef = useRef({ curve, power, sel });
@@ -571,6 +527,15 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
             onChange={(v) => handleQChange(sel, clamp(round01(v), 0.1, 6))} />
         </div>
         <span className="am-hint">Kurve ziehen · Fader: Mausrad/Pfeile · Doppelklick = 0</span>
+        <div className="am-eqrow" aria-label="Vorpegel">
+          <span className="am-lbl am-mono" title="Vorpegel vor den Bändern">Pre {preampDb.toFixed(1)} dB</span>
+          <span className="am-hint am-mono" title={`Größte Anhebung der Kette: ${preampHint.maxGainDb.toFixed(1)} dB`}>
+            Empf. {preampHint.preampDb.toFixed(1)} dB
+          </span>
+          <button type="button" className="am-btn" onClick={() => applyPreamp(preampHint.preampDb)}
+            disabled={faderOff || preampHint.preampDb === preampDb}
+            title="Empfohlenen Vorpegel übernehmen (gegen Übersteuerung)">übernehmen</button>
+        </div>
       </AmCard>
     </div>
   );

@@ -40,7 +40,7 @@ import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
 import type { IProcessingContext } from './types';
-import { EQ_BANDS, EQ_BAND_COUNT, sanitizeEqBandGains } from '../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, sanitizeEqBandGains, sanitizeEqPreampDb } from '../../../shared/eqBands';
 
 /**
  * TODO 2.4 A1: Haupt-EQ des Monitors = dieselben 12 SSOT-Bänder wie Backend-Main/PA
@@ -94,6 +94,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Zuletzt gültige 12 Haupt-EQ-Gains (dB); Puffer für die Prüfung ohne Allokation. */
   private readonly masterEqGains = new Float64Array(EQ_BAND_COUNT);
   private readonly masterEqScratch = new Float64Array(EQ_BAND_COUNT);
+  private masterEqPreampDb = 0;
   /**
    * RT-AUDIT-P0-002: EIN Ergebnisobjekt für alle `render()`-Aufrufe (vorher ein
    * neues Objekt pro Block). Der Aufrufer liest es bis zum nächsten Render.
@@ -209,9 +210,12 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /**
    * TODO 2.4 A2: alle 12 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). Falsche Länge
    * oder nicht-finite Werte verwerfen den Satz (`false`); Gains auf ±24 dB geklemmt.
+   * TODO 2.4 B3: `preampDb` = Vorpegel vor den Bändern (fehlend/ungültig = 0 dB).
    */
-  setMasterEqBands(gains: ArrayLike<number>): boolean {
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
     if (!sanitizeEqBandGains(gains, this.masterEqScratch)) return false;
+    this.masterEqPreampDb = sanitizeEqPreampDb(preampDb);
+    this.masterEq.setPreampDb(this.masterEqPreampDb);
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
       this.masterEqGains[i] = this.masterEqScratch[i];
       this.masterEq.setBandGain(MASTER_EQ_BAND_IDS[i], this.masterEqScratch[i]);
@@ -222,6 +226,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Zuletzt angewandte 12 Haupt-EQ-Gains (Kopie, für Tests/Diagnose). */
   getMasterEqBands(): number[] {
     return Array.from(this.masterEqGains);
+  }
+
+  /** Zuletzt angewandter Vorpegel (dB). */
+  getMasterEqPreampDb(): number {
+    return this.masterEqPreampDb;
   }
 
   /** DSP-Filter (dynamisches Lowpass + Drive) plus Master-Hochpass (Hz, ≤ 20 = aus). */

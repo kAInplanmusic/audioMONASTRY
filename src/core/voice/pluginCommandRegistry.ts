@@ -117,13 +117,13 @@ function registerDefaultVoiceCommands(): void {
       import('../audio/eqGainShift'),
     ]);
     if (!settings.isPluginSettingsHolder('eq')) throw new Error('Plugin zuerst selbst übernehmen.');
-    const saved = settings.readPluginSettings<{ gains?: number[]; qs?: number[]; power?: boolean }>(
+    const saved = settings.readPluginSettings<{ gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number }>(
       'eq', { legacyKey: 'eq-state' },
     );
     if (saved?.power === false) throw new Error('EQ zuerst aktivieren.');
     const gains = eq.shiftEqGains(saved?.gains ?? [], String(intent.parameters.bands), Number(intent.parameters.deltaDb));
     const qs = saved?.qs ?? [];
-    audioEngine.updateToneShiftEQ({ bands: eq.eqPluginBands(gains, qs) });
+    audioEngine.updateToneShiftEQ({ bands: eq.eqPluginBands(gains, qs), preampDb: saved?.preampDb });
     settings.writePluginSettings('eq', { ...saved, gains });
     controlBus.emit(eq.EQ_GAINS_CHANGED_EVENT, gains);
   });

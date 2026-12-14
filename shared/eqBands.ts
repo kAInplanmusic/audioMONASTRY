@@ -111,3 +111,16 @@ export function sanitizeEqBandGains(
   }
   return true;
 }
+
+/**
+ * TODO 2.4 B3: Vorpegel (Preamp) des EQ in dB, nur Absenkung. Einzige Quelle
+ * der Grenzen für Oberfläche, Engine (`master-eq-bands`) und Bounce-Adapter.
+ */
+export const EQ_PREAMP_MIN_DB = -24;
+export const EQ_PREAMP_MAX_DB = 0;
+
+/** Vorpegel prüfen: nicht endlich/kein Zahlwert → 0 dB, sonst auf [−24, 0] dB geklemmt. */
+export function sanitizeEqPreampDb(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  return v < EQ_PREAMP_MIN_DB ? EQ_PREAMP_MIN_DB : v > EQ_PREAMP_MAX_DB ? EQ_PREAMP_MAX_DB : v;
+}

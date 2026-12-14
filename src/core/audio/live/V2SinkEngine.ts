@@ -132,6 +132,8 @@ export interface V2SinkMessage {
   // AUDIO-P0-004: Master-Processing-Payloads
   /** TODO 2.4 A2: `master-eq-bands` – 12 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). */
   gains?: number[];
+  /** TODO 2.4 B3: `master-eq-bands` – Vorpegel in dB (≤ 0). */
+  preampDb?: number;
   cutoff?: number;
   resonance?: number;
   depth?: number;
@@ -551,8 +553,8 @@ export class V2SinkEngine {
   // -------------------------------------------------------------------------
 
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
-  setMasterEqBands(gains: ArrayLike<number>): boolean {
-    return this.studio.setMasterEqBands(gains);
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
+    return this.studio.setMasterEqBands(gains, preampDb);
   }
 
   setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number, highpassHz?: number): void {

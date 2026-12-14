@@ -58,7 +58,7 @@ export interface IAudioBackend {
   /** Mastering-Parameter (input_gain, highpass_freq, tilt_gain, target_loudness, strength, attack, release, limiter_threshold). */
   updateMasterMe(params: Record<string, number>): void;
   /** Master-EQ-Bänder (12 Bänder mit freq/gain/q/type). */
-  updateToneShiftEQ(params: { bands: Array<{ freq: number; gain: number; q: number; type: string }> }): void;
+  updateToneShiftEQ(params: { bands: Array<{ freq: number; gain: number; q: number; type: string }>; preampDb?: number }): void;
   /** Master-Dynamik (Kompressor). */
   setMasterDynamics(enabled: boolean, threshold: number, ratio: number, makeup: number): void;
   /** Master-Effekt (Hall/Delay). */

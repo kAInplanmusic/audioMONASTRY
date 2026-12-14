@@ -71,7 +71,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
-import { EQ_BAND_COUNT, sanitizeEqBandGains } from '../../../../shared/eqBands';
+import { EQ_BAND_COUNT, sanitizeEqBandGains, sanitizeEqPreampDb } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 
 /** Stand eines frischen Prozessors (`V2Metronome`-Defaults). */
@@ -238,6 +238,7 @@ export class V2LiveSink {
   /** Letzte gesendeten Master-Parameter (für Neuaufbau-Transfer, RT-AUDIT-P0-007-F1). */
   /** TODO 2.4 A2: letzter gültiger 12-Band-Haupt-EQ-Stand (dB). */
   private lastMasterEqBands: number[] | null = null;
+  private lastMasterEqPreampDb = 0;
   private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
@@ -594,11 +595,13 @@ export class V2LiveSink {
    * oder nicht-finite Werte werden verworfen, Gains auf ±24 dB geklemmt. Der
    * Stand wird beim Neuaufbau der Master-Kette wieder eingespielt.
    */
-  setMasterEqBands(gains: ArrayLike<number>): boolean {
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
     const next = new Array<number>(EQ_BAND_COUNT);
     if (!sanitizeEqBandGains(gains, next)) return false;
     this.lastMasterEqBands = next;
-    return this.post({ type: 'master-eq-bands', gains: next.slice() });
+    // TODO 2.4 B3: Vorpegel; fehlend = bisheriger Stand.
+    if (preampDb !== undefined) this.lastMasterEqPreampDb = sanitizeEqPreampDb(preampDb);
+    return this.post({ type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb });
   }
 
   /** Ein Band (SSOT-Index 0…11) setzen; die übrigen behalten ihren letzten Stand. */
@@ -697,6 +700,7 @@ export class V2LiveSink {
   /** Setzt den Master-Sync-Zustand zurück (neuer Prozessor, leerer Zustand). */
   resetMasterState(): void {
     this.lastMasterEqBands = null;
+    this.lastMasterEqPreampDb = 0;
     this.lastMasterDsp = null;
     this.lastMasterDspOversampling = null;
     this.lastMasterModMatrix = null;
