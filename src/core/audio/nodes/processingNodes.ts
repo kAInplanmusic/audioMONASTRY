@@ -71,6 +71,7 @@ export function computeBiquadCoefficients(
   q: number,
   sampleRate: number,
   out: BiquadCoefficients,
+  matched = false,
 ): BiquadCoefficients {
   // TODO 2.4 B7: Klemmen und RBJ-Formeln aus `shared/eqMath.ts` (eine Quelle für
   // Monitor, Backend-Main und Worklet). Frequenz [20 Hz, 0,999·Nyquist], Q [0,1; 18],
@@ -89,7 +90,7 @@ export function computeBiquadCoefficients(
     return out;
   }
   const qq = clampShelfSlope(type, clampEqQ(q, 0.707), g);
-  writeBiquadCoefficients(type, clampEqFreq(freq, sr), g, qq, sr, out);
+  writeBiquadCoefficients(type, clampEqFreq(freq, sr), g, qq, sr, out, matched);
   for (let i = 0; i < 5; i++) if (!Number.isFinite(out[i])) out[i] = 0;
   return out;
 }
@@ -181,6 +182,8 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   /** TODO 2.4 C2 Rest: Güte je Band (Start = Spec-Güte), per `setBandQ` änderbar. */
   private readonly bandQ: Float64Array;
   private coeffSampleRate = Number.NaN;
+  /** TODO 2.4 C4: Glocken als „matched“-Entwurf (kein Cramping nahe Nyquist); Standard RBJ. */
+  private matched = false;
   /**
    * TODO 2.4 B3: Vorpegel vor den Bändern (linear). Zielwert und aktueller
    * Wert; ein Wechsel wird linear über einen Block gerampt. 1 = kein Eingriff
@@ -228,6 +231,14 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     if (next === this.bandQ[index]) return;
     this.bandQ[index] = next;
     this.coeffGain[index] = Number.NaN;
+  }
+
+  /** TODO 2.4 C4: Entwurf der Glocken umschalten (true = matched). Allokationsfrei, Neuberechnung nur bei Änderung. */
+  setMatchedDesign(matched: boolean): void {
+    const next = matched === true;
+    if (next === this.matched) return;
+    this.matched = next;
+    this.coeffGain.fill(Number.NaN);
   }
 
   setBandGain(bandId: string, gainDb: number): void {
@@ -315,9 +326,9 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       const type = this.bandType[b];
       const stages = this.stageCount[b];
       // TODO 2.4 C2: Cut-Kaskade mit Butterworth-Güten; eine Stufe = Band-Güte (wie bisher).
-      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, bandQ), ctx.sampleRate, this.coeffs[b][0]);
+      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, bandQ), ctx.sampleRate, this.coeffs[b][0], this.matched);
       for (let k = 1; k < stages; k++) {
-        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, bandQ), ctx.sampleRate, this.coeffs[b][k]);
+        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, bandQ), ctx.sampleRate, this.coeffs[b][k], this.matched);
       }
       const flat = stages === 1 && co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
       // Flaches Band: überspringen und Zustand leeren, damit beim Wiedereinschalten

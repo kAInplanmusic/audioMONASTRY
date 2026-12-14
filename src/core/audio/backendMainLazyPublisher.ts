@@ -6,18 +6,22 @@ export function createBackendMainLazyPublisher(open: () => Promise<BackendMainPu
   let transport: BackendMainPublisher | null = null, opening = false, closed = false, seconds = 0;
   let pending: PluginAudioBlock[] = [];
   let silentSeconds = 0;
-  const close = () => { if (!closed) { closed = true; pending = []; transport?.close(); transport = null; } };
+  // TODO 3.1: Zähler über Wiederöffnungen (Stille-Ende, neue Zeitachse) hinweg kumulieren.
+  let clipBase = 0, overBase = 0;
+  const retire = (value: BackendMainPublisher) => { clipBase += value.getClipCount(); overBase += value.getOverCount(); value.close(); };
+  const close = () => { if (!closed) { closed = true; pending = []; if (transport) retire(transport); transport = null; } };
   const fail = (error: unknown) => { if (!closed) { close(); onError(error instanceof Error ? error : new Error(String(error))); } };
   return {
     close,
-    getClipCount() { return transport?.getClipCount() ?? 0; },
+    getClipCount() { return clipBase + (transport?.getClipCount() ?? 0); },
+    getOverCount() { return overBase + (transport?.getOverCount() ?? 0); },
     send(block) {
       if (closed) return;
       const silent = !block.channels.some(channel => channel.some(sample => sample !== 0));
       if (transport) {
         silentSeconds = silent ? silentSeconds + block.frameCount / block.sampleRate : 0;
         if (silentSeconds >= 2) {
-          transport.close(); transport = null; opening = false; seconds = 0; pending = []; silentSeconds = 0;
+          retire(transport); transport = null; opening = false; seconds = 0; pending = []; silentSeconds = 0;
           return;
         }
         transport.send(block); return;

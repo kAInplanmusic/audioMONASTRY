@@ -52,9 +52,9 @@ export class BackendMainWorkerClient {
     });
   }
   async state() { await this.ready; return this.request('state'); }
-  enqueue(plugin: string, sequence: number, frame: number, pcm: Uint8Array, streamId = plugin) {
+  enqueue(plugin: string, sequence: number, frame: number, pcm: Uint8Array, streamId = plugin, shift = 0) {
     const bytes = new Uint8Array(pcm); // WS Buffer slabs cannot be transferred safely.
-    return this.request('enqueue', { plugin, sequence, frame, streamId, pcm: bytes.buffer }, [bytes.buffer]);
+    return this.request('enqueue', { plugin, sequence, frame, streamId, shift, pcm: bytes.buffer }, [bytes.buffer]);
   }
   snapshot(snapshot: MainProcessorSnapshot) { if (!this.closed) this.worker.postMessage({ type: 'snapshot', snapshot }); }
   removeTrack(plugin: string) { if (!this.closed) this.worker.postMessage({ type: 'remove', plugin }); }

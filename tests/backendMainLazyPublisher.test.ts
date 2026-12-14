@@ -6,7 +6,8 @@ const block = (value: number): PluginAudioBlock => ({ channels: [new Float32Arra
 const mockPublisher = (): BackendMainPublisher => ({
   send: vi.fn(),
   close: vi.fn(),
-  getClipCount: vi.fn(() => 0) as unknown as () => number
+  getClipCount: vi.fn(() => 0) as unknown as () => number,
+  getOverCount: () => 0
 });
 
 it('opens only on real source audio and preserves all queued samples through the fresh handshake', async () => {
@@ -21,7 +22,7 @@ it('opens only on real source audio and preserves all queued samples through the
 it('closes a late handshake after authority ends', async () => {
   const close = vi.fn(), send = vi.fn(); let resolve!: (value: BackendMainPublisher) => void;
   const lazy = createBackendMainLazyPublisher(() => new Promise(done => { resolve = done; }), vi.fn());
-  lazy.send(block(.5)); lazy.close(); resolve({ send, close, getClipCount: () => 0 });
+  lazy.send(block(.5)); lazy.close(); resolve({ send, close, getClipCount: () => 0, getOverCount: () => 0 });
   await Promise.resolve();
   expect(close).toHaveBeenCalledOnce(); expect(send).not.toHaveBeenCalled();
 });

@@ -1,5 +1,5 @@
 import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
-import { EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
+import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
 
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
@@ -51,12 +51,14 @@ export class EqProcessor extends AudioWorkletProcessor {
   // A-6: Quantum aus der tatsächlichen Blocklänge ableiten (Default 128).
   private blockSize = 128;
   // Block-genaue Gain-Rampen (automate): aktueller Gain + Ziel je Band.
-  private bandGain = new Float32Array(NUM_BANDS);
-  private bandFreq = new Float32Array(NUM_BANDS);
-  private bandQ = new Float32Array(NUM_BANDS);
-  private rampTargets = new Float32Array(NUM_BANDS);
+  // TODO 2.4 C5: Parameter und Rampen in Float64 (vorher Float32Array: Rundung von
+  // Gain/Frequenz/Güte vor der Koeffizientenberechnung und Drift der Rampenschritte).
+  private bandGain = new Float64Array(NUM_BANDS);
+  private bandFreq = new Float64Array(NUM_BANDS);
+  private bandQ = new Float64Array(NUM_BANDS);
+  private rampTargets = new Float64Array(NUM_BANDS);
   private rampSteps = new Int32Array(NUM_BANDS);
-  private rampDeltas = new Float32Array(NUM_BANDS);
+  private rampDeltas = new Float64Array(NUM_BANDS);
   /** TODO 2.4 C3: Scratch für eqChannelOut (L, R). */
   private readonly pair = new Float64Array(2);
 
@@ -77,8 +79,18 @@ export class EqProcessor extends AudioWorkletProcessor {
     this.port.onmessage = (e) => this.onMessage(e.data);
   }
 
+  /** TODO 2.4 C4: Glocken als matched-Entwurf (`{ design: 'matched' | 'rbj' }`). */
+  private matched = false;
+
   private onMessage(m: any) {
     if (!m) return;
+    if (m.design === 'matched' || m.design === 'rbj') {
+      const next = m.design === 'matched';
+      if (next !== this.matched) {
+        this.matched = next;
+        for (let i = 0; i < NUM_BANDS; i++) this.writeBand(this.bands[i], this.bandGain[i], this.bandFreq[i], this.bandQ[i]);
+      }
+    }
     if (m.reset) {
       this.bands.forEach((b) => { for (const z of b.z) z.fill(0); });
     }
@@ -124,9 +136,11 @@ export class EqProcessor extends AudioWorkletProcessor {
   private configure(i: number, type: FilterType, gain: number, freq: number, q: number, slope = 12) {
     const b = this.bands[i];
     if (!b) return;
-    const g = Math.max(-24, Math.min(24, gain));
-    const f = Math.max(10, Math.min(22000, freq));
-    const qq = Math.max(0.1, Math.min(12, q));
+    // TODO 2.4 C5: dieselben Klemmen wie Monitor/Backend (shared/eqMath.ts): Frequenz
+    // [20 Hz, 0,999·Nyquist], Güte 0,1–18 (vorher 10 Hz–22 kHz und Güte ≤ 12).
+    const g = clampEqGain(gain);
+    const f = clampEqFreq(freq, sampleRate);
+    const qq = clampEqQ(q, 0.707);
     if (type !== b.type || slope !== b.slope) {
       // Typ/Steilheit gewechselt: Zustand leeren (kein Nachklingen der alten Kaskade).
       for (const z of b.z) z.fill(0);
@@ -141,7 +155,8 @@ export class EqProcessor extends AudioWorkletProcessor {
 
   /** Koeffizienten aller Stufen (shared/eqMath.ts, RBJ Cookbook). */
   private writeBand(b: BandState, gain: number, freq: number, q: number) {
-    b.n = writeBandStages(b.type, freq, gain, q, b.slope, sampleRate, b.co);
+    // Shelf-Steilheit begrenzen (sonst NaN-Koeffizienten bei großer Güte), wie Monitor/Backend.
+    b.n = writeBandStages(b.type, freq, gain, clampShelfSlope(b.type, q, gain), b.slope, sampleRate, b.co, this.matched);
   }
 
   // Biquad übertragen (DF2T) – direkter Index-Zugriff (kein Destructuring pro
