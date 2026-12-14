@@ -51,10 +51,24 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
 
 type SettingsReader = (pluginId: string) => unknown;
 
-/** Alle verdrahteten Bounce-Snapshots aus den Session-Plugin-Settings. */
-export function sessionBounceSnapshots(read: SettingsReader = (id) => readPluginSettings(id)): PluginSnapshot[] {
+/**
+ * Session-Modulzustand (zentraler Plugin-Modus, `ModuleStateContext`) → Adapter-Zustand.
+ * Aus → OFF (transparenter Bypass), An/KI → PRO; fehlend = An (bisheriges Verhalten).
+ */
+export function bounceStateFromModuleState(moduleState: string | undefined): PluginState {
+  return moduleState === 'OFF' ? 'OFF' : 'PRO';
+}
+
+/**
+ * Alle verdrahteten Bounce-Snapshots aus den Session-Plugin-Settings.
+ * `moduleStates` = zentraler Plugin-Modus-Stand der Session (gleiche Quelle wie das Rack).
+ */
+export function sessionBounceSnapshots(
+  read: SettingsReader = (id) => readPluginSettings(id),
+  moduleStates: Readonly<Record<string, string | undefined>> = {},
+): PluginSnapshot[] {
   const snapshots: PluginSnapshot[] = [];
-  const master = masterBounceSnapshot((read('master') as MasterRaw | null) ?? null);
+  const master = masterBounceSnapshot((read('master') as MasterRaw | null) ?? null, bounceStateFromModuleState(moduleStates.master));
   if (master) snapshots.push(master);
   return snapshots;
 }

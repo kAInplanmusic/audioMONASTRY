@@ -35,4 +35,18 @@ describe('Bounce mit Session-Plugin-Settings', () => {
     const b = await bounceThroughPluginChain(loudSine(), { sampleRate: SR, yieldEveryBlocks: 0 });
     expect(a.output).toEqual(b.output);
   });
+
+  it('Session-Modus: Aus = kein Limiter, An/KI = PRO mit gespeicherten Werten', async () => {
+    const read = (id: string) => (id === 'master' ? { masterMe: { limiter_threshold: -6, strength: 100 } } : null);
+    const off = sessionBounceSnapshots(read, { master: 'OFF' });
+    expect(off[0]?.state).toBe('OFF');
+    const outOff = await bounce(off);
+    const plain = await bounceThroughPluginChain(loudSine(), { sampleRate: SR, yieldEveryBlocks: 0 });
+    expect(outOff.output).toEqual(plain.output);
+    for (const mode of ['PRO', 'AUTO_AI']) {
+      const snaps = sessionBounceSnapshots(read, { master: mode });
+      expect(snaps[0]).toMatchObject({ state: 'PRO', parameters: { limiter_threshold: -6, strength: 100 } });
+      expect(peak((await bounce(snaps)).output)).toBeLessThanOrEqual(10 ** (-6 / 20) + 1e-6);
+    }
+  });
 });

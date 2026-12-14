@@ -22,6 +22,7 @@ vi.mock('../src/context/SampleContext', () => ({
 vi.mock('../src/hooks/usePluginState', () => ({
   usePluginState: () => ({ state: 'PRO', lockStatus: { active: true, lockedBy: 'u1' }, updateState: () => undefined }),
 }));
+vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => ({ moduleStates: {} }) }));
 vi.mock('../src/context/AudioContext', () => ({ useAudio: () => ({ audioContext: null }) }));
 vi.mock('../src/utils/WebRTCManager', () => ({
   webRTCManager: { userId: 'u1', sendPluginSettings: () => undefined, onSessionState: () => () => undefined, onPluginSettings: () => () => undefined },
