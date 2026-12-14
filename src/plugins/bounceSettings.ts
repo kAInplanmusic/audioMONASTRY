@@ -7,7 +7,7 @@
  * (`readPluginSettings`, Server-Session) – nicht die UI-Adapter-Instanz (die nur
  * beim Halter beschrieben wird) und nie Browser-Speicher.
  *
- * Verdrahtet: masterMONK `limiter_threshold` + `strength` (dieselbe Auflösung
+ * Verdrahtet: masterMONK `limiter_threshold` + `strength` + `target_loudness` (dieselbe Auflösung
  * wie `MasterRack`: gespeicherte Werte über dem aktiven Preset) und eqMONK
  * (12 SSOT-Gains/Q + `power`, wie `EQPluginTerminal` sie speichert). Weitere
  * Adapter kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
@@ -37,6 +37,12 @@ export function resolveMasterSettings(raw: MasterRaw | null): { preset: MasterPr
   return { preset, me, tone, saved: !!raw };
 }
 
+/** `loudness_follow` aus dem Session-Stand (nicht Teil der Presets, Vorgabe aus). */
+export function masterLoudnessFollow(me: unknown): boolean {
+  const v = (me as Record<string, unknown> | null)?.loudness_follow;
+  return v === true || v === 1;
+}
+
 /**
  * Snapshot für den Bounce-masterMONK aus dem Session-Stand. Ohne gespeicherten
  * Stand `null` → der Bounce bleibt bei den Adapter-Vorgaben.
@@ -45,10 +51,12 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
   if (!raw) return null;
   const { me } = resolveMasterSettings(raw);
   const parameters: Record<string, number> = {};
-  for (const name of ['limiter_threshold', 'strength'] as const) {
+  for (const name of ['limiter_threshold', 'strength', 'target_loudness'] as const) {
     const value = (me as Record<string, unknown>)[name];
     if (typeof value === 'number' && Number.isFinite(value)) parameters[name] = value;
   }
+  // Opt-in-Lautheitsangleichung (Vorgabe aus) – ohne sie wirkt target_loudness nicht.
+  parameters.loudness_follow = masterLoudnessFollow(me) ? 1 : 0;
   return { pluginId: 'master', state, parameters };
 }
 

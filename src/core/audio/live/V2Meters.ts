@@ -11,6 +11,7 @@
  * hat genau EINEN Schreiber (Worklet bzw. Main-Thread).
  */
 import { TruePeakDetector } from '../../dsp/truePeak';
+import { Biquad, kWeightingCoefficients } from '../../dsp/kWeighting';
 
 export const METER_LAYOUT = {
   PEAK_L: 0,
@@ -69,34 +70,6 @@ export function isMainUnderrun(elapsedWallMs: number, elapsedContextMs: number, 
   return elapsedWallMs - elapsedContextMs > 1.5 * blockMs;
 }
 
-/**
- * Biquad filter for K-weighting (BS.1770-4).
- */
-class Biquad {
-  private b0=0; private b1=0; private b2=0;
-  private a1=0; private a2=0;
-  private x1=0; private x2=0;
-  private y1=0; private y2=0;
-
-  setCoefficients(b0: number, b1: number, b2: number, a1: number, a2: number) {
-    this.b0 = b0; this.b1 = b1; this.b2 = b2;
-    this.a1 = a1; this.a2 = a2;
-  }
-
-  process(x: number): number {
-    const y = this.b0 * x + this.b1 * this.x1 + this.b2 * this.x2 - this.a1 * this.y1 - this.a2 * this.y2;
-    this.x2 = this.x1;
-    this.x1 = x;
-    this.y2 = this.y1;
-    this.y1 = y;
-    return y;
-  }
-
-  reset() {
-    this.x1 = this.x2 = this.y1 = this.y2 = 0;
-  }
-}
-
 export class V2Meters {
   private readonly sab: SharedArrayBuffer;
   private readonly view: Float32Array;
@@ -147,41 +120,11 @@ export class V2Meters {
   }
 
   private setupFilters() {
-    const sr = this.sampleRate;
-    // Stage 1: Pre-filter (High shelf)
-    const f0 = 1681.97445095229;
-    const G  = 3.99984385397334;
-    const Q  = 0.707175236955419;
-
-    const K  = Math.tan(Math.PI * f0 / sr);
-    const Vh = Math.pow(10, G / 20);
-    const Vb = Math.pow(Vh, 0.4996667741545416); // De Man: exakter Exponent statt √
-
-    // BS.1770-4 Pre-Filter (Shelf) nach der Herleitung von De Man: Bandbreite
-    // über K/Q (Q ≈ 1/√2, aber nicht exakt) – bei 48 kHz stimmen die Koeffizienten
-    // mit der Tabelle der Norm überein (b0 = 1,53512485958697, a1 = −1,69065929318241).
-    const a0 = 1 + K / Q + K * K;
-    const b0 = (Vh + Vb * K / Q + K * K) / a0;
-    const b1 = 2 * (K * K - Vh) / a0;
-    const b2 = (Vh - Vb * K / Q + K * K) / a0;
-    const a1 = 2 * (K * K - 1) / a0;
-    const a2 = (1 - K / Q + K * K) / a0;
-
-    this.filterL1.setCoefficients(b0, b1, b2, a1, a2);
-    this.filterR1.setCoefficients(b0, b1, b2, a1, a2);
-
-    // Stage 2: RLB filter (High pass)
-    const f0_2 = 38.13547087602444;
-    const Q_2  = 0.5003270373253902;
-    const K_2  = Math.tan(Math.PI * f0_2 / sr);
-    const b0_2 = 1 / (1 + K_2 / Q_2 + K_2 * K_2);
-    const b1_2 = -2 * b0_2;
-    const b2_2 = b0_2;
-    const a1_2 = 2 * b0_2 * (K_2 * K_2 - 1);
-    const a2_2 = b0_2 * (1 - K_2 / Q_2 + K_2 * K_2);
-
-    this.filterL2.setCoefficients(b0_2, b1_2, b2_2, a1_2, a2_2);
-    this.filterR2.setCoefficients(b0_2, b1_2, b2_2, a1_2, a2_2);
+    const { shelf: s, highpass: h } = kWeightingCoefficients(this.sampleRate);
+    this.filterL1.setCoefficients(s.b0, s.b1, s.b2, s.a1, s.a2);
+    this.filterR1.setCoefficients(s.b0, s.b1, s.b2, s.a1, s.a2);
+    this.filterL2.setCoefficients(h.b0, h.b1, h.b2, h.a1, h.a2);
+    this.filterR2.setCoefficients(h.b0, h.b1, h.b2, h.a1, h.a2);
   }
 
   processBlock(left: Float32Array, right: Float32Array) {

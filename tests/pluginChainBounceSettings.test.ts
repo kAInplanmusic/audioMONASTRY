@@ -20,6 +20,13 @@ describe('Bounce mit Session-Plugin-Settings', () => {
     expect(peak(out.output)).toBeLessThanOrEqual(10 ** (-6 / 20) + 1e-6);
   });
 
+  it('target_loudness wird an den Bounce-Adapter übergeben', () => {
+    const snap = masterBounceSnapshot({ masterMe: { limiter_threshold: -1, strength: 100, target_loudness: -14 } });
+    expect(snap?.parameters).toMatchObject({ target_loudness: -14, loudness_follow: 0 });
+    const on = masterBounceSnapshot({ masterMe: { target_loudness: -14, loudness_follow: 1 } });
+    expect(on?.parameters).toMatchObject({ target_loudness: -14, loudness_follow: 1 });
+  });
+
   it('strength verändert den Export', async () => {
     const soft = await bounce([masterBounceSnapshot({ masterMe: { limiter_threshold: -6, strength: 20 } })!]);
     const hard = await bounce([masterBounceSnapshot({ masterMe: { limiter_threshold: -6, strength: 100 } })!]);

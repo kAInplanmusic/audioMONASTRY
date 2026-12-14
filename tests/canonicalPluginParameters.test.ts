@@ -7,9 +7,11 @@ import { setCanonicalPluginParameter, getCanonicalPluginAdapters } from '../src/
 import { MasterPluginAdapter } from '../src/plugins/adapters/MasterPluginAdapter';
 
 function ceilingOut(a: MasterPluginAdapter): number {
-  const x = new Float32Array(4096).fill(0.9);
+  // Ceiling ist dBTP: der Einschaltsprung hat einen echten Zwischenwert-Überschwinger,
+  // daher nach abgeklungenem Release messen.
+  const x = new Float32Array(24000).fill(0.9);
   a.process({ channels: [x], sampleRate: 48000, timestamp: 0, frameCount: x.length });
-  return x[4000];
+  return x[23000];
 }
 
 describe('setCanonicalPluginParameter (masterMONK)', () => {
@@ -19,7 +21,9 @@ describe('setCanonicalPluginParameter (masterMONK)', () => {
     const ok = setCanonicalPluginParameter('master', { name: 'limiter_threshold', value: -6 }, () => true, a);
     expect(ok).toBe(true);
     expect(a.snapshot().parameters.limiter_threshold).toBe(-6);
-    expect(ceilingOut(a)).toBeCloseTo(Math.pow(10, -6 / 20), 5);
+    const out = ceilingOut(a);
+    expect(out).toBeLessThanOrEqual(Math.pow(10, -6 / 20));
+    expect(out).toBeGreaterThan(Math.pow(10, -6.1 / 20));
   });
 
   it('Nicht-Halter: kein Schreibzugriff', () => {
