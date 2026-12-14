@@ -8,6 +8,10 @@
  *   (`onStep`). Kein setTimeout, keine eigene Uhr, die driften könnte.
  * - Klick auf jedem Schlag: x/4 → jede Viertel (alle 4 Steps), x/8 → jede
  *   Achtel (alle 2 Steps). BPM bleibt immer Viertel pro Minute.
+ * - Drei Stufen: Eins (hoch, voll), Schlag (normal), Unterteilung (leise).
+ *   Zusammengesetzte Taktart 6/8: Schläge sind die punktierten Viertel
+ *   (Achtel 1 und 4), die übrigen Achtel ticken leise mit. 7/8 hat keine
+ *   eindeutige Gruppierung und klickt jede Achtel als Schlag.
  * - Betonung auf der Eins: Schlag 0 jedes Takts (Zähler über die Taktart).
  * - Der Klick wird um die Main-Latenz (Mastering-Lookahead/PDC) verzögert,
  *   damit er mit dem hörbaren Main zusammenfällt.
@@ -61,6 +65,21 @@ const CLICK_SECONDS = 0.02;
 const FREQ_ACCENT = 1600;
 const FREQ_BEAT = 1000;
 const LEVEL_BEAT = 0.6;
+const LEVEL_SUB = 0.3;
+
+/** Klickstufen in der Warteschlange. */
+const CLICK_SUB = 0;
+const CLICK_BEAT = 1;
+const CLICK_ACCENT = 2;
+
+/**
+ * Achtel je Schlaggruppe: 6/8 (zusammengesetzt) → 3, sonst 1 (jeder Klick
+ * ist ein Schlag).
+ */
+export function clickGroupSize(value: unknown): number {
+  const p = timeSignatureParts(value);
+  return p.denominator === 8 && p.numerator % 3 === 0 && p.numerator > 3 ? 3 : 1;
+}
 
 /** Count-in-Zustand (TODO 2.6 I2). */
 const CI_IDLE = 0;
@@ -79,11 +98,12 @@ export class V2Metronome {
   private volume = 0.5;
   private numerator = 4;
   private stepsPerClick = 4;
+  private groupSize = 1;
   private beatInBar = 0;
 
   // Warteschlange geplanter Klicks (Samples bis zum Start ab Blockanfang).
   private readonly qDelay = new Float64Array(QUEUE_CAPACITY);
-  private readonly qAccent = new Uint8Array(QUEUE_CAPACITY);
+  private readonly qLevel = new Uint8Array(QUEUE_CAPACITY);
   private readonly qForced = new Uint8Array(QUEUE_CAPACITY);
   private qHead = 0;
   private qCount = 0;
@@ -124,6 +144,7 @@ export class V2Metronome {
     const p = timeSignatureParts(value);
     this.numerator = p.numerator;
     this.stepsPerClick = p.denominator === 8 ? 2 : 4;
+    this.groupSize = clickGroupSize(value);
     if (this.beatInBar >= this.numerator) this.beatInBar = 0;
   }
   get beatsPerBar(): number { return this.numerator; }
@@ -189,6 +210,7 @@ export class V2Metronome {
   onStep(step: number, offset: number, latency = 0, frame = 0): void {
     if (step % this.stepsPerClick !== 0) return;
     const accent = this.beatInBar === 0;
+    const level = accent ? CLICK_ACCENT : this.beatInBar % this.groupSize === 0 ? CLICK_BEAT : CLICK_SUB;
     this.beatInBar = (this.beatInBar + 1) % this.numerator;
     let forced = false;
     if (this.ciState === CI_ARMED && accent) {
@@ -211,7 +233,7 @@ export class V2Metronome {
     if (this.qCount >= QUEUE_CAPACITY) return;
     const idx = (this.qHead + this.qCount) % QUEUE_CAPACITY;
     this.qDelay[idx] = Math.max(0, offset) + Math.max(0, Math.round(latency));
-    this.qAccent[idx] = accent ? 1 : 0;
+    this.qLevel[idx] = level;
     this.qForced[idx] = forced ? 1 : 0;
     this.qCount++;
   }
@@ -228,7 +250,7 @@ export class V2Metronome {
       i = segEnd;
       if (next < length && next <= i) {
         this.forcedClick = this.qForced[this.qHead] === 1;
-        this.startClick(this.qAccent[this.qHead] === 1);
+        this.startClick(this.qLevel[this.qHead]);
         this.qHead = (this.qHead + 1) % QUEUE_CAPACITY;
         this.qCount--;
       }
@@ -236,11 +258,12 @@ export class V2Metronome {
     for (let k = 0; k < this.qCount; k++) this.qDelay[(this.qHead + k) % QUEUE_CAPACITY] -= length;
   }
 
-  private startClick(accent: boolean): void {
+  private startClick(level: number): void {
+    const accent = level === CLICK_ACCENT;
     this.remaining = this.clickLength;
     this.pos = 0;
     this.omega = (2 * Math.PI * (accent ? FREQ_ACCENT : FREQ_BEAT)) / this.sampleRate;
-    this.amp = accent ? 1 : LEVEL_BEAT;
+    this.amp = accent ? 1 : level === CLICK_BEAT ? LEVEL_BEAT : LEVEL_SUB;
   }
 
   private renderClick(left: Float32Array, right: Float32Array | null | undefined, from: number, to: number): void {

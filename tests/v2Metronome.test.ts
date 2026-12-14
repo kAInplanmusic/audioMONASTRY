@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   V2Metronome,
+  clickGroupSize,
   sanitizeTimeSignature,
   timeSignatureLabel,
   timeSignatureParts,
@@ -89,6 +90,31 @@ describe('TODO 2.6 I1 – Metronom aus der Transport-Uhr', () => {
         expect(o.peak > 0.8).toBe(i % n === 0);
       });
     }
+  });
+
+  it('6/8: Schläge auf punktierten Vierteln (Achtel 1 und 4), übrige Achtel leise', () => {
+    const { onsets } = run({ timeSignature: '6/8', enabled: true, seconds: 4.2 });
+    onsets.forEach((o, i) => {
+      const pos = i % 6;
+      if (pos === 0) expect(o.peak).toBeGreaterThan(0.8);
+      else if (pos === 3) expect(o.peak).toBeCloseTo(0.6, 2);
+      else expect(o.peak).toBeCloseTo(0.3, 2);
+    });
+  });
+
+  it('7/8: keine Gruppierung, jede Achtel als normaler Schlag', () => {
+    const { onsets } = run({ timeSignature: '7/8', enabled: true, seconds: 4.2 });
+    onsets.forEach((o, i) => {
+      if (i % 7 === 0) expect(o.peak).toBeGreaterThan(0.8);
+      else expect(o.peak).toBeCloseTo(0.6, 2);
+    });
+  });
+
+  it('clickGroupSize: nur zusammengesetzte x/8 gruppieren', () => {
+    expect(clickGroupSize('6/8')).toBe(3);
+    expect(clickGroupSize('7/8')).toBe(1);
+    expect(clickGroupSize('4/4')).toBe(1);
+    expect(clickGroupSize('3/4')).toBe(1);
   });
 
   it('Klick liegt genau auf dem Step-Frame der Uhr plus Main-Latenz', () => {
