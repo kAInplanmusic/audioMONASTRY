@@ -37,6 +37,9 @@ from s3lite import S3Target  # noqa: E402
 
 CATALOG = ROOT / "deploy/gpu/frontier-candidates.json"
 REVISION_RE = re.compile(r"^[0-9a-f]{40}$")
+#: Unterstützte Spiegel-Policies des Kandidatenkatalogs. Alle bleiben im
+#: isolierten Staging-Präfix; `research-explicit` lässt sich per --skip-research ausblenden.
+MIRROR_POLICIES = ("on-demand", "pre-mirror-after-license-and-loader-gates", "research-explicit")
 ID_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")
 
 
@@ -61,7 +64,7 @@ def read_catalog(path: Path = CATALOG) -> dict:
             raise ValueError(f"{mid}: immutable 40-character HF revision required")
         if item.get("stage") != "candidate":
             raise ValueError(f"{mid}: only nonproduction candidates are mirrorable")
-        if item.get("mirrorPolicy") not in ("on-demand", "research-explicit"):
+        if item.get("mirrorPolicy") not in MIRROR_POLICIES:
             raise ValueError(f"{mid}: unsupported mirror policy")
     return data
 
