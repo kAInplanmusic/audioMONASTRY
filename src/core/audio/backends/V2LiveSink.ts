@@ -39,6 +39,7 @@ import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
 import type {SpatialVec2} from '../../spatial/v2/model';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
+import { StemCaptureRing, type StemCaptureData } from '../../capture/stemCaptureRing';
 import { CONTROL_OP, ControlRing, sharedMemoryAvailable, type ControlOp } from '../live/controlRing';
 import { METER_LAYOUT, isMainUnderrun } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
@@ -164,6 +165,30 @@ export class V2LiveSink {
     }, 25);
     return () => { clearInterval(timer); ring.enable(channel, false); };
   }
+  /**
+   * TODO J5: kanalgetrennten Stem-Abgriff scharfschalten. Der Ring wird HIER
+   * (Main-Thread) vorab mit fester Kapazität angelegt; das Worklet schreibt
+   * nur, solange er scharf ist. `null` ohne aktiven Sink/SharedArrayBuffer.
+   */
+  armStemCapture(seconds: number): StemCaptureRing | null {
+    if (!this.node || !this.context || !sharedMemoryAvailable()) return null;
+    const capacity = Math.ceil(Math.max(1, seconds) * this.context.sampleRate);
+    const ring = StemCaptureRing.create(V2_CHANNELS.length, capacity);
+    if (!this.post({ type: 'stem-capture-ring', buffer: ring.buffer })) return null;
+    this.stemCaptureRing = ring;
+    return ring;
+  }
+  /** TODO J5: Abgriff beenden; liefert die ausgerichteten Kanäle (oder null). */
+  stopStemCapture(): StemCaptureData | null {
+    const ring = this.stemCaptureRing;
+    if (!ring) return null;
+    this.stemCaptureRing = null;
+    ring.stop();
+    this.post({ type: 'stem-capture-stop' });
+    return ring.read();
+  }
+  get stemCaptureArmed(): boolean { return this.stemCaptureRing !== null; }
+  private stemCaptureRing: StemCaptureRing | null = null;
   private context: AudioContext | null = null;
   private node: AudioWorkletNode | null = null;
   /** Incremented on every worklet replacement/disconnect, even with the same AudioContext. */
@@ -367,6 +392,8 @@ export class V2LiveSink {
       node.connect(this.localMonitorInsert ?? ctx.destination);
       this.context = ctx;
       this.node = node;
+      // TODO J5: ein neuer Prozessor kennt den alten Stem-Ring nicht – Aufnahme endet.
+      this.stemCaptureRing?.stop();
       // RT-AUDIT-P1-010: neuer Prozessor = leerer Sample-Pool.
       this.resetSamplePool();
       this.portSeq = 0;
@@ -484,6 +511,8 @@ export class V2LiveSink {
     }
     this.node = null;
     this.backendSourceRing = null;
+    this.stemCaptureRing?.stop();
+    this.stemCaptureRing = null;
     this.context = null;
     this.ring = null;
     // AUDIO-2026-11-06-002: der Prozessor (und seine Epoch-Zaehlung) ist weg.
@@ -1409,7 +1438,7 @@ export class V2LiveSink {
    * ArrayBuffer, die übertragen statt geklont werden – nur für große, danach
    * im Main-Thread nicht mehr benötigte Daten.
    */
-  private post(message: V2SinkMessage | { type: 'backend-source-ring'; buffer: SharedArrayBuffer }, transfer?: Transferable[]): boolean {
+  private post(message: V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }, transfer?: Transferable[]): boolean {
     if (!this.node || typeof this.node.port?.postMessage !== 'function') return false;
     try {
       if (transfer && transfer.length > 0) this.node.port.postMessage(message, transfer);

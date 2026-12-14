@@ -1,4 +1,5 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
+import type { StemCaptureData } from '../core/capture/stemCaptureRing';
 import { BUILD_UP_FX, BUILD_UP_RELEASE_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
 import { storageGet } from './storage';
@@ -2540,6 +2541,18 @@ class AudioEngine {
   }
 
   /** TODO J3: Capture-Ring lesen (letzte `seconds`), null ohne Abgriff. */
+  /** TODO J5: kanalgetrennten Stem-Abgriff der acht V2-Quellen scharfschalten. */
+  public armStemCapture(seconds: number): boolean {
+    return this.v2LiveSink.armStemCapture(seconds) !== null;
+  }
+
+  /** TODO J5: Stem-Abgriff beenden; ausgerichtete Kanäle + Abtastrate (oder null). */
+  public stopStemCapture(): (StemCaptureData & { sampleRate: number }) | null {
+    const sampleRate = this.ctx?.sampleRate ?? 0;
+    const data = this.v2LiveSink.stopStemCapture();
+    return data && sampleRate > 0 ? { ...data, sampleRate } : null;
+  }
+
   public readCaptureAudio(seconds: number): { channels: [Float32Array, Float32Array]; sampleRate: number } | null {
     const h = this.captureTap.current;
     if (!h) return null;

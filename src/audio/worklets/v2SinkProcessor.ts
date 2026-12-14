@@ -1,4 +1,5 @@
 import { BackendMainSourceRing } from '../../core/audio/backendMainSourceTap';
+import { StemCaptureRing } from '../../core/capture/stemCaptureRing';
 /**
  * audioMONASTRY · v2SinkProcessor
  * ================================
@@ -121,6 +122,8 @@ interface PooledSample {
 
 class V2SinkProcessor extends AudioWorkletProcessor {
   private backendSourceRing: BackendMainSourceRing | null = null;
+  /** TODO J5: kanalgetrennter Stem-Abgriff nach dem Kanalzug (nur wenn scharf). */
+  private stemCaptureRing: StemCaptureRing | null = null;
   private readonly engine = new V2SinkEngine(sampleRate, 128);
   private spatialTransport:SpatialPcmTransport|null=null;
   private readonly clock = new V2SampleClock({ sampleRate, stepCount: 16, bpm: 120, swing: 0, gate: 0.9 });
@@ -362,8 +365,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // Scheitern – der Knoten lieferte danach Stille und es kamen keine
     // Nachrichten an. Die Messung meldet sich deshalb im ersten process()-Block
     // (recordCpu sendet den ersten Bericht sofort).
-    const handleMessage = (e: MessageEvent<V2SinkMessage | { type: 'backend-source-ring'; buffer: SharedArrayBuffer }>) => {
+    const handleMessage = (e: MessageEvent<V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }>) => {
       if (e.data?.type === 'backend-source-ring') { this.backendSourceRing = new BackendMainSourceRing(e.data.buffer); return; }
+      if (e.data?.type === 'stem-capture-ring') { this.stemCaptureRing = new StemCaptureRing(e.data.buffer); return; }
+      if (e.data?.type === 'stem-capture-stop') { this.stemCaptureRing = null; return; }
       const msg = e.data;
       if (!msg || typeof msg.type !== 'string') return;
       switch (msg.type) {
@@ -887,6 +892,19 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     if (this.spatialTransport && length === 128) {
       const frame = this.engine.getSpatialSourceFrame();
       if (frame) this.spatialTransport.publish(frame);
+    }
+    const stemRing = this.stemCaptureRing;
+    if (stemRing) {
+      // TODO J5: alle Kanäle desselben Quantums an denselben Offset (sampleguenau).
+      const at = stemRing.beginBlock(currentFrame, length);
+      if (at >= 0) {
+        for (let c = 0; c < V2_CHANNELS.length; c++) {
+          stemRing.writeChannel(c, at, this.engine.studio.pans.get(V2_CHANNELS[c])?.outputs[0].buffer, length);
+        }
+        stemRing.commitBlock(at, length);
+      } else if (stemRing.state !== 1 && stemRing.state !== 2) {
+        this.stemCaptureRing = null;
+      }
     }
     if (this.backendSourceRing) {
       for (let c = 0; c < V2_CHANNELS.length; c++) {
