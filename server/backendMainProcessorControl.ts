@@ -15,7 +15,7 @@ const num = (v: unknown, fallback: number): number => typeof v === 'number' && N
 export interface MixerDeskParameters {
   sources: Record<string, Record<string, unknown>>;
   masterFilter: number;
-  /** Makro 2 (FX-Return 0..1) und 3 (Build-up 0..1); FX LOCK friert beide im Backend-Main ein. */
+  /** Makro 2 (Pegel der Pult-Sends 0..1) und 3 (Build-up 0..1); FX LOCK friert beide im Backend-Main ein. */
   fxMacro: number;
   buildMacro: number;
   fxLock: boolean;
@@ -38,8 +38,8 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
     if (!id) return;
     const muted = c.mute === true || (soloOn && c.solo !== true);
     const gain = muted ? 0 : Math.min(1.5, Math.max(0, num(c.fader, 0.75)) * Math.pow(10, num(c.trim, 0) / 20) * xf(c.xf));
-    // Kanal-Send (0..1) post-fader auf den Effekt-Bus des Backend-Main.
-    sources[id] = { gain, pan: num(c.pan, 0), filter: num(c.filter, 0), sendEffect: Math.max(0, Math.min(1, num(c.send, 0))) };
+    // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
+    sources[id] = { gain, pan: num(c.pan, 0), filter: num(c.filter, 0), deskSend: Math.max(0, Math.min(1, num(c.send, 0))) };
   });
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true };

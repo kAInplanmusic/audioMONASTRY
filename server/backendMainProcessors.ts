@@ -149,6 +149,16 @@ export class BackendMainProcessors {
     const dry = this.dry, effectBus = this.effectBus, spatialBus = this.spatialBus;
     dry[0].fill(0); dry[1].fill(0); effectBus[0].fill(0); effectBus[1].fill(0); spatialBus[0].fill(0); spatialBus[1].fill(0);
     const mixer = record(snapshot.mixer?.parameters.sources);
+    // TODO 2.1: Makro 2/3 + FX LOCK (nur mit Mixer-Halter; `shouldApplyMacro` wie am lokalen Monitor).
+    const desk = snapshot.mixer?.active ? snapshot.mixer.parameters : null;
+    if (!desk) { this.fxMacroApplied = Number.NaN; this.buildMacroApplied = Number.NaN; } else {
+      const lock = desk.fxLock === true;
+      const fxValue = number(desk.fxMacro, Number.NaN, 0, 1), buildValue = number(desk.buildMacro, Number.NaN, 0, 1);
+      if (Number.isNaN(this.fxMacroApplied) || shouldApplyMacro('fx', lock, fxValue, this.fxMacroApplied)) this.fxMacroApplied = fxValue;
+      if (Number.isNaN(this.buildMacroApplied) || shouldApplyMacro('build', lock, buildValue, this.buildMacroApplied)) this.buildMacroApplied = buildValue;
+    }
+    // Makro 2 skaliert nur die Pult-Sends (`deskSend`); effectMONK-Return und andere Sends bleiben.
+    const deskSendLevel = Number.isNaN(this.fxMacroApplied) ? 0 : fxMacroWet(this.fxMacroApplied);
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
@@ -184,29 +194,20 @@ export class BackendMainProcessors {
       const gain = settings.mute === true ? 0 : number(settings.gain, 1, 0, 2);
       const pan = number(settings.pan, 0, -1, 1);
       const gains = this.ramp(`gain:${id}`, gain, n), pans = this.ramp(`pan:${id}`, pan, n);
-      const fx = number(settings.sendEffect, 0, 0, 1), spatial = number(settings.sendSpatial, 0, 0, 1);
+      const fxs = this.ramp(`send:${id}`, Math.min(1, number(settings.sendEffect, 0, 0, 1) + number(settings.deskSend, 0, 0, 1) * deskSendLevel), n);
+      const spatial = number(settings.sendSpatial, 0, 0, 1);
       for (let i = 0; i < n; i++) {
         const l = channels[0][i] * gains[i] * (pans[i] > 0 ? 1 - pans[i] : 1), r = channels[1][i] * gains[i] * (pans[i] < 0 ? 1 + pans[i] : 1);
         dry[0][i] += l; dry[1][i] += r;
-        effectBus[0][i] += l * fx; effectBus[1][i] += r * fx;
+        effectBus[0][i] += l * fxs[i]; effectBus[1][i] += r * fxs[i];
         spatialBus[0][i] += l * spatial; spatialBus[1][i] += r * spatial;
       }
     }
     stages.mixer.outputEnergy = energy(dry);
     stages.effect.inputEnergy = energy(effectBus);
     stages.spatial.inputEnergy = energy(spatialBus);
-    // TODO 2.1: Makro 2/3 + FX LOCK (nur mit Mixer-Halter; `shouldApplyMacro` wie am lokalen Monitor).
-    const desk = snapshot.mixer?.active ? snapshot.mixer.parameters : null;
-    if (!desk) { this.fxMacroApplied = Number.NaN; this.buildMacroApplied = Number.NaN; } else {
-      const lock = desk.fxLock === true;
-      const fxValue = number(desk.fxMacro, Number.NaN, 0, 1), buildValue = number(desk.buildMacro, Number.NaN, 0, 1);
-      if (Number.isNaN(this.fxMacroApplied) || shouldApplyMacro('fx', lock, fxValue, this.fxMacroApplied)) this.fxMacroApplied = fxValue;
-      if (Number.isNaN(this.buildMacroApplied) || shouldApplyMacro('build', lock, buildValue, this.buildMacroApplied)) this.buildMacroApplied = buildValue;
-    }
-    // Makro 2 = Effekt-Return-Pegel; ohne Pult bleibt der Return unverändert (1).
-    const fxReturn = Number.isNaN(this.fxMacroApplied) ? 1 : fxMacroWet(this.fxMacroApplied);
     const effect = snapshot.effect ?? this.lastConfigs.get('effect');
-    const effectWet = this.ramp('effect:active', snapshot.effect?.active ? fxReturn : 0, n);
+    const effectWet = this.ramp('effect:active', snapshot.effect?.active ? 1 : 0, n);
     if (effect && (effect.active || effectWet.some(value => value > 0))) {
       const p = effect.parameters;
       for (const [name, fallback, min, max] of [

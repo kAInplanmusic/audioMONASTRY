@@ -43,8 +43,9 @@ async function setup(withEffect = true) {
 describe('Backend-Main: send, macro 2/3 and FX LOCK of the mixerMONK desk', () => {
   it('maps channel send to the per-source effect send', () => {
     const d = mixerDeskParameters(desk({ send: 0.4 }).desk);
-    expect(d?.sources.song.sendEffect).toBe(0.4);
-    expect(d?.sources.drop.sendEffect).toBe(0);
+    expect(d?.sources.song.deskSend).toBe(0.4);
+    expect(d?.sources.drop.deskSend).toBe(0);
+    expect(d?.sources.song.sendEffect).toBeUndefined();
   });
 
   it('channel send routes the source into the effect bus', async () => {
@@ -57,7 +58,13 @@ describe('Backend-Main: send, macro 2/3 and FX LOCK of the mixerMONK desk', () =
     expect(processor.lastReport.stages.effect.inputEnergy).toBe(0);
   });
 
-  it('macro 2 sets the effect return level', async () => {
+  it('macro 2 = 0 keeps the effectMONK return audible (non-desk send)', async () => {
+    const { write, diff } = await setup();
+    write('a', { ...desk({ fx: 0 }), backendMain: { sources: { song: { sendEffect: 1 } } } });
+    expect(diff()).toBeGreaterThan(0);
+  });
+
+  it('macro 2 scales only the desk sends', async () => {
     const { write, diff } = await setup();
     write('a', desk({ send: 1, fx: 0 }));
     expect(diff()).toBe(0);
