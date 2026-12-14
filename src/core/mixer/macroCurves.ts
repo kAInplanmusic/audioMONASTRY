@@ -1,10 +1,10 @@
 /**
  * Reine Makro→Parameter-Abbildung des mixerMONK (Makro 1–3, FX LOCK).
  *
- * Wirkt heute nur auf den lokalen V2-Monitor des Mixer-Halters
+ * Wirkt auf den lokalen V2-Monitor des Mixer-Halters
  * (`audioEngine.setMasterFilter` / `setMasterEffectLevel` / `applyBuildUp`).
- * Makro 1 wirkt zusätzlich im Backend-Main (`server/backendMainProcessorControl.ts`);
- * Makro 2/3 dort noch offen (TODO.md 2.1).
+ * Makro 1–3 und FX LOCK wirken zusätzlich im Backend-Main
+ * (`server/backendMainProcessorControl.ts`, `server/backendMainProcessors.ts`).
  */
 
 /** Totzone um die Mitte: |v| darunter = Bypass. */
@@ -51,6 +51,15 @@ export const BUILD_THRESHOLD = 0.5;
 export function buildMacroActive(value: number): boolean {
   return clamp(value, 0, 1) > BUILD_THRESHOLD;
 }
+
+/**
+ * Makro 3: Build-up-Kette (HQ-Hall → Effekt), gemeinsame Quelle für den lokalen
+ * Monitor (`audioEngine.applyBuildUp`) und den Backend-Main.
+ */
+export const BUILD_UP_REVERB = Object.freeze({ mix: 0.6, decayS: 2.0, damping: 0.5, sizeScale: 1.5 });
+export const BUILD_UP_FX = Object.freeze({ wet: 0.8, feedback: 0.5, rate: 0.3, depth: 0.7 });
+/** Lokaler Monitor nach Build-up-Ende (Master-FX-Rest, wie bisher). */
+export const BUILD_UP_RELEASE_FX = Object.freeze({ wet: 0.2, feedback: 0, rate: 0, depth: 0 });
 
 /**
  * FX LOCK sperrt Makro 2 und 3 (nicht Makro 1). Gibt zurück, ob ein geänderter
