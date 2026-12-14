@@ -132,27 +132,33 @@ describe('Adapter-Blockverarbeitung: effect (Bit-Tiefe + Dry/Wet)', () => {
 });
 
 describe('Adapter-Blockverarbeitung: master (Ausgangsverstaerkung)', () => {
-  it('ist ohne Parameter transparent', () => {
+  // Lookahead-Limiter: Ausgang = Eingang um manifest.latencySamples verzoegert.
+  const D = 40; // 5 ms bei SR = 8000
+
+  it('ist ohne Parameter transparent (um den Lookahead verzoegert)', () => {
     const adapter = new MasterPluginAdapter();
-    const src = sine(32);
-    expect(Array.from(runBlock(adapter, {}, 'PRO', 32)[0])).toEqual(Array.from(src[0]));
+    const src = sine(32 + D);
+    const out = runBlock(adapter, {}, 'PRO', 32 + D)[0];
+    expect(adapter.manifest.latencySamples).toBe(D);
+    for (let i = 0; i < D; i++) expect(out[i]).toBe(0);
+    for (let i = D; i < 32 + D; i++) expect(out[i]).toBe(src[0][i - D]);
   });
 
   it('halbiert bei gain=0.5', () => {
     const adapter = new MasterPluginAdapter();
-    const src = sine(32);
-    const out = runBlock(adapter, { gain: 0.5 })[0];
-    for (let i = 0; i < 32; i++) expect(out[i]).toBeCloseTo(src[0][i] * 0.5, 6);
+    const src = sine(32 + D);
+    const out = runBlock(adapter, { gain: 0.5 }, 'PRO', 32 + D)[0];
+    for (let i = D; i < 32 + D; i++) expect(out[i]).toBeCloseTo(src[0][i - D] * 0.5, 6);
   });
 
   it('klemmt gain auf 0…2', () => {
     const adapter = new MasterPluginAdapter();
-    const src = constant(16, 1, 0.125);
+    const src = constant(16 + D, 1, 0.125);
     const doubled = runChannels(adapter, [src[0].slice()], { gain: 5 })[0];
-    for (let i = 0; i < 16; i++) expect(doubled[i]).toBeCloseTo(src[0][i] * 2, 6);
+    for (let i = D; i < 16 + D; i++) expect(doubled[i]).toBeCloseTo(0.25, 6);
 
-    const silent = runChannels(adapter, [src[0].slice()], { gain: -1 })[0];
-    for (let i = 0; i < 16; i++) expect(silent[i]).toBe(0);
+    const silent = runChannels(new MasterPluginAdapter(), [src[0].slice()], { gain: -1 })[0];
+    for (let i = 0; i < 16 + D; i++) expect(silent[i]).toBe(0);
   });
 });
 

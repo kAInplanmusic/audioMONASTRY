@@ -120,6 +120,13 @@ describe('Bounce durch die Signalkette', () => {
     }
   });
 
+  it('gleicht die masterMONK-Lookahead-Latenz aus (PDC)', async () => {
+    const src = source(300);
+    const res = await bounceThroughPluginChain(src, { sampleRate: SR, snapshots: masterGain(1) });
+    expect(res.output[0].length).toBe(300);
+    for (let i = 0; i < 300; i++) expect(res.output[0][i]).toBeCloseTo(src[0][i], 6);
+  });
+
   it('kommt mit einer leeren Quelle klar', async () => {
     const res = await bounceThroughPluginChain([], { sampleRate: SR });
     expect(res.renderedFrames).toBe(0);

@@ -85,13 +85,6 @@ export async function bounceThroughPluginChain(
   const sourceFrames = source[0]?.length ?? 0;
   const totalFrames = sourceFrames + tailFrames;
 
-  // Eigener Ausgabepuffer: die gecachte Quelle darf NIE angefasst werden.
-  const output: Float32Array[] = source.map((channel) => {
-    const out = new Float32Array(totalFrames);
-    out.set(channel.subarray(0, Math.min(channel.length, totalFrames)));
-    return out;
-  });
-
   const ownsAdapters = !opts.adapters;
   const adapters = opts.adapters ?? createPluginAdapters();
   for (const snapshot of opts.snapshots ?? []) {
@@ -101,10 +94,30 @@ export async function bounceThroughPluginChain(
 
   const pipeline = new PluginAudioPipeline(adapters, SIGNAL_CHAIN_ORDER);
 
+  // PDC: Adapter mit ratenabhängiger Latenz (masterMONK-Lookahead) erfahren die
+  // Rate vorab über `prepare(sampleRate)`. Die gemeldete Gesamtlatenz der
+  // aktiven Kette wird zusätzlich gerendert und vorne abgeschnitten, damit der
+  // Export zeitgleich zur Quelle liegt.
+  let pdcFrames = 0;
+  for (const id of pipeline.processingOrder) {
+    const adapter = adapters[id] as (PluginInterface & { prepare?: (sr: number) => void }) | undefined;
+    if (!adapter || adapter.state === 'OFF') continue;
+    adapter.prepare?.(sampleRate);
+    pdcFrames += Math.max(0, adapter.manifest.latencySamples | 0);
+  }
+  const renderFrames = totalFrames + pdcFrames;
+
+  // Eigener Arbeitspuffer: die gecachte Quelle darf NIE angefasst werden.
+  const output: Float32Array[] = source.map((channel) => {
+    const out = new Float32Array(renderFrames);
+    out.set(channel.subarray(0, Math.min(channel.length, totalFrames)));
+    return out;
+  });
+
   try {
     let blockIndex = 0;
-    for (let offset = 0; offset < totalFrames; offset += blockSize) {
-      const frameCount = Math.min(blockSize, totalFrames - offset);
+    for (let offset = 0; offset < renderFrames; offset += blockSize) {
+      const frameCount = Math.min(blockSize, renderFrames - offset);
       const block: PluginAudioBlock = {
         // Views, keine Kopien: der Adapter schreibt in den Ausgabepuffer.
         channels: output.map((channel) => channel.subarray(offset, offset + frameCount)),
@@ -136,7 +149,7 @@ export async function bounceThroughPluginChain(
   }
 
   return {
-    output,
+    output: pdcFrames > 0 ? output.map((channel) => channel.slice(pdcFrames)) : output,
     sampleRate,
     renderedFrames: totalFrames,
     tailFrames,
