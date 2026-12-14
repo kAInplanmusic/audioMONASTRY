@@ -120,9 +120,9 @@ describe('ACE-Step: Task -> Modell -> Pod (Drift-Schutz)', () => {
     expect(podRoleFor('music', 'song', DROP_AUDIO_MODEL, { inferenceSteps: 8 })).toBe('music');
   });
 
-  it('/api/voice/song nimmt xl-sft (server/routes/voiceRoutes.ts ROLE_TASK_MODEL)', () => {
+  it('/api/voice/song nimmt xl-turbo (ROLE_TASK_MODEL, nur Manifest-IDs; xl-sft ist nicht im Manifest)', () => {
     const block = /const ROLE_TASK_MODEL[\s\S]*?\n};/.exec(src('../server/routes/voiceRoutes.ts'))?.[0] ?? '';
-    expect(/\bsong:\s*'([^']+)'/.exec(block)?.[1]).toBe(SFT);
+    expect(/\bsong:\s*'([^']+)'/.exec(block)?.[1]).toBe(TURBO);
   });
 
   it('MoA-Katalog (moa_orchestrator.py TOOL_CATALOG) folgt der Regel', () => {

@@ -68,7 +68,7 @@ async function post(path: string, body: Record<string, unknown>): Promise<Respon
 describe('DA-2026-10-17-013 · Modell-Override', () => {
   it('Loest den Override ohne Angabe auf das Env-/Konstanten-Modell auf', () => {
     const choice = resolveVoiceRuntimeModel('tts');
-    expect(choice).toEqual({ model: 'qwen3-tts-06b', override: false });
+    expect(choice).toEqual({ model: 'qwen3-tts-17b', override: false });
   });
 
   it('lehnt ein Modell ausserhalb der Allowlist ab (kein Regex-Routing)', () => {
@@ -88,7 +88,7 @@ describe('DA-2026-10-17-013 · Modell-Override', () => {
     runtimeCalls.length = 0;
     const res = await post('/api/voice/tts', { text: 'Hallo' });
     expect(res.status).toBe(200);
-    expect(runtimeCalls[0]?.model).toBe('qwen3-tts-06b');
+    expect(runtimeCalls[0]?.model).toBe('qwen3-tts-17b');
   }, 30_000);
 
   it('nutzt VOICE_AI_RUNTIME_TTS_MODEL als Default (Env gewinnt)', async () => {
@@ -103,13 +103,13 @@ describe('DA-2026-10-17-013 · Modell-Override', () => {
     }
   }, 30_000);
 
-  it('erlaubt Zusatzmodelle nur per VOICE_AI_MODEL_ALLOWLIST', async () => {
+  it('VOICE_AI_MODEL_ALLOWLIST kann keine Nicht-Manifest-Modelle freischalten (fail closed)', async () => {
     process.env.VOICE_AI_MODEL_ALLOWLIST = 'qwen3-tts-experimental';
     try {
       runtimeCalls.length = 0;
       const res = await post('/api/voice/tts', { text: 'Hallo', model: 'qwen3-tts-experimental' });
-      expect(res.status).toBe(200);
-      expect(runtimeCalls[0]?.model).toBe('qwen3-tts-experimental');
+      expect(res.status).toBe(400);
+      expect(runtimeCalls).toHaveLength(0);
     } finally {
       delete process.env.VOICE_AI_MODEL_ALLOWLIST;
     }
@@ -126,8 +126,10 @@ describe('DA-2026-10-17-013 · Modell-Override', () => {
 
   it('gilt auch fuer /api/voice/song', async () => {
     runtimeCalls.length = 0;
-    const res = await post('/api/voice/song', { prompt: 'dark techno', model: 'musicgen-medium', durationSeconds: 8 });
+    const legacy = await post('/api/voice/song', { prompt: 'dark techno', model: 'musicgen-medium', durationSeconds: 8 });
+    expect(legacy.status).toBe(400);
+    const res = await post('/api/voice/song', { prompt: 'dark techno', model: 'acestep-v15-xl-turbo', durationSeconds: 8 });
     expect(res.status).toBe(200);
-    expect(runtimeCalls[0]).toMatchObject({ task: 'song', model: 'musicgen-medium' });
+    expect(runtimeCalls[0]).toMatchObject({ task: 'song', model: 'acestep-v15-xl-turbo' });
   }, 30_000);
 });

@@ -165,8 +165,9 @@ def yue2_song(model_id: str, definition: ModelDefinition, payload: Dict[str, Any
         options = {}
         if "maxSemanticTokens" in payload:
             raw = payload["maxSemanticTokens"]
-            if isinstance(raw, bool) or not isinstance(raw, int) or not 32 <= raw <= 9000:
-                raise ModelUnavailableError("YuE2 maxSemanticTokens must be an integer in 32..9000")
+            limit = int(_manifest_model(model_id).get("maxSemanticTokens", 9000))
+            if isinstance(raw, bool) or not isinstance(raw, int) or not 32 <= raw <= limit:
+                raise ModelUnavailableError("YuE2 maxSemanticTokens must be an integer in 32..%d" % limit)
             options["semantic_sampling"] = {"max_tokens": raw, "min_tokens": min(200, raw)}
         song = pipeline(style=style,lyrics=lyrics,cot=str(payload.get("planning") or "full"),**options)
         song.save_artifacts(str(Path(folder)/"output"))
@@ -182,12 +183,77 @@ def yue2_song(model_id: str, definition: ModelDefinition, payload: Dict[str, Any
                 "model":model_id,"truncated":bool(getattr(song,"truncated",False))}
 
 
+BRAIN_MAX_OUTPUT_TOKENS = 2048
+BRAIN_MAX_INPUT_CHARS = 80000
+BRAIN_MAX_HISTORY_ENTRIES = 200
+
+
+def _manifest_model(model_id: str) -> Dict[str, Any]:
+    from registry import read_manifest
+    for entry in read_manifest().get("models", []):
+        if isinstance(entry, dict) and entry.get("id") == model_id:
+            return entry
+    raise ModelUnavailableError(f"model not in manifest: {model_id}")
+
+
+def brain_max_model_len(model_id: str) -> int:
+    """Kontextfenster aus model_manifest.json (eine Quelle fuer vLLM-Argument und Budget)."""
+    value = _manifest_model(model_id).get("maxModelLen")
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1024:
+        raise ModelUnavailableError(f"{model_id}: maxModelLen fehlt oder ist ungueltig im Manifest")
+    return value
+
+
+def _brain_history(payload: Dict[str, Any]):
+    raw = payload.get("history", payload.get("messages", []))
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > BRAIN_MAX_HISTORY_ENTRIES:
+        raise ModelUnavailableError("brain history must be a list of at most %d messages" % BRAIN_MAX_HISTORY_ENTRIES)
+    history = []
+    for entry in raw:
+        if not isinstance(entry, dict) or entry.get("role") not in ("user", "assistant"):
+            raise ModelUnavailableError("brain history entries need role user|assistant and content")
+        content = str(entry.get("content") or "")
+        if content:
+            history.append({"role": entry["role"], "content": content})
+    return history
+
+
+def fit_brain_messages(system: str, history, prompt: str, count_tokens, budget: int):
+    """Chatverlauf in das Token-Budget legen.
+
+    Entfernt zuerst die aeltesten Verlaufsnachrichten; Systemprompt und aktuelle
+    Eingabe werden nie gekuerzt. Passt es auch ohne Verlauf nicht, kommt eine
+    klare deutsche Fehlermeldung statt eines vLLM-Fehlers.
+    Rueckgabe: (messages, Anzahl verworfener Verlaufsnachrichten, Prompt-Token).
+    """
+    kept = list(history)
+    while True:
+        messages = ([{"role": "system", "content": system}] if system else []) + kept + \
+                   [{"role": "user", "content": prompt}]
+        used = int(count_tokens(messages))
+        if used <= budget:
+            return messages, len(history) - len(kept), used
+        if not kept:
+            raise ModelUnavailableError(
+                "Anfrage zu lang fuer das Brain-Modell: Systemprompt und aktuelle Eingabe brauchen "
+                f"{used} Token, erlaubt sind {budget} (Kontextfenster minus angeforderte Ausgabe-Token). "
+                "Bitte die Eingabe kuerzen oder weniger Ausgabe-Token anfordern.")
+        kept.pop(0)
+
+
 def brain_infer(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]):
     """Qwen3.8 FP8 through vLLM, never by casting FP8 weights into HF FP16."""
-    vllm = _require("vllm")
     prompt = str(payload.get("prompt") or payload.get("text") or "").strip()
-    if not 1 <= len(prompt) <= 80000:
-        raise ModelUnavailableError("brain text must be 1..80000 chars")
+    system = str(payload.get("system") or "").strip()
+    history = _brain_history(payload)
+    total_chars = len(prompt) + len(system) + sum(len(m["content"]) for m in history)
+    if not prompt or total_chars > BRAIN_MAX_INPUT_CHARS:
+        raise ModelUnavailableError(f"brain text must be 1..{BRAIN_MAX_INPUT_CHARS} chars (inkl. System und Verlauf)")
+    max_model_len = brain_max_model_len(model_id)
+    max_tokens = max(16, min(BRAIN_MAX_OUTPUT_TOKENS, int(payload.get("maxTokens", 512))))
+    vllm = _require("vllm")
     from handlers_voice import snapshot as _local_snapshot
 
     def build_engine():
@@ -200,19 +266,30 @@ def brain_infer(model_id: str, definition: ModelDefinition, payload: Dict[str, A
         trust_remote_code=False, dtype="auto", tensor_parallel_size=1,
         # This role admits one request at a time. vLLM's default batch/graph
         # profiling exhausted the 48-GB GPU before the first request.
-        gpu_memory_utilization=0.80, max_model_len=8192,
+        gpu_memory_utilization=0.80, max_model_len=max_model_len,
         max_num_seqs=1, max_num_batched_tokens=1024)
 
     engine = _cached("brain-vllm:" + definition.revision, build_engine)
     tok = engine.get_tokenizer()
-    chat = tok.apply_chat_template([{"role":"user","content":prompt}], tokenize=False,
-                                   add_generation_prompt=True, enable_thinking=bool(payload.get("enableThinking",True)))
+    thinking = bool(payload.get("enableThinking", True))
+
+    def render(messages, tokenize=False):
+        return tok.apply_chat_template(messages, tokenize=tokenize, add_generation_prompt=True,
+                                       enable_thinking=thinking)
+
+    def count_tokens(messages):
+        # Exakte Zaehlung mit dem Tokenizer des geladenen Modells (inkl. Chat-Template).
+        return len(render(messages, tokenize=True))
+
+    messages, dropped, _used = fit_brain_messages(system, history, prompt, count_tokens,
+                                                  max_model_len - max_tokens)
     options = vllm.SamplingParams(temperature=max(0.0,min(1.0,float(payload.get("temperature",0.5)))),
-                                  max_tokens=max(16,min(2048,int(payload.get("maxTokens",512)))))
-    result = engine.generate([chat],options)
+                                  max_tokens=max_tokens)
+    result = engine.generate([render(messages)],options)
     if not result or not result[0].outputs:
         raise ModelUnavailableError("Qwen3.8 produced no text")
-    return {"text":result[0].outputs[0].text,"model":model_id,"engine":"vllm","precision":"fp8"}
+    return {"text":result[0].outputs[0].text,"model":model_id,"engine":"vllm","precision":"fp8",
+            "historyDropped":dropped}
 
 
 def voice_design(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]):
@@ -291,6 +368,11 @@ def basic_pitch_midi(model_id: str, definition: ModelDefinition, payload: Dict[s
                 "source":"basic-pitch","sampleRate":int(sr)}
 
 
+#: Interne Inferenzfrist; model_manifest.json timeout (960 s) liegt bewusst darueber,
+#: damit der Server nie vor dem Handler aufgibt (Test: test_fleet_limits.py).
+SONICMASTER_INFERENCE_DEADLINE_SECONDS = 900
+
+
 def sonic_master(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]):
     """Pinned SonicMaster in its own persistent dependency environment."""
     if model_id != 'sonicmaster':
@@ -309,8 +391,9 @@ def sonic_master(model_id: str, definition: ModelDefinition, payload: Dict[str, 
     from handlers_ears import audio_bytes
     np = _require('numpy')
     audio, sr = sf.read(io.BytesIO(audio_bytes(payload)), dtype='float32', always_2d=True)
-    if not audio.size or audio.shape[1] > 2 or not np.isfinite(audio).all() or not 0 < len(audio)/sr <= 240:
-        raise ModelUnavailableError('SonicMaster requires finite mono/stereo audio of at most 240 seconds')
+    max_seconds = float(definition.maxDuration)  # model_manifest.json maxDuration (240 s)
+    if not audio.size or audio.shape[1] > 2 or not np.isfinite(audio).all() or not 0 < len(audio)/sr <= max_seconds:
+        raise ModelUnavailableError('SonicMaster requires finite mono/stereo audio of at most %g seconds' % max_seconds)
     def factory():
         components = read_manifest()['weightComponents']
         paths = {}
@@ -330,7 +413,7 @@ def sonic_master(model_id: str, definition: ModelDefinition, payload: Dict[str, 
         if process.poll() is not None:
             raise ModelUnavailableError('SonicMaster engine terminated; restart the role')
         process.stdin.write(json.dumps(request)+'\n'); process.stdin.flush()
-        if not select.select([process.stdout], [], [], 900)[0]:
+        if not select.select([process.stdout], [], [], SONICMASTER_INFERENCE_DEADLINE_SECONDS)[0]:
             process.kill()
             raise ModelUnavailableError('SonicMaster inference deadline reached')
         response = json.loads(process.stdout.readline())

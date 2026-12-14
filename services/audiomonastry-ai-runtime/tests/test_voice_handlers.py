@@ -685,14 +685,19 @@ class SingTest(AceBase):
         with self.assertRaises(ModelUnavailableError):
             self.hv.acestep_sing("acestep-5hz-lm-4b", lm, {"lyrics": "la"})
 
-    def test_sing_dispatch_bark_bleibt_bis_gpu_beleg(self) -> None:
+    def test_sing_dispatch_nur_acestep_bark_fail_closed(self) -> None:
         import handlers
 
         bark = definition("bark-small", "suno/bark-small", "sing")
-        with mock.patch.object(handlers, "hf_bark_sing", return_value={"ok": "bark"}), \
+        turbo = definition("acestep-v15-xl-turbo", "ACE-Step/acestep-v15-xl-turbo", "song")
+        with mock.patch.object(handlers, "hf_bark_sing", return_value={"ok": "bark"}) as bark_mock, \
                 mock.patch.object(handlers, "acestep_sing", return_value={"ok": "ace"}):
-            self.assertEqual(handlers.run_inference("sing", "bark-small", bark, {"text": "x"}), {"ok": "bark"})
-            self.assertEqual(handlers.run_inference("sing", "acestep-v15-xl-sft", self.sft, {"text": "x"}), {"ok": "ace"})
+            with self.assertRaises(ModelUnavailableError):
+                handlers.run_inference("sing", "bark-small", bark, {"text": "x"})
+            with self.assertRaises(ModelUnavailableError):
+                handlers.sing_dispatch("bark-small", bark, {"text": "x"})
+            self.assertFalse(bark_mock.called)
+            self.assertEqual(handlers.run_inference("sing", "acestep-v15-xl-turbo", turbo, {"text": "x"}), {"ok": "ace"})
 
 
 # ---------------------------------------------------------------------------

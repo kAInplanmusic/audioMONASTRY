@@ -45,6 +45,7 @@ class BrainLoaderTests(unittest.TestCase):
         self.assertEqual('ok', result['text'])
         self.assertEqual('/data/hf-cache/snapshots/abc', seen['model'])
         self.assertNotIn('revision', seen)                               # lokaler Pfad: kein Hub-Zugriff durch vLLM
+        self.assertEqual(8192, seen['max_model_len'])                    # aus model_manifest.json (maxModelLen)
         snap.assert_called_once_with('qwen38-27b-fp8', 'Qwen/Qwen3.5-27B-FP8', 'a' * 40)
 
 

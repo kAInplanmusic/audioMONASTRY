@@ -9,6 +9,7 @@ import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } fro
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
 import { ensurePodForJob, markPodStale, notePodActivity, PodWakeBlockedError } from './podStartTriggers';
 import { classifyPodJob, isPreemptionError, podQueue } from './podJobQueue';
+import { podTaskDeadlineMs, sonicmasterInputViolation } from './manifestLimits';
 
 export interface WarmupResult {
   role: GpuRoleId;
@@ -80,6 +81,10 @@ export class VastProvider implements IAiProvider {
   private async execute(task: AiTask, model: string, input: unknown,
                         signal: AbortSignal | undefined, forceAsync: boolean): Promise<unknown> {
     this.assertConfigured(task, model, input);
+    if (model === 'sonicmaster') {
+      const violation = sonicmasterInputViolation(input);
+      if (violation) throw new AiProviderError(this.id, 'INPUT_TOO_LONG', violation, false);
+    }
     const pod = podRoleFor(this.roleId, task, model, input);
     if (!pod) throw new AiProviderError(this.id, 'NO_POD_FOR_ROLE', 'No configured role', false);
     let deadline: AbortSignal | undefined;
@@ -89,7 +94,7 @@ export class VastProvider implements IAiProvider {
       return await podQueue(pod).run(
         classifyPodJob(task, model, input), `${task}:${model}`,
         (jobSignal) => {
-          deadline = AbortSignal.timeout(Math.max(1, envNumber('VAST_AI_TASK_TIMEOUT_MS', 600_000)));
+          deadline = AbortSignal.timeout(podTaskDeadlineMs(model, envNumber('VAST_AI_TASK_TIMEOUT_MS', 600_000)));
           return this.runDirect(pod, task, model, input,
             AbortSignal.any([jobSignal, deadline]), forceAsync);
         },

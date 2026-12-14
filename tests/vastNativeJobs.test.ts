@@ -2,6 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { VastProvider } from '../src/core/ai/orchestrator/vastProvider';
 
+// Manifest-Fristen (clap-music 120 s) wuerden den kurzen Test-Timeout anheben; hier zaehlt nur die Env-Frist.
+vi.mock('../src/core/ai/orchestrator/manifestLimits', async (original) => ({
+  ...(await original<typeof import('../src/core/ai/orchestrator/manifestLimits')>()),
+  podTaskDeadlineMs: (_model: string, configuredMs: number) => configuredMs,
+}));
 vi.mock('../src/core/ai/orchestrator/podStartTriggers', () => ({
   ensurePodForJob: vi.fn(), markPodStale: vi.fn(), notePodActivity: vi.fn(),
   PodWakeBlockedError: class extends Error {},

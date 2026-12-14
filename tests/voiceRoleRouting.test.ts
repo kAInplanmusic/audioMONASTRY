@@ -101,13 +101,13 @@ describe('RT-AUDIT-P1-014-F2 · Rollen-Weg ohne VOICE_AI_RUNTIME_URL', () => {
     expect(String(roleCalls[0].input.text)).toContain('Hallo');
   });
 
-  it('song laeuft ueber die Rolle music (acestep-v15-xl-sft, Betreiber 2026-10-12) und schickt durationSeconds', async () => {
+  it('song laeuft ueber die Rolle music (acestep-v15-xl-turbo, nur Manifest-IDs) und schickt durationSeconds', async () => {
     resetRoleState();
     const res = await postJson('/api/voice/song', { prompt: 'ruhiger Techno', durationSeconds: 12 });
     expect(res.status).toBe(200);
     expect(roleCalls).toHaveLength(1);
     expect(roleCalls[0].task).toBe('song');
-    expect(roleCalls[0].model).toBe('acestep-v15-xl-sft');
+    expect(roleCalls[0].model).toBe('acestep-v15-xl-turbo');
     // ACE-Step liest `durationSeconds`; `maxDuration` gehoert zur MusicGen-Strecke.
     expect(roleCalls[0].input.durationSeconds).toBeCloseTo(12, 5);
     expect(roleCalls[0].input).not.toHaveProperty('maxDuration');
@@ -155,15 +155,15 @@ describe('RT-AUDIT-P1-014-F2 · Rollen-Weg ohne VOICE_AI_RUNTIME_URL', () => {
     expect(res.status).not.toBe(503);
   });
 
-  it('sing laeuft ueber die Rolle music (bark-small) und schickt den Noten-Prompt', async () => {
+  it('sing laeuft ueber die Rolle music (acestep-v15-xl-turbo) und schickt den Noten-Prompt', async () => {
     resetRoleState();
     const res = await postJson('/api/voice/sing', { text: 'la la la' });
     expect(res.status).toBe(200);
     expect(roleCalls).toHaveLength(1);
     // AI-RUNPOD-SING-001: bis 2026-10-11 hatte kein Manifest-Modell task `sing` -
-    // der Rollen-Weg war unbedienbar. Jetzt bedient bark-small ihn.
+    // der Rollen-Weg war unbedienbar. Jetzt bedient ACE-Step xl-turbo (Manifest) ihn.
     expect(roleCalls[0].task).toBe('sing');
-    expect(roleCalls[0].model).toBe('bark-small');
+    expect(roleCalls[0].model).toBe('acestep-v15-xl-turbo');
     // Bark singt am zuverlaessigsten mit dem Noten-Prompt (handlers.hf_bark_sing).
     expect(String(roleCalls[0].input.text)).toMatch(/^\u266a .* \u266a$/);
   });
