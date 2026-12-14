@@ -3,7 +3,7 @@ import { resolve, dirname } from 'node:path';
 import type { BackendMainRate } from '../src/core/transport/backendMainProtocol';
 import type { MainMixResult } from './backendMainMixer';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
-export interface WorkerBlock extends Omit<MainMixResult, 'pcm'> { type: 'block'; pcm: ArrayBuffer; snapshot: MainProcessorSnapshot; sourceIds: string[]; streamIds: Record<string,string>; renderedFrames: number; lagMs: number; renderMs: number }
+export interface WorkerBlock extends Omit<MainMixResult, 'pcm'> { type: 'block'; pcm: ArrayBuffer; snapshot: MainProcessorSnapshot; sourceIds: string[]; streamIds: Record<string,string>; renderedFrames: number; lagMs: number; renderMs: number; /** I1: Server-Wanduhr von startFrame (optional für ältere Worker/Fixtures). */ serverMs?: number }
 export class BackendMainWorkerClient {
   readonly worker: Worker;
   frame = 0;

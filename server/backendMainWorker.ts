@@ -2,6 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { BackendMainMixer } from './backendMainMixer';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { mainThreadCpu } from './backendMainCpu';
+import { backendMainFrameServerMs } from '../src/core/transport/backendMainProtocol';
 const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
 let snapshot: MainProcessorSnapshot = {};
@@ -9,6 +10,8 @@ const streamIds = new Map<string,string>();
 const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot);
 const frames = mixer.sampleRate / 10;
 const origin = process.hrtime.bigint();
+// I1: Wanduhr-Anker zum selben Ursprung wie die Frame-Uhr (Frame 0 ↔ origin); Serverzeit = Date.now-Basis wie clock-pong.
+const originWallMs = Date.now();
 let timer: ReturnType<typeof setTimeout>, stopped = false, pendingBytes = 0, blocks = 0;
 const initialCpu = mainThreadCpu();
 let lastCpuWall = 0;
@@ -32,7 +35,7 @@ function wake() {
       const pcm = new Uint8Array(result.pcm); // Dedicated transferable backing, never a pooled Buffer slab.
       pendingBytes += pcm.byteLength;
       const lagMs = Math.max(0, elapsed() - mixer.frame / mixer.sampleRate * 1000);
-      port.postMessage({ type: 'block', ...result, pcm: pcm.buffer, snapshot, sourceIds: mixer.processors.lastReport.sourceIds, streamIds:Object.fromEntries(streamIds), renderedFrames: mixer.frame, lagMs, renderMs }, [pcm.buffer]);
+      port.postMessage({ type: 'block', ...result, pcm: pcm.buffer, snapshot, sourceIds: mixer.processors.lastReport.sourceIds, streamIds:Object.fromEntries(streamIds), renderedFrames: mixer.frame, lagMs, renderMs, serverMs: backendMainFrameServerMs(originWallMs, result.startFrame, mixer.sampleRate) }, [pcm.buffer]);
       if (audit && ++blocks % 5 === 0) console.log('R13-PROCESS ' + JSON.stringify({ wall: Date.now(), snapshot, report: mixer.processors.lastReport, renderMs, renderedFrames: mixer.frame, lagMs }));
     }
     if (elapsed() - lastCpuWall >= 1000) {

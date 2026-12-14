@@ -5,7 +5,12 @@ export const BACKEND_MAIN_RATES = [48000, 96000, 192000] as const;
 export type BackendMainRate = typeof BACKEND_MAIN_RATES[number];
 export type BackendMainRole = 'contributor' | 'pa' | 'monitor';
 export interface BackendMainReady { type: 'ready'; sampleRate: BackendMainRate; channels: 2; format: 's24le'; frame: number }
-export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; /** Optional: Serverzeit (ms), zu der `startFrame` gerendert wurde. */ serverMs?: number }
+export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; /** Optional (seit I1): Server-Wanduhr (ms, Date.now-Basis) des Frames `startFrame`, aus dem Frame-Uhr-Anker des Mixers; fehlt bei älteren Servern. */ serverMs?: number }
+
+/** I1: Server-Wanduhr eines Mixer-Frames aus dem festen Anker (Wanduhr bei Frame 0), nicht "jetzt beim Senden". */
+export function backendMainFrameServerMs(anchorWallMs: number, frame: number, sampleRate: number): number {
+  return anchorWallMs + frame * 1000 / sampleRate;
+}
 
 /** Stereo interleaved signed PCM24LE follows a fixed 16-byte header. */
 export function encodeBackendMainInput(sequence: number, startFrame: number, pcm: Uint8Array): Uint8Array {
