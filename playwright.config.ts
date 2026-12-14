@@ -1,4 +1,4 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, devices } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -67,7 +67,31 @@ const storageState = TOKEN
     }
   : undefined;
 
+/**
+ * K2 Browser-Matrix: Chromium ist Standard. Firefox/WebKit sind opt-in
+ * (E2E_BROWSERS=all oder z. B. E2E_BROWSERS=chromium,webkit), damit Umgebungen
+ * ohne installierte Zusatzbrowser nicht scheitern. Siehe docs/VERIFY_MATRIX.md.
+ */
+const BROWSERS = (process.env.E2E_BROWSERS ?? 'chromium')
+  .split(',').map((b) => b.trim()).filter(Boolean);
+const ALL = BROWSERS.includes('all');
+const projects = (['chromium', 'firefox', 'webkit'] as const)
+  .filter((name) => ALL || BROWSERS.includes(name))
+  .map((name) => ({
+    name,
+    use: {
+      ...devices[name === 'chromium' ? 'Desktop Chrome' : name === 'firefox' ? 'Desktop Firefox' : 'Desktop Safari'],
+      // Optional vorinstallierter Chromium (abweichende Playwright-Build-Nummer).
+      ...(name === 'chromium' && process.env.E2E_CHROMIUM_PATH
+        ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH } }
+        : {}),
+    },
+    // Zusatzbrowser fahren nur die Matrix-Smoke; die übrige Suite bleibt Chromium.
+    ...(name === 'chromium' ? {} : { testMatch: 'browserMatrix.spec.ts' }),
+  }));
+
 export default defineConfig({
+  projects,
   testDir: './tests/e2e',
   // P2-4 misst CPU gegen die AUSGELIEFERTE App. Der Dev-Server (Vite, React-
   // Dev-Doppel-Renders) meldet reproduzierbar 88,5 % statt 4,7 % (Messbefund

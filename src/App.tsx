@@ -1,4 +1,5 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
+import { CapabilityNotice } from './components/CapabilityNotice';
 import { useMonitorSendEffect } from './hooks/useMonitorSendEffect';
 import { MonitorSinkWarning } from './components/AudioSinkWarning';
 import { claimPluginMode } from './utils/claimPluginMode';
@@ -700,6 +701,7 @@ function AppComponent() {
           // main landmark" - Screenreader springen ueber Landmarks, ohne main gibt es
           // kein Sprungziel fuer den Hauptinhalt.
           <main className="min-h-screen relative flex flex-col items-center justify-center bg-black text-white overflow-hidden">
+              <div className="absolute top-2 left-2 right-2 z-10"><CapabilityNotice /></div>
               {/* Ambient-Aura passend zur Logofarbe (Teal/Cyan) */}
               <div className="absolute inset-0 pointer-events-none opacity-40"
                    style={{ background: 'radial-gradient(520px 380px at 50% 42%, rgba(16,120,130,0.35) 0%, rgba(8,20,24,0.2) 45%, transparent 75%)' }} />
@@ -896,6 +898,7 @@ function AppComponent() {
             </div>
           </div>
         </header>
+        <CapabilityNotice />
 
         <StudioMastergraph bpm={bpm} isPlaying={isPlaying} mainHolder={mainHolder} />
       </div>

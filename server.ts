@@ -57,6 +57,7 @@ import { createRealtimeHub, type RealtimeHub } from './server/realtime.ts';
 import { createFleetWiring } from './server/fleetWiring.ts';
 import { resolveRateLimitIdentity, resolveTrustedCostIdentity, SESSION_IDENTITY_HEADER } from './server/rateLimitKeys.ts';
 import { buildCspPolicy, buildReportingHeaders, CSP_REPORT_PATH } from './server/csp.ts';
+import { buildCrossOriginIsolationHeaders } from './server/crossOriginIsolation.ts';
 // RC1-003: Laufzeit-Kill-Switch aus der Umgebung (KILL_SWITCH / MAINTENANCE_MODE).
 import {
   isKillSwitchActive,
@@ -325,7 +326,10 @@ app.use((_req, res, next) => {
 //   * `CSP_MODE=enforce` schaltet dieselbe Policy scharf (Default bleibt
 //     `report-only`, siehe Begruendung in server/csp.ts).
 const CSP_POLICY = buildCspPolicy(process.env as Record<string, string | undefined>);
+// K2: COOP/COEP für crossOriginIsolated (SharedArrayBuffer-Audio-Ring).
+const CROSS_ORIGIN_ISOLATION = buildCrossOriginIsolationHeaders(process.env as Record<string, string | undefined>);
 app.use((_req, res, next) => {
+  for (const [name, value] of Object.entries(CROSS_ORIGIN_ISOLATION)) res.setHeader(name, value);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'same-origin');
