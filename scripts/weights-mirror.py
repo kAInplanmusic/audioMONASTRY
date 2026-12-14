@@ -55,9 +55,8 @@ def _pods_module():
 #: Repos, die ein Modell zur Laufzeit zusätzlich nachlädt. Offline auf dem Pod
 #: müssen sie im selben Archiv liegen. Revision None = beim Spiegeln aktuelle
 #: Revision festhalten (steht danach in der .sha256-Begleitdatei).
-EXTRA_REPOS: Dict[str, List[Tuple[str, Optional[str]]]] = {
-    "pyannote-diarization": [("pyannote/segmentation-3.0", None), ("pyannote/wespeaker-voxceleb-resnet34-LM", None)],
-}
+#: Derzeit braucht kein Manifest-Modell solche Zusatz-Repos.
+EXTRA_REPOS: Dict[str, List[Tuple[str, Optional[str]]]] = {}
 
 #: Gemeinsame Bausteine aus einem ANDEREN Manifest-Eintrag (Repo + Revision von
 #: dort, nie ungepinnt), nur die genannten Unterordner. FLEET-P1-010: die
@@ -67,7 +66,6 @@ EXTRA_REPOS: Dict[str, List[Tuple[str, Optional[str]]]] = {
 ACESTEP_SHARED = ("acestep-v15-shared", ("vae/*", "Qwen3-Embedding-0.6B/*"))
 EXTRA_MANIFEST_REPOS: Dict[str, List[Tuple[str, Tuple[str, ...]]]] = {
     "acestep-v15-xl-base": [ACESTEP_SHARED],
-    "acestep-v15-xl-sft": [ACESTEP_SHARED],
     "acestep-v15-xl-turbo": [ACESTEP_SHARED],
 }
 
@@ -152,6 +150,18 @@ def build_archive(model_id: str, model: Dict[str, Any], workdir: str, token: Opt
     return archive, s3lite.sha256_file(archive)
 
 
+def mirrored(pods: Any, target: Any, prefix: str, model: Dict[str, Any], mid: str, rev: str) -> bool:
+    """Gilt wie beim Pod-Start (vast-fleet-module.weight_entries) als vorhanden:
+    1. gültiges dateiweises Manifest des Edge-Spiegels, oder
+    2. TAR plus `.sha256`-Begleitdatei."""
+    per_file = pods.manifest_entries(target, prefix, mid, rev, 60, str(model.get("repository", "")),
+                                     model.get("requiredWeightFiles"))
+    if per_file is not None:
+        return True
+    key = pods.weight_key(prefix, mid, rev)
+    return target.head(key) is not None and target.get_bytes(key[:-4] + ".sha256") is not None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--yes", action="store_true", help="wirklich laden und hochladen")
@@ -180,7 +190,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 continue
             seen.add(mid)
             key = pods.weight_key(prefix, mid, rev)
-            present = target.head(key) is not None
+            # directRepo-Modelle filtert models_with_weights bereits heraus (wie der Pod).
+            present = mirrored(pods, target, prefix, models[mid], mid, rev)
             print(f"{'✔' if present else '·'} {key}{' (vorhanden)' if present else ''}")
             if args.force or not present:
                 todo.append((mid, key))

@@ -51,6 +51,12 @@ class Store:
     def put_bytes(self, key, data, content_type="", meta=None):
         self.objects[key] = data
 
+    def get_bytes(self, key):
+        return self.objects.get(key)
+
+    def presign(self, method, key, ttl):
+        return f"https://r2.invalid/{key}"
+
 
 def fake_download(repo, revision, cache_dir, token, **kwargs):
     base = os.path.join(cache_dir, "models--" + repo.replace("/", "--"))
@@ -75,29 +81,67 @@ class MirrorTest(unittest.TestCase):
             code = mirror.main(list(argv))
         return code, out.getvalue()
 
+    def models(self):
+        return mirror._pods_module().load_models()
+
+    def tar_keys(self, mid):
+        rev = self.models()[mid]["revision"]
+        key = mirror._pods_module().weight_key("weights", mid, rev)
+        return [key, key[:-4] + ".sha256"]
+
     def test_ohne_yes_nur_auflisten(self):
         store = Store()
         code, out = self.run_main(store, "--only", "studio")
         self.assertEqual(code, 3)
         self.assertEqual(store.objects, {})
-        self.assertIn("weights/htdemucs-6s/", out)
         self.assertIn("weights/bs-roformer-sw-6stem/", out)
+        # directRepo-Modelle laedt der Pod direkt; der Spiegel ignoriert sie wie weight_entries.
+        for mid in ("sonicmaster", "mvsep-mega-53", "mel-roformer-bve", "mel-roformer-dereverb"):
+            self.assertTrue(self.models()[mid].get("directRepo"))
+            self.assertNotIn(f"weights/{mid}/", out)
+
+    def test_nur_manifestmodelle_und_flottenrollen(self):
+        pods = mirror._pods_module()
+        fleet, models = pods.load_fleet(), self.models()
+        for pod in fleet["pods"]:
+            for mid in pod["models"]:
+                self.assertIn(mid, models)
+        for mid in list(mirror.EXTRA_REPOS) + list(mirror.EXTRA_MANIFEST_REPOS):
+            self.assertIn(mid, models, f"Spiegel-Sonderfall fuer entferntes Modell {mid}")
 
     def test_vorhandene_werden_uebersprungen(self):
-        pods = mirror._pods_module()
-        # FLEET-P1-006: der stems-Pod traegt bs-roformer-sw-6stem + Alias htdemucs-6s.
-        models = pods.load_models()
-        keys = [pods.weight_key("weights", mid, models[mid]["revision"]) for mid in ("bs-roformer-sw-6stem", "htdemucs-6s")]
-        code, out = self.run_main(Store(present=keys), "--only", "studio", "--yes")
+        code, out = self.run_main(Store(present=self.tar_keys("bs-roformer-sw-6stem")), "--only", "studio", "--yes")
         self.assertEqual(code, 0)
         self.assertIn("Alles gespiegelt", out)
 
+    def test_tar_ohne_sha256_gilt_als_fehlend(self):
+        code, out = self.run_main(Store(present=self.tar_keys("bs-roformer-sw-6stem")[:1]), "--only", "studio")
+        self.assertEqual(code, 3, out)
+
+    def test_dateiweises_manifest_gilt_als_vorhanden(self):
+        import json
+        m = self.models()["bs-roformer-sw-6stem"]
+        key = mirror._pods_module().manifest_key("weights", "bs-roformer-sw-6stem", m["revision"])
+        files = [{"path": f["path"], "size": f["size"], "sha256": "a" * 64} for f in m.get("requiredWeightFiles") or []]
+        files = files or [{"path": "model.safetensors", "size": 1, "sha256": "a" * 64}]
+        store = Store()
+        store.objects[key] = json.dumps({"repo": m["repository"], "revision": m["revision"], "files": files}).encode()
+        code, out = self.run_main(store, "--only", "studio")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Alles gespiegelt", out)
+        # Ungueltiges Manifest (falsche Revision) zaehlt nicht.
+        store.objects[key] = json.dumps({"repo": m["repository"], "revision": "0" * 40, "files": files}).encode()
+        code, _ = self.run_main(store, "--only", "studio")
+        self.assertEqual(code, 3)
+
     def test_spiegel_und_pod_start_passen_zusammen(self):
         store = Store()
+        mid = "bs-roformer-sw-6stem"
+        m = self.models()[mid]
         with tempfile.TemporaryDirectory() as tmp:
             code, out = self.run_main(store, "--only", "studio", "--yes", "--workdir", tmp)
             self.assertEqual(code, 0, out)
-            tar_key = next(k for k in store.objects if k.endswith(".tar") and "/htdemucs-6s/" in k)
+            tar_key = next(k for k in store.objects if k.endswith(".tar") and f"/{mid}/" in k)
             sha = store.objects[tar_key[:-4] + ".sha256"].decode().split()[0]
             self.assertEqual(store.files[tar_key]["sha256"], sha)
             src = os.path.join(tmp, "dl.tar")
@@ -106,18 +150,10 @@ class MirrorTest(unittest.TestCase):
             entry = {"name": "m.tar", "url": pathlib.Path(src).as_uri(), "sha256": sha}
             hf = os.path.join(tmp, "hf")
             pod_start.fetch_weights([entry], hf, os.path.join(tmp, "w"), parallel=1)
-            rev = mirror._pods_module().load_models()["htdemucs-6s"]["revision"]
-            link = os.path.join(hf, "hub", "models--dokodesuka--htdemucs_ft", "snapshots", rev, "model.safetensors")
+            repo = m["repository"]
+            link = os.path.join(hf, "hub", "models--" + repo.replace("/", "--"), "snapshots", m["revision"], "model.safetensors")
             with open(link, "rb") as fh:
-                self.assertEqual(fh.read(), b"weights of dokodesuka/htdemucs_ft")
-
-    def test_pyannote_bringt_abhaengige_repos_mit(self):
-        seen = []
-        mirror.download = lambda repo, rev, cache, tok, **kw: (seen.append(repo), fake_download(repo, rev, cache, tok))[1]
-        with tempfile.TemporaryDirectory() as tmp:
-            mirror.build_archive("pyannote-diarization", mirror._pods_module().load_models()["pyannote-diarization"], tmp, None)
-        self.assertEqual(seen, ["pyannote/speaker-diarization-3.1", "pyannote/segmentation-3.0",
-                                "pyannote/wespeaker-voxceleb-resnet34-LM"])
+                self.assertEqual(fh.read(), f"weights of {repo}".encode())
 
     def test_acestep_xl_bringt_vae_und_text_encoder_gepinnt_mit(self):
         # FLEET-P1-010: VAE + Text-Encoder aus acestep-v15-shared (Repo/Revision aus dem
@@ -129,9 +165,9 @@ class MirrorTest(unittest.TestCase):
             return fake_download(repo, rev, cache, tok)
 
         mirror.download = dl
-        models = mirror._pods_module().load_models()
+        models = self.models()
         shared = models["acestep-v15-shared"]
-        for mid in ("acestep-v15-xl-base", "acestep-v15-xl-sft"):
+        for mid in ("acestep-v15-xl-base", "acestep-v15-xl-turbo"):
             seen.clear()
             with tempfile.TemporaryDirectory() as tmp:
                 mirror.build_archive(mid, models[mid], tmp, None, models)

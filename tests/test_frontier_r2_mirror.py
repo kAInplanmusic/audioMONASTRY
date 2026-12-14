@@ -46,6 +46,16 @@ class FrontierMirrorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "immutable"):
                 mirror.read_catalog(path)
 
+    def test_unknown_policy_rejected_and_known_policies_accepted(self):
+        catalog = mirror.read_catalog()
+        self.assertTrue({m["mirrorPolicy"] for m in catalog["models"]} <= set(mirror.MIRROR_POLICIES))
+        catalog["models"][0]["mirrorPolicy"] = "always"
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "bad.json"
+            path.write_text(json.dumps(catalog))
+            with self.assertRaisesRegex(ValueError, "unsupported mirror policy"):
+                mirror.read_catalog(path)
+
     def test_dry_run_does_not_require_r2_creds(self):
         process = subprocess.run([sys.executable, str(PATH), "--only", "qwen3.5-9b"],
                                  cwd=str(ROOT), capture_output=True, text=True, timeout=20)
