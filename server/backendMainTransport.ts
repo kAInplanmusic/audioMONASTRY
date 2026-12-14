@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
+import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, backendMainInputShift, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
 import { BackendMainWorkerClient, type WorkerBlock } from './backendMainWorkerClient';
 import { encodeMainFlacBlock } from './backendMainFlac';
 import { mainThreadCpu, mainCgroupCpu } from './backendMainCpu';
@@ -180,7 +180,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
           }
           if (!binary || role !== 'contributor' || client.pending.length + client.inFlight.size >= 128) { ws.close(1008, 'Invalid Main input'); return; }
           const packet = Buffer.isBuffer(data) ? data : Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)]);
-          if (packet.length < BACKEND_MAIN_HEADER_BYTES || packet.toString('ascii', 0, 4) !== 'BMA1' || packet.readUInt32LE(12) * 6 !== packet.length - BACKEND_MAIN_HEADER_BYTES) { ws.close(1008, 'Invalid Main packet'); return; }
+          if (packet.length < BACKEND_MAIN_HEADER_BYTES || backendMainInputShift(packet.toString('ascii', 0, 4)) === undefined || packet.readUInt32LE(12) * 6 !== packet.length - BACKEND_MAIN_HEADER_BYTES) { ws.close(1008, 'Invalid Main packet'); return; }
           if (client.pendingBytes + packet.byteLength > 1024 * 1024) { ws.close(1008, 'Main input queue full'); return; }
           client.pending.push(packet); client.pendingBytes += packet.byteLength;
           if (client.processing) return;
@@ -196,7 +196,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
                 client.inFlight.delete(next); client.pendingBytes -= next.byteLength; evict(session, client); return;
               }
               // MessagePort preserves enqueue order. An ACK must not limit the next packet's submission.
-              void session.mixer.enqueue(plugin!, next.readUInt32LE(4), next.readUInt32LE(8), next.subarray(BACKEND_MAIN_HEADER_BYTES), client.streamId)
+              void session.mixer.enqueue(plugin!, next.readUInt32LE(4), next.readUInt32LE(8), next.subarray(BACKEND_MAIN_HEADER_BYTES), client.streamId, backendMainInputShift(next.toString('ascii', 0, 4)) ?? 0)
                 .catch(() => evict(session, client, `Main input rejected: frame ${next.readUInt32LE(8)}, mixer ${session.mixer.frame}`))
                 .finally(() => { if (client.inFlight.delete(next)) client.pendingBytes -= next.byteLength; });
             }

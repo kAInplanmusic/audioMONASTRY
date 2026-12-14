@@ -4,6 +4,7 @@ import { performanceMonitor, PerformanceSnapshot } from '../utils/PerformanceMon
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
+import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
 
 type SignalMode = 'OSCILLOSCOPE' | 'SPECTROGRAM';
 
@@ -52,6 +53,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
   const [latencyBudget, setLatencyBudget] = useState(() => audioEngine.getLatencyBudgetMs());
   const [tel, setTel] = useState(() => telemetry.snapshot());
   const [signalMode, setSignalMode] = useState<SignalMode>('OSCILLOSCOPE');
+  const [clipStats, setClipStats] = useState<BackendMainClipStat[]>(() => backendMainClipStats());
   const signalCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -69,6 +71,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
       });
       // A-4: Latenz-Budget inkl. Mastering-Lookahead/PDC.
       setLatencyBudget(audioEngine.getLatencyBudgetMs());
+      // TODO 3.1: Clip-Zähler je Backend-Main-Quelle (dieses Geräts).
+      setClipStats(backendMainClipStats());
     }, 1000);
     return () => { clearInterval(timer); performanceMonitor.stop(); };
   }, []);
@@ -156,6 +160,11 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
           {kpi('OS-Sättiger', `${latencyBudget.saturatorOversamplingMs.toFixed(2)} ms`, undefined, 'DSP-Saettiger-Oversampling (DSP-P1-OVS-001), in der Cue-PDC ausgeglichen')}
           {kpi('Cue PDC', `${latencyBudget.cuePdcMs.toFixed(1)} ms`)}
           {kpi('Worklets', worklets.length ? `${Math.round(worst * 100)} %` : '–', worst < 1, budgets.map((b) => `${b.pipeline} ${b.lastMs}/${b.budgetMs} ms`).join(' · '))}
+        </div>
+        <div className="am-kgroup"><span className="am-lbl"><Activity className="am-ico" /> Main-Quellen</span>
+          {clipStats.length === 0 ? kpi('Clips', '–', true, 'Keine eigene Quelle am Backend-Main') : clipStats.map((s) => (
+            <React.Fragment key={s.id}>{kpi(`${s.id} Clips`, s.clips, s.clips === 0, `${s.overs} Samples über 0 dBFS per Headroom (bis +12 dBFS) unbegrenzt zum Master; Clips = über +12 dBFS begrenzt`)}</React.Fragment>
+          ))}
         </div>
         <div className="am-kgroup am-kscope"><span className="am-lbl"><Waves className="am-ico" /> Signal
           <select value={signalMode} onChange={(e) => setSignalMode(e.target.value as SignalMode)} aria-label="Signal-Monitor Ansicht" className="am-sel" style={{ marginLeft: 6, padding: '1px 4px', fontSize: 10 }}>

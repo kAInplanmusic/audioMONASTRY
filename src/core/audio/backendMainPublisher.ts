@@ -1,5 +1,5 @@
 import type { PluginAudioBlock } from '../../plugins/plugin_interface';
-import { BACKEND_MAIN_PATH, BACKEND_MAIN_RATES, encodeBackendMainInput, type BackendMainReady } from '../transport/backendMainProtocol';
+import { BACKEND_MAIN_HEADROOM_MAX, BACKEND_MAIN_HEADROOM_SHIFT, BACKEND_MAIN_PATH, BACKEND_MAIN_RATES, encodeBackendMainInput, type BackendMainReady } from '../transport/backendMainProtocol';
 import type { MainTransportTicket } from '../transport/backendMainClient';
 import type { BackendMainPluginId } from './backendMainAdapter';
 import { BackendMainResampler } from './backendMainResampler';
@@ -13,7 +13,10 @@ export interface BackendMainPublisherDependencies {
 export interface BackendMainPublisher {
   send(block: PluginAudioBlock): void;
   close(): void;
+  /** Samples jenseits ±4,0 (+12,04 dBFS), die trotz Headroom begrenzt wurden. */
   getClipCount(): number;
+  /** TODO 3.1: Samples über ±1,0, die per Headroom-Paket (`BMA2`) unbegrenzt zum Master gingen. */
+  getOverCount(): number;
 }
 const MAX_PENDING_BYTES = 1024 * 1024;
 
@@ -47,8 +50,8 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
         const value = JSON.parse(event.data) as BackendMainReady;
         if (value.type !== 'ready' || !BACKEND_MAIN_RATES.some(r => r === value.sampleRate) || value.channels !== 2 || value.format !== 's24le' || !Number.isSafeInteger(value.frame) || value.frame < 0) throw new Error('Invalid Main ready message');
         clearTimeout(timeout); rate = value.sampleRate; frame = value.frame + rate; ready = true;
-        let clipCount = 0;
-        resolve({ close, getClipCount: () => clipCount, send(block) {
+        let clipCount = 0, overCount = 0;
+        resolve({ close, getClipCount: () => clipCount, getOverCount: () => overCount, send(block) {
           if (closed) return;
           try {
             if (![44100, ...BACKEND_MAIN_RATES].includes(block.sampleRate)) throw new Error('Unsupported source sample rate');
@@ -62,19 +65,28 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
             for (let i = 0; i < outputFrames; i++) for (let channel = 0; channel < 2; channel++) {
               const sample = channels[channel][i];
               if (!Number.isFinite(sample)) throw new Error('Non-finite Main audio sample');
-              const clamped = Math.max(-1, Math.min(1, sample));
+              // TODO 3.1: Headroom bis ±4,0 (+12,04 dBFS); erst darüber wird begrenzt.
+              const clamped = Math.max(-BACKEND_MAIN_HEADROOM_MAX, Math.min(BACKEND_MAIN_HEADROOM_MAX, sample));
               if (clamped !== sample) clipCount++;
+              if (clamped > 1 || clamped < -1) overCount++;
               pending[channel].push(clamped);
             }
             const packetFrames = rate / 100;
             while (pending[0].length >= packetFrames) {
               const pcm = new Uint8Array(packetFrames * 6);
+              // Pakete ohne Übersteuerung bleiben BMA1 (bitgleich zu bisher); sonst BMA2 mit −12,04 dB.
+              let headroom = false;
+              for (let i = 0; i < packetFrames && !headroom; i++) for (let channel = 0; channel < 2; channel++) {
+                const v = pending[channel][i];
+                if (v > 1 || v < -1) { headroom = true; break; }
+              }
+              const scale = headroom ? 8388608 / (1 << BACKEND_MAIN_HEADROOM_SHIFT) : 8388608;
               for (let i = 0; i < packetFrames; i++) for (let channel = 0; channel < 2; channel++) {
-                const value = Math.max(-8388608, Math.min(8388607, Math.round(pending[channel][i] * 8388608)));
+                const value = Math.max(-8388608, Math.min(8388607, Math.round(pending[channel][i] * scale)));
                 const offset = i * 6 + channel * 3;
                 pcm[offset] = value & 255; pcm[offset + 1] = (value >> 8) & 255; pcm[offset + 2] = (value >> 16) & 255;
               }
-              const packet = encodeBackendMainInput(sequence, frame, pcm);
+              const packet = encodeBackendMainInput(sequence, frame, pcm, headroom);
               if (socket.bufferedAmount + packet.byteLength > MAX_PENDING_BYTES) throw new Error('Main contributor backpressure');
               if (socket.readyState !== 1) throw new Error('Main contributor is not open');
               socket.send(packet); sequence++; frame += packetFrames;

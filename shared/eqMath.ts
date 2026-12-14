@@ -26,6 +26,8 @@ export interface EqBandParams {
   gainDb: number;
   /** TODO 2.4 C2: Steilheit der Cuts (12/24/36/48 dB/Okt.); fehlend = 12. */
   slope?: number;
+  /** TODO 2.4 C4: Glocke als „matched“-Entwurf (Vicanek) statt RBJ; fehlend = RBJ (bitgleich). */
+  matched?: boolean;
 }
 
 export const EQ_FREQ_MIN_HZ = 20;
@@ -64,7 +66,9 @@ export function writeBiquadCoefficients(
   q: number,
   sampleRate: number,
   out: { [i: number]: number },
+  matched = false,
 ): void {
+  if (matched && type === 'peaking') { writeMatchedPeaking(freq, gainDb, q, sampleRate, out); return; }
   const w = 2 * Math.PI * freq / sampleRate;
   const cw = Math.cos(w);
   const sn = Math.sin(w);
@@ -142,6 +146,45 @@ export function writeBiquadCoefficients(
 }
 
 /**
+ * TODO 2.4 C4: Glocke nach M. Vicanek, „Matched Second Order Digital Filters“ (2016).
+ * Pole wie das analoge Vorbild (Impulsinvarianz), Zähler so, dass der Betrag bei
+ * DC, bei f0 und bei Nyquist dem analogen RBJ-Prototyp (s² + s·A/Q + 1)/(s² + s/(A·Q) + 1)
+ * entspricht – kein „Cramping“ nahe Nyquist, keine Latenz, kein Oversampling.
+ * Gemessen (Test `tests/eqCrampingC4.test.ts`) auch bei 20 Hz/Q 18 genauer als RBJ.
+ * 0 dB bleibt RBJ (exakt flach). Allokationsfrei.
+ */
+function writeMatchedPeaking(freq: number, gainDb: number, q: number, sampleRate: number, out: { [i: number]: number }): void {
+  if (gainDb === 0) { writeBiquadCoefficients('peaking', freq, gainDb, q, sampleRate, out); return; }
+  const g = Math.pow(10, gainDb / 20);
+  const w0 = 2 * Math.PI * freq / sampleRate;
+  const zeta = 1 / (2 * q * Math.sqrt(g));
+  const e = Math.exp(-zeta * w0);
+  const a1 = zeta <= 1 ? -2 * e * Math.cos(Math.sqrt(1 - zeta * zeta) * w0) : -2 * e * Math.cosh(Math.sqrt(zeta * zeta - 1) * w0);
+  const a2 = e * e;
+  const A0 = (1 + a1 + a2) * (1 + a1 + a2);
+  const A1 = (1 - a1 + a2) * (1 - a1 + a2);
+  const A2 = -4 * a2;
+  const s = Math.sin(w0 / 2);
+  const p1 = s * s;
+  const p0 = 1 - p1;
+  const p2 = 4 * p0 * p1;
+  const r1 = (A0 * p0 + A1 * p1 + A2 * p2) * g * g;
+  const r2 = (-A0 + A1 + 4 * (p0 - p1) * A2) * g * g;
+  const B0 = A0;
+  const B2 = (r1 - r2 * p1 - B0) / (4 * p1 * p1);
+  const B1 = r2 + B0 + 4 * (p1 - p0) * B2;
+  const sB0 = Math.sqrt(B0);
+  const sB1 = Math.sqrt(Math.max(0, B1));
+  const W = 0.5 * (sB0 + sB1);
+  const b0 = 0.5 * (W + Math.sqrt(Math.max(0, W * W + B2)));
+  out[0] = b0;
+  out[1] = 0.5 * (sB0 - sB1);
+  out[2] = -B2 / (4 * b0);
+  out[3] = a1;
+  out[4] = a2;
+}
+
+/**
  * Shelves nutzen q als Steilheit S; über S_max wird die Wurzel negativ (NaN)
  * bzw. die Pole liegen auf dem Einheitskreis. Reserve 0.01 im Wurzelargument.
  * Andere Typen: q unverändert. Allokationsfrei (auch im Audio-Pfad nutzbar).
@@ -177,9 +220,10 @@ export function writeBandStages(
   slope: number,
   sampleRate: number,
   outs: ArrayLike<{ [i: number]: number }>,
+  matched = false,
 ): number {
   const n = eqStageCount(type, slope);
-  for (let k = 0; k < n; k++) writeBiquadCoefficients(type, freq, gainDb, cutStageQ(n, k, q), sampleRate, outs[k]);
+  for (let k = 0; k < n; k++) writeBiquadCoefficients(type, freq, gainDb, cutStageQ(n, k, q), sampleRate, outs[k], matched);
   return n;
 }
 
@@ -190,7 +234,7 @@ export function bandStageCoefficients(band: EqBandParams, sampleRate: number): B
   for (let k = 0; k < n; k++) outs.push([1, 0, 0, 0, 0]);
   const gainDb = clampEqGain(band.gainDb);
   const q = clampShelfSlope(band.type, clampEqQ(band.q), gainDb);
-  writeBandStages(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, band.slope ?? 12, sampleRate, outs);
+  writeBandStages(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, band.slope ?? 12, sampleRate, outs, band.matched === true);
   return outs;
 }
 
@@ -199,7 +243,7 @@ export function biquadCoefficients(band: EqBandParams, sampleRate: number): Biqu
   const out: BiquadCoeffs = [1, 0, 0, 0, 0];
   const gainDb = clampEqGain(band.gainDb);
   const q = clampShelfSlope(band.type, clampEqQ(band.q), gainDb);
-  writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, sampleRate, out);
+  writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, sampleRate, out, band.matched === true);
   return out;
 }
 

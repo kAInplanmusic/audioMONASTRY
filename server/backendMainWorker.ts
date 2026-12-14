@@ -55,7 +55,7 @@ port.on('message', message => {
       case 'ack': pendingBytes = Math.max(0, pendingBytes - message.bytes); break;
       case 'enqueue': {
         const bytes = new Uint8Array(message.pcm);
-        try { mixer.enqueue(message.plugin, message.sequence, message.frame, bytes); streamIds.set(message.plugin,message.streamId); }
+        try { mixer.enqueue(message.plugin, message.sequence, message.frame, bytes, message.shift === 2 ? 2 : 0); streamIds.set(message.plugin,message.streamId); }
         catch (error) {
           if (audit) console.log('R13-REJECT ' + JSON.stringify({plugin:message.plugin, sequence:message.sequence, inputFrame:message.frame, mixerFrame:mixer.frame, wall:Date.now(), error:String(error)}));
           throw error;

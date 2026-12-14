@@ -241,6 +241,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
    * oder nicht-finite Werte verwerfen den Satz (`false`); Gains auf ±24 dB geklemmt.
    * TODO 2.4 B3: `preampDb` = Vorpegel vor den Bändern (fehlend/ungültig = 0 dB).
    */
+  /** TODO 2.4 C4: Glocken des Haupt-EQ im Monitor als matched-Entwurf (wie Backend `design: 'matched'`). */
+  setMasterEqDesign(matched: boolean): void {
+    this.masterEq.setMatchedDesign(matched);
+  }
+
   setMasterEqBands(
     gains: ArrayLike<number>,
     preampDb?: number,

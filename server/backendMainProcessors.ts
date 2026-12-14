@@ -300,6 +300,8 @@ export class BackendMainProcessors {
         this.masterEq.setBandGain(`b${index}`, bandGains[index]);
       }
       this.masterEq.setPreampDb(preampDb);
+      // TODO 2.4 C4: optionaler matched-Entwurf der Glocken (eqMONK `design: 'matched'`).
+      this.masterEq.setMatchedDesign(main.design === 'matched');
       const eqOut = this.run(this.masterEq, this.masterEqBus);
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (eqOut[ch][i] - dry[ch][i]) * eqWet[i];
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];

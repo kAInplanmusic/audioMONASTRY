@@ -32,7 +32,9 @@ export class BackendMainMixer {
     this.maxPacketFrames = Math.ceil(sampleRate / 4);
     this.processors = new BackendMainProcessors(sampleRate);
   }
-  enqueue(trackId: string, sequence: number, startFrame: number, pcm: Uint8Array): void {
+  /** `shift`: TODO 3.1 Headroom – 0 für `BMA1`, 2 für `BMA2` (Werte ×4, bis ±4,0 = +12,04 dBFS). */
+  enqueue(trackId: string, sequence: number, startFrame: number, pcm: Uint8Array, shift = 0): void {
+    if (shift !== 0 && shift !== 2) throw new Error('Invalid Main input headroom');
     const frames = pcm.byteLength / 6;
     if (!trackId || !Number.isSafeInteger(sequence) || sequence < 0 || !Number.isSafeInteger(startFrame) || startFrame < this.frame || !Number.isInteger(frames) || frames < 1 || frames > this.maxPacketFrames || startFrame + frames > this.frame + this.maxAheadFrames) throw new Error('Invalid or out-of-window Main input');
     let track = this.tracks.get(trackId);
@@ -43,7 +45,7 @@ export class BackendMainMixer {
     if (sequence <= track.sequence || track.segments.some(s => startFrame < s.end && startFrame + frames > s.start) || track.bytes + pcm.byteLength > this.maxAheadFrames * 6 || track.segments.length >= 256) throw new Error('Duplicate, overlapping, or full Main input');
     track.sequence = sequence;
     const samples = new Int32Array(frames * 2);
-    for (let i = 0, o = 0; i < samples.length; i++, o += 3) samples[i] = ((pcm[o] | (pcm[o + 1] << 8) | (pcm[o + 2] << 16)) << 8) >> 8;
+    for (let i = 0, o = 0; i < samples.length; i++, o += 3) samples[i] = (((pcm[o] | (pcm[o + 1] << 8) | (pcm[o + 2] << 16)) << 8) >> 8) * (1 << shift);
     const segment: Segment = { start: startFrame, end: startFrame + frames, samples, bytes: pcm.byteLength };
     // Segments stay sorted by start; packets normally arrive in order, so this is an append.
     let at = track.segments.length;

@@ -3,6 +3,7 @@ import { readPluginTransport } from '../core/session/pluginTransport';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { BACKEND_MAIN_ADAPTERS, BackendMainAdapter, type BackendMainPluginId } from '../core/audio/backendMainAdapter';
 import { openBackendMainPublisher } from '../core/audio/backendMainPublisher';
+import { trackBackendMainClipSource } from '../core/audio/backendMainClipStats';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 
@@ -19,12 +20,16 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
         openTransport: async plugin => {
           sinkReady ??= audioEngine.connectV2LiveOutput();
           if (!await sinkReady) throw new Error('Backend Main requires the live V2 source renderer');
-          return createBackendMainLazyPublisher(() => openBackendMainPublisher({
+          const publisher = createBackendMainLazyPublisher(() => openBackendMainPublisher({
             origin: location.href,
             requestTicket: target => webRTCManager.requestBackendMainTicket('contributor', target, webRTCManager.delegationProof(target)),
             createSocket: url => webRTCManager.createBackendMainSocket(url),
             onError: fail,
           }, plugin), error => fail(error));
+          // TODO 3.1: Clip-/Headroom-Zähler je Quelle für perforMONK.
+          const release = trackBackendMainClipSource(plugin, publisher);
+          return { send: block => publisher.send(block), getClipCount: () => publisher.getClipCount(), getOverCount: () => publisher.getOverCount(),
+            close: () => { publisher.close(); release(); } };
         },
         openTap: (channel, callback) => {
           audioEngine.setBackendMainSourceAuthority(channel, true);

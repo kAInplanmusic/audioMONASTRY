@@ -10,20 +10,29 @@ function setup(rate = 96000) {
   return { socket, onError, ready, opening };
 }
 function block(values: number[], rate = 96000): PluginAudioBlock { return { channels: [Float32Array.from(values), Float32Array.from(values)], frameCount: values.length, sampleRate: rate, timestamp: 0 }; }
-it('encodes clipped PCM24 and advances sequence and timeline from server ready', async () => {
-  const f = setup(); const publisher = await f.ready(); publisher.send(block([-1, 0, 1, 2, ...Array(956).fill(0)])); publisher.send(block(Array(960).fill(0.5)));
+it('encodes in-range PCM24 bit-identically (BMA1) and advances sequence and timeline from server ready', async () => {
+  const f = setup(); const publisher = await f.ready(); publisher.send(block([-1, 0, 1, 0.5, ...Array(956).fill(0)])); publisher.send(block(Array(960).fill(0.5)));
   const first = f.socket.send.mock.calls[0][0] as Uint8Array, second = f.socket.send.mock.calls[1][0] as Uint8Array;
+  expect(String.fromCharCode(...first.slice(0, 4))).toBe('BMA1');
   const h = new DataView(first.buffer); expect(h.getUint32(4, true)).toBe(0); expect(h.getUint32(8, true)).toBe(97000); expect(h.getUint32(12, true)).toBe(960);
   expect(Array.from(first.slice(16, 22))).toEqual([0, 0, 128, 0, 0, 128]); expect(Array.from(first.slice(28, 34))).toEqual([255, 255, 127, 255, 255, 127]);
+  expect(Array.from(first.slice(34, 40))).toEqual([0, 0, 64, 0, 0, 64]);
   expect(new DataView(second.buffer).getUint32(8, true)).toBe(97960); expect(new DataView(second.buffer).getUint32(4, true)).toBe(1);
+  expect(publisher.getClipCount()).toBe(0); expect(publisher.getOverCount()).toBe(0);
   publisher.close(); publisher.close(); expect(f.socket.close).toHaveBeenCalledOnce();
 });
-it('counts clipped samples per source', async () => {
+it('TODO 3.1: carries overs up to +12 dBFS as a BMA2 headroom packet (−12,04 dB) and clips only beyond ±4', async () => {
   const f = setup(); const publisher = await f.ready();
-  publisher.send(block([-2, -1.5, -1, -0.5, 0, 0.5, 1, 1.5, 2]));
-  expect(publisher.getClipCount()).toBe(8); // -2, -1.5, 1.5, 2 clipped in both channels = 8
-  publisher.send(block([0, 0, 0]));
-  expect(publisher.getClipCount()).toBe(8); // no new clips
+  publisher.send(block([2, -1.5, 0.5, 3.999, -5, 5, ...Array(954).fill(0)]));
+  const packet = f.socket.send.mock.calls[0][0] as Uint8Array;
+  expect(String.fromCharCode(...packet.slice(0, 4))).toBe('BMA2');
+  const s24 = (frame: number) => { const o = 16 + frame * 6; return ((packet[o] | (packet[o + 1] << 8) | (packet[o + 2] << 16)) << 8) >> 8; };
+  expect(s24(0)).toBe(2 * 2097152); expect(s24(1)).toBe(-1.5 * 2097152); expect(s24(2)).toBe(0.5 * 2097152);
+  expect(s24(4)).toBe(-8388608); expect(s24(5)).toBe(8388607);
+  expect(publisher.getClipCount()).toBe(4); // ±5 in beiden Kanälen
+  expect(publisher.getOverCount()).toBe(10); // 2, −1,5, 3,999, ±5 (begrenzt auf ±4) je Kanal
+  publisher.send(block(Array(960).fill(0.25)));
+  expect(String.fromCharCode(...(f.socket.send.mock.calls[1][0] as Uint8Array).slice(0, 4))).toBe('BMA1');
   publisher.close();
 });
 it('splits large blocks to at most 100ms and fails closed on backpressure', async () => {
