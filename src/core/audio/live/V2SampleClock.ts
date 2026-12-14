@@ -58,6 +58,24 @@ export class V2SampleClock {
     this.pdcCompensationSamples = Math.max(0, Math.round(options.pdcCompensationSamples ?? 0));
   }
 
+  /**
+   * TODO 2.6 I1 (Folger): Uhr auf eine absolute 16tel-Position setzen (z. B. 5.25
+   * = ein Viertel nach Step 5). Der nächste gefeuerte Step ist `ceil(position)`.
+   * Liefert diesen absoluten Step. Allokationsfrei.
+   */
+  seek(position: number): number {
+    const next = Math.ceil(position - 1e-9);
+    const remaining = next - position;
+    this.stepIndex = ((next % this.stepCount) + this.stepCount) % this.stepCount;
+    this.phase = Math.min(1, Math.max(0, 1 - remaining));
+    return next;
+  }
+
+  /** Phase (0..1) bis zum nächsten Step – für Drift-Vergleich des Folgers. */
+  get phaseValue(): number {
+    return this.phase;
+  }
+
   /** Setzt Transport zurück: Step 0, Phase 0. */
   reset(): void {
     this.stepIndex = 0;

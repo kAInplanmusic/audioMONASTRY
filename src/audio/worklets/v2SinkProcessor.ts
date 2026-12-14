@@ -156,6 +156,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    */
   private transportStartPending = false;
   /**
+   * TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter).
+   * Treibt ausschließlich Metronom/Count-in; keine Pattern, keine Step-Meldungen.
+   */
+  private follower = false;
+  private followPending = false;
+  private followPosition = 0;
+  private followFrame = 0;
+  private followNextAbs = 0;
+  /**
    * AUDIO-2026-11-06-002: Transportepoch des laufenden Starts (`transport`
    * playing:true). Der Sink zaehlt sie hoch und schickt sie mit; sie kommt in
    * `step` und `transport-started` zurueck, damit der Main-Thread Meldungen
@@ -370,7 +379,38 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'master-gain':
           if (typeof msg.value === 'number') this.engine.setMasterGain(msg.value);
           break;
+        case 'follow-transport': {
+          if (typeof msg.bpm === 'number') this.clock.bpm = msg.bpm;
+          if (msg.stepCount === 16 || msg.stepCount === 32) this.clock.stepCount = msg.stepCount;
+          if (typeof msg.transportEpoch === 'number' && Number.isFinite(msg.transportEpoch)) this.transportEpoch = msg.transportEpoch;
+          this.clock.swing = 0;
+          if (msg.playing === true && typeof msg.followPosition === 'number' && Number.isFinite(msg.followPosition)
+            && typeof msg.followFrame === 'number' && Number.isFinite(msg.followFrame)) {
+            if (!this.follower || !this.clock.playing) {
+              this.stepQueue.clear();
+              this.engine.metronome.resetBar();
+            }
+            this.follower = true;
+            this.followPosition = msg.followPosition;
+            this.followFrame = msg.followFrame;
+            this.followPending = true;
+          } else if (msg.playing === false && this.follower) {
+            this.follower = false;
+            this.followPending = false;
+            this.clock.playing = false;
+            this.stepQueue.clear();
+            if (this.engine.metronome.countInActive) {
+              this.engine.metronome.cancelCountIn();
+              this.countInMsg.state = 'cancelled';
+              this.port.postMessage(this.countInMsg);
+            }
+            this.engine.metronome.resetBar();
+          }
+          break;
+        }
         case 'transport': {
+          // TODO 2.6 I1: eigener Transport (Halter) beendet den Folgemodus.
+          if (typeof msg.playing === 'boolean') { this.follower = false; this.followPending = false; }
           // AUDIO-2026-11-06-002: Epoch des Starts uebernehmen (kommt mit jedem
           // transport-Paket; fehlt sie, bleibt die letzte gueltig).
           if (typeof msg.transportEpoch === 'number' && Number.isFinite(msg.transportEpoch)) {
@@ -419,7 +459,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'count-in':
           // TODO 2.6 I2: Vorzähler scharf schalten (1|2) oder abbrechen (0).
           if (msg.countInBars === 1 || msg.countInBars === 2) {
-            if (this.clock.playing) this.engine.metronome.armCountIn(msg.countInBars);
+            if (this.clock.playing || this.follower) this.engine.metronome.armCountIn(msg.countInBars);
             else { this.countInMsg.state = 'no-transport'; this.port.postMessage(this.countInMsg); }
           } else this.engine.metronome.cancelCountIn();
           break;
@@ -719,9 +759,24 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     if (currentFrame < this.lastQueueFrame) this.stepQueue.clear();
     this.lastQueueFrame = currentFrame;
 
+    // TODO 2.6 I1: Folger an die gemeinsame Phase angleichen (nur bei Drift > 2 ms).
+    if (this.followPending) {
+      this.followPending = false;
+      const sps = (sampleRate * 60) / Math.min(300, Math.max(30, this.clock.bpm)) / 4;
+      const target = this.followPosition + (currentFrame - this.followFrame) / sps;
+      const current = this.followNextAbs - 1 + this.clock.phaseValue;
+      if (!this.clock.playing || Math.abs(target - current) * sps > sampleRate * 0.002) {
+        this.stepQueue.clear();
+        this.followNextAbs = this.clock.seek(target);
+        this.engine.metronome.alignToStep(this.followNextAbs);
+        this.clock.playing = true;
+      }
+    }
+
     // Neue Steps der Clock (allokationsfrei) mit absolutem Frame vormerken.
     if (this.clock.playing) {
       const count = this.clock.processBlockInto(currentFrame, length, this.clockOut);
+      if (this.follower) this.followNextAbs += count;
       for (let k = 0; k < count; k++) {
         const planned = this.clockOut[k];
         this.stepQueue.push(planned.frame, planned.step, planned.secondsPerStep);
@@ -749,6 +804,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         ci.epoch = this.transportEpoch;
         this.port.postMessage(ci);
       }
+      // TODO 2.6 I1: Folger ist kein zweiter Transport – nur Klick/Count-in.
+      if (this.follower) continue;
 
       // UI-/State-Sync: Step-Impuls mit exakter Audio-Zeit an den Main-Thread –
       // erst jetzt, wo der Step tatsächlich erklingt.

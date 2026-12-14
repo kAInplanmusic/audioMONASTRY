@@ -42,7 +42,9 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { OutputsPanel } from './components/OutputsPanel';
 import { Gauge } from 'lucide-react';
 import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstallHint } from './hooks/useDeviceLayout';
-import { flushPluginSettings } from './utils/pluginSettings';
+import { flushPluginSettings, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
+import { subscribePluginSettings } from './utils/pluginSettingsEvents';
+import { parseSharedClock, SHARED_CLOCK_SECTION } from './core/audio/live/sharedTransportClock';
 import { Logo } from './components/Logo';
 import { AM_ICON, AM_MODULES, AM_PATH, AmDefs, AmSvg } from './components/am/amUi';
 import { StudioMastergraph } from './components/am/StudioMastergraph';
@@ -369,6 +371,24 @@ function AppComponent() {
    * Auswertung (Standardformel) macht die Master-Clock. Ergebnis ist in der
    * DSP-Konsole sichtbar (CLOCK RTT / DRIFT / MESSUNGEN).
    */
+  /**
+   * TODO 2.6 I1/I2: gemeinsame Transport-Phase. Der mixerMONK-Halter schreibt
+   * den Anker in den Session-Plugin-Stand (`mixer`/`clock`, Server verwirft
+   * fremde Schreibversuche); alle anderen folgen lesend (Metronom/Count-in).
+   * Nachführung jede Sekunde nur gegen Uhrendrift (Worklet korrigiert > 2 ms).
+   */
+  useEffect(() => {
+    audioEngine.setSharedClockBridge({
+      publish: (state) => { writePluginSettings('mixer', { ...state }, { section: SHARED_CLOCK_SECTION }); flushPluginSettings('mixer'); },
+      serverOffsetMs: () => masterClock.getServerOffsetMs(),
+    });
+    const follow = () => audioEngine.followSharedClock(parseSharedClock(readPluginSettings('mixer', { section: SHARED_CLOCK_SECTION })));
+    const off = subscribePluginSettings('mixer', follow);
+    const tick = window.setInterval(follow, 1000);
+    follow();
+    return () => { off(); window.clearInterval(tick); audioEngine.setSharedClockBridge(null); };
+  }, []);
+
   useEffect(() => {
     const off = webRTCManager.addClockPongListener((data) => {
       const d = (data ?? {}) as { t0?: number; t1?: number; t2?: number };

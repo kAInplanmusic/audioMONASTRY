@@ -64,7 +64,12 @@ export interface V2SinkMessage {
     /** TODO 2.6 I1/I3: lokales Metronom (an/aus, Lautstärke) und Taktart. */
     | 'metronome'
     /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
-    | 'count-in';
+    | 'count-in'
+    /** TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter). */
+    | 'follow-transport';
+  /** TODO 2.6 I1: Folger-Position (absolute 16tel) am Kontext-Frame `followFrame`. */
+  followPosition?: number;
+  followFrame?: number;
   /** RT-AUDIT-P0-005: Mess-SAB (Worklet → Main). */
   sab?: SharedArrayBuffer;
   /** DSP-P1-OVS-001: Oversampling-Faktor des Master-DSP-Saettigers (1 | 2 | 4). */
