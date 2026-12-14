@@ -1,0 +1,68 @@
+/**
+ * Reine Makro→Parameter-Abbildung des mixerMONK (Makro 1–3, FX LOCK).
+ *
+ * Wirkt heute nur auf den lokalen V2-Monitor des Mixer-Halters
+ * (`audioEngine.setMasterFilter` / `setMasterEffectLevel` / `applyBuildUp`).
+ * Backend-Main/PA braucht eine halterattestierte Kanal-/Master-Parameter-
+ * Nachricht (TODO.md 2.1), die hier bewusst nicht gebaut wird.
+ */
+
+/** Totzone um die Mitte: |v| darunter = Bypass. */
+export const FILTER_DEAD_ZONE = 0.02;
+/** Tiefpass: v→0 offen (20 kHz), v = −1 → 200 Hz. */
+export const LOWPASS_OPEN_HZ = 20000;
+export const LOWPASS_MIN_HZ = 200;
+/** Hochpass: v→0 offen (20 Hz), v = +1 → 2 kHz. */
+export const HIGHPASS_OPEN_HZ = 20;
+export const HIGHPASS_MAX_HZ = 2000;
+
+export type FilterMacro =
+  | { kind: 'bypass' }
+  | { kind: 'lowpass'; cutoffHz: number }
+  | { kind: 'highpass'; cutoffHz: number };
+
+const clamp = (v: number, lo: number, hi: number): number =>
+  Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0;
+
+/** Logarithmische Interpolation a→b über t∈[0,1]. */
+const logLerp = (a: number, b: number, t: number): number => a * Math.pow(b / a, t);
+
+/**
+ * Makro 1 (bipolar, v ∈ −1..1). Die Totzone wird herausgerechnet, damit der
+ * Sweep direkt am Rand der Totzone beim offenen Wert beginnt (kein Sprung).
+ */
+export function filterMacro(value: number): FilterMacro {
+  const v = clamp(value, -1, 1);
+  const mag = Math.abs(v);
+  if (mag < FILTER_DEAD_ZONE) return { kind: 'bypass' };
+  const t = (mag - FILTER_DEAD_ZONE) / (1 - FILTER_DEAD_ZONE);
+  return v < 0
+    ? { kind: 'lowpass', cutoffHz: logLerp(LOWPASS_OPEN_HZ, LOWPASS_MIN_HZ, t) }
+    : { kind: 'highpass', cutoffHz: logLerp(HIGHPASS_OPEN_HZ, HIGHPASS_MAX_HZ, t) };
+}
+
+/** Makro 2: FX-Return-Anteil (wet) 0..1, linear, geklemmt. */
+export function fxMacroWet(value: number): number {
+  return clamp(value, 0, 1);
+}
+
+/** Makro 3: Build-up-Schwelle; aktiv ab > 0,5 (Wert auf 0..1 geklemmt). */
+export const BUILD_THRESHOLD = 0.5;
+export function buildMacroActive(value: number): boolean {
+  return clamp(value, 0, 1) > BUILD_THRESHOLD;
+}
+
+/**
+ * FX LOCK sperrt Makro 2 und 3 (nicht Makro 1). Gibt zurück, ob ein geänderter
+ * Makrowert jetzt angewendet werden darf. Bei gesperrtem Lock bleibt der alte
+ * Wert "zuletzt angewendet", sodass nach dem Entsperren nachgezogen wird.
+ */
+export function shouldApplyMacro(
+  macro: 'flt' | 'fx' | 'build',
+  fxLock: boolean,
+  value: number,
+  lastApplied: number,
+): boolean {
+  if (macro !== 'flt' && fxLock) return false;
+  return value !== lastApplied;
+}

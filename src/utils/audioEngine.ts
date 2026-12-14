@@ -1,4 +1,5 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
+import { filterMacro, fxMacroWet, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
 import { storageGet } from './storage';
 
@@ -1492,29 +1493,16 @@ class AudioEngine {
    */
   public setMasterFilter(value: number): void {
     this.ensureInitialized();
-    this.ensureInitialized();
     if (!this.masterVolume) return;
-    const v = Math.max(-1, Math.min(1, value));
-    
-    if (Math.abs(v) < 0.01) {
-      // Bypass: keine Filterung
-      this.v2LiveSink.setMasterDsp(1000, 0, 0, 0);
-    } else if (v < 0) {
-      // Lowpass für Filter über den Summe
-      // v = -1 → ~100 Hz, v = -0.5 → ~200 Hz, v = 0 → ~400 Hz
-      const cutoff = Math.max(50, 200 + v * 500); // 100..200 Hz
-      this.v2LiveSink.setMasterDsp(cutoff, 0.7, 0.3, 0);
-    } else {
-      // Highpass für Filter über den Summe  
-      // v = 0.5 → ~800 Hz, v = 1 → ~1500 Hz
-      const cutoff = Math.min(1500, 800 + v * 700); // 800..1500 Hz
-      this.v2LiveSink.setMasterDsp(cutoff, 0.7, 0.3, 0);
-    }
+    const f = filterMacro(value);
+    // Master-DSP ist ein reines Tiefpass-Modul: Bypass und Hochpass halten es offen.
+    // Hochpass braucht eine eigene Master-HP-Stufe (TODO.md 2.1, Makro 1).
+    const cutoff = f.kind === 'lowpass' ? f.cutoffHz : LOWPASS_OPEN_HZ;
+    this.v2LiveSink.setMasterDsp(cutoff, 0.5, 0, 0);
   }
   public setMasterEffectLevel(level: number): void {
     this.ensureInitialized();
-    const v = Math.max(0, Math.min(1, level));
-    const wet = v;
+    const wet = fxMacroWet(level);
     this.v2LiveSink.setMasterFx(wet, 0.7, 0.5, 0.3);
   }
 

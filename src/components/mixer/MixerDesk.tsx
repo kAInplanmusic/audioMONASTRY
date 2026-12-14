@@ -21,6 +21,7 @@
  * - ▶/■ der Plugin-Streifen (Session, `pluginTransport.ts`) setzt dieses Gerät
  *   um: ■ = Kanal stumm, ▶ = Kanal offen und einmal anspielen.
  */
+import { buildMacroActive, shouldApplyMacro } from '../../core/mixer/macroCurves';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
@@ -342,18 +343,17 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const macroFltRef = useRef(s.macros.flt);
   useEffect(() => {
     if (!webRTCManager.isMainOutOwner) return;
-    if (s.macros.flt !== macroFltRef.current) {
-      // Filter über alle Kanäle (DJ Transition)
-      const v = s.macros.flt;
-      audioEngine.setMasterFilter(v);
+    if (shouldApplyMacro('flt', s.fxLock, s.macros.flt, macroFltRef.current)) {
+      // Filter über die Summe (nur lokaler V2-Monitor, s. macroCurves.ts)
+      audioEngine.setMasterFilter(s.macros.flt);
       macroFltRef.current = s.macros.flt;
     }
-  }, [s.macros.flt]);
+  }, [s.macros.flt, s.fxLock]);
 
   const macroFxRef = useRef(s.macros.fx);
   useEffect(() => {
-    if (!webRTCManager.isMainOutOwner || s.fxLock) return;
-    if (s.macros.fx !== macroFxRef.current) {
+    if (!webRTCManager.isMainOutOwner) return;
+    if (shouldApplyMacro('fx', s.fxLock, s.macros.fx, macroFxRef.current)) {
       // Master FX Level ändern (Reverb/Delay Returns)
       audioEngine.setMasterEffectLevel(s.macros.fx);
       macroFxRef.current = s.macros.fx;
@@ -362,10 +362,10 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   const macroBuildRef = useRef(s.macros.build);
   useEffect(() => {
-    if (!webRTCManager.isMainOutOwner || s.fxLock) return;
-    if (s.macros.build !== macroBuildRef.current) {
-      // Build-up: Hochpass + Hall
-      audioEngine.applyBuildUp(s.macros.build > 0.5);
+    if (!webRTCManager.isMainOutOwner) return;
+    if (shouldApplyMacro('build', s.fxLock, s.macros.build, macroBuildRef.current)) {
+      // Build-up: Hall + FX
+      audioEngine.applyBuildUp(buildMacroActive(s.macros.build));
       macroBuildRef.current = s.macros.build;
     }
   }, [s.macros.build, s.fxLock]);
