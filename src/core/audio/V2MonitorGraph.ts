@@ -34,6 +34,7 @@ import {
   MasteringNode,
   ParametricEqNode,
 } from './nodes/processingNodes';
+import { MasteringCompareNode } from './nodes/masteringCompareNode';
 import { HqReverbNode, ModMatrixNode } from './nodes/optionalDspNodes';
 import { PdcDelayNode } from './nodes/pdcDelayNode';
 import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
@@ -88,6 +89,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly masterFx: EffectNode;
   readonly masterDynamics: DynamicsNode;
   readonly masterMastering: MasteringNode;
+  /** TODO J6: pegelgleicher A/B des masterMONK – nur lokaler Monitor. */
+  readonly masterCompare: MasteringCompareNode;
   /** RT-AUDIT-P0-004: PDC des Cue-Wegs (= Mastering-Lookahead) vor dem Monitor-Mischer. */
   readonly cuePdc: PdcDelayNode;
   /** Lokaler MAIN-Abhörpegel (0/1 für MAIN/MON-Umschaltung). */
@@ -138,6 +141,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterDynamics = new DynamicsNode('master:dynamics');
     this.masterDynamics.setEnabled(false);
     this.masterMastering = new MasteringNode('master:mastering', sampleRate);
+    // Kapazität: Lookahead bei 192 kHz plus großzügige Blocklänge (allokationsfrei).
+    this.masterCompare = new MasteringCompareNode('monitor:master-compare', masteringLookaheadSamples(192000) + 8192);
     // DSP-P1-OVS-001: Kapazität für Lookahead + Saettiger-Oversampling (4x
     // linearphasig als Obergrenze, bei 192 kHz), damit das Zuschalten des
     // Drive die Cue-PDC ohne Allokation im Audio-Thread nachzieht.
@@ -162,6 +167,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.masterFx);
     this.graph.addNode(this.masterDynamics);
     this.graph.addNode(this.masterMastering);
+    this.graph.addNode(this.masterCompare);
     this.graph.addNode(this.cuePdc);
     this.graph.addNode(this.mainMonitorGainNode);
     this.graph.addNode(this.cueMonitorGainNode);
@@ -175,7 +181,10 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.connect(this.masterReverb.outputs[0], this.masterFx.inputs[0]);
     this.graph.connect(this.masterFx.outputs[0], this.masterDynamics.inputs[0]);
     this.graph.connect(this.masterDynamics.outputs[0], this.masterMastering.inputs[0]);
-    this.graph.connect(this.masterMastering.outputs[0], this.mainMonitorGainNode.inputs[0]);
+    // TODO J6: A/B-Stufe nur im Abhörweg; `main` bleibt der MasteringNode-Ausgang.
+    this.graph.connect(this.masterMastering.outputs[0], this.masterCompare.inputs[0]);
+    this.graph.connect(this.masterDynamics.outputs[0], this.masterCompare.inputs[1]);
+    this.graph.connect(this.masterCompare.outputs[0], this.mainMonitorGainNode.inputs[0]);
     this.graph.connect(this.cueBus.outputs[0], this.cuePdc.inputs[0]);
     this.graph.connect(this.cuePdc.outputs[0], this.cueMonitorGainNode.inputs[0]);
     this.graph.connect(this.mainMonitorGainNode.outputs[0], this.monitorBus.inputs[0]);
@@ -345,6 +354,15 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     if (Number.isFinite(makeup)) this.masterDynamics.makeup.setValue(makeup);
   }
 
+  /**
+   * TODO J6: A/B des masterMONK im lokalen Monitor – A = vor dem Mastering
+   * (um den Lookahead verzögert), B = gemastert; Vergleichs-Pegel ±12 dB.
+   * Wirkt nicht auf `render().main`/`renderMain()`.
+   */
+  setMasterCompare(bypass: boolean, gainDb: number): void {
+    this.masterCompare.setCompare(bypass, gainDb);
+  }
+
   /** Mastering (Kompression + Limiter). */
   setMasterMastering(threshold: number, ratio: number, makeup: number, ceiling: number): void {
     if (Number.isFinite(threshold)) this.masterMastering.threshold.setValue(threshold);
@@ -412,6 +430,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
    * reservierten Kapazität ändert `setDelayFrames` nur den Lese-Abstand.
    */
   private syncCuePdc(sampleRate: number, time = 0): void {
+    this.masterCompare.setDelayFrames(masteringLookaheadSamples(sampleRate));
     this.cuePdc.setDelayFrames(masteringLookaheadSamples(sampleRate) + this.masterDsp.latencySamplesAt(time));
   }
 

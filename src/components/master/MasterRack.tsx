@@ -9,14 +9,18 @@
  * kanonischen masterMONK-Adapter (`setCanonicalPluginParameter`, nur Halter),
  * ebenso `target_loudness` und der Opt-in `loudness_follow` („Lautheit
  * angleichen“, Vorgabe aus; nur dann regelt der Adapter auf das Ziel nach).
+ * TODO J6: Zielprofil (Streaming/Club/Eigenes, `targetProfile` in der Session,
+ * nur Halter) setzt Ziel + Ceiling; Vorschlag aus der integrierten Lautheit;
+ * pegelgleicher A/B nur im lokalen Monitor (`audioEngine.setMasterCompare`).
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
 import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
+import { applyMasterProfile, formatMasterSuggestion, IntegratedLoudness, MASTER_PROFILES, MasterLevelMatch, masterSuggestionDb, type MasterAbSlot, type MasterProfileKey } from '../../plugins/masterProfiles';
 import { masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
 type PresetKey = MasterPresetKey;
@@ -42,6 +46,14 @@ export const MasterRack = React.memo(function MasterRack() {
   const [me, setMe] = useState<MasterMe & { loudness_follow?: number }>(init.me);
   const [tone, setTone] = useState<ToneShift>(init.tone);
   const [lufs, setLufs] = useState(0);
+  const [profile, setProfile] = useState<MasterProfileKey>(init.profile);
+  const [integrated, setIntegrated] = useState<number | null>(null);
+  const [abActive, setAbActive] = useState(false);
+  const [abSlot, setAbSlot] = useState<MasterAbSlot>('B');
+  const [abGainDb, setAbGainDb] = useState(0);
+  const integratedRef = useRef(new IntegratedLoudness());
+  const levelMatchRef = useRef(new MasterLevelMatch());
+  const holder = isPluginSettingsHolder('master');
 
   useEffect(() => {
     audioEngine.updateMasterMe(init.me);
@@ -54,17 +66,55 @@ export const MasterRack = React.memo(function MasterRack() {
     audioEngine.updateMasterMe(next.me);
     audioEngine.updateToneShiftEQ(next.tone as never);
     pushMasterLimiterParams({ ...next.me, loudness_follow: masterLoudnessFollow(next.me) ? 1 : 0 });
-    setPreset(next.preset); setMe(next.me); setTone(next.tone);
+    setPreset(next.preset); setMe(next.me); setTone(next.tone); setProfile(next.profile);
   });
   useEffect(() => {
-    writePluginSettings('master', { activePreset: preset, masterMe: me, toneShift: tone });
-  }, [preset, me, tone]);
+    writePluginSettings('master', { activePreset: preset, masterMe: me, toneShift: tone, targetProfile: profile });
+  }, [preset, me, tone, profile]);
+  // Messung: Short-term für die Anzeige, Momentary → integrierte Lautheit (nur
+  // während B ohne Ausgleich spielt, sonst würde A/B die Messung verfälschen).
+  const abRef = useRef({ active: false, slot: 'B' as MasterAbSlot, gain: 0 });
+  abRef.current = { active: abActive, slot: abSlot, gain: abGainDb };
   useEffect(() => {
-    const id = window.setInterval(() => setLufs(audioEngine.getLufsValue()), 250);
+    const id = window.setInterval(() => {
+      setLufs(audioEngine.getLufsValue());
+      const v = audioEngine.readMeterValues();
+      if (!v) return;
+      const ab = abRef.current;
+      if (!ab.active || (ab.slot === 'B' && ab.gain === 0)) {
+        integratedRef.current.add(v.lufsM);
+        setIntegrated(integratedRef.current.value);
+      }
+      if (ab.active) {
+        const lm = levelMatchRef.current;
+        lm.record(ab.slot, v.lufsS, ab.gain);
+        const next = lm.gainFor(ab.slot);
+        if (Math.abs(next - ab.gain) >= 0.5) {
+          setAbGainDb(next);
+          audioEngine.setMasterCompare(ab.slot === 'A', next);
+        }
+      }
+    }, 100);
     return () => window.clearInterval(id);
   }, []);
+  // A/B: nur lokaler Monitor, flüchtig. Ende = wieder exakt B ohne Ausgleich.
+  useEffect(() => {
+    if (!abActive) return undefined;
+    const g = levelMatchRef.current.gainFor(abSlot);
+    setAbGainDb(g);
+    audioEngine.setMasterCompare(abSlot === 'A', g);
+    return () => {
+      audioEngine.setMasterCompare(false, 0);
+      setAbGainDb(0);
+    };
+  }, [abActive, abSlot]);
+  useEffect(() => {
+    if (!abActive) levelMatchRef.current.reset();
+  }, [abActive]);
 
   const setParam = (k: keyof MasterMe, v: number) => {
+    // Ziel/Ceiling von Hand = eigenes Profil (sonst überschriebe das Profil den Wert).
+    if (k === 'target_loudness' || k === 'limiter_threshold') setProfile('custom');
     setMe((p) => ({ ...p, [k]: v }));
     audioEngine.updateMasterMe({ [k]: v });
     pushMasterLimiterParams({ [k]: v });
@@ -86,14 +136,23 @@ export const MasterRack = React.memo(function MasterRack() {
   const applyPreset = (k: PresetKey) => {
     const p = MASTERING_PRESETS[k];
     // Opt-in bleibt beim Presetwechsel erhalten (nicht Teil der Presets).
-    const next = { ...p.master_me, loudness_follow: follow ? 1 : 0 };
+    const next = { ...applyMasterProfile(p.master_me, profile), loudness_follow: follow ? 1 : 0 };
     setPreset(k);
     setMe(next);
     setTone(p.tone_shift);
-    audioEngine.updateMasterMe(p.master_me);
+    audioEngine.updateMasterMe(next);
     audioEngine.updateToneShiftEQ(p.tone_shift as never);
     pushMasterLimiterParams(next);
   };
+  const applyProfile = (k: MasterProfileKey) => {
+    if (!holder) return;
+    const next = { ...applyMasterProfile(me, k), loudness_follow: follow ? 1 : 0 };
+    setProfile(k);
+    setMe(next);
+    audioEngine.updateMasterMe(next);
+    pushMasterLimiterParams(next);
+  };
+  const suggestion = masterSuggestionDb(integrated, me.target_loudness);
 
   const hasLufs = Number.isFinite(lufs) && lufs > -70 && lufs !== 0;
   const pos = (v: number) => `${Math.max(0, Math.min(100, ((v + 30) / 30) * 100))}%`;
@@ -129,11 +188,25 @@ export const MasterRack = React.memo(function MasterRack() {
             <i style={{ width: hasLufs ? pos(lufs) : '0%' }} />
             <b style={{ left: pos(me.target_loudness) }} title={`Ziel ${me.target_loudness} LUFS`} />
           </div>
-          <span className="am-hint">Ziel {me.target_loudness.toFixed(1)} LUFS · Ceiling {me.limiter_threshold.toFixed(1)} dB</span>
+          <select className="am-sel" aria-label="Zielprofil" value={profile} disabled={!holder} onChange={(e) => applyProfile(e.target.value as MasterProfileKey)}>
+            {(Object.keys(MASTER_PROFILES) as MasterProfileKey[]).map((k) => <option key={k} value={k}>{MASTER_PROFILES[k].name}</option>)}
+          </select>
+          <span className="am-hint">Ziel {me.target_loudness.toFixed(1)} LUFS · Ceiling {me.limiter_threshold.toFixed(1)} dBTP</span>
+          <span className="am-hint" data-testid="master-suggestion" title="Integrierte Lautheit (BS.1770) gegen Ziel">
+            Integriert {integrated !== null ? integrated.toFixed(1) : '–'} LUFS · {formatMasterSuggestion(suggestion)}
+          </span>
+          <div className="am-knobs">
+            <AmToggle on={abActive} onClick={() => { setAbActive((v) => !v); setAbSlot('B'); }} ariaLabel="A/B-Vergleich" title="Nur dein lokales Abhören: A = ohne Mastering (pegelgleich zu B), B = gemastert.">A/B</AmToggle>
+            {abActive && (
+              <AmToggle on={abSlot === 'A'} onClick={() => setAbSlot((s) => (s === 'A' ? 'B' : 'A'))} ariaLabel="A oder B hören" title={`Hörst ${abSlot}${abSlot === 'A' ? ` (Ausgleich ${abGainDb.toFixed(1)} dB)` : ''}`}>
+                {abSlot === 'A' ? 'A · Bypass' : 'B · Master'}
+              </AmToggle>
+            )}
+          </div>
           <AmToggle
             on={follow}
             onClick={toggleFollow}
-            disabled={!isPluginSettingsHolder('master')}
+            disabled={!holder}
             ariaLabel="Lautheit angleichen"
             title="Regelt den Pegel langsam (±12 dB, 2 dB/s) auf das Ziel. Aus: Ziel nur als Anzeige."
           >
