@@ -135,6 +135,7 @@ import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } f
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
+import { registerAnalysisBusyProbe } from './analysisThrottle';
 
 export { pluginAudioChannels };
 
@@ -664,6 +665,8 @@ class AudioEngine {
   });
 
   constructor() {
+    // G6: Hintergrundanalyse pausiert, solange der Transport läuft.
+    registerAnalysisBusyProbe(() => this.isPlaying);
     // Nur der echte Main-Bus wird als Audio-Node vorgehalten. USER_1..4/MON1..4
     // waren tote Tone.Volume-Knoten ohne Ausgang – die Cue-Matrix lebt als
     // Zustand in `MonitorRoutingState` und wird von `planMonitorRouting` verdrahtet.

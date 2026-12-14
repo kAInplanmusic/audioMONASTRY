@@ -11,6 +11,10 @@
 
 import { createAnalysisAudioContext } from './audioContextFactory';
 import { storageGet, storageSet } from './storage';
+import { runToEnd, throttleAnalysis } from './analysisThrottle';
+
+/** Frames pro Analyse-Stück, bevor die Event-Loop freigegeben wird. */
+const FLUX_FRAMES_PER_CHUNK = 512;
 
 // Typdefinitionen für Track-Analyse
 interface WaveformData {
@@ -167,7 +171,7 @@ function toMonoMono(buffer: AudioBuffer, maxSec = 180): { ch: Float32Array; sr: 
 }
 
 /** Spectral-Flux an allen Windows via FFT (vereinfacht: Frame-Energie-Differenz). */
-function computeFlux(ch: Float32Array, sr: number): Float32Array {
+function* computeFlux(ch: Float32Array, sr: number): Generator<void, Float32Array, void> {
   const hop = Math.floor(sr / 43); // ~43 fps Fenster-Rate
   const win = 1024;
   const flux: number[] = [];
@@ -181,13 +185,14 @@ function computeFlux(ch: Float32Array, sr: number): Float32Array {
     e = Math.sqrt(e / win);
     flux.push(Math.max(0, e - prev));
     prev = e;
+    if (flux.length % FLUX_FRAMES_PER_CHUNK === 0) yield;
   }
   return new Float32Array(flux);
 }
 
 /** BPM via Onset-Autokorrelation des Spectral-Flux. */
-function detectBpm(ch: Float32Array, sr: number): number {
-  const flux = computeFlux(ch, sr);
+function* detectBpm(ch: Float32Array, sr: number): Generator<void, number, void> {
+  const flux = yield* computeFlux(ch, sr);
   if (flux.length < 8) return 128;
   // Onset-Schwelle: Mittelwert + 1,2x Std.
   let m = 0;
@@ -212,6 +217,7 @@ function detectBpm(ch: Float32Array, sr: number): number {
   // Intervalle zwischen Onsets → BPM-Kandidat (meist Klick-Periode *2 oder /2).
   const intervalCandidates: number[] = [];
   for (let a = 0; a < onsets.length; a++) {
+    if (a % 64 === 63) yield;
     for (let b = a + 1; b < onsets.length; b++) {
       const sec = (onsets[b] - onsets[a]) / fps;
       if (sec < 0.15) continue;
@@ -242,7 +248,7 @@ function detectBpm(ch: Float32Array, sr: number): number {
 }
 
 /** Key/Camelot via Chromagramm + Krumhansl-Schmuckler-Korrelation. */
-function detectKey(ch: Float32Array, sr: number): { key: string; camelot: string } {
+function* detectKey(ch: Float32Array, sr: number): Generator<void, { key: string; camelot: string }, void> {
   // Chroma über das gesamte Signal, mithilfe einer festen FFT-Größe.
   // Wir nehmen einen zentralen Ausschnitt (erste ~45 s reichen typischerweise)
   // und bilden ein gewöhnliches FFT-Magnituden-Spektrum.
@@ -279,6 +285,7 @@ function detectKey(ch: Float32Array, sr: number): { key: string; camelot: string
         e += r * r + im * im;
       }
       chroma[pc] += e;
+      yield;
     }
   }
   const sum = chroma.reduce((a, b) => a + b, 0) || 1;
@@ -309,7 +316,7 @@ function detectKey(ch: Float32Array, sr: number): { key: string; camelot: string
 }
 
 /** Energie/Danceability/Loudness aus dem Signal. */
-function energyAndDance(ch: Float32Array, sr: number): { energy: number; danceability: number; loudness: number; flux: number } {
+function* energyAndDance(ch: Float32Array, sr: number): Generator<void, { energy: number; danceability: number; loudness: number; flux: number }, void> {
   let sumSq = 0, n = 0;
   for (let i = 0; i < ch.length; i += 4) {
     sumSq += ch[i] * ch[i];
@@ -322,13 +329,29 @@ function energyAndDance(ch: Float32Array, sr: number): { energy: number; danceab
   const energy = Math.max(0, Math.min(1, (rms * 4) / 0.9));
 
   // Spectral Flux als Danceability-Proxy (schnelle Transienten → tanzen).
-  const fluxArr = computeFlux(ch, sr);
+  const fluxArr = yield* computeFlux(ch, sr);
   let fluxSum = 0;
   for (let i = 0; i < fluxArr.length; i++) fluxSum += fluxArr[i];
   const flux = fluxArr.length ? fluxSum / fluxArr.length : 0;
   const danceability = Math.max(0, Math.min(1, Math.min(1, flux * 40)));
 
   return { energy, danceability, loudness, flux };
+}
+
+/**
+ * Analyse eines Mono-Signals als Generator (G6): jedes `yield` ist eine
+ * Stückgrenze für `throttleAnalysis()`. `analyzeSamplesSync` ist der
+ * ungedrosselte Referenzlauf mit identischem Ergebnis.
+ */
+export function* analyzeSamples(ch: Float32Array, sr: number, duration: number): Generator<void, TrackAnalysis, void> {
+  const bpm = yield* detectBpm(ch, sr);
+  const { key, camelot } = yield* detectKey(ch, sr);
+  const { energy, danceability, loudness, flux } = yield* energyAndDance(ch, sr);
+  return { bpm, key, camelot, energy, danceability, loudness, duration, flux };
+}
+
+export function analyzeSamplesSync(ch: Float32Array, sr: number, duration: number): TrackAnalysis {
+  return runToEnd(analyzeSamples(ch, sr, duration));
 }
 
 /** Haupt-Analysefunktion: gibt - für eine url - BPM/Key/etc (offline). */
@@ -344,19 +367,8 @@ export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
     const buf = await fetchAudioBuffer(url);
     if (!buf) return null;
     const { ch, sr, duration } = toMonoMono(buf);
-    const bpm = detectBpm(ch, sr);
-    const { key, camelot } = detectKey(ch, sr);
-    const { energy, danceability, loudness, flux } = energyAndDance(ch, sr);
-    const analysis: TrackAnalysis = {
-      bpm,
-      key,
-      camelot,
-      energy,
-      danceability,
-      loudness,
-      duration,
-      flux,
-    };
+    // G6: gedrosselt – kleine Stücke, Pause bei Wiedergabe/Aufnahme.
+    const analysis = await throttleAnalysis(analyzeSamples(ch, sr, duration));
     analysisCache[url] = analysis;
     
     // Speichere in Supabase (falls implementiert)

@@ -6,6 +6,8 @@
  * DOM getestet werden kann und die Komponente keine Hooks bedingt aufruft.
  */
 import React from 'react';
+import * as Tone from '../core/audio/compat/nativeAudioKit';
+import { audioDeviceManager } from '../utils/audioDeviceManager';
 import type { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 
 /** Minimale Sicht auf einen Sink – genau das, was die Warnung liest. */
@@ -128,4 +130,21 @@ export const AudioSinkWarning: React.FC<AudioSinkWarningProps> = ({
       </div>
     </div>
   );
+};
+
+/**
+ * G7: Warnung im Bereich „Dein Monitor“, verdrahtet mit den echten Werten:
+ * Main = App-AudioContext mit dem gewählten Ausgabegerät (`audioDeviceManager`).
+ * Cue läuft heute im selben Context/Sink (kein eigener sinkId) – daher wird
+ * kein Zweit-Sink übergeben, solange keiner existiert; die Drift-Warnung
+ * erscheint erst, wenn `cueSink` tatsächlich ein anderes Gerät nutzt.
+ */
+export const MonitorSinkWarning: React.FC<{ cueSink?: SinkWarningSink }> = ({ cueSink }) => {
+  const ctx = (Tone.context as unknown as { rawContext?: AudioContext } | undefined)?.rawContext ?? null;
+  const main: SinkWarningSink = {
+    getAudioContext: () => ctx,
+    get isConnected() { return !!ctx && ctx.state !== 'closed'; },
+    getId: () => audioDeviceManager.currentOutput || 'default',
+  };
+  return <AudioSinkWarning sink={main} secondarySink={cueSink} />;
 };

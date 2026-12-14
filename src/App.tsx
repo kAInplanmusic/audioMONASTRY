@@ -1,4 +1,5 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
+import { MonitorSinkWarning } from './components/AudioSinkWarning';
 import { claimPluginMode } from './utils/claimPluginMode';
 import { ownActiveMonitorTracks } from './core/audio/userMonitorPolicy';
 import { usePrivateMonitor } from './hooks/usePrivateMonitor';
@@ -1045,6 +1046,7 @@ function AppComponent() {
               <option value="PLUGIN_ONLY">Nur eigene aktive Plugins</option>
             </select>}
             <MetronomeControl />
+            <MonitorSinkWarning />
             {!mainHolder && monitorMix !== 'PLUGIN_ONLY' && privateMonitorStatus !== 'receiving' && backendMonitor.status !== 'playing'
               ? <span role="status" data-backend-monitor={backendMonitor.status} className="am-hint">
                   {backendMonitor.status === 'error' ? `Backend-Main-Monitor: ${backendMonitor.error}`

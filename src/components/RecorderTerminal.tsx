@@ -11,6 +11,7 @@ import { usePluginState } from '../hooks/usePluginState';
 import { useAudio } from '../context/AudioContext';
 import { requestUserMedia } from '../utils/mediaDevices';
 import { audioEngine } from '../utils/audioEngine';
+import { markRecordingActive } from '../utils/analysisThrottle';
 import { openAudioActionMenu } from './AudioActionMenuHost';
 import { sampleToContent } from '../core/audio/audioContent';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -151,6 +152,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const masterDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recordFormat = useMemo(detectRecordFormat, []);
+
+  // G6: Hintergrundanalyse ruht während der Aufnahme.
+  useEffect(() => (isRecording ? markRecordingActive() : undefined), [isRecording]);
 
   useEffect(() => {
     let interval: ReturnType<typeof setInterval>;
