@@ -54,7 +54,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[B] B6 Mastering-Presets abhören,** sobald alle 12 Bänder wirken; außerdem entscheiden, ob Presets eigene Frequenzen behalten (dann mitschicken) oder auf SSOT-Frequenzen festgelegt werden (Abschnitt 9).
 
 **Paket C – EQ-Ausbau** (aus dem Abgleich mit Pro-Q, Ozone, Oxford, nach A und B)
-- [ ] **[A] C1 Pegelgleicher A/B** (Lautheitsausgleich über die vorhandene LUFS-Messung) und Delta-Solo.
+- Stand 2026-12-14: C1 erledigt – EQ-Terminal „LVL“ (pegelgleicher A/B: B wird per LUFS-S des V2-Sinks auf A gezogen, ±12 dB, `src/components/eqCompare.ts`) und „Δ“ (Delta-Solo nass − trocken); nur Halter, nur lokaler Monitor über eigene Nachricht `master-eq-compare` → `ParametricEqNode.setCompare` (eigener Vergleichs-Pegel hinter der Kette, nicht `preampDb`, nicht in Settings/`syncMasterChain`/Backend-Main; Vergleichsende setzt 0 dB/aus). Test `tests/eqCompareLevelMatch.test.ts`. Nicht im Browser mit Hörvergleich abgenommen.
 - [ ] **[A] C2 Filtertypen** Notch, Bandpass, Allpass, Tilt, Shelf mit Q im Live-Knoten freischalten (Rechnung aus B1); **Steilheit** 12/24/36/48 dB/Okt. als Biquad-Kaskade.
 - [ ] **[A] C3 Mid/Side bzw. L/R je Band.**
 - [ ] **[A] C4 Cramping nahe Nyquist:** optional 2× Oversampling (`src/core/dsp/oversampling.ts`, `aliasingMeasure.ts`); Messung zeigt, ob bei 96 kHz im Backend überhaupt nötig.

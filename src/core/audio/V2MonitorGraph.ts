@@ -223,6 +223,14 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     return true;
   }
 
+  /**
+   * TODO 2.4 C1: Vergleichs-Pegel (dB, ±12) und Delta-Solo nur im lokalen
+   * Monitor (Main-Anteil). Unabhängig vom gespeicherten Vorpegel.
+   */
+  setMasterEqCompare(gainDb: number, deltaSolo: boolean): void {
+    this.masterEq.setCompare(gainDb, deltaSolo);
+  }
+
   /** Zuletzt angewandte 12 Haupt-EQ-Gains (Kopie, für Tests/Diagnose). */
   getMasterEqBands(): number[] {
     return Array.from(this.masterEqGains);

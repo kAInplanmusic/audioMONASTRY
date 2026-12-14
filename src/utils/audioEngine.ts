@@ -1660,6 +1660,11 @@ class AudioEngine {
     // TODO 2.4 B3: Vorpegel des eqMONK (dB, ≤ 0); fehlend = 0 dB.
     this.v2LiveSink.setMasterEqBands(bands.map((b) => b.gain), sanitizeEqPreampDb(params?.preampDb));
   }
+  /** TODO 2.4 C1: pegelgleicher A/B-Vergleich bzw. Delta-Solo im lokalen Monitor. */
+  public setEqCompare(gainDb: number, deltaSolo: boolean): void {
+    this.ensureInitialized();
+    this.v2LiveSink.setMasterEqCompare(gainDb, deltaSolo);
+  }
   public updateMasterMe(params: any) {
     this.ensureInitialized();
     // Phase 9: Mastering-Parameter in die V2-Master-Kette spiegeln.

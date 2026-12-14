@@ -169,6 +169,14 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
    */
   private preampTarget = 1;
   private preampCurrent = 1;
+  /**
+   * TODO 2.4 C1: nur-Vergleichs-Pegel (linear, Lautheitsausgleich beim A/B)
+   * und Delta-Solo (Ausgang = nass − trocken). Lokaler Monitor, flüchtig;
+   * nie Teil des gespeicherten Vorpegels.
+   */
+  private compareTarget = 1;
+  private compareCurrent = 1;
+  private deltaSolo = false;
 
   constructor(id: string, bands: EqBandSpec[] = DEFAULT_EQ_BANDS) {
     super(id, 'eq', 1, 1);
@@ -197,6 +205,13 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   /** TODO 2.4 B3: Vorpegel in dB (Aufrufer prüft/klemmt, z. B. `sanitizeEqPreampDb`). */
   setPreampDb(db: number): void {
     this.preampTarget = Number.isFinite(db) && db !== 0 ? Math.pow(10, db / 20) : 1;
+  }
+
+  /** TODO 2.4 C1: Vergleichs-Pegel in dB (±12) und Delta-Solo setzen. */
+  setCompare(gainDb: number, deltaSolo: boolean): void {
+    const db = Number.isFinite(gainDb) ? Math.max(-12, Math.min(12, gainDb)) : 0;
+    this.compareTarget = db !== 0 ? Math.pow(10, db / 20) : 1;
+    this.deltaSolo = deltaSolo === true;
   }
 
   process(ctx: IProcessingContext): void {
@@ -233,13 +248,22 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     const preamp = g0 !== 1 || g1 !== 1;
     const gStep = len > 0 ? (g1 - g0) / len : 0;
     this.preampCurrent = g1;
+    const c0 = this.compareCurrent;
+    const c1 = this.compareTarget;
+    const compare = c0 !== 1 || c1 !== 1;
+    const cStep = len > 0 ? (c1 - c0) / len : 0;
+    this.compareCurrent = c1;
+    const delta = this.deltaSolo;
     for (let ch = 0; ch < out.length; ch++) {
       for (let i = 0; i < len; i++) {
-        let s = out[ch][i];
+        const dry = out[ch][i];
+        let s = dry;
         if (preamp) s *= g0 === g1 ? g1 : g0 + gStep * (i + 1);
         for (let band = 0; band < this.bands.length; band++) {
           if (this.bandFlat[band] === 0) s = this.states[band][ch].process(s);
         }
+        if (delta) s -= dry;
+        if (compare) s *= c0 === c1 ? c1 : c0 + cStep * (i + 1);
         out[ch][i] = Number.isFinite(s) ? s : 0;
       }
     }

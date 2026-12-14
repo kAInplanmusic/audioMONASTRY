@@ -9,6 +9,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import { EQ_BAND_COUNT, EQ_BANDS, sanitizeEqPreampDb, toEqBandValues } from '../../shared/eqBands';
 import { eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
+import { EqLevelMatch, eqSessionSettings } from './eqCompare';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
@@ -156,6 +157,7 @@ const isBandArray = (v: unknown): v is unknown[] => Array.isArray(v) && (v.lengt
 export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const { lockStatus } = usePluginState('eq', 'PRO');
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const isHolder = lockStatus.active && lockStatus.lockedBy === webRTCManager.userId;
 
   // Persistenz einmalig beim ersten Rendern laden – keine setState-Aufrufe im Effect.
   const [loadedEqState] = useState(() => {
@@ -252,8 +254,46 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     if (json === appliedRef.current) return;
     appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
-    writePluginSettings('eq', { gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } });
+    // TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo gehören nie in die Settings.
+    writePluginSettings('eq', eqSessionSettings({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } }));
   }, [gainValues, qValues, power, preampDb, abSlot, abOther]);
+
+  // TODO 2.4 C1: pegelgleicher A/B (Lautheitsausgleich aus LUFS-S) und Delta-Solo.
+  // Nur Halter, nur lokaler Monitor, flüchtig (kein Settings-Feld, kein Vorpegel).
+  const [levelMatch, setLevelMatch] = useState(false);
+  const [deltaSolo, setDeltaSolo] = useState(false);
+  const [compareGainDb, setCompareGainDb] = useState(0);
+  const levelMatchRef = useRef(new EqLevelMatch());
+  const compareActive = isHolder && power && (levelMatch || deltaSolo);
+  useEffect(() => {
+    if (!compareActive) return undefined;
+    const lm = levelMatchRef.current;
+    let applied = 0;
+    const id = window.setInterval(() => {
+      if (!levelMatch) return;
+      const v = audioEngine.readMeterValues();
+      if (!v || deltaSolo) return;
+      lm.record(abSlot, v.lufsS, applied);
+      const next = lm.gainFor(abSlot);
+      if (Math.abs(next - applied) >= 0.5) {
+        applied = next;
+        setCompareGainDb(next);
+        audioEngine.setEqCompare(next, deltaSolo);
+      }
+    }, 500);
+    audioEngine.setEqCompare(levelMatch && !deltaSolo ? lm.gainFor(abSlot) : 0, deltaSolo);
+    applied = levelMatch && !deltaSolo ? lm.gainFor(abSlot) : 0;
+    setCompareGainDb(applied);
+    return () => {
+      window.clearInterval(id);
+      // Vergleich endet: Monitor wieder exakt auf den gespeicherten Stand.
+      audioEngine.setEqCompare(0, false);
+      setCompareGainDb(0);
+    };
+  }, [compareActive, levelMatch, deltaSolo, abSlot]);
+  useEffect(() => {
+    if (!levelMatch) levelMatchRef.current.reset();
+  }, [levelMatch]);
 
   const handleGainChange = (idx: number, gain: number) => {
     setGainValues((prev) => {
@@ -481,6 +521,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         <div className="am-eqrow">
           <AmSeg label="A/B-Vergleich" value={abSlot} options={[['A', 'A'], ['B', 'B']] as const}
             onChange={switchAb} disabled={lockedByOther || !power} />
+          <button type="button" className={`am-btn${levelMatch ? ' am-on' : ''}`} aria-pressed={levelMatch}
+            onClick={() => setLevelMatch((v) => !v)} disabled={!isHolder || !power}
+            title="Pegelgleicher A/B: B wird per LUFS-S auf die Lautheit von A gezogen (nur lokaler Monitor, ±12 dB)">
+            LVL{levelMatch && compareGainDb !== 0 ? ` ${compareGainDb > 0 ? '+' : ''}${compareGainDb.toFixed(1)}` : ''}
+          </button>
+          <button type="button" className={`am-btn${deltaSolo ? ' am-on' : ''}`} aria-pressed={deltaSolo}
+            onClick={() => setDeltaSolo((v) => !v)} disabled={!isHolder || !power}
+            title="Delta-Solo: nur die Änderung durch den EQ hören (nass − trocken, nur lokaler Monitor)">Δ</button>
           <button type="button" className="am-btn am-eqflat" onClick={flatten} disabled={lockedByOther} title="Alle Bänder auf 0 dB / Q 1">FLAT</button>
         </div>
         <AmToggle on={power} onClick={togglePower} disabled={lockedByOther} ariaLabel={power ? 'EQ deaktivieren' : 'EQ aktivieren'}>

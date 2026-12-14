@@ -1,0 +1,76 @@
+/**
+ * eqMONK · pegelgleicher A/B-Vergleich und Delta-Solo (TODO 2.4 C1)
+ * =================================================================
+ * Reine Funktionen ohne React/DOM. Die Lautheit kommt aus der vorhandenen
+ * LUFS-Messung des V2-Sinks (`readMeterValues().lufsS`, BS.1770 Short-term).
+ * Der Ausgleich ist ein eigener Vergleichs-Pegel im lokalen Monitor
+ * (`audioEngine.setEqCompare`) – nie der gespeicherte Vorpegel `preampDb`,
+ * nie Teil der Session-Settings, nie im Backend-Main.
+ */
+
+/** Grenze des Lautheitsausgleichs (dB). */
+export const EQ_COMPARE_MAX_DB = 12;
+/** Unterhalb gilt die Messung als Stille (V2Meters liefert −70 bei Stille). */
+export const EQ_COMPARE_SILENCE_LUFS = -69;
+
+const valid = (v: number | null | undefined): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && v > EQ_COMPARE_SILENCE_LUFS;
+
+/**
+ * Ausgleich (dB), damit ein Slot mit `lufs` so laut spielt wie die Referenz
+ * `refLufs`; auf ±12 dB begrenzt, 0 bei fehlender/stiller Messung.
+ */
+export function eqCompareGainDb(refLufs: number | null | undefined, lufs: number | null | undefined): number {
+  if (!valid(refLufs) || !valid(lufs)) return 0;
+  const d = refLufs - lufs;
+  const c = Math.max(-EQ_COMPARE_MAX_DB, Math.min(EQ_COMPARE_MAX_DB, d));
+  return Math.round(c * 10) / 10 || 0;
+}
+
+/**
+ * Gemessene Lautheit ohne den gerade aktiven Ausgleich (der Messpunkt liegt
+ * hinter dem Vergleichs-Pegel).
+ */
+export function eqUncompensatedLufs(meteredLufs: number, appliedGainDb: number): number | null {
+  if (!valid(meteredLufs)) return null;
+  return meteredLufs - (Number.isFinite(appliedGainDb) ? appliedGainDb : 0);
+}
+
+export type EqAbSlot = 'A' | 'B';
+
+/**
+ * Hält je Slot die zuletzt gemessene Lautheit (ohne Ausgleich). Referenz ist A;
+ * B wird auf A gezogen. A selbst spielt unverändert (Ausgleich 0).
+ */
+export class EqLevelMatch {
+  private readonly lufs: Record<EqAbSlot, number | null> = { A: null, B: null };
+
+  record(slot: EqAbSlot, meteredLufs: number, appliedGainDb: number): void {
+    const v = eqUncompensatedLufs(meteredLufs, appliedGainDb);
+    if (v !== null) this.lufs[slot] = v;
+  }
+
+  measured(slot: EqAbSlot): number | null {
+    return this.lufs[slot];
+  }
+
+  gainFor(slot: EqAbSlot): number {
+    return slot === 'A' ? 0 : eqCompareGainDb(this.lufs.A, this.lufs.B);
+  }
+
+  reset(): void {
+    this.lufs.A = null;
+    this.lufs.B = null;
+  }
+}
+
+/** Schlüssel, die nie in die gespeicherten eqMONK-Settings gehören. */
+export const EQ_COMPARE_TRANSIENT_KEYS = ['compareGainDb', 'deltaSolo', 'levelMatch'] as const;
+
+/** eqMONK-Settings, wie sie in die Session geschrieben werden (ohne Vergleich). */
+export function eqSessionSettings(s: {
+  gains: number[]; qs: number[]; power: boolean; preampDb: number;
+  ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null };
+}): { gains: number[]; qs: number[]; power: boolean; preampDb: number; ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null } } {
+  return { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
+}

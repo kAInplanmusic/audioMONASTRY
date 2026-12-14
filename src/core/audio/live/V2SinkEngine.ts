@@ -52,7 +52,7 @@ export interface V2SinkMessage {
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
-    | 'master-eq-bands' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
+    | 'master-eq-bands' | 'master-eq-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     /** TODO K1: Watchdog-Bypass eines Kanals per Nutzeraktion aufheben. */
     | 'watchdog-reset'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
@@ -134,6 +134,9 @@ export interface V2SinkMessage {
   gains?: number[];
   /** TODO 2.4 B3: `master-eq-bands` – Vorpegel in dB (≤ 0). */
   preampDb?: number;
+  /** TODO 2.4 C1: `master-eq-compare` – Vergleichs-Pegel (dB, ±12) und Delta-Solo. */
+  compareGainDb?: number;
+  deltaSolo?: boolean;
   cutoff?: number;
   resonance?: number;
   depth?: number;
@@ -555,6 +558,11 @@ export class V2SinkEngine {
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
   setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
     return this.studio.setMasterEqBands(gains, preampDb);
+  }
+
+  /** TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo des Haupt-EQ (nur lokaler Monitor). */
+  setMasterEqCompare(gainDb: number, deltaSolo: boolean): void {
+    this.studio.setMasterEqCompare(gainDb, deltaSolo);
   }
 
   setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number, highpassHz?: number): void {

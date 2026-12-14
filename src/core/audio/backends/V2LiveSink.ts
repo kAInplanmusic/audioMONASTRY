@@ -604,6 +604,16 @@ export class V2LiveSink {
     return this.post({ type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb });
   }
 
+  /**
+   * TODO 2.4 C1: Vergleichs-Pegel (dB, ±12) und Delta-Solo des Haupt-EQ –
+   * nur lokaler Monitor, flüchtig (wird nicht in `syncMasterChain` gemerkt,
+   * nach Neuaufbau ist der Vergleich aus).
+   */
+  setMasterEqCompare(gainDb: number, deltaSolo: boolean): boolean {
+    const g = Number.isFinite(gainDb) ? Math.max(-12, Math.min(12, gainDb)) : 0;
+    return this.post({ type: 'master-eq-compare', compareGainDb: g, deltaSolo: deltaSolo === true });
+  }
+
   /** Ein Band (SSOT-Index 0…11) setzen; die übrigen behalten ihren letzten Stand. */
   setMasterEqBand(index: number, gainDb: number): boolean {
     if (!Number.isInteger(index) || index < 0 || index >= EQ_BAND_COUNT) return false;
