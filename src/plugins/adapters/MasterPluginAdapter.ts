@@ -25,6 +25,9 @@ interface LatencyCell { value: number }
  * - Attack/Release aus der Rate des Blocks (ms bleiben ratenunabhängig).
  * - Ceiling (`limiter_threshold`, dBTP-Knopf aus MasterRack) wird hart
  *   eingehalten (Sample-Peak).
+ * - `strength` (0..100 %, Vorgabe 100) skaliert die Gain-Reduktion:
+ *   g = 1 - s·(1 - g_limiter). Die harte Ceiling-Sicherung bleibt davon
+ *   unberührt (bei s < 100 % übernimmt sie die Restspitzen).
  * - `process()` allokiert nicht (Ring/Deque im Konstruktor vorallokiert).
  */
 export class MasterPluginAdapter extends BasePluginAdapter {
@@ -114,6 +117,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     const attackMs = this.clampValue(this.numberFromParameters('attack', 5), 0.5, 30);
     const releaseMs = this.clampValue(this.numberFromParameters('release', 80), 20, 300);
     const bypass = this.clampValue(Number(this.parameters['bypass'] ?? 0), 0, 1);
+    const strength = this.clampValue(this.numberFromParameters('strength', 100), 0, 100) / 100;
 
     const ceiling = Math.pow(10, ceilingDb / 20);
     const framesPerMs = this.sampleRate / 1000;
@@ -166,11 +170,13 @@ export class MasterPluginAdapter extends BasePluginAdapter {
       if (windowMin < g) g = windowMin + (g - windowMin) * attackCoeff;
       else g = windowMin + (g - windowMin) * releaseCoeff;
       this.gainState = g;
+      // Stärke skaliert nur die Reduktion; der Hüllkurvenzustand bleibt voll.
+      const applied = 1 - strength * (1 - g);
 
       // 4) Verzögertes Signal mit identischem Gain; Ceiling hart sichern.
       for (let c = 0; c < chCount; c++) {
         const dry = this.ring[c][readPos];
-        let y = dry * g;
+        let y = dry * applied;
         if (y > ceiling) y = ceiling;
         else if (y < -ceiling) y = -ceiling;
         channels[c][i] = bypass > 0 ? y * (1 - bypass) + dry * bypass : y;

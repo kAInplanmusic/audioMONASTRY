@@ -6,7 +6,7 @@ import {
 // Lazy-Code-Splitting: Jedes Terminal wird erst beim Aktivieren geladen
 // (reduziert das Hauptbundle erheblich; Vite erzeugt eigene Chunks).
 import { lazy } from 'react';
-import { createPluginAdapters } from './adapters';
+import { getCanonicalPluginAdapters } from './canonicalPluginParameters';
 const SyntiSamplerTerminal = lazy(() => import('../components/SyntiSamplerTerminal').then(m => ({ default: m.SyntiSamplerTerminal })));
 const DrumMachineTerminal = lazy(() => import('../components/DrumMachineTerminal').then(m => ({ default: m.DrumMachineTerminal })));
 const InstrumentsTerminal = lazy(() => import('../components/InstrumentsTerminal').then(m => ({ default: m.InstrumentsTerminal })));
@@ -93,7 +93,7 @@ const DEFAULT_PLUGIN_METADATA: Record<string, { name: string; short: string; ico
 const EXPECTED_PLUGIN_COUNT = 16;
 
 // Kanonische Adapter (ein Adapter pro kanonischer Plugin-ID).
-const pluginAdapters: Partial<Record<string, ReturnType<typeof createPluginAdapters>[keyof ReturnType<typeof createPluginAdapters>]>> = createPluginAdapters();
+const pluginAdapters: Partial<Record<string, ReturnType<typeof getCanonicalPluginAdapters>[keyof ReturnType<typeof getCanonicalPluginAdapters>]>> = getCanonicalPluginAdapters();
 
 const createFallbackRegistry = () =>
   Object.keys(COMPONENT_MAP).map((id) => {

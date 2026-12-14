@@ -134,4 +134,49 @@ describe('masterMONK Lookahead-Limiter', () => {
     expect(out[239]).toBe(0);
     expect(out[240]).toBeCloseTo(0.25, 6);
   });
+
+  describe('strength', () => {
+    const sr = 48000;
+    function steadyPeak(strength: number | undefined): number {
+      const params: Params = { limiter_threshold: -6 };
+      if (strength !== undefined) params.strength = strength;
+      const a = make(params);
+      const x = new Float32Array(sr / 2);
+      for (let i = 0; i < x.length; i++) x[i] = 0.4 * Math.sin((2 * Math.PI * 100 * i) / sr);
+      const [out] = run(a, [x], sr);
+      // eingeschwungener Bereich (letzte 100 ms) am Ausgang
+      let peak = 0;
+      for (let i = x.length - 4800; i < x.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+      return peak;
+    }
+
+    it('Vorgabe (ohne strength) = volle Reduktion wie bisher', () => {
+      expect(steadyPeak(undefined)).toBeCloseTo(steadyPeak(100), 6);
+    });
+
+    it('strength 0 = keine Reduktion unterhalb des Ceilings, darueber harte Sicherung', () => {
+      const a = make({ limiter_threshold: 0, strength: 0, gain: 1 });
+      const x = new Float32Array(4096).fill(0.9);
+      const [out] = run(a, [x], sr);
+      expect(out[4000]).toBeCloseTo(0.9, 6); // 0.9 < Ceiling 1.0 -> unveraendert
+      const b = make({ limiter_threshold: -6, strength: 0 });
+      const [outB] = run(b, [new Float32Array(4096).fill(0.9)], sr);
+      expect(outB[4000]).toBeCloseTo(dbToLin(-6), 6); // nur der harte Clamp greift
+    });
+
+    it('strength skaliert die Gain-Reduktion: g = 1 - s*(1 - g_lim)', () => {
+      const ceiling = dbToLin(-6);
+      const level = 0.8; // Gleichanteil: g_lim = ceiling/level; Restspitze fängt der harte Clamp
+      const gLim = ceiling / level;
+      for (const s of [25, 50, 75]) {
+        const a = make({ limiter_threshold: -6, strength: s, release: 300 });
+        const [out] = run(a, [new Float32Array(8192).fill(level)], sr);
+        const expected = Math.min(ceiling, level * (1 - (s / 100) * (1 - gLim)));
+        expect(out[8000]).toBeCloseTo(expected, 4);
+      }
+      // mehr Stärke -> mindestens so viel Reduktion; Ceiling wird nie überschritten
+      expect(steadyPeak(30)).toBeGreaterThanOrEqual(steadyPeak(90) - 1e-6);
+      expect(steadyPeak(30)).toBeLessThanOrEqual(dbToLin(-6) + 1e-6);
+    });
+  });
 });
