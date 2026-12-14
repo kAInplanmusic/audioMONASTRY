@@ -33,6 +33,24 @@ export function parseCamelot(value: string | null | undefined): CamelotKey | nul
 
 export const formatCamelot = (k: CamelotKey): string => `${k.num}${k.minor ? 'A' : 'B'}`;
 
+const FLAT_TO_SHARP: Record<string, string> = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
+
+/**
+ * Camelot aus einem Analyseergebnis. Der Tonartname hat Vorrang: ältere
+ * gespeicherte Analysen tragen noch die früher verschobene Moll-Tabelle
+ * (z. B. Cm → 8A); der Name selbst war immer richtig.
+ */
+export function camelotFromAnalysis(a: { key?: string | null; camelot?: string | null } | null | undefined): string | null {
+  const m = /^\s*([A-Ga-g])([#b]?)\s*(m|min|minor)?\s*$/.exec(a?.key ?? '');
+  if (m) {
+    let root = m[1].toUpperCase() + (m[2] ?? '');
+    root = FLAT_TO_SHARP[root] ?? root;
+    const idx = NOTE_NAMES.indexOf(root);
+    if (idx >= 0) return (m[3] ? CAMELOT_MINOR : CAMELOT_MAJOR)[idx];
+  }
+  return parseCamelot(a?.camelot) ? (a?.camelot ?? null) : null;
+}
+
 /** Grundton-Index (0 = C) eines Camelot-Werts. */
 function rootIndex(k: CamelotKey): number {
   return (k.minor ? CAMELOT_MINOR : CAMELOT_MAJOR).indexOf(formatCamelot(k));

@@ -56,3 +56,16 @@ describe('F3 deckKey', () => {
     expect(keyCompatibility(undefined, '8A')).toBeNull();
   });
 });
+
+describe('camelotFromAnalysis', () => {
+  it('nimmt den Tonartnamen vor einem alten gespeicherten Camelot-Wert', async () => {
+    const { camelotFromAnalysis } = await import('../src/core/mixer/deckKey');
+    expect(camelotFromAnalysis({ key: 'Cm', camelot: '8A' })).toBe('5A');
+    expect(camelotFromAnalysis({ key: 'Am', camelot: '8A' })).toBe('8A');
+    expect(camelotFromAnalysis({ key: 'Bbm' })).toBe('3A');
+    expect(camelotFromAnalysis({ key: 'C' })).toBe('8B');
+    expect(camelotFromAnalysis({ camelot: '11B' })).toBe('11B');
+    expect(camelotFromAnalysis({ key: '', camelot: 'x' })).toBeNull();
+    expect(camelotFromAnalysis(null)).toBeNull();
+  });
+});

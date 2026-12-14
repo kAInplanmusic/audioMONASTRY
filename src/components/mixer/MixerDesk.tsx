@@ -26,7 +26,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
-import { KEY_COMPAT_LABEL, effectiveDeckKey, formatDeckKey, keyCompatibility } from '../../core/mixer/deckKey';
+import { KEY_COMPAT_LABEL, camelotFromAnalysis, effectiveDeckKey, formatDeckKey, keyCompatibility } from '../../core/mixer/deckKey';
 import { rateFromPitch } from '../../core/mixer/deckTempo';
 import { ALL_TRACKS, type TrackType } from '../../types';
 import { type MusicTrack } from '../../data/musicLibrary';
@@ -329,7 +329,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     audioEngine.loadTrackSample(TRACKS[0], autoloadTrack.url);
     void analyzeMusic(autoloadTrack.url).then((a) => {
       if (a) setAnalysis((p) => ({ ...p, 0: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
-      if (a?.camelot) setCamelots((p) => ({ ...p, 0: a.camelot }));
+      { const c = camelotFromAnalysis(a); if (c) setCamelots((p) => ({ ...p, 0: c })); }
     });
   }, [autoloadTrack]);
   useEffect(() => {
@@ -408,7 +408,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     audioEngine.loadTrackSample(TRACKS[i], t.url);
     void analyzeMusic(t.url).then((a) => {
       if (a) setAnalysis((p) => ({ ...p, [i]: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
-      setCamelots((p) => ({ ...p, [i]: a?.camelot ?? '' }));
+      setCamelots((p) => ({ ...p, [i]: camelotFromAnalysis(a) ?? '' }));
     });
   };
   const applyMaster = (v: number) => {
