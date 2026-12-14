@@ -19,6 +19,8 @@ import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
+import { sessionBounceSnapshots } from '../plugins/bounceSettings';
+import { useModuleState } from '../context/ModuleStateContext';
 import { encodeWavFromChannels } from '../utils/wavEncode';
 import {
   browserRecordingDownloadDeps,
@@ -120,6 +122,7 @@ const RecScope = React.memo(function RecScope({ recording }: { recording: boolea
 export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const { addSample, getSampleById } = useSamples();
   const { audioContext } = useAudio();
+  const { moduleStates } = useModuleState();
   const { lockStatus } = usePluginState('record', 'PRO');
   const [isRecording, setIsRecording] = useState(false);
   const [recordTime, setRecordTime] = useState(0);
@@ -276,6 +279,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       }
       const result = await bounceThroughPluginChain(channels, {
         sampleRate: audioContext?.sampleRate ?? 48000,
+        // Gleicher Parameterstand wie live (Session-Plugin-Settings), sonst weicht der Export ab.
+        snapshots: sessionBounceSnapshots(undefined, moduleStates),
       });
       const blob = encodeWavFromChannels(result.output, result.sampleRate);
       const stamp = Date.now();
@@ -305,7 +310,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     } finally {
       setBounceBusy(false);
     }
-  }, [audioContext, bounceBusy, addSample]);
+  }, [audioContext, bounceBusy, addSample, moduleStates]);
 
   /** Server-Adresse eines Takes (nach dem Upload in die Bibliothek), sonst null. */
   const serverUrlOf = useCallback((take: Take): string | null => {

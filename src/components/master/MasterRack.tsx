@@ -15,21 +15,12 @@ import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
 import { AmCard, AmKnob } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
+import { resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
-type PresetKey = keyof typeof MASTERING_PRESETS;
-type MasterMe = (typeof MASTERING_PRESETS)[PresetKey]['master_me'];
-type ToneShift = (typeof MASTERING_PRESETS)[PresetKey]['tone_shift'];
-const FIRST = Object.keys(MASTERING_PRESETS)[0] as PresetKey;
+type PresetKey = MasterPresetKey;
 
-type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown };
-
-function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')): { preset: PresetKey; me: MasterMe; tone: ToneShift; saved: boolean } {
-  const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? (raw.activePreset as PresetKey) : FIRST;
-  const base = MASTERING_PRESETS[preset];
-  const me = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : base.master_me;
-  const tone = raw?.toneShift && typeof raw.toneShift === 'object' && Array.isArray((raw.toneShift as { bands?: unknown }).bands)
-    ? (raw.toneShift as ToneShift) : base.tone_shift;
-  return { preset, me, tone, saved: !!raw };
+function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')) {
+  return resolveMasterSettings(raw);
 }
 
 /** Limiter-Parameter des Rack-Stands an den kanonischen Adapter (nur Halter). */
