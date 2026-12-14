@@ -63,6 +63,7 @@ const SpatialRack = lazyWithRetry(() => import('./components/am/SpatialRack'), (
 import { webRTCManager } from './utils/WebRTCManager';
 import { storageGetJson, storageSetJson } from './utils/storage';
 import { MetronomeControl } from './components/am/MetronomeControl';
+import { useShortcuts, ShortcutOverlay } from './hooks/useShortcuts';
 
 /** Main-Visual an/aus – gilt für die ganze Session (Studio-Speicher am Server). */
 const VISUALS_KEY = 'am.visuals.on';
@@ -105,6 +106,7 @@ export default function App() {
 
 function AppComponent() {
   const { startAudio } = useAudio();
+  const shortcuts = useShortcuts();
   const spatialMonitorPositions=useSyncExternalStore(subscribeSpatialMonitor,getSpatialMonitorSnapshot);
   const { moduleStates, setModuleState } = useModuleState();
   // Session-replicated module state is the authoritative bypass gate. Merely
@@ -735,6 +737,7 @@ function AppComponent() {
     <div id="studio-main" tabIndex={-1} data-layout-label={deviceLayout.label} className="am min-h-screen pb-28"><div className="am-wrap" style={{ margin: '0 auto', padding: '8px 16px 40px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <a href="#studio-main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-cyan-500 focus:text-black focus:rounded focus:font-bold">Zum Studio-Inhalt springen</a>
       <AmDefs />
+      <ShortcutOverlay open={shortcuts.helpOpen} onClose={shortcuts.closeHelp} />
       {/* Kopf + Mastergraph nach Entwurf (docs/design/audioMONASTRY-design.html) */}
       <div className="am-top">
         <header className="am-box am-head">

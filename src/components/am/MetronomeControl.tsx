@@ -10,6 +10,7 @@ import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { storageGetJson, storageSetJson } from '../../utils/storage';
 import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+import { METRONOME_TOGGLE_EVENT } from '../../core/input/shortcuts';
 
 export const METRONOME_KEY = 'audiomonastry_metronome';
 
@@ -23,6 +24,13 @@ function readSettings(): MetronomeSettings {
 
 export function MetronomeControl(): React.ReactElement {
   const [settings, setSettings] = useState<MetronomeSettings>(readSettings);
+
+  // K3: Kürzel „M“ (privat, kein Lock nötig).
+  useEffect(() => {
+    const toggle = () => setSettings((p) => ({ ...p, on: !p.on }));
+    window.addEventListener(METRONOME_TOGGLE_EVENT, toggle);
+    return () => window.removeEventListener(METRONOME_TOGGLE_EVENT, toggle);
+  }, []);
 
   useEffect(() => {
     storageSetJson(METRONOME_KEY, settings);
