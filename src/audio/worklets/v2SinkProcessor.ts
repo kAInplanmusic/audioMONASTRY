@@ -555,6 +555,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             msg.resonance ?? 0.5,
             msg.depth ?? 0,
             msg.drive ?? 0,
+            msg.highpass ?? 20,
           );
           break;
         case 'master-dsp-oversampling':

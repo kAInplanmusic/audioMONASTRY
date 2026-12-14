@@ -238,7 +238,7 @@ export class V2LiveSink {
   /** Letzte gesendeten Master-Parameter (für Neuaufbau-Transfer, RT-AUDIT-P0-007-F1). */
   /** TODO 2.4 A2: letzter gültiger 12-Band-Haupt-EQ-Stand (dB). */
   private lastMasterEqBands: number[] | null = null;
-  private lastMasterDsp: [number, number, number, number] | null = null;
+  private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
   private lastMasterModMatrix: [boolean, number, number] | null = null;
@@ -613,10 +613,12 @@ export class V2LiveSink {
     return this.setMasterEqBands(next);
   }
 
-  /** Master-DSP: dynamisches Lowpass + Drive. */
-  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number): boolean {
-    this.lastMasterDsp = [cutoff, resonance, depth, drive];
-    return this.post({ type: 'master-dsp', cutoff, resonance, depth, drive });
+  /** Master-DSP: dynamisches Lowpass + Drive, plus Master-Hochpass (Hz, ≤ 20 = aus). */
+  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number, highpassHz?: number): boolean {
+    // Ohne Angabe bleibt der zuletzt gesetzte Hochpass (DSP-Rack ändert ihn nicht).
+    const highpass = highpassHz ?? this.lastMasterDsp?.[4] ?? 20;
+    this.lastMasterDsp = [cutoff, resonance, depth, drive, highpass];
+    return this.post({ type: 'master-dsp', cutoff, resonance, depth, drive, highpass });
   }
 
   /**

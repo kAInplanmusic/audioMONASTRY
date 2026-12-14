@@ -139,6 +139,8 @@ export interface V2SinkMessage {
   resonance?: number;
   depth?: number;
   drive?: number;
+  /** Makro 1: Master-Hochpass in Hz (≤ 20 = aus), Teil von 'master-dsp'. */
+  highpass?: number;
   wet?: number;
   feedback?: number;
   enabled?: boolean;
@@ -560,8 +562,8 @@ export class V2SinkEngine {
     return this.studio.setMasterEqBands(gains);
   }
 
-  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number): void {
-    this.studio.setMasterDsp(cutoff, resonance, depth, drive);
+  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number, highpassHz?: number): void {
+    this.studio.setMasterDsp(cutoff, resonance, depth, drive, highpassHz);
   }
 
   /** DSP-P1-OVS-001: Oversampling des Master-DSP-Saettigers (1 = aus, 2, 4). */
