@@ -236,20 +236,42 @@ class MigrationTests(unittest.TestCase):
             state.mkdir()
             (state / 'state.json').write_text(json.dumps({'promoted': True,
                 'manifestSha256': hashlib.sha256(promotion.MANIFEST.read_bytes()).hexdigest(), 'instances': {
-                str(i): {'url': 'https://example.test', 'cert': 'test-cert'} for i in range(8)}}))
+                role: {'url': 'https://' + role + '.test', 'cert': 'test-cert'} for role in promotion.expected_inventory()}}))
             (state / 'runtime.env').write_text('AI_GPU_PROVIDER=vast\nAI_POD_TOKEN=test-secret\n')
             (state / 'ca.pem').write_text('public-certificates')
             env = root / '.env'
             env.write_text('EXISTING_DB_CONFIG=keep\nAI_GPU_PROVIDER=runpod\n')
-            response = MagicMock()
-            response.__enter__.return_value.status = 200
+            inventory = promotion.expected_inventory()
+
+            def answer(request, **_kwargs):
+                response = MagicMock()
+                response.__enter__.return_value.status = 200
+                role = request.full_url.split('//')[1].split('.test')[0]
+                body = {'models': [{'id': mid, 'repository': repo, 'revision': rev, 'loaded': True}
+                                   for mid, (repo, rev) in inventory[role].items()]}
+                response.__enter__.return_value.read.return_value = json.dumps(body).encode()
+                return response
             with patch.object(promotion.ssl, 'create_default_context'), patch.object(
-                    promotion.urllib.request, 'urlopen', return_value=response):
+                    promotion.urllib.request, 'urlopen', side_effect=answer):
                 promotion.promote(state, env, root / 'ca')
             self.assertIn('EXISTING_DB_CONFIG=keep', env.read_text())
             self.assertNotIn('AI_GPU_PROVIDER=runpod', env.read_text())
             self.assertEqual('public-certificates', (root / 'ca/ca.pem').read_text())
             self.assertEqual(0o600, env.stat().st_mode & 0o777)
+
+    def test_promotion_refuses_divergent_loaded_inventory(self):
+        expected = promotion.expected_inventory()
+        good = {'models': [{'id': m, 'repository': r, 'revision': v, 'loaded': True}
+                           for m, (r, v) in expected['ears'].items()]}
+        promotion.check_inventory('ears', good, expected)
+        missing = {'models': good['models'][1:]}
+        extra = {'models': good['models'] + [{'id': 'yue2-3b', 'repository': 'x', 'revision': 'y', 'loaded': True}]}
+        wrong_rev = {'models': [dict(good['models'][0], revision='0' * 40)] + good['models'][1:]}
+        for payload in (missing, extra, wrong_rev):
+            with self.assertRaises(RuntimeError):
+                promotion.check_inventory('ears', payload, expected)
+        self.assertEqual({}, expected['vis'])
+        self.assertEqual(21, len({m for inv in expected.values() for m in inv}))
 
     def test_promotion_refuses_partial_readiness(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -296,6 +318,21 @@ class MigrationTests(unittest.TestCase):
         self.assertIn('requirements-yue2.lock', docker)
         self.assertEqual(next(p['image'] for p in fleet['pods'] if p['role'] == 'voice'),
                          next(p['image'] for p in fleet['pods'] if p['role'] == 'music'))
+
+    def test_launch_image_comes_only_from_attested_images_json(self):
+        # pod-fleet `image` is the build BASE (vast-fleet-images.yml); the launch
+        # image is the attested digest in deploy/vast/images.json. They must not be
+        # mixed up: same role set, and the planner reads images.json.
+        fleet = vast.shared.load_fleet()
+        images = json.loads((ROOT / 'deploy/vast/images.json').read_text())
+        roles = {p['role'] for p in fleet['pods'] + [fleet['visPod']]}
+        self.assertEqual(roles, set(images))
+        for role, ref in images.items():
+            self.assertRegex(ref, r'@sha256:[0-9a-f]{64}$', role)
+        plan = (ROOT / 'scripts/vast-fleet-plan.py').read_text()
+        self.assertIn("'image': attested_images[pod['role']]", plan)
+        self.assertNotIn("'image': pod['image']", plan)
+        self.assertIn('$commentImage', json.loads((ROOT / 'deploy/gpu/pod-fleet.json').read_text()))
 
     def test_verified_hf_file_is_reused_without_network(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -226,6 +226,8 @@ def main():
     args = parser.parse_args()
     fleet, models = fleet_module.load_fleet(), fleet_module.load_models()
     pods = fleet['pods'] + [fleet['visPod']]
+    # Launch identity is the attested image list, never a divergent copy in pod-fleet.json.
+    attested_images = json.loads((ROOT / 'deploy/vast/images.json').read_text())
 
     def fetch(pod):
         # Keep GUI execution and visual output near the European core. For
@@ -237,7 +239,7 @@ def main():
         batches = [search(q) for q in queries]
         offers = list({o['id']: o for batch in batches for o in batch}.values())
         candidates = [c for o in offers if (c := candidate(o, pod, fleet, models))]
-        return {'role': pod['role'], 'models': pod['models'], 'image': pod['image'],
+        return {'role': pod['role'], 'models': pod['models'], 'image': attested_images[pod['role']],
                 'requiredVramGiB': memory_required(pod, models),
                 'requiredRamGiB': pod['minRamPerGpu'], 'queries': queries,
                 'returnedOffers': len(offers), 'queryLimitReached': any(

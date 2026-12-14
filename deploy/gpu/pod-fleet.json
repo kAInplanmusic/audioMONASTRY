@@ -5,6 +5,7 @@
   "port": 8000,
   "cloudType": "COMMUNITY",
   "$comment": "Authoritative eight-role model and base-image inventory. Active GPU provider: deploy/gpu-provider.json. Hard total cap 8 EUR/h.",
+  "$commentImage": "pods[].image/visPod.image = Build-Basis fuer vast-fleet-images.yml (BASE_IMAGE), NICHT das Startimage. Gestartet wird ausschliesslich der attestierte Digest aus deploy/vast/images.json.",
   "$commentModels": "pods[].models + visPod.models sind die EINZIGEN residenten Auswahl-IDs. Verifizierte Revisionen/Handler im model_manifest.json. gpuPriority ist Hardware-Prioritaet, kein Model-Fallback.",
   "budget": {
     "maxEurPerHour": 8,
