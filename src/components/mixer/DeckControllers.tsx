@@ -47,6 +47,8 @@ export interface DeckSide {
   quant: boolean;
   /** Key Lock (Master Tempo) des Decks. */
   keyLock: boolean;
+  /** G3: Slip-Mode – Hot Cue halten, Loop, Scratch laufen im Hintergrund weiter. */
+  slip: boolean;
   page: PadPage;
   /** 16 Step-Tasten des Pad-Controllers. */
   steps: boolean[];
@@ -55,7 +57,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, slip: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -265,14 +267,17 @@ export function useDeckHandlers(p: DeckControllerProps) {
     });
   };
 
-  const hotCue = (i: number) => {
+  // G3: `event` nur von Tasten mit Halten (Slip); ohne Event = Antippen.
+  const hotCue = (i: number, event?: 'down' | 'up') => {
     if (disabled) return;
+    if (event === 'up') { if (ready()) deckPlayer.hotCueRelease(); return; }
     const raw = deckPlayer.getPosition();
     const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
     const act = hotCueClick(s.cues, i, { loaded: ready(), position: at });
     if (act.kind === 'set') set({ cues: act.cues });
     else if (act.kind === 'jump') {
-      audioEngine.deckSeek(p.side, act.position);
+      if (event === 'down' && s.slip) deckPlayer.hotCueHold(act.position);
+      else audioEngine.deckSeek(p.side, act.position);
       if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
     }
   };
@@ -301,7 +306,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
     else audioEngine.deckPlay(p.side);
   };
   const handlers: DeckActionHandlers = {
-    hotCue,
+    hotCue: (i) => hotCue(i),
     loopIn: () => putLoop(loopIn(s.loop, deckPlayer.getPosition())),
     loopOut: () => { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); },
     reloop,
@@ -313,6 +318,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
     tempo: (v) => { if (disabled) return; set({ pitch: v }); audioEngine.deckSetRate(p.side, rateFromPitch(v)); },
     playPause,
     keyLock: (on) => { if (on !== s.keyLock) set({ keyLock: on }); audioEngine.deckSetKeyLock(p.side, on); },
+    slip: (on) => { if (on !== s.slip) set({ slip: on }); audioEngine.deckSetSlipMode(p.side, on); },
   };
   // SYNC (E3): Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
   const sync = () => {
@@ -338,12 +344,15 @@ export function useDeckHandlers(p: DeckControllerProps) {
 const deckListeners: Record<'L' | 'R', Set<() => void>> = { L: new Set(), R: new Set() };
 function useDeckStatus(side: 'L' | 'R') {
   const deckPlayer = audioEngine.getDeckPlayer(side);
-  const read = () => ({ ready: deckPlayer.hasVoice(), playing: deckPlayer.getState().playing, sec: Math.floor(deckPlayer.getPosition()) });
+  const read = () => {
+    const slip = deckPlayer.getSlipPosition?.() ?? null;
+    return { ready: deckPlayer.hasVoice(), playing: deckPlayer.getState().playing, sec: Math.floor(deckPlayer.getPosition()), slipSec: slip === null ? -1 : Math.floor(slip) };
+  };
   const [st, setSt] = useState(read);
   useEffect(() => {
     const fn = () => setSt((prev) => {
       const n = read();
-      return n.ready === prev.ready && n.playing === prev.playing && n.sec === prev.sec ? prev : n;
+      return n.ready === prev.ready && n.playing === prev.playing && n.sec === prev.sec && n.slipSec === prev.slipSec ? prev : n;
     });
     deckListeners[side].add(fn);
     fn();
@@ -405,6 +414,12 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
     const deck = audioEngine.getDeckPlayer(p.side);
     if (deck.getState().keyLock !== keyLock) audioEngine.deckSetKeyLock(p.side, keyLock);
   }, [p.side, keyLock]);
+  // G3: Slip aus der Session (Halter schreibt) im Player herstellen.
+  const slip = p.s.slip === true;
+  useEffect(() => {
+    const deck = audioEngine.getDeckPlayer(p.side);
+    if ((deck.getState().slipMode === true) !== slip) audioEngine.deckSetSlipMode(p.side, slip);
+  }, [p.side, slip]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -420,7 +435,7 @@ function CdjSkin(p: DeckControllerProps) {
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
 
-  const { ready: deckReady, playing: deckPlaying, sec: deckSec } = useDeckStatus(p.side);
+  const { ready: deckReady, playing: deckPlaying, sec: deckSec, slipSec } = useDeckStatus(p.side);
   const shownPlaying = deckReady ? deckPlaying : playing;
   const secs = deckReady ? deckSec : audioEngine.getTransportSeconds();
 
@@ -441,7 +456,9 @@ function CdjSkin(p: DeckControllerProps) {
           <div><span>DECK BPM</span><b>{shownDeckBpm > 0 ? shownDeckBpm.toFixed(1) : '–'}</b></div>
           <div><span>BPM</span><b>{bpm.toFixed(1)}</b></div>
           <div><span>TONART</span><b data-testid={`deck-key-${p.side}`} title={p.keyMatch}>{p.keyText ?? '–'}</b></div>
-          <div><span>ZEIT</span><b>{Math.floor(secs / 60)}:{String(Math.floor(secs % 60)).padStart(2, '0')}</b></div>
+          <div><span>ZEIT</span><b>{Math.floor(secs / 60)}:{String(Math.floor(secs % 60)).padStart(2, '0')}</b>
+            {slipSec >= 0 ? <small data-testid={`deck-slip-${p.side}`} title="Slip: hier geht es nach der Aktion weiter" style={{ opacity: 0.6, marginLeft: 4 }}>
+              ↳{Math.floor(slipSec / 60)}:{String(slipSec % 60).padStart(2, '0')}</small> : null}</div>
         </div>
         <div className="am-hint" style={{ fontSize: 10 }}>{info[s.ch] ?? 'BPM/Tonart nach dem Laden'}{p.keyMatch ? <span data-testid={`deck-keymatch-${p.side}`}> · {p.keyMatch}</span> : null}</div>
       </div>
@@ -451,7 +468,10 @@ function CdjSkin(p: DeckControllerProps) {
         {'ABCDEFGH'.split('').map((l, i) => (
           <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
             title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
-            onClick={() => hotCue(i)}
+            onClick={s.slip ? undefined : () => hotCue(i)}
+            onPointerDown={s.slip ? (e) => { e.currentTarget.setPointerCapture?.(e.pointerId); hotCue(i, 'down'); } : undefined}
+            onPointerUp={s.slip ? () => hotCue(i, 'up') : undefined}
+            onPointerCancel={s.slip ? () => hotCue(i, 'up') : undefined}
             onDoubleClick={() => set({ cues: hotCueClear(s.cues, i) })}>{l}</button>
         ))}
       </div>
@@ -479,6 +499,8 @@ function CdjSkin(p: DeckControllerProps) {
         ))}
         <button type="button" disabled={disabled} className={s.quant ? 'am-on' : ''} aria-pressed={s.quant}
           title="Quantisieren: Hot Cues auf den nächsten Beat setzen" onClick={() => set({ quant: !s.quant })}>Q</button>
+        <button type="button" disabled={disabled} className={s.slip ? 'am-on' : ''} aria-pressed={s.slip}
+          title="Slip: Hot Cue halten, Loop und Scratch laufen im Hintergrund weiter" onClick={() => handlers.slip(!s.slip)}>SLIP</button>
       </div>
 
       {/* Gespeicherte Loops (G1): Session-Liste, nur Mixer-Halter */}

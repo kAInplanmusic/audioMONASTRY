@@ -15,6 +15,7 @@ const deck = {
 const engine = {
   getDeckPlayer: () => deck, getBeatGrid: () => null,
   deckPlay: vi.fn(), deckPause: vi.fn(), deckSetKeyLock: vi.fn((_s: string, on: boolean) => { state.keyLock = on; }),
+  deckSetSlipMode: vi.fn(),
   deckSeek: vi.fn(), deckBeatJump: vi.fn(), deckSetRate: vi.fn(), deckStopToCue: vi.fn(),
   triggerEvent: vi.fn(), play: vi.fn(), stop: vi.fn(), bindDeck: vi.fn(), getTransportSeconds: () => 0,
 };
@@ -60,6 +61,19 @@ describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
     expect(engine.deckPlay).not.toHaveBeenCalled();
     expect(engine.deckBeatJump).not.toHaveBeenCalled();
     expect(engine.deckSetKeyLock).not.toHaveBeenCalled();
+  });
+
+  it('G3 Slip: Halter schaltet per MIDI, Nicht-Halter nicht', () => {
+    const set = setup(false);
+    act(() => { applyMappedParameter('deck.L.slip', 1); });
+    expect(set).toHaveBeenCalledWith({ slip: true });
+    expect(engine.deckSetSlipMode).toHaveBeenCalledWith('L', true);
+    cleanup();
+    vi.clearAllMocks();
+    const set2 = setup(true);
+    act(() => { applyMappedParameter('deck.L.slip', 1); });
+    expect(set2).not.toHaveBeenCalled();
+    expect(engine.deckSetSlipMode).not.toHaveBeenCalled();
   });
 
   it('Key Lock aus der Session wird im Player hergestellt (z. B. nach Halterwechsel)', () => {
