@@ -125,6 +125,11 @@ export class PluginSettingsStore {
     for (const id of [...this.pending.keys()]) this.flush(id);
   }
 
+  /** Plugins mit bekanntem Stand. */
+  ids(): string[] {
+    return [...this.records.keys()];
+  }
+
   hasPending(pluginId: string): boolean {
     return this.pending.has(pluginId);
   }

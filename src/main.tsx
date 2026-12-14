@@ -39,6 +39,7 @@ import './core/voice/pluginCommandRegistry';
 import { trackError } from './utils/errorTracker';
 import { startDeviceLayoutWatch } from './hooks/useDeviceLayout';
 import { startPluginSettingsSync } from './utils/pluginSettings';
+import { startAutomationPlayback } from './utils/automationPlayback';
 import { startStudioStoreSync } from './utils/studioStoreSync';
 
 // DCT-118: Boot-Diagnostics + Auto-Logging – globale Fehler sichtbar machen
@@ -63,6 +64,7 @@ if (bootMode === 'member') {
   startDeviceLayoutWatch();
   // Beständige Plugins: Session-Stände der Plugins empfangen (vor dem ersten Join).
   startPluginSettingsSync();
+  startAutomationPlayback();
   // MONK-2026-11-06-001: Events (`sequencer:apply-patterns` aus SoundTerminal,
   // Legacy `monk:apply-patterns` aus Automation/Stresstest) an die Engine binden.
   // Genau ein Listener, der über `audioEngine.loadPatterns` schreibt - kein

@@ -98,6 +98,21 @@ export function flushPluginSettings(pluginId: string): void {
   store.flush(pluginId);
 }
 
+/** Plugins mit bekanntem Session-Stand (Automations-Wiedergabe). */
+export function knownPluginSettingsIds(): string[] {
+  return store.ids();
+}
+
+/**
+ * Automations-Wiedergabe: Stand lokal übernehmen (Halter-Terminal sieht/hört den
+ * Wert sofort) und zum Senden vormerken; nur Halter/Delegation (Store prüft).
+ */
+export function applyAutomationSettings(pluginId: string, settings: object): void {
+  if (!holderCheck(pluginId)) return;
+  store.write(pluginId, settings as PluginSettings);
+  notifyPlugin(pluginId);
+}
+
 /** Hält dieser Nutzer das Plugin gerade (zentraler Lock)? */
 export function isPluginSettingsHolder(pluginId: string): boolean {
   return holderCheck(pluginId);

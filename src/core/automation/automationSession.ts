@@ -39,16 +39,46 @@ export function timelineFromSettings(settings: unknown): AutomationTimeline {
   return timeline;
 }
 
+/** Wiedergabe-Angaben je Lane: an/aus und absolute 16tel-Position von Lane-Zeit 0. */
+export interface LanePlaybackMeta { enabled: boolean; startStep: number }
+export type AutomationSectionValue = { lanes: AutomationLane[]; playback: Record<string, LanePlaybackMeta> };
+
+/** Gespeicherte Wiedergabe-Angaben (`automation.playback`); fehlend = an, Start 0. */
+export function playbackMeta(settings: unknown): Record<string, LanePlaybackMeta> {
+  const section = isObj(settings) ? settings[AUTOMATION_SECTION] : null;
+  const raw = isObj(section) && isObj(section.playback) ? section.playback : {};
+  const out: Record<string, LanePlaybackMeta> = {};
+  for (const [id, v] of Object.entries(raw).slice(0, MAX_SESSION_LANES)) {
+    if (!isObj(v)) continue;
+    out[id] = { enabled: v.enabled !== false, startStep: fin(v.startStep) && v.startStep >= 0 ? v.startStep : 0 };
+  }
+  return out;
+}
+
 /** Bereichsinhalt für `writePluginSettings(id, …, { section: 'automation' })`. */
-export function automationSection(timeline: AutomationTimeline): { lanes: AutomationLane[] } {
-  return { lanes: timeline.listLanes().slice(0, MAX_SESSION_LANES).map((l) => ({ ...l, points: l.points.slice(0, MAX_LANE_POINTS) })) };
+export function automationSection(timeline: AutomationTimeline, meta: Record<string, LanePlaybackMeta> = {}): AutomationSectionValue {
+  const lanes = timeline.listLanes().slice(0, MAX_SESSION_LANES).map((l) => ({ ...l, points: l.points.slice(0, MAX_LANE_POINTS) }));
+  const playback: Record<string, LanePlaybackMeta> = {};
+  for (const l of lanes) playback[l.id] = meta[l.id] ?? { enabled: true, startStep: 0 };
+  return { lanes, playback };
 }
 
 /** Erfasste Lane in den gespeicherten Plugin-Stand übernehmen → neuer Bereich. */
-export function mergeCapturedLane(settings: unknown, lane: AutomationLane): { lanes: AutomationLane[] } {
+export function mergeCapturedLane(settings: unknown, lane: AutomationLane, startStep = 0): AutomationSectionValue {
   const timeline = timelineFromSettings(settings);
-  importCapturedLane(timeline, lane);
-  return automationSection(timeline);
+  const id = importCapturedLane(timeline, lane);
+  const meta = playbackMeta(settings);
+  meta[id] = { enabled: true, startStep: fin(startStep) && startStep >= 0 ? startStep : 0 };
+  return automationSection(timeline, meta);
+}
+
+/** Lane an/aus schalten → neuer Bereich (unbekannte Lane: null). */
+export function setLaneEnabled(settings: unknown, laneId: string, enabled: boolean): AutomationSectionValue | null {
+  const timeline = timelineFromSettings(settings);
+  if (!timeline.getLane(laneId)) return null;
+  const meta = playbackMeta(settings);
+  meta[laneId] = { ...(meta[laneId] ?? { startStep: 0 }), enabled };
+  return automationSection(timeline, meta);
 }
 
 /**

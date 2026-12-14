@@ -4,7 +4,7 @@ import { flushPluginSettings, isPluginSettingsHolder, readPluginSettings, writeP
 import { masterClock } from '../core/clock/MonastryMasterClock';
 import { SHARED_CLOCK_SECTION, localToServerMs, parseSharedClock, sharedClockPosition } from '../core/audio/live/sharedTransportClock';
 import {
-  AUTOMATION_SECTION, captureRangeToSteps, captureRejectionMessage, mergeCapturedLane, numericParameterPaths, type CaptureRange,
+  AUTOMATION_SECTION, captureRangeToSteps, playbackMeta, setLaneEnabled, timelineFromSettings, captureRejectionMessage, mergeCapturedLane, numericParameterPaths, type CaptureRange,
 } from '../core/automation/automationSession';
 
 /**
@@ -26,7 +26,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
       if (String(msg?.pluginId ?? '') !== pluginId || msg?.userId !== webRTCManager.userId || !msg?.lane) return;
       if (!isPluginSettingsHolder(pluginId)) return;
       try {
-        const section = mergeCapturedLane(readPluginSettings(pluginId), msg.lane);
+        const section = mergeCapturedLane(readPluginSettings(pluginId), msg.lane, Number(msg.startStep));
         writePluginSettings(pluginId, section, { section: AUTOMATION_SECTION });
         flushPluginSettings(pluginId);
         setMessage(`Automation für „${String(msg.lane.parameterId)}“ übernommen (${msg.lane.points?.length ?? 0} Punkte).`);
@@ -44,6 +44,17 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
   const params = useMemo(() => (open ? numericParameterPaths(readPluginSettings(pluginId)) : []), [open, pluginId]);
 
   if (!ownedByMe) return null;
+
+  const stored = open ? readPluginSettings(pluginId) : null;
+  const lanes = open ? timelineFromSettings(stored).listLanes() : [];
+  const meta = open ? playbackMeta(stored) : {};
+  const toggleLane = (laneId: string, enabled: boolean): void => {
+    const section = setLaneEnabled(readPluginSettings(pluginId), laneId, enabled);
+    if (!section) return;
+    writePluginSettings(pluginId, section, { section: AUTOMATION_SECTION });
+    flushPluginSettings(pluginId);
+    setMessage(null);
+  };
 
   const submit = (): void => {
     const clock = parseSharedClock(readPluginSettings('mixer', { section: SHARED_CLOCK_SECTION }));
@@ -85,6 +96,13 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
             </>
           )}
           <button type="button" className="am-tool" onClick={submit}>Übernehmen</button>
+          {lanes.map((l) => (
+            <label key={l.id}>
+              <input type="checkbox" checked={meta[l.id]?.enabled !== false}
+                onChange={(e) => toggleLane(l.id, e.target.checked)} />
+              {` Lane ${l.parameterId}`}
+            </label>
+          ))}
         </span>
       )}
       {message && <span role="status">{message}</span>}
