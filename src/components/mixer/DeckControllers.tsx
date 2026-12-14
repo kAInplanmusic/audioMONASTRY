@@ -77,6 +77,10 @@ export interface DeckControllerProps {
   tracks: TrackType[];
   titles: (MusicTrack | null)[];
   info: Record<number, string>;
+  /** F3: wirksame Tonart des Decks ("Am · 8A (+1)" oder "–"). */
+  keyText?: string;
+  /** F3: Verträglichkeit zum anderen Deck. */
+  keyMatch?: string;
   onLoad: (ch: number, t: MusicTrack) => void;
   bpm: number;
   setBpm: (v: number) => void;
@@ -436,9 +440,10 @@ function CdjSkin(p: DeckControllerProps) {
           <div><span>TEMPO</span><b>{s.pitch >= 0 ? '+' : ''}{pitchPercent(s.pitch).toFixed(1)}%</b></div>
           <div><span>DECK BPM</span><b>{shownDeckBpm > 0 ? shownDeckBpm.toFixed(1) : '–'}</b></div>
           <div><span>BPM</span><b>{bpm.toFixed(1)}</b></div>
+          <div><span>TONART</span><b data-testid={`deck-key-${p.side}`} title={p.keyMatch}>{p.keyText ?? '–'}</b></div>
           <div><span>ZEIT</span><b>{Math.floor(secs / 60)}:{String(Math.floor(secs % 60)).padStart(2, '0')}</b></div>
         </div>
-        <div className="am-hint" style={{ fontSize: 10 }}>{info[s.ch] ?? 'BPM/Tonart nach dem Laden'}</div>
+        <div className="am-hint" style={{ fontSize: 10 }}>{info[s.ch] ?? 'BPM/Tonart nach dem Laden'}{p.keyMatch ? <span data-testid={`deck-keymatch-${p.side}`}> · {p.keyMatch}</span> : null}</div>
       </div>
       
       {/* Hot Cues */}
@@ -560,6 +565,7 @@ function PadsSkin(p: DeckControllerProps) {
           <div><span>TEMPO</span><b data-testid={`pad-tempo-${p.side}`}>{s.pitch >= 0 ? '+' : ''}{pitchPercent(s.pitch).toFixed(1)}%</b></div>
           <div><span>DECK BPM</span><b>{shownDeckBpm > 0 ? shownDeckBpm.toFixed(1) : '–'}</b></div>
           <div><span>BPM</span><b>{bpm.toFixed(1)}</b></div>
+          <div><span>TONART</span><b data-testid={`pad-key-${p.side}`} title={p.keyMatch}>{p.keyText ?? '–'}</b></div>
         </div>
       </div>
       <div className="am-sixknobs">
