@@ -23,6 +23,7 @@ import { openAudioActionMenu } from './AudioActionMenuHost';
 import { musicToContent, sampleToContent } from '../core/audio/audioContent';
 import { controlBus } from '../core/events/ControlBus';
 import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 
 const ITEMS_PER_PAGE = 9;
 
@@ -35,6 +36,8 @@ interface BiblioPluginSettings {
   currentPage: number;
   musicPage: number;
 }
+
+const positivePage = (v: unknown): number => (typeof v === 'number' && Number.isInteger(v) && v >= 1 ? v : 1);
 
 function cloudRowToTrack(row: CloudMusicRow): MusicTrack {
   return { id: row.id, name: row.name, artist: row.artist, url: row.url, bpm: row.bpm ?? undefined };
@@ -148,8 +151,28 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
     saveFavorites(favorites);
   }, [favorites]);
 
+  // Offenes Terminal folgt dem Session-Stand (Undo/Redo, anderer Halter, KI).
+  // Der übernommene Stand wird gemerkt und nicht erneut geschrieben (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  useLivePluginSettings<Partial<BiblioPluginSettings>>('biblio', (s) => {
+    const next = {
+      folder: FOLDERS.some((f) => f.id === s.folder) ? (s.folder as FolderId) : 'all',
+      query: typeof s.query === 'string' ? s.query : '',
+      currentPage: positivePage(s.currentPage),
+      musicPage: positivePage(s.musicPage),
+    };
+    appliedRef.current = JSON.stringify(next);
+    setFolder(next.folder);
+    setQuery(next.query);
+    setCurrentPage(next.currentPage);
+    setMusicPage(next.musicPage);
+  });
+
   // Persist biblio settings to session state
   useEffect(() => {
+    const json = JSON.stringify({ folder, query, currentPage, musicPage });
+    if (json === appliedRef.current) return;
+    appliedRef.current = null;
     writePluginSettings('biblio', { folder, query, currentPage, musicPage });
   }, [folder, query, currentPage, musicPage]);
 
