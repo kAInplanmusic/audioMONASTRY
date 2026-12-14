@@ -111,7 +111,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 **Paket K – Stabilität und Plattform**
 - [ ] **[A] K1 Watchdog je Worklet – Rest:** NaN/Inf und Dauer-Clipping je V2-Quellkanal sind umgesetzt (`workletWatchdog.ts`, Bypass + einmalige Meldung an alle Session-Nutzer über `worklet-watchdog`). Offen: (a) Zeitbudget je Plugin – im Worklet fehlt ein brauchbarer Timer (`performance` nicht garantiert, `Date.now()` 1 ms); (b) übrige Worklets (Mastering, EQ usw.). Kanal→Plugin-Name in der Meldung und der Reset-Knopf „Wieder einschalten“ für Halter/Delegation (`watchdogNotice.ts`, Server-Ereignis `worklet-watchdog-reset`) sind umgesetzt.
-- [ ] **[A] K2 Browser-Testmatrix:** Playwright-Projekte für Chromium, Firefox, WebKit; Abweichungen (AudioWorklet, SharedArrayBuffer, WebMIDI, Ausgabegerätewahl) im UI ansagen.
+- [ ] **[A] K2 Browser-Testmatrix – Rest:** Projekte, Smoke (`tests/e2e/browserMatrix.spec.ts`) und UI-Hinweis (`src/core/platform/capabilities.ts`) umgesetzt; Chromium lokal grün. Offen: Firefox-/WebKit-Lauf (`E2E_BROWSERS=all`, siehe `docs/VERIFY_MATRIX.md`) erstmals ausführen und in CI einhängen.
 - [ ] **[A] K3 Tastaturkürzel – Rest:** Kern umgesetzt (`src/core/input/shortcuts.ts`, `src/hooks/useShortcuts.tsx`, „?“-Übersicht). Offen: Hot Cues/Loops nur im CDJ-Skin (Pads-/Lib-Skin ohne Deck-Handler); Hinweis bei verweigerter Aktion (heute stilles Ignorieren); Undo/Redo bleibt fokusgebunden je Rack-Plugin.
 
 ## 3. Backend-Main: der Weg eines Samples zur PA (Analyse 2026-11-19, R9-Reihenfolge Qualität > Funktion > Stabilität > Latenz)

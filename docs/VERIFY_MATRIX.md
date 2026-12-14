@@ -106,3 +106,20 @@ GPU-Abnahme kann den realen NVENC- und Inferenznachweis liefern.
 Neues Gate? Dann in derselben Änderung: (1) `package.json`-Skript anlegen, (2) in `verify`
 aufnehmen (oder hier begründen, warum nicht), (3) Zeile in Tabelle A/B, (4) kann es sich selbst
 überspringen, zusätzlich in `verify:summary` aufnehmen.
+
+## Browser-Matrix (TODO K2)
+
+`playwright.config.ts` erzeugt Projekte für `chromium`, `firefox`, `webkit`. Standard ist nur
+Chromium; Firefox/WebKit sind opt-in, damit Umgebungen ohne diese Browser nicht scheitern.
+Die Zusatzbrowser fahren nur `tests/e2e/browserMatrix.spec.ts` (App-Shell lädt, Fähigkeits-Hinweis
+aus `src/core/platform/capabilities.ts` entspricht der Engine: AudioWorklet, SharedArrayBuffer/
+crossOriginIsolated, WebMIDI, Ausgabegerätewahl `setSinkId`, OffscreenCanvas).
+
+| Lauf | Befehl |
+|---|---|
+| Nur Chromium (Standard) | `npx playwright test tests/e2e/browserMatrix.spec.ts --project=chromium` |
+| Alle drei Engines | `npx playwright install firefox webkit` (einmalig), dann `E2E_BROWSERS=all npx playwright test tests/e2e/browserMatrix.spec.ts` |
+| Auswahl | `E2E_BROWSERS=chromium,webkit npx playwright test tests/e2e/browserMatrix.spec.ts` |
+| Vorinstallierter Chromium mit abweichender Build-Nummer | zusätzlich `E2E_CHROMIUM_PATH=/pfad/zu/chrome-headless-shell` |
+
+Automatisch läuft die Matrix nirgends (wie die übrigen E2E-Specs).
