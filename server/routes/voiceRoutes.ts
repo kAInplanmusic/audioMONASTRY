@@ -524,6 +524,23 @@ function buildMusicGenRequest(data: {
   return { clean, duration, parameters: { max_new_tokens: maxTokens }, styleClean, bpmClean, inputs };
 }
 
+/**
+ * YuE2 (song-Rolle) liest `style` (Genre-/Stimm-Tags) und `lyrics` mit
+ * Abschnittsmarken ([verse]/[chorus]/...); ohne `lyrics` lehnt der Handler
+ * (handlers_fleet2026.yue2_song) jeden Auftrag ab. Der Prompt wird deshalb als
+ * eigener [verse]-Abschnitt uebergeben, sofern er nicht schon Marken enthaelt.
+ */
+export function buildYue2RoleInput(data: { clean: string; styleClean: string; bpmClean: number; duration: number }) {
+  const tags = [data.styleClean, data.bpmClean ? `${data.bpmClean} bpm` : ''].filter(Boolean).join(' ');
+  const lyrics = /^\s*\[[a-z -]+\]/i.test(data.clean) ? data.clean : `[verse]\n${data.clean}`;
+  return { style: tags || data.clean.slice(0, 200), lyrics, durationSeconds: data.duration };
+}
+
+function songRoleInput(build: ReturnType<typeof buildMusicGenRequest>): Record<string, unknown> {
+  if (roleTaskModel('song') === 'yue2-3b') return buildYue2RoleInput(build);
+  return { prompt: build.inputs, durationSeconds: build.duration };
+}
+
 // ===========================================================================
 // soundMONK: Server-AI-Generierung (MusicGen/Runtime) – Browser-Fallback lokal
 // ===========================================================================
@@ -620,7 +637,8 @@ export function registerVoiceRoutes(app: Express): void {
       return res.status(400).json({ error: parsedSong.error.issues[0]?.message ?? 'invalid payload' });
     }
     const { prompt, model, durationSeconds, style, bpm } = parsedSong.data;
-    const { clean, duration, inputs } = buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
+    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
+    const { clean, duration, inputs } = songRequest;
     if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
     // DA-2026-10-17-013: Override gilt (Allowlist); fremdes Modell -> Runtime-Weg.
     // Zuerst pruefen: ungueltiges Modell = 400, nicht 503.
@@ -636,7 +654,7 @@ export function registerVoiceRoutes(app: Express): void {
         'song',
         runtimeModel,
         { prompt: inputs, maxDuration: duration },
-        { prompt: inputs, durationSeconds: duration },
+        songRoleInput(songRequest),
         240_000,
         allowRole,
       );
@@ -708,8 +726,8 @@ export function registerVoiceRoutes(app: Express): void {
       return res.status(400).json({ error: parsedSongGen.error.issues[0]?.message ?? 'invalid payload' });
     }
     const { prompt, model, durationSeconds, style, bpm } = parsedSongGen.data;
-    const { clean, duration, styleClean, bpmClean, inputs } =
-      buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
+    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
+    const { clean, duration, styleClean, bpmClean, inputs } = songRequest;
     if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
 
     const acePrompt = [clean, styleClean].filter(Boolean).join(', ');
@@ -765,7 +783,7 @@ export function registerVoiceRoutes(app: Express): void {
           'song',
           runtimeModel,
           { prompt: inputs, maxDuration: duration },
-          { prompt: inputs, durationSeconds: duration },
+          songRoleInput(songRequest),
           240_000,
           allowRole,
         );

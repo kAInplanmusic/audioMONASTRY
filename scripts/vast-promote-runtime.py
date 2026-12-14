@@ -12,6 +12,23 @@ import ssl
 import urllib.request
 
 MANIFEST = Path(__file__).resolve().parents[1] / 'services/audiomonastry-ai-runtime/model_manifest.json'
+FLEET = Path(__file__).resolve().parents[1] / 'deploy/gpu/pod-fleet.json'
+
+
+def expected_inventory():
+    """Role -> {model id: (repository, revision)} from pod-fleet.json and the manifest."""
+    fleet = json.loads(FLEET.read_text())
+    models = {m['id']: m for m in json.loads(MANIFEST.read_text())['models']}
+    return {pod['role']: {mid: (models[mid]['repository'], models[mid]['revision']) for mid in pod['models']}
+            for pod in fleet['pods'] + [fleet['visPod']]}
+
+
+def check_inventory(role, payload, expected):
+    """The role must report exactly its pinned resident models as loaded, nothing more."""
+    loaded = {m.get('id'): (m.get('repository'), m.get('revision'))
+              for m in payload.get('models', []) if m.get('loaded')}
+    if loaded != expected[role]:
+        raise RuntimeError('Loaded model inventory differs from manifest for role ' + role + '; no application cutover')
 
 
 def promote(state_dir, app_env, ca_dir):
@@ -25,8 +42,14 @@ def promote(state_dir, app_env, ca_dir):
     entries = dict(line.split('=', 1) for line in (state_dir / 'runtime.env').read_text().splitlines() if '=' in line)
     if entries.get('AI_GPU_PROVIDER') != 'vast':
         raise RuntimeError('Not a Vast runtime environment')
-    for item in state['instances'].values():
+    expected = expected_inventory()
+    if set(state['instances']) != set(expected):
+        raise RuntimeError('Recorded instances do not match the eight fleet roles')
+    for role, item in state['instances'].items():
         ctx = ssl.create_default_context(cafile=item['cert'])
+        models_req = urllib.request.Request(item['url'] + '/models', headers={'Authorization': 'Bearer ' + entries['AI_POD_TOKEN']})
+        with urllib.request.urlopen(models_req, context=ctx, timeout=30) as response:
+            check_inventory(role, json.load(response), expected)
         req = urllib.request.Request(item['url'] + '/ready', headers={'Authorization': 'Bearer ' + entries['AI_POD_TOKEN']})
         with urllib.request.urlopen(req, context=ctx, timeout=30) as response:
             if response.status != 200:
