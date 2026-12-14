@@ -7,6 +7,7 @@ import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { planMonitorRouting } from '../src/core/audio/monitorRouting';
 import type { IProcessingContext } from '../src/core/audio/types';
+import { MacroLatch } from '../src/core/mixer/macroCurves';
 import { mainProcessorActive, monitorSendEffectState } from '../src/core/audio/monitorSendState';
 
 const SR = 48000;
@@ -17,37 +18,39 @@ const tone = (b: number, i: number): number => 0.2 * Math.sin((2 * Math.PI * 330
 const ctxAt = (b: number): IProcessingContext => ({ sampleRate: SR, bufferSize: BLOCK, quantum: BLOCK / SR, currentTime: (b * BLOCK) / SR });
 
 /** Rendert den Monitor; liefert die Main-Summe (vor Master-Kette) und den Cue-Bus. */
-function renderMonitor(setup: (g: V2MonitorGraph) => void) {
+function renderMonitor(setup: (g: V2MonitorGraph) => void, perBlock?: (g: V2MonitorGraph, b: number) => void) {
   const g = new V2MonitorGraph(SR, BLOCK);
   setup(g);
-  const sum: number[] = [], cue: number[] = [], main: number[] = [];
+  const sum: number[] = [], sumR: number[] = [], cue: number[] = [], main: number[] = [];
   for (let b = 0; b < BLOCKS; b++) {
+    perBlock?.(g, b);
     const buf = new Float32Array(BLOCK);
     for (let i = 0; i < BLOCK; i++) buf[i] = tone(b, i);
     g.setSourceBuffer('channel1', [buf]);
     const r = g.render(ctxAt(b));
     sum.push(...g.mainBus.outputs[0].buffer![0]);
+    sumR.push(...g.mainBus.outputs[0].buffer![1]);
     cue.push(...(r.cue?.[0] ?? new Float32Array(BLOCK)));
     main.push(...(r.main?.[0] ?? new Float32Array(BLOCK)));
   }
-  return { sum, cue, main };
+  return { sum, sumR, cue, main };
 }
 
-/** Backend-Main mit derselben Post-Pan-Quelle (Monitor-Pan Mitte = cos(π/4)). */
-function renderBackend(deskSend: number, macro: number) {
+/** Backend-Main mit derselben Quelle (gleiches Pan-Gesetz, kein Ausgleich nötig). */
+function renderBackend(deskSend: number, macro: number | ((b: number) => { fxMacro: number; fxLock: boolean }), pan = 0, effect = true) {
   const p = new BackendMainProcessors(SR);
-  const k = Math.cos(Math.PI / 4);
-  const out: number[] = [];
+  const out: number[] = [], outR: number[] = [];
   for (let b = 0; b < BLOCKS; b++) {
     const src = new Float32Array(BLOCK * 2);
-    for (let i = 0; i < BLOCK; i++) { const v = Math.fround(Math.fround(tone(b, i)) * Math.fround(k)); src[2 * i] = v; src[2 * i + 1] = v; }
+    for (let i = 0; i < BLOCK; i++) { const v = Math.fround(tone(b, i)); src[2 * i] = v; src[2 * i + 1] = v; }
+    const m = typeof macro === 'function' ? macro(b) : { fxMacro: macro, fxLock: false };
     const r = p.process(new Map([['drop', src]]), {
-      mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, deskSend } }, fxMacro: macro, buildMacro: 0, fxLock: false } },
-      effect: { active: true, epoch: 1, parameters: FX },
+      mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan, filter: 0, deskSend } }, fxMacro: m.fxMacro, buildMacro: 0, fxLock: m.fxLock } },
+      ...(effect ? { effect: { active: true, epoch: 1, parameters: FX } } : {}),
     });
-    for (let i = 0; i < BLOCK; i++) out.push(r[2 * i]);
+    for (let i = 0; i < BLOCK; i++) { out.push(r[2 * i]); outR.push(r[2 * i + 1]); }
   }
-  return out;
+  return Object.assign(out, { right: outR });
 }
 
 const rms = (x: number[]): number => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / Math.max(1, x.length));
@@ -122,11 +125,10 @@ describe('TODO 2.1 · Send-Zustand aus der Session (wie Backend-Main)', () => {
     expect(s.sourceSends[0]).toBe(0.5);
     const mon = renderMonitor((g) => g.setSendEffect(s.active, s.params, s.sourceSends));
     const p = new BackendMainProcessors(SR);
-    const k = Math.cos(Math.PI / 4);
     let maxDiff = 0;
     for (let b = 0; b < BLOCKS; b++) {
       const src = new Float32Array(BLOCK * 2);
-      for (let i = 0; i < BLOCK; i++) { const v = Math.fround(Math.fround(tone(b, i)) * Math.fround(k)); src[2 * i] = v; src[2 * i + 1] = v; }
+      for (let i = 0; i < BLOCK; i++) { const v = Math.fround(tone(b, i)); src[2 * i] = v; src[2 * i + 1] = v; }
       const r = p.process(new Map([['drop', src]]), {
         mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, sendEffect: 0.5 } }, fxMacro: 0, buildMacro: 0, fxLock: false } },
         effect: { active: true, epoch: 1, parameters: FX },
@@ -134,5 +136,61 @@ describe('TODO 2.1 · Send-Zustand aus der Session (wie Backend-Main)', () => {
       for (let i = 0; i < BLOCK; i++) maxDiff = Math.max(maxDiff, Math.abs(mon.sum[b * BLOCK + i] - r[2 * i]));
     }
     expect(maxDiff).toBeLessThan(1e-5);
+  });
+});
+
+describe('Betreiber 2026-12-14 · Monitor klingt wie PA (Pan-Gesetz, FX LOCK)', () => {
+  const maxAbs = (a: number[], b: number[]): number => a.reduce((m, v, i) => Math.max(m, Math.abs(v - b[i])), 0);
+
+  it.each([0, -1, 1, -0.5, 0.5])('Pan %s: Monitor = Backend-Main (L und R, ohne Effekt)', (pan) => {
+    const mon = renderMonitor((g) => (g as unknown as { pans: Map<string, { pan: { setValue(v: number): void } }> }).pans.get('channel1')!.pan.setValue(pan));
+    const be = renderBackend(0, 0, pan, false);
+    expect(maxAbs(mon.sum, be)).toBeLessThan(1e-6);
+    expect(maxAbs(mon.sumR, be.right)).toBeLessThan(1e-6);
+  });
+
+  it('Pan Mitte = Einheit (L = R = Quelle)', () => {
+    const mon = renderMonitor(() => undefined);
+    for (let i = 0; i < BLOCK * 4; i++) {
+      const v = Math.fround(tone(Math.floor(i / BLOCK), i % BLOCK));
+      expect(mon.sum[i]).toBeCloseTo(v, 7);
+      expect(mon.sumR[i]).toBeCloseTo(v, 7);
+    }
+  });
+
+  it('FX LOCK friert Makro 2 im Monitor exakt wie im Backend-Main ein und zieht nach', () => {
+    // Makro 0,8 → Lock → Makro 0,1 (gesperrt) → Entsperren (nachziehen).
+    const seq = (b: number) => ({ fxMacro: b < 10 ? 0.8 : 0.1, fxLock: b >= 5 && b < 25 });
+    const be = renderBackend(0.5, seq);
+    const latch = new MacroLatch('fx');
+    const mon = renderMonitor((g) => { g.setChannelSend('channel1', 0.5); g.setSendEffect(true, FX); }, (g, b) => {
+      const m = seq(b);
+      if (latch.update(m.fxMacro, m.fxLock)) g.setSendMacro(latch.applied);
+    });
+    expect(maxAbs(mon.sum, be)).toBeLessThan(1e-5);
+    // Gegenprobe: ohne Lock weicht der Monitor im gesperrten Bereich ab.
+    const free = renderBackend(0.5, (b) => ({ fxMacro: seq(b).fxMacro, fxLock: false }));
+    expect(maxAbs(free, be)).toBeGreaterThan(1e-4);
+  });
+
+  it('MacroLatch: erster Wert gilt auch gesperrt, Build-Makro ebenso', () => {
+    const l = new MacroLatch('build');
+    expect(l.update(0.9, true)).toBe(true);
+    expect(l.update(0.1, true)).toBe(false);
+    expect(l.applied).toBe(0.9);
+    expect(l.update(0.1, false)).toBe(true);
+    l.reset();
+    expect(Number.isNaN(l.applied)).toBe(true);
+  });
+
+  it('Backend-Main Standardwerte bitgleich zum festen Referenzpfad (Pan linear, Mitte 1)', () => {
+    for (const pan of [0, 0.5, -0.5]) {
+      const be = renderBackend(0, 0, pan, false);
+      for (let b = 0; b < BLOCKS; b++) for (let i = 0; i < BLOCK; i++) {
+        const v = Math.fround(tone(b, i));
+        expect(be[b * BLOCK + i]).toBe(Math.fround(v * (pan > 0 ? 1 - pan : 1)));
+        expect(be.right[b * BLOCK + i]).toBe(Math.fround(v * (pan < 0 ? 1 + pan : 1)));
+      }
+    }
   });
 });

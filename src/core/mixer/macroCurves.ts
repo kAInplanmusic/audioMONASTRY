@@ -75,3 +75,24 @@ export function shouldApplyMacro(
   if (macro !== 'flt' && fxLock) return false;
   return value !== lastApplied;
 }
+
+/**
+ * FX-LOCK-Riegel für Makro 2/3, gemeinsam für Backend-Main und lokalen Monitor
+ * (MixerDesk). Erster Wert nach `reset()` wird immer übernommen (auch bei
+ * gesperrtem Lock); danach friert FX LOCK den zuletzt angewendeten Wert ein,
+ * nach dem Entsperren wird nachgezogen. Allokationsfrei.
+ */
+export class MacroLatch {
+  applied = Number.NaN;
+  constructor(readonly macro: 'fx' | 'build') {}
+  /** Liefert true, wenn sich der angewendete Wert geändert hat. */
+  update(value: number, fxLock: boolean): boolean {
+    if (Number.isNaN(this.applied) || shouldApplyMacro(this.macro, fxLock, value, this.applied)) {
+      const changed = !Object.is(this.applied, value);
+      this.applied = value;
+      return changed;
+    }
+    return false;
+  }
+  reset(): void { this.applied = Number.NaN; }
+}

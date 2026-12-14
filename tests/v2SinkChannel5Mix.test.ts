@@ -368,9 +368,10 @@ describe('P1-010 · Block-Offset: aufeinanderfolgende Bloecke ohne Ueberlauf', (
     // ueber die Bloecke (kein Aufsummieren), der Sprung an der Blockgrenze
     // bleibt im Rahmen eines 128-Sample-Fensters.
     const steadyPeaks = session.pre.slice(SETTLE, 18).map((b) => peakOf([b]));
-    // Obergrenze = itSynth-Peak (0.434) + SFZ-DC (0.139) = 0.573; Aufsummieren
+    // Obergrenze = (itSynth-Peak 0.434 + SFZ-DC 0.139)·√2 ≈ 0.81 (Pan-Mitte seit
+    // 2026-12-14 linear = 1 wie Backend-Main, vorher 0,707); Aufsummieren
     // ueber Bloecke wuerde diese Grenze sofort reissen.
-    expect(Math.max(...steadyPeaks)).toBeLessThan(0.6);
+    expect(Math.max(...steadyPeaks)).toBeLessThan(0.6 * Math.SQRT2);
     expect(Math.min(...steadyPeaks)).toBeGreaterThan(0.2);
 
     // Der Uebergang Block k → k+1 ist stetig (kein Rest des Vorgaengerblocks,
@@ -378,8 +379,8 @@ describe('P1-010 · Block-Offset: aufeinanderfolgende Bloecke ohne Ueberlauf', (
     expect(maxBoundaryJump(session.pre, SETTLE, 18)).toBeLessThan(0.05);
     // Ueber den Step-Onset hinweg gibt es einen echten Sprung (neue Stimme),
     // aber keinen Pegelausreisser ueber die Summe hinaus.
-    expect(peakOf(session.pre.slice(SETTLE, 18))).toBeLessThan(0.6);
-    expect(peakOf(session.pre.slice(18))).toBeLessThan(0.95);
+    expect(peakOf(session.pre.slice(SETTLE, 18))).toBeLessThan(0.6 * Math.SQRT2);
+    expect(peakOf(session.pre.slice(18))).toBeLessThan(0.95 * Math.SQRT2);
   });
 
   it('nach Note-Off klingt channel5 wirklich aus (kein haengenbleibender Scratch)', () => {

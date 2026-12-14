@@ -14,7 +14,8 @@ function render(graph: V2MonitorGraph, blocks = 40): number[] {
   const out: number[] = [];
   for (let b = 0; b < blocks; b++) {
     const buf = new Float32Array(BLOCK);
-    for (let i = 0; i < BLOCK; i++) buf[i] = 0.1 * Math.sin((2 * Math.PI * 1000 * (b * BLOCK + i)) / SR);
+    // Pegel wie vor dem linearen Pan-Gesetz (Mitte = 1, früher 0,707): 0,1·cos(π/4) am Bus.
+    for (let i = 0; i < BLOCK; i++) buf[i] = 0.1 * Math.SQRT1_2 * Math.sin((2 * Math.PI * 1000 * (b * BLOCK + i)) / SR);
     graph.setSourceBuffer('channel1', [buf]);
     const ctx: IProcessingContext = { sampleRate: SR, bufferSize: BLOCK, quantum: BLOCK / SR, currentTime: (b * BLOCK) / SR };
     const r = graph.render(ctx);
