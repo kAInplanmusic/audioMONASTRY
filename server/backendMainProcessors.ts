@@ -4,7 +4,8 @@ import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
-import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet, shouldApplyMacro } from '../src/core/mixer/macroCurves';
+import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
+import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet, MacroLatch } from '../src/core/mixer/macroCurves';
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
@@ -56,8 +57,8 @@ export class BackendMainProcessors {
   private readonly masterFilter: SmoothedSwitchFilter;
   private effect = new EffectNode('backend-effect');
   /** TODO 2.1: Makro 2/3 des mixerMONK, zuletzt angewendete Werte (FX LOCK friert ein; NaN = kein Pult). */
-  private fxMacroApplied = Number.NaN;
-  private buildMacroApplied = Number.NaN;
+  private readonly fxMacroLatch = new MacroLatch('fx');
+  private readonly buildMacroLatch = new MacroLatch('build');
   /** Makro 3: dieselbe Build-up-Kette wie der lokale Monitor (HQ-Hall → Effekt), vorab angelegt. */
   private readonly buildReverb = new HqReverbNode('backend-build-reverb');
   private readonly buildFx = new EffectNode('backend-build-fx');
@@ -152,14 +153,13 @@ export class BackendMainProcessors {
     const mixer = record(snapshot.mixer?.parameters.sources);
     // TODO 2.1: Makro 2/3 + FX LOCK (nur mit Mixer-Halter; `shouldApplyMacro` wie am lokalen Monitor).
     const desk = snapshot.mixer?.active ? snapshot.mixer.parameters : null;
-    if (!desk) { this.fxMacroApplied = Number.NaN; this.buildMacroApplied = Number.NaN; } else {
+    if (!desk) { this.fxMacroLatch.reset(); this.buildMacroLatch.reset(); } else {
       const lock = desk.fxLock === true;
-      const fxValue = number(desk.fxMacro, Number.NaN, 0, 1), buildValue = number(desk.buildMacro, Number.NaN, 0, 1);
-      if (Number.isNaN(this.fxMacroApplied) || shouldApplyMacro('fx', lock, fxValue, this.fxMacroApplied)) this.fxMacroApplied = fxValue;
-      if (Number.isNaN(this.buildMacroApplied) || shouldApplyMacro('build', lock, buildValue, this.buildMacroApplied)) this.buildMacroApplied = buildValue;
+      this.fxMacroLatch.update(number(desk.fxMacro, Number.NaN, 0, 1), lock);
+      this.buildMacroLatch.update(number(desk.buildMacro, Number.NaN, 0, 1), lock);
     }
     // Makro 2 skaliert nur die Pult-Sends (`deskSend`); effectMONK-Return und andere Sends bleiben.
-    const deskSendLevel = Number.isNaN(this.fxMacroApplied) ? 0 : fxMacroWet(this.fxMacroApplied);
+    const deskSendLevel = Number.isNaN(this.fxMacroLatch.applied) ? 0 : fxMacroWet(this.fxMacroLatch.applied);
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
@@ -198,7 +198,7 @@ export class BackendMainProcessors {
       const fxs = this.ramp(`send:${id}`, Math.min(1, number(settings.sendEffect, 0, 0, 1) + number(settings.deskSend, 0, 0, 1) * deskSendLevel), n);
       const spatial = number(settings.sendSpatial, 0, 0, 1);
       for (let i = 0; i < n; i++) {
-        const l = channels[0][i] * gains[i] * (pans[i] > 0 ? 1 - pans[i] : 1), r = channels[1][i] * gains[i] * (pans[i] < 0 ? 1 + pans[i] : 1);
+        const l = channels[0][i] * gains[i] * panGainLeft(pans[i]), r = channels[1][i] * gains[i] * panGainRight(pans[i]);
         dry[0][i] += l; dry[1][i] += r;
         effectBus[0][i] += l * fxs[i]; effectBus[1][i] += r * fxs[i];
         spatialBus[0][i] += l * spatial; spatialBus[1][i] += r * spatial;
@@ -242,7 +242,7 @@ export class BackendMainProcessors {
     const macro = filterMacro(snapshot.mixer?.active ? number(snapshot.mixer.parameters.masterFilter, 0, -1, 1) : 0);
     this.masterFilter.process(dry[0], dry[1], n, macro.kind, macro.kind === 'bypass' ? 0 : macro.cutoffHz);
     // Makro 3 (> 0,5): Build-up-Kette auf der Summe, über 5 ms eingeblendet; aus = bitgleicher Bypass.
-    const buildWet = this.ramp('mixer:build', buildMacroActive(this.buildMacroApplied) ? 1 : 0, n);
+    const buildWet = this.ramp('mixer:build', buildMacroActive(this.buildMacroLatch.applied) ? 1 : 0, n);
     if (buildWet[0] > 0 || buildWet[n - 1] > 0) {
       if (this.buildBus[0].length !== n) this.buildBus = stereo(n);
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.buildBus[ch][i] = dry[ch][i];

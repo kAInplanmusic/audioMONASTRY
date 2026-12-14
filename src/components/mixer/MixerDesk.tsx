@@ -21,7 +21,7 @@
  * - ▶/■ der Plugin-Streifen (Session, `pluginTransport.ts`) setzt dieses Gerät
  *   um: ■ = Kanal stumm, ▶ = Kanal offen und einmal anspielen.
  */
-import { buildMacroActive, shouldApplyMacro } from '../../core/mixer/macroCurves';
+import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
@@ -357,23 +357,23 @@ export const MixerDesk = React.memo(function MixerDesk() {
     }
   }, [s.macros.flt, s.fxLock]);
 
-  const macroFxRef = useRef(s.macros.fx);
+  // Makro 2/3 + FX LOCK: derselbe Riegel wie im Backend-Main (`MacroLatch`), damit
+  // der Monitor des Halters exakt wie die PA einfriert und nachzieht.
+  const macroFxLatch = useRef(new MacroLatch('fx'));
   useEffect(() => {
     if (!webRTCManager.isMainOutOwner) return;
-    if (shouldApplyMacro('fx', s.fxLock, s.macros.fx, macroFxRef.current)) {
-      // Master FX Level ändern (Reverb/Delay Returns)
-      audioEngine.setMasterEffectLevel(s.macros.fx);
-      macroFxRef.current = s.macros.fx;
+    if (macroFxLatch.current.update(s.macros.fx, s.fxLock)) {
+      // Makro 2: skaliert die Pult-Sends (wie Backend-Main)
+      audioEngine.setMasterEffectLevel(macroFxLatch.current.applied);
     }
   }, [s.macros.fx, s.fxLock]);
 
-  const macroBuildRef = useRef(s.macros.build);
+  const macroBuildLatch = useRef(new MacroLatch('build'));
   useEffect(() => {
     if (!webRTCManager.isMainOutOwner) return;
-    if (shouldApplyMacro('build', s.fxLock, s.macros.build, macroBuildRef.current)) {
+    if (macroBuildLatch.current.update(s.macros.build, s.fxLock)) {
       // Build-up: Hall + FX
-      audioEngine.applyBuildUp(buildMacroActive(s.macros.build));
-      macroBuildRef.current = s.macros.build;
+      audioEngine.applyBuildUp(buildMacroActive(macroBuildLatch.current.applied));
     }
   }, [s.macros.build, s.fxLock]);
 

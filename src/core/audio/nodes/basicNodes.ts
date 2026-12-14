@@ -7,6 +7,7 @@ import { AudioParameter, AudioPort } from '../AudioGraph';
 import { ensureBufferSet, SilenceBuffer } from '../PortBuffers';
 import { Stereo21Crossover } from '../../output/crossover';
 import type { IAudioNode, IProcessingContext } from '../types';
+import { panGainLeft, panGainRight } from '../../mixer/panLaw';
 
 /**
  * Wiederverwendetes Ergebnis von `prepareProcess()` (RT-AUDIT-P0-002: vorher
@@ -154,9 +155,12 @@ export class GainNode extends BaseNode {
 
 export class StereoPanNode extends BaseNode {
   readonly pan: AudioParameter;
+  /** 'equal-power' (Standard, Studio-Graphen) oder 'balance' (Backend-Main-Gesetz, `panLaw.ts`). */
+  readonly law: 'equal-power' | 'balance';
 
-  constructor(id: string, pan = 0) {
+  constructor(id: string, pan = 0, law: 'equal-power' | 'balance' = 'equal-power') {
     super(id, 'pan', 1, 1);
+    this.law = law;
     this.pan = new AudioParameter('pan', -1, 1, pan);
     this.parameters.push(this.pan);
   }
@@ -168,8 +172,8 @@ export class StereoPanNode extends BaseNode {
     const out = this.ensureOutput(Math.max(2, input.length), len);
     const p = Math.max(-1, Math.min(1, this.pan.getValueAtTime(ctx.currentTime)));
     const theta = (p + 1) * Math.PI / 4;
-    const lg = Math.cos(theta);
-    const rg = Math.sin(theta);
+    const lg = this.law === 'balance' ? panGainLeft(p) : Math.cos(theta);
+    const rg = this.law === 'balance' ? panGainRight(p) : Math.sin(theta);
     const left = input[0] ?? this.silence.get(len);
     const right = input[1] ?? input[0] ?? this.silence.get(len);
     // Kanaele ab 2 bleiben (wie frueher beim frischen Pool-Puffer) still.

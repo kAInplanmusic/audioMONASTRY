@@ -5,7 +5,7 @@
  * Abhörweg aus dem V1-Monitor-System:
  *
  *   Source → DJ-Filter ─┬→ CueGain(track) → CueBus (pre-fader, PFL)
- *                       └→ Gain(dB) → StereoPan → MainBus (Master)
+ *                       └→ Gain(dB) → StereoPan (linear wie Backend) → MainBus
  *
  *   DJ-Filter: Mitte = Bypass (Puffer bitgleich durchgereicht), sonst Biquad
  *   ohne Latenz; wie am DJ-Pult vor Fader und Cue-Abgriff.
@@ -185,7 +185,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
       const filter = new DjChannelFilterNode(`filter:${track}`);
       const gain = new GainNode(`gain:${track}`, 1);
-      const pan = new StereoPanNode(`pan:${track}`, 0);
+      // Pan-Gesetz wie Backend-Main/PA (linear, Mitte = Einheit; `src/core/mixer/panLaw.ts`).
+      const pan = new StereoPanNode(`pan:${track}`, 0, 'balance');
       const cueGain = new GainNode(`cue-gain:${track}`, 1);
       this.graph.addNode(source);
       this.graph.addNode(filter);
