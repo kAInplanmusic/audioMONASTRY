@@ -293,18 +293,7 @@ function registerDefaultVoiceCommands(): void {
     }
   }, ['preset', 'master', 'mastering']);
 
-  voiceControlService.registerPluginCommand('master', 'shift_gain', async ({ intent }) => {
-    const [settings, { shiftEqGains }] = await Promise.all([
-      import('../../utils/pluginSettings'),
-      import('../audio/eqGainShift'),
-    ]);
-    if (!settings.isPluginSettingsHolder('master')) throw new Error('masterMONK zuerst selbst übernehmen.');
-    const section = { section: 'backendMain' };
-    const saved = settings.readPluginSettings<{ bands?: number[] }>('master', section);
-    const bands = shiftEqGains(saved?.bands ?? [], String(intent.parameters.bands), Number(intent.parameters.deltaDb), 12, 24);
-    settings.writePluginSettings('master', { ...saved, bands }, section);
-    settings.flushPluginSettings('master');
-  });
+  // TODO 2.4 C2 Rest: „Master EQ“ ist eqMONK (Haupt-EQ der PA); masterMONK hat kein shift_gain mehr.
 
   // recordMONK = recordingMONK.
   voiceControlService.registerPluginCommand('record', 'start', async () => {

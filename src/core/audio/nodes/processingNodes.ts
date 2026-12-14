@@ -174,6 +174,8 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   private readonly coeffGain: Float64Array;
   /** 1 = Band ist bei 0 dB exakt transparent und wird im Sample-Loop übersprungen. */
   private readonly bandFlat: Uint8Array;
+  /** TODO 2.4 C2 Rest: Güte je Band (Start = Spec-Güte), per `setBandQ` änderbar. */
+  private readonly bandQ: Float64Array;
   private coeffSampleRate = Number.NaN;
   /**
    * TODO 2.4 B3: Vorpegel vor den Bändern (linear). Zielwert und aktueller
@@ -208,6 +210,19 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       Array.from({ length: EQ_PREALLOC_CHANNELS }, () => new BiquadState(co))));
     this.coeffGain = new Float64Array(bands.length).fill(Number.NaN);
     this.bandFlat = new Uint8Array(bands.length);
+    this.bandQ = Float64Array.from(bands, (b) => b.q);
+  }
+
+  /**
+   * TODO 2.4 C2 Rest: Güte eines Bands (eqMONK `qs`). Ungültig = Spec-Güte;
+   * Klemme 0,1–18 wie `shared/eqMath.ts`. Allokationsfrei, Neuberechnung nur bei Änderung.
+   */
+  setBandQ(index: number, q: unknown): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.bands.length) return;
+    const next = typeof q === 'number' && Number.isFinite(q) && q > 0 ? Math.max(0.1, Math.min(18, q)) : this.bands[index].q;
+    if (next === this.bandQ[index]) return;
+    this.bandQ[index] = next;
+    this.coeffGain[index] = Number.NaN;
   }
 
   setBandGain(bandId: string, gainDb: number): void {
@@ -272,12 +287,13 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       if (!sampleRateChanged && Object.is(gain, this.coeffGain[b])) continue;
       this.coeffGain[b] = gain;
       const band = this.bands[b];
+      const bandQ = this.bandQ[b];
       const type = this.bandType[b];
       const stages = this.stageCount[b];
       // TODO 2.4 C2: Cut-Kaskade mit Butterworth-Güten; eine Stufe = Band-Güte (wie bisher).
-      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, band.q), ctx.sampleRate, this.coeffs[b][0]);
+      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, bandQ), ctx.sampleRate, this.coeffs[b][0]);
       for (let k = 1; k < stages; k++) {
-        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, band.q), ctx.sampleRate, this.coeffs[b][k]);
+        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, bandQ), ctx.sampleRate, this.coeffs[b][k]);
       }
       const flat = stages === 1 && co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
       // Flaches Band: überspringen und Zustand leeren, damit beim Wiedereinschalten

@@ -27,10 +27,9 @@ const number = (value: unknown, fallback: number, min: number, max: number): num
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 
 /**
- * R16: fixed twelve-band master EQ on the finished backend sum. The frequencies and
- * Q values are the existing masterMONK preset ("techno_club.tone_shift"), so the
- * backend applies exactly what the operator already knows from the rack; only the
- * gains are session settings. Every band is peaking unless it is a shelf.
+ * R16: twelve-band main EQ on the finished backend sum (SSOT frequencies). Since
+ * TODO 2.4 C2 Rest its gains, Q, types, slopes and preamp come from eqMONK's
+ * server-side session settings; masterMONK has no EQ fields of its own.
  */
 // SSOT: shared/eqBands.ts (appweit 12 Bänder, Betreiber 2026-12-02).
 export const MASTER_EQ_BANDS: readonly EqBandDefault[] = EQ_BANDS;
@@ -51,7 +50,8 @@ export class BackendMainProcessors {
   private effect = new EffectNode('backend-effect');
   private masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
   private masterEqBus: Stereo = stereo(0);
-  /** TODO 2.4 C2: Typ/Steilheit je Band aus `master.parameters.types/slopes` (vorab angelegt). */
+  /** TODO 2.4 C2: Typ/Steilheit/Gain je Band aus eqMONK (`eq.parameters.main`), vorab angelegt. */
+  private readonly mainEqGains = new Float64Array(EQ_BAND_COUNT);
   private readonly masterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
   private signatures = new Map<ProcessorPlugin, string>();
@@ -109,7 +109,7 @@ export class BackendMainProcessors {
       const signature = JSON.stringify([!!config?.active, config?.epoch ?? null]);
       if (this.signatures.get(plugin) !== signature) {
         if (plugin === 'effect') this.effect = new EffectNode('backend-effect');
-        if (plugin === 'master') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
+        if (plugin === 'eq') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
         if (plugin === 'eq' || plugin === 'dsp') {
           for (const [id, pair] of this.perSource) {
             if (plugin === 'eq') pair.eq = new ParametricEqNode(`backend-eq-${id}`);
@@ -226,30 +226,35 @@ export class BackendMainProcessors {
     stages.master.inputEnergy = energy(dry);
     const master = snapshot.master;
     const p = master?.parameters ?? {};
-    // R16 P1: twelve real bands on the finished sum, before the master gain and long
-    // before PCM24 rounding. Float32 blocks with a Float64 accumulator keep headroom;
-    // OFF is a true bypass and activation/parameter jumps ramp over five milliseconds.
-    const settings = Array.isArray(p.bands) ? p.bands : [];
-    const bandGains: number[] = MASTER_EQ_BANDS.map((_band, index) => number(settings[index], 0, -24, 24));
-    // TODO 2.4 A5: Vorpegel wie im Monitor (`V2MonitorGraph.setMasterEqBands`), gleiche Klemme.
-    const preampDb = sanitizeEqPreampDb(p.preampDb);
-    // TODO 2.4 C2: Typ/Steilheit je Band (fehlend/ungültig = SSOT-Standard).
-    if (!sanitizeEqBandShapes(p.types, p.slopes, this.masterEqTypes, this.masterEqSlopes)) {
+    // TODO 2.4 C2 Rest: Haupt-EQ = eqMONK (`eq.parameters.main` aus den serverseitigen
+    // Session-Settings, siehe backendMainProcessorControl). Zwölf Bänder auf der fertigen
+    // Summe vor Master-Gain und PCM24-Rundung; eqMONK OFF/Power aus = echter Bypass,
+    // Wechsel rampen über fünf Millisekunden. masterMONK trägt keine EQ-Felder mehr.
+    const eqConfig = snapshot.eq;
+    const main = record(eqConfig?.parameters.main);
+    const settings = Array.isArray(main.bands) ? main.bands : [];
+    const qs = Array.isArray(main.qs) ? main.qs : [];
+    const bandGains = this.mainEqGains;
+    for (let i = 0; i < EQ_BAND_COUNT; i++) bandGains[i] = number(settings[i], 0, -24, 24);
+    const preampDb = sanitizeEqPreampDb(main.preampDb);
+    if (!sanitizeEqBandShapes(main.types, main.slopes, this.masterEqTypes, this.masterEqSlopes)) {
       sanitizeEqBandShapes(null, null, this.masterEqTypes, this.masterEqSlopes);
     }
-    let shaped = false;
+    let shaped = false, boosted = false;
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
       if (this.masterEqTypes[i] !== MASTER_EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE) shaped = true;
+      if (bandGains[i] !== 0) boosted = true;
     }
-    const eqEngaged = Boolean(master?.active) && (shaped || preampDb !== 0 || bandGains.some((value) => value !== 0));
+    const eqEngaged = Boolean(eqConfig?.active) && main.power !== false && (shaped || preampDb !== 0 || boosted);
     const eqWet = this.ramp('master:eq', eqEngaged ? 1 : 0, n);
     if (eqWet[n - 1] > 0 || eqWet[0] > 0) {
       if (this.masterEqBus[0].length !== n) this.masterEqBus = stereo(n);
       for (let i = 0; i < n; i++) { this.masterEqBus[0][i] = dry[0][i]; this.masterEqBus[1][i] = dry[1][i]; }
-      MASTER_EQ_BANDS.forEach((_band, index) => {
+      for (let index = 0; index < EQ_BAND_COUNT; index++) {
         this.masterEq.setBandShape(index, this.masterEqTypes[index], this.masterEqSlopes[index]);
+        this.masterEq.setBandQ(index, qs[index]);
         this.masterEq.setBandGain(`b${index}`, bandGains[index]);
-      });
+      }
       this.masterEq.setPreampDb(preampDb);
       const eqOut = this.run(this.masterEq, this.masterEqBus);
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (eqOut[ch][i] - dry[ch][i]) * eqWet[i];

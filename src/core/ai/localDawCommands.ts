@@ -19,8 +19,7 @@ export function parseLocalDawCommand(input: string): ExecutorCommand | null {
   const text = localOnly ? normalized.slice('lokal'.length).trimStart() : normalized;
   const eq = EQ_SHIFT.exec(text);
   if (eq) {
-    const [, scope, target, amount, direction] = eq;
-    const master = scope === 'master eq';
+    const [, , target, amount, direction] = eq;
     const bandCount = EQ_BAND_COUNT; // eqMONK und Backend-Master: dieselben 12 SSOT-Bänder
     const indices = [...target.matchAll(/\d+/g)].map(item => Number(item[0]));
     const first = indices[0] ?? 1;
@@ -30,7 +29,8 @@ export function parseLocalDawCommand(input: string): ExecutorCommand | null {
       throw new Error(`EQ erwartet Band 1–${bandCount} und eine Änderung von 0,1–12 dB.`);
     }
     const delta = /^(tiefer|runter|absenken)$/.test(direction) ? -magnitude : magnitude;
-    return { pluginId: master ? 'master' : 'eq', command: `shift_gain(${first}-${last}, ${delta})` };
+    // „Master EQ“ und „EQ“: beide eqMONK, der Haupt-EQ der PA (TODO 2.4 C2 Rest).
+    return { pluginId: 'eq', command: `shift_gain(${first}-${last}, ${delta})` };
   }
   const tempo = /^(?:transport\s+)?tempo\s+(?:auf\s+)?(\d{2,3})(?:\s+bpm)?$/.exec(text);
   if (tempo) {

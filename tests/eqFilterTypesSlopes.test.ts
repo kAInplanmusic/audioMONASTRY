@@ -66,7 +66,7 @@ function backendHash(extra: Record<string, unknown> = {}): string {
   const proc = new BackendMainProcessors(96000);
   const x = signal(9600);
   const parts: Float32Array[] = [];
-  const snapshot = { master: { active: true, parameters: { gain: 1, bands: PROBE_GAINS, preampDb: PROBE_PREAMP, ...extra }, epoch: 1 } };
+  const snapshot = { eq: { active: true, parameters: { main: { bands: PROBE_GAINS, preampDb: PROBE_PREAMP, ...extra } }, epoch: 1 } };
   for (let s = 0; s < x.length; s += 960) {
     const chunk = new Float32Array(1920);
     for (let i = 0; i < 960; i++) { chunk[2 * i] = x[s + i]; chunk[2 * i + 1] = 0.5 * x[s + i]; }
@@ -288,7 +288,7 @@ function shapedBackendDb(freq: number): number {
   const proc = new BackendMainProcessors(BACKEND_SR);
   const x = sine(freq, BACKEND_SR, BACKEND_SR);
   const out = new Float32Array(x.length * 2);
-  const snapshot = { master: { active: true, parameters: { gain: 1, bands: SHAPED_GAINS, preampDb: 0, types: SHAPED_TYPES, slopes: SHAPED_SLOPES }, epoch: 1 } };
+  const snapshot = { eq: { active: true, parameters: { main: { bands: SHAPED_GAINS, preampDb: 0, types: SHAPED_TYPES, slopes: SHAPED_SLOPES } }, epoch: 1 } };
   const packet = BACKEND_SR / 100;
   for (let s = 0; s < x.length; s += packet) {
     const chunk = new Float32Array(2 * packet);

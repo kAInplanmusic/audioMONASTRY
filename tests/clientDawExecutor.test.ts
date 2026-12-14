@@ -19,7 +19,7 @@ it('rejects invented commands before producing an executable plan',async()=>{
 it.each([
   ['Equalizer Blitz Pass zwei höher', 'eq', 'shift_gain(1-3, 2)'],
   ['EQ Band 5 bis 8 um 1,5 dB tiefer', 'eq', 'shift_gain(5-8, -1.5)'],
-  ['Master EQ Bass zwei höher', 'master', 'shift_gain(1-3, 2)'],
+  ['Master EQ Bass zwei höher', 'eq', 'shift_gain(1-3, 2)'],
   ['Lokal Tempo 128 BPM', 'transport', 'set_tempo(128)'],
   ['Transport Stopp', 'transport', 'stop'],
   ['Mixer Pegel -6 dB', 'mixer', 'gain(-6)'],
