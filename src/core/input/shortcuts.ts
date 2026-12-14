@@ -18,7 +18,8 @@ export type ShortcutAction =
   | { kind: 'closeHelp' }
   | { kind: 'undo' }
   | { kind: 'redo' }
-  | { kind: 'hotCue'; side: DeckSide; index: number }
+  /** G3: `event` = drücken/loslassen (Slip: halten spielt ab Cue); ohne = Antippen. */
+  | { kind: 'hotCue'; side: DeckSide; index: number; event?: 'down' | 'up' }
   | { kind: 'loopIn'; side: DeckSide }
   | { kind: 'loopOut'; side: DeckSide }
   | { kind: 'reloop'; side: DeckSide }
@@ -31,7 +32,11 @@ export type ShortcutAction =
   | { kind: 'tempo'; side: DeckSide; pitch: number }
   | { kind: 'play'; side: DeckSide }
   | { kind: 'keyLock'; side: DeckSide; on: boolean }
-  | { kind: 'slip'; side: DeckSide; on: boolean };
+  | { kind: 'slip'; side: DeckSide; on: boolean }
+  /** E4/G3: Jog-Teller oben berührt (Scratch, wenn Scratch-Modus an). */
+  | { kind: 'jogTouch'; side: DeckSide; on: boolean }
+  /** E4: Jog-Bewegung 0..1 (Mitte 0,5): Scratch-Rate bei Berührung, sonst Nudge. */
+  | { kind: 'jog'; side: DeckSide; value: number };
 
 /** Minimaler Ausschnitt aus KeyboardEvent (testbar ohne DOM). */
 export interface KeyLike {
@@ -177,4 +182,7 @@ export function runShortcut(a: ShortcutAction, d: ShortcutDeps): ShortcutResult 
 }
 
 export const DECK_SHORTCUT_EVENT = 'am:deck-shortcut';
+/** K3: kurzer sichtbarer Hinweis, wenn eine Kürzel-/MIDI-Aktion verweigert wurde. */
+export const DECK_NOTICE_EVENT = 'am:deck-notice';
+export const DENIED_NOTICE = 'Nur der mixerMONK-Halter kann Decks und Transport steuern.';
 export const METRONOME_TOGGLE_EVENT = 'am:metronome-toggle';

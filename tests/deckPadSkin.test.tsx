@@ -11,6 +11,7 @@ const state = { playing: false, keyLock: false, duration: 60, rate: 1, currentLo
 const deck = {
   hasVoice: () => true, getPosition: vi.fn(() => 3), getState: () => state,
   restoreLoop: vi.fn(), setCuePoint: vi.fn(), setRate: vi.fn(), setHotCue: vi.fn(), setPositionChangeCallback: vi.fn(), nudge: vi.fn(),
+  hotCueHold: vi.fn(), hotCueRelease: vi.fn(),
 };
 const engine = {
   getDeckPlayer: () => deck, getBeatGrid: () => null, getTransportSeconds: () => 0,
@@ -25,9 +26,9 @@ vi.mock('../src/core/audio/mainLevel', () => ({ readMainLevel: () => ({ raw: 0 }
 
 const { DeckController, useDeckActionEvents, freshSide } = await import('../src/components/mixer/DeckControllers');
 
-function props(disabled = false) {
+function props(disabled = false, extra: Record<string, unknown> = {}) {
   return {
-    side: 'L' as const, s: freshSide('pads', 1), set: vi.fn(), setBpm: vi.fn(), sources: [], tracks: ['channel1', 'channel2'] as never,
+    side: 'L' as const, s: { ...freshSide('pads', 1), ...extra }, set: vi.fn(), setBpm: vi.fn(), sources: [], tracks: ['channel1', 'channel2'] as never,
     titles: [null, { name: 'T', bpm: 120 }] as never, info: {}, onLoad: () => {}, bpm: 120, playing: false, disabled,
   };
 }
@@ -65,5 +66,38 @@ describe('Pad-Skin Deck-Steuerung', () => {
     const p = props();
     renderHook(() => useDeckActionEvents(p));
     expect(engine.bindDeck).toHaveBeenCalledWith('L', 'channel2');
+  });
+
+  it('G1: Halbieren/Verdoppeln und gespeicherte Loops im Pad-Skin', () => {
+    const loop = { start: 2, end: 4, on: true };
+    const p = props(false, { loop, saved: [{ start: 10, end: 12 }] });
+    render(<DeckController {...p} />);
+    fireEvent.click(screen.getByTitle('Loop halbieren (min. 1/32 Beat)'));
+    expect(p.set).toHaveBeenCalledWith({ loop: { start: 2, end: 3, on: true } });
+    fireEvent.click(screen.getByTitle('Loop verdoppeln (bis Titelende)'));
+    expect(p.set).toHaveBeenCalledWith({ loop: { start: 2, end: 6, on: true } });
+    fireEvent.click(screen.getByTitle('Aktuellen Loop speichern'));
+    expect(p.set).toHaveBeenCalledWith({ saved: [{ start: 10, end: 12 }, { start: 2, end: 4 }] });
+    fireEvent.click(screen.getByText('L1'));
+    expect(p.set).toHaveBeenCalledWith({ loop: expect.objectContaining({ start: 10, end: 12 }) });
+    expect(engine.deckSeek).toHaveBeenCalledWith('L', 10);
+  });
+
+  it('G3: Hot-Cue-Pad mit Slip – halten und loslassen', () => {
+    const p = props(false, { slip: true, cues: [7, -1, -1, -1, -1, -1, -1, -1] });
+    render(<DeckController {...p} />);
+    const pad = screen.getByTitle('Hot Cue A anspielen (Doppelklick: löschen)');
+    fireEvent.pointerDown(pad);
+    expect(deck.hotCueHold).toHaveBeenCalledWith(7);
+    fireEvent.pointerUp(pad);
+    expect(deck.hotCueRelease).toHaveBeenCalledTimes(1);
+  });
+
+  it('Nicht-Halter: Pad-Loop-Tasten ändern nichts', () => {
+    const p = props(true, { loop: { start: 2, end: 4, on: true }, saved: [{ start: 10, end: 12 }] });
+    render(<DeckController {...p} />);
+    fireEvent.click(screen.getByTitle('Loop halbieren (min. 1/32 Beat)'));
+    fireEvent.click(screen.getByText('L1'));
+    expect(p.set).not.toHaveBeenCalled();
   });
 });

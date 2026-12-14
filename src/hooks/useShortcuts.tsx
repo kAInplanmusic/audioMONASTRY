@@ -7,13 +7,29 @@ import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 import {
-  DECK_SHORTCUT_EVENT, METRONOME_TOGGLE_EVENT, SHORTCUTS,
+  DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, METRONOME_TOGGLE_EVENT, SHORTCUTS,
   isActivatableTarget, isTextInputTarget, resolveShortcut, runShortcut,
 } from '../core/input/shortcuts';
 
-export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void } {
+export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; notice: string | null } {
   const [helpOpen, setHelpOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  // K3: verweigerte Aktionen (Tastatur, MIDI) kurz sichtbar melden.
   useEffect(() => {
+    let t = 0;
+    const on = (e: Event) => {
+      const msg = (e as CustomEvent<string>).detail;
+      setNotice(typeof msg === 'string' && msg ? msg : DENIED_NOTICE);
+      window.clearTimeout(t);
+      t = window.setTimeout(() => setNotice(null), 2500);
+    };
+    window.addEventListener(DECK_NOTICE_EVENT, on);
+    return () => { window.removeEventListener(DECK_NOTICE_EVENT, on); window.clearTimeout(t); };
+  }, []);
+  useEffect(() => {
+    // G3: gedrückte Hot-Cue-Tasten (Code → Seite), damit Loslassen auch nach
+    // vorzeitigem Lösen der Umschalttaste das richtige Deck trifft.
+    const heldCues = new Map<string, 'L' | 'R'>();
     const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
@@ -28,16 +44,28 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void } {
         play: () => { void audioEngine.play(); },
         stop: () => audioEngine.stop(),
         toggleMetronome: () => window.dispatchEvent(new CustomEvent(METRONOME_TOGGLE_EVENT)),
-        deckAction: (a) => window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: a })),
+        deckAction: (a) => {
+          if (a.kind === 'hotCue') heldCues.set(e.code, a.side);
+          window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: a.kind === 'hotCue' ? { ...a, event: 'down' } : a }));
+        },
         setHelp: (v) => setHelpOpen((p) => (v === 'toggle' ? !p : v)),
       });
       // Nur behandelte Tasten blockieren; Undo/Redo erledigt UndoRedoControls.
       if (res === 'done' || res === 'denied') e.preventDefault();
+      if (res === 'denied') window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const side = heldCues.get(e.code);
+      if (!side) return;
+      heldCues.delete(e.code);
+      const index = Number(/^Digit([1-8])$/.exec(e.code)?.[1] ?? 1) - 1;
+      window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: { kind: 'hotCue', side, index, event: 'up' } }));
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); };
   }, []);
-  return { helpOpen, closeHelp: () => setHelpOpen(false) };
+  return { helpOpen, closeHelp: () => setHelpOpen(false), notice };
 }
 
 export function ShortcutOverlay({ open, onClose }: { open: boolean; onClose: () => void }): React.ReactElement | null {
@@ -56,6 +84,18 @@ export function ShortcutOverlay({ open, onClose }: { open: boolean; onClose: () 
         ))}
       </tbody></table>
       <div style={{ opacity: 0.7, marginTop: 6 }}>Transport und Decks nur als mixerMONK-Halter. In Textfeldern inaktiv.</div>
+    </div>
+  );
+}
+
+/** K3: kurzer Hinweis bei verweigerter Kürzel-/MIDI-Aktion. */
+export function ShortcutNotice({ notice }: { notice: string | null }): React.ReactElement | null {
+  if (!notice) return null;
+  return (
+    <div role="status" aria-live="polite" data-testid="shortcut-notice"
+      style={{ position: 'fixed', left: '50%', bottom: 16, transform: 'translateX(-50%)', zIndex: 1001,
+        background: 'rgba(60,20,20,0.95)', border: '1px solid #a44', borderRadius: 6, padding: '6px 12px', fontSize: 12 }}>
+      {notice}
     </div>
   );
 }

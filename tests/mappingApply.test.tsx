@@ -117,7 +117,9 @@ describe('Deck-Ziele (MIDI-Learn G4)', () => {
 
   it('Taste mit Wert 127 (v = 1) löst Hot Cue H aus statt ins Leere zu laufen', () => {
     expect(applyMappedParameter('deck.L.hotCue', 1)).toBe(true);
-    expect(seen).toEqual([{ kind: 'hotCue', side: 'L', index: 7 }]);
+    // G3: Note-Off (0) ist Loslassen, kein Hot Cue A.
+    expect(applyMappedParameter('deck.L.hotCue', 0)).toBe(true);
+    expect(seen).toEqual([{ kind: 'hotCue', side: 'L', index: 7, event: 'down' }, { kind: 'hotCue', side: 'L', index: 0, event: 'up' }]);
     expect(deckStub.hotCue).not.toHaveBeenCalled();
   });
 
