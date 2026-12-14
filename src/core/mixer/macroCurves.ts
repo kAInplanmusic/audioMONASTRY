@@ -3,8 +3,8 @@
  *
  * Wirkt heute nur auf den lokalen V2-Monitor des Mixer-Halters
  * (`audioEngine.setMasterFilter` / `setMasterEffectLevel` / `applyBuildUp`).
- * Backend-Main/PA braucht eine halterattestierte Kanal-/Master-Parameter-
- * Nachricht (TODO.md 2.1), die hier bewusst nicht gebaut wird.
+ * Makro 1 wirkt zusätzlich im Backend-Main (`server/backendMainProcessorControl.ts`);
+ * Makro 2/3 dort noch offen (TODO.md 2.1).
  */
 
 /** Totzone um die Mitte: |v| darunter = Bypass. */

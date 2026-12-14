@@ -3,6 +3,9 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
+import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
+import { filterMacro } from '../src/core/mixer/macroCurves';
+import { SmoothedSwitchFilter } from './backendMainChannelFilter';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandDefault, type EqBandType } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
@@ -46,7 +49,9 @@ const targeted = (params: Record<string, unknown>, id: string): boolean => !Arra
  * paths have zero additional sample offset; intentional effect delays remain.
  */
 export class BackendMainProcessors {
-  private readonly perSource = new Map<string, { dsp: DspFilterNode }>();
+  private readonly perSource = new Map<string, { dsp: DspFilterNode; filter: SmoothedSwitchFilter }>();
+  /** TODO 2.1: Makro 1 (mixerMONK) als Tief-/Hochpass auf der Backend-Summe. */
+  private readonly masterFilter: SmoothedSwitchFilter;
   private effect = new EffectNode('backend-effect');
   private masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
   private masterEqBus: Stereo = stereo(0);
@@ -87,6 +92,7 @@ export class BackendMainProcessors {
 
   constructor(private readonly sampleRate: number) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError('Invalid sample rate');
+    this.masterFilter = new SmoothedSwitchFilter(sampleRate);
   }
 
   process(sources: Map<string, Float32Array>, snapshot: ProcessorSnapshot, frames = 0): Float32Array {
@@ -138,7 +144,7 @@ export class BackendMainProcessors {
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
-        pair = { dsp: new DspFilterNode(`backend-dsp-${id}`) };
+        pair = { dsp: new DspFilterNode(`backend-dsp-${id}`), filter: new SmoothedSwitchFilter(this.sampleRate) };
         this.perSource.set(id, pair);
       }
       let channels = this.sourceScratch.get(id);
@@ -164,6 +170,9 @@ export class BackendMainProcessors {
       stages.dsp.outputEnergy += energy(channels);
       stages.mixer.inputEnergy += energy(channels);
       const settings = snapshot.mixer?.active ? record(mixer[id]) : {};
+      // TODO 2.1: DJ-Kanalfilter (mixerMONK `filter`, -1..1) vor Fader/Pan, wie am lokalen Monitor.
+      const djFilter = djFilterSetting(number(settings.filter, 0, -1, 1));
+      pair.filter.process(channels[0], channels[1], n, djFilter.kind, djFilter.frequency);
       const gain = settings.mute === true ? 0 : number(settings.gain, 1, 0, 2);
       const pan = number(settings.pan, 0, -1, 1);
       const gains = this.ramp(`gain:${id}`, gain, n), pans = this.ramp(`pan:${id}`, pan, n);
@@ -211,6 +220,10 @@ export class BackendMainProcessors {
       stages.spatial.returnEnergy = returnEnergy;
     }
     if (!spatial?.active) stages.spatial.outputEnergy = stages.spatial.inputEnergy;
+    // TODO 2.1: Makro 1 auf der Summe (Tiefpass 20 kHz→200 Hz / Hochpass 20 Hz→2 kHz), nur mit
+    // Mixer-Halter; Totzone bzw. kein Halter = bitgleicher Bypass. FX LOCK sperrt Makro 1 nicht.
+    const macro = filterMacro(snapshot.mixer?.active ? number(snapshot.mixer.parameters.masterFilter, 0, -1, 1) : 0);
+    this.masterFilter.process(dry[0], dry[1], n, macro.kind, macro.kind === 'bypass' ? 0 : macro.cutoffHz);
     stages.master.inputEnergy = energy(dry);
     const master = snapshot.master;
     const p = master?.parameters ?? {};
