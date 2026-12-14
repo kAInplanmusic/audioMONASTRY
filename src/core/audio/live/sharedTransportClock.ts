@@ -72,19 +72,25 @@ export function reanchorSharedClock(
   };
 }
 
-/** Folger-Meldung an den Sink: Position am aktuellen Kontext-Frame. */
+/**
+ * Folger-Meldung an den Sink: Position am aktuellen Kontext-Frame.
+ * `clickDelayMs` (nur Folger): Main-Ausspielverzögerung dieses Geräts – die
+ * Phase wird um diesen Betrag zurückgenommen, der Klick kommt damit
+ * entsprechend später, zeitgleich mit dem hörbaren Main.
+ */
 export function buildFollowMessage(
   state: SharedClockState,
   perfNowMs: number,
   serverOffsetMs: number,
   contextFrame: number,
+  clickDelayMs = 0,
 ): { type: 'follow-transport'; playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number } {
   return {
     type: 'follow-transport',
     playing: state.playing,
     bpm: state.bpm,
     stepCount: state.stepCount,
-    followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs)),
+    followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs) - (Number.isFinite(clickDelayMs) ? Math.max(0, clickDelayMs) : 0)),
     followFrame: Math.round(contextFrame),
     transportEpoch: state.epoch,
   };

@@ -1,4 +1,5 @@
 import { createMainOutputAudioContext } from '../../utils/audioContextFactory';
+import { mainPlayoutDelay } from '../audio/live/followClickAlign';
 import { BACKEND_MAIN_PATH, type BackendMainChunk, type BackendMainReady, type BackendMainRole } from './backendMainProtocol';
 
 export interface MainTransportTicket { ticket: string; session: string; role: BackendMainRole; plugin?: string }
@@ -46,6 +47,8 @@ export class BackendMainPlayback {
   private nextSequence: number | null = null;
   private sources = new Set<AudioBufferSourceNode>();
   private timeline: { startFrame: number; startTime: number; sampleRate: number; playedFrame: number } | null = null;
+  /** TODO I1: optionale Serveruhr (Serverzeit − performance.now()) für die Ausspiel-Messung. */
+  constructor(private readonly serverOffsetMs?: () => number) {}
   async activate(sampleRate: number): Promise<void> {
     if (!this.context) this.context = createMainOutputAudioContext(sampleRate);
     if (this.context.sampleRate !== sampleRate) throw new Error('Output AudioContext does not support the Main sample rate');
@@ -74,6 +77,12 @@ export class BackendMainPlayback {
     const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination);
     this.sources.add(source); source.onended = () => { source.disconnect(); this.sources.delete(source); };
     source.start(this.nextTime);
+    // TODO I1: gemessene Main-Ausspielverzögerung, nur wenn das Paket Serverzeit trägt.
+    if (this.serverOffsetMs && typeof meta.serverMs === 'number' && Number.isFinite(meta.serverMs)) {
+      const now = performance.now();
+      const playoutServerMs = now + (this.nextTime - context.currentTime) * 1000 + this.serverOffsetMs();
+      mainPlayoutDelay.report(playoutServerMs - meta.serverMs, now);
+    }
     if (!this.timeline) this.timeline = { startFrame: meta.startFrame, startTime: this.nextTime, sampleRate: meta.sampleRate, playedFrame: meta.startFrame };
     this.nextTime += buffer.duration;
     this.nextFrame = meta.startFrame + meta.frames; this.nextSequence = meta.sequence + 1; return true;

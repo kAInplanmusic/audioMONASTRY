@@ -5,7 +5,7 @@ export const BACKEND_MAIN_RATES = [48000, 96000, 192000] as const;
 export type BackendMainRate = typeof BACKEND_MAIN_RATES[number];
 export type BackendMainRole = 'contributor' | 'pa' | 'monitor';
 export interface BackendMainReady { type: 'ready'; sampleRate: BackendMainRate; channels: 2; format: 's24le'; frame: number }
-export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number }
+export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; /** Optional: Serverzeit (ms), zu der `startFrame` gerendert wurde. */ serverMs?: number }
 
 /** Stereo interleaved signed PCM24LE follows a fixed 16-byte header. */
 export function encodeBackendMainInput(sequence: number, startFrame: number, pcm: Uint8Array): Uint8Array {

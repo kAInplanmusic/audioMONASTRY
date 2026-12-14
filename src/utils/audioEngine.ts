@@ -135,6 +135,7 @@ import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } f
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
 import { buildFollowMessage, reanchorSharedClock, type SharedClockState } from '../core/audio/live/sharedTransportClock';
+import { mainPlayoutDelay, type ClickAlignment } from '../core/audio/live/followClickAlign';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
 
@@ -313,18 +314,26 @@ class AudioEngine {
    * (Metronom + Count-in im lokalen Monitor). Kein Transport-Start, keine
    * Pattern. Beim Halter wirkungslos (sein Pfad bleibt unverändert).
    */
+  /** TODO I1: zuletzt angewandter Folger-Klick-Angleich (null beim Halter/ohne Folgen). */
+  public followClickAlignment: ClickAlignment | null = null;
+
   public followSharedClock(state: SharedClockState | null): void {
-    if (this.monitor.isMainHolderActive()) { this.followedClock = null; return; }
+    if (this.monitor.isMainHolderActive()) { this.followedClock = null; this.followClickAlignment = null; return; }
     const prev = this.followedClock;
     this.followedClock = state;
     if (!state || !state.playing) {
+      this.followClickAlignment = null;
       if (prev?.playing) this.v2LiveSink.followTransport({ playing: false, bpm: prev.bpm, stepCount: prev.stepCount, followPosition: 0, followFrame: 0, transportEpoch: prev.epoch });
       return;
     }
     const send = () => {
       const frame = this.v2LiveSink.currentContextFrame();
       if (frame === null || !this.followedClock?.playing) return;
-      this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, performance.now(), this.sharedClockBridge?.serverOffsetMs() ?? 0, frame));
+      // TODO I1: Klick um die Main-Ausspielverzögerung dieses Geräts verschieben.
+      const now = performance.now();
+      const align = mainPlayoutDelay.current(now);
+      this.followClickAlignment = align;
+      this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, now, this.sharedClockBridge?.serverOffsetMs() ?? 0, frame, align.delayMs));
     };
     if (this.v2LiveSink.isConnected) send();
     else void this.connectV2LiveOutput().then((ok) => { if (ok) send(); });

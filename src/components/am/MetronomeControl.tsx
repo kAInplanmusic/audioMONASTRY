@@ -11,6 +11,7 @@ import { audioEngine } from '../../utils/audioEngine';
 import { storageGetJson, storageSetJson } from '../../utils/storage';
 import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 import { METRONOME_TOGGLE_EVENT } from '../../core/input/shortcuts';
+import { formatClickAlignment, type ClickAlignment } from '../../core/audio/live/followClickAlign';
 
 export const METRONOME_KEY = 'audiomonastry_metronome';
 
@@ -24,6 +25,17 @@ function readSettings(): MetronomeSettings {
 
 export function MetronomeControl(): React.ReactElement {
   const [settings, setSettings] = useState<MetronomeSettings>(readSettings);
+  // TODO I1: angewandter Folger-Klick-Angleich (nur Nicht-Halter; Halter: null).
+  const [align, setAlign] = useState<ClickAlignment | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const a = audioEngine.followClickAlignment;
+      setAlign((p) => (p?.source === a?.source && Math.round(p?.delayMs ?? -1) === Math.round(a?.delayMs ?? -1) ? p : a ? { ...a } : null));
+    };
+    read();
+    const id = window.setInterval(read, 1000);
+    return () => window.clearInterval(id);
+  }, []);
 
   // K3: Kürzel „M“ (privat, kein Lock nötig).
   useEffect(() => {
@@ -54,6 +66,9 @@ export function MetronomeControl(): React.ReactElement {
       <input type="range" min={0} max={1} step={0.05} value={settings.volume}
         aria-label="Metronom-Lautstärke" style={{ width: 64 }}
         onChange={(e) => setSettings((p) => ({ ...p, volume: Number(e.target.value) }))} />
+      {align ? <span className="am-hint" role="status" data-click-align={align.source}
+        title={align.source === 'konfiguriert' ? 'Konfigurierter Main-Vorlauf, keine Messung auf diesem Gerät' : 'Gemessene Main-Ausspielverzögerung (geglättet)'}>
+        {formatClickAlignment(align)}</span> : null}
     </span>
   );
 }

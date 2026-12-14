@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackendMainPlayback, connectBackendMain } from '../core/transport/backendMainClient';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { masterClock } from '../core/clock/MonastryMasterClock';
 
 export type BackendMonitorStatus = 'off' | 'connecting' | 'playing' | 'error';
 
@@ -26,7 +27,7 @@ export function useBackendMainMonitor(enabled: boolean): { status: BackendMonito
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
-    const playback = new BackendMainPlayback();
+    const playback = new BackendMainPlayback(() => masterClock.getServerOffsetMs());
     playbackRef.current = playback;
     let socket: WebSocket | null = null;
     void (async () => {
