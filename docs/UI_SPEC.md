@@ -156,7 +156,7 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 | Plugin-ID | Komponente | Haupt-Features | Engine-API |
 |---|---|---|---|
 | `effect` | `EffectRack.tsx` | 5 Effekt-Typen (Delay/Chorus/Phaser/Distortion/Bitcrusher), globales HQ-Reverb (4-Line FDN) am Master, FX-Lock | `setEffectParams` + `setOptionalReverb` |
-| `eq` | `EqRack.tsx` | 6-Band EQ (HP/Low/LowMid/HighMid/High/LP) mit Analyzer-Canvas (useEffect-Draw, kein inline-script), Presets (Flat/Vocal/Drum/Master/Corrective), A/B-Vergleich | `setEqBand` |
+| `eq` | `EqRack.tsx` → `EQPluginTerminal.tsx` | 12-Band-Para-EQ (einzige Bandquelle `shared/eqBands.ts`), A/B-Vergleich, Settings live über `useLivePluginSettings` | `updateToneShiftEQ` (alle 12 Bänder, Nachricht `master-eq-bands`) |
 | `dsp` | `DspRack.tsx` | Gate, Filter, Saturator, Kompressor, Tilt-EQ, Limiter mit Modul-Tabs, LFO-Automation (vorbereitet) | `setDspParam` |
 | `spatial` | `SpatialRack.tsx` | X/Y/Z-Pad pro Kanal, Stereo-Breite, Layouts (Kreis/Raster/Frei/Orbit), Pfad-Bewegung (sp.spd), Mini-Übersicht | Spatial-API (Worklet-seitig) |
 
