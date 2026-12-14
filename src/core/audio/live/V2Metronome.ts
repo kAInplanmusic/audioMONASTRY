@@ -15,6 +15,11 @@
  *   Main-Bus, der Backend-Main-Abgriff und andere Nutzer sehen ihn nie.
  * - Keine Allokation in `onStep`/`mixInto` (feste Warteschlange).
  *
+ * TODO 2.6 I2 Count-in: `armCountIn(N)` klickt ab der nächsten Eins genau
+ * Schläge/Takt × N Mal – hörbar auch bei ausgeschaltetem Metronom – und meldet
+ * die folgende Eins als Aufnahmestart (`takeCountInEvent`). `cancelCountIn`
+ * verwirft den Vorzähler samt noch geplanter Zwangsklicks.
+ *
  * An/aus und Lautstärke sind gerätebezogen; der Zähler läuft auch bei
  * ausgeschaltetem Klick weiter, damit Einschalten mitten im Takt richtig zählt.
  */
@@ -57,6 +62,17 @@ const FREQ_ACCENT = 1600;
 const FREQ_BEAT = 1000;
 const LEVEL_BEAT = 0.6;
 
+/** Count-in-Zustand (TODO 2.6 I2). */
+const CI_IDLE = 0;
+const CI_ARMED = 1;
+const CI_RUNNING = 2;
+const CI_AWAIT_DOWNBEAT = 3;
+
+/** Ereignisse für den Prozessor (pollen nach `onStep`, keine Allokation). */
+export const COUNT_IN_EVENT_NONE = 0;
+export const COUNT_IN_EVENT_BEAT = 1;
+export const COUNT_IN_EVENT_DONE = 2;
+
 export class V2Metronome {
   readonly sampleRate: number;
   private enabled = false;
@@ -68,8 +84,18 @@ export class V2Metronome {
   // Warteschlange geplanter Klicks (Samples bis zum Start ab Blockanfang).
   private readonly qDelay = new Float64Array(QUEUE_CAPACITY);
   private readonly qAccent = new Uint8Array(QUEUE_CAPACITY);
+  private readonly qForced = new Uint8Array(QUEUE_CAPACITY);
   private qHead = 0;
   private qCount = 0;
+
+  // Count-in (TODO 2.6 I2).
+  private ciState = CI_IDLE;
+  private ciBars = 0;
+  private ciRemaining = 0;
+  private ciEvent = COUNT_IN_EVENT_NONE;
+  private ciEventRemaining = 0;
+  private ciEventFrame = 0;
+  private forcedClick = false;
 
   // Laufender Klick.
   private remaining = 0;
@@ -107,20 +133,76 @@ export class V2Metronome {
     this.beatInBar = 0;
     this.qHead = 0;
     this.qCount = 0;
+    this.cancelCountIn();
   }
+
+  /**
+   * TODO 2.6 I2: Vorzähler über `bars` (1|2) Takte ab der nächsten Eins.
+   * Nur Zustand setzen (Message-Handler, nicht process()).
+   */
+  armCountIn(bars: number): void {
+    if (bars !== 1 && bars !== 2) { this.cancelCountIn(); return; }
+    this.ciBars = bars;
+    this.ciRemaining = 0;
+    this.ciState = CI_ARMED;
+    this.ciEvent = COUNT_IN_EVENT_NONE;
+  }
+
+  /** Vorzähler abbrechen; geplante Zwangsklicks werden stumm. */
+  cancelCountIn(): void {
+    this.ciState = CI_IDLE;
+    this.ciRemaining = 0;
+    this.ciEvent = COUNT_IN_EVENT_NONE;
+    this.qForced.fill(0);
+    if (this.forcedClick) { this.forcedClick = false; if (!this.enabled) this.remaining = 0; }
+  }
+
+  get countInActive(): boolean { return this.ciState !== CI_IDLE; }
+
+  /**
+   * Letztes Count-in-Ereignis abholen (einmalig). `countInEventRemaining`:
+   * Klicks inklusive des gerade gemeldeten; `countInEventFrame`: absoluter
+   * Frame des Schlags (wie an `onStep` übergeben).
+   */
+  takeCountInEvent(): number {
+    const e = this.ciEvent;
+    this.ciEvent = COUNT_IN_EVENT_NONE;
+    return e;
+  }
+  get countInEventRemaining(): number { return this.ciEventRemaining; }
+  get countInEventFrame(): number { return this.ciEventFrame; }
 
   /**
    * Ein gefeuerter 16tel-Step der Transport-Uhr. `offset` = Sample im aktuellen
    * Block, `latency` = Main-Latenz (Klick soll mit dem hörbaren Main kommen).
    */
-  onStep(step: number, offset: number, latency = 0): void {
+  onStep(step: number, offset: number, latency = 0, frame = 0): void {
     if (step % this.stepsPerClick !== 0) return;
     const accent = this.beatInBar === 0;
     this.beatInBar = (this.beatInBar + 1) % this.numerator;
+    let forced = false;
+    if (this.ciState === CI_ARMED && accent) {
+      this.ciState = CI_RUNNING;
+      this.ciRemaining = this.numerator * this.ciBars;
+    }
+    if (this.ciState === CI_RUNNING) {
+      forced = true;
+      this.ciEvent = COUNT_IN_EVENT_BEAT;
+      this.ciEventRemaining = this.ciRemaining;
+      this.ciEventFrame = frame;
+      this.ciRemaining--;
+      if (this.ciRemaining <= 0) this.ciState = CI_AWAIT_DOWNBEAT;
+    } else if (this.ciState === CI_AWAIT_DOWNBEAT && accent) {
+      this.ciState = CI_IDLE;
+      this.ciEvent = COUNT_IN_EVENT_DONE;
+      this.ciEventRemaining = 0;
+      this.ciEventFrame = frame;
+    }
     if (this.qCount >= QUEUE_CAPACITY) return;
     const idx = (this.qHead + this.qCount) % QUEUE_CAPACITY;
     this.qDelay[idx] = Math.max(0, offset) + Math.max(0, Math.round(latency));
     this.qAccent[idx] = accent ? 1 : 0;
+    this.qForced[idx] = forced ? 1 : 0;
     this.qCount++;
   }
 
@@ -131,10 +213,11 @@ export class V2Metronome {
       const next = this.qCount > 0 ? this.qDelay[this.qHead] : Infinity;
       const segEnd = next < length ? Math.max(i, next) : length;
       // Aus: laufenden Klick verwerfen (kein abgeschnittener Rest beim Einschalten).
-      if (!this.enabled) this.remaining = 0;
+      if (!this.enabled && !this.forcedClick) this.remaining = 0;
       else if (this.remaining > 0) this.renderClick(left, right, i, segEnd);
       i = segEnd;
       if (next < length && next <= i) {
+        this.forcedClick = this.qForced[this.qHead] === 1;
         this.startClick(this.qAccent[this.qHead] === 1);
         this.qHead = (this.qHead + 1) % QUEUE_CAPACITY;
         this.qCount--;

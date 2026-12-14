@@ -11,6 +11,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
+import { CountInControl, useCountIn } from './am/CountIn';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
@@ -27,10 +28,13 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const [isGenerating, setIsGenerating] = useState(false);
   const [hasResult, setHasResult] = useState(false);
   const [ttsMode, setTtsMode] = useState<'AI' | 'SPEECH'>(saved.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
+  // TODO 2.6 I2: Vorzähler-Einstellung im Session-Plugin-Stand.
+  const countIn = useCountIn((readPluginSettings('voice') as { countInBars?: unknown } | null)?.countInBars);
   useEffect(() => {
-    writePluginSettings('voice', { prompt, style, voice, ttsMode });
-  }, [prompt, style, voice, ttsMode]);
+    writePluginSettings('voice', { prompt, style, voice, ttsMode, countInBars: countIn.bars });
+  }, [prompt, style, voice, ttsMode, countIn.bars]);
   useLivePluginSettings('voice', (raw) => {
+    countIn.setBars((raw as { countInBars?: unknown } | null)?.countInBars);
     const next = mergeKnown({ prompt, style, voice, ttsMode: ttsMode as string }, raw);
     setPrompt(next.prompt); setStyle(next.style); setVoice(next.voice);
     setTtsMode(next.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
@@ -46,6 +50,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   }
 
   const startRecordingForMIDI = async () => {
+    // TODO 2.6 I2: Stopp während des Vorzählens → abbrechen, nichts aufnehmen.
+    if (countIn.counting) { countIn.cancel(); return; }
     if (isRecordingMidi) {
         if (midiIntervalRef.current) clearInterval(midiIntervalRef.current);
         setIsRecordingMidi(false);
@@ -57,16 +63,20 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
         console.warn("AudioContext not available for PitchDetector.");
         return;
     }
+    if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
     const detector = new PitchDetector(audioContext);
 
-    setIsRecordingMidi(true);
-    const interval = setInterval(() => {
-        detector.getNote();
-        // console.log("Detected Pitch ausgewertet");
-        audioEngine.triggerEvent('channel5', 0.8);
-    }, 100);
+    // Start sofort (Vorzähler aus) oder auf der Eins nach dem Vorzähler.
+    countIn.run(() => {
+      setIsRecordingMidi(true);
+      const interval = setInterval(() => {
+          detector.getNote();
+          // console.log("Detected Pitch ausgewertet");
+          audioEngine.triggerEvent('channel5', 0.8);
+      }, 100);
 
-    midiIntervalRef.current = interval as any;
+      midiIntervalRef.current = interval as any;
+    });
   };
 
 
@@ -148,9 +158,10 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
             {voices.map(v => <option key={v} value={v}>{v.replace('_', ' ')}</option>)}
           </select>
           <AmSeg label="Delivery Style" value={style} options={STYLE_OPTIONS} onChange={setStyle} />
-          <AmToggle on={isRecordingMidi} onClick={() => void startRecordingForMIDI()} kind="m" title="Stimme aufnehmen und als MIDI auslösen">
-            {isRecordingMidi ? 'STOP REC' : 'VOICE→MIDI'}
+          <AmToggle on={isRecordingMidi || countIn.counting} onClick={() => void startRecordingForMIDI()} kind="m" title="Stimme aufnehmen und als MIDI auslösen">
+            {isRecordingMidi || countIn.counting ? 'STOP REC' : 'VOICE→MIDI'}
           </AmToggle>
+          <CountInControl bars={countIn.bars} onChange={countIn.setBars} count={countIn.count} counting={countIn.counting} hint={countIn.hint} disabled={locked || isRecordingMidi} />
           <button type="button" className="am-btn am-pri" onClick={generate} disabled={isGenerating}>
             {isGenerating ? 'SYNTHESIZING …' : 'GENERATE VOCAL'}
           </button>

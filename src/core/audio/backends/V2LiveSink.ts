@@ -74,6 +74,16 @@ import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
 import { EQ_BAND_COUNT, sanitizeEqBandGains, sanitizeEqPreampDb } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 
+/** TODO 2.6 I2: Count-in-Meldung des Prozessors (Frames = hörbarer Frame). */
+export interface CountInSinkEvent {
+  state: 'beat' | 'done' | 'cancelled' | 'no-transport';
+  /** Klicks inklusive des gemeldeten (beat); 0 bei done/cancelled. */
+  remaining: number;
+  beatsPerBar: number;
+  frame: number;
+  timeSec: number;
+}
+
 /** Stand eines frischen Prozessors (`V2Metronome`-Defaults). */
 const METRONOME_DEFAULT_KEY = 'false|0.5|4/4';
 
@@ -743,6 +753,27 @@ export class V2LiveSink {
     return ok;
   }
 
+  /** TODO 2.6 I2: Empfänger der Count-in-Meldungen (eine laufende Anforderung). */
+  private countInListener: ((ev: CountInSinkEvent) => void) | null = null;
+
+  /**
+   * TODO 2.6 I2: Vorzähler über `bars` Takte im lokalen Monitor. Der Prozessor
+   * meldet jeden Schlag und die Eins des Aufnahmestarts (hörbarer Frame).
+   * Läuft der lokale Transport nicht, kommt sofort `no-transport`.
+   */
+  startCountIn(bars: 1 | 2, listener: (ev: CountInSinkEvent) => void): boolean {
+    this.countInListener = listener;
+    const ok = this.post({ type: 'count-in', countInBars: bars });
+    if (!ok) this.countInListener = null;
+    return ok;
+  }
+
+  /** TODO 2.6 I2: laufenden Vorzähler abbrechen (Stopp während des Vorzählens). */
+  cancelCountIn(): void {
+    this.countInListener = null;
+    this.post({ type: 'count-in', countInBars: 0 });
+  }
+
   /** Phase 4: Überträgt den lokalen MonitorRoutingPlan in den V2-Sink. */
   setMonitorRouting(plan: MonitorRoutingPlan): boolean {
     if (!plan) return false;
@@ -1073,6 +1104,27 @@ export class V2LiveSink {
           try { this.onTransportStarted?.(data.frame, timeSec); } catch (e) {
             console.warn('[v2-sink] Transport-Start-Callback fehlgeschlagen:', e);
           }
+        }
+        return;
+      }
+      // TODO 2.6 I2: Count-in-Schlag/-Start/-Abbruch an die laufende Anforderung.
+      if (data.type === 'count-in') {
+        const d = data as { state?: unknown; remaining?: unknown; beatsPerBar?: unknown; frame?: unknown; time?: unknown };
+        const listener = this.countInListener;
+        if (!listener) return;
+        if (d.state !== 'beat' && d.state !== 'done' && d.state !== 'cancelled' && d.state !== 'no-transport') return;
+        if ((d.state === 'beat' || d.state === 'done') && epoch !== this.transportEpoch) return;
+        if (d.state !== 'beat') this.countInListener = null;
+        try {
+          listener({
+            state: d.state,
+            remaining: typeof d.remaining === 'number' ? d.remaining : 0,
+            beatsPerBar: typeof d.beatsPerBar === 'number' ? d.beatsPerBar : 4,
+            frame: typeof d.frame === 'number' ? d.frame : 0,
+            timeSec: typeof d.time === 'number' ? d.time : 0,
+          });
+        } catch (e) {
+          console.warn('[v2-sink] Count-in-Callback fehlgeschlagen:', e);
         }
         return;
       }

@@ -62,7 +62,9 @@ export interface V2SinkMessage {
     | 'time-stretch' | 'key-lock' | 'phase-lock'
     | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position'
     /** TODO 2.6 I1/I3: lokales Metronom (an/aus, Lautstärke) und Taktart. */
-    | 'metronome';
+    | 'metronome'
+    /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
+    | 'count-in';
   /** RT-AUDIT-P0-005: Mess-SAB (Worklet → Main). */
   sab?: SharedArrayBuffer;
   /** DSP-P1-OVS-001: Oversampling-Faktor des Master-DSP-Saettigers (1 | 2 | 4). */
@@ -92,6 +94,8 @@ export interface V2SinkMessage {
   metronomeEnabled?: boolean;
   metronomeVolume?: number;
   timeSignature?: string;
+  /** TODO 2.6 I2: 1|2 = Vorzähler-Takte, 0 = abbrechen. */
+  countInBars?: number;
   steps?: boolean[];
   /**
    * RT-AUDIT-P1-010: Sample-Pool. `sample-load {id, left, right, sourceRate}`
