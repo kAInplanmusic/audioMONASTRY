@@ -5,6 +5,8 @@
  * Mastering-Stufe · Lautheit gegen Ziel · 12-Band-Klangbild.
  * Engine: `updateMasterMe` / `updateToneShiftEQ` (wie bisher). Stand in der
  * Session (`writePluginSettings('master', …)`, gleiche Felder wie zuvor).
+ * Ceiling (`limiter_threshold`) und Stärke (`strength`) gehen zusätzlich an den
+ * kanonischen masterMONK-Adapter (`setCanonicalPluginParameter`, nur Halter).
  */
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
@@ -12,6 +14,7 @@ import { readPluginSettings, writePluginSettings } from '../../utils/pluginSetti
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
 import { AmCard, AmKnob } from '../am/amUi';
+import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
 
 type PresetKey = keyof typeof MASTERING_PRESETS;
 type MasterMe = (typeof MASTERING_PRESETS)[PresetKey]['master_me'];
@@ -29,6 +32,14 @@ function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')
   return { preset, me, tone, saved: !!raw };
 }
 
+/** Limiter-Parameter des Rack-Stands an den kanonischen Adapter (nur Halter). */
+export function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength', unknown>>): void {
+  for (const name of ['limiter_threshold', 'strength'] as const) {
+    const value = me[name];
+    if (typeof value === 'number' && Number.isFinite(value)) setCanonicalPluginParameter('master', { name, value });
+  }
+}
+
 const fmtHz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${f}`);
 
 export const MasterRack = React.memo(function MasterRack() {
@@ -41,12 +52,14 @@ export const MasterRack = React.memo(function MasterRack() {
   useEffect(() => {
     audioEngine.updateMasterMe(init.me);
     audioEngine.updateToneShiftEQ(init.tone as never);
+    pushMasterLimiterParams(init.me);
   }, [init]);
   // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
   useLivePluginSettings<MasterRaw>('master', (raw) => {
     const next = restore(raw);
     audioEngine.updateMasterMe(next.me);
     audioEngine.updateToneShiftEQ(next.tone as never);
+    pushMasterLimiterParams(next.me);
     setPreset(next.preset); setMe(next.me); setTone(next.tone);
   });
   useEffect(() => {
@@ -60,6 +73,7 @@ export const MasterRack = React.memo(function MasterRack() {
   const setParam = (k: keyof MasterMe, v: number) => {
     setMe((p) => ({ ...p, [k]: v }));
     audioEngine.updateMasterMe({ [k]: v });
+    pushMasterLimiterParams({ [k]: v });
   };
   const setBand = (i: number, gain: number) => {
     setTone((p) => {
@@ -76,6 +90,7 @@ export const MasterRack = React.memo(function MasterRack() {
     setTone(p.tone_shift);
     audioEngine.updateMasterMe(p.master_me);
     audioEngine.updateToneShiftEQ(p.tone_shift as never);
+    pushMasterLimiterParams(p.master_me);
   };
 
   const hasLufs = Number.isFinite(lufs) && lufs > -70 && lufs !== 0;
