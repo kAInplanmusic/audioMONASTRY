@@ -1,19 +1,20 @@
 import type { PluginAudioBlock } from '../../plugins/plugin_interface';
+import { SOURCE_CHANNEL } from '../../plugins/sourceChannels';
 import { PLUGIN_AI_ROLE, type PluginDelegation } from '../session/pluginDelegation';
 
 /** Only independent source channels may be sent as contributions; processors and buses must not be duplicated. */
 export const BACKEND_MAIN_ADAPTERS = {
   mixer: { classification: 'mixer', tapSource: null, status: 'none', reason: 'The mixer is the shared bus, not an independent source.' },
-  drop: { classification: 'source', tapSource: 'channel1', status: 'available' },
-  song: { classification: 'source', tapSource: 'channel2', status: 'available' },
+  drop: { classification: 'source', tapSource: SOURCE_CHANNEL.drop, status: 'available' },
+  song: { classification: 'source', tapSource: SOURCE_CHANNEL.song, status: 'available' },
   effect: { classification: 'processor', tapSource: null, status: 'unsupported', reason: 'Effect output is a processed bus, not an independent source.' },
-  syntisampler: { classification: 'source', tapSource: 'channel4', status: 'available' },
-  drumsampler: { classification: 'source', tapSource: 'channel3', status: 'available' },
-  instru: { classification: 'source', tapSource: 'channel5', status: 'available' },
+  syntisampler: { classification: 'source', tapSource: SOURCE_CHANNEL.syntisampler, status: 'available' },
+  drumsampler: { classification: 'source', tapSource: SOURCE_CHANNEL.drumsampler, status: 'available' },
+  instru: { classification: 'source', tapSource: SOURCE_CHANNEL.instru, status: 'available' },
   biblio: { classification: 'library', tapSource: null, status: 'none', reason: 'The library has no independent playback output.' },
-  voice: { classification: 'source', tapSource: 'channel6', status: 'available' },
-  sound: { classification: 'source', tapSource: 'channel7', status: 'available' },
-  stem: { classification: 'source', tapSource: 'channel8', status: 'available' },
+  voice: { classification: 'source', tapSource: SOURCE_CHANNEL.voice, status: 'available' },
+  sound: { classification: 'source', tapSource: SOURCE_CHANNEL.sound, status: 'available' },
+  stem: { classification: 'source', tapSource: SOURCE_CHANNEL.stem, status: 'available' },
   spatial: { classification: 'processor', tapSource: null, status: 'unsupported', reason: 'Spatial output is a processed bus, not an independent source.' },
   eq: { classification: 'processor', tapSource: null, status: 'unsupported', reason: 'EQ output is a processed bus, not an independent source.' },
   dsp: { classification: 'processor', tapSource: null, status: 'unsupported', reason: 'DSP output is a processed bus, not an independent source.' },

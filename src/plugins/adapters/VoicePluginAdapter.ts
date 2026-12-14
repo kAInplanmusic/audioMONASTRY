@@ -1,5 +1,6 @@
 import type { PluginManifest } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** voiceMONK – Voice/TTS/Gesang (kanonische ID `voice`). */
 export class VoicePluginAdapter extends BasePluginAdapter {
@@ -30,9 +31,9 @@ export class VoicePluginAdapter extends BasePluginAdapter {
     // naues Starten war nicht möglich. Steht VOR dem Service-Import, damit ein
     // Start keinen TTS-Stack laden muss.
     if (command.name === 'play' || command.name === 'start') {
-      const start = () => { this.context?.audio.triggerEvent('channel6', Number(command.payload?.velocity ?? 0.8)); };
+      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.voice, Number(command.payload?.velocity ?? 0.8)); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel6' };
+      return { ok: true, track: SOURCE_CHANNEL.voice };
     }
 
     const { voiceMonkService } = await import('../../core/voice/VoiceMonkService');

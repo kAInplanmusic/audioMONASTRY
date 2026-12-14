@@ -1,5 +1,6 @@
 import type { PluginManifest } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** soundMONK – Sound-Generierung und generative Audio-One-Shots (kanonische ID `sound`). */
 export class SoundPluginAdapter extends BasePluginAdapter {
@@ -22,9 +23,9 @@ export class SoundPluginAdapter extends BasePluginAdapter {
     payload?: Record<string, unknown>;
   }): Promise<unknown> {
     if (command.name === 'trigger') {
-      const start = () => { this.context?.audio.triggerEvent('channel7', 0.8); };
+      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.sound, 0.8); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel7' };
+      return { ok: true, track: SOURCE_CHANNEL.sound };
     }
     if (command.name === 'generate') {
       // Generative Beat-/Bass-/Atmosphären-Erzeugung: async, Worklet-/AI-Pfade.

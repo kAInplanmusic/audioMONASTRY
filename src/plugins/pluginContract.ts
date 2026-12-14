@@ -20,6 +20,7 @@
  *   - `intrinsicLatencyFrames` je Plugin für PDC
  *   - FX-Bus (Return) und Master-Insert klar getrennt - ein Plugin ist nie beides
  */
+import { SOURCE_CHANNEL_NUMBERS } from './sourceChannels';
 
 /** Format eines Ports. `stereo` ist die Summe/der Bus, `mono` eine Einzelquelle. */
 type ChannelFormat = 'mono' | 'stereo';
@@ -132,7 +133,7 @@ export interface PluginAudioContract {
     id: 'drop',
     name: 'dropMONK',
     role: 'source',
-    channel: 1,
+    channel: SOURCE_CHANNEL_NUMBERS.drop,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -150,7 +151,7 @@ export interface PluginAudioContract {
     id: 'song',
     name: 'songMONK',
     role: 'source',
-    channel: 2,
+    channel: SOURCE_CHANNEL_NUMBERS.song,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -186,7 +187,7 @@ export interface PluginAudioContract {
     id: 'syntisampler',
     name: 'syntisamplerMONK',
     role: 'source',
-    channel: 4,
+    channel: SOURCE_CHANNEL_NUMBERS.syntisampler,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -204,7 +205,7 @@ export interface PluginAudioContract {
     id: 'drumsampler',
     name: 'drumsamplerMONK',
     role: 'source',
-    channel: 3,
+    channel: SOURCE_CHANNEL_NUMBERS.drumsampler,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -222,7 +223,7 @@ export interface PluginAudioContract {
     id: 'instru',
     name: 'instruMONK',
     role: 'source',
-    channel: 5,
+    channel: SOURCE_CHANNEL_NUMBERS.instru,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -258,7 +259,7 @@ export interface PluginAudioContract {
     id: 'voice',
     name: 'voiceMONK',
     role: 'source',
-    channel: 6,
+    channel: SOURCE_CHANNEL_NUMBERS.voice,
     format: 'mono', // Stimme ist einkanalig, wird im Kanalzug auf Stereo gezogen
     inputs: 0,
     outputs: 1,
@@ -277,7 +278,7 @@ export interface PluginAudioContract {
     id: 'sound',
     name: 'soundMONK',
     role: 'source',
-    channel: 7,
+    channel: SOURCE_CHANNEL_NUMBERS.sound,
     format: 'stereo',
     inputs: 0,
     outputs: 1,
@@ -295,7 +296,7 @@ export interface PluginAudioContract {
     id: 'stem',
     name: 'stemMONK',
     role: 'source',
-    channel: 8,
+    channel: SOURCE_CHANNEL_NUMBERS.stem,
     format: 'stereo',
     inputs: 0,
     outputs: 1,

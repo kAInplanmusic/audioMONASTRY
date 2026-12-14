@@ -1,5 +1,6 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** drumsamplerMONK – Drum-Machine, Patterns, Trigger, Samples (kanonische ID `drumsampler`). */
 export class DrumSamplerPluginAdapter extends BasePluginAdapter {
@@ -58,9 +59,9 @@ export class DrumSamplerPluginAdapter extends BasePluginAdapter {
       return { ok: true };
     }
     if (command.name === 'trigger') {
-      const start = () => { this.context?.audio.triggerEvent('channel3', 0.8); };
+      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.drumsampler, 0.8); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel3' };
+      return { ok: true, track: SOURCE_CHANNEL.drumsampler };
     }
     return super.onCommand(command);
   }

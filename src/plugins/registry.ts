@@ -38,6 +38,9 @@ const ICON_MAP: Record<string, any> = {
 //   PRODUCING: syntisampler(5) · drumsampler(6) · instru(7) · biblio(8)
 //   AI:        voice(9) · sound(10) · stem(11) · spatial(12)
 //   MASTERING: eq(13) · dsp(14) · master(15) · record(16)
+// Die Zahlen oben sind Slot-Positionen, KEINE Mixer-Kanäle. Kanalbelegung
+// der Quell-Plugins (drop=1, song=2, drumsampler=3, syntisampler=4, instru=5,
+// voice=6, sound=7, stem=8) steht nur in `./sourceChannels.ts`.
 //
 // System-Module (KEINE Plugins, nicht in dieser Registry):
 //   mastergraphMONK (nach Head, fest) · aiMONK (nach recordMONK) ·

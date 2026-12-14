@@ -2,7 +2,8 @@
  * audioMONASTRY · watchdogNotice (TODO K1)
  * =========================================
  * Hauptthread-Seite des Worklet-Watchdogs: Zuordnung V2-Quellkanal →
- * kanonisches Plugin (aus `BACKEND_MAIN_ADAPTERS`, R10), Meldungstext mit
+ * kanonisches Plugin (aus `BACKEND_MAIN_ADAPTERS`, R10, das die Nummern aus
+ * `src/plugins/sourceChannels.ts` liest), Meldungstext mit
  * Plugin-Namen, sitzungsweiter Anzeigezustand je Kanal und die
  * Reset-Berechtigung (nur Halter bzw. gültige R5-Delegation).
  *
