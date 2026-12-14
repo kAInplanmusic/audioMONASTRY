@@ -180,3 +180,89 @@ describe('masterMONK Lookahead-Limiter', () => {
     });
   });
 });
+
+describe('masterMONK True-Peak-Ceiling und Lautheitsziel', () => {
+  const sine = (len: number, sr: number, f: number, amp: number, phase = 0) => {
+    const x = new Float32Array(len);
+    for (let i = 0; i < len; i++) x[i] = amp * Math.sin((2 * Math.PI * f * i) / sr + phase);
+    return x;
+  };
+  /** Analytischer True-Peak einer fs/4-Sinusfolge: Amplitude aus zwei Nachbarsamples. */
+  const fs4Amp = (x: Float32Array, from: number) => {
+    let m = 0;
+    for (let i = from; i < x.length - 1; i++) m = Math.max(m, Math.hypot(x[i], x[i + 1]));
+    return m;
+  };
+
+  it('fs/4-Sinus bei 45°: Zwischenwert-Spitze wird auf das dBTP-Ceiling gehalten (±0,1 dB)', () => {
+    const sr = 48000;
+    const x = sine(sr, sr, sr / 4, 1, Math.PI / 4); // Samples ±0,707, True-Peak 1,0
+    const a = make({ limiter_threshold: -1 });
+    const [out] = run(a, [x], sr);
+    const tpDb = 20 * Math.log10(fs4Amp(out, sr / 2));
+    expect(tpDb).toBeLessThanOrEqual(-1 + 0.1);
+    expect(tpDb).toBeGreaterThanOrEqual(-1 - 0.1);
+    // Ein reiner Sample-Peak-Limiter hätte nichts getan (0,707 < Ceiling 0,891).
+    expect(Math.max(...out.subarray(sr / 2))).toBeLessThan(0.707 * dbToLin(-0.5));
+  });
+
+  it('Latenz unverändert: True-Peak-FIR liegt im bestehenden Lookahead', () => {
+    const a = make({ target_loudness: -14 });
+    a.prepare(48000);
+    expect(a.manifest.latencySamples).toBe(240);
+    a.prepare(96000);
+    expect(a.manifest.latencySamples).toBe(480);
+  });
+
+  it('LUFS: 1 kHz −20 dBFS Sinus (ein Kanal) ≈ −23,0 LUFS', () => {
+    const sr = 48000;
+    const a = make({ limiter_threshold: 0 });
+    run(a, [sine(sr * 5, sr, 1000, dbToLin(-20))], sr);
+    expect(a.momentaryLufs).toBeCloseTo(-23.0, 1);
+    expect(Math.abs(a.shortTermLufs + 23.0)).toBeLessThan(0.1);
+    expect(Math.abs(a.integratedLufs + 23.0)).toBeLessThan(0.1);
+  });
+
+  it('Integrated-Gating: Stille-Anteile senken den Wert nicht', () => {
+    const sr = 48000;
+    const a = make({ limiter_threshold: 0 });
+    // Übergangsblöcke (teils Sinus) zählen normgemäß mit → lange Abschnitte.
+    const x = new Float32Array(sr * 40);
+    x.set(sine(sr * 20, sr, 1000, dbToLin(-20)), 0);
+    for (let i = sr * 20; i < x.length; i++) x[i] = 1e-6 * Math.sin(i); // ≈ −120 dBFS
+    run(a, [x], sr);
+    expect(Math.abs(a.integratedLufs + 23.0)).toBeLessThan(0.15);
+  });
+
+  it('Make-up konvergiert zum Ziel, glatt (≤ 2 dB/s) und begrenzt auf ±12 dB', () => {
+    const sr = 48000;
+    const a = make({ target_loudness: -17, limiter_threshold: 0 });
+    const block = new Float32Array(128);
+    let prev = 0;
+    let maxStep = 0;
+    let phase = 0;
+    for (let n = 0; n < (sr * 12) / 128; n++) {
+      for (let i = 0; i < 128; i++) block[i] = dbToLin(-20) * Math.sin(phase++ * 2 * Math.PI * 1000 / sr);
+      a.process({ channels: [block], sampleRate: sr, timestamp: 0, frameCount: 128 });
+      maxStep = Math.max(maxStep, Math.abs(a.makeupGainDb - prev));
+      prev = a.makeupGainDb;
+    }
+    expect(a.makeupGainDb).toBeCloseTo(6, 1); // −23 → −17 LUFS
+    expect(maxStep).toBeLessThanOrEqual((2 * 128) / sr + 1e-9);
+    // Ausgangspegel ≈ −14 dBFS Sinus (−20 + 6 dB), kein Limiting bei 0 dBTP.
+    expect(Math.max(...block)).toBeCloseTo(dbToLin(-14), 2);
+
+    const b = make({ target_loudness: -5, limiter_threshold: 0 });
+    run(b, [sine(sr * 20, sr, 1000, dbToLin(-40))], sr);
+    expect(b.makeupGainDb).toBe(12);
+  });
+
+  it('ohne target_loudness: Ausgabe bitgleich zum Pfad ohne Lautheitsmessung-Einfluss (kein Make-up)', () => {
+    const sr = 48000;
+    const x = sine(sr, sr, 440, 0.5);
+    const a = make();
+    const [out] = run(a, [x], sr);
+    expect(a.makeupGainDb).toBe(0);
+    for (let i = 240; i < x.length; i++) expect(out[i]).toBe(x[i - 240]);
+  });
+});
