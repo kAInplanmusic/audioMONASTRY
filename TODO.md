@@ -120,17 +120,14 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] Lücken je Quelle in perforMONK zeigen** (`missingSamplesByTrack` aus `server/backendMainMixer.ts`). Die 1–2-ms-Rampen an Lückenrändern wirken seit 2026-12-13 über die Paketabdeckung (Test in `tests/backendMainMixer.test.ts`); die Fassung vom 2026-12-07 erkannte Lücken am Samplewert 0 und senkte einen Block mit Lücke um ~53 dB ab. Offen bleibt das Ausblenden vor einer Lücke, die genau an einer Blockgrenze beginnt (geht nur mit Vorlauf).
 
 ### 3.2 Funktion und Stabilität
-- [ ] **[A] Ein ffmpeg-Prozess je 100-ms-Block.** `encodeMainFlac()` (`server/backendMainTransport.ts`) startet 10 Prozesse pro Sekunde und Session (bis 32 Sessions). Einen langlebigen Encoder-Prozess je Session nutzen.
-- [ ] **[A] Berechtigungsprüfung mit `await` im Ausgabepfad.** `publish()` ruft `options.authorize()` je Quelle und Empfänger zweimal pro Block. Ergebnis je Block cachen oder auf Ereignisse (Lock-/Delegationswechsel) umstellen.
+- [ ] **[A] Berechtigung ereignisgesteuert statt je Block.** Seit 2026-12-14 fragt `publish()` (`server/backendMainTransport.ts`) je Block genau einmal je Quelle/Empfänger (Widerruf greift spätestens im nächsten Block, Test in `tests/backendMainTransport.test.ts`). Ein Widerruf während eines laufenden Blocks wird erst im nächsten Block wirksam; Umstellung auf Lock-/Delegationsereignisse bleibt offen. Der ffmpeg-je-Block-Encoder ist durch einen prozesslosen FLAC-Encoder ersetzt (`server/backendMainFlac.ts`); ein langlebiger ffmpeg-Pipe-Prozess war gemessen ungeeignet (hält ein 1024-Sample-Paket zurück → +1 Block Latenz).
 
 ### 3.3 Latenz
 - [ ] **[A] Blockraster 100 ms im Main-Mixer** (`server/backendMainWorker.ts`, `frames = sampleRate / 10`), obwohl Beiträge in 10-ms-Paketen kommen. Blockgröße an die Paketgröße angleichen und messen.
 
 ### 3.4 Effizienz (Kopien im heißen Pfad)
 - [ ] **[A] Browser-Hauptthread:** `backendMainPublisher.ts` sammelt Samples in JS-Zahlenarrays (`pending[channel].push`) und kopiert per `slice()`. Vorbelegte `Float32Array`-Ringe nutzen.
-- [ ] **[A] Server-Mixer:** je Block und Spur neue `Float32Array`, je Paket `Buffer.from`, `sort()` je Paket, `readIntLE()`/`writeIntLE()` je Sample (`server/backendMainMixer.ts`). Puffer wiederverwenden, `DataView`/Int32-Pfade.
-- [ ] **[A] Abtastratenwandler:** `server/backendMainResampler.ts` legt je Aufruf zwei Arrays an. Ausgabepuffer wiederverwenden.
-- [ ] **[A] `server/backendMainProcessors.ts`:** `JSON.stringify` als Konfigurations-Signatur je Block und Prozessor → durch Vergleich von `epoch`/`active` ersetzen.
+- [ ] **[A] Server-Mixer, Rest:** Puffer je Spur, Int32-Pfade und sortiertes Einfügen sind umgesetzt (Bitgleichheitstest `tests/backendMainMixerEquality.test.ts`). Offen: je Block neues Ausgabe-`Buffer` (wird asynchron versendet) und `segments.filter()` je Spur.
 
 ### 3.5 Architektur
 - [ ] **[A/B] Zwei Mastering-Wahrheiten.** Browser-Monitor (`V2MonitorGraph.ts`, Limiter-Lookahead + DSP-Latenz) und Backend-Main (`backendMainProcessors.ts`) haben eigene Master-/Limiter-Ketten. Laut R9/R10 ist Backend-Mastering Integrationsarbeit; eine Kette als maßgeblich festlegen.

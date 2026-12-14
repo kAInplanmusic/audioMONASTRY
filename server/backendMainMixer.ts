@@ -3,8 +3,9 @@ import { BackendMainProcessors, type MainProcessorSnapshot } from './backendMain
 
 const MIN_SAMPLE = -8388608;
 const MAX_SAMPLE = 8388607;
-interface Segment { start: number; end: number; pcm: Buffer }
-interface Track { sequence: number; segments: Segment[]; bytes: number; /** War das letzte Frame des vorigen Blocks abgedeckt? (undefined = noch kein Block) */ tailCovered?: boolean; /** Hat die Spur schon Audio geliefert? Der Start eines neuen Stroms bleibt bitgleich. */ hasPlayed?: boolean }
+/** `samples`: interleaved stereo PCM24 values decoded once at enqueue; `bytes`: original wire size for budgets. */
+interface Segment { start: number; end: number; samples: Int32Array; bytes: number }
+interface Track { /** Reused per-block buffers (Float32 aligned source, coverage mask). */ aligned?: Float32Array; mask?: Uint8Array; sequence: number; segments: Segment[]; bytes: number; /** War das letzte Frame des vorigen Blocks abgedeckt? (undefined = noch kein Block) */ tailCovered?: boolean; /** Hat die Spur schon Audio geliefert? Der Start eines neuen Stroms bleibt bitgleich. */ hasPlayed?: boolean }
 /**
  * R16 §P3: numbers only. The waveform telemetry never carries audio frames; the
  * frontend must show "unknown" rather than fall back to a local meter reading.
@@ -41,8 +42,13 @@ export class BackendMainMixer {
     }
     if (sequence <= track.sequence || track.segments.some(s => startFrame < s.end && startFrame + frames > s.start) || track.bytes + pcm.byteLength > this.maxAheadFrames * 6 || track.segments.length >= 256) throw new Error('Duplicate, overlapping, or full Main input');
     track.sequence = sequence;
-    track.segments.push({ start: startFrame, end: startFrame + frames, pcm: Buffer.from(pcm) });
-    track.segments.sort((a, b) => a.start - b.start);
+    const samples = new Int32Array(frames * 2);
+    for (let i = 0, o = 0; i < samples.length; i++, o += 3) samples[i] = ((pcm[o] | (pcm[o + 1] << 8) | (pcm[o + 2] << 16)) << 8) >> 8;
+    const segment: Segment = { start: startFrame, end: startFrame + frames, samples, bytes: pcm.byteLength };
+    // Segments stay sorted by start; packets normally arrive in order, so this is an append.
+    let at = track.segments.length;
+    while (at > 0 && track.segments[at - 1].start > startFrame) at--;
+    track.segments.splice(at, 0, segment);
     track.bytes += pcm.byteLength;
   }
   /** Disconnect retains queued audio; callers may discard explicitly when authorization changes. */
@@ -60,7 +66,9 @@ export class BackendMainMixer {
     // 1–2 ms crossfade at gap boundaries to avoid clicks (192 samples @ 96 kHz = 2 ms)
     const FADE_SAMPLES = Math.min(192, Math.floor(frames * 0.1));
     for (const [id, track] of this.tracks) {
-      const aligned = new Float32Array(frames * 2);
+      if (!track.aligned || track.aligned.length !== frames * 2) { track.aligned = new Float32Array(frames * 2); track.mask = new Uint8Array(frames); }
+      else { track.aligned.fill(0); track.mask!.fill(0); }
+      const aligned = track.aligned;
       sources.set(id, aligned);
       let trackCovered = 0;
       // Abdeckung je Frame aus den tatsächlich eingetroffenen Paketen. Die
@@ -68,19 +76,20 @@ export class BackendMainMixer {
       // echtem Audio häufig (Nulldurchgänge nach PCM24-Quantisierung, digitale
       // Stille). Die frühere Erkennung `sample !== 0` löste bei jedem
       // Nulldurchgang Fades aus und senkte einen Block mit Lücke um ~50 dB ab.
-      const coveredMask = new Uint8Array(frames);
+      const coveredMask = track.mask!;
       for (const segment of track.segments) {
         const from = Math.max(startFrame, segment.start), to = Math.min(end, segment.end);
+        const samples = segment.samples;
         for (let f = from; f < to; f++) {
-          const src = (f - segment.start) * 6, dest = (f - startFrame) * 2;
-          aligned[dest] = segment.pcm.readIntLE(src, 3) / 8388608;
-          aligned[dest + 1] = segment.pcm.readIntLE(src + 3, 3) / 8388608;
+          const src = (f - segment.start) * 2, dest = (f - startFrame) * 2;
+          aligned[dest] = samples[src] / 8388608;
+          aligned[dest + 1] = samples[src + 1] / 8388608;
           coveredMask[f - startFrame] = 1;
         }
         trackCovered += Math.max(0, to - from) * 2;
         covered += Math.max(0, to - from) * 2;
       }
-      track.segments = track.segments.filter(s => { if (s.end <= end) { track.bytes -= s.pcm.length; return false; } return true; });
+      track.segments = track.segments.filter(s => { if (s.end <= end) { track.bytes -= s.bytes; return false; } return true; });
       // Kurze lineare Rampen nur an echten Lückenrändern: Einblenden nach einer
       // Lücke in einem laufenden Strom (auch über die Blockgrenze, `tailCovered`;
       // der erste Frame eines neuen Stroms bleibt bitgleich), Ausblenden vor einer
@@ -131,7 +140,7 @@ export class BackendMainMixer {
       const clean = value / 8388608;
       if ((i & 1) === 0) { const a = clean < 0 ? -clean : clean; if (a > peakL) peakL = a; sumL += clean * clean; }
       else { const a = clean < 0 ? -clean : clean; if (a > peakR) peakR = a; sumR += clean * clean; }
-      pcm.writeIntLE(value, i * 3, 3);
+      const o = i * 3; pcm[o] = value & 0xff; pcm[o + 1] = (value >> 8) & 0xff; pcm[o + 2] = (value >> 16) & 0xff;
     }
     // R20: Extract True-Peak from limiter report (4x oversampled)
     const limiterReport = this.processors.lastReport.limiter;

@@ -1,6 +1,12 @@
-/** Stateful stereo windowed-sinc sample-rate conversion. Holds 32 source frames of lookahead. */
+/**
+ * Stateful stereo windowed-sinc sample-rate conversion. Holds 32 source frames of lookahead.
+ * The returned channel arrays are views into reused buffers and stay valid only until the next
+ * `process()` call; callers consume them immediately (no per-call allocation in the hot path).
+ */
 export class BackendMainResampler {
-  private channels: number[][] = [[], []];
+  private history: [Float32Array, Float32Array] = [new Float32Array(1024), new Float32Array(1024)];
+  private length = 0;
+  private outputBuffers: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
   private base = 0;
   private total = 0;
   private outputIndex = 0;
@@ -22,15 +28,21 @@ export class BackendMainResampler {
   }
   process(input: readonly Float32Array[], frames: number): [Float32Array, Float32Array] {
     if (input.length !== 2 || !Number.isSafeInteger(frames) || frames < 0 || input.some(c => c.length < frames)) throw new Error('Invalid resampler input');
-    for (let i = 0; i < frames; i++) for (let c = 0; c < 2; c++) {
-      if (!Number.isFinite(input[c][i])) throw new Error('Non-finite Main audio sample');
-      this.channels[c].push(input[c][i]);
+    for (let c = 0; c < 2; c++) for (let i = 0; i < frames; i++) if (!Number.isFinite(input[c][i])) throw new Error('Non-finite Main audio sample');
+    if (this.length + frames > this.history[0].length) {
+      const capacity = Math.max(this.history[0].length * 2, this.length + frames);
+      for (let c = 0; c < 2; c++) { const grown = new Float32Array(capacity); grown.set(this.history[c].subarray(0, this.length)); this.history[c] = grown; }
     }
+    for (let c = 0; c < 2; c++) this.history[c].set(input[c].subarray(0, frames), this.length);
+    this.length += frames;
     this.total += frames;
     // Count with the same lookahead predicate used by the streaming loop.
     let endIndex = this.outputIndex;
     while (Math.floor(endIndex * this.inputRate / this.outputRate) + 32 < this.total) endIndex++;
-    const output: [Float32Array, Float32Array] = [new Float32Array(endIndex - this.outputIndex), new Float32Array(endIndex - this.outputIndex)];
+    const count = endIndex - this.outputIndex;
+    if (this.outputBuffers[0].length < count) this.outputBuffers = [new Float32Array(count), new Float32Array(count)];
+    const output: [Float32Array, Float32Array] = [this.outputBuffers[0].subarray(0, count), this.outputBuffers[1].subarray(0, count)];
+    const [historyLeft, historyRight] = this.history;
     let out = 0;
     while (this.outputIndex < endIndex) {
       const position = this.outputIndex * this.inputRate / this.outputRate;
@@ -54,11 +66,11 @@ export class BackendMainResampler {
       }
       let left = 0, right = 0;
       for (let offset = -31; offset <= 32; offset++) {
-        const index = center + offset;
-        if (index >= 0) {
+        const index = center + offset, local = index - this.base;
+        if (index >= 0 && local >= 0 && local < this.length) {
           const weight = coefficients.weights[offset + 31];
-          left += (this.channels[0][index - this.base] ?? 0) * weight;
-          right += (this.channels[1][index - this.base] ?? 0) * weight;
+          left += historyLeft[local] * weight;
+          right += historyRight[local] * weight;
         }
       }
       output[0][out] = left / coefficients.sum; output[1][out] = right / coefficients.sum;
@@ -66,7 +78,10 @@ export class BackendMainResampler {
     }
     const retainFrom = Math.max(0, Math.floor(this.outputIndex * this.inputRate / this.outputRate) - 31);
     const discard = Math.min(this.total, retainFrom) - this.base;
-    if (discard > 0) { this.channels[0].splice(0, discard); this.channels[1].splice(0, discard); this.base += discard; }
+    if (discard > 0) {
+      for (let c = 0; c < 2; c++) this.history[c].copyWithin(0, discard, this.length);
+      this.length -= discard; this.base += discard;
+    }
     return output;
   }
 }
