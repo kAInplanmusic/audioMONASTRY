@@ -4,7 +4,7 @@
  * Tastaturkürzel und MIDI-Ziele lösen dasselbe `DECK_SHORTCUT_EVENT` aus; der
  * CDJ-Skin (DeckControllers.tsx) gibt jede Aktion hierher. Nur der
  * mixerMONK-Halter (`disabled === false`) wirkt, und jede session-relevante
- * Änderung (Loop, Hot Cues, CUE-Punkt, Quantisieren, Tempo) geht über dieselben
+ * Änderung (Loop, Hot Cues, CUE-Punkt, Quantisieren, Tempo, Key Lock) und Play geht über dieselben
  * Handler wie die Bildschirmtasten in die Mixer-Session – nicht nur in den
  * DeckPlayer, dessen Session-Abgleich sie sonst überschriebe.
  */
@@ -24,6 +24,8 @@ export interface DeckActionHandlers {
   toggleQuantize: () => void;
   /** Tempo-Fader, Pitch −1..+1 (Modell E1). */
   tempo: (pitch: number) => void;
+  playPause: () => void;
+  keyLock: (on: boolean) => void;
 }
 
 /** Führt `a` für dieses Deck aus; `false` = nicht zuständig oder gesperrt. */
@@ -46,6 +48,8 @@ export function runDeckAction(a: ShortcutAction, side: DeckSide, disabled: boole
       if (!Number.isFinite(a.pitch)) return false;
       h.tempo(Math.max(-1, Math.min(1, a.pitch)));
       return true;
+    case 'play': h.playPause(); return true;
+    case 'keyLock': h.keyLock(a.on); return true;
     default: return false;
   }
 }

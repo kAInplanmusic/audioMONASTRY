@@ -28,7 +28,9 @@ export type ShortcutAction =
   | { kind: 'cue'; side: DeckSide; event: 'down' | 'up' }
   | { kind: 'beatJump'; side: DeckSide; beats: number }
   | { kind: 'quantize'; side: DeckSide }
-  | { kind: 'tempo'; side: DeckSide; pitch: number };
+  | { kind: 'tempo'; side: DeckSide; pitch: number }
+  | { kind: 'play'; side: DeckSide }
+  | { kind: 'keyLock'; side: DeckSide; on: boolean };
 
 /** Minimaler Ausschnitt aus KeyboardEvent (testbar ohne DOM). */
 export interface KeyLike {

@@ -41,7 +41,7 @@ import { SIGNAL_CHAIN } from '../../plugins/signalChain';
 import { personColor, personLabel, useSessionPeople } from '../../core/session/sessionPeople';
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
-import { CHANNEL_NAMES, DeckController, freshSide, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
+import { CHANNEL_NAMES, DeckController, freshSide, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 
@@ -97,6 +97,7 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
     loop: sanitizeLoop((saved as { loop?: unknown } | null)?.loop),
     saved: sanitizeSavedLoops((saved as { saved?: unknown } | null)?.saved),
     quant: s.quant === true,
+    keyLock: s.keyLock === true,
     cues: fix(s.cues, 8, (v) => typeof v === 'number' && Number.isFinite(v), -1) as number[],
     steps: fix(s.steps, 16, (v) => typeof v === 'boolean', false) as boolean[],
     knobs: fix(s.knobs, 6, (v) => typeof v === 'number' && Number.isFinite(v), 0.5) as number[],
@@ -413,6 +414,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const ownerOf = (src: string) => pluginOwnerOf(pluginLocks[src]);
   const modeOfSrc = (src: string) => pluginModeOf(src, moduleStates[src], pluginLocks[src]);
   const bankLevel = (bank: number[]) => Math.max(0, ...bank.map((i) => levels[i]));
+
+  // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
+  // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
+  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm, setBpm, playing, disabled });
+  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm, setBpm, playing, disabled });
 
   return (
     <div className="am-mixer" data-testid="mixer-desk">

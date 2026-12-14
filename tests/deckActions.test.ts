@@ -11,7 +11,7 @@ function deck(position: number) {
   const session: { loop: SessionLoop | null; quant: boolean } = { loop: null, quant: false };
   const set = vi.fn((patch: Partial<typeof session>) => Object.assign(session, patch));
   const h: DeckActionHandlers = {
-    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(),
+    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(), playPause: vi.fn(), keyLock: vi.fn(),
     loopIn: () => set({ loop: loopIn(session.loop, position) }),
     loopOut: () => { if (session.loop) set({ loop: loopOut(session.loop, position) }); },
     toggleQuantize: () => set({ quant: !session.quant }),
@@ -34,11 +34,21 @@ describe('runDeckAction', () => {
     for (const a of [
       { kind: 'loopIn', side: 'L' }, { kind: 'loopOut', side: 'L' }, { kind: 'hotCue', side: 'L', index: 0 },
       { kind: 'beatJump', side: 'L', beats: 4 }, { kind: 'quantize', side: 'L' }, { kind: 'cue', side: 'L', event: 'down' },
-      { kind: 'tempo', side: 'L', pitch: 0.5 },
+      { kind: 'tempo', side: 'L', pitch: 0.5 }, { kind: 'play', side: 'L' }, { kind: 'keyLock', side: 'L', on: true },
     ] as const) expect(runDeckAction(a, 'L', true, d.h)).toBe(false);
     expect(d.set).not.toHaveBeenCalled();
     expect(d.h.hotCue).not.toHaveBeenCalled();
     expect(d.h.beatJump).not.toHaveBeenCalled();
+    expect(d.h.playPause).not.toHaveBeenCalled();
+    expect(d.h.keyLock).not.toHaveBeenCalled();
+  });
+
+  it('Play und Key Lock laufen für den Halter über die Handler', () => {
+    const d = deck(0);
+    expect(runDeckAction({ kind: 'play', side: 'L' }, 'L', false, d.h)).toBe(true);
+    expect(runDeckAction({ kind: 'keyLock', side: 'L', on: true }, 'L', false, d.h)).toBe(true);
+    expect(d.h.playPause).toHaveBeenCalledTimes(1);
+    expect(d.h.keyLock).toHaveBeenCalledWith(true);
   });
 
   it('Andere Deckseite wird ignoriert', () => {

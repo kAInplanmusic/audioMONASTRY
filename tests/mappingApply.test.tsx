@@ -156,6 +156,16 @@ describe('Deck-Ziele (MIDI-Learn G4)', () => {
     expect(deckStub.cue).not.toHaveBeenCalled();
   });
 
+  it('Play und Key Lock gehen an den Deck-Handler, nicht direkt an den Player', () => {
+    applyMappedParameter('deck.L.play', 1);
+    applyMappedParameter('deck.L.play', 0);
+    applyMappedParameter('deck.L.keyLock', 1);
+    applyMappedParameter('deck.L.keyLock', 0);
+    expect(seen).toEqual([{ kind: 'play', side: 'L' }, { kind: 'keyLock', side: 'L', on: true }, { kind: 'keyLock', side: 'L', on: false }]);
+    expect(deckStub.play).not.toHaveBeenCalled();
+    expect(deckStub.setKeyLock).not.toHaveBeenCalled();
+  });
+
   it('Tempo-Fader: Mitte = Pitch 0, Enden = ±1 (Modell E1, in die Session)', () => {
     applyMappedParameter('deck.L.tempo', 0.5);
     applyMappedParameter('deck.L.tempo', 0);

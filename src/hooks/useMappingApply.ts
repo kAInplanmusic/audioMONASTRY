@@ -79,13 +79,11 @@ export function applyMappedParameter(target: string, value01: number): boolean {
       }
       // Umschalten nur beim Drücken, sonst hebt das Loslassen es wieder auf.
       case 'quantize': return v >= 0.5 ? toDeck({ kind: 'quantize', side }) : true;
+      // Play/Pause nur beim Drücken; Key Lock folgt dem Wert (Session-Feld).
+      case 'play': return v >= 0.5 ? toDeck({ kind: 'play', side }) : true;
+      case 'keyLock': return toDeck({ kind: 'keyLock', side, on: v > 0.5 });
     }
-
-    // Nicht in der Session: Play und Key Lock wirken direkt auf den Player.
-    const deck = typeof audioEngine.getDeckPlayer === 'function' ? audioEngine.getDeckPlayer(side) : undefined;
-    if (!deck) return false;
-    if (action === 'play') { deck.play(); return true; }
-    if (action === 'keyLock') { deck.setKeyLock(v > 0.5); return true; }
+    return false;
   }
 
   return false;
