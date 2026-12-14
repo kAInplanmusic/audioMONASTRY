@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { usePluginState } from '../hooks/usePluginState';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { WasmPluginHost } from '../audio/wasm/WasmPluginHost';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
@@ -57,6 +58,14 @@ export const SynthesizerTerminal: React.FC = React.memo(() => {
       cutoff, decay, engine, targetChannel, seq, seqSemi, fm6PatchIdx, grainSize, grainDensity, grainPitch, grainFreeze,
     }, { section: 'synth' });
   }, [cutoff, decay, engine, targetChannel, seq, seqSemi, fm6PatchIdx, grainSize, grainDensity, grainPitch, grainFreeze]);
+  // J4: Session-Stand live übernehmen (Automation, Undo/Redo, anderer Halter):
+  // Anzeige + hörbarer Cutoff (kurze Rampe in der Engine), Granular-Parameter.
+  useLivePluginSettings<Record<string, unknown>>('syntisampler', (raw) => {
+    const next = mergeKnown(saved, raw);
+    setCutoff(next.cutoff); setDecay(next.decay); setSeqSemi(next.seqSemi);
+    setGrainSize(next.grainSize); setGrainDensity(next.grainDensity); setGrainPitch(next.grainPitch); setGrainFreeze(next.grainFreeze);
+    try { audioEngine.automateItSynthParam('cutoff', next.cutoff, 0.02); } catch { /* Graph noch nicht bereit */ }
+  }, { section: 'synth' });
   // Übernahme: Filter-Cutoff einmal an die Engine (der Rest wirkt über State/Host).
   useEffect(() => {
     try { audioEngine.automateItSynthParam('cutoff', saved.cutoff); } catch { /* Graph noch nicht bereit */ }

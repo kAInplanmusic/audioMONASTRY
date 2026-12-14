@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { readPluginSettings, writePluginSettings, flushPluginSettings } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { subscribePluginSettings } from '../utils/pluginSettingsEvents';
 import { isMainProcessor, MAIN_SOURCE_IDS } from '../core/audio/backendMainProcessorSettings';
 
 type Values = Record<string, unknown>;
@@ -19,8 +20,10 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
   useEffect(() => {
     const refresh = () => setValues(saved(pluginId));
     const offSettings = webRTCManager.onPluginSettings(msg => { if (msg.pluginId === pluginId) refresh(); });
+    // J4: auch eigene Automations-Wiedergabe (lokal angewendet) anzeigen.
+    const offLocal = subscribePluginSettings(pluginId, refresh);
     const offSession = webRTCManager.onSessionState(refresh);
-    return () => { offSettings(); offSession(); };
+    return () => { offSettings(); offLocal(); offSession(); };
   }, [pluginId]);
   // eqMONK hat keinen eigenen Main-Abschnitt: sein 12-Band-Terminal ist der Haupt-EQ (AGENTS.md #7).
   if (!isMainProcessor(pluginId) || pluginId === 'eq') return null;

@@ -20,11 +20,22 @@
  *   bleibt, wenn die lineare Interpolation seiner Nachbarn ihn um mehr als
  *   diese Toleranz verfehlt. Erster und letzter Punkt bleiben immer.
  *
+ * - Wiedergabe-Schreibvorgänge: die Automations-Wiedergabe des Halters
+ *   (`automationPlayback.ts`) meldet je Schreibvorgang die von ihr gesetzten
+ *   Werte (`automatedValues`, Pfad → Wert). Blätter mit genau diesem Wert sind
+ *   keine Reglerbewegung und werden nicht erfasst (sonst Rückkopplung beim
+ *   erneuten Übernehmen). Die Angabe dient NUR diesem Ausschluss, nie der
+ *   Berechtigung: Halter/Delegation prüft der Server unabhängig davon. Ein
+ *   falsch gesetztes Feld kann höchstens eigene Bewegungen aus dem eigenen
+ *   Capture-Ring fernhalten.
+ * - Lane-Zeit: musikalisch in 16teln (`timeBase: 'step'`), nicht Sekunden;
+ *   ein Tempowechsel hält die Automation auf dem Raster.
+ *
  * Reines Modul ohne Socket-/DOM-Zugriff; die Halterprüfung erfolgt im
  * Aufrufer (`server/realtime.ts`) über den vorhandenen Lock (`lockOwner`).
  */
 import { AutomationTimeline, type AutomationLane } from '../audio/state/automationTimeline';
-import { SHARED_CLOCK_SECTION, msPerStep, sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
+import { SHARED_CLOCK_SECTION, sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
 
 export const CAPTURE_WINDOW_MS = 5 * 60_000;
 export const CAPTURE_RING_CAPACITY = 4096;
@@ -34,6 +45,28 @@ export const CAPTURE_MAX_DEPTH = 4;
 export const CAPTURE_RDP_TOLERANCE = 0.005;
 export const STEPS_PER_BEAT = 4;
 export const STEPS_PER_BAR = 16;
+
+export const CAPTURE_MAX_AUTOMATED_VALUES = 64;
+
+/** Wiedergabe-Werte eines Schreibvorgangs (Pfad → Wert); nur Capture-Ausschluss. */
+export type AutomatedValues = Readonly<Record<string, number>>;
+
+/** Ungeprüfte Client-Angabe begrenzen; Ungültiges fällt weg. */
+export function sanitizeAutomatedValues(raw: unknown): AutomatedValues | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, number> = {};
+  let n = 0;
+  for (const [path, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (n >= CAPTURE_MAX_AUTOMATED_VALUES) break;
+    if (!path || path.length > 200 || typeof value !== 'number' || !Number.isFinite(value)) continue;
+    out[path] = value; n += 1;
+  }
+  return n > 0 ? out : null;
+}
+
+const AUTOMATED_EPS = 1e-9;
+const isAutomatedLeaf = (automated: AutomatedValues | null | undefined, path: string, value: number): boolean =>
+  !!automated && Object.hasOwn(automated, path) && Math.abs(automated[path] - value) <= AUTOMATED_EPS;
 
 export interface CapturedMove {
   serverMs: number;
@@ -112,10 +145,12 @@ export class ParameterCaptureStore {
    * Schreibvorgangs. Der Aufrufer stellt sicher, dass `userId` der menschliche
    * Halter ist. Rückgabe: Anzahl erfasster Bewegungen.
    */
-  record(pluginId: string, userId: string, before: unknown, after: unknown, serverMs: number, clock: SharedClockState | null): number {
+  record(pluginId: string, userId: string, before: unknown, after: unknown, serverMs: number, clock: SharedClockState | null, automated?: AutomatedValues | null): number {
     if (!pluginId || !userId || !clock || !clock.playing || !Number.isFinite(serverMs)) return 0;
-    // Die Transport-Phase selbst (mixer/clock) ist keine Reglerbewegung.
-    const leaves = diffNumericLeaves(before, after).filter((leaf) => !(pluginId === 'mixer' && leaf.path.startsWith(`${SHARED_CLOCK_SECTION}.`)));
+    // Die Transport-Phase selbst (mixer/clock) ist keine Reglerbewegung,
+    // ebenso Werte, die die Automations-Wiedergabe geschrieben hat.
+    const leaves = diffNumericLeaves(before, after).filter((leaf) => !(pluginId === 'mixer' && leaf.path.startsWith(`${SHARED_CLOCK_SECTION}.`))
+      && !isAutomatedLeaf(automated, leaf.path, leaf.value));
     if (leaves.length === 0) return 0;
     let ring = this.rings.get(pluginId);
     if (!ring) {
@@ -173,7 +208,11 @@ export interface CaptureCommitRequest {
 }
 
 export interface CapturedLane {
+  /** Punktzeiten und Länge in 16teln (Feldname `timeSec` aus `AutomationLane`). */
   lane: AutomationLane;
+  timeBase: 'step';
+  /** Tempo bei der Übernahme (nur Information). */
+  bpm: number;
   /** Absolute 16tel-Position, die Lane-Zeit 0 entspricht. */
   startStep: number;
   start: { bar: number; beat: number };
@@ -183,16 +222,16 @@ export interface CapturedLane {
 /**
  * Wandelt die Bewegungen eines Parameters im Bereich in eine Lane des
  * bestehenden Automationssystems (`AutomationTimeline`). Lane-Zeit 0 =
- * `fromStep`; Sekunden aus der Step-Dauer bei `bpm`.
+ * `fromStep`; Zeiteinheit ist das 16tel (musikalisch, `timeBase: 'step'`):
+ * die Lane bleibt bei Tempowechseln auf dem Raster.
  */
 export function movesToLane(moves: readonly CapturedMove[], req: CaptureCommitRequest): CapturedLane | null {
   const from = Math.min(req.fromStep, req.toStep);
   const to = Math.max(req.fromStep, req.toStep);
-  const secPerStep = msPerStep(req.bpm) / 1000;
   const sel = moves.filter((m) => m.path === req.path && m.step >= from && m.step <= to);
   if (sel.length === 0) return null;
   sel.sort((x, y) => x.step - y.step || x.serverMs - y.serverMs);
-  const raw = sel.map((m) => ({ timeSec: (m.step - from) * secPerStep, value: m.value }));
+  const raw = sel.map((m) => ({ timeSec: m.step - from, value: m.value }));
   let lo = Infinity; let hi = -Infinity;
   for (const p of raw) { lo = Math.min(lo, p.value); hi = Math.max(hi, p.value); }
   const min = Number.isFinite(req.min) ? (req.min as number) : lo;
@@ -201,8 +240,8 @@ export function movesToLane(moves: readonly CapturedMove[], req: CaptureCommitRe
   const timeline = new AutomationTimeline();
   const id = timeline.createLane(req.pluginId, req.path, { min, max, defaultValue: thinned[0].value });
   timeline.addPoints(id, thinned);
-  timeline.setLength(id, (to - from) * secPerStep);
-  return { lane: timeline.getLane(id)!, startStep: from, start: stepToBarBeat(from), rawPoints: raw.length };
+  timeline.setLength(id, to - from);
+  return { lane: timeline.getLane(id)!, timeBase: 'step', bpm: req.bpm, startStep: from, start: stepToBarBeat(from), rawPoints: raw.length };
 }
 
 /** Übernimmt eine erfasste Lane in eine bestehende Timeline (Client-Seite). */
@@ -221,10 +260,10 @@ export function importCapturedLane(timeline: AutomationTimeline, lane: Automatio
  */
 export function captureHolderWrite(
   store: ParameterCaptureStore,
-  args: { pluginId: string; userId: string; lockOwner: string | null; delegated: boolean; before: unknown; after: unknown; serverMs: number; clock: SharedClockState | null },
+  args: { pluginId: string; userId: string; lockOwner: string | null; delegated: boolean; before: unknown; after: unknown; serverMs: number; clock: SharedClockState | null; automated?: AutomatedValues | null },
 ): number {
   if (args.delegated || !args.lockOwner || args.lockOwner !== args.userId) return 0;
-  return store.record(args.pluginId, args.userId, args.before, args.after, args.serverMs, args.clock);
+  return store.record(args.pluginId, args.userId, args.before, args.after, args.serverMs, args.clock, args.automated);
 }
 
 /** „Automation übernehmen“: nur der aktuelle Halter des Plugins. */

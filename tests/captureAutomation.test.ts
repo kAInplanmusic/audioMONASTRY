@@ -61,12 +61,14 @@ describe('J4 Capture Automation', () => {
     expect(out.result.start).toEqual({ bar: 2, beat: 1 });
     expect(out.result.lane.nodeId).toBe('eq');
     expect(out.result.lane.parameterId).toBe('g');
-    expect(out.result.lane.points.map((p) => [p.timeSec, p.value])).toEqual([[0, 0], [0.5, 10], [2, 20]]);
-    expect(out.result.lane.lengthSec).toBe(2);
+    // Musikalische Zeit: Punktzeiten/Länge in 16teln relativ zum Bereichsbeginn.
+    expect(out.result.timeBase).toBe('step');
+    expect(out.result.lane.points.map((p) => [p.timeSec, p.value])).toEqual([[0, 0], [4, 10], [16, 20]]);
+    expect(out.result.lane.lengthSec).toBe(16);
     expect(stepToBarBeat(20)).toEqual({ bar: 2, beat: 2 });
     const tl = new AutomationTimeline();
     const id = importCapturedLane(tl, out.result.lane);
-    expect(tl.evaluate(id, 0.25)).toBeCloseTo(5);
+    expect(tl.evaluate(id, 2)).toBeCloseTo(5);
   });
 
   it('dünnt redundante Punkte mit dokumentierter Toleranz aus', () => {

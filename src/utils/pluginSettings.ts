@@ -35,7 +35,7 @@ export function setPluginSettingsHolderCheck(fn: (pluginId: string) => boolean):
 }
 
 const store = new PluginSettingsStore({
-  send: (pluginId, settings, generation) => webRTCManager.sendPluginSettings(pluginId, settings, generation),
+  send: (pluginId, settings, generation, automated) => webRTCManager.sendPluginSettings(pluginId, settings, generation, automated),
   getGeneration: (pluginId) => webRTCManager.delegationProof(pluginId)?.generationId ?? null,
   isHolder: (pluginId) => holderCheck(pluginId),
   setTimer: (fn, ms) => globalThis.setTimeout(fn, ms),
@@ -52,13 +52,13 @@ function notifySpatialSettings():void{
   spatialSettingsListeners.forEach(listener=>listener(settings));
 }
 /** Offene Terminals über einen vom Server übernommenen Stand informieren. */
-function notifyPlugin(pluginId:string):void{
-  emitPluginSettings(pluginId,store.read<PluginSettings>(pluginId));
+function notifyPlugin(pluginId:string,meta?:{local?:boolean}):void{
+  emitPluginSettings(pluginId,store.read<PluginSettings>(pluginId),meta);
   if(pluginId==='spatial')notifySpatialSettings();
 }
 function notifyAll():void{
   const ids=new Set([...subscribedPluginIds(),'spatial']);
-  ids.forEach(notifyPlugin);
+  ids.forEach((id)=>notifyPlugin(id));
 }
 
 let started = false;
@@ -107,10 +107,11 @@ export function knownPluginSettingsIds(): string[] {
  * Automations-Wiedergabe: Stand lokal übernehmen (Halter-Terminal sieht/hört den
  * Wert sofort) und zum Senden vormerken; nur Halter/Delegation (Store prüft).
  */
-export function applyAutomationSettings(pluginId: string, settings: object): void {
+export function applyAutomationSettings(pluginId: string, settings: object, automated?: Record<string, number>): void {
   if (!holderCheck(pluginId)) return;
-  store.write(pluginId, settings as PluginSettings);
-  notifyPlugin(pluginId);
+  store.write(pluginId, settings as PluginSettings, undefined, automated ? { automated } : undefined);
+  // `local`: bereits mit 50 Hz geglättet – Empfänger-Rampe nicht nötig.
+  notifyPlugin(pluginId, { local: true });
 }
 
 /** Hält dieser Nutzer das Plugin gerade (zentraler Lock)? */

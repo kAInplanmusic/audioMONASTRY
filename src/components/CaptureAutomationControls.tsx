@@ -26,7 +26,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
       if (String(msg?.pluginId ?? '') !== pluginId || msg?.userId !== webRTCManager.userId || !msg?.lane) return;
       if (!isPluginSettingsHolder(pluginId)) return;
       try {
-        const section = mergeCapturedLane(readPluginSettings(pluginId), msg.lane, Number(msg.startStep));
+        const section = mergeCapturedLane(readPluginSettings(pluginId), msg.lane, Number(msg.startStep), { timeBase: msg.timeBase, bpm: msg.bpm });
         writePluginSettings(pluginId, section, { section: AUTOMATION_SECTION });
         flushPluginSettings(pluginId);
         setMessage(`Automation für „${String(msg.lane.parameterId)}“ übernommen (${msg.lane.points?.length ?? 0} Punkte).`);

@@ -24,6 +24,7 @@ import {
 } from '../core/drop';
 import type { AudioDropProfile } from '../core/drop';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { attachDropBridges } from '../utils/dropAudioBridge';
 
 export type DropMode = 'generator' | 'dj_transition' | 'sampler_top';
@@ -154,6 +155,14 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [loopState, setLoopState] = useState<LoopState>(() => {
     const settings = readPluginSettings('drop') as DropPluginSettings | null;
     return settings?.loopState ?? { enabled: false, levels: {} };
+  });
+
+  // J4: Session-Stand live übernehmen (Automation von Pad-Pegel/-Pitch/-Länge,
+  // Undo/Redo, anderer Halter); Pad-Parameter wirken beim nächsten Auslösen.
+  useLivePluginSettings<DropPluginSettings>('drop', (s) => {
+    if (s.quantization) setQuantizationState(s.quantization);
+    if (s.padParameters && typeof s.padParameters === 'object') setPadParameters(s.padParameters);
+    if (s.loopState && typeof s.loopState === 'object') setLoopState(s.loopState);
   });
 
   // Persist quantization to session state

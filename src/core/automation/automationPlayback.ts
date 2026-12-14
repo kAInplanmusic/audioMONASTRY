@@ -18,11 +18,15 @@
  * - „Touch“: bewegt der Halter den Parameter selbst (Wert weicht vom zuletzt
  *   geschriebenen ab), schweigt die Lane bis zum nächsten Transportstart.
  * - Transport gestoppt → keine Schreibvorgänge.
+ * - Lane-Zeit musikalisch (`laneTimeAt`): Step-Lanes in 16teln, Alt-Lanes in
+ *   Sekunden beim gespeicherten bzw. (ohne) aktuellen Tempo.
+ * - Jeder Schreibvorgang trägt die gesetzten Werte (`automated`), damit der
+ *   Server-Capture-Ring sie nicht als Halterbewegung erfasst.
  *
  * Reines Modul ohne DOM/Socket, testbar.
  */
-import { msPerStep, sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
-import { AUTOMATION_SECTION, playbackMeta, timelineFromSettings } from './automationSession';
+import { sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
+import { AUTOMATION_SECTION, laneTimeAt, playbackMeta, timelineFromSettings } from './automationSession';
 
 export const AUTOMATION_TICK_MS = 20;
 export const AUTOMATION_SEND_INTERVAL_MS = 100;
@@ -38,7 +42,7 @@ export interface AutomationPlaybackDeps {
   /** Halter oder gültige Delegation dieses Clients. */
   isWriter(pluginId: string): boolean;
   /** Lokal anwenden (Terminal/Audio des Halters), kein Netz. */
-  applyLocal(pluginId: string, settings: Settings): void;
+  applyLocal(pluginId: string, settings: Settings, automated: Record<string, number>): void;
   /** Session-Stand schreiben (wird ratenbegrenzt aufgerufen). */
   send(pluginId: string, settings: Settings): void;
 }
@@ -110,7 +114,6 @@ export class AutomationPlaybackEngine {
     this.lastTickMs = nowMs;
     const alpha = this.smoothingMs <= 0 ? 1 : 1 - Math.exp(-dt / this.smoothingMs);
     const step = sharedClockPosition(clock, this.deps.serverNowMs());
-    const secPerStep = msPerStep(clock.bpm) / 1000;
 
     for (const pluginId of this.deps.pluginIds()) {
       if (!this.deps.isWriter(pluginId)) { this.dropPlugin(pluginId); continue; }
@@ -120,6 +123,7 @@ export class AutomationPlaybackEngine {
       const meta = playbackMeta(settings);
       let next: Settings = settings;
       let changed = false;
+      const automated: Record<string, number> = {};
       for (const lane of timeline.listLanes()) {
         const m = meta[lane.id] ?? { enabled: true, startStep: 0 };
         if (!m.enabled) continue;
@@ -130,7 +134,7 @@ export class AutomationPlaybackEngine {
         if (current === null) continue;
         if (run.written !== null && Math.abs(current - run.written) > EPS) run.touched = true;
         if (run.touched) continue;
-        const t = (step - m.startStep) * secPerStep;
+        const t = laneTimeAt(m, step, clock.bpm);
         if (t < 0 || t > lane.lengthSec) continue;
         const target = timeline.evaluate(lane.id, t);
         const value = run.smoothed === null || !Number.isFinite(alpha) ? target : run.smoothed + (target - run.smoothed) * alpha;
@@ -140,10 +144,11 @@ export class AutomationPlaybackEngine {
         if (!updated) continue;
         next = updated;
         run.written = value;
+        automated[lane.parameterId] = value;
         changed = true;
       }
       if (changed) {
-        this.deps.applyLocal(pluginId, next);
+        this.deps.applyLocal(pluginId, next, automated);
         this.dirty.set(pluginId, next);
       }
       this.maybeSend(pluginId, nowMs);
