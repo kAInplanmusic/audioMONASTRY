@@ -31,6 +31,9 @@ import {
 } from '../core/capture/takeLanes';
 import { barLengthFrames } from '../core/audio/live/countIn';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
+import { timeSignatureParts } from '../core/audio/live/V2Metronome';
+import { buildStemExport } from '../core/capture/stemExport';
+import { downloadStemPackage, type StemPackage } from '../utils/stemPackage';
 import {
   browserRecordingDownloadDeps,
   DEFAULT_RECORD_EXPORT_FORMAT,
@@ -66,6 +69,9 @@ const readExportFormat = (raw: unknown): RecordExportFormat => {
   const f = mergeKnown(RECORD_DEFAULTS, raw).exportFormat;
   return isRecordExportFormat(f) ? f : DEFAULT_RECORD_EXPORT_FORMAT;
 };
+
+/** TODO J5: feste Kapazität des Stem-Abgriffs (Puffer wird beim Scharfschalten angelegt). */
+const STEM_CAPTURE_SECONDS = 60;
 
 const INPUT_SOURCES = ['MASTER_OUT', 'VOCAL_STEM', 'DRUM_BUS', 'SYNTH_GROUP'] as const;
 
@@ -173,6 +179,11 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   /** I2: Startframe des Recorders (vor der Eins) und gemeldete Eins. */
   const preRollRef = useRef<{ startFrame: number | null; downbeatFrame: number | null; discard: boolean } | null>(null);
   const [retroInfo, setRetroInfo] = useState<string | null>(null);
+  // TODO J5: kanalgetrennte Stem-Aufnahme (nur Halter). Paket bleibt im
+  // Arbeitsspeicher und in der Server-Bibliothek; Download nur auf Klick.
+  const [stemArmed, setStemArmed] = useState(false);
+  const [stemPkg, setStemPkg] = useState<StemPackage | null>(null);
+  const [stemInfo, setStemInfo] = useState<string | null>(null);
   const recordFormat = useMemo(detectRecordFormat, []);
 
   // G6: Hintergrundanalyse ruht während der Aufnahme.
@@ -422,6 +433,61 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
    * Capture-Ring, als 32-Bit-Float-WAV (bitgleich) in Takes und Bibliothek
    * (Server); der Download wählt danach das Format.
    */
+  const toggleStemCapture = useCallback(() => {
+    if (!isHolder) return;
+    if (!stemArmed) {
+      if (!audioEngine.armStemCapture(STEM_CAPTURE_SECONDS)) {
+        setStemInfo('Stem-Abgriff nicht verfügbar (V2-Sink/SharedArrayBuffer fehlt).');
+        return;
+      }
+      setStemArmed(true);
+      setStemInfo(`Stem-Aufnahme läuft (max. ${STEM_CAPTURE_SECONDS} s).`);
+      return;
+    }
+    setStemArmed(false);
+    const data = audioEngine.stopStemCapture();
+    const ts = timeSignatureParts(readProjectTimeSignature());
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const result = data ? buildStemExport({
+      data, format: exportFormat, isHolder, bpm: currentBpm(),
+      timeSignature: [ts.numerator, ts.denominator], baseName: `Stems_${stamp}`,
+    }) : null;
+    if (!result) {
+      setStemInfo('Keine Stems aufgenommen (alle Kanäle still).');
+      return;
+    }
+    setStemPkg(result.pkg);
+    // Wie andere Takes automatisch in die Bibliothek (Server).
+    result.pkg.files.forEach((f, i) => {
+      if (!f.fileName.endsWith('.wav')) return;
+      addSample({
+        id: `stem-${stamp}-${i}`,
+        name: f.fileName,
+        category: 'mids',
+        type: 'Recording',
+        url: URL.createObjectURL(f.blob),
+        description: `Stem ${result.pkg.manifest.channels[i]?.name ?? ''} · Start ${result.pkg.manifest.startFrame}`,
+        parameters: {},
+      });
+    });
+    const m = result.pkg.manifest;
+    setStemInfo(`${m.channels.length} Stems · ${m.frames} Frames · ${m.sampleRate} Hz${result.formatSubstituted ? ' · FLAC → WAV 24 Bit' : ''}${data?.full ? ' · Kapazität erreicht' : ''}`);
+  }, [isHolder, stemArmed, exportFormat, addSample]);
+
+  const exportStems = useCallback(() => {
+    if (!isHolder || !stemPkg) return;
+    const n = downloadStemPackage(stemPkg);
+    setStemInfo(`${n} Dateien exportiert.`);
+  }, [isHolder, stemPkg]);
+
+  // Halterwechsel/Verlassen beendet eine laufende Stem-Aufnahme.
+  useEffect(() => {
+    if (stemArmed && !isHolder) { audioEngine.stopStemCapture(); setStemArmed(false); }
+  }, [stemArmed, isHolder]);
+  const stemArmedRef = useRef(false);
+  stemArmedRef.current = stemArmed;
+  useEffect(() => () => { if (stemArmedRef.current) audioEngine.stopStemCapture(); }, []);
+
   const takeRetro = useCallback(() => {
     if (!isHolder) return;
     const ring = audioEngine.readCaptureAudio(RETRO_TAKE_SECONDS);
@@ -687,6 +753,26 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           Letzte 60 s übernehmen
         </button>
         {retroInfo && <span className="am-hint" role="status">{retroInfo}</span>}
+        <button
+          type="button"
+          className="am-btn"
+          onClick={toggleStemCapture}
+          disabled={!isHolder}
+          aria-pressed={stemArmed}
+          title="Acht Quellkanäle nach dem Kanalzug getrennt und sampleguenau aufnehmen (nur Halter)"
+        >
+          {stemArmed ? 'Stem-Aufnahme stoppen' : 'Stem-Aufnahme starten'}
+        </button>
+        <button
+          type="button"
+          className="am-btn"
+          onClick={exportStems}
+          disabled={!isHolder || !stemPkg || stemArmed}
+          title="Stem-Paket (WAV je Kanal + JSON) im gewählten Format herunterladen"
+        >
+          Stems exportieren
+        </button>
+        {stemInfo && <span className="am-hint" role="status">{stemInfo}</span>}
         {downloadInfo && <span className="am-hint" role="status">{downloadInfo}</span>}
       </AmCard>
 
