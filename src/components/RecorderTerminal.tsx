@@ -19,6 +19,7 @@ import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
+import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { encodeWavFromChannels } from '../utils/wavEncode';
 import {
   browserRecordingDownloadDeps,
@@ -276,6 +277,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       }
       const result = await bounceThroughPluginChain(channels, {
         sampleRate: audioContext?.sampleRate ?? 48000,
+        // Gleicher Parameterstand wie live (Session-Plugin-Settings), sonst weicht der Export ab.
+        snapshots: sessionBounceSnapshots(),
       });
       const blob = encodeWavFromChannels(result.output, result.sampleRate);
       const stamp = Date.now();

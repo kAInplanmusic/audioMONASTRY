@@ -1,0 +1,60 @@
+/**
+ * Plugin-Stand für den Offline-Bounce (`audio/pluginChainBounce.ts`).
+ *
+ * Der Bounce erzeugt eigene Adapter-Instanzen. Damit der Export dem Gehörten
+ * entspricht, bekommen sie per `restore()` denselben Parameterstand, den die
+ * Live-Adapter erhalten. Quelle der Wahrheit sind die **Session-Plugin-Settings**
+ * (`readPluginSettings`, Server-Session) – nicht die UI-Adapter-Instanz (die nur
+ * beim Halter beschrieben wird) und nie Browser-Speicher.
+ *
+ * Verdrahtet: masterMONK `limiter_threshold` + `strength` (dieselbe Auflösung
+ * wie `MasterRack`: gespeicherte Werte über dem aktiven Preset). Weitere Adapter
+ * kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
+ */
+import { MASTERING_PRESETS } from '../data/masteringPresets';
+import { readPluginSettings } from '../utils/pluginSettings';
+import type { PluginSnapshot } from './plugin_interface';
+
+type PluginState = PluginSnapshot['state'];
+
+export type MasterPresetKey = keyof typeof MASTERING_PRESETS;
+export type MasterMe = (typeof MASTERING_PRESETS)[MasterPresetKey]['master_me'];
+export type MasterToneShift = (typeof MASTERING_PRESETS)[MasterPresetKey]['tone_shift'];
+export type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown };
+
+const FIRST = Object.keys(MASTERING_PRESETS)[0] as MasterPresetKey;
+
+/** Session-Stand von masterMONK → Preset, Mastering-Werte, Klangbild (gleiche Regeln wie das Rack). */
+export function resolveMasterSettings(raw: MasterRaw | null): { preset: MasterPresetKey; me: MasterMe; tone: MasterToneShift; saved: boolean } {
+  const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? (raw.activePreset as MasterPresetKey) : FIRST;
+  const base = MASTERING_PRESETS[preset];
+  const me = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : base.master_me;
+  const tone = raw?.toneShift && typeof raw.toneShift === 'object' && Array.isArray((raw.toneShift as { bands?: unknown }).bands)
+    ? (raw.toneShift as MasterToneShift) : base.tone_shift;
+  return { preset, me, tone, saved: !!raw };
+}
+
+/**
+ * Snapshot für den Bounce-masterMONK aus dem Session-Stand. Ohne gespeicherten
+ * Stand `null` → der Bounce bleibt bei den Adapter-Vorgaben.
+ */
+export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState = 'PRO'): PluginSnapshot | null {
+  if (!raw) return null;
+  const { me } = resolveMasterSettings(raw);
+  const parameters: Record<string, number> = {};
+  for (const name of ['limiter_threshold', 'strength'] as const) {
+    const value = (me as Record<string, unknown>)[name];
+    if (typeof value === 'number' && Number.isFinite(value)) parameters[name] = value;
+  }
+  return { pluginId: 'master', state, parameters };
+}
+
+type SettingsReader = (pluginId: string) => unknown;
+
+/** Alle verdrahteten Bounce-Snapshots aus den Session-Plugin-Settings. */
+export function sessionBounceSnapshots(read: SettingsReader = (id) => readPluginSettings(id)): PluginSnapshot[] {
+  const snapshots: PluginSnapshot[] = [];
+  const master = masterBounceSnapshot((read('master') as MasterRaw | null) ?? null);
+  if (master) snapshots.push(master);
+  return snapshots;
+}
