@@ -26,6 +26,8 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
+import { KEY_COMPAT_LABEL, camelotFromAnalysis, effectiveDeckKey, formatDeckKey, keyCompatibility } from '../../core/mixer/deckKey';
+import { rateFromPitch } from '../../core/mixer/deckTempo';
 import { ALL_TRACKS, type TrackType } from '../../types';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
@@ -246,6 +248,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [autoload, setAutoload] = useState<AutoloadSong | null>(() => autoloadSong);
   const [titles, setTitles] = useState<(MusicTrack | null)[]>(() => [autoloadTrack, null, null, null, null, null, null, null]);
   const [analysis, setAnalysis] = useState<Record<number, string>>({});
+  // F3: erkannte Camelot-Tonart je Kanal (aus dem vorhandenen Analyseergebnis).
+  const [camelots, setCamelots] = useState<Record<number, string>>({});
 
   /* ---- Stand ändern: Engine + Session ---- */
   const update = (fn: (prev: DeskState) => DeskState, push: 'all' | number | 'none' = 'none') => {
@@ -325,6 +329,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     audioEngine.loadTrackSample(TRACKS[0], autoloadTrack.url);
     void analyzeMusic(autoloadTrack.url).then((a) => {
       if (a) setAnalysis((p) => ({ ...p, 0: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
+      { const c = camelotFromAnalysis(a); if (c) setCamelots((p) => ({ ...p, 0: c })); }
     });
   }, [autoloadTrack]);
   useEffect(() => {
@@ -403,6 +408,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     audioEngine.loadTrackSample(TRACKS[i], t.url);
     void analyzeMusic(t.url).then((a) => {
       if (a) setAnalysis((p) => ({ ...p, [i]: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
+      setCamelots((p) => ({ ...p, [i]: camelotFromAnalysis(a) ?? '' }));
     });
   };
   const applyMaster = (v: number) => {
@@ -410,6 +416,12 @@ export const MixerDesk = React.memo(function MixerDesk() {
     audioEngine.setMasterVolume(v);
     webRTCManager.sendMainOutUpdate('masterVolume', v);
   };
+
+  // F3: wirksame Tonart je Deck aus Session-Zustand (Kanal, Tempo-Fader, Key Lock).
+  const deckKeyL = effectiveDeckKey(camelots[s.left.ch], rateFromPitch(s.left.pitch), s.left.keyLock);
+  const deckKeyR = effectiveDeckKey(camelots[s.right.ch], rateFromPitch(s.right.pitch), s.right.keyLock);
+  const compat = s.left.on && s.right.on ? keyCompatibility(deckKeyL?.camelot, deckKeyR?.camelot) : null;
+  const keyMatch = compat ? KEY_COMPAT_LABEL[compat] : undefined;
 
   const ownerOf = (src: string) => pluginOwnerOf(pluginLocks[src]);
   const modeOfSrc = (src: string) => pluginModeOf(src, moduleStates[src], pluginLocks[src]);
@@ -505,7 +517,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController side="L" keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -610,7 +622,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController side="R" keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
       </div>
     </div>
   );
