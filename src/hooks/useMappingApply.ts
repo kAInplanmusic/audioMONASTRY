@@ -47,7 +47,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   // Deck-Ereignis zu den halter-geprüften Handlern im CDJ-Skin
   // (core/mixer/deckActions.ts) – direkt am DeckPlayer gesetzte Werte
   // überschrieb sonst der Session-Abgleich, und Nicht-Halter wirkten mit.
-  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock)$/.exec(target);
+  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock|slip)$/.exec(target);
   if (deckAction) {
     const side = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
@@ -82,6 +82,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
       // Play/Pause nur beim Drücken; Key Lock folgt dem Wert (Session-Feld).
       case 'play': return v >= 0.5 ? toDeck({ kind: 'play', side }) : true;
       case 'keyLock': return toDeck({ kind: 'keyLock', side, on: v > 0.5 });
+      case 'slip': return toDeck({ kind: 'slip', side, on: v > 0.5 });
     }
     return false;
   }
@@ -131,4 +132,6 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'deck.R.quantize', description: 'Deck R Quantisieren an/aus' },
   { pattern: 'deck.L.keyLock', description: 'Deck L Key Lock (Master Tempo)' },
   { pattern: 'deck.R.keyLock', description: 'Deck R Key Lock (Master Tempo)' },
+  { pattern: 'deck.L.slip', description: 'Deck L Slip-Mode' },
+  { pattern: 'deck.R.slip', description: 'Deck R Slip-Mode' },
 ];

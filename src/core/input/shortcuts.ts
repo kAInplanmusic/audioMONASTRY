@@ -30,7 +30,8 @@ export type ShortcutAction =
   | { kind: 'quantize'; side: DeckSide }
   | { kind: 'tempo'; side: DeckSide; pitch: number }
   | { kind: 'play'; side: DeckSide }
-  | { kind: 'keyLock'; side: DeckSide; on: boolean };
+  | { kind: 'keyLock'; side: DeckSide; on: boolean }
+  | { kind: 'slip'; side: DeckSide; on: boolean };
 
 /** Minimaler Ausschnitt aus KeyboardEvent (testbar ohne DOM). */
 export interface KeyLike {

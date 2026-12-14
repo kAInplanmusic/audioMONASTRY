@@ -46,6 +46,11 @@ export interface DeckVoice {
   setKeyLock(enabled: boolean): void;
 }
 
+/** Slip-Aktionen (Bitmaske). */
+const SLIP_HOTCUE = 1;
+const SLIP_LOOP = 2;
+const SLIP_SCRATCH = 4;
+
 /** Ratenbereich der V2-Sample-Stimme (`V2SinkEngine`). */
 const DECK_RATE_MIN = 0.25;
 const DECK_RATE_MAX = 4;
@@ -86,6 +91,14 @@ export class DeckPlayer {
   private readonly deckId: 'L' | 'R';
   private anchorTime = 0;
   private anchorPosition = 0;
+  /**
+   * G3 Slip: Schattenkopf, der während Hot-Cue-Halten, Loop und Scratch mit
+   * der Deck-Rate weiterläuft (Kontrollseite, aus derselben Audio-Uhr).
+   * Bitmaske der laufenden Slip-Aktionen; 0 = kein Schatten.
+   */
+  private slipHolds = 0;
+  private slipAnchorPos = 0;
+  private slipAnchorTime = 0;
 
   constructor(deckId: 'L' | 'R') {
     this.deckId = deckId;
@@ -143,6 +156,7 @@ export class DeckPlayer {
     this.state.hotCues = [];
     this.state.loops = [];
     this.state.currentLoop = null;
+    this.slipHolds = 0;
     this.notifyPositionChange();
   }
 
@@ -181,6 +195,12 @@ export class DeckPlayer {
 
   /** Überträgt die aktive Loop auf die laufende Stimme (sample-genau im Worklet). */
   private applyLoop(): void {
+    // G3: Loop an → Schatten starten; Loop aus → am Schatten weiterspielen.
+    if (this.activeLoop()) this.beginSlip(SLIP_LOOP);
+    else if (this.slipHolds & SLIP_LOOP) {
+      this.endSlip(SLIP_LOOP);
+      if (this.slipHolds === 0) return; // endSlip hat die Stimme schon ohne Loop neu gestartet
+    }
     if (!this.state.playing || !this.voice) return;
     // Neu ankern, damit die Anzeige den bisherigen Umlauf nicht verliert.
     this.anchor(this.computePosition());
@@ -192,6 +212,8 @@ export class DeckPlayer {
     if (!this.state.buffer || !this.voice || this.state.playing) return;
     const from = this.state.position >= this.state.duration ? 0 : this.state.position;
     if (!this.startVoice(from)) return;
+    // Schatten stand in der Pause still und läuft ab jetzt weiter.
+    if (this.slipHolds !== 0) this.slipAnchorTime = this.voice.now();
     this.state.playing = true;
     this.startPositionTracking();
     this.notifyPositionChange();
@@ -200,6 +222,7 @@ export class DeckPlayer {
   /** Pausiert an aktueller Position. */
   pause(): void {
     if (this.state.playing) {
+      this.reanchorSlip();
       const pos = this.computePosition();
       this.state.position = pos;
       this.anchorPosition = pos;
@@ -226,6 +249,8 @@ export class DeckPlayer {
   /** Wendet eine neue Rate an (re-ankert vorher, damit die Anzeige nicht springt). */
   private applyRate(rate: number): void {
     if (this.state.playing) this.anchor(this.computePosition());
+    // Schatten mit der alten Rate bis jetzt fortschreiben (Rate = Tempo, auch mit Key Lock).
+    this.reanchorSlip();
     this.state.rate = clampRate(rate);
     if (this.state.playing) this.voice?.setRate(this.state.rate);
   }
@@ -421,9 +446,64 @@ export class DeckPlayer {
     this.seek(this.currentPosition() + beats * beatDuration);
   }
 
-  /** Slip-Mode umschalten. */
+  /** Slip-Mode umschalten. Ausschalten verwirft einen laufenden Schatten. */
   setSlipMode(enabled: boolean): void {
-    this.state.slipMode = enabled;
+    this.state.slipMode = enabled === true;
+    if (!this.state.slipMode) this.slipHolds = 0;
+  }
+
+  /** Schattenposition (Slip), `null` ohne laufende Slip-Aktion. */
+  getSlipPosition(): number | null {
+    if (this.slipHolds === 0) return null;
+    const run = this.state.playing && this.voice ? (this.voice.now() - this.slipAnchorTime) * this.state.rate : 0;
+    return Math.max(0, Math.min(this.state.duration, this.slipAnchorPos + run));
+  }
+
+  /** Schatten auf jetzt fortschreiben (vor Rate-Wechsel und Pause). */
+  private reanchorSlip(): void {
+    const pos = this.getSlipPosition();
+    if (pos === null) return;
+    this.slipAnchorPos = pos;
+    this.slipAnchorTime = this.voice ? this.voice.now() : 0;
+  }
+
+  /** Startet den Schatten an der aktuellen Position (nur mit Slip an). */
+  private beginSlip(reason: number): void {
+    if (!this.state.slipMode || !this.state.buffer || (this.slipHolds & reason)) return;
+    if (this.slipHolds === 0) {
+      this.slipAnchorPos = this.currentPosition();
+      this.slipAnchorTime = this.voice ? this.voice.now() : 0;
+    }
+    this.slipHolds |= reason;
+  }
+
+  /** Beendet eine Slip-Aktion; die letzte springt an die Schattenposition. */
+  private endSlip(reason: number): void {
+    if (!(this.slipHolds & reason)) return;
+    const target = this.getSlipPosition();
+    this.slipHolds &= ~reason;
+    if (this.slipHolds !== 0 || target === null) return;
+    this.seek(target);
+  }
+
+  /** Hot Cue halten (Slip): springt an `position`, der Schatten läuft weiter. */
+  hotCueHold(position: number): void {
+    this.beginSlip(SLIP_HOTCUE);
+    this.seek(position);
+  }
+
+  /** Hot Cue loslassen: mit Slip weiter an der Schattenposition. */
+  hotCueRelease(): void {
+    this.endSlip(SLIP_HOTCUE);
+  }
+
+  /** Scratch beginnen/enden (Slip-Klammer für Jog-Scratch). */
+  scratchStart(): void {
+    this.beginSlip(SLIP_SCRATCH);
+  }
+
+  scratchEnd(): void {
+    this.endSlip(SLIP_SCRATCH);
   }
 
   /** Key Lock (Master Tempo) umschalten. */
@@ -585,6 +665,7 @@ export class DeckPlayer {
     this.halt();
     this.voice = null;
     this.nudgeBaselineRate = null;
+    this.slipHolds = 0;
     this.state = this.getInitialState();
   }
 
