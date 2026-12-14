@@ -13,6 +13,7 @@
  * Adapter kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
  */
 import { MASTERING_PRESETS } from '../data/masteringPresets';
+import { applyMasterProfile, masterProfileKey, type MasterProfileKey } from './masterProfiles';
 import { readPluginSettings } from '../utils/pluginSettings';
 import { EQ_BANDS, EQ_BAND_COUNT, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues } from '../../shared/eqBands';
 import { EQ_GAIN_PARAMS, EQ_Q_PARAMS, EQ_SLOPE_PARAMS, EQ_TYPE_PARAMS } from './adapters/EqPluginAdapter';
@@ -23,18 +24,21 @@ type PluginState = PluginSnapshot['state'];
 export type MasterPresetKey = keyof typeof MASTERING_PRESETS;
 export type MasterMe = (typeof MASTERING_PRESETS)[MasterPresetKey]['master_me'];
 export type MasterToneShift = (typeof MASTERING_PRESETS)[MasterPresetKey]['tone_shift'];
-export type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown };
+export type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown; targetProfile?: unknown };
 
 const FIRST = Object.keys(MASTERING_PRESETS)[0] as MasterPresetKey;
 
 /** Session-Stand von masterMONK → Preset, Mastering-Werte, Klangbild (gleiche Regeln wie das Rack). */
-export function resolveMasterSettings(raw: MasterRaw | null): { preset: MasterPresetKey; me: MasterMe; tone: MasterToneShift; saved: boolean } {
+export function resolveMasterSettings(raw: MasterRaw | null): { preset: MasterPresetKey; me: MasterMe; tone: MasterToneShift; saved: boolean; profile: MasterProfileKey } {
   const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? (raw.activePreset as MasterPresetKey) : FIRST;
   const base = MASTERING_PRESETS[preset];
-  const me = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : base.master_me;
+  const stored = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : base.master_me;
+  // TODO J6: Zielprofil (Streaming/Club) bestimmt Ziel-Lautheit und Ceiling; fehlend = Eigenes.
+  const profile = masterProfileKey(raw?.targetProfile);
+  const me = applyMasterProfile(stored, profile);
   const tone = raw?.toneShift && typeof raw.toneShift === 'object' && Array.isArray((raw.toneShift as { bands?: unknown }).bands)
     ? (raw.toneShift as MasterToneShift) : base.tone_shift;
-  return { preset, me, tone, saved: !!raw };
+  return { preset, me, tone, saved: !!raw, profile };
 }
 
 /** `loudness_follow` aus dem Session-Stand (nicht Teil der Presets, Vorgabe aus). */

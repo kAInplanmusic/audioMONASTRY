@@ -1747,6 +1747,11 @@ class AudioEngine {
     this.ensureInitialized();
     this.v2LiveSink.setMasterEqCompare(gainDb, deltaSolo);
   }
+  /** TODO J6: pegelgleicher A/B des masterMONK im lokalen Monitor (A = Bypass). */
+  public setMasterCompare(bypass: boolean, gainDb: number): void {
+    this.ensureInitialized();
+    this.v2LiveSink.setMasterCompare(bypass, gainDb);
+  }
   public updateMasterMe(params: any) {
     this.ensureInitialized();
     // Phase 9: Mastering-Parameter in die V2-Master-Kette spiegeln.

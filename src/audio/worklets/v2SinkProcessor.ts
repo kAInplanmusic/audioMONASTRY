@@ -608,6 +608,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           // TODO 2.4 A2: ungültige Sätze verwirft die Engine selbst.
           if (msg.gains) this.engine.setMasterEqBands(msg.gains, msg.preampDb, msg.types, msg.slopes);
           break;
+        case 'master-compare':
+          this.engine.setMasterCompare(msg.compareBypass === true, Number(msg.compareGainDb ?? 0));
+          break;
         case 'master-eq-compare':
           this.engine.setMasterEqCompare(Number(msg.compareGainDb ?? 0), msg.deltaSolo === true);
           break;

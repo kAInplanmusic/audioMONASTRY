@@ -652,6 +652,15 @@ export class V2LiveSink {
     return this.post({ type: 'master-eq-compare', compareGainDb: g, deltaSolo: deltaSolo === true });
   }
 
+  /**
+   * TODO J6: A/B des masterMONK – nur lokaler Monitor, flüchtig (nicht in
+   * `syncMasterChain` gemerkt; nach Neuaufbau spielt wieder B ohne Ausgleich).
+   */
+  setMasterCompare(bypass: boolean, gainDb: number): boolean {
+    const g = Number.isFinite(gainDb) ? Math.max(-12, Math.min(12, gainDb)) : 0;
+    return this.post({ type: 'master-compare', compareBypass: bypass === true, compareGainDb: g });
+  }
+
   /** Ein Band (SSOT-Index 0…11) setzen; die übrigen behalten ihren letzten Stand. */
   setMasterEqBand(index: number, gainDb: number): boolean {
     if (!Number.isInteger(index) || index < 0 || index >= EQ_BAND_COUNT) return false;

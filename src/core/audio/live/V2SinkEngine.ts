@@ -55,7 +55,7 @@ export interface V2SinkMessage {
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
-    | 'master-eq-bands' | 'master-eq-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
+    | 'master-eq-bands' | 'master-eq-compare' | 'master-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     /** TODO K1: Watchdog-Bypass eines Kanals per Nutzeraktion aufheben. */
     | 'watchdog-reset'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
@@ -155,6 +155,8 @@ export interface V2SinkMessage {
   /** TODO 2.4 C1: `master-eq-compare` – Vergleichs-Pegel (dB, ±12) und Delta-Solo. */
   compareGainDb?: number;
   deltaSolo?: boolean;
+  /** TODO J6: `master-compare` – A (Bypass des Mastering) im lokalen Monitor. */
+  compareBypass?: boolean;
   cutoff?: number;
   resonance?: number;
   depth?: number;
@@ -588,6 +590,11 @@ export class V2SinkEngine {
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
   setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null): boolean {
     return this.studio.setMasterEqBands(gains, preampDb, types, slopes);
+  }
+
+  /** TODO J6: A/B des masterMONK (nur lokaler Monitor). */
+  setMasterCompare(bypass: boolean, gainDb: number): void {
+    this.studio.setMasterCompare(bypass, gainDb);
   }
 
   /** TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo des Haupt-EQ (nur lokaler Monitor). */
