@@ -1,11 +1,13 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
-import { EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB } from '../../../shared/eqBands';
+import { EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, sanitizeEqPreampDb } from '../../../shared/eqBands';
 import { clampEqFreq, writeBiquadCoefficients } from '../../../shared/eqMath';
 
 /** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
 export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
 export const EQ_Q_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `q${i}`));
+/** TODO 2.4 B3: Vorpegel vor den Bändern (dB, −24…0), wie `master-eq-bands.preampDb`. */
+export const EQ_PREAMP_PARAM = 'preamp';
 
 /** Q-Grenzen wie im eqProcessor-Worklet (`configure`). */
 const Q_MIN = 0.1;
@@ -42,7 +44,8 @@ export class EqPluginAdapter extends BasePluginAdapter {
    * 12-Band-Kette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
    * wie das eqProcessor-Worklet (`shared/eqMath.ts`, DF2T, Klemmung wie dort).
    * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `power` (false = flach).
-   * Alle Gains 0 dB oder `power` aus: Block bit-gleich durchgereicht.
+   * `preamp` (dB, ≤ 0) wirkt vor den Bändern.
+   * Alle Gains 0 dB und Vorpegel 0 dB oder `power` aus: Block bit-gleich durchgereicht.
    * Keine Allokation im Block (außer einmalig bei mehr als zwei Kanälen).
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
@@ -61,7 +64,16 @@ export class EqPluginAdapter extends BasePluginAdapter {
         this.curQ[i] = q;
       }
     }
-    if (!active) return block;
+    const preampDb = sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]);
+    const preamp = preampDb !== 0 ? Math.pow(10, preampDb / 20) : 1;
+    if (!active) {
+      if (preamp === 1) return block;
+      for (let c = 0; c < block.channels.length; c++) {
+        const channel = block.channels[c];
+        for (let n = 0; n < channel.length; n++) channel[n] *= preamp;
+      }
+      return block;
+    }
     if (changed) {
       this.coeffSampleRate = sr;
       for (let i = 0; i < EQ_BAND_COUNT; i++) {
@@ -81,7 +93,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
       const channel = block.channels[c];
       const k = 2 * c;
       for (let n = 0; n < channel.length; n++) {
-        let s = channel[n];
+        let s = preamp === 1 ? channel[n] : channel[n] * preamp;
         for (let b = 0; b < EQ_BAND_COUNT; b++) {
           const co = this.coeffs[b];
           const z = this.state2[b];
@@ -100,7 +112,8 @@ export class EqPluginAdapter extends BasePluginAdapter {
 
   protected override onParameter(parameter: PluginParameterValue): void {
     // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
-    if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power') return;
+    if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power'
+      && parameter.name !== EQ_PREAMP_PARAM) return;
     const on = this.parameters['power'] !== false;
     const bands = EQ_BANDS.map((d, i) => ({
       freq: d.freq,
@@ -108,7 +121,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
       q: this.numberFromParameters(EQ_Q_PARAMS[i], d.q),
       type: d.type,
     }));
-    this.audio.updateToneShiftEQ({ bands });
+    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0 });
   }
 
   protected override async onCommand(command: {

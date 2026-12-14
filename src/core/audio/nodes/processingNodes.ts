@@ -211,6 +211,13 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   /** 1 = Band ist bei 0 dB exakt transparent und wird im Sample-Loop übersprungen. */
   private readonly bandFlat: Uint8Array;
   private coeffSampleRate = Number.NaN;
+  /**
+   * TODO 2.4 B3: Vorpegel vor den Bändern (linear). Zielwert und aktueller
+   * Wert; ein Wechsel wird linear über einen Block gerampt. 1 = kein Eingriff
+   * (flacher EQ bleibt bit-identisch).
+   */
+  private preampTarget = 1;
+  private preampCurrent = 1;
 
   constructor(id: string, bands: EqBandSpec[] = DEFAULT_EQ_BANDS) {
     super(id, 'eq', 1, 1);
@@ -234,6 +241,11 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
 
   getParameter(paramId: string): AudioParameter | undefined {
     return this.bandGains.get(paramId);
+  }
+
+  /** TODO 2.4 B3: Vorpegel in dB (Aufrufer prüft/klemmt, z. B. `sanitizeEqPreampDb`). */
+  setPreampDb(db: number): void {
+    this.preampTarget = Number.isFinite(db) && db !== 0 ? Math.pow(10, db / 20) : 1;
   }
 
   process(ctx: IProcessingContext): void {
@@ -265,9 +277,15 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
         }
       }
     }
+    const g0 = this.preampCurrent;
+    const g1 = this.preampTarget;
+    const preamp = g0 !== 1 || g1 !== 1;
+    const gStep = len > 0 ? (g1 - g0) / len : 0;
+    this.preampCurrent = g1;
     for (let ch = 0; ch < out.length; ch++) {
       for (let i = 0; i < len; i++) {
         let s = out[ch][i];
+        if (preamp) s *= g0 === g1 ? g1 : g0 + gStep * (i + 1);
         for (let band = 0; band < this.bands.length; band++) {
           if (this.bandFlat[band] === 0) s = this.states[band][ch].process(s);
         }

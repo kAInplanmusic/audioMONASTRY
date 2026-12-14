@@ -15,6 +15,7 @@
 | Dynamics Bypass | `DynamicsProcessor` `enabled=false` | `DynamicsNode` `enabled=0` | bit-identisch |
 | Automation (linear) | `AudioParameter` Interpolation | identisch | ≤ 1e-5 |
 | EQ-Adapter (Bounce) 12 SSOT-Bänder | `chainMagnitude` (`shared/eqMath.ts`, wie eqProcessor-Worklet) | `EqPluginAdapter` | Betrag ≤ 0,1 dB je Band bei ±12 dB (`tests/eqAdapterSsotChain.test.ts`) |
+| eqMONK-Anzeige (Kurve inkl. Vorpegel) | `eqTerminalCurveDb` (`src/components/eqTerminalCurve.ts` auf `shared/eqMath.ts`) | `EqPluginAdapter` (Sinus je Punkt, eingeschwungen) | Betrag ≤ 0,1 dB an 10 Punkten 40 Hz – 18 kHz (`tests/eqPreampAndCurve.test.ts`) |
 
 ## 2. Dokumentierte Abweichungen (absichtlich)
 
