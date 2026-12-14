@@ -7,6 +7,7 @@
  * (`audioEngine.setEqCompare`) – nie der gespeicherte Vorpegel `preampDb`,
  * nie Teil der Session-Settings, nie im Backend-Main.
  */
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../shared/eqBands';
 
 /** Grenze des Lautheitsausgleichs (dB). */
 export const EQ_COMPARE_MAX_DB = 12;
@@ -70,16 +71,34 @@ export const EQ_COMPARE_TRANSIENT_KEYS = ['compareGainDb', 'deltaSolo', 'levelMa
 /** eqMONK-Settings, wie sie in die Session geschrieben werden (ohne Vergleich). */
 export function eqSessionSettings(s: {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
-  ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null };
+  ab: { slot: EqAbSlot; other: EqAbStore | null };
   /** TODO 2.4 C2: Typ/Steilheit je Band (12 Einträge). */
   types?: string[]; slopes?: number[];
 }): {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
-  ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null };
+  ab: { slot: EqAbSlot; other: EqAbStore | null };
   types?: string[]; slopes?: number[];
 } {
   const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
   if (s.types) out.types = s.types;
   if (s.slopes) out.slopes = s.slopes;
   return out;
+}
+
+/** TODO 2.4 C2 Rest: geparkter A/B-Slot mit Gains, Q, Filtertyp und Steilheit je Band. */
+export type EqAbStore = { gains: number[]; qs: number[]; types: EqBandType[]; slopes: number[] };
+
+/** Typen aus der Session prüfen; fehlend (alte Slots) oder ungültig = SSOT-Standard. */
+export function eqAbTypes(v: unknown): EqBandType[] {
+  return EQ_BANDS.map((b, i) => (Array.isArray(v) && v.length === EQ_BAND_COUNT && isEqBandType(v[i]) ? v[i] as EqBandType : b.type));
+}
+
+/** Steilheiten aus der Session prüfen; fehlend (alte Slots) = Standardsteilheit. */
+export function eqAbSlopes(v: unknown): number[] {
+  return EQ_BANDS.map((_, i) => (Array.isArray(v) && v.length === EQ_BAND_COUNT ? sanitizeEqSlope(v[i]) : EQ_DEFAULT_SLOPE));
+}
+
+/** A/B-Wechsel: aktuellen Stand parken, anderen laden (erster Wechsel = Kopie). */
+export function swapEqAbSlots(current: EqAbStore, other: EqAbStore | null): { park: EqAbStore; load: EqAbStore } {
+  return { park: current, load: other ?? current };
 }

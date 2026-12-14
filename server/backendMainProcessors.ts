@@ -46,7 +46,7 @@ const targeted = (params: Record<string, unknown>, id: string): boolean => !Arra
  * paths have zero additional sample offset; intentional effect delays remain.
  */
 export class BackendMainProcessors {
-  private readonly perSource = new Map<string, { eq: ParametricEqNode; dsp: DspFilterNode }>();
+  private readonly perSource = new Map<string, { dsp: DspFilterNode }>();
   private effect = new EffectNode('backend-effect');
   private masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
   private masterEqBus: Stereo = stereo(0);
@@ -110,11 +110,8 @@ export class BackendMainProcessors {
       if (this.signatures.get(plugin) !== signature) {
         if (plugin === 'effect') this.effect = new EffectNode('backend-effect');
         if (plugin === 'eq') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
-        if (plugin === 'eq' || plugin === 'dsp') {
-          for (const [id, pair] of this.perSource) {
-            if (plugin === 'eq') pair.eq = new ParametricEqNode(`backend-eq-${id}`);
-            else pair.dsp = new DspFilterNode(`backend-dsp-${id}`);
-          }
+        if (plugin === 'dsp') {
+          for (const [id, pair] of this.perSource) pair.dsp = new DspFilterNode(`backend-dsp-${id}`);
         }
         this.signatures.set(plugin, signature);
       }
@@ -141,22 +138,13 @@ export class BackendMainProcessors {
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
-        pair = { eq: new ParametricEqNode(`backend-eq-${id}`), dsp: new DspFilterNode(`backend-dsp-${id}`) };
+        pair = { dsp: new DspFilterNode(`backend-dsp-${id}`) };
         this.perSource.set(id, pair);
       }
       let channels = this.sourceScratch.get(id);
       if (!channels) { channels = stereo(n); this.sourceScratch.set(id, channels); }
       for (let i = 0; i < n; i++) { channels[0][i] = samples[2 * i]; channels[1][i] = samples[2 * i + 1]; }
-      stages.eq.inputEnergy += energy(channels);
-      const eq = snapshot.eq ?? this.lastConfigs.get('eq');
-      const eqWet = this.ramp(`eq:${id}`, snapshot.eq?.active && targeted(snapshot.eq.parameters, id) ? 1 : 0, n);
-      if (eq && eqWet.some(value => value > 0)) {
-        const before = channels;
-        for (const band of ['low', 'mid', 'high']) pair.eq.setBandGain(band, number(eq.parameters[band], 0, -24, 24));
-        channels = this.run(pair.eq, channels);
-        for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) channels[ch][i] = before[ch][i] + (channels[ch][i] - before[ch][i]) * eqWet[i];
-      }
-      stages.eq.outputEnergy += energy(channels);
+      // Kein Per-Quelle-EQ (AGENTS.md #7, TODO 2.4 C2): eqMONK wirkt nur als 12-Band-Haupt-EQ auf der Summe.
       stages.dsp.inputEnergy += energy(channels);
       const dsp = snapshot.dsp ?? this.lastConfigs.get('dsp');
       const dspWet = this.ramp(`dsp:${id}`, snapshot.dsp?.active && targeted(snapshot.dsp.parameters, id) ? 1 : 0, n);
@@ -247,6 +235,7 @@ export class BackendMainProcessors {
     }
     const eqEngaged = Boolean(eqConfig?.active) && main.power !== false && (shaped || preampDb !== 0 || boosted);
     const eqWet = this.ramp('master:eq', eqEngaged ? 1 : 0, n);
+    stages.eq.inputEnergy = energy(dry);
     if (eqWet[n - 1] > 0 || eqWet[0] > 0) {
       if (this.masterEqBus[0].length !== n) this.masterEqBus = stereo(n);
       for (let i = 0; i < n; i++) { this.masterEqBus[0][i] = dry[0][i]; this.masterEqBus[1][i] = dry[1][i]; }
@@ -260,6 +249,7 @@ export class BackendMainProcessors {
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (eqOut[ch][i] - dry[ch][i]) * eqWet[i];
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];
     }
+    stages.eq.outputEnergy = energy(dry);
     const dbGain = typeof p.masterVolumeDb === 'number' && Number.isFinite(p.masterVolumeDb) ? Math.pow(10, p.masterVolumeDb / 20) : 1;
     const gain = master?.active ? number(p.gain, Math.min(2, dbGain), 0, 2) : 1;
     const masterGains = this.ramp('master:gain', gain, n);

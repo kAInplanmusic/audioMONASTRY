@@ -5,6 +5,7 @@ import { BackendMainProcessors, type ProcessorSnapshot } from '../server/backend
 
 const on = (parameters: Record<string, unknown> = {}, epoch = 1) => ({ active: true, parameters, epoch });
 const source = (values: number[]) => new Map([['song', Float32Array.from(values)]]);
+const mainEq = (gain: number) => ({ main: { bands: Array(12).fill(gain) } });
 const mix = (params: Record<string, unknown>): ProcessorSnapshot => ({ mixer: on({ sources: { song: params } }) });
 
 describe('backend main processors', () => {
@@ -17,11 +18,11 @@ describe('backend main processors', () => {
     expect(new BackendMainProcessors(48000).process(source([1, 1]), { master: on({ masterVolumeDb: -6 }) })[0]).toBeCloseTo(10 ** (-6 / 20));
   });
 
-  it('changes frequency response with EQ and signal with DSP, respecting targets', () => {
+  it('changes frequency response with the 12-band main EQ and signal with DSP; legacy Low/Mid/High is ignored', () => {
     const input = Array.from({ length: 2048 }, (_, i) => Math.sin(2 * Math.PI * 1000 * Math.floor(i / 2) / 48000) * 0.3);
     const dry = new BackendMainProcessors(48000).process(source(input), {});
-    const boosted = new BackendMainProcessors(48000).process(source(input), { eq: on({ mid: 12 }) });
-    const excluded = new BackendMainProcessors(48000).process(source(input), { eq: on({ mid: 12, targets: ['voice'] }) });
+    const boosted = new BackendMainProcessors(48000).process(source(input), { eq: on(mainEq(12)) });
+    const excluded = new BackendMainProcessors(48000).process(source(input), { eq: on({ low: 12, mid: 12, high: 12, targets: ['song'] }) });
     const filtered = new BackendMainProcessors(48000).process(source(input), { dsp: on({ depth: 1, cutoff: 100, drive: 0 }) });
     expect(boosted[1500]).not.toBeCloseTo(dry[1500], 2);
     expect([...excluded]).toEqual([...dry]);
@@ -69,7 +70,7 @@ describe('backend main processors', () => {
   it('crossfades EQ and DSP insertion over five milliseconds', () => {
     const values = Array.from({ length: 480 }, (_, i) => Math.sin(2 * Math.PI * 1000 * Math.floor(i / 2) / 48000) * 0.5);
     const input = source(values);
-    for (const [plugin, params] of [['eq', { mid: 12 }], ['dsp', { depth: 1, cutoff: 100 }]] as const) {
+    for (const [plugin, params] of [['eq', mainEq(12)], ['dsp', { depth: 1, cutoff: 100 }]] as const) {
       const processor = new BackendMainProcessors(48000);
       processor.process(input, { [plugin]: { ...on(params), active: false } });
       const out = processor.process(input, { [plugin]: on(params) });
@@ -114,11 +115,8 @@ it.each(['effect', 'spatial'] as const)('%s return impulse peak has zero sample 
   expect(returned.some(value => value !== 0)).toBe(true);
 });
 
-it('empty target selection means all sources and a neutral return never doubles dry', () => {
+it('a neutral return never doubles dry', () => {
   const values = Array.from({ length: 1024 }, (_, i) => Math.sin(Math.floor(i / 2) * 0.13) * 0.3);
   const input = source(values);
-  const a = new BackendMainProcessors(48000).process(input, { eq: on({ mid: 12, targets: [] }) });
-  const b = new BackendMainProcessors(48000).process(input, { eq: on({ mid: 12 }) });
-  expect(a).toEqual(b);
   expect(new BackendMainProcessors(48000).process(input, { ...mix({ sendEffect: 1, sendSpatial: 1 }), effect: on({ wet: 0 }), spatial: on({ pan: 0, width: 1 }) })).toEqual(Float32Array.from(values));
 });

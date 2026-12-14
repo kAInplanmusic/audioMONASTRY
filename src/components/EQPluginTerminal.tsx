@@ -12,7 +12,7 @@ import {
   sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues, type EqBandType,
 } from '../../shared/eqBands';
 import { eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
-import { EqLevelMatch, eqSessionSettings } from './eqCompare';
+import { EqLevelMatch, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
@@ -163,7 +163,7 @@ function VFader({ value, onChange, disabled, selected, onSelect, label, hue }: {
 // Terminal
 // ---------------------------------------------------------------------------
 
-type AbStore = { gains: number[]; qs: number[] };
+type AbStore = EqAbStore;
 /** Gespeicherte Bandwerte auf 12 Bänder bringen (alte 36er-Stände werden abgebildet). */
 const toGains = (v: unknown): number[] => toEqBandValues(v, 0);
 const toQs = (v: unknown): number[] => toEqBandValues(v, Number.NaN).map((q, i) => (Number.isFinite(q) && q > 0 ? q : DEFAULT_QS[i]));
@@ -179,14 +179,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     try {
       const parsed = readPluginSettings<{
         gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; types?: unknown; slopes?: unknown;
-        ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
+        ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
         const gains = toGains(parsed.gains);
         const qs = toQs(parsed.qs);
         const o = parsed.ab?.other;
         const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
-          ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
+          ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes) } : null;
         const slot: 'A' | 'B' = parsed.ab?.slot === 'B' ? 'B' : 'A';
         return {
           gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
@@ -251,14 +251,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
     gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown;
-    ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
+    ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
     const qs = toQs(s.qs);
     const nextPower = typeof s.power === 'boolean' ? s.power : true;
     const o = s.ab?.other;
     const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
-      ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
+      ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes) } : null;
     const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
     const nextPreamp = sanitizeEqPreampDb(s.preampDb);
     const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes) };
@@ -393,15 +393,18 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   /** A/B: aktuellen Stand parken, anderen Slot laden (erster Wechsel = Kopie). */
   const switchAb = (slot: 'A' | 'B') => {
-    if (slot === abSlot || !power) return;
-    const current: AbStore = { gains: gainValues, qs: qValues };
-    const next = abOther ?? current;
-    setAbOther(current);
+    if (slot === abSlot || !power || !isHolder) return;
+    // TODO 2.4 C2 Rest: Typ und Steilheit wandern mit Gains/Q in den Slot.
+    const { park, load } = swapEqAbSlots({ gains: gainValues, qs: qValues, ...shapesRef.current }, abOther);
+    const nextShapes: Shapes = { types: load.types, slopes: load.slopes };
+    setAbOther(park);
     setAbSlot(slot);
-    setGainValues(next.gains);
-    setQValues(next.qs);
-    lastGainsRef.current = next.gains;
-    pushEq(next.gains, next.qs, preampDb);
+    setGainValues(load.gains);
+    setQValues(load.qs);
+    shapesRef.current = nextShapes;
+    setShapes(nextShapes);
+    lastGainsRef.current = load.gains;
+    pushEq(load.gains, load.qs, preampDb, nextShapes);
   };
 
   // Kurve (shared/eqMath, wie Engine) nur bei Änderung neu berechnen.

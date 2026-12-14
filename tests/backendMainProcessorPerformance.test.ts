@@ -3,7 +3,7 @@ import { BackendMainProcessors, type ProcessorSnapshot } from '../server/backend
 
 const on = (parameters: Record<string, unknown>) => ({ active: true, parameters, epoch: 1 });
 const config: ProcessorSnapshot = {
-  eq: on({ low: 18, mid: -12, high: 12 }), dsp: on({ cutoff: 250, resonance: 0.8, depth: 1, drive: 0.8, oversampling: 1 }),
+  eq: on({ main: { bands: [18, 0, 0, 0, 0, -12, 0, 0, 0, 0, 0, 12] } }), dsp: on({ cutoff: 250, resonance: 0.8, depth: 1, drive: 0.8, oversampling: 1 }),
   effect: on({ wet: 1, feedback: 0.6, rate: 1, depth: 0.8 }), spatial: on({ pan: 0.8, width: 0.3 }),
   mixer: on({ sources: { song: { gain: 0.4, sendEffect: 1, sendSpatial: 1 } } }), master: on({ gain: 0.4 }),
 };
@@ -15,7 +15,7 @@ describe('backend processor scratch storage', () => {
     const output = p.process(first, config), saved = [...output];
     const report = p.lastReport, reportCopy = JSON.stringify(report);
     p.process(source(37), config);
-    p.process(first, { ...config, eq: on({ low: -12 }), master: on({ gain: 1 }) });
+    p.process(first, { ...config, eq: on({ main: { bands: [-12] } }), master: on({ gain: 1 }) });
     expect([...first.get('song')!]).toEqual(inputCopy);
     expect([...output]).toEqual(saved);
     expect(JSON.stringify(report)).toEqual(reportCopy);

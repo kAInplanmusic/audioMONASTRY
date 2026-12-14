@@ -48,6 +48,9 @@ describe('EQ-SSOT: 12 Bänder', () => {
       expect(src, f).not.toMatch(/EQ_MONITOR_BAND_INDEX|v2MasterEq(Low|Mid|High)Db|\bsetMasterEq\(|'master-eq'|setEqBand\('(low|mid|high|hp)'/);
     }
     expect(read('src/plugins/adapters/EqPluginAdapter.ts')).not.toMatch(/numberFromParameters\('(low|mid|high)'/);
+    // C2 Rest: kein Per-Quelle-EQ mit Low/Mid/High im Backend-Main und keine Regler dafür.
+    expect(read('server/backendMainProcessors.ts')).not.toMatch(/\['low', 'mid', 'high'\]|backend-eq-|eq\.parameters\[band\]/);
+    expect(read('src/components/BackendMainProcessorControls.tsx')).not.toMatch(/\['(low|mid|high)', '(Tiefen|Mitten|Höhen)/);
   });
 
   it('Worklet, Oberfläche, Engine und Adapter lesen die SSOT statt eigener Listen', () => {
