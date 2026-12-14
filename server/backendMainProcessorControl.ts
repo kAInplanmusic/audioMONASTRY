@@ -2,6 +2,7 @@ import type { AuthoritativeSession } from '../src/core/session/authoritativeSess
 import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceChannels';
+import { mainProcessorActive } from '../src/core/audio/monitorSendState';
 
 const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -54,7 +55,6 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     const module = snapshot.modules[id];
     const owner = session.lockOwner(id);
     const grant = module?.state === 'AUTO_AI' ? delegations.get(id) : null;
-    const manual = Boolean(owner) && (module?.state === 'PRO' || id === 'mixer');
     const delegated = Boolean(grant && delegations.valid(grant, grant.delegatedBy, id));
     // R16 §P4: masterMONK is authorized by its own holder or its own delegation.
     // The mixerMONK keeps its Main-Out invariant, but no longer gates Mastering.
@@ -76,7 +76,7 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
           fxMacro: desk.fxMacro, buildMacro: desk.buildMacro, fxLock: desk.fxLock };
       }
     }
-    return [id, { active: manual || delegated, parameters,
+    return [id, { active: mainProcessorActive(id, module?.state, owner, delegated), parameters,
       epoch: `${module?.revision ?? 0}:${owner ?? ''}:${grant?.generationId ?? ''}` }];
   }));
 }

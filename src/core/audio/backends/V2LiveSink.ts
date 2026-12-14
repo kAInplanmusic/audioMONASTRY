@@ -230,7 +230,7 @@ export class V2LiveSink {
   /** TODO 2.1: Sollzustand der FX-Sends (wie `channelFilters`, für frische Prozessoren). */
   private readonly channelSends = new Map<V2Channel, number>();
   private sendMacro = 0;
-  private sendEffect: { active: boolean; wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number } | null = null;
+  private sendEffect: { active: boolean; sourceSends?: number[]; [key: string]: unknown } | null = null;
   private readonly lastMuted = new Map<V2Channel, boolean>();
   private lastMasterGain: number | null = null;
   private lastMonitorPlanKey: string | null = null;
@@ -728,8 +728,8 @@ export class V2LiveSink {
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (gleiche Parameter wie Backend-Main). */
-  setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number }): boolean {
-    this.sendEffect = { active, ...params };
+  setSendEffect(active: boolean, params: Record<string, unknown>, sourceSends?: number[]): boolean {
+    this.sendEffect = { ...params, active, ...(sourceSends ? { sourceSends: [...sourceSends] } : {}) };
     return this.post({ type: 'send-effect', ...this.sendEffect });
   }
 

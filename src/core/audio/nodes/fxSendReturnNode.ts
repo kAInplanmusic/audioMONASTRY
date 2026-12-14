@@ -6,7 +6,8 @@
  *   Kanal post-fader/post-pan ─(× send[i], 5-ms-Rampe)─→ FX-Bus → EffectNode
  *   Return = (F(Bus) − Bus) × effectWet (5-ms-Rampe)  → wird zur Main-Summe addiert
  *
- *   send[i] = min(1, deskSend[i] · fxMacroWet(Makro 2))
+ *   send[i] = min(1, sourceSend[i] + deskSend[i] · fxMacroWet(Makro 2))
+ *   (`sourceSend` = Backend-`sendEffect` je Quelle aus mixerMONK `backendMain.sources`)
  *
  * Keine Zusatzlatenz (der Return wird im selben Block addiert). Ist der Effekt aus
  * und ausgerampt, liefert der Knoten KEINEN Puffer (`null`): die Summe bleibt
@@ -55,6 +56,7 @@ class Ramp {
 export class FxSendReturnNode extends BaseNode {
   readonly effect: EffectNode;
   private readonly deskSends: Float64Array;
+  private readonly sourceSends: Float64Array;
   private readonly sendRamps: Ramp[];
   private readonly wetRamp = new Ramp();
   private macro = 0;
@@ -66,6 +68,7 @@ export class FxSendReturnNode extends BaseNode {
   constructor(id: string, channels: number) {
     super(id, 'fx-send-return', channels, 1);
     this.deskSends = new Float64Array(channels);
+    this.sourceSends = new Float64Array(channels);
     this.sendRamps = Array.from({ length: channels }, () => new Ramp());
     this.effect = new EffectNode(`${id}:effect`);
     this.busPort = new AudioPort(this.effect, 'output', `${id}:bus`);
@@ -85,8 +88,9 @@ export class FxSendReturnNode extends BaseNode {
   }
 
   /** effectMONK: aktiv + Parameter (gleiche Klemmung/Rückfälle wie Backend-Main). */
-  setEffect(active: boolean, params: Partial<Record<EffectSendParamName, unknown>>): void {
+  setEffect(active: boolean, params: Partial<Record<EffectSendParamName, unknown>>, sourceSends?: ArrayLike<unknown>): void {
     this.effectActive = active === true;
+    if (sourceSends) for (let i = 0; i < this.sourceSends.length; i++) this.sourceSends[i] = clampNum(sourceSends[i], 0, 0, 1);
     EFFECT_SEND_PARAMS.forEach(([name, fallback, min, max], i) => {
       this.params[i] = clampNum(params[name], fallback, min, max);
     });
@@ -94,7 +98,7 @@ export class FxSendReturnNode extends BaseNode {
 
   /** Aktueller Send-Pegel eines Kanals (Ziel, ohne Rampe). */
   sendLevel(index: number): number {
-    return Math.min(1, (this.deskSends[index] ?? 0) * this.macro);
+    return Math.min(1, (this.sourceSends[index] ?? 0) + (this.deskSends[index] ?? 0) * this.macro);
   }
 
   process(ctx: IProcessingContext): void {
@@ -141,6 +145,7 @@ export class FxSendReturnNode extends BaseNode {
 
   reset(): void {
     this.deskSends.fill(0);
+    this.sourceSends.fill(0);
     for (const r of this.sendRamps) r.reset();
     this.wetRamp.reset();
     this.macro = 0;

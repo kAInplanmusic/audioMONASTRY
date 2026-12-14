@@ -7,6 +7,7 @@ import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { planMonitorRouting } from '../src/core/audio/monitorRouting';
 import type { IProcessingContext } from '../src/core/audio/types';
+import { mainProcessorActive, monitorSendEffectState } from '../src/core/audio/monitorSendState';
 
 const SR = 48000;
 const BLOCK = 128;
@@ -80,5 +81,58 @@ describe('TODO 2.1 · FX-Send/Return im lokalen Monitor', () => {
     const withSend = renderMonitor((g) => { setPlan(g); g.setChannelSend('channel1', 1); g.setSendMacro(1); g.setSendEffect(true, FX); });
     expect(withSend.cue).toEqual(before.cue);
     expect(rms(withSend.main.map((v, i) => v - before.main[i]))).toBeGreaterThan(0);
+  });
+});
+
+describe('TODO 2.1 · Send-Zustand aus der Session (wie Backend-Main)', () => {
+  const settings = { effect: { backendMain: FX }, mixer: { backendMain: { sources: { drop: { sendEffect: 0.5 } } } } };
+  const state = (mode: string, owner: string | null, delegation: { expiresAt: number } | null = null) => monitorSendEffectState({
+    state: mode, owner, delegation, effectSettings: settings.effect, mixerSettings: settings.mixer, now: 1000,
+  });
+
+  it('effectMONK OFF → kein Monitor-Return (auch mit Halter)', () => {
+    const s = state('OFF', 'u1');
+    expect(s.active).toBe(false);
+    const before = renderMonitor(() => undefined);
+    const off = renderMonitor((g) => { g.setChannelSend('channel1', 1); g.setSendMacro(1); g.setSendEffect(s.active, s.params, s.sourceSends); });
+    expect(off.main).toEqual(before.main);
+  });
+
+  it('Moduswechsel: PRO mit Halter / AUTO_AI mit gültiger Delegation aktiv, sonst nicht', () => {
+    expect(state('PRO', 'u1').active).toBe(true);
+    expect(state('PRO', null).active).toBe(false);
+    expect(state('AUTO_AI', null, { expiresAt: 2000 }).active).toBe(true);
+    expect(state('AUTO_AI', null, { expiresAt: 500 }).active).toBe(false);
+    expect(state('AUTO_AI', 'u2', { expiresAt: 2000 }).active).toBe(false);
+    expect(mainProcessorActive('effect', 'PRO', 'u1', false)).toBe(true);
+    // Umschalten im laufenden Graphen: OFF → PRO erzeugt Return, zurück auf OFF rampt aus.
+    const g = new V2MonitorGraph(SR, BLOCK);
+    const on = state('PRO', 'u1');
+    g.setSendEffect(on.active, on.params, on.sourceSends);
+    const off = state('OFF', null);
+    for (let b = 0; b < 4; b++) { const buf = new Float32Array(BLOCK).fill(0.1); g.setSourceBuffer('channel1', [buf]); g.render(ctxAt(b)); }
+    expect(g.fxSendReturn.outputs[0].buffer).not.toBeNull();
+    g.setSendEffect(off.active, off.params, off.sourceSends);
+    for (let b = 4; b < 8; b++) { const buf = new Float32Array(BLOCK).fill(0.1); g.setSourceBuffer('channel1', [buf]); g.render(ctxAt(b)); }
+    expect(g.fxSendReturn.outputs[0].buffer).toBeNull();
+  });
+
+  it('Quell-Send `sendEffect` (drop → channel1) wie Backend-Main', () => {
+    const s = state('PRO', 'u1');
+    expect(s.sourceSends[0]).toBe(0.5);
+    const mon = renderMonitor((g) => g.setSendEffect(s.active, s.params, s.sourceSends));
+    const p = new BackendMainProcessors(SR);
+    const k = Math.cos(Math.PI / 4);
+    let maxDiff = 0;
+    for (let b = 0; b < BLOCKS; b++) {
+      const src = new Float32Array(BLOCK * 2);
+      for (let i = 0; i < BLOCK; i++) { const v = Math.fround(Math.fround(tone(b, i)) * Math.fround(k)); src[2 * i] = v; src[2 * i + 1] = v; }
+      const r = p.process(new Map([['drop', src]]), {
+        mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, sendEffect: 0.5 } }, fxMacro: 0, buildMacro: 0, fxLock: false } },
+        effect: { active: true, epoch: 1, parameters: FX },
+      });
+      for (let i = 0; i < BLOCK; i++) maxDiff = Math.max(maxDiff, Math.abs(mon.sum[b * BLOCK + i] - r[2 * i]));
+    }
+    expect(maxDiff).toBeLessThan(1e-5);
   });
 });
