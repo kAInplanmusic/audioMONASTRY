@@ -21,6 +21,7 @@ import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
+import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../../core/input/shortcuts';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, autoLoop, loopIn, loopOut, quantizeToBeat, reloopExit, sameLoop, type BeatClock, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
@@ -300,6 +301,38 @@ function CdjSkin(p: DeckControllerProps) {
     });
   };
 
+  // K3: Tastaturkürzel laufen über dieselben, halter-geprüften Handler wie die Tasten.
+  const hotCue = (i: number) => {
+    if (disabled) return;
+    const raw = deckPlayer.getPosition();
+    const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
+    const act = hotCueClick(s.cues, i, { loaded: deckReady, position: at });
+    if (act.kind === 'set') set({ cues: act.cues });
+    else if (act.kind === 'jump') {
+      audioEngine.deckSeek(p.side, act.position);
+      if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
+    }
+  };
+  const reloop = () => {
+    if (disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)) return;
+    const r = reloopExit(s.loop);
+    putLoop(r.loop);
+    if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
+  };
+  const keyRef = useRef<(a: ShortcutAction) => void>(() => {});
+  useEffect(() => { keyRef.current = (a) => {
+    if (disabled || !('side' in a) || a.side !== p.side) return;
+    if (a.kind === 'hotCue') hotCue(a.index);
+    else if (a.kind === 'loopIn') putLoop(loopIn(s.loop, deckPlayer.getPosition()));
+    else if (a.kind === 'loopOut') { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); }
+    else if (a.kind === 'reloop') reloop();
+  }; });
+  useEffect(() => {
+    const on = (e: Event) => keyRef.current((e as CustomEvent<ShortcutAction>).detail);
+    window.addEventListener(DECK_SHORTCUT_EVENT, on);
+    return () => window.removeEventListener(DECK_SHORTCUT_EVENT, on);
+  }, []);
+
   return (
     <>
       {/* Bildschirm und Info */}
@@ -321,17 +354,7 @@ function CdjSkin(p: DeckControllerProps) {
         {'ABCDEFGH'.split('').map((l, i) => (
           <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
             title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
-            onClick={() => {
-              // Gespeichert wird die Position im Titel, nicht die Transportzeit.
-              const raw = deckPlayer.getPosition();
-              const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
-              const act = hotCueClick(s.cues, i, { loaded: deckReady, position: at });
-              if (act.kind === 'set') set({ cues: act.cues });
-              else if (act.kind === 'jump') {
-                audioEngine.deckSeek(p.side, act.position);
-                if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
-              }
-            }}
+            onClick={() => hotCue(i)}
             onDoubleClick={() => set({ cues: hotCueClear(s.cues, i) })}>{l}</button>
         ))}
       </div>
@@ -344,11 +367,7 @@ function CdjSkin(p: DeckControllerProps) {
           onClick={() => putLoop(loopOut(s.loop, deckPlayer.getPosition()))}>OUT</button>
         <button type="button" disabled={disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)} className={s.loop?.on ? 'am-on' : ''}
           title={s.loop?.on ? 'Loop verlassen (Exit)' : 'Reloop: Loop einschalten und zum Anfang'}
-          onClick={() => {
-            const r = reloopExit(s.loop);
-            putLoop(r.loop);
-            if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
-          }}>{s.loop?.on ? 'EXIT' : 'RELOOP'}</button>
+          onClick={reloop}>{s.loop?.on ? 'EXIT' : 'RELOOP'}</button>
         {AUTO_LOOP_BEATS.map((n) => (
           <button key={`al${n}`} type="button" disabled={disabled || !deckReady || !clock} title={`Auto-Loop ${n} Beat${n > 1 ? 's' : ''}`}
             onClick={() => { if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop); }}>{n}</button>
