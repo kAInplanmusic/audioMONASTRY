@@ -4,6 +4,7 @@ import { EQ_GAINS_CHANGED_EVENT } from '../core/audio/eqGainShift';
 import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import { EQ_BAND_COUNT, EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
@@ -272,8 +273,36 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     setGainValues(gains);
   }), []);
 
+  // Offenes Terminal folgt dem Session-Stand (Undo/Redo, anderer Halter, KI):
+  // Zustand übernehmen und die 12 Bänder wie bei lokaler Änderung an die Engine
+  // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  useLivePluginSettings<{
+    gains?: unknown; qs?: unknown; power?: unknown;
+    ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
+  }>('eq', (s) => {
+    const gains = toGains(s.gains);
+    const qs = toQs(s.qs);
+    const nextPower = typeof s.power === 'boolean' ? s.power : true;
+    const o = s.ab?.other;
+    const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
+      ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
+    const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
+    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, ab: { slot, other } });
+    setGainValues(gains);
+    setQValues(qs);
+    setPower(nextPower);
+    setAbSlot(slot);
+    setAbOther(other);
+    if (nextPower) lastGainsRef.current = gains;
+    pushEq(gains, qs);
+  });
+
   // Persistenz speichern.
   useEffect(() => {
+    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, ab: { slot: abSlot, other: abOther } });
+    if (json === appliedRef.current) return;
+    appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
     writePluginSettings('eq', { gains: gainValues, qs: qValues, power, ab: { slot: abSlot, other: abOther } });
   }, [gainValues, qValues, power, abSlot, abOther]);
