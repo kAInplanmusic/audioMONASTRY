@@ -123,3 +123,8 @@ crossOriginIsolated, WebMIDI, Ausgabegerätewahl `setSinkId`, OffscreenCanvas).
 | Vorinstallierter Chromium mit abweichender Build-Nummer | zusätzlich `E2E_CHROMIUM_PATH=/pfad/zu/chrome-headless-shell` |
 
 Automatisch läuft die Matrix nirgends (wie die übrigen E2E-Specs).
+
+Cross-Origin-Isolation: `server/crossOriginIsolation.ts` setzt COOP `same-origin`, COEP `credentialless`
+(Default; `COEP_MODE=require-corp` für die strenge Variante) und CORP `same-origin` auf jede Antwort.
+Die Matrix-Smoke prüft in Chromium `crossOriginIsolated === true` und dass kein SharedArrayBuffer-Hinweis erscheint.
+WebKit unterstützt `credentialless` nicht und bleibt damit ohne Isolation (Hinweis erscheint dort).

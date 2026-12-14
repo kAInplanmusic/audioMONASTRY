@@ -43,7 +43,7 @@
 	}
 
 	header {
-		# Basis-Security-Header (COOP/COEP setzt die App selbst)
+		# Basis-Security-Header (COOP/COEP/CORP setzt die App selbst: server/crossOriginIsolation.ts)
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY

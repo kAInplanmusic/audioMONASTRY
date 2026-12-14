@@ -6,7 +6,9 @@ import { test, expect } from '@playwright/test';
  * Globals ermittelt und zusätzlich gegen bekannte Engine-Eigenschaften geprüft.
  */
 test('Fähigkeits-Hinweis passt zur Engine', async ({ page, browserName }) => {
-  await page.goto('/');
+  const res = await page.goto('/');
+  expect(res?.headers()['cross-origin-opener-policy']).toBe('same-origin');
+  expect(res?.headers()['cross-origin-embedder-policy']).toMatch(/^(credentialless|require-corp)$/);
   await expect(page).toHaveTitle(/audioMONASTRY/);
 
   const actual = await page.evaluate(() => {
@@ -22,7 +24,12 @@ test('Fähigkeits-Hinweis passt zur Engine', async ({ page, browserName }) => {
   const missing = Object.entries(actual).filter(([, ok]) => !ok).map(([id]) => id);
 
   // Bekannte Engine-Abweichungen (Stand Playwright 1.62).
-  if (browserName === 'chromium') expect(actual.webMidi && actual.setSinkId && actual.audioWorklet).toBe(true);
+  if (browserName === 'chromium') {
+    expect(actual.webMidi && actual.setSinkId && actual.audioWorklet).toBe(true);
+    // COOP/COEP vom Server: Seite ist isoliert, SharedArrayBuffer verfügbar.
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    expect(actual.sharedArrayBuffer).toBe(true);
+  }
   if (browserName === 'webkit') expect(actual.webMidi).toBe(false);
 
   const notice = page.getByTestId('capability-notice');
