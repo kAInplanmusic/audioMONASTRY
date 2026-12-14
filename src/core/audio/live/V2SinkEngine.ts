@@ -37,6 +37,7 @@ import type { MonitorRoutingPlan } from '../monitorRouting';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import type { ControlRingBuffers } from './controlRing';
 import { phaseDistortionSample } from '../../dsp/phaseDistortion';
+import { KeyLockStretcher } from './keyLockStretcher';
 import {
   configureElectricPiano,
   createElectricPianoParams,
@@ -50,7 +51,7 @@ export interface V2SinkMessage {
   type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'master-gain' | 'transport' | 'pattern'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
-    | 'sample-rate' | 'sample-loop'
+    | 'sample-rate' | 'sample-loop' | 'sample-keylock'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
@@ -118,6 +119,8 @@ export interface V2SinkMessage {
   loop?: boolean;
   rate?: number;
   offset?: number;
+  /** F2: Key Lock einer Deck-Stimme (`sample-keylock`). */
+  keyLock?: boolean;
   /** DJ-Deck-Loop-Bereich in Sekunden (`sample-trigger`, `sample-loop`). */
   loopStart?: number;
   loopEnd?: number;
@@ -241,7 +244,16 @@ interface V2SamplePlaybackState extends V2LoadedSample {
   /** Loop-Bereich in Source-Samples; loopEnd <= loopStart = ganze Datei. */
   loopStart: number;
   loopEnd: number;
+  /** F2: Key Lock (Tempo ohne Tonhöhe) angefordert. */
+  keyLock: boolean;
+  /** F2: Anteil des Stretch-Signals 0..1 (Überblendung beim Umschalten). */
+  stretchMix: number;
+  /** F2: WSOLA-Stretcher, einmal je Kanal außerhalb des Render-Pfads angelegt. */
+  stretcher: KeyLockStretcher;
 }
+
+/** F2: Überblendlänge beim Umschalten normal ↔ Key Lock (Samples). */
+const KEY_LOCK_XFADE_SAMPLES = 256;
 
 /** Konfigurierbare Synthese-/Step-Quelle je Kanal (Synth-Source-Registry). */
 export type V2SynthVoice = 'kick' | 'hat' | 'clap' | 'bass' | 'lead' | 'phase' | 'epiano';
@@ -669,6 +681,7 @@ export class V2SinkEngine {
       state.position = 0;
       state.loopStart = 0;
       state.loopEnd = 0;
+      state.stretchMix = 0;
     } else {
       this.samplePlayback.set(channel, {
         ...loaded,
@@ -682,6 +695,9 @@ export class V2SinkEngine {
         pendingRate: 1,
         loopStart: 0,
         loopEnd: 0,
+        keyLock: false,
+        stretchMix: 0,
+        stretcher: new KeyLockStretcher(),
       });
     }
   }
@@ -726,6 +742,17 @@ export class V2SinkEngine {
     const r = Math.max(0.25, Math.min(4, rate));
     state.rate = r;
     state.pendingRate = r;
+    return true;
+  }
+
+  /**
+   * F2: Key Lock einer Deck-Stimme. Wirkt ab dem nächsten Block mit
+   * 256-Sample-Überblendung; aus = bitgleich zum bisherigen Resampling.
+   */
+  setSampleKeyLock(channel: V2Channel, enabled: boolean): boolean {
+    const state = this.samplePlayback.get(channel);
+    if (!state) return false;
+    state.keyLock = enabled === true;
     return true;
   }
 
@@ -1087,6 +1114,11 @@ export class V2SinkEngine {
     // RT-AUDIT-P1-009: Nur bei echter Ratenumsetzung (advance != 1) interpolieren;
     // bei advance == 1 ist die direkte Kopie bit-genau und schneller.
     let interpolate = Math.abs(advance - 1) > 1e-9;
+    // F2: Key Lock – Quelle nur abtastratenumgesetzt lesen, Tempo per WSOLA.
+    const pitchAdvance = state.sourceRate / ctxSampleRate;
+    const stretcher = state.stretcher;
+    let stretchTarget = state.keyLock && Math.abs(state.rate - 1) > 1e-6;
+    const xfStep = 1 / KEY_LOCK_XFADE_SAMPLES;
 
     for (let i = 0; i < length; i++) {
       if (i === pendingStart) {
@@ -1097,6 +1129,11 @@ export class V2SinkEngine {
         state.pendingStart = -1;
         advance = state.rate * (state.sourceRate / ctxSampleRate);
         interpolate = Math.abs(advance - 1) > 1e-9;
+        // Neustart/Sprung: Stretcher frisch an der neuen Position, ohne Überblendung
+        // (der Normalpfad springt hier ebenfalls).
+        stretchTarget = state.keyLock && Math.abs(state.rate - 1) > 1e-6;
+        state.stretchMix = stretchTarget ? 1 : 0;
+        if (stretchTarget) stretcher.reset(state.position, pitchAdvance);
       }
       if (!state.playing || lenL === 0) {
         outL[i] = 0;
@@ -1127,7 +1164,23 @@ export class V2SinkEngine {
         state.position += advance;
         continue;
       }
-      if (interpolate) {
+      if (stretchTarget || state.stretchMix > 0) {
+        // F2: Überblendung normal ↔ Key Lock; Start der Überblendung setzt den Stretcher.
+        if (stretchTarget && state.stretchMix === 0) stretcher.reset(state.position, pitchAdvance);
+        state.stretchMix = stretchTarget ? Math.min(1, state.stretchMix + xfStep) : Math.max(0, state.stretchMix - xfStep);
+        stretcher.tick(state, state.position, advance, pitchAdvance);
+        const m = state.stretchMix;
+        if (m >= 1) {
+          outL[i] = stretcher.outL;
+          if (outR) outR[i] = stretcher.outR;
+        } else {
+          const t = state.position - idx;
+          const l = interpolate ? hermite4(left, idx, t, state.loop, lenL) : left[idx];
+          const r = outR ? (interpolate ? (lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR) : l) : (right !== undefined && idx < lenR ? right[idx] : l)) : l;
+          outL[i] = l + (stretcher.outL - l) * m;
+          if (outR) outR[i] = r + (stretcher.outR - r) * m;
+        }
+      } else if (interpolate) {
         // RT-AUDIT-P1-009: 4-Punkt-Hermite (Catmull-Rom-nah) statt Nearest-Neighbor
         // – Nearest erzeugt bei 44,1→48 kHz hörbares Aliasing (SINAD ~14 dB).
         const t = state.position - idx;

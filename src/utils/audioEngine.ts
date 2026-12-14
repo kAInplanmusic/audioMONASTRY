@@ -1843,6 +1843,7 @@ class AudioEngine {
       stop: () => { this.v2LiveSink.stopSample(track); },
       setRate: (rate) => { this.v2LiveSink.setSampleRate(track, rate); },
       setLoop: (loop) => { this.v2LiveSink.setSampleLoop(track, loop); },
+      setKeyLock: (on) => { this.v2LiveSink.setSampleKeyLock(track, on); },
     };
   }
 

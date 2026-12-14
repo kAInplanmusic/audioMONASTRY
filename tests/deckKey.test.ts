@@ -32,8 +32,8 @@ describe('F3 deckKey', () => {
     expect(deckSemitoneShift(0.92, false)).toBe(-1);
     expect(deckSemitoneShift(1.02, false)).toBe(0);
     expect(deckSemitoneShift(2 ** (2 / 12), false)).toBe(2);
-    // Ohne echten Time-Stretch (F2) verschiebt die Rate auch mit Key Lock.
-    expect(deckSemitoneShift(1.08, true)).toBe(1);
+    // F2: mit Key Lock (WSOLA im V2-Sink) bleibt die Tonhöhe.
+    expect(deckSemitoneShift(1.08, true)).toBe(0);
     const v = effectiveDeckKey('8A', 1.08, false);
     expect(v).toEqual({ camelot: '3A', name: 'A#m', shift: 1 }); // Am → A#m
     expect(formatDeckKey(v)).toBe('A#m · 3A (+1)');

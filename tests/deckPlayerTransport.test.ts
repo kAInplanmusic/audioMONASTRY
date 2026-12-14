@@ -33,6 +33,8 @@ class FakeVoice implements DeckVoice {
   stop() { this.calls.push({ op: 'stop', args: [] }); this.running = false; }
   setRate(rate: number) { this.calls.push({ op: 'rate', args: [rate] }); this.rate = rate; }
   setLoop(loop: DeckVoiceLoop | null) { this.calls.push({ op: 'loop', args: [loop] }); this.loop = loop; }
+  keyLock = false;
+  setKeyLock(on: boolean) { this.keyLock = on; }
   count(op: string) { return this.calls.filter((c) => c.op === op).length; }
 }
 

@@ -5,13 +5,13 @@
  * aus `utils/audioAnalyzer.ts`). Ohne wirksamen Key Lock verschiebt die Rate die
  * Tonhöhe um 12·log2(rate) Halbtöne; die Anzeige rundet auf ganze Halbtöne.
  *
- * Solange F2 (echter Time-Stretch) fehlt, ist Key Lock nur ein Zustandsflag und
- * die Rate verschiebt die Tonhöhe trotzdem. `KEY_LOCK_STRETCH_AVAILABLE` hält die
- * Anzeige ehrlich; mit F2 wird es auf true gesetzt.
+ * Seit F2 dehnt die V2-Sample-Stimme des Decks mit Key Lock per WSOLA
+ * (`core/audio/live/keyLockStretcher.ts`); die Rate ändert dann nur das Tempo.
+ * Derselbe V2-Kanal speist Monitor und Backend-Main, daher gilt das auf beiden.
  */
 import { pitchShiftSemitones } from '../audio/worklets/timeStretchWorklet';
 
-export const KEY_LOCK_STRETCH_AVAILABLE = false;
+export const KEY_LOCK_STRETCH_AVAILABLE = true;
 
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 // Camelot pro Grundton (Index 0 = C), identisch zu audioAnalyzer.ts (Cm = 5A, Am = 8A).

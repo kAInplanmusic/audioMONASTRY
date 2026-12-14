@@ -42,6 +42,8 @@ export interface DeckVoice {
   stop(): void;
   setRate(rate: number): void;
   setLoop(loop: DeckVoiceLoop | null): void;
+  /** F2: Key Lock der Stimme (Tempo ändert die Tonhöhe nicht). */
+  setKeyLock(enabled: boolean): void;
 }
 
 /** Ratenbereich der V2-Sample-Stimme (`V2SinkEngine`). */
@@ -63,9 +65,8 @@ export interface DeckState {
   currentLoop: DeckLoop | null; // aktuell aktive Loop
   slipMode: boolean;      // Slip-Mode aktiv
   /**
-   * Key Lock (Master Tempo) als Zustand. Es gibt noch keinen Time-Stretch im
-   * V2-Pfad: die Rate verschiebt die Tonhöhe auch mit Key Lock, und die
-   * Pitch-/Tonart-Anzeige sagt das ehrlich (TODO.md 2.5).
+   * Key Lock (Master Tempo): mit Key Lock dehnt die V2-Sample-Stimme per
+   * WSOLA, die Rate ändert dann nur das Tempo (F2, `keyLockStretcher.ts`).
    */
   keyLock: boolean;
   /** Camelot Key des Tracks (z.B. "8A", "12B") */
@@ -119,6 +120,7 @@ export class DeckPlayer {
     if (this.voice === voice) return;
     if (this.state.playing) this.pause();
     this.voice = voice;
+    voice?.setKeyLock(this.state.keyLock);
     this.notifyPositionChange();
   }
 
@@ -426,10 +428,10 @@ export class DeckPlayer {
 
   /** Key Lock (Master Tempo) umschalten. */
   setKeyLock(enabled: boolean): void {
-    // Nur Zustand: ohne Time-Stretch im V2-Pfad ändert sich am Klang nichts
-    // (vorher: Neustart der Quelle über einen „WSOLA“-Worklet, der tatsächlich
-    // nur resampelte und die Tonhöhe verschob).
+    // F2: die V2-Sample-Stimme dehnt per WSOLA (`keyLockStretcher.ts`);
+    // Umschalten blendet im Sink über, ohne Neustart der Quelle.
     this.state.keyLock = enabled;
+    this.voice?.setKeyLock(enabled);
   }
 
   /** Position jetzt (laufend aus der Audio-Uhr, sonst die gespeicherte). */
@@ -547,6 +549,7 @@ export class DeckPlayer {
     this.state.currentLoop = data.currentLoop ?? null;
     this.state.slipMode = data.slipMode ?? false;
     this.state.keyLock = data.keyLock ?? false;
+    this.voice?.setKeyLock(this.state.keyLock);
     this.state.trackKey = data.trackKey;
     this.state.trackNote = data.trackNote;
     this.state.trackBpm = data.trackBpm;
