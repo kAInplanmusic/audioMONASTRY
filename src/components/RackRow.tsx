@@ -8,6 +8,7 @@ import { PLUGIN_MODE_LABELS, type PluginMode } from '../core/session/pluginMode'
 import { PluginPresetFileControls } from './terminalShared';
 import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDragItem } from '../core/session/sessionScratchpad';
 import { UndoRedoControls } from './UndoRedoControls';
+import { CaptureAutomationControls } from './CaptureAutomationControls';
 
 interface RackRowProps {
   id: string;
@@ -202,6 +203,7 @@ export const RackRow = React.memo(function RackRow({
           </button>
         )}
         <UndoRedoControls pluginId={id} />
+        <CaptureAutomationControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} />
         <PluginPresetFileControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} onImported={onPresetImported} />
         {playable && (
           <div className="am-tp" role="group" aria-label={`${name} auf Main`}>
