@@ -155,4 +155,17 @@ export class EventCaptureLog {
     out.sort((a, b) => a.time - b.time);
     return out;
   }
+
+  /** Events im Zeitfenster [fromSec, toSec] chronologisch (Kopie; Allokation nur hier, nicht im Hot-Path). */
+  eventsBetween(fromSec: number, toSec: number): CaptureEvent[] {
+    const out: CaptureEvent[] = [];
+    const cap = this.slots.length;
+    const oldest = (this.head - this.count + cap) % cap;
+    for (let i = 0; i < this.count; i++) {
+      const e = this.slots[(oldest + i) % cap];
+      if (e.time >= fromSec && e.time <= toSec) out.push({ ...e });
+    }
+    out.sort((a, b) => a.time - b.time);
+    return out;
+  }
 }

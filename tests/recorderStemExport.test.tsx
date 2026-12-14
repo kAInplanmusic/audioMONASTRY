@@ -4,7 +4,7 @@
  * geht automatisch in die Bibliothek (Server), Download nur auf Klick.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 const { addSample, lock, engine, saved } = vi.hoisted(() => ({
   addSample: vi.fn(),
@@ -51,7 +51,7 @@ describe('J5 recordMONK Stem-Export', () => {
     expect((screen.getByText('Stems exportieren') as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('Halter: Aufnahme → Bibliothek automatisch, Download erst auf Klick', () => {
+  it('Halter: Aufnahme → Bibliothek automatisch, Download erst auf Klick', async () => {
     if (typeof URL.createObjectURL !== 'function') URL.createObjectURL = () => 'blob:x';
     const silent = (): [Float32Array, Float32Array] => [tone(0, 256), tone(0, 256)];
     const channels = Array.from({ length: 8 }, silent);
@@ -65,7 +65,13 @@ describe('J5 recordMONK Stem-Export', () => {
     expect(addSample).toHaveBeenCalledTimes(2);
     expect(saved).toHaveLength(0);
     fireEvent.click(screen.getByText('Stems exportieren'));
-    expect(saved).toHaveLength(3);
+    // 2 Stems + JSON (Tempo-Map) + MIDI (Tempo-Spur).
+    await waitFor(() => expect(saved).toHaveLength(4));
     expect(saved.filter((n) => n.endsWith('.json'))).toHaveLength(1);
+    expect(saved.filter((n) => n.endsWith('.mid'))).toHaveLength(1);
+    saved.length = 0;
+    fireEvent.click(screen.getByText('Stems als ZIP'));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatch(/\.zip$/);
   });
 });

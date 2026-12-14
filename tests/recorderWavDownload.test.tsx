@@ -88,4 +88,21 @@ describe('recordMONK – WAV-Download', () => {
     expect(parsed?.sampleRate).toBe(48000);
     expect(Math.abs((parsed?.channels[0][1] ?? 0) - 0.1)).toBeLessThan(1e-4);
   });
+
+  it('J1: Bounce folgt record.exportFormat (FLAC über die Server-Route)', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:local/2', revokeObjectURL: () => undefined });
+    const fetchMock = vi.fn(async (_u: string, _i?: RequestInit) => new Response(new Uint8Array([0x66, 0x4c, 0x61, 0x43]), { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    addSample.mockClear();
+    render(<RecorderTerminal />);
+    fireEvent.change(screen.getByLabelText('Exportformat für Take-Downloads, Bounce und Stems'), { target: { value: 'flac' } });
+    fireEvent.click(screen.getByText('BOUNCE DURCH DIE KETTE'));
+    await waitFor(() => expect(addSample).toHaveBeenCalledTimes(1));
+    const s = (addSample.mock.calls[0] as unknown as [{ name: string }])[0];
+    expect(s.name).toMatch(/^Chain_Bounce_.*\.flac$/);
+    const [url, init] = fetchMock.mock.calls[0];
+    expect(url).toMatch(/^\/api\/record\/export-flac\?name=Chain_Bounce_/);
+    expect(init?.method).toBe('POST');
+    expect(parseWav(await (init?.body as Blob).arrayBuffer())?.format).toBe('pcm24');
+  });
 });

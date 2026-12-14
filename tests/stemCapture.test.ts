@@ -78,7 +78,7 @@ describe('J5 Stem-Export', () => {
     expect(m.sampleRate).toBe(96000);
     expect(m.bpm).toBe(128);
     expect(m.timeSignature).toEqual([7, 8]);
-    expect(r.pkg.files).toHaveLength(7);
+    expect(r.pkg.files).toHaveLength(8); // 6 Stems + JSON + MIDI (Tempo-Spur)
     expect(r.pkg.aligned.every((s) => s.every((c) => c.length === 512))).toBe(true);
   });
 
@@ -89,7 +89,7 @@ describe('J5 Stem-Export', () => {
     for (const f of ['pcm16', 'pcm24', 'float32', 'flac'] as const) {
       const r = buildStemExport({ data: capture(), format: f, isHolder: true })!;
       expect(r.pkg.manifest.sampleFormat).toBe(f === 'flac' ? 'pcm24' : f);
-      expect(r.formatSubstituted).toBe(f === 'flac');
+      expect(r.flacOnDownload).toBe(f === 'flac');
       sizes[f] = r.pkg.files[0].blob.size;
     }
     expect(sizes.pcm16).toBeLessThan(sizes.pcm24);

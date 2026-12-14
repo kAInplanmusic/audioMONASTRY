@@ -6,14 +6,22 @@
  * den Halter von recordMONK auf.
  *
  * Format: dieselbe Wahl wie der recordMONK-Download (`record.exportFormat`).
- * 16/24 Bit (TPDF-Dither) und 32 Bit Float gehen direkt; FLAC gibt es für das
- * Stem-Paket (noch) nicht – dann wird 24-Bit-WAV geschrieben und das im
- * Ergebnis ausgewiesen.
+ * 16/24 Bit (TPDF-Dither) und 32 Bit Float gehen direkt. Bei FLAC entsteht das
+ * Paket (und der Bibliothekseintrag auf dem Server) als verlustfreies 24-Bit-WAV;
+ * erst der Download auf Klick kodiert jede Stem-Datei über dieselbe Server-Route
+ * `POST /api/record/export-flac` (`stemDownloadFiles`).
+ *
+ * Dazu: MIDI (SMF Typ 1, Tempo-Spur + aufgezeichnete Eingaben je Kanal aus dem
+ * Capture-Log) und die Tempo-Map im JSON-Manifest.
  */
 import { SOURCE_CHANNEL_NUMBERS, type SourcePluginId } from '../../plugins/sourceChannels';
 import { buildStemPackage, type StemInput, type StemPackage } from '../../utils/stemPackage';
 import type { WavExportFormat } from '../../utils/wavEncode';
 import type { StemCaptureData } from './stemCaptureRing';
+import { buildSmf, type SmfNoteEvent } from '../../utils/smfWriter';
+import { encodeFlacOnServer } from '../../utils/recordingDownload';
+import type { StemPackageFile } from '../../utils/stemPackage';
+import type { CaptureEvent } from './eventCaptureLog';
 
 export type StemRecordFormat = WavExportFormat | 'flac';
 
@@ -42,12 +50,27 @@ export interface StemExportInput {
   baseName?: string;
   /** Digital stille Kanäle weglassen (Standard: ja). */
   skipSilent?: boolean;
+  /** Aufgezeichnete Eingaben im Aufnahmefenster (AudioContext-Sekunden) → MIDI. */
+  events?: readonly CaptureEvent[];
 }
 
 export interface StemExportResult {
   pkg: StemPackage;
-  /** FLAC gewählt → 24-Bit-WAV geschrieben. */
-  formatSubstituted: boolean;
+  /** FLAC gewählt: Paket/Bibliothek als 24-Bit-WAV, Download wird über den Server zu FLAC. */
+  flacOnDownload: boolean;
+  /** Anzahl MIDI-Noten in der .mid-Datei (0 = nur Tempo-Spur). */
+  midiNotes: number;
+}
+
+/** Capture-Events → SMF-Events relativ zum Aufnahmestart. */
+export function stemMidiEvents(events: readonly CaptureEvent[], startSec: number, endSec: number): SmfNoteEvent[] {
+  const out: SmfNoteEvent[] = [];
+  for (const e of events) {
+    if (!(e.time >= startSec && e.time <= endSec)) continue;
+    const drum = e.kind === 'drum-pad' || e.kind === 'drum-step' || e.note < 0;
+    out.push({ time: e.time - startSec, track: e.track, note: e.note, velocity: e.velocity, drum });
+  }
+  return out;
 }
 
 /** Baut das Stem-Paket; `null`, wenn kein Halter oder nichts aufgenommen wurde. */
@@ -58,17 +81,48 @@ export function buildStemExport(input: StemExportInput): StemExportResult | null
   const stems: StemInput[] = [];
   data.channels.forEach((ch, i) => {
     if (input.skipSilent !== false && isSilent(ch)) return;
-    stems.push({ name: stemChannelName(i), channels: ch, startFrame: data.startFrame });
+    stems.push({ name: stemChannelName(data.sourceChannels?.[i] ?? i), channels: ch, startFrame: data.startFrame });
   });
   if (stems.length === 0) return null;
   const wav = stemWavFormat(input.format);
+  const bpm = input.bpm ?? null;
   const pkg = buildStemPackage({
     stems,
     sampleRate: data.sampleRate,
     format: wav.format,
-    bpm: input.bpm ?? null,
+    bpm,
     timeSignature: input.timeSignature ?? null,
     baseName: input.baseName,
   });
-  return { pkg, formatSubstituted: wav.substituted };
+  // MIDI + Tempo-Spur (SMF Typ 1), sobald ein Tempo bekannt ist.
+  let midiNotes = 0;
+  if (pkg.manifest.bpm !== null) {
+    const startSec = data.startFrame / data.sampleRate;
+    const midi = stemMidiEvents(input.events ?? [], startSec, startSec + data.frames / data.sampleRate);
+    midiNotes = midi.length;
+    const json = pkg.files.findIndex((f) => f.fileName.endsWith('.json'));
+    const base = json >= 0 ? pkg.files[json].fileName.replace(/\.json$/, '') : 'audioMONASTRY-stems';
+    const smf = buildSmf({ bpm: pkg.manifest.bpm, timeSignature: pkg.manifest.timeSignature, events: midi });
+    pkg.files.push({ fileName: `${base}.mid`, blob: new Blob([smf], { type: 'audio/midi' }) });
+  }
+  return { pkg, flacOnDownload: wav.substituted, midiNotes };
+}
+
+/**
+ * Dateien für den Download (nur auf Klick): bei FLAC jede Stem-WAV über die
+ * Server-Route kodieren; JSON/MIDI bleiben unverändert.
+ */
+export async function stemDownloadFiles(
+  pkg: StemPackage,
+  format: StemRecordFormat,
+  fetchFn: (url: string, init?: RequestInit) => Promise<Response>,
+): Promise<StemPackageFile[]> {
+  if (format !== 'flac') return pkg.files;
+  const out: StemPackageFile[] = [];
+  for (const f of pkg.files) {
+    if (!f.fileName.endsWith('.wav')) { out.push(f); continue; }
+    const name = f.fileName.replace(/\.wav$/, '');
+    out.push({ fileName: `${name}.flac`, blob: await encodeFlacOnServer(f.blob, name, fetchFn) });
+  }
+  return out;
 }

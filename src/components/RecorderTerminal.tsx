@@ -23,7 +23,7 @@ import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { useModuleState } from '../context/ModuleStateContext';
-import { encodeWav, encodeWavFromChannels } from '../utils/wavEncode';
+import { encodeWav } from '../utils/wavEncode';
 import { buildRetroTake, countInTrimFrames, retroTakeWav, RETRO_TAKE_SECONDS, trimLeadingFrames } from '../core/capture/retroTake';
 import {
   addTakeToLane, cutFrames, punchFrames, renderComp, sanitizePunchRange, sanitizeTakeLaneState, setCompSegment,
@@ -32,12 +32,14 @@ import {
 import { barLengthFrames } from '../core/audio/live/countIn';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { timeSignatureParts } from '../core/audio/live/V2Metronome';
-import { buildStemExport } from '../core/capture/stemExport';
-import { downloadStemPackage, type StemPackage } from '../utils/stemPackage';
+import { buildStemExport, stemDownloadFiles } from '../core/capture/stemExport';
+import { downloadStemPackage, stemPackageZip, type StemPackage } from '../utils/stemPackage';
+import { downloadBlob } from '../utils/userExport';
 import {
   browserRecordingDownloadDeps,
   DEFAULT_RECORD_EXPORT_FORMAT,
   downloadRecording,
+  encodeRecordExport,
   exportFileName,
   isRecordExportFormat,
   isServerAudioUrl,
@@ -398,11 +400,16 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         // Gleicher Parameterstand wie live (Session-Plugin-Settings), sonst weicht der Export ab.
         snapshots: sessionBounceSnapshots(undefined, moduleStates),
       });
-      const blob = encodeWavFromChannels(result.output, result.sampleRate);
+      // J1: Bounce folgt der Recorder-Formatwahl (16/24 Bit TPDF, 32f, FLAC über den Server).
+      const encoded = await encodeRecordExport(
+        result.output, result.sampleRate, exportFormat,
+        `Chain_Bounce_${new Date().toISOString().replace(/[:.]/g, '-')}`, (u, init) => fetch(u, init),
+      );
+      const blob = encoded.blob;
       const stamp = Date.now();
       const newTake: Take = {
         id: stamp,
-        name: `Chain_Bounce_${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
+        name: encoded.fileName,
         duration: formatTime(Math.round(result.durationSeconds)),
         size: `${(blob.size / (1024 * 1024)).toFixed(1)} MB`,
         date: new Date().toISOString().split('T')[0],
@@ -420,13 +427,13 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         description: 'Bounce durch die Plugin-Kette',
         parameters: {},
       });
-      setBounceInfo(`Fertig: ${result.renderedFrames} Frames durch ${result.order.length} Plugins.`);
+      setBounceInfo(`Fertig: ${result.renderedFrames} Frames durch ${result.order.length} Plugins · ${RECORD_EXPORT_FORMATS.find((f) => f.id === encoded.format)?.label ?? encoded.format}.`);
     } catch (e) {
       setBounceInfo(`Bounce fehlgeschlagen: ${(e as Error).message}`);
     } finally {
       setBounceBusy(false);
     }
-  }, [audioContext, bounceBusy, addSample, moduleStates]);
+  }, [audioContext, bounceBusy, addSample, moduleStates, exportFormat]);
 
   /**
    * J3: „Letzte 60 s übernehmen" – nur der Halter. PCM direkt aus dem
@@ -448,8 +455,10 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const data = audioEngine.stopStemCapture();
     const ts = timeSignatureParts(readProjectTimeSignature());
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const t0 = data && data.sampleRate > 0 ? data.startFrame / data.sampleRate : 0;
+    const events = data && data.sampleRate > 0 ? audioEngine.captureEventsBetween?.(t0, t0 + data.frames / data.sampleRate) ?? [] : [];
     const result = data ? buildStemExport({
-      data, format: exportFormat, isHolder, bpm: currentBpm(),
+      data, format: exportFormat, isHolder, bpm: currentBpm(), events,
       timeSignature: [ts.numerator, ts.denominator], baseName: `Stems_${stamp}`,
     }) : null;
     if (!result) {
@@ -471,14 +480,30 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       });
     });
     const m = result.pkg.manifest;
-    setStemInfo(`${m.channels.length} Stems · ${m.frames} Frames · ${m.sampleRate} Hz${result.formatSubstituted ? ' · FLAC → WAV 24 Bit' : ''}${data?.full ? ' · Kapazität erreicht' : ''}`);
+    setStemInfo(`${m.channels.length} Stems · ${m.frames} Frames · ${m.sampleRate} Hz${result.flacOnDownload ? ' · FLAC beim Download (Server)' : ''} · MIDI ${result.midiNotes} Noten${data?.full ? ' · Kapazität erreicht' : ''}`);
   }, [isHolder, stemArmed, exportFormat, addSample]);
 
-  const exportStems = useCallback(() => {
-    if (!isHolder || !stemPkg) return;
-    const n = downloadStemPackage(stemPkg);
-    setStemInfo(`${n} Dateien exportiert.`);
-  }, [isHolder, stemPkg]);
+  const [stemBusy, setStemBusy] = useState(false);
+  /** Download nur auf Klick; FLAC über den Server, optional als ein ZIP. */
+  const exportStems = useCallback(async (asZip: boolean) => {
+    if (!isHolder || !stemPkg || stemBusy) return;
+    setStemBusy(true);
+    try {
+      const files = await stemDownloadFiles(stemPkg, exportFormat, (u, init) => fetch(u, init));
+      if (asZip) {
+        const base = files.find((f) => f.fileName.endsWith('.json'))?.fileName.replace(/\.json$/, '') ?? 'audioMONASTRY-stems';
+        downloadBlob(await stemPackageZip(files), `${base}.zip`);
+        setStemInfo(`ZIP mit ${files.length} Dateien exportiert.`);
+      } else {
+        const n = downloadStemPackage({ ...stemPkg, files });
+        setStemInfo(`${n} Dateien exportiert.`);
+      }
+    } catch (e) {
+      setStemInfo(`Stem-Export fehlgeschlagen: ${(e as Error).message}`);
+    } finally {
+      setStemBusy(false);
+    }
+  }, [isHolder, stemPkg, stemBusy, exportFormat]);
 
   // Halterwechsel/Verlassen beendet eine laufende Stem-Aufnahme.
   useEffect(() => {
@@ -727,7 +752,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
             value={exportFormat}
             disabled={locked}
             onChange={(e) => { if (isRecordExportFormat(e.target.value)) setExportFormat(e.target.value); }}
-            aria-label="Exportformat für Take-Downloads"
+            aria-label="Exportformat für Take-Downloads, Bounce und Stems"
             title="16/24 Bit mit TPDF-Dither, 32 Bit Float bitgleich, FLAC serverseitig (24 Bit)"
           >
             {RECORD_EXPORT_FORMATS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -759,18 +784,27 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           onClick={toggleStemCapture}
           disabled={!isHolder}
           aria-pressed={stemArmed}
-          title="Acht Quellkanäle nach dem Kanalzug getrennt und sampleguenau aufnehmen (nur Halter)"
+          title="Beim Start aktive Quellkanäle (geladen oder bespielt) nach dem Kanalzug getrennt und sampleguenau aufnehmen; später aktiv werdende Kanäle brauchen einen neuen Start (nur Halter)"
         >
           {stemArmed ? 'Stem-Aufnahme stoppen' : 'Stem-Aufnahme starten'}
         </button>
         <button
           type="button"
           className="am-btn"
-          onClick={exportStems}
-          disabled={!isHolder || !stemPkg || stemArmed}
-          title="Stem-Paket (WAV je Kanal + JSON) im gewählten Format herunterladen"
+          onClick={() => { void exportStems(false); }}
+          disabled={!isHolder || !stemPkg || stemArmed || stemBusy}
+          title="Stem-Paket (Audio je Kanal im gewählten Format + MIDI + JSON mit Tempo-Map) herunterladen"
         >
           Stems exportieren
+        </button>
+        <button
+          type="button"
+          className="am-btn"
+          onClick={() => { void exportStems(true); }}
+          disabled={!isHolder || !stemPkg || stemArmed || stemBusy}
+          title="Dasselbe Stem-Paket als eine ZIP-Datei herunterladen"
+        >
+          Stems als ZIP
         </button>
         {stemInfo && <span className="am-hint" role="status">{stemInfo}</span>}
         {downloadInfo && <span className="am-hint" role="status">{downloadInfo}</span>}

@@ -898,8 +898,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       // TODO J5: alle Kanäle desselben Quantums an denselben Offset (sampleguenau).
       const at = stemRing.beginBlock(currentFrame, length);
       if (at >= 0) {
-        for (let c = 0; c < V2_CHANNELS.length; c++) {
-          stemRing.writeChannel(c, at, this.engine.studio.pans.get(V2_CHANNELS[c])?.outputs[0].buffer, length);
+        // Ring enthält nur die beim Scharfschalten aktiven Kanäle (Zuordnung im Ringkopf).
+        for (let c = 0; c < stemRing.channelCount; c++) {
+          const src = V2_CHANNELS[stemRing.sourceIndexOf(c)];
+          stemRing.writeChannel(c, at, src ? this.engine.studio.pans.get(src)?.outputs[0].buffer : null, length);
         }
         stemRing.commitBlock(at, length);
       } else if (stemRing.state !== 1 && stemRing.state !== 2) {
