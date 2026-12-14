@@ -59,6 +59,7 @@ import { V2SinkEngine } from '../../core/audio/live/V2SinkEngine';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import type { V2SampleTriggerOptions, V2SinkMessage } from '../../core/audio/live/V2SinkEngine';
 import { V2SampleClock, type V2ScheduledStep } from '../../core/audio/live/V2SampleClock';
+import { COUNT_IN_EVENT_DONE, COUNT_IN_EVENT_NONE } from '../../core/audio/live/V2Metronome';
 import { V2StepQueue, V2_STEP_QUEUE_CAPACITY } from '../../core/audio/live/V2StepQueue';
 import { V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
@@ -163,6 +164,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private transportEpoch = 0;
   /** Vorallokierte Meldung (Felder werden überschrieben, kein Literal pro Block). */
   private readonly transportStartedMsg = { type: 'transport-started' as const, frame: 0, time: 0, epoch: 0 };
+  /** TODO 2.6 I2: vorallokierte Count-in-Meldung (state: beat | done | cancelled | no-transport). */
+  private readonly countInMsg: { type: 'count-in'; state: 'beat' | 'done' | 'cancelled' | 'no-transport'; remaining: number; beatsPerBar: number; frame: number; time: number; epoch: number } = {
+    type: 'count-in', state: 'beat', remaining: 0, beatsPerBar: 4, frame: 0, time: 0, epoch: 0,
+  };
   /**
    * RT-AUDIT-P0-004-F1: Mastering-Lookahead (PDC) in Samples. Die Master-Kette
    * verzögert das hörbare Signal real um diesen Betrag – Step-Meldungen an den
@@ -395,6 +400,12 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             } else {
               this.clock.playing = false;
               this.transportStartPending = false;
+              // TODO 2.6 I2: Transport-Stopp bricht einen laufenden Vorzähler ab.
+              if (this.engine.metronome.countInActive) {
+                this.engine.metronome.cancelCountIn();
+                this.countInMsg.state = 'cancelled';
+                this.port.postMessage(this.countInMsg);
+              }
             }
           }
           break;
@@ -404,6 +415,13 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (typeof msg.metronomeEnabled === 'boolean') this.engine.metronome.setEnabled(msg.metronomeEnabled);
           if (typeof msg.metronomeVolume === 'number') this.engine.metronome.setVolume(msg.metronomeVolume);
           if (typeof msg.timeSignature === 'string') this.engine.metronome.setTimeSignature(msg.timeSignature);
+          break;
+        case 'count-in':
+          // TODO 2.6 I2: Vorzähler scharf schalten (1|2) oder abbrechen (0).
+          if (msg.countInBars === 1 || msg.countInBars === 2) {
+            if (this.clock.playing) this.engine.metronome.armCountIn(msg.countInBars);
+            else { this.countInMsg.state = 'no-transport'; this.port.postMessage(this.countInMsg); }
+          } else this.engine.metronome.cancelCountIn();
           break;
         case 'pattern':
           if (msg.channel && Array.isArray(msg.steps) && (msg.steps.length === 16 || msg.steps.length === 32)) {
@@ -717,7 +735,20 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       const step = this.firedStep[k];
       // TODO 2.6 I1: Metronom aus derselben Transport-Uhr, sample-genau, um die
       // Main-Latenz verzögert (Klick fällt mit dem hörbaren Main zusammen).
-      this.engine.metronome.onStep(step, startSample, this.pdcLookaheadSamples);
+      const audibleFrame = this.firedFrame[k] + this.pdcLookaheadSamples;
+      this.engine.metronome.onStep(step, startSample, this.pdcLookaheadSamples, audibleFrame);
+      // TODO 2.6 I2: Count-in-Schlag/Aufnahmestart (hörbarer Frame) melden.
+      const ciEvent = this.engine.metronome.takeCountInEvent();
+      if (ciEvent !== COUNT_IN_EVENT_NONE) {
+        const ci = this.countInMsg;
+        ci.state = ciEvent === COUNT_IN_EVENT_DONE ? 'done' : 'beat';
+        ci.remaining = this.engine.metronome.countInEventRemaining;
+        ci.beatsPerBar = this.engine.metronome.beatsPerBar;
+        ci.frame = this.engine.metronome.countInEventFrame;
+        ci.time = ci.frame / sampleRate;
+        ci.epoch = this.transportEpoch;
+        this.port.postMessage(ci);
+      }
 
       // UI-/State-Sync: Step-Impuls mit exakter Audio-Zeit an den Main-Thread –
       // erst jetzt, wo der Step tatsächlich erklingt.
@@ -725,7 +756,6 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       // um den Lookahead. Damit UI-Lauflicht/Capture denselben Zeitpunkt sehen
       // wie das Ohr, wird der gemeldete Frame um `pdcLookaheadSamples`
       // vorgezogen (Variante A; die Audio-Zeitachse selbst bleibt unberührt).
-      const audibleFrame = this.firedFrame[k] + this.pdcLookaheadSamples;
       this.port.postMessage({
         type: 'step',
         step,

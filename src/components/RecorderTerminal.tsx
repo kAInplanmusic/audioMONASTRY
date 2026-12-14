@@ -17,6 +17,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
+import { CountInControl, useCountIn } from './am/CountIn';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
@@ -47,6 +48,7 @@ interface Take {
 
 // J1: Exportformat ist Plugin-Einstellung der Session (nicht lokal/Browser-Speicher).
 const RECORD_DEFAULTS = { inputSource: 'MASTER_OUT', exportFormat: DEFAULT_RECORD_EXPORT_FORMAT as string };
+const readCountIn = (raw: unknown): unknown => (raw && typeof raw === 'object' ? (raw as { countInBars?: unknown }).countInBars : 0);
 const readExportFormat = (raw: unknown): RecordExportFormat => {
   const f = mergeKnown(RECORD_DEFAULTS, raw).exportFormat;
   return isRecordExportFormat(f) ? f : DEFAULT_RECORD_EXPORT_FORMAT;
@@ -133,12 +135,15 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   // (Aufnahmen selbst sind Audiodaten und gehen in die Bibliothek).
   const [inputSource, setInputSource] = useState(() => mergeKnown(RECORD_DEFAULTS, readPluginSettings('record')).inputSource);
   const [exportFormat, setExportFormat] = useState<RecordExportFormat>(() => readExportFormat(readPluginSettings('record')));
+  // TODO 2.6 I2: Vorzähler-Einstellung im Session-Plugin-Stand.
+  const countIn = useCountIn(readCountIn(readPluginSettings('record')));
   useEffect(() => {
-    writePluginSettings('record', { inputSource, exportFormat });
-  }, [inputSource, exportFormat]);
+    writePluginSettings('record', { inputSource, exportFormat, countInBars: countIn.bars });
+  }, [inputSource, exportFormat, countIn.bars]);
   useLivePluginSettings('record', (raw) => {
     setInputSource(mergeKnown(RECORD_DEFAULTS, raw).inputSource);
     setExportFormat(readExportFormat(raw));
+    countIn.setBars(readCountIn(raw));
   });
   const [bounceBusy, setBounceBusy] = useState(false);
   const [bounceInfo, setBounceInfo] = useState<string | null>(null);
@@ -174,8 +179,20 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     parameters: {},
   });
 
+  /** Stream-Ressourcen freigeben, wenn der Vorzähler abbricht (nichts aufgenommen). */
+  const releasePending = useCallback(() => {
+    const rec = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    if (rec && masterDestRef.current === null) rec.stream.getTracks().forEach((t) => t.stop());
+    if (masterDestRef.current) {
+      audioEngine.disconnectMasterStreamDestination(masterDestRef.current);
+      masterDestRef.current = null;
+    }
+  }, []);
+
   const startRecording = useCallback(async () => {
     if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
+    if (countIn.counting) return;
 
     try {
       let stream: MediaStream;
@@ -235,15 +252,26 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       };
 
       mediaRecorderRef.current = recorder;
-      recorder.start(100); // Collect data every 100ms
-      setIsRecording(true);
+      // TODO 2.6 I2: Start sofort (Vorzähler aus) oder auf der Eins nach dem
+      // Vorzähler – gemeldet vom Audio-Thread, kein Timer.
+      countIn.run(() => {
+        if (mediaRecorderRef.current !== recorder) return;
+        recorder.start(100); // Collect data every 100ms
+        setIsRecording(true);
+      }, releasePending);
     } catch (err) {
       console.error('Failed to start recording:', err);
     }
 // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst beibehalten (Runde 3, Hook-Deps werden separat auditiert)
-  }, [audioContext, inputSource, lockStatus, takes.length, recordTime, addSample]);
+  }, [audioContext, inputSource, lockStatus, takes.length, recordTime, addSample, countIn.run, countIn.counting, releasePending]);
 
   const handleStop = useCallback(() => {
+    // TODO 2.6 I2: Stopp während des Vorzählens → abbrechen, nichts aufnehmen.
+    if (countIn.counting) {
+      countIn.cancel();
+      releasePending();
+      return;
+    }
     if (isRecording && mediaRecorderRef.current) {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
@@ -253,7 +281,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         masterDestRef.current = null;
       }
     }
-  }, [isRecording]);
+  }, [isRecording, countIn, releasePending]);
 
   /**
    * Bounce durch die Signalkette: Das auf Kanal 1 geladene Lied läuft offline
@@ -374,17 +402,18 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       <AmCard title="Aufnahme" style={{ width: 176 }}>
         <div className="am-recrow">
           <button type="button"
-            className={`am-recb ${isRecording ? 'am-on' : ''}`}
-            onClick={isRecording ? handleStop : () => { void startRecording(); }}
+            className={`am-recb ${isRecording || countIn.counting ? 'am-on' : ''}`}
+            onClick={isRecording || countIn.counting ? handleStop : () => { void startRecording(); }}
             disabled={locked && !isRecording}
             aria-label={isRecording ? 'Aufnahme stoppen' : 'Aufnahme starten'}
             title={isRecording ? 'Aufnahme stoppen' : 'Aufnahme starten'}
           ><i /></button>
           <div>
             <div className={`am-big ${isRecording ? 'am-recl' : ''}`}>{formatTime(recordTime)}</div>
-            <span className="am-hint">{isRecording ? '● REC' : 'bereit'}</span>
+            <span className="am-hint">{isRecording ? '● REC' : countIn.counting ? 'Vorzähler …' : 'bereit'}</span>
           </div>
         </div>
+        <CountInControl bars={countIn.bars} onChange={countIn.setBars} count={countIn.count} counting={countIn.counting} hint={countIn.hint} disabled={locked || isRecording} />
       </AmCard>
 
       <AmCard title="Wellenform" style={{ flex: 1, minWidth: 240 }}>
