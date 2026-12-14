@@ -138,6 +138,10 @@ export interface V2SinkMessage {
   gains?: number[];
   /** TODO 2.4 B3: `master-eq-bands` – Vorpegel in dB (≤ 0). */
   preampDb?: number;
+  /** TODO 2.4 C2: `master-eq-bands` – Filtertyp je Band (12, SSOT-Reihenfolge). */
+  types?: string[];
+  /** TODO 2.4 C2: `master-eq-bands` – Steilheit je Band (12/24/36/48 dB/Okt.). */
+  slopes?: number[];
   /** TODO 2.4 C1: `master-eq-compare` – Vergleichs-Pegel (dB, ±12) und Delta-Solo. */
   compareGainDb?: number;
   deltaSolo?: boolean;
@@ -560,8 +564,8 @@ export class V2SinkEngine {
   // -------------------------------------------------------------------------
 
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
-  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
-    return this.studio.setMasterEqBands(gains, preampDb);
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null): boolean {
+    return this.studio.setMasterEqBands(gains, preampDb, types, slopes);
   }
 
   /** TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo des Haupt-EQ (nur lokaler Monitor). */

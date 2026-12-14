@@ -7,7 +7,10 @@ import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
-import { EQ_BAND_COUNT, EQ_BANDS, sanitizeEqPreampDb, toEqBandValues } from '../../shared/eqBands';
+import {
+  EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
+  sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues, type EqBandType,
+} from '../../shared/eqBands';
 import { eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
 import { EqLevelMatch, eqSessionSettings } from './eqCompare';
 
@@ -21,7 +24,8 @@ import { EqLevelMatch, eqSessionSettings } from './eqCompare';
  *   Rechnung wie Engine und Bounce-Adapter, inkl. Vorpegel) mit
  *   Bandpunkten über dem Analyzer (Fan-out-Tap am Ausgang), darunter die
  *   12 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
- * - rechts Werte des gewählten Bands (Gain, Q, Typ) und Vorpegel mit
+ * - rechts Werte des gewählten Bands (Gain, Q, Typ/Steilheit – TODO 2.4 C2,
+ *   nur der Halter wählt) und Vorpegel mit
  *   Empfehlung (`recommendPreamp`), „übernehmen“ nur für den Halter
  * Stand in der Session (`writePluginSettings('eq', …)`).
  */
@@ -52,9 +56,20 @@ const PRESETS: Record<string, { label: string; gains: number[] }> = PRESETS_12;
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const round01 = (v: number) => Math.round(v * 10) / 10;
 
-type BandType = 'lowshelf' | 'highshelf' | 'peaking';
-const bandType = (i: number): BandType => BANDS[i]?.type ?? 'peaking';
-const BAND_TYPE_LABEL: Record<BandType, string> = { lowshelf: 'Low-Shelf', highshelf: 'High-Shelf', peaking: 'Glocke' };
+const BAND_TYPE_LABEL: Record<EqBandType, string> = {
+  peaking: 'Glocke', lowshelf: 'Low-Shelf', highshelf: 'High-Shelf', highpass: 'Low-Cut', lowpass: 'High-Cut',
+  notch: 'Notch', bandpass: 'Bandpass', allpass: 'Allpass', tilt: 'Tilt',
+};
+/** TODO 2.4 C2: SSOT-Standardtypen und -steilheiten je Band. */
+const DEFAULT_TYPES: EqBandType[] = BANDS.map((b) => b.type);
+const DEFAULT_SLOPES: number[] = BANDS.map(() => EQ_DEFAULT_SLOPE);
+const toTypes = (v: unknown): EqBandType[] =>
+  (Array.isArray(v) && v.length === BAND_COUNT ? v.map((t, i) => (isEqBandType(t) ? t : DEFAULT_TYPES[i])) : DEFAULT_TYPES);
+const toSlopes = (v: unknown): number[] =>
+  (Array.isArray(v) && v.length === BAND_COUNT ? v.map((x) => sanitizeEqSlope(x)) : DEFAULT_SLOPES);
+type Shapes = { types: EqBandType[]; slopes: number[] };
+/** Bypass/FLAT: SSOT-Standardtypen und 12 dB/Okt. */
+const BYPASS_SHAPES: Shapes = { types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES };
 
 // ---------------------------------------------------------------------------
 // Kurven-Geometrie
@@ -163,7 +178,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [loadedEqState] = useState(() => {
     try {
       const parsed = readPluginSettings<{
-        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number;
+        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; types?: unknown; slopes?: unknown;
         ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
@@ -176,6 +191,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         return {
           gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
           preampDb: sanitizeEqPreampDb(parsed.preampDb),
+          types: toTypes(parsed.types), slopes: toSlopes(parsed.slopes),
         };
       }
     } catch { /* ignore */ }
@@ -186,6 +202,12 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [qValues, setQValues] = useState<number[]>(loadedEqState?.qs ?? DEFAULT_QS);
   // TODO 2.4 B3: Vorpegel (dB, ≤ 0) vor den Bändern, Stand in der Session.
   const [preampDb, setPreampDb] = useState<number>(loadedEqState?.preampDb ?? 0);
+  // TODO 2.4 C2: Filtertyp und Steilheit je Band (Stand in der Session).
+  const [shapes, setShapes] = useState<Shapes>({
+    types: loadedEqState?.types ?? DEFAULT_TYPES, slopes: loadedEqState?.slopes ?? DEFAULT_SLOPES,
+  });
+  /** Aktueller Typ-/Steilheitsstand für `pushEq` (Handler laufen vor dem Re-Render). */
+  const shapesRef = useRef<Shapes>(shapes);
   // A/B-Vergleich: aktiver Slot + Stand des anderen Slots (beides in der Session).
   const [abSlot, setAbSlot] = useState<'A' | 'B'>(loadedEqState?.slot ?? 'A');
   const [abOther, setAbOther] = useState<AbStore | null>(loadedEqState?.other ?? null);
@@ -195,15 +217,17 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const canvasDrag = useRef(false);
 
-  const pushEq = (gains: number[], qs: number[], pre: number) => {
+  const pushEq = (gains: number[], qs: number[], pre: number, sh: Shapes = shapesRef.current) => {
     audioEngine.updateToneShiftEQ({
       preampDb: pre,
       bands: BANDS.map((b, i) => ({
         freq: b.freq,
         gain: gains[i],
         q: qs[i],
-        type: bandType(i),
+        type: sh.types[i],
       })),
+      types: sh.types,
+      slopes: sh.slopes,
     });
   };
 
@@ -212,7 +236,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   useEffect(() => {
     if (didInitPushRef.current) return;
     didInitPushRef.current = true;
-    pushEq(gainValues, qValues, power ? preampDb : 0);
+    pushEq(gainValues, qValues, power ? preampDb : 0, power ? shapesRef.current : BYPASS_SHAPES);
   }, [gainValues, qValues, power, preampDb]);
 
   // Direktbefehle (aiMONK-Regeln, `eq.shift_gain`) ändern die Gains außerhalb des Terminals.
@@ -226,7 +250,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
-    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown;
+    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown;
     ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
@@ -237,7 +261,10 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       ? { gains: toGains(o.gains), qs: toQs(o.qs) } : null;
     const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
     const nextPreamp = sanitizeEqPreampDb(s.preampDb);
-    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, ab: { slot, other } });
+    const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes) };
+    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, ab: { slot, other }, ...nextShapes });
+    shapesRef.current = nextShapes;
+    setShapes(nextShapes);
     setGainValues(gains);
     setQValues(qs);
     setPower(nextPower);
@@ -245,18 +272,20 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     setAbSlot(slot);
     setAbOther(other);
     if (nextPower) lastGainsRef.current = gains;
-    pushEq(gains, qs, nextPower ? nextPreamp : 0);
+    pushEq(gains, qs, nextPower ? nextPreamp : 0, nextPower ? nextShapes : BYPASS_SHAPES);
   });
 
   // Persistenz speichern.
   useEffect(() => {
-    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } });
+    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther }, ...shapes });
     if (json === appliedRef.current) return;
     appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
     // TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo gehören nie in die Settings.
-    writePluginSettings('eq', eqSessionSettings({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther } }));
-  }, [gainValues, qValues, power, preampDb, abSlot, abOther]);
+    writePluginSettings('eq', eqSessionSettings({
+      gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes,
+    }));
+  }, [gainValues, qValues, power, preampDb, abSlot, abOther, shapes]);
 
   // TODO 2.4 C1: pegelgleicher A/B (Lautheitsausgleich aus LUFS-S) und Delta-Solo.
   // Nur Halter, nur lokaler Monitor, flüchtig (kein Settings-Feld, kein Vorpegel).
@@ -314,14 +343,28 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     });
   };
 
+  /** TODO 2.4 C2: Typ bzw. Steilheit eines Bands setzen (nur Halter, EQ an). */
+  const handleShapeChange = (idx: number, type: EqBandType, slope: number) => {
+    if (!isHolder || !power) return;
+    const next: Shapes = {
+      types: shapesRef.current.types.map((t, i) => (i === idx ? type : t)),
+      slopes: shapesRef.current.slopes.map((x, i) => (i === idx ? sanitizeEqSlope(slope) : x)),
+    };
+    shapesRef.current = next;
+    setShapes(next);
+    pushEq(gainValues, qValues, preampDb, next);
+  };
+
   const flatten = () => {
     const flat = BANDS.map(() => 0);
     const flatQ = DEFAULT_QS;
     setGainValues(flat);
     setQValues(flatQ);
     setPreampDb(0);
+    shapesRef.current = BYPASS_SHAPES;
+    setShapes(BYPASS_SHAPES);
     lastGainsRef.current = flat;
-    pushEq(flat, flatQ, 0);
+    pushEq(flat, flatQ, 0, BYPASS_SHAPES);
   };
 
   const applyPreset = (key: string) => {
@@ -338,7 +381,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       // Bypass: flach an die Engine senden, Zustand merken.
       const flat = BANDS.map(() => 0);
       setGainValues(flat);
-      pushEq(flat, qValues, 0);
+      pushEq(flat, qValues, 0, BYPASS_SHAPES);
       setPower(false);
     } else {
       const restore = lastGainsRef.current;
@@ -363,13 +406,13 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   // Kurve (shared/eqMath, wie Engine) nur bei Änderung neu berechnen.
   const curve = useMemo(() => {
-    const pts = eqTerminalCurveDb(gainValues, qValues, preampDb, CURVE_FREQS);
-    const bandDb = eqTerminalCurveDb(gainValues, qValues, preampDb, BAND_FREQS);
+    const pts = eqTerminalCurveDb(gainValues, qValues, preampDb, CURVE_FREQS, undefined, shapes);
+    const bandDb = eqTerminalCurveDb(gainValues, qValues, preampDb, BAND_FREQS, undefined, shapes);
     return { pts, bandDb };
-  }, [gainValues, qValues, preampDb]);
+  }, [gainValues, qValues, preampDb, shapes]);
 
   // TODO 2.4 B3: Vorpegel-Empfehlung (größte Anhebung der Kette + Reserve).
-  const preampHint = useMemo(() => eqTerminalPreampSuggestion(gainValues, qValues), [gainValues, qValues]);
+  const preampHint = useMemo(() => eqTerminalPreampSuggestion(gainValues, qValues, undefined, shapes), [gainValues, qValues, shapes]);
   const applyPreamp = (db: number) => {
     if (lockedByOther || !power) return;
     const next = sanitizeEqPreampDb(db);
@@ -507,6 +550,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   const band = BANDS[sel];
   const faderOff = lockedByOther || !power;
+  const selType = shapes.types[sel];
+  const selSlope = shapes.slopes[sel];
+  const shapeOff = !isHolder || !power;
 
   return (
     <div className="am-rackrow am-eq" style={lockedByOther ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
@@ -566,10 +612,26 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       <AmCard title="Band" style={{ width: 180 }} right={<span className="am-vb">{sel + 1}/{BAND_COUNT}</span>}>
         <div className="am-eqband">
           <b className="am-mono" style={{ color: `hsl(${bandHue(sel)} 90% 66%)` }}>{band.label}</b>
-          <span className="am-lbl">{BAND_TYPE_LABEL[bandType(sel)]}</span>
+          <span className="am-lbl">{BAND_TYPE_LABEL[selType]}{selType === 'highpass' || selType === 'lowpass' ? ` ${selSlope} dB/Okt.` : ''}</span>
+        </div>
+        <div className="am-eqrow">
+          <select className="am-sel" aria-label="Filtertyp des Bands" value={selType} disabled={shapeOff}
+            title="Filtertyp (nur Halter)" onChange={(e) => {
+              if (isEqBandType(e.target.value)) handleShapeChange(sel, e.target.value, selSlope);
+            }}>
+            {EQ_BAND_TYPES.map((t) => <option key={t} value={t}>{BAND_TYPE_LABEL[t]}</option>)}
+          </select>
+          {(selType === 'highpass' || selType === 'lowpass') && (
+            <select className="am-sel" aria-label="Steilheit" value={selSlope} disabled={shapeOff}
+              title="Steilheit des Cuts (Biquad-Kaskade, nur Halter)"
+              onChange={(e) => handleShapeChange(sel, selType, Number(e.target.value))}>
+              {EQ_CUT_SLOPES.map((x) => <option key={x} value={x}>{x} dB/Okt.</option>)}
+            </select>
+          )}
         </div>
         <div className="am-knobs">
-          <AmKnob value={gainValues[sel]} min={-12} max={12} def={0} unit="db" label="Gain dB" title="Band-Gain" disabled={faderOff}
+          <AmKnob value={gainValues[sel]} min={-12} max={12} def={0} unit="db" label="Gain dB"
+            title={eqTypeUsesGain(selType) ? 'Band-Gain' : 'Band-Gain (bei diesem Typ ohne Wirkung)'} disabled={faderOff}
             onChange={(v) => handleGainChange(sel, clamp(round01(v), -12, 12))} />
           <AmKnob value={qValues[sel]} min={0.1} max={6} def={1} log unit="raw" display={qValues[sel].toFixed(1)} label="Q" title="Band-Q" gold disabled={faderOff}
             onChange={(v) => handleQChange(sel, clamp(round01(v), 0.1, 6))} />

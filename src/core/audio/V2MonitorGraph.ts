@@ -40,11 +40,11 @@ import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
 import type { IProcessingContext } from './types';
-import { EQ_BANDS, EQ_BAND_COUNT, sanitizeEqBandGains, sanitizeEqPreampDb } from '../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandType } from '../../../shared/eqBands';
 
 /**
  * TODO 2.4 A1: Haupt-EQ des Monitors = dieselben 12 SSOT-Bänder wie Backend-Main/PA
- * (`server/backendMainProcessors.ts`, gleiche IDs `b0`…`b11`). Nur Gains ändern sich.
+ * (`server/backendMainProcessors.ts`, gleiche IDs `b0`…`b11`). Gains, ab C2 auch Typ/Steilheit je Band.
  */
 export const MONITOR_MASTER_EQ_SPECS = EQ_BANDS.map((band, index) => ({
   id: `b${index}`,
@@ -95,6 +95,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   private readonly masterEqGains = new Float64Array(EQ_BAND_COUNT);
   private readonly masterEqScratch = new Float64Array(EQ_BAND_COUNT);
   private masterEqPreampDb = 0;
+  /** TODO 2.4 C2: Typ/Steilheit je Band (Start: SSOT), plus Prüf-Puffer. */
+  private readonly masterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
+  private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
+  private readonly masterEqTypeScratch: EqBandType[] = EQ_BANDS.map((b) => b.type);
+  private readonly masterEqSlopeScratch = new Int32Array(EQ_BAND_COUNT);
   /**
    * RT-AUDIT-P0-002: EIN Ergebnisobjekt für alle `render()`-Aufrufe (vorher ein
    * neues Objekt pro Block). Der Aufrufer liest es bis zum nächsten Render.
@@ -212,8 +217,22 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
    * oder nicht-finite Werte verwerfen den Satz (`false`); Gains auf ±24 dB geklemmt.
    * TODO 2.4 B3: `preampDb` = Vorpegel vor den Bändern (fehlend/ungültig = 0 dB).
    */
-  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
+  setMasterEqBands(
+    gains: ArrayLike<number>,
+    preampDb?: number,
+    types?: ArrayLike<unknown> | null,
+    slopes?: ArrayLike<unknown> | null,
+  ): boolean {
     if (!sanitizeEqBandGains(gains, this.masterEqScratch)) return false;
+    // TODO 2.4 C2: Typ/Steilheit je Band; fehlen beide, bleibt der bisherige Stand.
+    if (types != null || slopes != null) {
+      if (!sanitizeEqBandShapes(types ?? null, slopes ?? null, this.masterEqTypeScratch, this.masterEqSlopeScratch)) return false;
+      for (let i = 0; i < EQ_BAND_COUNT; i++) {
+        this.masterEqTypes[i] = this.masterEqTypeScratch[i];
+        this.masterEqSlopes[i] = this.masterEqSlopeScratch[i];
+        this.masterEq.setBandShape(i, this.masterEqTypes[i], this.masterEqSlopes[i]);
+      }
+    }
     this.masterEqPreampDb = sanitizeEqPreampDb(preampDb);
     this.masterEq.setPreampDb(this.masterEqPreampDb);
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
@@ -234,6 +253,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Zuletzt angewandte 12 Haupt-EQ-Gains (Kopie, für Tests/Diagnose). */
   getMasterEqBands(): number[] {
     return Array.from(this.masterEqGains);
+  }
+
+  /** TODO 2.4 C2: zuletzt angewandte Typen/Steilheiten je Band (Kopien). */
+  getMasterEqShapes(): { types: EqBandType[]; slopes: number[] } {
+    return { types: this.masterEqTypes.slice(), slopes: Array.from(this.masterEqSlopes) };
   }
 
   /** Zuletzt angewandter Vorpegel (dB). */

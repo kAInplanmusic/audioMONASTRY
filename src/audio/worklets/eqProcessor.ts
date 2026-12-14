@@ -1,14 +1,16 @@
-import { EQ_BAND_COUNT, EQ_BANDS } from '../../../shared/eqBands';
-import { writeBiquadCoefficients } from '../../../shared/eqMath';
+import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
+import { writeBandStages } from '../../../shared/eqMath';
 
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
  * ------------------------------------------------------------
- * 12 unabhängige Biquad-Bänder in Serie. Unterstützte Typen:
- * peaking · lowshelf · highshelf · highpass · lowpass
+ * 12 unabhängige Biquad-Bänder in Serie. Unterstützte Typen (TODO 2.4 C2):
+ * peaking · lowshelf · highshelf · highpass · lowpass · notch · bandpass ·
+ * allpass · tilt. Cuts (highpass/lowpass) mit Steilheit 12/24/36/48 dB/Okt.
+ * als Kaskade aus bis zu 4 Biquads (Zustand vorab angelegt).
  *
  * Steuerung über Port-Nachrichten:
- *   { bands: [{ freq, gain, q, type }], reset? }   ← 12-Band-Protokoll
+ *   { bands: [{ freq, gain, q, type, slope? }], reset? }   ← 12-Band-Protokoll
  *   { band: 'low'|'mid'|'high'|'hp', gain, freq, q } ← Legacy (4-Band)
  *
  * Koeffizienten (RBJ Audio EQ Cookbook) aus shared/eqMath.ts. Der Filterzustand
@@ -18,13 +20,18 @@ import { writeBiquadCoefficients } from '../../../shared/eqMath';
  * shared/eqBands.ts (appweit 12 Bänder; bis 2026-12-02 stand hier 36).
  */
 
-type FilterType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
+type FilterType = EqBandType;
 
 interface BandState {
   type: FilterType;
-  co: Float64Array; // [b0, b1, b2, a1, a2]
-  /** DF2T-Zustand je Kanal: z[2 * ch], z[2 * ch + 1]. */
-  z: Float64Array;
+  /** Steilheit in dB/Okt. (nur Cuts wirksam). */
+  slope: number;
+  /** Aktive Stufen (1, Cuts bis 4). */
+  n: number;
+  /** Koeffizienten je Stufe: [b0, b1, b2, a1, a2]. */
+  co: Float64Array[];
+  /** DF2T-Zustand je Stufe und Kanal: z[k][2 * ch], z[k][2 * ch + 1]. */
+  z: Float64Array[];
 }
 
 /** Kanäle mit vorab angelegtem Zustand (Stereo); mehr Kanäle wachsen einmalig. */
@@ -52,7 +59,13 @@ export class EqProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     for (let i = 0; i < NUM_BANDS; i++) {
-      this.bands.push({ type: DEFAULT_TYPES[i], co: Float64Array.of(1, 0, 0, 0, 0), z: new Float64Array(2 * INITIAL_CHANNELS) });
+      this.bands.push({
+        type: DEFAULT_TYPES[i],
+        slope: 12,
+        n: 1,
+        co: Array.from({ length: EQ_MAX_CASCADE }, () => Float64Array.of(1, 0, 0, 0, 0)),
+        z: Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(2 * INITIAL_CHANNELS)),
+      });
       this.bandFreq[i] = DEFAULT_FREQS[i];
       this.bandQ[i] = DEFAULT_QS[i];
     }
@@ -62,7 +75,7 @@ export class EqProcessor extends AudioWorkletProcessor {
   private onMessage(m: any) {
     if (!m) return;
     if (m.reset) {
-      this.bands.forEach((b) => { b.z.fill(0); });
+      this.bands.forEach((b) => { for (const z of b.z) z.fill(0); });
     }
     if (m.type === 'automate' && m.param === 'bandGain' && typeof m.value === 'number') {
       // Band-Gain linear über rampTime (block-genau) rampen – zipper-frei.
@@ -77,11 +90,11 @@ export class EqProcessor extends AudioWorkletProcessor {
       // Volles 12-Band-Protokoll: fehlende Bänder werden flach (0 dB) gesetzt.
       for (let i = 0; i < NUM_BANDS; i++) {
         const b = m.bands[i] ?? {};
-        const type = (b.type as FilterType) ?? DEFAULT_TYPES[i];
+        const type: FilterType = isEqBandType(b.type) ? b.type : DEFAULT_TYPES[i];
         const gain = Number(b.gain ?? 0);
         const freq = Number(b.freq ?? DEFAULT_FREQS[i]);
         const q = Number(b.q ?? DEFAULT_QS[i]);
-        this.configure(i, type, gain, freq, q);
+        this.configure(i, type, gain, freq, q, sanitizeEqSlope(b.slope));
       }
     } else if (m.band !== undefined) {
       // Legacy 4-Band-Protokoll (Abwärtskompatibilität zu setEqBand).
@@ -98,43 +111,34 @@ export class EqProcessor extends AudioWorkletProcessor {
     }
   }
 
-  private configure(i: number, type: FilterType, gain: number, freq: number, q: number) {
+  private configure(i: number, type: FilterType, gain: number, freq: number, q: number, slope = 12) {
     const b = this.bands[i];
     if (!b) return;
-    b.type = type;
     const g = Math.max(-24, Math.min(24, gain));
     const f = Math.max(10, Math.min(22000, freq));
     const qq = Math.max(0.1, Math.min(12, q));
+    if (type !== b.type || slope !== b.slope) {
+      // Typ/Steilheit gewechselt: Zustand leeren (kein Nachklingen der alten Kaskade).
+      for (const z of b.z) z.fill(0);
+    }
+    b.type = type;
+    b.slope = slope;
     this.bandGain[i] = g;
     this.bandFreq[i] = f;
     this.bandQ[i] = qq;
-    switch (type) {
-      case 'highpass': this.setPass(b, f, qq, true); break;
-      case 'lowpass': this.setPass(b, f, qq, false); break;
-      case 'lowshelf': this.setShelf(b, g, f, qq, true); break;
-      case 'highshelf': this.setShelf(b, g, f, qq, false); break;
-      default: this.setPeaking(b, g, f, qq);
-    }
+    this.writeBand(b, g, f, qq);
   }
 
-  // --- Biquad-Setups: Rechnung in shared/eqMath.ts (RBJ Cookbook) ---
-  private setPass(f: BandState, freq: number, q: number, high: boolean) {
-    writeBiquadCoefficients(high ? 'highpass' : 'lowpass', freq, 0, q, sampleRate, f.co);
-  }
-  private setShelf(f: BandState, gain: number, freq: number, q: number, low: boolean) {
-    writeBiquadCoefficients(low ? 'lowshelf' : 'highshelf', freq, gain, q, sampleRate, f.co);
-  }
-  private setPeaking(f: BandState, gain: number, freq: number, q: number) {
-    writeBiquadCoefficients('peaking', freq, gain, q, sampleRate, f.co);
+  /** Koeffizienten aller Stufen (shared/eqMath.ts, RBJ Cookbook). */
+  private writeBand(b: BandState, gain: number, freq: number, q: number) {
+    b.n = writeBandStages(b.type, freq, gain, q, b.slope, sampleRate, b.co);
   }
 
   // Biquad übertragen (DF2T) – direkter Index-Zugriff (kein Destructuring pro
   // Sample) und Zustands-Guard: ein nicht-finites Sample darf den Bandzustand
   // nicht dauerhaft vergiften (sonst bleibt das Band für immer still, weil die
   // Ausgabe per Number.isFinite auf 0 maskiert wird).
-  private biquad(f: BandState, x: number, ch: number): number {
-    const co = f.co;
-    const z = f.z;
+  private biquad(co: Float64Array, z: Float64Array, x: number, ch: number): number {
     const k = 2 * ch;
     const y = co[0] * x + z[k];
     const z0 = co[1] * x - co[3] * y + z[k + 1];
@@ -146,11 +150,13 @@ export class EqProcessor extends AudioWorkletProcessor {
 
   /** Nur bei mehr als INITIAL_CHANNELS Kanälen: Zustand einmalig vergrößern. */
   private ensureChannels(channels: number): void {
-    if (this.bands[0].z.length >= 2 * channels) return;
+    if (this.bands[0].z[0].length >= 2 * channels) return;
     for (const b of this.bands) {
-      const z = new Float64Array(2 * channels);
-      z.set(b.z);
-      b.z = z;
+      b.z = b.z.map((old) => {
+        const z = new Float64Array(2 * channels);
+        z.set(old);
+        return z;
+      });
     }
   }
 
@@ -162,14 +168,7 @@ export class EqProcessor extends AudioWorkletProcessor {
       if (this.rampSteps[i] <= 0) this.bandGain[i] = this.rampTargets[i];
       else this.bandGain[i] += this.rampDeltas[i];
       // Koeffizienten mit geramptem Gain neu berechnen (nur aktive Bänder).
-      const b = this.bands[i];
-      switch (b.type) {
-        case 'highpass': this.setPass(b, this.bandFreq[i], this.bandQ[i], true); break;
-        case 'lowpass': this.setPass(b, this.bandFreq[i], this.bandQ[i], false); break;
-        case 'lowshelf': this.setShelf(b, this.bandGain[i], this.bandFreq[i], this.bandQ[i], true); break;
-        case 'highshelf': this.setShelf(b, this.bandGain[i], this.bandFreq[i], this.bandQ[i], false); break;
-        default: this.setPeaking(b, this.bandGain[i], this.bandFreq[i], this.bandQ[i]);
-      }
+      this.writeBand(this.bands[i], this.bandGain[i], this.bandFreq[i], this.bandQ[i]);
     }
   }
 
@@ -187,7 +186,10 @@ export class EqProcessor extends AudioWorkletProcessor {
       const outCh = output[ch];
       for (let i = 0; i < outCh.length; i++) {
         let s = inCh[i] ?? 0;
-        for (let b = 0; b < NUM_BANDS; b++) s = this.biquad(this.bands[b], s, ch);
+        for (let b = 0; b < NUM_BANDS; b++) {
+          const band = this.bands[b];
+          for (let k = 0; k < band.n; k++) s = this.biquad(band.co[k], band.z[k], s, ch);
+        }
         outCh[i] = Number.isFinite(s) ? s : 0;
       }
     }

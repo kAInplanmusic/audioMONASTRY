@@ -3,7 +3,7 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
-import { EQ_BANDS, sanitizeEqPreampDb } from '../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandDefault, type EqBandType } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -33,7 +33,7 @@ const number = (value: unknown, fallback: number, min: number, max: number): num
  * gains are session settings. Every band is peaking unless it is a shelf.
  */
 // SSOT: shared/eqBands.ts (appweit 12 Bänder, Betreiber 2026-12-02).
-export const MASTER_EQ_BANDS: readonly { freq: number; q: number; type: 'peaking' | 'lowshelf' | 'highshelf' }[] = EQ_BANDS;
+export const MASTER_EQ_BANDS: readonly EqBandDefault[] = EQ_BANDS;
 const MASTER_EQ_SPECS = MASTER_EQ_BANDS.map((band, index) => ({ id: `b${index}`, type: band.type, freq: band.freq, q: band.q }));
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const stereo = (length: number): Stereo => [new Float32Array(length), new Float32Array(length)];
@@ -51,6 +51,9 @@ export class BackendMainProcessors {
   private effect = new EffectNode('backend-effect');
   private masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
   private masterEqBus: Stereo = stereo(0);
+  /** TODO 2.4 C2: Typ/Steilheit je Band aus `master.parameters.types/slopes` (vorab angelegt). */
+  private readonly masterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
+  private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
   private signatures = new Map<ProcessorPlugin, string>();
   private frames = 0;
   private scratchLength = -1;
@@ -230,15 +233,26 @@ export class BackendMainProcessors {
     const bandGains: number[] = MASTER_EQ_BANDS.map((_band, index) => number(settings[index], 0, -24, 24));
     // TODO 2.4 A5: Vorpegel wie im Monitor (`V2MonitorGraph.setMasterEqBands`), gleiche Klemme.
     const preampDb = sanitizeEqPreampDb(p.preampDb);
-    const eqEngaged = Boolean(master?.active) && (preampDb !== 0 || bandGains.some((value) => value !== 0));
+    // TODO 2.4 C2: Typ/Steilheit je Band (fehlend/ungültig = SSOT-Standard).
+    if (!sanitizeEqBandShapes(p.types, p.slopes, this.masterEqTypes, this.masterEqSlopes)) {
+      sanitizeEqBandShapes(null, null, this.masterEqTypes, this.masterEqSlopes);
+    }
+    let shaped = false;
+    for (let i = 0; i < EQ_BAND_COUNT; i++) {
+      if (this.masterEqTypes[i] !== MASTER_EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE) shaped = true;
+    }
+    const eqEngaged = Boolean(master?.active) && (shaped || preampDb !== 0 || bandGains.some((value) => value !== 0));
     const eqWet = this.ramp('master:eq', eqEngaged ? 1 : 0, n);
     if (eqWet[n - 1] > 0 || eqWet[0] > 0) {
       if (this.masterEqBus[0].length !== n) this.masterEqBus = stereo(n);
       for (let i = 0; i < n; i++) { this.masterEqBus[0][i] = dry[0][i]; this.masterEqBus[1][i] = dry[1][i]; }
-      MASTER_EQ_BANDS.forEach((_band, index) => this.masterEq.setBandGain(`b${index}`, bandGains[index]));
+      MASTER_EQ_BANDS.forEach((_band, index) => {
+        this.masterEq.setBandShape(index, this.masterEqTypes[index], this.masterEqSlopes[index]);
+        this.masterEq.setBandGain(`b${index}`, bandGains[index]);
+      });
       this.masterEq.setPreampDb(preampDb);
-      const shaped = this.run(this.masterEq, this.masterEqBus);
-      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (shaped[ch][i] - dry[ch][i]) * eqWet[i];
+      const eqOut = this.run(this.masterEq, this.masterEqBus);
+      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (eqOut[ch][i] - dry[ch][i]) * eqWet[i];
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];
     }
     const dbGain = typeof p.masterVolumeDb === 'number' && Number.isFinite(p.masterVolumeDb) ? Math.pow(10, p.masterVolumeDb / 20) : 1;

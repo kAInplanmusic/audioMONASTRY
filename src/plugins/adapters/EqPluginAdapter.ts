@@ -1,11 +1,17 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
-import { EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, sanitizeEqPreampDb } from '../../../shared/eqBands';
-import { clampEqFreq, writeBiquadCoefficients } from '../../../shared/eqMath';
+import {
+  EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_MAX_CASCADE, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope,
+  type EqBandType,
+} from '../../../shared/eqBands';
+import { clampEqFreq, writeBandStages } from '../../../shared/eqMath';
 
 /** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
 export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
 export const EQ_Q_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `q${i}`));
+/** TODO 2.4 C2: Filtertyp `type0`…`type11` (eqMath-Typ) und Steilheit `slope0`…`slope11` (12/24/36/48). */
+export const EQ_TYPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `type${i}`));
+export const EQ_SLOPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `slope${i}`));
 /** TODO 2.4 B3: Vorpegel vor den Bändern (dB, −24…0), wie `master-eq-bands.preampDb`. */
 export const EQ_PREAMP_PARAM = 'preamp';
 
@@ -31,21 +37,27 @@ export class EqPluginAdapter extends BasePluginAdapter {
     super(EqPluginAdapter.MANIFEST);
   }
 
-  /** Koeffizienten je Band [b0, b1, b2, a1, a2] (shared/eqMath, wie Worklet). */
-  private readonly coeffs: Float64Array[] = EQ_BANDS.map(() => Float64Array.of(1, 0, 0, 0, 0));
-  /** DF2T-Zustand je Band: z[2 * ch], z[2 * ch + 1]. */
-  private state2: Float64Array[] = EQ_BANDS.map(() => new Float64Array(2 * INITIAL_CHANNELS));
-  /** Zuletzt gerechnete Gains/Q (Änderungserkennung, auch nach restore()). */
+  /** Koeffizienten je Band und Kaskadenstufe [b0, b1, b2, a1, a2] (shared/eqMath, wie Worklet). */
+  private readonly coeffs: Float64Array[][] = EQ_BANDS.map(() =>
+    Array.from({ length: EQ_MAX_CASCADE }, () => Float64Array.of(1, 0, 0, 0, 0)));
+  /** DF2T-Zustand je Band und Stufe: z[2 * ch], z[2 * ch + 1] (alle 4 Stufen vorab). */
+  private state2: Float64Array[][] = EQ_BANDS.map(() =>
+    Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(2 * INITIAL_CHANNELS)));
+  /** Zuletzt gerechnete Gains/Q/Typ/Steilheit (Änderungserkennung, auch nach restore()). */
   private readonly curGain = new Float64Array(EQ_BAND_COUNT);
   private readonly curQ = new Float64Array(EQ_BAND_COUNT);
+  private readonly curType: EqBandType[] = EQ_BANDS.map((b) => b.type);
+  private readonly curSlope = new Int32Array(EQ_BAND_COUNT).fill(12);
+  private readonly stages = new Uint8Array(EQ_BAND_COUNT).fill(1);
   private coeffSampleRate = 0;
 
   /**
    * 12-Band-Kette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
    * wie das eqProcessor-Worklet (`shared/eqMath.ts`, DF2T, Klemmung wie dort).
-   * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `power` (false = flach).
+   * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `type0`…`type11`, `slope0`…`slope11`
+   * (TODO 2.4 C2), `power` (false = flach).
    * `preamp` (dB, ≤ 0) wirkt vor den Bändern.
-   * Alle Gains 0 dB und Vorpegel 0 dB oder `power` aus: Block bit-gleich durchgereicht.
+   * Alle Gains 0 dB, Standardtypen und Vorpegel 0 dB oder `power` aus: Block bit-gleich durchgereicht.
    * Keine Allokation im Block (außer einmalig bei mehr als zwei Kanälen).
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
@@ -57,11 +69,20 @@ export class EqPluginAdapter extends BasePluginAdapter {
       const g = this.clampValue(this.numberFromParameters(EQ_GAIN_PARAMS[i], 0), EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
       const rawQ = this.numberFromParameters(EQ_Q_PARAMS[i], EQ_BANDS[i].q);
       const q = this.clampValue(rawQ > 0 ? rawQ : EQ_BANDS[i].q, Q_MIN, Q_MAX);
-      if (g !== 0) active = true;
-      if (g !== this.curGain[i] || q !== this.curQ[i]) {
+      const rawType = this.parameters[EQ_TYPE_PARAMS[i]];
+      const type: EqBandType = isEqBandType(rawType) ? rawType : EQ_BANDS[i].type;
+      const slope = sanitizeEqSlope(this.parameters[EQ_SLOPE_PARAMS[i]]);
+      // Gain ≠ 0 oder vom Standard abweichender Typ/Steilheit aktiviert die Kette.
+      if (g !== 0 || type !== EQ_BANDS[i].type || slope !== 12) active = true;
+      if (g !== this.curGain[i] || q !== this.curQ[i] || type !== this.curType[i] || slope !== this.curSlope[i]) {
+        if (type !== this.curType[i] || slope !== this.curSlope[i]) {
+          for (const z of this.state2[i]) z.fill(0);
+        }
         changed = true;
         this.curGain[i] = g;
         this.curQ[i] = q;
+        this.curType[i] = type;
+        this.curSlope[i] = slope;
       }
     }
     const preampDb = sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]);
@@ -78,16 +99,17 @@ export class EqPluginAdapter extends BasePluginAdapter {
       this.coeffSampleRate = sr;
       for (let i = 0; i < EQ_BAND_COUNT; i++) {
         const band = EQ_BANDS[i];
-        writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sr), this.curGain[i], this.curQ[i], sr, this.coeffs[i]);
+        this.stages[i] = writeBandStages(this.curType[i], clampEqFreq(band.freq, sr), this.curGain[i], this.curQ[i],
+          this.curSlope[i], sr, this.coeffs[i]);
       }
     }
     const channels = block.channels.length;
-    if (this.state2[0].length < 2 * channels) {
-      this.state2 = this.state2.map((z) => {
+    if (this.state2[0][0].length < 2 * channels) {
+      this.state2 = this.state2.map((stages) => stages.map((z) => {
         const grown = new Float64Array(2 * channels);
         grown.set(z);
         return grown;
-      });
+      }));
     }
     for (let c = 0; c < channels; c++) {
       const channel = block.channels[c];
@@ -95,14 +117,17 @@ export class EqPluginAdapter extends BasePluginAdapter {
       for (let n = 0; n < channel.length; n++) {
         let s = preamp === 1 ? channel[n] : channel[n] * preamp;
         for (let b = 0; b < EQ_BAND_COUNT; b++) {
-          const co = this.coeffs[b];
-          const z = this.state2[b];
-          const y = co[0] * s + z[k];
-          const z0 = co[1] * s - co[3] * y + z[k + 1];
-          const z1 = co[2] * s - co[4] * y;
-          z[k] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
-          z[k + 1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
-          s = y;
+          const nStages = this.stages[b];
+          for (let st = 0; st < nStages; st++) {
+            const co = this.coeffs[b][st];
+            const z = this.state2[b][st];
+            const y = co[0] * s + z[k];
+            const z0 = co[1] * s - co[3] * y + z[k + 1];
+            const z1 = co[2] * s - co[4] * y;
+            z[k] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
+            z[k + 1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
+            s = y;
+          }
         }
         channel[n] = Number.isFinite(s) ? s : 0;
       }
@@ -113,7 +138,8 @@ export class EqPluginAdapter extends BasePluginAdapter {
   protected override onParameter(parameter: PluginParameterValue): void {
     // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
     if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power'
-      && parameter.name !== EQ_PREAMP_PARAM) return;
+      && parameter.name !== EQ_PREAMP_PARAM && !EQ_TYPE_PARAMS.includes(parameter.name)
+      && !EQ_SLOPE_PARAMS.includes(parameter.name)) return;
     const on = this.parameters['power'] !== false;
     const bands = EQ_BANDS.map((d, i) => ({
       freq: d.freq,
@@ -121,7 +147,13 @@ export class EqPluginAdapter extends BasePluginAdapter {
       q: this.numberFromParameters(EQ_Q_PARAMS[i], d.q),
       type: d.type,
     }));
-    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0 });
+    // TODO 2.4 C2: Typ/Steilheit je Band (Bypass = SSOT-Standard, flach).
+    const types = EQ_BANDS.map((d, i) => {
+      const t = this.parameters[EQ_TYPE_PARAMS[i]];
+      return on && isEqBandType(t) ? t : d.type;
+    });
+    const slopes = EQ_BANDS.map((_d, i) => (on ? sanitizeEqSlope(this.parameters[EQ_SLOPE_PARAMS[i]]) : 12));
+    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes });
   }
 
   protected override async onCommand(command: {

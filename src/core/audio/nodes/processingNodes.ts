@@ -3,7 +3,7 @@
  * ====================================================================
  * Backend-unabhängige IAudioNode-Implementierungen für den V2-AudioGraph:
  *
- *   ParametricEqNode    – 3-Band EQ (Low-Shelf / Peaking / High-Shelf)
+ *   ParametricEqNode    – Band-EQ (alle eqMath-Typen, Cuts als Kaskade bis 48 dB/Okt.)
  *   DspFilterNode       – dynamisches Lowpass + Soft-Clipper (DSP-Engine)
  *   EffectNode          – Reverb/Delay/Chorus/Bitcrusher (Effekt-Engine)
  *   DynamicsNode        – Soft-Knee-Kompressor (Dynamics-Insert)
@@ -34,11 +34,12 @@ import {
   normalizeOversamplingFactor,
   type OversamplingFactor,
 } from '../../dsp/oversampling';
-import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, writeBiquadCoefficients } from '../../../../shared/eqMath';
+import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
+import { EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../../../shared/eqBands';
 import type { IProcessingContext } from '../types';
 import type { AutomatableV2Node } from '../state/v2NodeAutomation';
 
-type BiquadType = 'peaking' | 'lowshelf' | 'highshelf' | 'highpass' | 'lowpass';
+type BiquadType = BiquadFilterType;
 /**
  * b0, b1, b2, a1, a2 (normiert auf a0). RT-AUDIT-P0-002: ein vorhandenes
  * Float64Array(5) statt eines neuen Arrays pro Berechnung – Float64 hält die
@@ -78,7 +79,8 @@ export function computeBiquadCoefficients(
   const g = clampEqGain(gainDb);
   // ARCH-AUDIO-002: Bei 0 dB Gain muss ein Shelf-/Peaking-Filter exakt
   // transparent sein (RBJ-Formeln degenerieren bei A=1 sonst zu b1≠a1).
-  if (type !== 'highpass' && type !== 'lowpass' && Math.abs(g) < 1e-9) {
+  // Nur Gain-Typen (Glocke/Shelf/Tilt) sind bei 0 dB exakt flach (TODO 2.4 C2).
+  if (eqTypeUsesGain(type) && Math.abs(g) < 1e-9) {
     out[0] = 1;
     out[1] = 0;
     out[2] = 0;
@@ -139,7 +141,12 @@ export interface EqBandSpec {
   type: BiquadType;
   freq: number;
   q: number;
+  /** TODO 2.4 C2: Steilheit der Cuts (12/24/36/48 dB/Okt.); fehlend = 12. */
+  slope?: number;
 }
+
+/** Vorab angelegte Kanäle je Band-Stufe; mehr Kanäle wachsen einmalig. */
+const EQ_PREALLOC_CHANNELS = 2;
 
 const DEFAULT_EQ_BANDS: EqBandSpec[] = [
   { id: 'low', type: 'lowshelf', freq: 220, q: 0.707 },
@@ -149,15 +156,21 @@ const DEFAULT_EQ_BANDS: EqBandSpec[] = [
 
 export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   readonly bandGains = new Map<string, AudioParameter>();
-  private readonly states: BiquadState[][];
+  /** Zustand je Band, Kaskadenstufe und Kanal: states[band][stage][ch] (C2: max. 4 Stufen vorab). */
+  private readonly states: BiquadState[][][];
   private readonly bands: EqBandSpec[];
+  /** TODO 2.4 C2: aktueller Typ und Steilheit je Band (Start: Spec). */
+  private readonly bandType: EqBandType[];
+  private readonly bandSlope: Int32Array;
+  /** Aktive Biquad-Stufen je Band (1, Cuts bis 4). */
+  private readonly stageCount: Uint8Array;
   /** Gain-Parameter je Band in Bandreihenfolge (kein Map-Lookup pro Block). */
   private readonly bandParams: (AudioParameter | undefined)[];
   /**
    * RT-AUDIT-P0-002: Koeffizienten je Band, nur bei geändertem Gain bzw.
    * geänderter Sample-Rate neu berechnet (vorher `bands.map` + `slice` pro Block).
    */
-  private readonly coeffs: BiquadCoefficients[];
+  private readonly coeffs: BiquadCoefficients[][];
   private readonly coeffGain: Float64Array;
   /** 1 = Band ist bei 0 dB exakt transparent und wird im Sample-Loop übersprungen. */
   private readonly bandFlat: Uint8Array;
@@ -181,14 +194,18 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   constructor(id: string, bands: EqBandSpec[] = DEFAULT_EQ_BANDS) {
     super(id, 'eq', 1, 1);
     this.bands = bands;
-    this.states = bands.map(() => []);
+    this.bandType = bands.map((b) => b.type);
+    this.bandSlope = Int32Array.from(bands, (b) => sanitizeEqSlope(b.slope));
+    this.stageCount = Uint8Array.from(bands, (b, i) => eqStageCount(b.type, this.bandSlope[i]));
     for (const band of bands) {
       const param = new AudioParameter(band.id, -24, 24, 0);
       this.bandGains.set(band.id, param);
       this.parameters.push(param);
     }
     this.bandParams = bands.map((band) => this.bandGains.get(band.id));
-    this.coeffs = bands.map(() => createBiquadCoefficients());
+    this.coeffs = bands.map(() => Array.from({ length: EQ_MAX_CASCADE }, () => createBiquadCoefficients()));
+    this.states = this.coeffs.map((stages) => stages.map((co) =>
+      Array.from({ length: EQ_PREALLOC_CHANNELS }, () => new BiquadState(co))));
     this.coeffGain = new Float64Array(bands.length).fill(Number.NaN);
     this.bandFlat = new Uint8Array(bands.length);
   }
@@ -200,6 +217,35 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
 
   getParameter(paramId: string): AudioParameter | undefined {
     return this.bandGains.get(paramId);
+  }
+
+  /**
+   * TODO 2.4 C2: Filtertyp und Steilheit (Cuts 12/24/36/48 dB/Okt.) eines
+   * Bands setzen. Ungültiger Typ = Spec-Typ, ungültige Steilheit = 12.
+   * Bei Änderung werden Koeffizienten neu gerechnet und der Bandzustand geleert.
+   * Allokationsfrei (alle Kaskadenstufen sind vorab angelegt).
+   */
+  setBandShape(index: number, type: unknown, slope?: unknown): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.bands.length) return;
+    const t: EqBandType = isEqBandType(type) ? type : this.bands[index].type;
+    const sl = sanitizeEqSlope(slope);
+    if (t === this.bandType[index] && sl === this.bandSlope[index]) return;
+    this.bandType[index] = t;
+    this.bandSlope[index] = sl;
+    this.stageCount[index] = eqStageCount(t, sl);
+    this.coeffGain[index] = Number.NaN;
+    const stages = this.states[index];
+    for (let k = 0; k < stages.length; k++) for (let ch = 0; ch < stages[k].length; ch++) stages[k][ch].reset();
+  }
+
+  /** Aktueller Typ eines Bands (Diagnose/Tests). */
+  getBandType(index: number): EqBandType | undefined {
+    return this.bandType[index];
+  }
+
+  /** Aktuelle Steilheit eines Bands in dB/Okt. (Diagnose/Tests). */
+  getBandSlope(index: number): number | undefined {
+    return index >= 0 && index < this.bandSlope.length ? this.bandSlope[index] : undefined;
   }
 
   /** TODO 2.4 B3: Vorpegel in dB (Aufrufer prüft/klemmt, z. B. `sanitizeEqPreampDb`). */
@@ -226,20 +272,27 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       if (!sampleRateChanged && Object.is(gain, this.coeffGain[b])) continue;
       this.coeffGain[b] = gain;
       const band = this.bands[b];
-      const co = computeBiquadCoefficients(band.type, band.freq, gain, band.q, ctx.sampleRate, this.coeffs[b]);
-      const flat = co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
+      const type = this.bandType[b];
+      const stages = this.stageCount[b];
+      // TODO 2.4 C2: Cut-Kaskade mit Butterworth-Güten; eine Stufe = Band-Güte (wie bisher).
+      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, band.q), ctx.sampleRate, this.coeffs[b][0]);
+      for (let k = 1; k < stages; k++) {
+        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, band.q), ctx.sampleRate, this.coeffs[b][k]);
+      }
+      const flat = stages === 1 && co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
       // Flaches Band: überspringen und Zustand leeren, damit beim Wiedereinschalten
       // kein veralteter Filterzustand nachklingt.
       if (flat && !this.bandFlat[b]) {
         const bandStates = this.states[b];
-        for (let ch = 0; ch < bandStates.length; ch++) bandStates[ch]?.reset();
+        for (let k = 0; k < bandStates.length; k++) for (let ch = 0; ch < bandStates[k].length; ch++) bandStates[k][ch].reset();
       }
       this.bandFlat[b] = flat;
     }
+    // Mehr als die vorab angelegten Kanäle: Zustand einmalig vergrößern.
     for (let ch = 0; ch < input.length; ch++) {
-      if (!this.states[0][ch]) {
+      if (!this.states[0]?.[0]?.[ch]) {
         for (let band = 0; band < this.bands.length; band++) {
-          this.states[band][ch] = new BiquadState(this.coeffs[band]);
+          for (let k = 0; k < EQ_MAX_CASCADE; k++) this.states[band][k][ch] = new BiquadState(this.coeffs[band][k]);
         }
       }
     }
@@ -260,7 +313,10 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
         let s = dry;
         if (preamp) s *= g0 === g1 ? g1 : g0 + gStep * (i + 1);
         for (let band = 0; band < this.bands.length; band++) {
-          if (this.bandFlat[band] === 0) s = this.states[band][ch].process(s);
+          if (this.bandFlat[band] !== 0) continue;
+          const st = this.states[band];
+          const n = this.stageCount[band];
+          for (let k = 0; k < n; k++) s = st[k][ch].process(s);
         }
         if (delta) s -= dry;
         if (compare) s *= c0 === c1 ? c1 : c0 + cStep * (i + 1);
@@ -272,7 +328,7 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
 
   reset(): void {
     for (const band of this.states) {
-      for (const state of band) state?.reset();
+      for (const stage of band) for (const state of stage) state?.reset();
     }
     this.outputs[0].buffer = null;
   }
