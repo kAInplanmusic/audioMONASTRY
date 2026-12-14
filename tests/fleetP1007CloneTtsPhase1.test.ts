@@ -5,7 +5,7 @@
  * 
  * Getestet wird die komplette Pipeline:
  * 1. Schema-Validierung: VoiceTtsSchema akzeptiert refAudio/refText
- * 2. Allowlist: qwen3-tts-06b-base ist in RUNTIME_MODEL_ALLOWLIST.tts
+ * 2. Allowlist: nur Manifest-IDs (qwen3-tts-06b-base ist seit 2026-12-14 nicht mehr routbar)
  * 3. Rolle-Erlaubnis: Clone-Modell darf auf voiceGen-Rolle laufen (allowRole)
  * 4. Server-seitige Payload: refAudio/refText werden an den Worker weitergereicht
  * 5. Integration: POST /api/voice/tts mit Clone-Modell + Referenz-Audio
@@ -47,32 +47,17 @@ describe('FLEET-P1-007 · Qwen3-TTS-Clone (Phase 1: ROT)', () => {
     });
   });
 
-  describe('Allowlist: RUNTIME_MODEL_ALLOWLIST.tts', () => {
-    it('enthält qwen3-tts-06b-base', () => {
-      expect(RUNTIME_MODEL_ALLOWLIST.tts).toContain('qwen3-tts-06b-base');
-    });
-
-    it('enthält weiterhin qwen3-tts-06b und qwen3-tts-17b', () => {
-      expect(RUNTIME_MODEL_ALLOWLIST.tts).toContain('qwen3-tts-06b');
-      expect(RUNTIME_MODEL_ALLOWLIST.tts).toContain('qwen3-tts-17b');
-    });
-  });
-
-  describe('allowedVoiceModels("tts")', () => {
-    it('gibt alle erlaubten TTS-Modelle zurück (inkl. qwen3-tts-06b-base)', () => {
-      const models = allowedVoiceModels('tts');
-      expect(models).toContain('qwen3-tts-06b-base');
-      expect(models).toContain('qwen3-tts-06b');
-      expect(models).toContain('qwen3-tts-17b');
+  describe('Allowlist: RUNTIME_MODEL_ALLOWLIST.tts (nur Manifest-IDs, 2026-12-14)', () => {
+    it('enthält nur qwen3-tts-17b; 06b/06b-base stehen nicht im Manifest', () => {
+      expect(RUNTIME_MODEL_ALLOWLIST.tts).toEqual(['qwen3-tts-17b']);
+      expect(allowedVoiceModels('tts')).not.toContain('qwen3-tts-06b-base');
+      expect(allowedVoiceModels('tts')).not.toContain('qwen3-tts-06b');
     });
   });
 
   describe('resolveVoiceRuntimeModel("tts", "qwen3-tts-06b-base")', () => {
-    it('gibt override=true zurück, weil Modell in Allowlist ist', () => {
-      const result = resolveVoiceRuntimeModel('tts', 'qwen3-tts-06b-base');
-      expect(result).not.toBeNull();
-      expect(result!.override).toBe(true);
-      expect(result!.model).toBe('qwen3-tts-06b-base');
+    it('lehnt das Nicht-Manifest-Modell ab (fail closed)', () => {
+      expect(resolveVoiceRuntimeModel('tts', 'qwen3-tts-06b-base')).toBeNull();
     });
 
     it('lehnt unbekannte Modelle ab', () => {

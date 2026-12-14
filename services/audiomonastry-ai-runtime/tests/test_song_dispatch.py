@@ -27,6 +27,7 @@ from model_manager import ModelDefinition  # noqa: E402
 
 #: Die Zweige der Kette - jeder Test patcht ALLE, damit ein falscher Zweig auffaellt.
 TARGETS = ("moss_soundeffect", "acestep_generate", "acestep_context_task", "hf_stable_audio", "hf_generate")
+#: hf_stable_audio/hf_generate bleiben gepatcht, damit ein wieder eingefuehrter Rueckfall auffaellt.
 
 
 def definition(model_id: str, repository: str) -> ModelDefinition:
@@ -72,10 +73,13 @@ class SongDispatchTest(unittest.TestCase):
         self.assertEqual(self.callers(), ["moss_soundeffect"])
         self.assertFalse(self.mocks["hf_stable_audio"].called)
 
-    def test_stable_audio_geht_an_diffusers(self) -> None:
-        results = self.dispatch_all(definition("stable-audio-open-1.0", "stabilityai/stable-audio-open-1.0"))
-        self.assertEqual(results, [{"via": "hf_stable_audio"}] * 3)
-        self.assertEqual(self.callers(), ["hf_stable_audio"])
+    def test_stable_audio_hat_keinen_zweig_mehr(self) -> None:
+        """2026-12-14: Stable Audio steht nicht im Manifest -> fail closed."""
+        for fn in (handlers.generate_song, handlers.generate_dispatch, handlers.generate_dispatch_runpod):
+            model = definition("stable-audio-open-1.0", "stabilityai/stable-audio-open-1.0")
+            with self.assertRaises(handlers.ModelUnavailableError):
+                fn(model.id, model, {"prompt": "x"})
+        self.assertEqual(self.callers(), [])
 
     def test_acestep_ohne_kontextaufgabe_generiert(self) -> None:
         results = self.dispatch_all(definition("acestep-v15-xl-sft", "ACE-Step/acestep-v15-xl-sft"))
@@ -90,21 +94,21 @@ class SongDispatchTest(unittest.TestCase):
         self.assertEqual(results, [{"via": "acestep_context_task"}] * 3)
         self.assertEqual(self.callers(), ["acestep_context_task"])
 
-    def test_musicgen_ist_der_rueckfall_und_liefert_nicht_none(self) -> None:
-        """Vorher endete `generate_dispatch` ohne Rueckgabe - still `None` statt Audio."""
-        results = self.dispatch_all(definition("musicgen-small", "facebook/musicgen-small"))
-        self.assertEqual(results, [{"via": "hf_generate"}] * 3)
-        self.assertNotIn(None, results)
-        self.assertEqual(self.callers(), ["hf_generate"])
-
-    def test_unbekanntes_modell_faellt_auf_musicgen_zurueck(self) -> None:
-        results = self.dispatch_all(definition("irgendein-song-modell", "someone/song-model"))
-        self.assertEqual(results, [{"via": "hf_generate"}] * 3)
+    def test_musicgen_und_unbekannte_modelle_fail_closed(self) -> None:
+        """2026-12-14: kein MusicGen-Rueckfall mehr; unbekannte Modelle werfen statt still umzuleiten."""
+        for model_id, repo in (("musicgen-small", "facebook/musicgen-small"),
+                               ("irgendein-song-modell", "someone/song-model")):
+            model = definition(model_id, repo)
+            with self.assertRaises(handlers.ModelUnavailableError):
+                handlers.generate_song(model.id, model, {"prompt": "x"})
+            with self.assertRaises(handlers.ModelUnavailableError):
+                handlers.run_inference("song", model.id, model, {"prompt": "x"})
+        self.assertEqual(self.callers(), [])
 
     def test_payload_wird_unveraendert_durchgereicht(self) -> None:
-        payload = {"prompt": "ambient", "maxDuration": 12, "bpm": 90}
-        self.dispatch_all(definition("musicgen-medium", "facebook/musicgen-medium"), payload)
-        for call in self.mocks["hf_generate"].call_args_list:
+        payload = {"prompt": "ambient", "durationSeconds": 12, "bpm": 90}
+        self.dispatch_all(definition("acestep-v15-xl-turbo", "ACE-Step/acestep-v15-xl-turbo"), payload)
+        for call in self.mocks["acestep_generate"].call_args_list:
             self.assertEqual(call.args[2], payload)
 
 

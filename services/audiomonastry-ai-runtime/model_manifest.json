@@ -560,9 +560,9 @@
       "outputFormats": [
         "wav"
       ],
-      "maxDuration": 300,
+      "maxDuration": 240,
       "concurrency": 1,
-      "timeout": 600,
+      "timeout": 960,
       "license": "Apache-2.0",
       "directRepo": true,
       "note": "Audio-Reparatur + Auto-Mastering per Textsteuerung (EQ/Dynamik/Reverb/Amplitude/Stereo), Flow-Matching, 863M. Direkt vom HF-Repo (directRepo), kein R2-Spiegel."
@@ -597,7 +597,9 @@
       "note": "Pinned YuE2Pipeline model revision and separate original FP32 VAE revision; GPU validation required.",
       "weightComponents": [
         "yue2-vae"
-      ]
+      ],
+      "semanticTokensPerSecond": 50,
+      "maxSemanticTokens": 9000
     },
     {
       "id": "qwen38-27b-fp8",
@@ -616,7 +618,8 @@
       "license": "Apache-2.0",
       "directRepo": true,
       "note": "Externe vLLM-OpenAI-API im A01-Pod via speziellem Brain-Image; altes AutoModelForCausalLM-FP16 ist NICHT FP8-kompatibel. CUDA-FP8 erforderlich.",
-      "trustRemoteCode": false
+      "trustRemoteCode": false,
+      "maxModelLen": 8192
     },
     {
       "id": "moss-music-8b-instruct",

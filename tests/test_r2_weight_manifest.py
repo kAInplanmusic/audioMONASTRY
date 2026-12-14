@@ -94,8 +94,11 @@ class RoleImageTests(unittest.TestCase):
         from unittest.mock import patch
         fleet = json.loads((ROOT / 'deploy/gpu/pod-fleet.json').read_text())
         song = next(p for p in fleet['pods'] if p['role'] == 'song')
+        attested = json.loads((ROOT / 'deploy/vast/images.json').read_text())['song']
         with patch.dict('os.environ', {'RP_POD_IMAGE': 'incompatible-common'}, clear=True):
-            self.assertEqual(pods.resolve_image(fleet, song), song['image'])
+            # Attestiertes Launch-Image aus deploy/vast/images.json, nie pod['image'] (Build-Basis).
+            self.assertEqual(pods.resolve_image(fleet, song), attested)
+            self.assertIn('@sha256:', attested)
         body = pods.pod_body(fleet, song, song['image'], 'x' * 32, [])
         self.assertEqual(body['gpu']['minCudaVersion'], '12.8')
 
@@ -110,6 +113,19 @@ class RoleImageTests(unittest.TestCase):
         with patch.dict('os.environ', {'RP_POD_IMAGE': 'common'}, clear=True):
             with self.assertRaises(pods.ConfigError):
                 pods.resolve_image({'imageEnv': 'RP_POD_IMAGE'}, {'imageEnv': 'RP_BRAIN_IMAGE'})
+
+    def test_missing_attested_image_fails_closed(self):
+        import tempfile
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            missing = str(Path(folder) / 'images.json')
+            with patch.dict('os.environ', {'VAST_IMAGES_FILE': missing}, clear=True):
+                with self.assertRaises(pods.ConfigError):
+                    pods.resolve_image({'imageEnv': 'RP_POD_IMAGE'}, {'role': 'song', 'image': 'build-base'})
+            Path(missing).write_text('{"song": "build-base:latest"}')
+            with patch.dict('os.environ', {'VAST_IMAGES_FILE': missing}, clear=True):
+                with self.assertRaises(pods.ConfigError):
+                    pods.resolve_image({'imageEnv': 'RP_POD_IMAGE'}, {'role': 'song', 'image': 'build-base'})
 
 
 

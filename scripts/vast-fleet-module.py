@@ -228,9 +228,23 @@ def resolve_image(fleet: Dict[str, Any], pod: Dict[str, Any]) -> str:
         return value
     owner = pod if pod.get("imageEnv") else fleet
     name = owner["imageEnv"]
-    value = os.environ.get(name, "").strip() or owner.get("image", "")
-    if not value:
-        raise ConfigError(f"{name} fehlt")
+    value = os.environ.get(name, "").strip()
+    if value:
+        return value
+    # Kein Rueckfall auf pod['image'] (Build-Basis): nur das attestierte Launch-Image.
+    return attested_launch_image(pod.get("role", ""))
+
+
+def attested_launch_image(role: str) -> str:
+    """Digest-gepinntes Launch-Image der Rolle aus deploy/vast/images.json (fail closed)."""
+    path = pathlib.Path(os.environ.get("VAST_IMAGES_FILE", str(ROOT / "deploy/vast/images.json")))
+    try:
+        images = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"attestierte Image-Liste fehlt/ungueltig: {path}: {exc}") from exc
+    value = images.get(role) if isinstance(images, dict) else None
+    if not isinstance(value, str) or "@sha256:" not in value:
+        raise ConfigError(f"kein attestiertes Launch-Image fuer Rolle {role!r} in {path}")
     return value
 
 

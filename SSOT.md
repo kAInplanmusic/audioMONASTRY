@@ -460,6 +460,17 @@ Musikverständnis, Liedtext-ASR, Musikbeschreibung, Akkorderkennung) und im Kand
 Andere neue OpenMOSS-Modelle (nicht relevant, weil generativ oder Video): MOSS-Image (Okt 2026), MOSS-VL-Realtime (Sep 2026), MOSS-Transcribe-preview-2B (nur ASR).
 Offen: als Kandidat in `deploy/gpu/frontier-candidates.json` aufnehmen (gepinnte Revision, R2-Spiegel) und gegen MOSS-Music auf eigenen Tracks vergleichen.
 
+### Manifest-gebundene Grenzen (2026-12-14)
+
+Quelle ist `model_manifest.json`; Runtime und Server lesen dieselben Felder (`src/core/ai/orchestrator/manifestLimits.ts`).
+
+- **brain:** `maxModelLen` 8192 (vLLM-Argument). Budget = 8192 minus angeforderte Ausgabe-Token (max. 2048), gezählt mit dem Modell-Tokenizer; ältester Verlauf (`history`) fällt zuerst, Systemprompt nie; sonst deutsche Fehlermeldung statt vLLM-Fehler.
+- **sonicmaster:** `maxDuration` 240 s (= Handlergrenze), `timeout` 960 s (> interne Handlerfrist 900 s). Der Server lehnt WAV über 240 s vor dem Versand ab.
+- **yue2-3b:** `semanticTokensPerSecond` 50, `maxSemanticTokens` 9000; der Server setzt `maxSemanticTokens` aus der Dauer (bisher ignoriert). Die Rate 50/s ist der Codec-Annahmewert, nicht auf GPU gemessen.
+- **Server-Frist:** Vast-Jobs und Runtime-URL warten mindestens `timeout` des Modells (`VAST_AI_TASK_TIMEOUT_MS` ist nur Untergrenze).
+- **Routbar** sind nur Manifest-IDs (Voice-/Song-Allowlist, Env-Defaults, `VOICE_AI_MODEL_ALLOWLIST`). Die Runtime lehnt Nicht-Manifest-IDs ab; die Tasks classify/transcribe/diarize/image.embed/agent.orchestrate sind aus der Handlertabelle entfernt.
+- **Launch-Image:** `scripts/vast-fleet-module.py resolve_image` nimmt ohne Env-Override nur das digest-gepinnte Image aus `deploy/vast/images.json` (kein Rückfall auf `pod['image']`); fehlt es, bricht der Start ab.
+
 ---
 
 ## 5. Umgebungsvariablen und Secrets

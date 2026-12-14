@@ -24,6 +24,7 @@ import { normalizeForSpeech } from '../../src/core/audio/speechNormalization';
 import type { Express } from 'express';
 import { aiOrchestrator } from '../../src/core/ai/orchestrator/aiOrchestrator';
 import type { AiTask } from '../../src/core/ai/orchestrator/types';
+import { MANIFEST_MODEL_IDS, manifestTimeoutMs, yue2MaxSemanticTokens } from '../../src/core/ai/orchestrator/manifestLimits';
 import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../../src/core/ai/outboundUrl';
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
 import { UpstreamError, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
@@ -69,16 +70,22 @@ const RUNTIME_MODEL_ENV: Record<VoiceModelTask, string> = {
 };
 
 const RUNTIME_MODEL_DEFAULT: Record<VoiceModelTask, string> = {
-  tts: 'qwen3-tts-06b',
-  sing: 'bark',
-  song: 'musicgen-small',
+  tts: 'qwen3-tts-17b',
+  sing: 'acestep-v15-xl-turbo',
+  song: 'yue2-3b',
 };
 
-/** Serverseitige Allowlist je Task (Runtime-Modelle + Rollen-Manifest-Modelle). */
+export { MANIFEST_MODEL_IDS };
+
+/**
+ * Serverseitige Allowlist je Task: nur Modell-IDs aus `model_manifest.json`.
+ * Env-Defaults und `VOICE_AI_MODEL_ALLOWLIST` werden gegen `MANIFEST_MODEL_IDS`
+ * gefiltert (fail closed, kein Legacy-Modell per Client-Override).
+ */
 export const RUNTIME_MODEL_ALLOWLIST: Record<VoiceModelTask, readonly string[]> = {
-  tts: ['qwen3-tts-06b-base', 'qwen3-tts-06b', 'qwen3-tts-17b'],
-  sing: ['bark', 'bark-small'],
-  song: ['yue2-3b', 'musicgen-small', 'musicgen-medium', 'acestep-v15-xl-sft', 'acestep-v15-xl-turbo'],
+  tts: ['qwen3-tts-17b'],
+  sing: ['acestep-v15-xl-turbo'],
+  song: ['yue2-3b', 'acestep-v15-xl-turbo', 'acestep-v15-xl-base'],
 };
 
 function envTrim(name: string): string {
@@ -87,8 +94,8 @@ function envTrim(name: string): string {
 
 /** Default-Modell eines Tasks (Env gewinnt gegen die Konstante). */
 function runtimeModelDefault(task: VoiceModelTask): string {
-  if (task === 'song' && envTrim('AI_FLEET_MODE') === 'pods') return envTrim(RUNTIME_MODEL_ENV[task]) || 'yue2-3b';
-  return envTrim(RUNTIME_MODEL_ENV[task]) || RUNTIME_MODEL_DEFAULT[task];
+  const fromEnv = envTrim(RUNTIME_MODEL_ENV[task]);
+  return MANIFEST_MODEL_IDS.has(fromEnv) ? fromEnv : RUNTIME_MODEL_DEFAULT[task];
 }
 
 /** Alle fuer einen Task erlaubten Modelle (Allowlist + Env-Default + Zusatzliste). */
@@ -96,7 +103,7 @@ export function allowedVoiceModels(task: VoiceModelTask): string[] {
   const extra = envTrim('VOICE_AI_MODEL_ALLOWLIST')
     .split(',')
     .map((entry) => entry.trim())
-    .filter(Boolean);
+    .filter((entry) => MANIFEST_MODEL_IDS.has(entry));
   return [...new Set([...RUNTIME_MODEL_ALLOWLIST[task], runtimeModelDefault(task), ...extra])];
 }
 
@@ -127,21 +134,18 @@ const NO_RUNTIME_HINT = 'VOICE_AI_RUNTIME_URL auf die eigene audiomonastry-ai-ru
 // Das Modell der Rollen-Strecke steht hier, weil der Worker ausschliesslich IDs
 // kennt, die im Manifest der Rolle liegen (roles.<rolle>.models). Die
 // Runtime-Strecke behaelt ihre Env-Defaults (VOICE_AI_RUNTIME_*_MODEL).
-const ROLE_TASK_MODEL: Partial<Record<AiTask, string>> = {
+export const ROLE_TASK_MODEL: Partial<Record<AiTask, string>> = {
   tts: 'qwen3-tts-17b',
-  // Betreiber-Entscheid 2026-10-12: xl-base liegt auf RP4 (LEGO), der music-Pod
-  // (RP3) traegt xl-sft/xl-turbo. Track-Generierung daher wie music.generate.
-  song: 'acestep-v15-xl-sft',
+  // Track-Generierung auf dem music-Pod (xl-turbo); xl-sft ist nicht im Manifest.
+  song: 'acestep-v15-xl-turbo',
   // FLEET-P1-008 (2026-10-24): Handler steht - `generate_song` prueft
   // `is_moss_sfx_model` VOR dem Stable-Audio-Zweig und ruft `moss_soundeffect`
   // (handlers_voice.py, bf16 + torch.compile-Warmup vor /ready). Die Route zeigt
   // deshalb auf das Modell, das wirklich laeuft. Stable Audio bleibt als
   // Rueckfall im Code (generate_song), aber nicht als Rollen-Ziel.
   'audio.generate': 'moss-soundeffect-v2.0',
-  // AI-RUNPOD-SING-001: `sing` hatte KEIN Modell (der Worker legt den Task auf
-  // einen Bark-Handler, im Manifest war kein sing-Modell). Seit 2026-10-11 ist
-  // es vergeben - bark-small in der Rolle music, damit kein toter Pfad bleibt.
-  sing: 'bark-small',
+  // Gesang ueber ACE-Step xl-turbo (music); Bark ist nicht im Manifest.
+  sing: 'acestep-v15-xl-turbo',
 };
 
 /**
@@ -250,7 +254,8 @@ async function voiceRuntimeInference(
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ task, model, input }),
-    signal: AbortSignal.timeout(timeoutMs),
+    // Nie vor der Handler-Frist aus dem Manifest aufgeben (YuE2 1200 s, SonicMaster 960 s).
+    signal: AbortSignal.timeout(Math.max(timeoutMs, manifestTimeoutMs(model) ?? 0)),
   });
   if (!resp.ok) {
     // DA-2026-10-17-014: Body nur ins Log, nicht in die Antwort.
@@ -533,7 +538,12 @@ function buildMusicGenRequest(data: {
 export function buildYue2RoleInput(data: { clean: string; styleClean: string; bpmClean: number; duration: number }) {
   const tags = [data.styleClean, data.bpmClean ? `${data.bpmClean} bpm` : ''].filter(Boolean).join(' ');
   const lyrics = /^\s*\[[a-z -]+\]/i.test(data.clean) ? data.clean : `[verse]\n${data.clean}`;
-  return { style: tags || data.clean.slice(0, 200), lyrics, durationSeconds: data.duration };
+  // Der Handler liest nur maxSemanticTokens (nicht durationSeconds): Dauer -> Tokenbudget
+  // mit Tokenrate/Obergrenze aus model_manifest.json.
+  return {
+    style: tags || data.clean.slice(0, 200), lyrics, durationSeconds: data.duration,
+    maxSemanticTokens: yue2MaxSemanticTokens(data.duration),
+  };
 }
 
 function songRoleInput(build: ReturnType<typeof buildMusicGenRequest>): Record<string, unknown> {
@@ -606,7 +616,7 @@ export function registerVoiceRoutes(app: Express): void {
     const clean = cleanVoiceText(text);
     if (!clean) return res.status(400).json({ error: 'text fehlt' });
     // RT-AUDIT-P1-014-F2 + AI-RUNPOD-SING-001: `sing` laeuft ueber die Rolle
-    // music (Manifest-Modell bark-small, Task `sing` -> handlers.hf_bark_sing);
+    // music (Manifest-Modell acestep-v15-xl-turbo, Task `sing` -> handlers.acestep_sing);
     // die feste Runtime-URL bleibt der Rueckfall. Vorher war der Rollen-Weg hier
     // unbedienbar, weil kein Modell task `sing` hatte.
     // DA-2026-10-17-013: Override gilt (Allowlist); fremdes Modell -> Runtime-Weg.
@@ -697,15 +707,17 @@ export function registerVoiceRoutes(app: Express): void {
     }
     try {
       // RT-AUDIT-P1-014-F2: erst die Rolle voiceGen (Task audio.generate ->
-      // Manifest-Modell stable-audio-open-1.0, der SFX-Handler des Workers).
+      // Manifest-Modell moss-soundeffect-v2.0, der SFX-Handler des Workers).
       const roleBuf = await voiceRoleBuffer('audio.generate', { prompt: inputs, maxDuration: duration });
       if (roleBuf) return sendWavBuffer(res, roleBuf);
     } catch (roleErr) {
       console.warn('[sound] Rolle audio.generate fehlgeschlagen, Fallback auf Runtime:', roleErr instanceof Error ? roleErr.message : roleErr);
     }
     try {
-      const runtimeModel = (process.env.SOUND_AI_RUNTIME_MODEL || 'musicgen-small').trim();
-      const runtimeBuf = await voiceRuntimeInference('song', runtimeModel, { prompt: inputs, maxDuration: duration }, 240_000);
+      const envSoundModel = (process.env.SOUND_AI_RUNTIME_MODEL || '').trim();
+      // Nur Manifest-Modelle sind routbar; Default ist der SFX-Generator der voice-Rolle.
+      const runtimeModel = MANIFEST_MODEL_IDS.has(envSoundModel) ? envSoundModel : 'moss-soundeffect-v2.0';
+      const runtimeBuf = await voiceRuntimeInference(runtimeModel === 'moss-soundeffect-v2.0' ? 'audio.generate' : 'song', runtimeModel, { prompt: inputs, maxDuration: duration }, 240_000);
       return sendWavBuffer(res, runtimeBuf);
     } catch (err) {
       // DA-2026-10-17-014: kein `detail` mehr an den Client; Grund im Log.

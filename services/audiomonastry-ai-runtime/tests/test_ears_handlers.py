@@ -292,12 +292,15 @@ class Qwen3AsrTest(EarsTestBase):
 
     def test_dispatch_whisper_bleibt_alter_handler(self):
         with mock.patch.object(handlers, "hf_transcribe", return_value={"text": "w"}) as legacy:
-            out = handlers.run_inference("audio.transcribe", "whisper-large-v3", definition("whisper-large-v3"), {"audio": "x"})
+            out = he.transcribe_dispatch("whisper-large-v3", definition("whisper-large-v3"), {"audio": "x"})
         self.assertEqual(out, {"text": "w"})
         legacy.assert_called_once()
         with self.fakes():
-            out = handlers.run_inference("audio.transcribe", "qwen3-asr-1.7b", self.d, {"audio": wav_b64()})
+            out = he.transcribe_dispatch("qwen3-asr-1.7b", self.d, {"audio": wav_b64()})
         self.assertEqual(out["model"], "qwen3-asr-1.7b")
+        # 2026-12-14: transcribe hat keinen Manifest-Task mehr -> Runtime-Einstieg fail closed.
+        with self.assertRaises(ModelUnavailableError):
+            handlers.run_inference("audio.transcribe", "whisper-large-v3", definition("whisper-large-v3"), {"audio": "x"})
 
 
 # ---------------------------------------------------------------------------
@@ -520,10 +523,10 @@ class PyannoteTest(EarsTestBase):
         with self.fakes(**fake_pyannote("3.3.2", self.calls)), mock.patch.object(
             handlers_native, "pyannote_diarize", return_value={"segments": []}
         ) as legacy:
-            self.assertEqual(handlers.run_inference("audio.diarize", "pyannote-diarization", legacy_def, {}), {"segments": []})
+            self.assertEqual(he.diarize_dispatch("pyannote-diarization", legacy_def, {}), {"segments": []})
             legacy.assert_called_once()
         with self.fakes(**fake_pyannote("4.0.7", self.calls)):
-            out = handlers.run_inference("audio.diarize", "pyannote-diarization", legacy_def, {"audio": wav_b64()})
+            out = he.diarize_dispatch("pyannote-diarization", legacy_def, {"audio": wav_b64()})
         self.assertEqual(self.calls["from_pretrained"][0], "pyannote/speaker-diarization-3.1")
         self.assertEqual(out["model"], "pyannote-diarization")
 
@@ -790,12 +793,12 @@ class ClipTest(EarsTestBase):
 
     def test_dispatch(self):
         with self.fakes():
-            out = handlers.run_inference("image.embed", "clip-vit-l14", self.d, {"text": "wald"})
+            out = he.clip_embed("clip-vit-l14", self.d, {"text": "wald"})
             self.assertEqual(len(out["textEmbeddings"]), 1)
-            out = handlers.run_inference("embed", "clip-vit-l14", self.d, {"text": "wald"})
+            out = he.embed_dispatch("clip-vit-l14", self.d, {"text": "wald"})
             self.assertEqual(out["dim"], 768)
         with mock.patch.object(handlers, "hf_embed", return_value={"dim": 512}) as legacy:
-            self.assertEqual(handlers.run_inference("audio.embed", "clap-music", definition("clap-music"), {}), {"dim": 512})
+            self.assertEqual(he.embed_dispatch("clap-music", definition("clap-music"), {}), {"dim": 512})
         legacy.assert_called_once()
 
 
@@ -828,11 +831,11 @@ class ManifestDispatchTest(unittest.TestCase):
         legacy.assert_called_once()
 
     def test_handler_tabelle(self):
-        self.assertIs(handlers.HANDLERS["transcribe"], he.transcribe_dispatch)
         self.assertIs(handlers.HANDLERS["understand"], he.understand_dispatch)
-        self.assertIs(handlers.HANDLERS["diarize"], he.diarize_dispatch)
         self.assertIs(handlers.HANDLERS["analyze"], he.analyze_dispatch)
-        self.assertIs(handlers.HANDLERS["image.embed"], he.clip_embed)
+        # 2026-12-14: kein Manifest-Task nutzt diese Handler -> aus der Tabelle entfernt.
+        for task in ("classify", "transcribe", "diarize", "image.embed", "agent.orchestrate"):
+            self.assertNotIn(task, handlers.HANDLERS)
 
     def test_images_kopieren_handlers_ears(self):
         # handlers.py importiert handlers_ears auf Modulebene: jedes Image braucht die Datei.

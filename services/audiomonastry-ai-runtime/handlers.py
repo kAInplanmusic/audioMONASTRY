@@ -140,10 +140,21 @@ def run_inference(task: str, model_id: str, definition: ModelDefinition, payload
         raise ModelUnavailableError("invalid model id")
     if not isinstance(payload, dict):
         raise ModelUnavailableError("payload must be an object")
+    if model_id not in manifest_model_ids():
+        # Fail closed: nur die IDs aus model_manifest.json sind ausfuehrbar; die
+        # Legacy-Zweige (whisper, demucs, bark, xtts, stable-audio, musicgen,
+        # pyannote, qwen2-audio) sind damit nicht mehr erreichbar.
+        raise ModelUnavailableError(f"model not in manifest: {model_id}")
     handler = HANDLERS.get(_normalize_task(task))
     if handler is None:
         raise ModelUnavailableError(f"no handler for task: {task}")
     return handler(model_id, definition, payload)
+
+
+def manifest_model_ids() -> frozenset:
+    """Alle Modell-IDs aus model_manifest.json (ohne Rollenfilter; kleine Datei, je Aufruf gelesen)."""
+    from registry import read_manifest
+    return frozenset(str(m.get("id")) for m in read_manifest().get("models", []) if isinstance(m, dict))
 
 
 # ---------------------------------------------------------------------------
@@ -468,10 +479,10 @@ def hf_bark_sing(model_id: str, definition: ModelDefinition, payload: Dict[str, 
 
 
 def tts_dispatch(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]) -> Any:
-    """tts-Dispatch: Qwen3-TTS nutzt Custom-Handler, alles andere VITS/hf_tts."""
+    """tts-Dispatch: nur Qwen3-TTS (Manifest); kein VITS-/hf_tts-Rueckfall mehr."""
     if model_id.startswith("qwen3-tts") or "Qwen3-TTS" in definition.repository:
         return qwen3_tts(model_id, definition, payload)
-    return hf_tts(model_id, definition, payload)
+    raise ModelUnavailableError(f"no tts handler for model: {model_id}")
 
 
 def generate_song(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]) -> Any:
@@ -484,7 +495,7 @@ def generate_song(model_id: str, definition: ModelDefinition, payload: Dict[str,
     erreichbar (die Basis-Kette endete ohne Rueckgabe, also `None`). Die
     Reihenfolge ist jetzt eine Entscheidung an einer Stelle:
 
-        MOSS-SoundEffect -> ACE-Step (inkl. Kontext-Tasks) -> Stable Audio -> MusicGen
+        MOSS-SoundEffect -> ACE-Step (inkl. Kontext-Tasks); sonst fail closed (2026-12-14)
 
     Beide Dispatch-Namen delegieren unveraendert hierher, damit Altaufrufer und
     Tests weiter funktionieren; das Verhalten beider Routen ist damit identisch.
@@ -509,11 +520,8 @@ def generate_song(model_id: str, definition: ModelDefinition, payload: Dict[str,
         if payload.get("aceTask"):
             return acestep_context_task(model_id, definition, payload)
         return acestep_generate(model_id, definition, payload)
-    if model_id.startswith("stable-audio") or "stable-audio" in (definition.repository or ""):
-        return hf_stable_audio(model_id, definition, payload)
-    # Rest (musicgen-small/-medium, alles Unbekannte): MusicGen - der dokumentierte
-    # Rueckfall der Kette, der vorher still fehlte.
-    return hf_generate(model_id, definition, payload)
+    # Kein Stable-Audio-/MusicGen-Rueckfall mehr: diese Modelle stehen nicht im Manifest.
+    raise ModelUnavailableError(f"no song handler for model: {model_id}")
 
 
 def generate_dispatch(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]) -> Any:
@@ -595,7 +603,6 @@ from handlers_native import (
     qwen2_audio_understand,
     qwen3_llm,
     stem_separate_dispatch,
-    xtts_tts,
 )
 from handlers_voice import (  # RP4 voice + Gesang (FLEET-P1-007 bis -010)
     acestep_context_task,
@@ -606,26 +613,20 @@ from handlers_voice import (  # RP4 voice + Gesang (FLEET-P1-007 bis -010)
     moss_soundeffect,
     qwen3_tts_clone,
 )
-from moa_orchestrator import moa_orchestrate
 from handlers_ears import (  # RP2 ears (FLEET-P1-002..005)
     analyze_dispatch,
-    clip_embed,
-    diarize_dispatch,
     embed_dispatch,
-    transcribe_dispatch,
     understand_dispatch,
 )
 
 
 def tts_dispatch_runpod(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]) -> Any:
-    """tts-Dispatch inkl. XTTS-v2 und Qwen3-TTS-Base-Cloning (FLEET-P1-007)."""
+    """tts-Dispatch: Qwen3-TTS VoiceDesign/CustomVoice; XTTS-Zweig entfernt (nicht im Manifest)."""
     if model_id == "qwen3-tts-voicedesign":
         from handlers_fleet2026 import voice_design
         return voice_design(model_id, definition, payload)
     if is_qwen3_tts_clone_model(model_id, definition):
         raise ModelUnavailableError("voice cloning is disabled by fleet policy")
-    if model_id.startswith("xtts") or "XTTS" in definition.repository:
-        return xtts_tts(model_id, definition, payload)
     return tts_dispatch(model_id, definition, payload)
 
 
@@ -640,14 +641,10 @@ def generate_dispatch_runpod(model_id: str, definition: ModelDefinition, payload
 
 
 def sing_dispatch(model_id: str, definition: ModelDefinition, payload: Dict[str, Any]) -> Any:
-    """sing: ACE-Step-Lyrics (acestep-v15-xl-sft, FLEET-P1-010), sonst Bark (bark-small).
-
-    bark-small bleibt ausgerollt, bis der ACE-Step-Pfad auf GPU belegt ist; das
-    Modell waehlt der Server (voiceRoutes.ts), hier wird nichts still getauscht.
-    """
+    """sing: nur ACE-Step-Lyrics (Manifest); der Bark-Rueckfall ist entfernt (fail closed)."""
     if is_acestep_dit_model(model_id, definition):
         return acestep_sing(model_id, definition, payload)
-    return hf_bark_sing(model_id, definition, payload)
+    raise ModelUnavailableError(f"no sing handler for model: {model_id}")
 
 
 def _fleet_llm(model_id, definition, payload):
@@ -671,10 +668,7 @@ def _fleet_master(model_id, definition, payload):
 
 HANDLERS = {
     "master": _fleet_master,
-    "classify": hf_classify,
-    "transcribe": transcribe_dispatch,
     "embed": embed_dispatch,
-    "image.embed": clip_embed,
     "generate": generate_song,
     "song": generate_song,
     "sing": sing_dispatch,
@@ -683,8 +677,5 @@ HANDLERS = {
     "llm": _fleet_llm,
     "gui.execute": _fleet_gui,
     "understand": understand_dispatch,
-    "diarize": diarize_dispatch,
     "stem.separate": stem_separate_dispatch,
-    # Instanz 8: Mixture-of-Agents-Planung + MCP-Ausfuehrung.
-    "agent.orchestrate": moa_orchestrate,
 }
