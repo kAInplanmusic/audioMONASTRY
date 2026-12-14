@@ -1,6 +1,7 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
 import type { TrackType } from '../../types';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** syntisamplerMONK – Synthesizer + Sampler + MCP-Steuerung (kanonische ID `syntisampler`). */
 export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
@@ -55,9 +56,9 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
 
     switch (command.name) {
       case 'trigger': {
-        const start = () => { this.context?.audio.triggerEvent('channel4', 0.8); };
+        const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.syntisampler, 0.8); };
         this.scheduleSyncStart(start);
-        return { ok: true, track: 'channel4' };
+        return { ok: true, track: SOURCE_CHANNEL.syntisampler };
       }
       case 'pattern_four':
       case 'pattern_random':
@@ -68,7 +69,7 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
       }
       case 'optional-voice': {
         // FEAT-P3-002: Phase-Distortion-Oszillator (Casio CZ) als V2-Quelle.
-        const channel = (command.payload?.channel ?? 'channel4') as TrackType;
+        const channel = (command.payload?.channel ?? SOURCE_CHANNEL.syntisampler) as TrackType;
         const freq = Number(command.payload?.freq ?? 440);
         const amount = Number(command.payload?.amount ?? 0.6);
         this.audio.setOptionalSynthVoice(channel, 'phase', freq, { amount });

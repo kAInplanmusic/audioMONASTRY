@@ -1,5 +1,6 @@
 import type { PluginManifest } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** Die fünf stemMONK-Stems (AGENTS.md #11). */
 export type FiveStemKey = 'vocals' | 'lows' | 'mids' | 'highs' | 'melody';
@@ -77,9 +78,9 @@ export class StemPluginAdapter extends BasePluginAdapter {
     // UI2-P0-003-F1: definierter Transport-Start für die SYNC-Taste (channel8 =
     // stem-Rolle); ohne SYNC sofort, mit SYNC taktgleich zu Main.
     if (command.name === 'play' || command.name === 'start') {
-      const start = () => { this.context?.audio.triggerEvent('channel8', Number(command.payload?.velocity ?? 0.8)); };
+      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.stem, Number(command.payload?.velocity ?? 0.8)); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel8' };
+      return { ok: true, track: SOURCE_CHANNEL.stem };
     }
     if (command.name === 'separate') {
       // Datei-Picker-/Queue-Pfad: Progress, Abbruch und Provider-Fallbacks

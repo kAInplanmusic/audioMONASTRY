@@ -1,5 +1,6 @@
 import type { PluginManifest } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { SOURCE_CHANNEL } from '../sourceChannels';
 
 /** songMONK – Song-/Track-Generierung und Arrangement (kanonische ID `song`). */
 export class SongPluginAdapter extends BasePluginAdapter {
@@ -24,9 +25,9 @@ export class SongPluginAdapter extends BasePluginAdapter {
     // UI2-P0-003-F1: definierter Transport-Start für die SYNC-Taste. Ohne
     // SYNC sofort, mit SYNC taktgleich zu Main (scheduleSyncStart).
     if (command.name === 'play' || command.name === 'start') {
-      const start = () => { this.context?.audio.triggerEvent('channel2', Number(command.payload?.velocity ?? 0.8)); };
+      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.song, Number(command.payload?.velocity ?? 0.8)); };
       this.scheduleSyncStart(start);
-      return { ok: true, track: 'channel2' };
+      return { ok: true, track: SOURCE_CHANNEL.song };
     }
     if (command.name !== 'generate') {
       return super.onCommand(command);

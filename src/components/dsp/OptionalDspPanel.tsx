@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { storageGet, storageSet } from '../../utils/storage';
 import type { TrackType } from '../../types';
+import { SOURCE_CHANNEL } from '../../plugins/sourceChannels';
 import {
   defaultOptionalDspPresets,
   optionalDspSpec,
@@ -21,10 +22,13 @@ import {
 
 const STORAGE_KEY = 'audiomonastry_optional_dsp_presets';
 
-/** Kanal je Quell-Baustein (die beiden Quellen brauchen einen V2-Kanal). */
-const SOURCE_CHANNEL: Record<'phase-distortion' | 'electric-piano', TrackType> = {
-  'phase-distortion': 'channel5',
-  'electric-piano': 'channel4',
+/**
+ * Kanal je Quell-Baustein (die beiden Quellen brauchen einen V2-Kanal).
+ * Wie die Adapter: Phase-Distortion gehört zu syntisampler, E-Piano zu instru.
+ */
+const BLOCK_CHANNEL: Record<'phase-distortion' | 'electric-piano', TrackType> = {
+  'phase-distortion': SOURCE_CHANNEL.syntisampler,
+  'electric-piano': SOURCE_CHANNEL.instru,
 };
 
 function loadPresets(): Record<OptionalDspBlock, OptionalDspPreset> {
@@ -56,7 +60,7 @@ function applyOptionalDspPreset(preset: OptionalDspPreset): void {
       });
       break;
     case 'phase-distortion': {
-      const channel = SOURCE_CHANNEL['phase-distortion'];
+      const channel = BLOCK_CHANNEL['phase-distortion'];
       if (preset.enabled) {
         audioEngine.setOptionalSynthVoice(channel, 'phase', preset.params.freq, { amount: preset.params.amount });
       } else {
@@ -65,7 +69,7 @@ function applyOptionalDspPreset(preset: OptionalDspPreset): void {
       break;
     }
     case 'electric-piano': {
-      const channel = SOURCE_CHANNEL['electric-piano'];
+      const channel = BLOCK_CHANNEL['electric-piano'];
       if (preset.enabled) {
         audioEngine.setOptionalSynthVoice(channel, 'epiano', preset.params.freq, { modIndex: preset.params.modIndex });
       } else {
@@ -115,7 +119,7 @@ export const OptionalDspPanel: React.FC<OptionalDspPanelProps> = ({ block, class
         <span className="text-[10px] text-neutral-300 truncate">{spec.label}</span>
         <span className="text-[8px] tracking-widest text-neutral-500">{spec.monk.toUpperCase()}MONK</span>
         {spec.kind === 'source' && (
-          <span className="text-[8px] text-neutral-500">· {(SOURCE_CHANNEL as Record<string, string>)[block]}</span>
+          <span className="text-[8px] text-neutral-500">· {(BLOCK_CHANNEL as Record<string, string>)[block]}</span>
         )}
       </div>
       <div className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">
