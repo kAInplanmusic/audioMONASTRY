@@ -10,7 +10,6 @@ import { describe, expect, it } from 'vitest';
 import {
   EQ_BAND_COUNT,
   EQ_BANDS,
-  EQ_MONITOR_BAND_INDEX,
   legacyThirdOctaveFreq,
   toEqBandValues,
 } from '../shared/eqBands';
@@ -33,10 +32,22 @@ describe('EQ-SSOT: 12 Bänder', () => {
     expect(MASTER_EQ_BANDS).toBe(EQ_BANDS);
   });
 
-  it('Monitor-Projektion zeigt auf Low-Shelf, Mitte und High-Shelf', () => {
-    expect(EQ_BANDS[EQ_MONITOR_BAND_INDEX.low].type).toBe('lowshelf');
-    expect(EQ_BANDS[EQ_MONITOR_BAND_INDEX.mid].freq).toBe(1000);
-    expect(EQ_BANDS[EQ_MONITOR_BAND_INDEX.high].type).toBe('highshelf');
+  it('TODO 2.4 A4: Low/Mid/High-Altpfad ist vollständig entfernt', () => {
+    const files = [
+      'shared/eqBands.ts',
+      'src/core/audio/V2MonitorGraph.ts',
+      'src/core/audio/backends/V2LiveSink.ts',
+      'src/core/audio/live/V2SinkEngine.ts',
+      'src/audio/worklets/v2SinkProcessor.ts',
+      'src/utils/audioEngine.ts',
+      'src/plugins/adapters/EqPluginAdapter.ts',
+      'src/testing/audioProbe.ts',
+    ];
+    for (const f of files) {
+      const src = read(f);
+      expect(src, f).not.toMatch(/EQ_MONITOR_BAND_INDEX|v2MasterEq(Low|Mid|High)Db|\bsetMasterEq\(|'master-eq'|setEqBand\('(low|mid|high|hp)'/);
+    }
+    expect(read('src/plugins/adapters/EqPluginAdapter.ts')).not.toMatch(/numberFromParameters\('(low|mid|high)'/);
   });
 
   it('Worklet, Oberfläche, Engine und Adapter lesen die SSOT statt eigener Listen', () => {

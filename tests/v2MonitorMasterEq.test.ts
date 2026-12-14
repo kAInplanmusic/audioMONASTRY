@@ -119,12 +119,17 @@ describe('TODO 2.4 A2 · master-eq-bands', () => {
     expect(engine.studio.getMasterEqBands()).toEqual(gains);
   });
 
-  it('Altpfad Low/Mid/High speist die SSOT-Bänder 0/5/9 und lässt die übrigen stehen', () => {
-    const graph = new V2MonitorGraph();
-    const gains = flat().map(() => 1);
-    graph.setMasterEqBands(gains);
-    graph.setMasterEq(3, 4, 5);
-    expect(graph.getMasterEqBands()).toEqual([3, 1, 1, 1, 1, 4, 1, 1, 1, 5, 1, 1]);
+  it('V2LiveSink.setMasterEqBand setzt ein SSOT-Band und lässt die übrigen stehen', () => {
+    const sink = new V2LiveSink({ controlRing: false });
+    const postMessage = vi.fn();
+    (sink as unknown as { node: AudioWorkletNode | null }).node = { port: { postMessage } } as unknown as AudioWorkletNode;
+    expect(sink.setMasterEqBands(flat().map(() => 1))).toBe(true);
+    expect(sink.setMasterEqBand(5, 4)).toBe(true);
+    expect(sink.setMasterEqBand(12, 4)).toBe(false);
+    expect(sink.setMasterEqBand(-1, 4)).toBe(false);
+    const sent = postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === 'master-eq-bands');
+    expect(sent.at(-1).gains).toEqual([1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1]);
+    expect(postMessage.mock.calls.some((c) => c[0]?.type === 'master-eq')).toBe(false);
   });
 
   it('V2LiveSink sendet master-eq-bands und spielt den letzten Stand beim Neuaufbau ein', () => {

@@ -540,11 +540,6 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             this.engine.setOutputLayout(msg.layoutId);
           }
           break;
-        case 'master-eq':
-          if (typeof msg.lowDb === 'number' && typeof msg.midDb === 'number' && typeof msg.highDb === 'number') {
-            this.engine.setMasterEq(msg.lowDb, msg.midDb, msg.highDb);
-          }
-          break;
         case 'master-eq-bands':
           // TODO 2.4 A2: ungültige Sätze verwirft die Engine selbst.
           if (msg.gains) this.engine.setMasterEqBands(msg.gains);

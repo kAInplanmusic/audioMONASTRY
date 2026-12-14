@@ -8,11 +8,14 @@
  * beim Halter beschrieben wird) und nie Browser-Speicher.
  *
  * Verdrahtet: masterMONK `limiter_threshold` + `strength` (dieselbe Auflösung
- * wie `MasterRack`: gespeicherte Werte über dem aktiven Preset). Weitere Adapter
- * kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
+ * wie `MasterRack`: gespeicherte Werte über dem aktiven Preset) und eqMONK
+ * (12 SSOT-Gains/Q + `power`, wie `EQPluginTerminal` sie speichert). Weitere
+ * Adapter kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
  */
 import { MASTERING_PRESETS } from '../data/masteringPresets';
 import { readPluginSettings } from '../utils/pluginSettings';
+import { EQ_BANDS, toEqBandValues } from '../../shared/eqBands';
+import { EQ_GAIN_PARAMS, EQ_Q_PARAMS } from './adapters/EqPluginAdapter';
 import type { PluginSnapshot } from './plugin_interface';
 
 type PluginState = PluginSnapshot['state'];
@@ -49,6 +52,25 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
   return { pluginId: 'master', state, parameters };
 }
 
+export type EqRaw = { gains?: unknown; qs?: unknown; power?: unknown };
+
+/**
+ * Snapshot für den Bounce-eqMONK aus dem Session-Stand (`writePluginSettings('eq', …)`).
+ * Ohne gespeicherten Stand `null`. Gespeicherte 36er-Stände werden wie im
+ * Terminal über `toEqBandValues` auf die 12 Bänder abgebildet.
+ */
+export function eqBounceSnapshot(raw: EqRaw | null, state: PluginState = 'PRO'): PluginSnapshot | null {
+  if (!raw) return null;
+  const gains = toEqBandValues(raw.gains, 0);
+  const qs = toEqBandValues(raw.qs, Number.NaN);
+  const parameters: Record<string, number | boolean> = { power: raw.power !== false };
+  EQ_BANDS.forEach((band, i) => {
+    parameters[EQ_GAIN_PARAMS[i]] = gains[i];
+    parameters[EQ_Q_PARAMS[i]] = Number.isFinite(qs[i]) && qs[i] > 0 ? qs[i] : band.q;
+  });
+  return { pluginId: 'eq', state, parameters };
+}
+
 type SettingsReader = (pluginId: string) => unknown;
 
 /**
@@ -70,5 +92,7 @@ export function sessionBounceSnapshots(
   const snapshots: PluginSnapshot[] = [];
   const master = masterBounceSnapshot((read('master') as MasterRaw | null) ?? null, bounceStateFromModuleState(moduleStates.master));
   if (master) snapshots.push(master);
+  const eq = eqBounceSnapshot((read('eq') as EqRaw | null) ?? null, bounceStateFromModuleState(moduleStates.eq));
+  if (eq) snapshots.push(eq);
   return snapshots;
 }

@@ -40,7 +40,7 @@ import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
 import type { IProcessingContext } from './types';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_MONITOR_BAND_INDEX, sanitizeEqBandGains } from '../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, sanitizeEqBandGains } from '../../../shared/eqBands';
 
 /**
  * TODO 2.4 A1: Haupt-EQ des Monitors = dieselben 12 SSOT-Bänder wie Backend-Main/PA
@@ -222,19 +222,6 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Zuletzt angewandte 12 Haupt-EQ-Gains (Kopie, für Tests/Diagnose). */
   getMasterEqBands(): number[] {
     return Array.from(this.masterEqGains);
-  }
-
-  /**
-   * Altpfad (TODO 2.4 A4, wird abgebaut): Low/Mid/High speisen die SSOT-Bänder
-   * `EQ_MONITOR_BAND_INDEX`; die übrigen Bänder behalten ihren Stand.
-   */
-  setMasterEq(lowDb: number, midDb: number, highDb: number): void {
-    const next = this.masterEqScratch;
-    for (let i = 0; i < EQ_BAND_COUNT; i++) next[i] = this.masterEqGains[i];
-    if (Number.isFinite(lowDb)) next[EQ_MONITOR_BAND_INDEX.low] = lowDb;
-    if (Number.isFinite(midDb)) next[EQ_MONITOR_BAND_INDEX.mid] = midDb;
-    if (Number.isFinite(highDb)) next[EQ_MONITOR_BAND_INDEX.high] = highDb;
-    this.setMasterEqBands(next);
   }
 
   /** DSP-Filter (dynamisches Lowpass + Drive) plus Master-Hochpass (Hz, ≤ 20 = aus). */

@@ -14,6 +14,7 @@
 | EQ 0 dB (V2) | – (Bypass-Koeffizienten `[1,0,0,0,0]`) | `ParametricEqNode` | exakt transparent (≤ 1e-6) |
 | Dynamics Bypass | `DynamicsProcessor` `enabled=false` | `DynamicsNode` `enabled=0` | bit-identisch |
 | Automation (linear) | `AudioParameter` Interpolation | identisch | ≤ 1e-5 |
+| EQ-Adapter (Bounce) 12 SSOT-Bänder | `chainMagnitude` (`shared/eqMath.ts`, wie eqProcessor-Worklet) | `EqPluginAdapter` | Betrag ≤ 0,1 dB je Band bei ±12 dB (`tests/eqAdapterSsotChain.test.ts`) |
 
 ## 2. Dokumentierte Abweichungen (absichtlich)
 

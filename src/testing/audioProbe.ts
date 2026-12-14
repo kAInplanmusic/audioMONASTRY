@@ -14,6 +14,7 @@
  * `if (import.meta.env.DEV)`. Kein Netzwerk, kein UI, keine Persistenz.
  */
 import { audioEngine } from '../utils/audioEngine';
+import { EQ_BAND_COUNT } from '../../shared/eqBands';
 
 export interface ProbeCall {
   /** Methodenname auf audioEngine. */
@@ -142,9 +143,7 @@ export function installAudioProbe(): void {
       try {
         audioEngine.setMasterVolume(1);
         // Master-EQ über die vorhandene Band-API flach stellen.
-        audioEngine.setEqBand('low', 0);
-        audioEngine.setEqBand('mid', 0);
-        audioEngine.setEqBand('high', 0);
+        for (let band = 0; band < EQ_BAND_COUNT; band++) audioEngine.setEqBand(band, 0);
         audioEngine.setDspParam({ filterCutoff: 20000, resonance: 0.5, depth: 0, drive: 0 });
         audioEngine.setEffectParams({ wet: 0, feedback: 0, rate: 0.5, depth: 0 });
         audioEngine.setOptionalReverb({ enabled: false });

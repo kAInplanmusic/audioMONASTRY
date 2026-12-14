@@ -162,54 +162,50 @@ describe('Adapter-Blockverarbeitung: master (Ausgangsverstaerkung)', () => {
   });
 });
 
-describe('Adapter-Blockverarbeitung: eq (3-Band-Tonregelung)', () => {
+describe('Adapter-Blockverarbeitung: eq (12-Band-SSOT-Kette)', () => {
+  // SR = 8000: Bänder über Nyquist werden wie in shared/eqMath geklemmt.
   it('ist in Einheitsstellung transparent', () => {
     const adapter = new EqPluginAdapter();
     const src = sine(64);
     expect(Array.from(runBlock(adapter, {}, 'PRO')[0])).toEqual(Array.from(src[0]));
-    expect(Array.from(runBlock(adapter, { low: 0, mid: 0, high: 0 }, 'PRO')[0])).toEqual(
+    expect(Array.from(runBlock(adapter, { gain0: 0, gain5: 0, gain9: 0 }, 'PRO')[0])).toEqual(
       Array.from(src[0]),
     );
   });
 
-  it('ist bei OFF transparent', () => {
-    const adapter = new EqPluginAdapter();
+  it('ist bei OFF und bei power=false transparent', () => {
     const src = sine(64);
-    expect(Array.from(runBlock(adapter, { low: 24 }, 'OFF')[0])).toEqual(Array.from(src[0]));
+    expect(Array.from(runBlock(new EqPluginAdapter(), { gain0: 24 }, 'OFF')[0])).toEqual(Array.from(src[0]));
+    expect(Array.from(runBlock(new EqPluginAdapter(), { gain0: 24, power: false }, 'PRO')[0])).toEqual(Array.from(src[0]));
   });
 
-  it('entfernt das Tiefton-Band bei low = -24 dB (Gleichanteil)', () => {
-    const adapter = new EqPluginAdapter();
+  it('senkt den Gleichanteil mit dem Low-Shelf (Band 0) bei -24 dB ab', () => {
     const dry = constant(4000);
-    const wet = runChannels(adapter, constant(4000), { low: -24 });
+    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: -24 });
     // Eingeschwungen: -24 dB entspricht Faktor 0,063 -> rund 0,4 % der Energie.
     expect(settledEnergy(wet[0])).toBeLessThan(settledEnergy(dry[0]) * 0.01);
   });
 
-  it('daempft das Hochton-Band bei high = -24 dB und hebt es bei +24 dB', () => {
-    // Ein-Pol-Uebergaenge ueberlappen stark: das Mittenband traegt bei einem
-    // Wechselsignal auch Energie. Geprueft wird deshalb die RICHTUNG, nicht die
-    // vollstaendige Entfernung.
+  it('daempft/hebt das Hochton-Shelf (Band 8) bei Nyquist', () => {
     const dry = settledEnergy(alternating(4000)[0]);
-    const cut = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { high: -24 })[0]);
-    const boost = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { high: 24 })[0]);
-    expect(cut).toBeLessThan(dry);
-    expect(boost).toBeGreaterThan(dry);
+    const cut = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { gain8: -24 })[0]);
+    const boost = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { gain8: 24 })[0]);
+    expect(cut).toBeLessThan(dry * 0.01);
+    expect(boost).toBeGreaterThan(dry * 100);
   });
 
-  it('daempft das Mittenband bei mittleren Frequenzen (1 kHz)', () => {
+  it('daempft/hebt 1 kHz mit dem Peaking-Band 5', () => {
     const mid = (frames: number) =>
       Float32Array.from({ length: frames }, (_, i) => Math.sin((2 * Math.PI * 1000 * i) / SR));
     const dryEnergy = settledEnergy(mid(4000));
-    const cut = settledEnergy(runChannels(new EqPluginAdapter(), [mid(4000)], { mid: -24 })[0]);
-    const boost = settledEnergy(runChannels(new EqPluginAdapter(), [mid(4000)], { mid: 24 })[0]);
+    const cut = settledEnergy(runChannels(new EqPluginAdapter(), [mid(4000)], { gain5: -24 })[0]);
+    const boost = settledEnergy(runChannels(new EqPluginAdapter(), [mid(4000)], { gain5: 24 })[0]);
     expect(cut).toBeLessThan(dryEnergy * 0.2);
     expect(boost).toBeGreaterThan(dryEnergy * 5);
   });
 
-  it('verstaerkt das Tiefton-Band bei +24 dB und bleibt endlich', () => {
-    const adapter = new EqPluginAdapter();
-    const wet = runChannels(adapter, constant(4000), { low: 99 })[0];
+  it('klemmt den Gain auf +24 dB und bleibt endlich', () => {
+    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: 99 })[0];
     expect(Number.isFinite(wet[3999])).toBe(true);
     // +24 dB entspricht Faktor 15,85 auf dem Gleichanteil.
     expect(wet[3999]).toBeGreaterThan(10);
@@ -217,8 +213,7 @@ describe('Adapter-Blockverarbeitung: eq (3-Band-Tonregelung)', () => {
   });
 
   it('arbeitet auf beiden Kanaelen', () => {
-    const adapter = new EqPluginAdapter();
-    const out = runChannels(adapter, constant(2000, 2), { low: -24 });
+    const out = runChannels(new EqPluginAdapter(), constant(2000, 2), { gain0: -24 });
     expect(out.length).toBe(2);
     const dryEnergy = settledEnergy(constant(2000)[0]);
     expect(settledEnergy(out[0])).toBeLessThan(dryEnergy * 0.01);
