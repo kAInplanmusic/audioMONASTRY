@@ -304,13 +304,49 @@ export function useDeckHandlers(p: DeckControllerProps) {
     loopHalve: halve,
     loopDouble: double,
     cue: runCue,
-    beatJump: (n) => { if (ready() && trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); },
+    beatJump: (n) => { if (!disabled && ready() && trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); },
     toggleQuantize: () => set({ quant: !s.quant }),
-    tempo: (v) => { set({ pitch: v }); audioEngine.deckSetRate(p.side, rateFromPitch(v)); },
+    tempo: (v) => { if (disabled) return; set({ pitch: v }); audioEngine.deckSetRate(p.side, rateFromPitch(v)); },
     playPause,
     keyLock: (on) => { if (on !== s.keyLock) set({ keyLock: on }); audioEngine.deckSetKeyLock(p.side, on); },
   };
-  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, handlers };
+  // SYNC (E3): Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
+  const sync = () => {
+    if (disabled) return;
+    const plan = planSync({
+      trackBpm, masterBpm: p.bpm, grid,
+      deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
+      masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: p.playing,
+    });
+    if (!plan) return;
+    audioEngine.deckSetRate(p.side, plan.rate);
+    if (plan.seekTo !== null) audioEngine.deckSeek(p.side, plan.seekTo);
+    set({ pitch: plan.pitch });
+  };
+  const autoLoopBeats = (n: number) => {
+    if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop);
+  };
+  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, trackBpm, clock, grid };
+}
+
+/* Deck-Status (gebunden/läuft/Sekunde) für die Anzeige: der Player hat nur
+   einen Positions-Callback; useDeckActionEvents verteilt ihn hierüber. */
+const deckListeners: Record<'L' | 'R', Set<() => void>> = { L: new Set(), R: new Set() };
+function useDeckStatus(side: 'L' | 'R') {
+  const deckPlayer = audioEngine.getDeckPlayer(side);
+  const read = () => ({ ready: deckPlayer.hasVoice(), playing: deckPlayer.getState().playing, sec: Math.floor(deckPlayer.getPosition()) });
+  const [st, setSt] = useState(read);
+  useEffect(() => {
+    const fn = () => setSt((prev) => {
+      const n = read();
+      return n.ready === prev.ready && n.playing === prev.playing && n.sec === prev.sec ? prev : n;
+    });
+    deckListeners[side].add(fn);
+    fn();
+    return () => { deckListeners[side].delete(fn); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [side]);
+  return st;
 }
 
 /**
@@ -328,6 +364,38 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
     window.addEventListener(DECK_SHORTCUT_EVENT, on);
     return () => window.removeEventListener(DECK_SHORTCUT_EVENT, on);
   }, []);
+  // Deck an den Kanal binden – unabhängig vom Skin (D1): hörbar über die
+  // Sample-Stimme des Kanals im V2-Sink. Lädt der Kanal noch, bindet
+  // loadTrackSample das Deck nach dem Dekodieren nach.
+  const { s, tracks, titles } = p;
+  const deckPlayer = audioEngine.getDeckPlayer(p.side);
+  const loadedTitle = titles[s.ch]?.name;
+  const deckTrack = tracks[s.ch];
+  const [deckReady, setDeckReady] = useState(() => deckPlayer.hasVoice());
+  useEffect(() => {
+    // Zuerst abonnieren, dann binden: Binden/Trennen meldet sich hierüber.
+    const side = p.side;
+    deckPlayer.setPositionChangeCallback(() => {
+      setDeckReady(deckPlayer.hasVoice());
+      deckListeners[side].forEach((fn) => fn());
+    });
+    return () => deckPlayer.setPositionChangeCallback(() => {});
+  }, [deckPlayer, p.side]);
+  useEffect(() => {
+    audioEngine.bindDeck(p.side, loadedTitle ? deckTrack : null);
+  }, [p.side, deckTrack, loadedTitle]);
+  // D4: Rate, Cue, Hot Cues und Loop aus der Session im Player herstellen.
+  useEffect(() => {
+    if (!loadedTitle) return;
+    const state = deckPlayer.getState();
+    const wantRate = rateFromPitch(s.pitch);
+    if (Math.abs(state.rate - wantRate) > 0.001) deckPlayer.setRate(wantRate);
+    deckPlayer.setCuePoint(s.cue);
+    s.cues.forEach((pos, i) => { if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false); });
+    const cur = state.currentLoop;
+    const have: SessionLoop | null = cur ? { start: cur.start, end: cur.end, on: cur.enabled } : null;
+    if (!sameLoop(have, s.loop)) deckPlayer.restoreLoop(s.loop ? { start: s.loop.start, end: s.loop.end, enabled: s.loop.on } : null);
+  }, [s.cues, s.pitch, s.cue, s.loop, loadedTitle, deckPlayer, deckReady]);
   const keyLock = p.s.keyLock === true;
   useEffect(() => {
     const deck = audioEngine.getDeckPlayer(p.side);
@@ -341,67 +409,21 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
 
 function CdjSkin(p: DeckControllerProps) {
   const catalog = useMusicCatalog();
-  const { s, set, sources, tracks, titles, info, bpm, playing, disabled } = p;
+  const { s, set, sources, titles, info, bpm, playing, disabled } = p;
   const color = amColor(sources[s.ch]);
   const title = titles[s.ch]?.name ?? `${CHANNEL_NAMES[s.ch]} – kein Titel`;
   // Deck-Player für diese Seite (L/R)
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
-  const loadedTitle = titles[s.ch]?.name;
-  const deckTrack = tracks[s.ch];
 
-  // Deck an den Kanal binden: hörbar wird es über die Sample-Stimme dieses
-  // Kanals im V2-Sink (Kanalzug → Monitor/Backend-Main). Lädt der Kanal erst
-  // noch, bindet loadTrackSample das Deck nach dem Dekodieren nach.
-  const [deckReady, setDeckReady] = useState(() => deckPlayer.hasVoice());
-  const [deckPlaying, setDeckPlaying] = useState(() => deckState.playing);
-  const [deckSec, setDeckSec] = useState(() => Math.floor(deckState.position));
-  useEffect(() => {
-    // Zuerst abonnieren, dann binden: Binden/Trennen meldet sich hierüber.
-    // Nur Wechsel rendern neu (gleiche Werte lässt React fallen).
-    deckPlayer.setPositionChangeCallback((pos) => {
-      setDeckReady(deckPlayer.hasVoice());
-      setDeckPlaying(deckPlayer.getState().playing);
-      setDeckSec(Math.floor(pos));
-    });
-    return () => deckPlayer.setPositionChangeCallback(() => {});
-  }, [deckPlayer]);
-  useEffect(() => {
-    audioEngine.bindDeck(p.side, loadedTitle ? deckTrack : null);
-  }, [p.side, deckTrack, loadedTitle]);
+  const { ready: deckReady, playing: deckPlaying, sec: deckSec } = useDeckStatus(p.side);
   const shownPlaying = deckReady ? deckPlaying : playing;
   const secs = deckReady ? deckSec : audioEngine.getTransportSeconds();
 
-  // D4: DeckPlayer-Status aus Session beim Laden wiederherstellen
-  // Hot Cues und Rate werden aus dem State wiederhergestellt
-  useEffect(() => {
-    if (!loadedTitle) return; // Track geladen?
-    const state = deckPlayer.getState();
-    // Keine Positions-Synchronisation aus s.cues: das sind Hot Cues, nicht die
-    // Abspielposition (vorher sprang das Deck beim Setzen eines Hot Cues zu A).
-    // Rate aus pitch synchronisieren (Pitch -1..1 → Rate 1 ± 8 %)
-    const wantRate = rateFromPitch(s.pitch);
-    if (Math.abs(state.rate - wantRate) > 0.001) deckPlayer.setRate(wantRate);
-    deckPlayer.setCuePoint(s.cue);
-    // Hot Cues A-H aus Session synchronisieren
-    s.cues.forEach((pos, i) => {
-      if (pos >= 0 && i < 8) deckPlayer.setHotCue(i, pos, false);
-    });
-    // Loop aus der Session (D4): Laden eines Titels leert ihn im Player.
-    const cur = state.currentLoop;
-    const have: SessionLoop | null = cur ? { start: cur.start, end: cur.end, on: cur.enabled } : null;
-    if (!sameLoop(have, s.loop)) deckPlayer.restoreLoop(s.loop ? { start: s.loop.start, end: s.loop.end, enabled: s.loop.on } : null);
-  }, [s.cues, s.pitch, s.cue, s.loop, loadedTitle, deckPlayer, deckReady]);
-  
-  const grid = loadedTitle ? audioEngine.getBeatGrid(deckTrack) : null;
-  const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
-  const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
-  const clock: BeatClock | null = trackBpm && trackBpm > 0
-    ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
-    : null;
-
   // Tasten, Tastatur und MIDI teilen dieselben halter-geprüften Handler.
-  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause } = useDeckHandlers(p);
+  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
+
 
   return (
     <>
@@ -440,7 +462,7 @@ function CdjSkin(p: DeckControllerProps) {
           onClick={reloop}>{s.loop?.on ? 'EXIT' : 'RELOOP'}</button>
         {AUTO_LOOP_BEATS.map((n) => (
           <button key={`al${n}`} type="button" disabled={disabled || !deckReady || !clock} title={`Auto-Loop ${n} Beat${n > 1 ? 's' : ''}`}
-            onClick={() => { if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop); }}>{n}</button>
+            onClick={() => autoLoopBeats(n)}>{n}</button>
         ))}
         <button type="button" disabled={disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)} title="Loop halbieren (min. 1/32 Beat)"
           onClick={halve}>½</button>
@@ -483,26 +505,11 @@ function CdjSkin(p: DeckControllerProps) {
         <div className="am-tempo">
           <span className="am-lbl">Tempo</span>
           <input type="range" min={-1} max={1} step={0.01} value={s.pitch} disabled={disabled} aria-label="Tempo-Fader ±8 %"
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              set({ pitch: v });
-              // E2: Tempo-Fader stellt nur Deck-Rate, nie globale BPM
-              audioEngine.deckSetRate(p.side, rateFromPitch(v));
-            }} />
+            // E2: Tempo-Fader stellt nur die Deck-Rate, nie die globale BPM
+            onChange={(e) => handlers.tempo(Number(e.target.value))} />
         </div>
         <button type="button" className="am-cdjround am-sync" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`}
-          onClick={() => {
-            // E3: Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
-            const plan = planSync({
-              trackBpm, masterBpm: bpm, grid,
-              deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
-              masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: playing,
-            });
-            if (!plan) return;
-            audioEngine.deckSetRate(p.side, plan.rate);
-            if (plan.seekTo !== null) audioEngine.deckSeek(p.side, plan.seekTo);
-            set({ pitch: plan.pitch });
-          }}>SYNC</button>
+          onClick={sync}>SYNC</button>
       </div>
       
       {/* Track-Auswahl */}
@@ -517,7 +524,7 @@ function CdjSkin(p: DeckControllerProps) {
 }
 
 function PadsSkin(p: DeckControllerProps) {
-  const { s, set, tracks, disabled, bpm, setBpm } = p;
+  const { s, set, tracks, disabled, bpm } = p;
   const page = PAD_PAGES[s.page];
   const [hit, setHit] = useState(-1);
   const fire = (k: number) => {
@@ -526,26 +533,22 @@ function PadsSkin(p: DeckControllerProps) {
     window.setTimeout(() => setHit(-1), 120);
   };
   const KN = ['Level', 'Pitch', 'Filter', 'Attack', 'Release', 'FX'];
-  // DJ-Pad-Regler: Level/Filter = Kanal-Filter für Transitions, Pitch = Tempo
+  // Deck-Steuerung über dieselben halter-geprüften Handler wie der CDJ-Skin.
+  const { putLoop, hotCue, reloop, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const { ready: deckReady } = useDeckStatus(p.side);
+  const deckPlayer = audioEngine.getDeckPlayer(p.side);
+  const shownDeckBpm = trackBpm ? deckBpm(trackBpm, rateFromPitch(s.pitch)) : 0;
+  const loopSet = !!s.loop && s.loop.end > s.loop.start;
+  // Regler 1 (Level) = Kanal-Filter für Transitions.
   const chFilterRef = useRef(s.knobs[0]);
-  const chPitchRef = useRef(s.knobs[1]);
   const knobFilter = s.knobs[0];
-  const knobPitch = s.knobs[1];
   useEffect(() => {
     if (!webRTCManager?.isMainOutOwner || disabled) return;
-    // Level: Kanal-Filter für DJ-Transitions (-1..1 Mapping)
     if (knobFilter !== chFilterRef.current) {
       audioEngine.setChannelFilter(tracks[s.ch], knobFilter * 2 - 1);
       chFilterRef.current = knobFilter;
     }
-    // Pitch: Tempo-Keypoint (±8% wie im Tempo-Fader)
-    if (knobPitch !== chPitchRef.current) {
-      const newPitch = knobPitch * 2 - 1; // 0..1 → -1..1
-      const baseBpm = bpm / (1 + s.pitch * 0.08);
-      setBpm(baseBpm * (1 + newPitch * 0.08));
-      chPitchRef.current = knobPitch;
-    }
-  }, [knobFilter, knobPitch, s.ch, s.pitch, tracks, bpm, setBpm, disabled]);
+  }, [knobFilter, s.ch, tracks, disabled]);
   return (
     <>
       <div className="am-screen am-padscreen">
@@ -553,12 +556,46 @@ function PadsSkin(p: DeckControllerProps) {
         <div className="am-padgrid">
           {page.labels.map((l, k) => <span key={k} style={{ color: PADCOL[k] }}>{l}</span>)}
         </div>
+        <div className="am-cdjinfo">
+          <div><span>TEMPO</span><b data-testid={`pad-tempo-${p.side}`}>{s.pitch >= 0 ? '+' : ''}{pitchPercent(s.pitch).toFixed(1)}%</b></div>
+          <div><span>DECK BPM</span><b>{shownDeckBpm > 0 ? shownDeckBpm.toFixed(1) : '–'}</b></div>
+          <div><span>BPM</span><b>{bpm.toFixed(1)}</b></div>
+        </div>
       </div>
       <div className="am-sixknobs">
         {KN.map((n, i) => (
-          <AmKnob key={n} size="xs" value={s.knobs[i]} def={0.5} unit="pct" label={n} title={`Pad-Regler ${n}`} disabled={disabled}
-            onChange={(v) => set({ knobs: s.knobs.map((x, k) => (k === i ? v : x)) })} />
+          i === 1
+            // E2: Pitch stellt nur die Deck-Rate (wie der Tempo-Fader), nie die globale BPM.
+            ? <AmKnob key={n} size="xs" value={(s.pitch + 1) / 2} def={0.5} unit="pct" label={n} title="Pitch: Deck-Tempo ±8 %" disabled={disabled}
+              onChange={(v) => handlers.tempo(Math.max(-1, Math.min(1, v * 2 - 1)))} />
+            : <AmKnob key={n} size="xs" value={s.knobs[i]} def={0.5} unit="pct" label={n} title={`Pad-Regler ${n}`} disabled={disabled}
+              onChange={(v) => set({ knobs: s.knobs.map((x, k) => (k === i ? v : x)) })} />
         ))}
+      </div>
+      <div className="am-hotcues" aria-label="Hot Cues (Pads)">
+        {'ABCDEFGH'.split('').map((l, i) => (
+          <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
+            title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
+            onClick={() => hotCue(i)}
+            onDoubleClick={() => { if (!disabled) set({ cues: hotCueClear(s.cues, i) }); }}>{l}</button>
+        ))}
+      </div>
+      <div className="am-hotcues am-loops" aria-label="Loops, Beat Jump und SYNC (Pads)">
+        <button type="button" disabled={disabled || !deckReady} className={s.loop && !s.loop.on ? 'am-on' : ''} title="Loop In"
+          onClick={() => handlers.loopIn()}>IN</button>
+        <button type="button" disabled={disabled || !deckReady || !s.loop} title="Loop Out (schaltet den Loop ein)"
+          onClick={() => putLoop(loopOut(s.loop, deckPlayer.getPosition()))}>OUT</button>
+        <button type="button" disabled={disabled || !deckReady || !loopSet} className={s.loop?.on ? 'am-on' : ''}
+          title={s.loop?.on ? 'Loop verlassen (Exit)' : 'Reloop'} onClick={reloop}>{s.loop?.on ? 'EXIT' : 'RE'}</button>
+        {AUTO_LOOP_BEATS.map((n) => (
+          <button key={`al${n}`} type="button" disabled={disabled || !deckReady || !clock} title={`Auto-Loop ${n} Beat${n > 1 ? 's' : ''}`}
+            onClick={() => autoLoopBeats(n)}>{n}</button>
+        ))}
+        {BEAT_JUMP_BEATS.flatMap((n) => [-n, n]).sort((a, b) => a - b).map((n) => (
+          <button key={`bj${n}`} type="button" disabled={disabled || !deckReady || !trackBpm} title={`Beat Jump ${n > 0 ? '+' : ''}${n}`}
+            onClick={() => handlers.beatJump(n)}>{n > 0 ? `+${n}` : n}</button>
+        ))}
+        <button type="button" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`} onClick={sync}>SYNC</button>
       </div>
       <div className="am-padmodes">
         {(Object.keys(PAD_PAGES) as PadPage[]).map((k) => (

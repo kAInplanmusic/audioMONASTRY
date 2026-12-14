@@ -10,13 +10,13 @@ import { renderHook, act, cleanup } from '@testing-library/react';
 const state = { playing: false, keyLock: false, duration: 60 };
 const deck = {
   hasVoice: () => true, getPosition: vi.fn(() => 2), getState: () => state,
-  restoreLoop: vi.fn(), setCuePoint: vi.fn(),
+  restoreLoop: vi.fn(), setCuePoint: vi.fn(), setRate: vi.fn(), setHotCue: vi.fn(), setPositionChangeCallback: vi.fn(),
 };
 const engine = {
   getDeckPlayer: () => deck, getBeatGrid: () => null,
   deckPlay: vi.fn(), deckPause: vi.fn(), deckSetKeyLock: vi.fn((_s: string, on: boolean) => { state.keyLock = on; }),
   deckSeek: vi.fn(), deckBeatJump: vi.fn(), deckSetRate: vi.fn(), deckStopToCue: vi.fn(),
-  triggerEvent: vi.fn(), play: vi.fn(), stop: vi.fn(),
+  triggerEvent: vi.fn(), play: vi.fn(), stop: vi.fn(), bindDeck: vi.fn(), getTransportSeconds: () => 0,
 };
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: engine }));
 
