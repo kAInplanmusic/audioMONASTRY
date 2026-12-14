@@ -8,7 +8,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildFollowMessage, type SharedClockState } from '../src/core/audio/live/sharedTransportClock';
 import {
   CONFIGURED_MAIN_LEAD_MS, MAX_STEP_PER_SAMPLE_MS, MEASUREMENT_STALE_MS,
-  MainPlayoutDelayEstimator, formatClickAlignment, mainPlayoutDelay,
+  MainClickAlign, MainPlayoutDelayEstimator, formatClickAlignment, mainClickAlign,
+  resolveMainListenPath, webRtcPlayoutDelayMs,
 } from '../src/core/audio/live/followClickAlign';
 import { v2MasteringLookaheadSamples } from '../src/core/audio/live/v2Pdc';
 
@@ -80,10 +81,43 @@ describe('Folger-Klick · Main-Angleich', () => {
   });
 });
 
-describe('audioEngine · Klick-Angleich', () => {
-  afterEach(() => { vi.restoreAllMocks(); mainPlayoutDelay.reset(); });
+describe('Klick-Angleich · nur gehörter Pfad', () => {
+  it('Pfadwahl: Backend > WebRTC > keiner; ohne Main-Anteil keiner', () => {
+    expect(resolveMainListenPath({ backendPlaying: true, privateMonitorReceiving: true, mainAudible: true })).toBe('backend');
+    expect(resolveMainListenPath({ backendPlaying: false, privateMonitorReceiving: true, mainAudible: true })).toBe('webrtc');
+    expect(resolveMainListenPath({ backendPlaying: false, privateMonitorReceiving: false, mainAudible: true })).toBe('none');
+    expect(resolveMainListenPath({ backendPlaying: true, privateMonitorReceiving: true, mainAudible: false })).toBe('none');
+  });
 
-  it('Folger nutzt den Angleich (konfiguriert ohne Messung, sonst gemessen)', async () => {
+  it('1 s konfiguriert nur auf dem Backend-Pfad; WebRTC/keiner ohne Messung → 0, nicht angeglichen', () => {
+    const a = new MainClickAlign();
+    expect(a.current(0)).toEqual({ delayMs: 0, source: 'nicht angeglichen' });
+    a.setPath('webrtc');
+    expect(a.current(0)).toEqual({ delayMs: 0, source: 'nicht angeglichen' });
+    expect(formatClickAlignment(a.current(0))).toBe('Klick nicht an Main angeglichen (keine Messung)');
+    a.backend.report(1200, 0);
+    expect(a.current(0).delayMs).toBe(0);
+    a.webrtc.report(85, 0);
+    expect(a.current(0)).toEqual({ delayMs: 85, source: 'gemessen' });
+    a.setPath('backend');
+    expect(a.current(0)).toEqual({ delayMs: 1200, source: 'gemessen' });
+    a.backend.reset();
+    expect(a.current(0)).toEqual({ delayMs: CONFIGURED_MAIN_LEAD_MS, source: 'konfiguriert' });
+  });
+
+  it('WebRTC-Verzögerung aus Jitterpuffer-Delta + RTT/2', () => {
+    const p = { jitterBufferDelay: 10, jitterBufferEmittedCount: 100_000, roundTripTimeS: 0.04 };
+    expect(webRtcPlayoutDelayMs(null, p)).toBeNull();
+    const n = { jitterBufferDelay: 10 + 48_000 * 0.06, jitterBufferEmittedCount: 148_000, roundTripTimeS: 0.04 };
+    expect(webRtcPlayoutDelayMs(p, n)).toBeCloseTo(80, 6);
+    expect(webRtcPlayoutDelayMs(p, p)).toBeNull();
+  });
+});
+
+describe('audioEngine · Klick-Angleich', () => {
+  afterEach(() => { vi.restoreAllMocks(); mainClickAlign.reset(); });
+
+  it('Folger auf Backend-Pfad: konfiguriert ohne Messung, sonst gemessen', async () => {
     const { audioEngine } = await import('../src/utils/audioEngine');
     const internals = audioEngine as unknown as { monitor: { isMainHolderActive(): boolean } };
     vi.spyOn(internals.monitor, 'isMainHolderActive').mockReturnValue(false);
@@ -92,10 +126,11 @@ describe('audioEngine · Klick-Angleich', () => {
     vi.spyOn(audioEngine.v2LiveSink, 'currentContextFrame').mockReturnValue(0);
     audioEngine.setSharedClockBridge({ publish: vi.fn(), serverOffsetMs: () => 0 });
     const anchor = performance.now() + 5000;
+    mainClickAlign.setPath('backend');
     audioEngine.followSharedClock(state({ anchorServerMs: anchor }));
     expect(audioEngine.followClickAlignment?.source).toBe('konfiguriert');
     const configured = follow.mock.calls[0][0].followPosition;
-    mainPlayoutDelay.report(1500, performance.now());
+    mainClickAlign.backend.report(1500, performance.now());
     audioEngine.followSharedClock(state({ anchorServerMs: anchor }));
     expect(audioEngine.followClickAlignment).toEqual({ delayMs: 1500, source: 'gemessen' });
     // 500 ms mehr Verzögerung = 4 Steps weniger (± Laufzeit zwischen den Aufrufen).
@@ -108,7 +143,8 @@ describe('audioEngine · Klick-Angleich', () => {
     const internals = audioEngine as unknown as { monitor: { isMainHolderActive(): boolean } };
     vi.spyOn(internals.monitor, 'isMainHolderActive').mockReturnValue(true);
     const follow = vi.spyOn(audioEngine.v2LiveSink, 'followTransport');
-    mainPlayoutDelay.report(1500, performance.now());
+    mainClickAlign.setPath('backend');
+    mainClickAlign.backend.report(1500, performance.now());
     audioEngine.followSharedClock(state());
     expect(follow).not.toHaveBeenCalled();
     expect(audioEngine.followClickAlignment).toBeNull();

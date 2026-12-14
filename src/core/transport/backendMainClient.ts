@@ -1,5 +1,5 @@
 import { createMainOutputAudioContext } from '../../utils/audioContextFactory';
-import { mainPlayoutDelay } from '../audio/live/followClickAlign';
+import { mainClickAlign } from '../audio/live/followClickAlign';
 import { BACKEND_MAIN_PATH, type BackendMainChunk, type BackendMainReady, type BackendMainRole } from './backendMainProtocol';
 
 export interface MainTransportTicket { ticket: string; session: string; role: BackendMainRole; plugin?: string }
@@ -81,7 +81,7 @@ export class BackendMainPlayback {
     if (this.serverOffsetMs && typeof meta.serverMs === 'number' && Number.isFinite(meta.serverMs)) {
       const now = performance.now();
       const playoutServerMs = now + (this.nextTime - context.currentTime) * 1000 + this.serverOffsetMs();
-      mainPlayoutDelay.report(playoutServerMs - meta.serverMs, now);
+      mainClickAlign.backend.report(playoutServerMs - meta.serverMs, now);
     }
     if (!this.timeline) this.timeline = { startFrame: meta.startFrame, startTime: this.nextTime, sampleRate: meta.sampleRate, playedFrame: meta.startFrame };
     this.nextTime += buffer.duration;

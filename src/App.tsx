@@ -45,6 +45,7 @@ import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstal
 import { flushPluginSettings, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
 import { subscribePluginSettings } from './utils/pluginSettingsEvents';
 import { parseSharedClock, SHARED_CLOCK_SECTION } from './core/audio/live/sharedTransportClock';
+import { mainClickAlign, resolveMainListenPath } from './core/audio/live/followClickAlign';
 import { Logo } from './components/Logo';
 import { AM_ICON, AM_MODULES, AM_PATH, AmDefs, AmSvg } from './components/am/amUi';
 import { StudioMastergraph } from './components/am/StudioMastergraph';
@@ -363,6 +364,14 @@ function AppComponent() {
     masterHolder: masterHolderId,
     routing: mainHolder ? 'cue' : monitorMix === 'MAIN' ? 'main' : 'plugins',
   }));
+  // TODO I1: Klick-Angleich nur aus dem tatsächlich gehörten Main-Pfad.
+  useEffect(() => {
+    mainClickAlign.setPath(resolveMainListenPath({
+      backendPlaying: backendMonitor.status === 'playing',
+      privateMonitorReceiving: privateMonitorStatus === 'receiving',
+      mainAudible: monitorMix !== 'PLUGIN_ONLY',
+    }));
+  }, [backendMonitor.status, privateMonitorStatus, monitorMix]);
 
   /**
    * Clock-Sync (Live-Befund 2026-09-19): die NTP-artige Messung existierte,

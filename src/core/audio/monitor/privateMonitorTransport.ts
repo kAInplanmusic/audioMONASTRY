@@ -1,3 +1,4 @@
+import type { WebRtcPlayoutSample } from '../live/followClickAlign';
 /** Separate, one-way headphone audio. Never adds tracks to Main-Out peers. */
 export interface PrivateMonitorSignal {
   senderUserId: string; targetUserId: string; type: 'offer' | 'answer' | 'candidate';
@@ -47,6 +48,20 @@ export class PrivateMonitorTransport {
       for (const track of stream.getAudioTracks()) peer.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
       void this.offer(member, peer, epoch);
     }
+  }
+  /** TODO I1: Empfangszähler des Main-Monitor-Tracks vom Halter (getStats). */
+  async receiverPlayoutStats(): Promise<WebRtcPlayoutSample | null> {
+    if (this.disposed || this.state.userId === this.state.ownerId) return null;
+    const peer = this.peers.get(this.state.ownerId);
+    if (!peer) return null;
+    const report = await peer.pc.getStats();
+    let inbound: WebRtcPlayoutSample | null = null, rtt: number | null = null;
+    report.forEach((s: Record<string, unknown>) => {
+      if (s.type === 'inbound-rtp' && s.kind === 'audio' && typeof s.jitterBufferDelay === 'number' && typeof s.jitterBufferEmittedCount === 'number') {
+        inbound = { jitterBufferDelay: s.jitterBufferDelay, jitterBufferEmittedCount: s.jitterBufferEmittedCount, roundTripTimeS: null };
+      } else if (s.type === 'candidate-pair' && s.nominated === true && typeof s.currentRoundTripTime === 'number') rtt = s.currentRoundTripTime;
+    });
+    return inbound ? { ...(inbound as WebRtcPlayoutSample), roundTripTimeS: rtt } : null;
   }
   private active(id: string, peer: Peer, epoch: number): boolean {
     return !this.disposed && this.epoch === epoch && this.peers.get(id) === peer;

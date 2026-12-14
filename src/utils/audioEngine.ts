@@ -135,7 +135,7 @@ import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } f
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
 import { buildFollowMessage, reanchorSharedClock, type SharedClockState } from '../core/audio/live/sharedTransportClock';
-import { mainPlayoutDelay, type ClickAlignment } from '../core/audio/live/followClickAlign';
+import { mainClickAlign, type ClickAlignment } from '../core/audio/live/followClickAlign';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
 
@@ -331,7 +331,7 @@ class AudioEngine {
       if (frame === null || !this.followedClock?.playing) return;
       // TODO I1: Klick um die Main-Ausspielverzögerung dieses Geräts verschieben.
       const now = performance.now();
-      const align = mainPlayoutDelay.current(now);
+      const align = mainClickAlign.current(now);
       this.followClickAlignment = align;
       this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, now, this.sharedClockBridge?.serverOffsetMs() ?? 0, frame, align.delayMs));
     };
