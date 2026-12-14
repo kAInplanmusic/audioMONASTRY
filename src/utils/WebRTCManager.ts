@@ -61,6 +61,7 @@ class WebRTCManager {
   private lastSessionEndpoints: unknown = null;
   private outputBusyListeners = new Set<() => void>();
   private workletWatchdogListeners = new Set<(msg: unknown) => void>();
+  private workletWatchdogResetListeners = new Set<(msg: unknown) => void>();
   private pluginSettingsListeners = new Set<(msg: any) => void>();
   private pluginUndoStateListeners = new Set<(msg: any) => void>();
   private storeUpdateListeners = new Set<(msg: any) => void>();
@@ -607,6 +608,7 @@ class WebRTCManager {
     this.socket.on('plugin-lock', (data: any) => this.pluginLockListeners.forEach((l) => l(data)));
     this.socket.on('output-busy', () => this.outputBusyListeners.forEach((l) => l()));
     this.socket.on('worklet-watchdog', (data: unknown) => this.workletWatchdogListeners.forEach((l) => l(data)));
+    this.socket.on('worklet-watchdog-reset', (data: unknown) => this.workletWatchdogResetListeners.forEach((l) => l(data)));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-states', (data: any) => {
@@ -1069,6 +1071,16 @@ class WebRTCManager {
   public onWorkletWatchdog(cb: (msg: unknown) => void): () => void {
     this.workletWatchdogListeners.add(cb);
     return () => { this.workletWatchdogListeners.delete(cb); };
+  }
+
+  /** TODO K1: Watchdog-Reset melden (Server prüft Halter/Delegation, sendet an den ganzen Raum). */
+  public sendWorkletWatchdogReset(info: { channel: string; delegationGeneration?: string }): void {
+    this.socket?.emit('worklet-watchdog-reset', info);
+  }
+
+  public onWorkletWatchdogReset(cb: (msg: unknown) => void): () => void {
+    this.workletWatchdogResetListeners.add(cb);
+    return () => { this.workletWatchdogResetListeners.delete(cb); };
   }
 
   /** Session-Ausgänge: dieser Main-Ausgang ist schon von einem anderen Gerät belegt (Server weist ab). */

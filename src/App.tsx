@@ -51,7 +51,7 @@ import { MoaAssistant } from './components/MoaAssistant';
 import { Scratchpad } from './components/Scratchpad';
 import { SessionScratchpadPanel } from './components/SessionScratchpadPanel';
 import { getPluginRoute, routeModuleState } from './core/pluginAudioRouter';
-import { watchdogNoticeText } from './core/audio/live/workletWatchdog';
+import { applyWatchdogEvent, watchdogChannelOf, watchdogPluginNotice, type WatchdogStateMap } from './core/audio/live/watchdogNotice';
 import { controlBus } from './core/events/ControlBus';
 import { buildSessionSnapshot, createScratchpadSnapshot, type SessionScratchpadItem } from './core/session/sessionScratchpad';
 const PerformanceMonitorTerminal = lazyWithRetry(() => import('./components/PerformanceMonitorTerminal'), (m) => m.PerformanceMonitorTerminal, { name: 'PerformanceMonitorTerminal' });
@@ -201,19 +201,26 @@ function AppComponent() {
   // UI2-P0-002: Hinweiszeile fuer abgelehnte Moduswechsel (fremdes Plugin, Mixer).
   const [modeNotice, setModeNotice] = useState('');
   useEffect(() => webRTCManager.onSessionFeedback(setModeNotice), []);
-  // TODO K1: Worklet-Watchdog → eigene Anzeige + Meldung an alle Session-Nutzer.
+  // TODO K1: Worklet-Watchdog → Meldung mit Plugin-Namen an alle, Zustand je
+  // Kanal (sitzungsweit sichtbar), Reset nur durch Halter/Delegation.
+  const [watchdogState, setWatchdogState] = useState<WatchdogStateMap>({});
   useEffect(() => {
     const offTrip = audioEngine.onV2WatchdogTrip(({ channel, reason }) => {
-      setModeNotice(watchdogNoticeText(channel, reason));
+      setModeNotice(watchdogPluginNotice(channel, reason));
+      setWatchdogState((s) => applyWatchdogEvent(s, 'trip', { channel, reason, senderUserId: webRTCManager.userId }));
       webRTCManager.sendWorkletWatchdog({ channel, reason });
     });
     const offNotice = webRTCManager.onWorkletWatchdog((msg) => {
       const m = msg as { channel?: unknown; reason?: unknown; senderUserId?: unknown } | null;
       if (!m || typeof m.channel !== 'string' || (m.reason !== 'nan' && m.reason !== 'clip')) return;
+      setWatchdogState((s) => applyWatchdogEvent(s, 'trip', msg));
       if (m.senderUserId === webRTCManager.userId) return;
-      setModeNotice(`${watchdogNoticeText(m.channel, m.reason)} (bei ${String(m.senderUserId ?? '?')})`);
+      setModeNotice(watchdogPluginNotice(m.channel, m.reason));
     });
-    return () => { offTrip(); offNotice(); };
+    const offReset = webRTCManager.onWorkletWatchdogReset((msg) => {
+      setWatchdogState((s) => applyWatchdogEvent(s, 'reset', msg));
+    });
+    return () => { offTrip(); offNotice(); offReset(); };
   }, []);
   useEffect(() => {
     const openSettings = () => setSettingsOpen(true);
@@ -885,6 +892,20 @@ function AppComponent() {
           const panelOpen = pluginPanelOpen(id, mode, owner, me);
           const delegatedByMe = delegations[id]?.delegatedBy === me && mode === 'AI';
           const peers = sessionPeers.filter((m) => m.userId !== me);
+          const wdChannel = watchdogChannelOf(id);
+          const wdTrip = wdChannel ? watchdogState[wdChannel] : undefined;
+          const wdBadge = wdChannel && wdTrip ? (
+            <span data-watchdog={id} className="am-btn" style={{ borderColor: 'rgba(248,113,113,.6)', color: '#fecaca' }}>
+              {wdTrip.reason === 'nan' ? 'NaN' : 'Übersteuerung'} – stumm
+              {(ownedByMe || delegatedByMe) && (
+                <button type="button" className="am-btn" data-watchdog-reset={id} style={{ marginLeft: 6 }}
+                  onClick={() => {
+                    audioEngine.resetV2Watchdog(wdChannel);
+                    webRTCManager.sendWorkletWatchdogReset({ channel: wdChannel, delegationGeneration: delegatedByMe ? delegations[id]?.generationId : undefined });
+                  }}>Wieder einschalten</button>
+              )}
+            </span>
+          ) : null;
           return (
             <RackRow
               key={id}
@@ -917,8 +938,9 @@ function AppComponent() {
                 disabled: !ownedByMe,
                 onToggle: () => { if (ownedByMe) setPluginSync(id, !isPluginSynced(id)); },
               } : undefined}
-              headerExtra={(mainHolder && !ownedByMe) || (ownedByMe && takeover.taken.includes(id)) || (id === 'mixer' && ownedByMe) ? (
+              headerExtra={wdBadge || (mainHolder && !ownedByMe) || (ownedByMe && takeover.taken.includes(id)) || (id === 'mixer' && ownedByMe) ? (
                 <>
+                  {wdBadge}
                   {mainHolder && !ownedByMe && id !== 'mixer' && (
                     <button type="button" className="am-btn" data-takeover-request={id}
                       disabled={takeover.outgoing?.pluginId === id}

@@ -123,7 +123,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] J6 Mastering-Zielprofile** (Streaming −14 LUFS/−1 dBTP, Club) mit Vorschlag und pegelgleichem A/B.
 
 **Paket K – Stabilität und Plattform**
-- [ ] **[A] K1 Watchdog je Worklet – Rest:** NaN/Inf und Dauer-Clipping je V2-Quellkanal sind umgesetzt (`workletWatchdog.ts`, Bypass + einmalige Meldung an alle Session-Nutzer über `worklet-watchdog`). Offen: (a) Zeitbudget je Plugin – im Worklet fehlt ein brauchbarer Timer (`performance` nicht garantiert, `Date.now()` 1 ms); (b) UI-Knopf für den Reset durch den Halter (API `audioEngine.resetV2Watchdog(channel)` existiert, Neuaufbau des Sinks setzt ebenfalls zurück); (c) übrige Worklets (Mastering, EQ usw.) und Zuordnung Kanal → Plugin-Name in der Meldung.
+- [ ] **[A] K1 Watchdog je Worklet – Rest:** NaN/Inf und Dauer-Clipping je V2-Quellkanal sind umgesetzt (`workletWatchdog.ts`, Bypass + einmalige Meldung an alle Session-Nutzer über `worklet-watchdog`). Offen: (a) Zeitbudget je Plugin – im Worklet fehlt ein brauchbarer Timer (`performance` nicht garantiert, `Date.now()` 1 ms); (b) übrige Worklets (Mastering, EQ usw.). Kanal→Plugin-Name in der Meldung und der Reset-Knopf „Wieder einschalten“ für Halter/Delegation (`watchdogNotice.ts`, Server-Ereignis `worklet-watchdog-reset`) sind umgesetzt.
 - [ ] **[A] K2 Browser-Testmatrix:** Playwright-Projekte für Chromium, Firefox, WebKit; Abweichungen (AudioWorklet, SharedArrayBuffer, WebMIDI, Ausgabegerätewahl) im UI ansagen.
 - [ ] **[A] K3 Tastaturkürzel** für Transport, Undo, Metronom, Loop, Hot Cues mit Übersicht; Kollision mit Browser-Kürzeln vermeiden.
 

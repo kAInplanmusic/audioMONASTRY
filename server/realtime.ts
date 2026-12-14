@@ -32,6 +32,7 @@ import { isListenerMode, normalizeSessionMode } from '../src/core/session/listen
 import { verifySfuTicket, validSfuSessionId } from './sfuTicket';
 import { extractSubFromSessionToken } from '../src/core/session/studioSession';
 import { buildPluginStateRelayPayload } from '../src/core/session/pluginStateRelay';
+import { canResetWatchdog, isWatchdogChannel, watchdogPluginOf } from '../src/core/audio/live/watchdogNotice';
 import { CAPTURE_RELAY_EVENT, routeCaptureRelay, mergeCapturedInputs, type CapturePatternStateMessage, type CaptureSuggestionState, type CaptureRelayInput } from '../src/core/capture/captureRelay';
 import {
   canControlMainOut,
@@ -1235,6 +1236,25 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (!/^channel[1-8]$/.test(channel) || !reason) return;
         const senderUserId = String(socket.data?.sessionUserId ?? socket.id);
         io.to(`session:${roomId}`).emit('worklet-watchdog', { channel, reason, senderUserId, ts: Date.now() });
+      });
+
+      // TODO K1: Watchdog-Reset durch den Halter (oder gültige Delegation) des
+      // zugeordneten Plugins; Meldung an alle, damit die Anzeige verschwindet.
+      socket.on('worklet-watchdog-reset', (data: any) => {
+        markSocketActivity();
+        const roomId = socket.data?.sessionRoom;
+        if (!roomId || !canMutateSessionSocket(socket.data)) return;
+        const channel = String(data?.channel ?? '');
+        const userId = String(socket.data?.sessionUserId ?? '');
+        const generationId = typeof data?.delegationGeneration === 'string' ? data.delegationGeneration : undefined;
+        const now = Date.now();
+        if (!isWatchdogChannel(channel) || !canResetWatchdog(channel, userId, {
+          lockOwner: (pluginId) => sessionRuntime.session.lockOwner(pluginId, now),
+          delegationValid: (pluginId) => !!generationId && sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId),
+        })) {
+          socket.emit('rbac-denied', { action: 'worklet-watchdog-reset', channel, reason: 'not-owner' }); return;
+        }
+        io.to(`session:${roomId}`).emit('worklet-watchdog-reset', { channel, pluginId: watchdogPluginOf(channel), senderUserId: userId, ts: now });
       });
 
       // P0-1: Server-validierter Main-Out-Parameterkanal (MixerMONK exklusiv).
