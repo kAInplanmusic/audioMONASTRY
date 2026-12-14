@@ -23,7 +23,8 @@ import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { useModuleState } from '../context/ModuleStateContext';
-import { encodeWavFromChannels } from '../utils/wavEncode';
+import { encodeWav, encodeWavFromChannels } from '../utils/wavEncode';
+import { buildRetroTake, countInTrimFrames, retroTakeWav, RETRO_TAKE_SECONDS, trimLeadingFrames } from '../core/capture/retroTake';
 import {
   browserRecordingDownloadDeps,
   DEFAULT_RECORD_EXPORT_FORMAT,
@@ -151,6 +152,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const masterDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  /** I2: Startframe des Recorders (vor der Eins) und gemeldete Eins. */
+  const preRollRef = useRef<{ startFrame: number | null; downbeatFrame: number | null; discard: boolean } | null>(null);
+  const [retroInfo, setRetroInfo] = useState<string | null>(null);
   const recordFormat = useMemo(detectRecordFormat, []);
 
   // G6: Hintergrundanalyse ruht während der Aufnahme.
@@ -187,6 +191,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const releasePending = useCallback(() => {
     const rec = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
+    if (preRollRef.current) preRollRef.current.discard = true;
+    if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch { /* schon gestoppt */ } }
     if (rec && masterDestRef.current === null) rec.stream.getTracks().forEach((t) => t.stop());
     if (masterDestRef.current) {
       audioEngine.disconnectMasterStreamDestination(masterDestRef.current);
@@ -226,15 +232,33 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
-      recorder.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+      const preRoll = { startFrame: null as number | null, downbeatFrame: null as number | null, discard: false };
+      preRollRef.current = preRoll;
+      recorder.onstop = () => { void finishTake(); };
+      const finishTake = async () => {
+        if (preRoll.discard) return;
+        let blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+        let ext = 'webm';
+        // I2: Take auf die gemeldete Eins kürzen (dekodiert, als 32-Bit-Float-WAV,
+        // damit das Kürzen keinen weiteren Verlust hinzufügt).
+        if (audioContext && preRoll.startFrame !== null && preRoll.downbeatFrame !== null) {
+          try {
+            const buf = await audioContext.decodeAudioData(await blob.arrayBuffer());
+            const trim = countInTrimFrames(preRoll.downbeatFrame, preRoll.startFrame, audioContext.sampleRate, buf.sampleRate);
+            const chs = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i));
+            blob = encodeWav(trimLeadingFrames(chs, trim), buf.sampleRate, { format: 'float32' });
+            ext = 'wav';
+          } catch (e) {
+            console.warn('[record] Count-in-Trimmung nicht möglich – Take ungekürzt.', e);
+          }
+        }
         const url = URL.createObjectURL(blob);
         const sizeMB = (blob.size / (1024 * 1024)).toFixed(1);
         const stamp = Date.now();
 
         const newTake: Take = {
           id: stamp,
-          name: `${inputSource}_Take_${new Date().toISOString().replace(/[:.]/g, '-')}.webm`,
+          name: `${inputSource}_Take_${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`,
           duration: formatTime(recordTime),
           size: `${sizeMB} MB`,
           date: new Date().toISOString().split('T')[0],
@@ -258,21 +282,29 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       mediaRecorderRef.current = recorder;
       // TODO 2.6 I2: Start sofort (Vorzähler aus) oder auf der Eins nach dem
       // Vorzähler – gemeldet vom Audio-Thread, kein Timer.
-      countIn.run(() => {
+      // I2 frame-genau: mit Vorzähler läuft der Recorder schon vorher; nach dem
+      // Stopp wird auf den gemeldeten Frame der Eins gekürzt.
+      if (countIn.bars > 0 && audioContext) {
+        recorder.start(100);
+        preRoll.startFrame = Math.round(audioContext.currentTime * audioContext.sampleRate);
+      }
+      countIn.run((start) => {
         if (mediaRecorderRef.current !== recorder) return;
-        recorder.start(100); // Collect data every 100ms
+        if (recorder.state === 'inactive') recorder.start(100); // Collect data every 100ms
+        preRoll.downbeatFrame = start.frame;
         setIsRecording(true);
       }, releasePending);
     } catch (err) {
       console.error('Failed to start recording:', err);
     }
 // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst beibehalten (Runde 3, Hook-Deps werden separat auditiert)
-  }, [audioContext, inputSource, lockStatus, takes.length, recordTime, addSample, countIn.run, countIn.counting, releasePending]);
+  }, [audioContext, inputSource, lockStatus, takes.length, recordTime, addSample, countIn.run, countIn.counting, countIn.bars, releasePending]);
 
   const handleStop = useCallback(() => {
     // TODO 2.6 I2: Stopp während des Vorzählens → abbrechen, nichts aufnehmen.
     if (countIn.counting) {
       countIn.cancel();
+      if (preRollRef.current) preRollRef.current.discard = true;
       releasePending();
       return;
     }
@@ -343,6 +375,44 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       setBounceBusy(false);
     }
   }, [audioContext, bounceBusy, addSample, moduleStates]);
+
+  /**
+   * J3: „Letzte 60 s übernehmen" – nur der Halter. PCM direkt aus dem
+   * Capture-Ring, als 32-Bit-Float-WAV (bitgleich) in Takes und Bibliothek
+   * (Server); der Download wählt danach das Format.
+   */
+  const isHolder = lockStatus.active && lockStatus.lockedBy === webRTCManager.userId;
+  const takeRetro = useCallback(() => {
+    if (!isHolder) return;
+    const ring = audioEngine.readCaptureAudio(RETRO_TAKE_SECONDS);
+    const take = ring ? buildRetroTake(() => ring.channels, ring.sampleRate) : null;
+    if (!take) {
+      setRetroInfo('Capture-Ring nicht verfügbar oder leer.');
+      return;
+    }
+    const blob = retroTakeWav(take);
+    const stamp = Date.now();
+    const newTake: Take = {
+      id: stamp,
+      name: `Retro_Take_${new Date().toISOString().replace(/[:.]/g, '-')}.wav`,
+      duration: formatTime(Math.round(take.frames / take.sampleRate)),
+      size: `${(blob.size / (1024 * 1024)).toFixed(1)} MB`,
+      date: new Date().toISOString().split('T')[0],
+      url: URL.createObjectURL(blob),
+      sampleId: `retro-${stamp}`,
+    };
+    setTakes(prev => [newTake, ...prev]);
+    addSample({
+      id: newTake.sampleId!,
+      name: newTake.name,
+      category: 'mids',
+      type: 'Recording',
+      url: newTake.url,
+      description: `Rückwirkende Aufnahme (letzte ${RETRO_TAKE_SECONDS} s Main)`,
+      parameters: {},
+    });
+    setRetroInfo(take.complete ? `Übernommen: ${take.frames} Frames.` : `Ring noch nicht voll: ${take.frames} Frames übernommen.`);
+  }, [isHolder, addSample]);
 
   /** Server-Adresse eines Takes (nach dem Upload in die Bibliothek), sonst null. */
   const serverUrlOf = useCallback((take: Take): string | null => {
@@ -490,6 +560,16 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           {bounceBusy ? 'BOUNCE LÄUFT …' : 'BOUNCE DURCH DIE KETTE'}
         </button>
         <span className="am-hint">{bounceInfo ?? 'Quelle: Kanal 1 des Mixers.'}</span>
+        <button
+          type="button"
+          className="am-btn"
+          onClick={takeRetro}
+          disabled={!isHolder}
+          title="Letzte 60 s des Main-Ausgangs aus dem Capture-Ring als Take übernehmen (nur Halter, bitgleich)"
+        >
+          Letzte 60 s übernehmen
+        </button>
+        {retroInfo && <span className="am-hint" role="status">{retroInfo}</span>}
         {downloadInfo && <span className="am-hint" role="status">{downloadInfo}</span>}
       </AmCard>
 

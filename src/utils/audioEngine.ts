@@ -2524,6 +2524,13 @@ class AudioEngine {
     return this.captureTap.supported;
   }
 
+  /** TODO J3: Capture-Ring lesen (letzte `seconds`), null ohne Abgriff. */
+  public readCaptureAudio(seconds: number): { channels: [Float32Array, Float32Array]; sampleRate: number } | null {
+    const h = this.captureTap.current;
+    if (!h) return null;
+    return { channels: h.read(seconds), sampleRate: h.sampleRate };
+  }
+
   /** IDEA-2026-10-07-A: letzte 60 s Main-Audio + Pattern-Vorschlag aus den letzten 16 Takten. */
   public async captureNow(): Promise<CaptureResult> {
     return buildCaptureResult({
