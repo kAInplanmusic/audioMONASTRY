@@ -6,16 +6,18 @@
  * Engine: `updateMasterMe` / `updateToneShiftEQ` (wie bisher). Stand in der
  * Session (`writePluginSettings('master', …)`, gleiche Felder wie zuvor).
  * Ceiling (`limiter_threshold`) und Stärke (`strength`) gehen zusätzlich an den
- * kanonischen masterMONK-Adapter (`setCanonicalPluginParameter`, nur Halter).
+ * kanonischen masterMONK-Adapter (`setCanonicalPluginParameter`, nur Halter),
+ * ebenso `target_loudness` und der Opt-in `loudness_follow` („Lautheit
+ * angleichen“, Vorgabe aus; nur dann regelt der Adapter auf das Ziel nach).
  */
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
-import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
+import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
-import { AmCard, AmKnob } from '../am/amUi';
+import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
-import { resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
+import { masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
 type PresetKey = MasterPresetKey;
 
@@ -24,11 +26,12 @@ function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')
 }
 
 /** Limiter-Parameter des Rack-Stands an den kanonischen Adapter (nur Halter). */
-export function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength' | 'target_loudness', unknown>>): void {
+export function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength' | 'target_loudness' | 'loudness_follow', unknown>>): void {
   for (const name of ['limiter_threshold', 'strength', 'target_loudness'] as const) {
     const value = me[name];
     if (typeof value === 'number' && Number.isFinite(value)) setCanonicalPluginParameter('master', { name, value });
   }
+  if ('loudness_follow' in me) setCanonicalPluginParameter('master', { name: 'loudness_follow', value: masterLoudnessFollow(me) });
 }
 
 const fmtHz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${f}`);
@@ -36,21 +39,21 @@ const fmtHz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 :
 export const MasterRack = React.memo(function MasterRack() {
   const [init] = useState(restore);
   const [preset, setPreset] = useState<PresetKey>(init.preset);
-  const [me, setMe] = useState<MasterMe>(init.me);
+  const [me, setMe] = useState<MasterMe & { loudness_follow?: number }>(init.me);
   const [tone, setTone] = useState<ToneShift>(init.tone);
   const [lufs, setLufs] = useState(0);
 
   useEffect(() => {
     audioEngine.updateMasterMe(init.me);
     audioEngine.updateToneShiftEQ(init.tone as never);
-    pushMasterLimiterParams(init.me);
+    pushMasterLimiterParams({ ...init.me, loudness_follow: masterLoudnessFollow(init.me) ? 1 : 0 });
   }, [init]);
   // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
   useLivePluginSettings<MasterRaw>('master', (raw) => {
     const next = restore(raw);
     audioEngine.updateMasterMe(next.me);
     audioEngine.updateToneShiftEQ(next.tone as never);
-    pushMasterLimiterParams(next.me);
+    pushMasterLimiterParams({ ...next.me, loudness_follow: masterLoudnessFollow(next.me) ? 1 : 0 });
     setPreset(next.preset); setMe(next.me); setTone(next.tone);
   });
   useEffect(() => {
@@ -74,14 +77,22 @@ export const MasterRack = React.memo(function MasterRack() {
       return next;
     });
   };
+  const follow = masterLoudnessFollow(me);
+  const toggleFollow = () => {
+    const v = follow ? 0 : 1;
+    setMe((p) => ({ ...p, loudness_follow: v }));
+    pushMasterLimiterParams({ loudness_follow: v });
+  };
   const applyPreset = (k: PresetKey) => {
     const p = MASTERING_PRESETS[k];
+    // Opt-in bleibt beim Presetwechsel erhalten (nicht Teil der Presets).
+    const next = { ...p.master_me, loudness_follow: follow ? 1 : 0 };
     setPreset(k);
-    setMe(p.master_me);
+    setMe(next);
     setTone(p.tone_shift);
     audioEngine.updateMasterMe(p.master_me);
     audioEngine.updateToneShiftEQ(p.tone_shift as never);
-    pushMasterLimiterParams(p.master_me);
+    pushMasterLimiterParams(next);
   };
 
   const hasLufs = Number.isFinite(lufs) && lufs > -70 && lufs !== 0;
@@ -119,6 +130,15 @@ export const MasterRack = React.memo(function MasterRack() {
             <b style={{ left: pos(me.target_loudness) }} title={`Ziel ${me.target_loudness} LUFS`} />
           </div>
           <span className="am-hint">Ziel {me.target_loudness.toFixed(1)} LUFS · Ceiling {me.limiter_threshold.toFixed(1)} dB</span>
+          <AmToggle
+            on={follow}
+            onClick={toggleFollow}
+            disabled={!isPluginSettingsHolder('master')}
+            ariaLabel="Lautheit angleichen"
+            title="Regelt den Pegel langsam (±12 dB, 2 dB/s) auf das Ziel. Aus: Ziel nur als Anzeige."
+          >
+            Lautheit angleichen
+          </AmToggle>
         </div>
       </AmCard>
       {/* P5/R16: dieser Browser-EQ wirkt ausschließlich auf das lokale Abhören.

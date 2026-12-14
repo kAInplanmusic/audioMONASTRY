@@ -22,7 +22,9 @@ describe('Bounce mit Session-Plugin-Settings', () => {
 
   it('target_loudness wird an den Bounce-Adapter übergeben', () => {
     const snap = masterBounceSnapshot({ masterMe: { limiter_threshold: -1, strength: 100, target_loudness: -14 } });
-    expect(snap?.parameters).toMatchObject({ target_loudness: -14 });
+    expect(snap?.parameters).toMatchObject({ target_loudness: -14, loudness_follow: 0 });
+    const on = masterBounceSnapshot({ masterMe: { target_loudness: -14, loudness_follow: 1 } });
+    expect(on?.parameters).toMatchObject({ target_loudness: -14, loudness_follow: 1 });
   });
 
   it('strength verändert den Export', async () => {

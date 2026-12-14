@@ -45,11 +45,14 @@ interface LatencyCell { value: number }
  *   Der Audiopfad bleibt auf Basisrate; die FIR-Verzögerung (≤ 12 Frames) liegt
  *   innerhalb des bestehenden Lookahead-Fensters → keine zusätzliche Latenz.
  *   Die harte Sample-Peak-Sicherung bleibt.
- * - `target_loudness` (LUFS): K-bewertete Messung des Eingangs (nach `gain`,
- *   vor Make-up) – Momentary/Short-term/Integrated (Gating −70 LUFS / −10 LU).
- *   Make-up-Gain vor dem Limiter folgt `target − ShortTerm`, begrenzt auf
- *   ±12 dB, in dB rampenförmig (2 dB/s, kein Sprung). Stille (< −70 LUFS)
- *   hält den Wert. Ohne gesetztes Ziel bleibt der Pfad bitgleich zu vorher.
+ * - Lautheit: K-bewertete Messung des Eingangs (nach `gain`, vor Make-up) –
+ *   Momentary/Short-term/Integrated (Gating −70 LUFS / −10 LU), immer aktiv
+ *   (nur Anzeige, ändert das Audio nicht).
+ * - Make-up ist Opt-in: nur mit `loudness_follow` (Vorgabe aus) UND gesetztem
+ *   `target_loudness` folgt der Gain vor dem Limiter `target − ShortTerm`,
+ *   begrenzt auf ±12 dB, in dB rampenförmig (2 dB/s, kein Sprung). Stille
+ *   (< −70 LUFS) hält den Wert. Aus = bitgleich zum Pfad ohne Make-up
+ *   (Presets tragen ein Ziel, das allein darf nichts nachregeln).
  * - `strength` (0..100 %, Vorgabe 100) skaliert die Gain-Reduktion:
  *   g = 1 - s·(1 - g_limiter). Die harte Ceiling-Sicherung bleibt davon
  *   unberührt (bei s < 100 % übernimmt sie die Restspitzen).
@@ -197,7 +200,8 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     const bypass = this.clampValue(Number(this.parameters['bypass'] ?? 0), 0, 1);
     const strength = this.clampValue(this.numberFromParameters('strength', 100), 0, 100) / 100;
     const targetRaw = this.numberFromParameters('target_loudness', Number.NaN);
-    const hasTarget = Number.isFinite(targetRaw);
+    const follow = this.parameters['loudness_follow'];
+    const hasTarget = (follow === true || follow === 1) && Number.isFinite(targetRaw);
     const targetLufs = hasTarget ? this.clampValue(targetRaw, TARGET_MIN_LUFS, TARGET_MAX_LUFS) : 0;
     if (!hasTarget) this.makeupTargetDb = 0;
     const slewPerFrame = MASTER_MAKEUP_SLEW_DB_PER_SEC / this.sampleRate;

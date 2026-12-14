@@ -236,7 +236,7 @@ describe('masterMONK True-Peak-Ceiling und Lautheitsziel', () => {
 
   it('Make-up konvergiert zum Ziel, glatt (≤ 2 dB/s) und begrenzt auf ±12 dB', () => {
     const sr = 48000;
-    const a = make({ target_loudness: -17, limiter_threshold: 0 });
+    const a = make({ target_loudness: -17, loudness_follow: true, limiter_threshold: 0 });
     const block = new Float32Array(128);
     let prev = 0;
     let maxStep = 0;
@@ -252,9 +252,21 @@ describe('masterMONK True-Peak-Ceiling und Lautheitsziel', () => {
     // Ausgangspegel ≈ −14 dBFS Sinus (−20 + 6 dB), kein Limiting bei 0 dBTP.
     expect(Math.max(...block)).toBeCloseTo(dbToLin(-14), 2);
 
-    const b = make({ target_loudness: -5, limiter_threshold: 0 });
+    const b = make({ target_loudness: -5, loudness_follow: 1, limiter_threshold: 0 });
     run(b, [sine(sr * 20, sr, 1000, dbToLin(-40))], sr);
     expect(b.makeupGainDb).toBe(12);
+  });
+
+  it('loudness_follow aus (Vorgabe): kein Make-up trotz gesetztem Ziel, Ausgabe bitgleich, Messung läuft', () => {
+    const sr = 48000;
+    const x = sine(sr * 4, sr, 440, 0.05);
+    for (const params of [{ target_loudness: -8 } as Params, { target_loudness: -8, loudness_follow: false }, { target_loudness: -8, loudness_follow: 0 }]) {
+      const a = make(params);
+      const [out] = run(a, [x], sr);
+      expect(a.makeupGainDb).toBe(0);
+      expect(Number.isFinite(a.shortTermLufs)).toBe(true);
+      for (let i = 240; i < x.length; i++) expect(out[i]).toBe(x[i - 240]);
+    }
   });
 
   it('ohne target_loudness: Ausgabe bitgleich zum Pfad ohne Lautheitsmessung-Einfluss (kein Make-up)', () => {
