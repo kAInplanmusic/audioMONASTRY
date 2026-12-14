@@ -45,7 +45,7 @@ import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
 import type { IProcessingContext } from './types';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandType } from '../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../shared/eqBands';
 
 /**
  * TODO 2.4 A1: Haupt-EQ des Monitors = dieselben 12 SSOT-Bänder wie Backend-Main/PA
@@ -107,6 +107,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** TODO 2.4 C2: Typ/Steilheit je Band (Start: SSOT), plus Prüf-Puffer. */
   private readonly masterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
+  /** TODO 2.4 C3: Kanalmodus je Band (wie Backend-Main). */
+  private readonly masterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
+  private readonly masterEqChannelScratch: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
   private readonly masterEqTypeScratch: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private readonly masterEqSlopeScratch = new Int32Array(EQ_BAND_COUNT);
   /**
@@ -243,8 +246,17 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     preampDb?: number,
     types?: ArrayLike<unknown> | null,
     slopes?: ArrayLike<unknown> | null,
+    channels?: ArrayLike<unknown> | null,
   ): boolean {
     if (!sanitizeEqBandGains(gains, this.masterEqScratch)) return false;
+    // TODO 2.4 C3: Kanalmodi je Band; fehlend = bisheriger Stand.
+    if (channels != null) {
+      if (!sanitizeEqChannelModes(channels, this.masterEqChannelScratch)) return false;
+      for (let i = 0; i < EQ_BAND_COUNT; i++) {
+        this.masterEqChannels[i] = this.masterEqChannelScratch[i];
+        this.masterEq.setBandChannel(i, this.masterEqChannels[i]);
+      }
+    }
     // TODO 2.4 C2: Typ/Steilheit je Band; fehlen beide, bleibt der bisherige Stand.
     if (types != null || slopes != null) {
       if (!sanitizeEqBandShapes(types ?? null, slopes ?? null, this.masterEqTypeScratch, this.masterEqSlopeScratch)) return false;
@@ -277,8 +289,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   }
 
   /** TODO 2.4 C2: zuletzt angewandte Typen/Steilheiten je Band (Kopien). */
-  getMasterEqShapes(): { types: EqBandType[]; slopes: number[] } {
-    return { types: this.masterEqTypes.slice(), slopes: Array.from(this.masterEqSlopes) };
+  getMasterEqShapes(): { types: EqBandType[]; slopes: number[]; channels: EqChannelMode[] } {
+    return { types: this.masterEqTypes.slice(), slopes: Array.from(this.masterEqSlopes), channels: this.masterEqChannels.slice() };
   }
 
   /** Zuletzt angewandter Vorpegel (dB). */

@@ -1,10 +1,10 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
 import {
-  EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_MAX_CASCADE, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope,
+  EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope,
   type EqBandType,
 } from '../../../shared/eqBands';
-import { clampEqFreq, writeBandStages } from '../../../shared/eqMath';
+import { clampEqFreq, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
 
 /** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
 export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
@@ -12,6 +12,8 @@ export const EQ_Q_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) 
 /** TODO 2.4 C2: Filtertyp `type0`…`type11` (eqMath-Typ) und Steilheit `slope0`…`slope11` (12/24/36/48). */
 export const EQ_TYPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `type${i}`));
 export const EQ_SLOPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `slope${i}`));
+/** TODO 2.4 C3: Kanalmodus `channel0`…`channel11` (stereo/mid/side/left/right). */
+export const EQ_CHANNEL_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `channel${i}`));
 /** TODO 2.4 B3: Vorpegel vor den Bändern (dB, −24…0), wie `master-eq-bands.preampDb`. */
 export const EQ_PREAMP_PARAM = 'preamp';
 
@@ -49,6 +51,9 @@ export class EqPluginAdapter extends BasePluginAdapter {
   private readonly curType: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private readonly curSlope = new Int32Array(EQ_BAND_COUNT).fill(12);
   private readonly stages = new Uint8Array(EQ_BAND_COUNT).fill(1);
+  /** TODO 2.4 C3: Kanalmodus-Code je Band (0 = Stereo) und Scratch für L/R. */
+  private readonly curChannel = new Uint8Array(EQ_BAND_COUNT);
+  private readonly pair = new Float64Array(2);
   private coeffSampleRate = 0;
 
   /**
@@ -72,8 +77,13 @@ export class EqPluginAdapter extends BasePluginAdapter {
       const rawType = this.parameters[EQ_TYPE_PARAMS[i]];
       const type: EqBandType = isEqBandType(rawType) ? rawType : EQ_BANDS[i].type;
       const slope = sanitizeEqSlope(this.parameters[EQ_SLOPE_PARAMS[i]]);
-      // Gain ≠ 0 oder vom Standard abweichender Typ/Steilheit aktiviert die Kette.
-      if (g !== 0 || type !== EQ_BANDS[i].type || slope !== 12) active = true;
+      const chCode = eqChannelCode(sanitizeEqChannelMode(this.parameters[EQ_CHANNEL_PARAMS[i]]));
+      if (chCode !== this.curChannel[i]) {
+        for (const z of this.state2[i]) z.fill(0);
+        this.curChannel[i] = chCode;
+      }
+      // Gain ≠ 0 oder vom Standard abweichender Typ/Steilheit/Kanalmodus aktiviert die Kette.
+      if (g !== 0 || type !== EQ_BANDS[i].type || slope !== 12 || chCode !== EQ_CH_STEREO) active = true;
       if (g !== this.curGain[i] || q !== this.curQ[i] || type !== this.curType[i] || slope !== this.curSlope[i]) {
         if (type !== this.curType[i] || slope !== this.curSlope[i]) {
           for (const z of this.state2[i]) z.fill(0);
@@ -111,12 +121,18 @@ export class EqPluginAdapter extends BasePluginAdapter {
         return grown;
       }));
     }
-    for (let c = 0; c < channels; c++) {
+    // TODO 2.4 C3: L/R paarweise, sobald ein Band nicht Stereo ist (shared/eqMath);
+    // sonst der bisherige Pfad (Stereo bit-identisch).
+    let paired = false;
+    if (channels >= 2) for (let b = 0; b < EQ_BAND_COUNT; b++) if (this.curChannel[b] !== EQ_CH_STEREO) { paired = true; break; }
+    if (paired) this.processPair(block.channels[0], block.channels[1], preamp);
+    for (let c = paired ? 2 : 0; c < channels; c++) {
       const channel = block.channels[c];
       const k = 2 * c;
       for (let n = 0; n < channel.length; n++) {
         let s = preamp === 1 ? channel[n] : channel[n] * preamp;
         for (let b = 0; b < EQ_BAND_COUNT; b++) {
+          if (paired && this.curChannel[b] !== EQ_CH_STEREO) continue;
           const nStages = this.stages[b];
           for (let st = 0; st < nStages; st++) {
             const co = this.coeffs[b][st];
@@ -135,11 +151,48 @@ export class EqPluginAdapter extends BasePluginAdapter {
     return block;
   }
 
+  /** Eine DF2T-Stufe (identisch zur Kanalschleife in `onProcess`). */
+  private static df2t(co: Float64Array, z: Float64Array, k: number, s: number): number {
+    const y = co[0] * s + z[k];
+    const z0 = co[1] * s - co[3] * y + z[k + 1];
+    const z1 = co[2] * s - co[4] * y;
+    z[k] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
+    z[k + 1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
+    return y;
+  }
+
+  /** TODO 2.4 C3: Kanäle 0/1 paarweise (Mid/Side/Links/Rechts je Band). Allokationsfrei. */
+  private processPair(left: Float32Array, right: Float32Array, preamp: number): void {
+    const len = Math.min(left.length, right.length);
+    const pair = this.pair;
+    for (let n = 0; n < len; n++) {
+      let l = preamp === 1 ? left[n] : left[n] * preamp;
+      let r = preamp === 1 ? right[n] : right[n] * preamp;
+      for (let b = 0; b < EQ_BAND_COUNT; b++) {
+        const nStages = this.stages[b];
+        const code = this.curChannel[b];
+        if (code === EQ_CH_STEREO) {
+          for (let st = 0; st < nStages; st++) l = EqPluginAdapter.df2t(this.coeffs[b][st], this.state2[b][st], 0, l);
+          for (let st = 0; st < nStages; st++) r = EqPluginAdapter.df2t(this.coeffs[b][st], this.state2[b][st], 2, r);
+        } else {
+          const k = code === EQ_CH_RIGHT ? 2 : 0;
+          let x = eqChannelIn(code, l, r);
+          for (let st = 0; st < nStages; st++) x = EqPluginAdapter.df2t(this.coeffs[b][st], this.state2[b][st], k, x);
+          eqChannelOut(code, l, r, x, pair);
+          l = pair[0];
+          r = pair[1];
+        }
+      }
+      left[n] = Number.isFinite(l) ? l : 0;
+      right[n] = Number.isFinite(r) ? r : 0;
+    }
+  }
+
   protected override onParameter(parameter: PluginParameterValue): void {
     // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
     if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power'
       && parameter.name !== EQ_PREAMP_PARAM && !EQ_TYPE_PARAMS.includes(parameter.name)
-      && !EQ_SLOPE_PARAMS.includes(parameter.name)) return;
+      && !EQ_SLOPE_PARAMS.includes(parameter.name) && !EQ_CHANNEL_PARAMS.includes(parameter.name)) return;
     const on = this.parameters['power'] !== false;
     const bands = EQ_BANDS.map((d, i) => ({
       freq: d.freq,
@@ -153,7 +206,9 @@ export class EqPluginAdapter extends BasePluginAdapter {
       return on && isEqBandType(t) ? t : d.type;
     });
     const slopes = EQ_BANDS.map((_d, i) => (on ? sanitizeEqSlope(this.parameters[EQ_SLOPE_PARAMS[i]]) : 12));
-    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes });
+    // TODO 2.4 C3: Kanalmodus je Band (Bypass = Stereo).
+    const channels = EQ_BANDS.map((_d, i) => (on ? sanitizeEqChannelMode(this.parameters[EQ_CHANNEL_PARAMS[i]]) : 'stereo'));
+    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes, channels });
   }
 
   protected override async onCommand(command: {

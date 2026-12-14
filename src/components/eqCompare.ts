@@ -7,7 +7,7 @@
  * (`audioEngine.setEqCompare`) – nie der gespeicherte Vorpegel `preampDb`,
  * nie Teil der Session-Settings, nie im Backend-Main.
  */
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
 
 /** Grenze des Lautheitsausgleichs (dB). */
 export const EQ_COMPARE_MAX_DB = 12;
@@ -74,22 +74,30 @@ export function eqSessionSettings(s: {
   ab: { slot: EqAbSlot; other: EqAbStore | null };
   /** TODO 2.4 C2: Typ/Steilheit je Band (12 Einträge). */
   types?: string[]; slopes?: number[];
+  /** TODO 2.4 C3: Kanalmodus je Band (stereo/mid/side/left/right). */
+  channels?: string[];
   /** TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0); fehlend/0 = keiner. */
   safeStartDb?: number;
 }): {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: EqAbStore | null };
-  types?: string[]; slopes?: number[]; safeStartDb?: number;
+  types?: string[]; slopes?: number[]; channels?: string[]; safeStartDb?: number;
 } {
   const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
   if (s.types) out.types = s.types;
   if (s.slopes) out.slopes = s.slopes;
+  if (s.channels) out.channels = s.channels;
   if (s.safeStartDb) out.safeStartDb = s.safeStartDb;
   return out;
 }
 
 /** TODO 2.4 C2 Rest: geparkter A/B-Slot mit Gains, Q, Filtertyp und Steilheit je Band. */
-export type EqAbStore = { gains: number[]; qs: number[]; types: EqBandType[]; slopes: number[] };
+export type EqAbStore = { gains: number[]; qs: number[]; types: EqBandType[]; slopes: number[]; channels: EqChannelMode[] };
+
+/** TODO 2.4 C3: Kanalmodi aus der Session prüfen; fehlend (alte Slots) = Stereo. */
+export function eqAbChannels(v: unknown): EqChannelMode[] {
+  return EQ_BANDS.map((_, i) => sanitizeEqChannelMode(Array.isArray(v) && v.length === EQ_BAND_COUNT ? v[i] : undefined));
+}
 
 /** Typen aus der Session prüfen; fehlend (alte Slots) oder ungültig = SSOT-Standard. */
 export function eqAbTypes(v: unknown): EqBandType[] {

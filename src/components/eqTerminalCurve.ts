@@ -5,7 +5,7 @@
  * denselben RBJ-Biquads wie Engine und Bounce-Adapter (`shared/eqMath.ts`,
  * Bänder aus `shared/eqBands.ts`). Der Vorpegel wirkt frequenzunabhängig.
  */
-import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType } from '../../shared/eqBands';
+import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
 import { chainResponseDb, eqSafeStartDb, recommendPreamp, type EqBandParams } from '../../shared/eqMath';
 
 /** Abtastrate der Anzeige (Kurvenform; Engine-Rate kann abweichen). */
@@ -67,6 +67,8 @@ export function eqTerminalPreampSuggestion(
 export interface EqForeignLoad {
   gains: number[]; qs: number[]; preampDb: number;
   types: EqBandType[]; slopes: number[];
+  /** TODO 2.4 C3: Kanalmodus je Band (fehlend = Stereo). */
+  channels: EqChannelMode[];
   /** ≤ 0 dB; 0 = normal laden, sonst Sicherheitsstart bis zur Halterbestätigung. */
   safeStartDb: number;
 }
@@ -78,7 +80,7 @@ export interface EqForeignLoad {
  */
 export function eqForeignLoad(raw: unknown, sampleRate = EQ_CURVE_SAMPLE_RATE): EqForeignLoad | null {
   if (!raw || typeof raw !== 'object') return null;
-  const r = raw as { gains?: unknown; qs?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown };
+  const r = raw as { gains?: unknown; qs?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown; channels?: unknown };
   if (!Array.isArray(r.gains) || r.gains.length !== EQ_BANDS.length) return null;
   const gains = EQ_BANDS.map((_, i) => {
     const g = Number((r.gains as unknown[])[i]);
@@ -93,7 +95,8 @@ export function eqForeignLoad(raw: unknown, sampleRate = EQ_CURVE_SAMPLE_RATE): 
     return isEqBandType(t) ? t : b.type;
   });
   const slopes = EQ_BANDS.map((_, i) => sanitizeEqSlope(Array.isArray(r.slopes) ? r.slopes[i] : undefined));
+  const channels = EQ_BANDS.map((_, i) => sanitizeEqChannelMode(Array.isArray(r.channels) && r.channels.length === EQ_BANDS.length ? r.channels[i] : undefined));
   const preampDb = sanitizeEqPreampDb(r.preampDb);
   const { safeStartDb } = eqSafeStartDb(eqTerminalBands(gains, qs, { types, slopes }), preampDb, sampleRate);
-  return { gains, qs, preampDb, types, slopes, safeStartDb };
+  return { gains, qs, preampDb, types, slopes, channels, safeStartDb };
 }

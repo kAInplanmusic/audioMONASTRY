@@ -8,11 +8,11 @@ import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import {
-  EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
-  sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType,
+  EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CHANNEL_MODES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
+  sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType, type EqChannelMode,
 } from '../../shared/eqBands';
 import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
-import { EqLevelMatch, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
+import { EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
@@ -67,9 +67,16 @@ const toTypes = (v: unknown): EqBandType[] =>
   (Array.isArray(v) && v.length === BAND_COUNT ? v.map((t, i) => (isEqBandType(t) ? t : DEFAULT_TYPES[i])) : DEFAULT_TYPES);
 const toSlopes = (v: unknown): number[] =>
   (Array.isArray(v) && v.length === BAND_COUNT ? v.map((x) => sanitizeEqSlope(x)) : DEFAULT_SLOPES);
-type Shapes = { types: EqBandType[]; slopes: number[] };
-/** Bypass/FLAT: SSOT-Standardtypen und 12 dB/Okt. */
-const BYPASS_SHAPES: Shapes = { types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES };
+/** TODO 2.4 C3: Kanalmodus je Band (Standard Stereo). */
+const DEFAULT_CHANNELS: EqChannelMode[] = BANDS.map(() => 'stereo');
+const toChannels = (v: unknown): EqChannelMode[] => eqAbChannels(v);
+const CHANNEL_LABEL: Record<EqChannelMode, string> = { stereo: 'S', mid: 'M', side: 'Si', left: 'L', right: 'R' };
+const CHANNEL_TITLE: Record<EqChannelMode, string> = {
+  stereo: 'Stereo (L und R)', mid: 'Mitte (L+R)/2', side: 'Seite (L−R)/2', left: 'nur links', right: 'nur rechts',
+};
+type Shapes = { types: EqBandType[]; slopes: number[]; channels: EqChannelMode[] };
+/** Bypass/FLAT: SSOT-Standardtypen, 12 dB/Okt., Stereo. */
+const BYPASS_SHAPES: Shapes = { types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES, channels: DEFAULT_CHANNELS };
 
 // ---------------------------------------------------------------------------
 // Kurven-Geometrie
@@ -178,20 +185,20 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [loadedEqState] = useState(() => {
     try {
       const parsed = readPluginSettings<{
-        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; safeStartDb?: number; types?: unknown; slopes?: unknown;
-        ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
+        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; safeStartDb?: number; types?: unknown; slopes?: unknown; channels?: unknown;
+        ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown; channels?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
         const gains = toGains(parsed.gains);
         const qs = toQs(parsed.qs);
         const o = parsed.ab?.other;
         const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
-          ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes) } : null;
+          ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes), channels: eqAbChannels(o.channels) } : null;
         const slot: 'A' | 'B' = parsed.ab?.slot === 'B' ? 'B' : 'A';
         return {
           gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
           preampDb: sanitizeEqPreampDb(parsed.preampDb), safeStartDb: sanitizeEqSafeStartDb(parsed.safeStartDb),
-          types: toTypes(parsed.types), slopes: toSlopes(parsed.slopes),
+          types: toTypes(parsed.types), slopes: toSlopes(parsed.slopes), channels: toChannels(parsed.channels),
         };
       }
     } catch { /* ignore */ }
@@ -208,6 +215,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // TODO 2.4 C2: Filtertyp und Steilheit je Band (Stand in der Session).
   const [shapes, setShapes] = useState<Shapes>({
     types: loadedEqState?.types ?? DEFAULT_TYPES, slopes: loadedEqState?.slopes ?? DEFAULT_SLOPES,
+    channels: loadedEqState?.channels ?? DEFAULT_CHANNELS,
   });
   /** Aktueller Typ-/Steilheitsstand für `pushEq` (Handler laufen vor dem Re-Render). */
   const shapesRef = useRef<Shapes>(shapes);
@@ -232,6 +240,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       })),
       types: sh.types,
       slopes: sh.slopes,
+      channels: sh.channels,
     });
   };
 
@@ -254,18 +263,18 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
-    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; safeStartDb?: unknown; types?: unknown; slopes?: unknown;
-    ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
+    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; safeStartDb?: unknown; types?: unknown; slopes?: unknown; channels?: unknown;
+    ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown; channels?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
     const qs = toQs(s.qs);
     const nextPower = typeof s.power === 'boolean' ? s.power : true;
     const o = s.ab?.other;
     const other: AbStore | null = o && isBandArray(o.gains) && isBandArray(o.qs)
-      ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes) } : null;
+      ? { gains: toGains(o.gains), qs: toQs(o.qs), types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes), channels: eqAbChannels(o.channels) } : null;
     const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
     const nextPreamp = sanitizeEqPreampDb(s.preampDb);
-    const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes) };
+    const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes), channels: toChannels(s.channels) };
     const nextSafe = sanitizeEqSafeStartDb(s.safeStartDb);
     appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, safeStartDb: nextSafe, ab: { slot, other }, ...nextShapes });
     safeStartRef.current = nextSafe;
@@ -290,7 +299,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
     // TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo gehören nie in die Settings.
     writePluginSettings('eq', eqSessionSettings({
-      gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes,
+      gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes, channels: shapes.channels,
     }));
   }, [gainValues, qValues, power, preampDb, safeStartDb, abSlot, abOther, shapes]);
 
@@ -356,7 +365,17 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     const next: Shapes = {
       types: shapesRef.current.types.map((t, i) => (i === idx ? type : t)),
       slopes: shapesRef.current.slopes.map((x, i) => (i === idx ? sanitizeEqSlope(slope) : x)),
+      channels: shapesRef.current.channels,
     };
+    shapesRef.current = next;
+    setShapes(next);
+    pushEq(gainValues, qValues, preampDb, next);
+  };
+
+  /** TODO 2.4 C3: Kanalmodus eines Bands setzen (nur Halter, EQ an). */
+  const handleChannelChange = (idx: number, mode: EqChannelMode) => {
+    if (!isHolder || !power) return;
+    const next: Shapes = { ...shapesRef.current, channels: shapesRef.current.channels.map((c, i) => (i === idx ? mode : c)) };
     shapesRef.current = next;
     setShapes(next);
     pushEq(gainValues, qValues, preampDb, next);
@@ -394,7 +413,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     let load;
     try { load = eqForeignLoad(JSON.parse(await file.text())); } catch { load = null; }
     if (!load) return;
-    const nextShapes: Shapes = { types: load.types, slopes: load.slopes };
+    const nextShapes: Shapes = { types: load.types, slopes: load.slopes, channels: load.channels };
     safeStartRef.current = load.safeStartDb;
     setSafeStartDb(load.safeStartDb);
     shapesRef.current = nextShapes;
@@ -435,7 +454,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     if (slot === abSlot || !power || !isHolder) return;
     // TODO 2.4 C2 Rest: Typ und Steilheit wandern mit Gains/Q in den Slot.
     const { park, load } = swapEqAbSlots({ gains: gainValues, qs: qValues, ...shapesRef.current }, abOther);
-    const nextShapes: Shapes = { types: load.types, slopes: load.slopes };
+    const nextShapes: Shapes = { types: load.types, slopes: load.slopes, channels: load.channels };
     setAbOther(park);
     setAbSlot(slot);
     setGainValues(load.gains);
@@ -594,6 +613,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const faderOff = lockedByOther || !power;
   const selType = shapes.types[sel];
   const selSlope = shapes.slopes[sel];
+  const selChannel = shapes.channels[sel];
   const shapeOff = !isHolder || !power;
 
   return (
@@ -682,6 +702,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
               {EQ_CUT_SLOPES.map((x) => <option key={x} value={x}>{x} dB/Okt.</option>)}
             </select>
           )}
+        </div>
+        <div className="am-eqrow" role="group" aria-label="Kanalmodus des Bands">
+          {EQ_CHANNEL_MODES.map((m) => (
+            <button key={m} type="button" className={`am-btn${selChannel === m ? ' am-on' : ''}`} aria-pressed={selChannel === m}
+              disabled={shapeOff} title={`${CHANNEL_TITLE[m]} (nur Halter)`} onClick={() => handleChannelChange(sel, m)}>
+              {CHANNEL_LABEL[m]}
+            </button>
+          ))}
         </div>
         <div className="am-knobs">
           <AmKnob value={gainValues[sel]} min={-12} max={12} def={0} unit="db" label="Gain dB"

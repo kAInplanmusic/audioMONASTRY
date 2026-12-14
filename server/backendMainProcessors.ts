@@ -9,7 +9,7 @@ import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, sanitizeEqBandShapes, type EqBandDefault, type EqBandType } from '../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -69,6 +69,8 @@ export class BackendMainProcessors {
   private readonly mainEqGains = new Float64Array(EQ_BAND_COUNT);
   private readonly masterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
+  /** TODO 2.4 C3: Kanalmodus je Band (eqMONK `channels`). */
+  private readonly masterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
   private signatures = new Map<ProcessorPlugin, string>();
   private frames = 0;
   private scratchLength = -1;
@@ -273,9 +275,11 @@ export class BackendMainProcessors {
     if (!sanitizeEqBandShapes(main.types, main.slopes, this.masterEqTypes, this.masterEqSlopes)) {
       sanitizeEqBandShapes(null, null, this.masterEqTypes, this.masterEqSlopes);
     }
+    if (!sanitizeEqChannelModes(main.channels, this.masterEqChannels)) sanitizeEqChannelModes(null, this.masterEqChannels);
     let shaped = false, boosted = false;
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
-      if (this.masterEqTypes[i] !== MASTER_EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE) shaped = true;
+      if (this.masterEqTypes[i] !== MASTER_EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE
+        || this.masterEqChannels[i] !== 'stereo') shaped = true;
       if (bandGains[i] !== 0) boosted = true;
     }
     const eqEngaged = Boolean(eqConfig?.active) && main.power !== false && (shaped || preampDb !== 0 || boosted);
@@ -286,6 +290,7 @@ export class BackendMainProcessors {
       for (let i = 0; i < n; i++) { this.masterEqBus[0][i] = dry[0][i]; this.masterEqBus[1][i] = dry[1][i]; }
       for (let index = 0; index < EQ_BAND_COUNT; index++) {
         this.masterEq.setBandShape(index, this.masterEqTypes[index], this.masterEqSlopes[index]);
+        this.masterEq.setBandChannel(index, this.masterEqChannels[index]);
         this.masterEq.setBandQ(index, qs[index]);
         this.masterEq.setBandGain(`b${index}`, bandGains[index]);
       }

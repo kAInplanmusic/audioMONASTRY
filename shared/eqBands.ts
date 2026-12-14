@@ -95,6 +95,39 @@ export function sanitizeEqBandShapes(
   return true;
 }
 
+/**
+ * TODO 2.4 C3: Kanalmodus je Band. `stereo` (Standard) filtert L und R getrennt
+ * wie bisher; `mid`/`side` filtern nur M = (L+R)/2 bzw. S = (L−R)/2,
+ * `left`/`right` nur einen Kanal. Rechnung: `shared/eqMath.ts` (`eqChannelIn`/`eqChannelOut`).
+ */
+export type EqChannelMode = 'stereo' | 'mid' | 'side' | 'left' | 'right';
+
+/** Reihenfolge = Code im Audio-Pfad (0 = stereo) und Auswahlliste der Oberfläche. */
+export const EQ_CHANNEL_MODES: readonly EqChannelMode[] = Object.freeze(['stereo', 'mid', 'side', 'left', 'right'] as EqChannelMode[]);
+export const EQ_DEFAULT_CHANNEL_MODE: EqChannelMode = 'stereo';
+
+export function isEqChannelMode(v: unknown): v is EqChannelMode {
+  return typeof v === 'string' && (EQ_CHANNEL_MODES as readonly string[]).includes(v);
+}
+
+/** Kanalmodus prüfen; ungültig = `stereo`. */
+export function sanitizeEqChannelMode(v: unknown): EqChannelMode {
+  return isEqChannelMode(v) ? v : EQ_DEFAULT_CHANNEL_MODE;
+}
+
+/**
+ * Kanalmodi aller 12 Bänder nach `out` schreiben. Fehlende Liste = alle `stereo`,
+ * ungültige Einzelwerte = `stereo`, falsche Länge = `false` (Ausgabe unverändert).
+ * Allokationsfrei.
+ */
+export function sanitizeEqChannelModes(modes: unknown, out: { length: number; [i: number]: EqChannelMode }): boolean {
+  const m = modes == null ? null : (modes as ArrayLike<unknown>);
+  if (m && (typeof m !== 'object' || m.length !== EQ_BAND_COUNT)) return false;
+  if (out.length < EQ_BAND_COUNT) return false;
+  for (let i = 0; i < EQ_BAND_COUNT; i++) out[i] = sanitizeEqChannelMode(m ? m[i] : undefined);
+  return true;
+}
+
 export interface EqBandDefault {
   readonly freq: number;
   readonly q: number;

@@ -71,7 +71,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandType } from '../../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 
 /** TODO 2.6 I2: Count-in-Meldung des Prozessors (Frames = hörbarer Frame). */
@@ -256,6 +256,8 @@ export class V2LiveSink {
   /** TODO 2.4 C2: Typ/Steilheit je Band (fehlend im Aufruf = bisheriger Stand). */
   private lastMasterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
   private lastMasterEqSlopes: number[] = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
+  /** TODO 2.4 C3: Kanalmodus je Band (fehlend im Aufruf = bisheriger Stand). */
+  private lastMasterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
   private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
@@ -622,6 +624,7 @@ export class V2LiveSink {
     preampDb?: number,
     types?: ArrayLike<unknown> | null,
     slopes?: ArrayLike<unknown> | null,
+    channels?: ArrayLike<unknown> | null,
   ): boolean {
     const next = new Array<number>(EQ_BAND_COUNT);
     if (!sanitizeEqBandGains(gains, next)) return false;
@@ -633,12 +636,18 @@ export class V2LiveSink {
       this.lastMasterEqTypes = nextTypes;
       this.lastMasterEqSlopes = nextSlopes;
     }
+    if (channels != null) {
+      const nextChannels = this.lastMasterEqChannels.slice();
+      if (!sanitizeEqChannelModes(channels, nextChannels)) return false;
+      this.lastMasterEqChannels = nextChannels;
+    }
     this.lastMasterEqBands = next;
     // TODO 2.4 B3: Vorpegel; fehlend = bisheriger Stand.
     if (preampDb !== undefined) this.lastMasterEqPreampDb = sanitizeEqPreampDb(preampDb);
     return this.post({
       type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb,
       types: this.lastMasterEqTypes.slice(), slopes: this.lastMasterEqSlopes.slice(),
+      channels: this.lastMasterEqChannels.slice(),
     });
   }
 

@@ -1740,6 +1740,8 @@ class AudioEngine {
       sanitizeEqPreampDb(params?.preampDb),
       Array.isArray(params?.types) ? params.types : undefined,
       Array.isArray(params?.slopes) ? params.slopes : undefined,
+      // TODO 2.4 C3: Kanalmodus je Band (eqMONK `channels`), sonst unverändert.
+      Array.isArray(params?.channels) ? params.channels : undefined,
     );
   }
   /** TODO 2.4 C1: pegelgleicher A/B-Vergleich bzw. Delta-Solo im lokalen Monitor. */
