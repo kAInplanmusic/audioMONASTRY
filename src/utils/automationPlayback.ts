@@ -20,7 +20,7 @@ export function startAutomationPlayback(): void {
     pluginIds: knownPluginSettingsIds,
     readSettings: (id) => readPluginSettings<Record<string, unknown>>(id),
     isWriter: isPluginSettingsHolder,
-    applyLocal: applyAutomationSettings,
+    applyLocal: (id, settings, automated) => applyAutomationSettings(id, settings, automated),
     send: (id) => flushPluginSettings(id),
   });
   globalThis.setInterval(() => engine.tick(performance.now()), AUTOMATION_TICK_MS);

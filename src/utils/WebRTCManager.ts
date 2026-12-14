@@ -1173,8 +1173,9 @@ class WebRTCManager {
     }
   }
 
-  public sendPluginSettings(pluginId: string, settings: Record<string, unknown>, generation?: string | null): void {
-    this.socket?.emit('plugin-settings', { pluginId, settings, delegationGeneration: generation === undefined ? this.delegationExecution.get(pluginId)?.generationId : generation });
+  public sendPluginSettings(pluginId: string, settings: Record<string, unknown>, generation?: string | null, automatedValues?: Record<string, number>): void {
+    this.socket?.emit('plugin-settings', { pluginId, settings, delegationGeneration: generation === undefined ? this.delegationExecution.get(pluginId)?.generationId : generation,
+      ...(automatedValues ? { automatedValues } : {}) });
   }
 
   /** Beständige Plugins: gespeicherte Stände anderer Halter empfangen. */

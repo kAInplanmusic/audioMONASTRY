@@ -8,6 +8,16 @@
  * Session gesichert und steht dem nächsten Halter und nach Reconnect wieder
  * zur Verfügung. Nichts auf dem Gerät.
  *
+ * Zeitbasis je Lane (`automation.playback[laneId].timeBase`):
+ *   - `'step'`  (neu, Standard bei „Automation übernehmen“): Punktzeiten und
+ *     Länge in 16teln. Das Feld heißt aus Kompatibilität weiter `timeSec`.
+ *     Tempowechsel verschieben nichts, die Lane bleibt auf dem Raster.
+ *   - `'sec'` (Altbestand): Sekunden. Mit gespeichertem `bpm` werden die
+ *     Sekunden bei diesem Tempo in 16tel umgerechnet (gleiches Ergebnis wie
+ *     eine Step-Lane); `migrateAutomation` schreibt sie beim nächsten Ändern
+ *     als Step-Lane. Ohne gespeichertes `bpm` bleibt das bisherige Verhalten
+ *     (Sekunden beim aktuellen Tempo) – die Aufnahme-BPM ist unbekannt.
+ *
  * Reines Modul (keine Socket-/DOM-Zugriffe), testbar.
  */
 import { AutomationTimeline, type AutomationLane, type AutomationCurve } from '../audio/state/automationTimeline';
@@ -39,8 +49,10 @@ export function timelineFromSettings(settings: unknown): AutomationTimeline {
   return timeline;
 }
 
-/** Wiedergabe-Angaben je Lane: an/aus und absolute 16tel-Position von Lane-Zeit 0. */
-export interface LanePlaybackMeta { enabled: boolean; startStep: number }
+export type LaneTimeBase = 'step' | 'sec';
+
+/** Wiedergabe-Angaben je Lane: an/aus, absolute 16tel-Position von Lane-Zeit 0, Zeitbasis. */
+export interface LanePlaybackMeta { enabled: boolean; startStep: number; timeBase?: LaneTimeBase; bpm?: number }
 export type AutomationSectionValue = { lanes: AutomationLane[]; playback: Record<string, LanePlaybackMeta> };
 
 /** Gespeicherte Wiedergabe-Angaben (`automation.playback`); fehlend = an, Start 0. */
@@ -50,9 +62,46 @@ export function playbackMeta(settings: unknown): Record<string, LanePlaybackMeta
   const out: Record<string, LanePlaybackMeta> = {};
   for (const [id, v] of Object.entries(raw).slice(0, MAX_SESSION_LANES)) {
     if (!isObj(v)) continue;
-    out[id] = { enabled: v.enabled !== false, startStep: fin(v.startStep) && v.startStep >= 0 ? v.startStep : 0 };
+    const m: LanePlaybackMeta = { enabled: v.enabled !== false, startStep: fin(v.startStep) && v.startStep >= 0 ? v.startStep : 0 };
+    if (v.timeBase === 'step') m.timeBase = 'step';
+    else if (fin(v.bpm) && v.bpm > 0) m.bpm = v.bpm;
+    out[id] = m;
   }
   return out;
+}
+
+/** 16tel je Sekunde bei `bpm` (4 16tel je Schlag). */
+const stepsPerSec = (bpm: number): number => (bpm * STEPS_PER_BAR) / 4 / 60;
+
+/**
+ * Lane-Zeit (in der Einheit der Lane) an einer Transportposition. `clockBpm`
+ * nur für Alt-Lanes ohne gespeichertes Tempo (bisheriges Verhalten).
+ */
+export function laneTimeAt(meta: LanePlaybackMeta, step: number, clockBpm: number): number {
+  const rel = step - meta.startStep;
+  if (meta.timeBase === 'step') return rel;
+  const bpm = meta.bpm && meta.bpm > 0 ? meta.bpm : clockBpm;
+  return rel / stepsPerSec(bpm);
+}
+
+/**
+ * Alt-Lanes in Sekunden mit gespeichertem Tempo in 16tel umrechnen. Lanes ohne
+ * Tempo bleiben unverändert (`'sec'`, aktuelles Tempo).
+ */
+export function migrateAutomation(settings: unknown): { timeline: AutomationTimeline; meta: Record<string, LanePlaybackMeta> } {
+  const timeline = timelineFromSettings(settings);
+  const meta = playbackMeta(settings);
+  for (const lane of timeline.listLanes()) {
+    const m = meta[lane.id];
+    if (!m || m.timeBase === 'step' || !m.bpm) continue;
+    const k = stepsPerSec(m.bpm);
+    const points = lane.points.map((p) => ({ ...p, timeSec: p.timeSec * k }));
+    timeline.clearPoints(lane.id);
+    timeline.addPoints(lane.id, points);
+    timeline.setLength(lane.id, lane.lengthSec * k);
+    meta[lane.id] = { enabled: m.enabled, startStep: m.startStep, timeBase: 'step' };
+  }
+  return { timeline, meta };
 }
 
 /** Bereichsinhalt für `writePluginSettings(id, …, { section: 'automation' })`. */
@@ -63,20 +112,25 @@ export function automationSection(timeline: AutomationTimeline, meta: Record<str
   return { lanes, playback };
 }
 
-/** Erfasste Lane in den gespeicherten Plugin-Stand übernehmen → neuer Bereich. */
-export function mergeCapturedLane(settings: unknown, lane: AutomationLane, startStep = 0): AutomationSectionValue {
-  const timeline = timelineFromSettings(settings);
+/**
+ * Erfasste Lane in den gespeicherten Plugin-Stand übernehmen → neuer Bereich.
+ * `timing.timeBase` kommt vom Server (`'step'`); fehlt sie, ist die Lane in
+ * Sekunden (mit `timing.bpm`, falls bekannt).
+ */
+export function mergeCapturedLane(settings: unknown, lane: AutomationLane, startStep = 0, timing: { timeBase?: unknown; bpm?: unknown } = {}): AutomationSectionValue {
+  const { timeline, meta } = migrateAutomation(settings);
   const id = importCapturedLane(timeline, lane);
-  const meta = playbackMeta(settings);
-  meta[id] = { enabled: true, startStep: fin(startStep) && startStep >= 0 ? startStep : 0 };
+  const m: LanePlaybackMeta = { enabled: true, startStep: fin(startStep) && startStep >= 0 ? startStep : 0 };
+  if (timing.timeBase === 'step') m.timeBase = 'step';
+  else if (fin(timing.bpm) && timing.bpm > 0) m.bpm = timing.bpm;
+  meta[id] = m;
   return automationSection(timeline, meta);
 }
 
 /** Lane an/aus schalten → neuer Bereich (unbekannte Lane: null). */
 export function setLaneEnabled(settings: unknown, laneId: string, enabled: boolean): AutomationSectionValue | null {
-  const timeline = timelineFromSettings(settings);
+  const { timeline, meta } = migrateAutomation(settings);
   if (!timeline.getLane(laneId)) return null;
-  const meta = playbackMeta(settings);
   meta[laneId] = { ...(meta[laneId] ?? { startStep: 0 }), enabled };
   return automationSection(timeline, meta);
 }
@@ -88,6 +142,21 @@ export function setLaneEnabled(settings: unknown, laneId: string, enabled: boole
 export function preserveAutomationSettings(next: object, previous: Record<string, unknown> | null): object {
   if (Object.hasOwn(next, AUTOMATION_SECTION) || !previous || !(AUTOMATION_SECTION in previous)) return next;
   return { ...next, [AUTOMATION_SECTION]: previous[AUTOMATION_SECTION] };
+}
+
+/** Parameterpfade aktiver Lanes (Empfänger-Glättung). */
+export function automatedParameterPaths(settings: unknown): string[] {
+  const section = isObj(settings) ? settings[AUTOMATION_SECTION] : null;
+  if (!isObj(section) || !Array.isArray(section.lanes)) return [];
+  const meta = playbackMeta(settings);
+  const out = new Set<string>();
+  for (const raw of section.lanes.slice(0, MAX_SESSION_LANES)) {
+    if (!isObj(raw) || typeof raw.parameterId !== 'string' || !raw.parameterId) continue;
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    if (meta[id]?.enabled === false) continue;
+    out.add(raw.parameterId);
+  }
+  return [...out];
 }
 
 /** Numerische Parameter eines Plugin-Stands (Pfad mit Punkten, wie der Capture-Ring). */

@@ -6,7 +6,9 @@
  * Schreibvorgänge werden nicht gemeldet – damit entsteht keine Schreibschleife.
  * Eigene Datei ohne Socket/Store, damit Tests den Store mocken können.
  */
-export type PluginSettingsListener = (settings: Record<string, unknown> | null) => void;
+/** `local`: Stand stammt aus der eigenen Automations-Wiedergabe (schon geglättet). */
+export interface PluginSettingsEventMeta { local?: boolean }
+export type PluginSettingsListener = (settings: Record<string, unknown> | null, meta?: PluginSettingsEventMeta) => void;
 
 const listeners = new Map<string, Set<PluginSettingsListener>>();
 
@@ -22,8 +24,8 @@ export function subscribePluginSettings(pluginId: string, listener: PluginSettin
   };
 }
 
-export function emitPluginSettings(pluginId: string, settings: Record<string, unknown> | null): void {
-  listeners.get(pluginId)?.forEach((listener) => listener(settings));
+export function emitPluginSettings(pluginId: string, settings: Record<string, unknown> | null, meta?: PluginSettingsEventMeta): void {
+  listeners.get(pluginId)?.forEach((listener) => listener(settings, meta));
 }
 
 /** Plugins mit aktivem Abo (für Snapshot/Reset). */

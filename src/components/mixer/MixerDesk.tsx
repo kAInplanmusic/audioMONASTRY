@@ -34,6 +34,7 @@ import { useMusicCatalog } from '../../data/musicCatalog';
 import { type AutoloadSong, clearAutoloadSong, loadAutoloadSong, saveAutoloadSong } from '../../core/session/autoloadSong';
 import { channelMapFromContract } from '../../plugins/pluginContract';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
+import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { usePluginManager } from '../../context/PluginManagerContext';
 import { useModuleState } from '../../context/ModuleStateContext';
 import { pluginModeOf, pluginOwnerOf } from '../../core/session/pluginMode';
@@ -268,6 +269,15 @@ export const MixerDesk = React.memo(function MixerDesk() {
   useEffect(() => {
     writePluginSettings('mixer', { desk: s });
   }, [s]);
+
+  // J4: Session-Stand live übernehmen (Automation, Undo/Redo). Der Halter gibt
+  // ihn an die lokale Engine; Main rendert Backend-Main aus dem Server-Stand.
+  useLivePluginSettings<Record<string, unknown>>('mixer', (desk) => {
+    const next = restoreState({ desk });
+    sRef.current = next;
+    setS(next);
+    if (webRTCManager.isMainOutOwner) { pushAll(next, stoppedRef.current); audioEngine.setMasterVolume(next.master); }
+  }, { section: 'desk' });
 
   // Halterwechsel, Transport, Tempo und ▶/■ der Plugins im UI-Takt nachziehen.
   const holderRef = useRef(false);

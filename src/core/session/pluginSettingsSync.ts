@@ -27,7 +27,11 @@ export interface PluginSettingsRecord {
 }
 
 export interface PluginSettingsTransport {
-  send(pluginId: string, settings: PluginSettings, generation?: string | null): void;
+  /**
+   * `automated`: von der Automations-Wiedergabe gesetzte Werte (Pfad → Wert);
+   * nur vorhanden, wenn der ausstehende Stand Wiedergabe-Werte enthält.
+   */
+  send(pluginId: string, settings: PluginSettings, generation?: string | null, automated?: Record<string, number>): void;
   /** Capture at write time: a delayed flush must retain a revoked generation. */
   getGeneration?(pluginId: string): string | null;
   /** Hält dieser Nutzer das Plugin gerade? Nur dann wird gesendet. */
@@ -42,7 +46,7 @@ const isPlainObject = (v: unknown): v is PluginSettings => !!v && typeof v === '
 
 export class PluginSettingsStore {
   private readonly records = new Map<string, PluginSettingsRecord>();
-  private readonly pending = new Map<string, { settings: PluginSettings; timer: unknown; generation?: string | null }>();
+  private readonly pending = new Map<string, { settings: PluginSettings; timer: unknown; generation?: string | null; automated?: Record<string, number> }>();
 
   constructor(private readonly transport: PluginSettingsTransport, private readonly debounceMs = PLUGIN_SETTINGS_DEBOUNCE_MS) {}
 
@@ -92,7 +96,7 @@ export class PluginSettingsStore {
    * meldet beim Öffnen oft den geladenen Stand zurück). Gesendet wird nur, wenn
    * dieser Nutzer das Plugin hält – eine versteckte Kopie schreibt nie.
    */
-  write(pluginId: string, settings: PluginSettings, section?: string): void {
+  write(pluginId: string, settings: PluginSettings, section?: string, meta?: { automated?: Record<string, number> }): void {
     if (!pluginId || !isPlainObject(settings)) return;
     if (!this.transport.isHolder(pluginId)) return;
     const current = this.records.get(pluginId);
@@ -108,7 +112,9 @@ export class PluginSettingsStore {
     const prev = this.pending.get(pluginId);
     if (prev) this.transport.clearTimer(prev.timer);
     const timer = this.transport.setTimer(() => this.flush(pluginId), this.debounceMs);
-    this.pending.set(pluginId, { settings: copy, timer, generation: this.transport.getGeneration?.(pluginId) });
+    // Wiedergabe-Werte bis zum Senden sammeln (Capture-Ausschluss am Server).
+    const automated = prev?.automated || meta?.automated ? { ...prev?.automated, ...meta?.automated } : undefined;
+    this.pending.set(pluginId, { settings: copy, timer, generation: this.transport.getGeneration?.(pluginId), ...(automated ? { automated } : {}) });
   }
 
   /** Ausstehenden Stand sofort senden (Verlassen, Übergabe, Seite schließen). */
@@ -117,7 +123,8 @@ export class PluginSettingsStore {
     if (!p) return;
     this.transport.clearTimer(p.timer);
     this.pending.delete(pluginId);
-    if (this.transport.getGeneration) this.transport.send(pluginId, p.settings, p.generation);
+    if (p.automated) this.transport.send(pluginId, p.settings, this.transport.getGeneration ? p.generation : undefined, p.automated);
+    else if (this.transport.getGeneration) this.transport.send(pluginId, p.settings, p.generation);
     else this.transport.send(pluginId, p.settings);
   }
 

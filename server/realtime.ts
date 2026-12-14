@@ -57,7 +57,7 @@ import {
 } from './socketLiveness.ts';
 import { resolveSfuAnnouncedIp } from './sfuNetwork.ts';
 import { normalizeSfuSignalingPath } from './webrtcConfig.ts';
-import { captureHolderWrite, commitCapturedAutomation } from '../src/core/automation/captureAutomation';
+import { captureHolderWrite, commitCapturedAutomation, sanitizeAutomatedValues } from '../src/core/automation/captureAutomation';
 import { parseSharedClock, SHARED_CLOCK_SECTION } from '../src/core/audio/live/sharedTransportClock';
 
 /**
@@ -1165,7 +1165,10 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const undoAfter = sessionRuntime.undoHistory.summary(pluginId);
         if (JSON.stringify(undoBefore) !== JSON.stringify(undoAfter)) io.to(`session:${roomId}`).emit('plugin-undo-state', undoAfter);
         // J4: Reglerbewegungen des Halters in den Capture-Ring (Transportzeit).
+        // `automatedValues` (Wiedergabe-Werte) schließt nur vom Erfassen aus –
+        // keine Berechtigungswirkung; Halter/Delegation ist oben geprüft.
         captureHolderWrite(sessionRuntime.captureAutomation, {
+          automated: sanitizeAutomatedValues((data as { automatedValues?: unknown } | null)?.automatedValues),
           pluginId, userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now),
           delegated: Boolean((data as any)?.delegationGeneration), before, after: result.entry.settings, serverMs: now,
           clock: parseSharedClock((sessionRuntime.session.getPluginSettings('mixer')?.settings as Record<string, unknown> | undefined)?.[SHARED_CLOCK_SECTION]),
