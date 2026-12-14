@@ -22,7 +22,7 @@ export const PLUGIN_COMMAND_CATALOG: Record<string, string> = {
   spatial: 'setup(id), mode(mode)',
   eq: 'automate, shift_gain(bands, deltaDb)',
   dsp: 'automate',
-  master: 'preset(preset), shift_gain(bands, deltaDb), status',
+  master: 'preset(preset), status',
   record: 'start, stop, status',
   ai: 'plan, status',
   perfor: 'mode(mode), reset, status',

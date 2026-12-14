@@ -60,7 +60,7 @@ function backendDb(gains: number[], preampDb: number, freq: number): number {
   const interleaved = new Float32Array(frames * 2);
   for (let i = 0; i < frames; i++) { interleaved[2 * i] = x[i]; interleaved[2 * i + 1] = x[i]; }
   const out = new Float32Array(frames * 2);
-  const snapshot = { master: { active: true, parameters: { gain: 1, bands: gains, preampDb }, epoch: 1 } };
+  const snapshot = { eq: { active: true, parameters: { main: { bands: gains, preampDb } }, epoch: 1 } };
   // 10-ms-Pakete wie im Backend-Main (R10); der Vorpegel rampt je Block.
   for (let start = 0; start < frames; start += BACKEND_PACKET) {
     const chunk = interleaved.slice(2 * start, 2 * (start + BACKEND_PACKET));

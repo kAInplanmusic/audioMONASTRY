@@ -17,7 +17,11 @@ const peak = (block: Float32Array) => {
   for (const v of block) if (Math.abs(v) > max) max = Math.abs(v);
   return max;
 };
-const masterOn = (parameters: Record<string, unknown>) => ({ master: { active: true, parameters, epoch: 1 } });
+// TODO 2.4 C2 Rest: die Bänder kommen aus eqMONK (`eq.parameters.main`), der Gain aus masterMONK.
+const masterOn = ({ gain, ...main }: Record<string, unknown>) => ({
+  master: { active: true, parameters: { gain }, epoch: 1 },
+  eq: { active: true, parameters: { main }, epoch: 1 },
+});
 
 describe('R16 master 12-band EQ in the backend sum', () => {
   it('publishes exactly twelve bands in ascending frequency order', () => {
@@ -27,10 +31,10 @@ describe('R16 master 12-band EQ in the backend sum', () => {
     expect(new Set(freqs).size).toBe(12);
   });
 
-  it('is a transparent bypass while the master module is off', () => {
+  it('is a transparent bypass while eqMONK is off', () => {
     const input = tone(1000);
     const dry = [...input.get('song')!];
-    const out = new BackendMainProcessors(SR).process(input, { master: { active: false, parameters: { bands: Array(12).fill(18) }, epoch: 1 } });
+    const out = new BackendMainProcessors(SR).process(input, { eq: { active: false, parameters: { main: { bands: Array(12).fill(18) } }, epoch: 1 } });
     expect([...out]).toEqual(dry);
   });
 
@@ -72,7 +76,7 @@ describe('R16 master 12-band EQ in the backend sum', () => {
     const input = tone(1000, 0.12);
     const bands = Array(12).fill(0); bands[5] = 18;
     const processor = new BackendMainProcessors(SR);
-    processor.process(input, { master: { active: false, parameters: {}, epoch: 1 } });
+    processor.process(input, { eq: { active: false, parameters: {}, epoch: 1 } });
     const out = processor.process(input, masterOn({ gain: 1, bands }));
     const dry = input.get('song')!;
     const rmsRatio = (from: number, to: number) => {
