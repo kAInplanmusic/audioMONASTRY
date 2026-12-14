@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
-import { spawn } from 'node:child_process';
 import { WebSocket, WebSocketServer } from 'ws';
-import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, BACKEND_MAIN_RATES, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
+import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
 import { BackendMainWorkerClient, type WorkerBlock } from './backendMainWorkerClient';
+import { encodeMainFlacBlock } from './backendMainFlac';
 import { mainThreadCpu, mainCgroupCpu } from './backendMainCpu';
 import type { MainProcessorSnapshot, ProcessorPlugin } from './backendMainProcessors';
 
@@ -16,7 +16,6 @@ export interface BackendMainTransportOptions<P> {
   sampleRate?: (session: string) => BackendMainRate;
   /** Synchronous authoritative state, read immediately before aligned audio is rendered. */
   processorSnapshot?: (session: string) => MainProcessorSnapshot;
-  ffmpegPath?: string;
   /** Auto starts with FLAC, falling back to byte-exact PCM24 when encoding cannot keep up. */
   encoding?: 'auto' | 'flac' | 'pcm24';
   /** Diagnostics only; no authorization or scheduling decisions derive from this callback. */
@@ -27,19 +26,9 @@ export interface BackendMainTransportOptions<P> {
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
 interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
-/** Produces one complete, independently decodable FLAC stream with 24-bit samples. */
-export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate, ffmpegPath = 'ffmpeg'): Promise<Buffer> {
-  if (!BACKEND_MAIN_RATES.includes(sampleRate) || pcm.length === 0 || pcm.length % 6 || pcm.length > sampleRate * 6 / 4) return Promise.reject(new Error('Invalid FLAC input'));
-  return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath, ['-v', 'error', '-f', 's24le', '-ar', String(sampleRate), '-ac', '2', '-i', 'pipe:0', '-c:a', 'flac', '-sample_fmt', 's32', '-bits_per_raw_sample', '24', '-f', 'flac', 'pipe:1'], { stdio: ['pipe', 'pipe', 'pipe'] });
-    const chunks: Buffer[] = []; let bytes = 0; let failed = false;
-    const timeout = setTimeout(() => { failed = true; proc.kill('SIGKILL'); }, 5000); timeout.unref();
-    proc.stdout.on('data', (chunk: Buffer) => { bytes += chunk.length; if (bytes > pcm.length * 2 + 65536) { failed = true; proc.kill('SIGKILL'); } else chunks.push(chunk); });
-    proc.stderr.resume(); proc.stdin.on('error', () => {});
-    proc.on('error', error => { clearTimeout(timeout); reject(error); });
-    proc.on('close', code => { clearTimeout(timeout); if (failed || code !== 0) reject(new Error('Main FLAC encoding failed')); else resolve(Buffer.concat(chunks)); });
-    proc.stdin.end(pcm);
-  });
+/** Produces one complete, independently decodable FLAC stream with 24-bit samples (in-process, no ffmpeg spawn). */
+export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate): Promise<Buffer> {
+  try { return Promise.resolve(encodeMainFlacBlock(pcm, sampleRate)); } catch (error) { return Promise.reject(error); }
 }
 
 /** Attach only to a server that authenticates the HTTP upgrade. No identity is accepted from query parameters. */
@@ -59,14 +48,22 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
+      // One authorization per source/receiver and block: every block asks again, so a revoked
+      // lock/delegation takes effect at the next block at the latest (never later).
+      const verdicts = new Map<BackendMainAccess<P>, Promise<boolean>>();
+      const authorized = (access: BackendMainAccess<P>): Promise<boolean> => {
+        let verdict = verdicts.get(access);
+        if (!verdict) { verdict = Promise.resolve(options.authorize(access)); verdicts.set(access, verdict); }
+        return verdict;
+      };
       for (const plugin of result.sourceIds) if (session.sources.get(plugin)?.streamId!==result.streamIds[plugin]) throw new Error('Main source generation changed before publication');
-      for(const plugin of result.sourceIds) { const source=session.sources.get(plugin); if(!source||!await options.authorize(source.access)) throw new Error('Main source authority expired before publication'); }
+      for(const plugin of result.sourceIds) { const source=session.sources.get(plugin); if(!source||!await authorized(source.access)) throw new Error('Main source authority expired before publication'); }
       const current = options.processorSnapshot?.(id) ?? {};
       for (const [plugin, config] of Object.entries(result.snapshot)) {
         if (config?.active && (!current[plugin as ProcessorPlugin]?.active || current[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority changed before publication');
       }
       for (const client of [...session.clients]) {
-        if (client.access.role === 'contributor' && !await options.authorize(client.access)) {
+        if (client.access.role === 'contributor' && !await authorized(client.access)) {
           evict(session, client);
           if (result.sourceIds.includes(client.access.plugin!)) throw new Error('Main contributor authority changed before publication');
         }
@@ -74,22 +71,22 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       const receivers = [...session.clients].filter(c => c.access.role !== 'contributor' && c.ws.readyState === WebSocket.OPEN);
       if (!receivers.length) return;
       const pcm = Buffer.from(result.pcm), raw = session.raw, started = performance.now();
-      const payload = raw ? pcm : await (options.encodeFlac ?? ((data, rate) => encodeMainFlac(data, rate, options.ffmpegPath)))(pcm, session.mixer.sampleRate);
+      const payload = raw ? pcm : await (options.encodeFlac ?? encodeMainFlac)(pcm, session.mixer.sampleRate);
       const elapsed = performance.now() - started;
       const delayedTicks = raw ? 0 : Math.floor(elapsed / 100);
       if (!raw && options.encoding !== 'flac' && (delayedTicks > 0 || elapsed > 80)) {
         session.raw = true; session.fallbackReason = delayedTicks ? 'encoder-delayed' : 'encoder-slow'; session.encodeMs = elapsed;
       }
-      // Authorization is rechecked after awaited encoding; stale work is never released.
+      // Processor epochs and source generations are rechecked after encoding; source authority uses this block's verdict.
       const latest = options.processorSnapshot?.(id) ?? {};
       for (const [plugin, config] of Object.entries(result.snapshot)) {
         if (config?.active && (!latest[plugin as ProcessorPlugin]?.active || latest[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority expired during encoding');
       }
-      for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await options.authorize(source.access)) throw new Error('Main source authority expired during encoding'); }
+      for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) throw new Error('Main source authority expired during encoding'); }
       const sequence = session.sequence++;
       const meta = JSON.stringify({ type: 'chunk', delayedTicks, sequence, startFrame: result.startFrame, frames: result.frames, sampleRate: session.mixer.sampleRate, format: raw ? 's24le' : 'flac', ...(raw && session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}), ...(!raw || session.encodeMs !== undefined ? {encodeMs: !raw ? elapsed : session.encodeMs} : {}), clippedSamples: result.clippedSamples, missingSamples: result.missingSamples, renderedFrames: session.renderedFrames, sentFrames: result.startFrame + result.frames, lagMs: result.lagMs, ...(typeof result.serverMs === 'number' && Number.isFinite(result.serverMs) ? { serverMs: result.serverMs } : {}) });
       for (const client of receivers) {
-        if (!await options.authorize(client.access)) { client.ws.close(1008, 'Main authorization expired'); continue; }
+        if (!await authorized(client.access)) { client.ws.close(1008, 'Main authorization expired'); continue; }
         if (closed || session.failed || client.ws.readyState !== WebSocket.OPEN) continue;
         if (client.ws.bufferedAmount + session.queuedBytes > 2 * 1024 * 1024) { client.ws.close(1013, 'Main receiver too slow'); continue; }
         client.ws.send(meta); client.ws.send(payload, {binary:true});

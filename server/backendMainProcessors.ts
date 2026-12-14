@@ -71,7 +71,8 @@ export class BackendMainProcessors {
   private readonly masterEqSlopes = new Int32Array(EQ_BAND_COUNT).fill(EQ_DEFAULT_SLOPE);
   /** TODO 2.4 C3: Kanalmodus je Band (eqMONK `channels`). */
   private readonly masterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
-  private signatures = new Map<ProcessorPlugin, string>();
+  /** Last applied (active, epoch) per processor; a change re-creates the stateful nodes. */
+  private readonly signatures = new Map<ProcessorPlugin, { active: boolean; epoch: string | number | null }>();
   private frames = 0;
   private scratchLength = -1;
   private dry: [Float64Array, Float64Array] = [new Float64Array(0), new Float64Array(0)];
@@ -124,14 +125,18 @@ export class BackendMainProcessors {
     for (const plugin of ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const) {
       const config = snapshot[plugin];
       if (config) this.lastConfigs.set(plugin, config);
-      const signature = JSON.stringify([!!config?.active, config?.epoch ?? null]);
-      if (this.signatures.get(plugin) !== signature) {
+      const active = !!config?.active;
+      // Same equivalence as the former JSON signature: non-finite numbers count as null.
+      const rawEpoch = config?.epoch ?? null;
+      const epoch = typeof rawEpoch === 'number' && !Number.isFinite(rawEpoch) ? null : rawEpoch;
+      const previous = this.signatures.get(plugin);
+      if (!previous || previous.active !== active || previous.epoch !== epoch) {
         if (plugin === 'effect') this.effect = new EffectNode('backend-effect');
         if (plugin === 'eq') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
         if (plugin === 'dsp') {
           for (const [id, pair] of this.perSource) pair.dsp = new DspFilterNode(`backend-dsp-${id}`);
         }
-        this.signatures.set(plugin, signature);
+        if (previous) { previous.active = active; previous.epoch = epoch; } else this.signatures.set(plugin, { active, epoch });
       }
     }
     let length = 0;
