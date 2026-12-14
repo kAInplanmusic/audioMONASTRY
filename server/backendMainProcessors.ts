@@ -9,7 +9,7 @@ import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandDefault, type EqBandType } from '../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, sanitizeEqBandShapes, type EqBandDefault, type EqBandType } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -268,7 +268,8 @@ export class BackendMainProcessors {
     const qs = Array.isArray(main.qs) ? main.qs : [];
     const bandGains = this.mainEqGains;
     for (let i = 0; i < EQ_BAND_COUNT; i++) bandGains[i] = number(settings[i], 0, -24, 24);
-    const preampDb = sanitizeEqPreampDb(main.preampDb);
+    // TODO 2.4 C6: Sicherheitsstart wirkt als zusätzlicher Vorpegel (gerampt, wie Monitor).
+    const preampDb = eqEffectivePreampDb(main.preampDb, main.safeStartDb);
     if (!sanitizeEqBandShapes(main.types, main.slopes, this.masterEqTypes, this.masterEqSlopes)) {
       sanitizeEqBandShapes(null, null, this.masterEqTypes, this.masterEqSlopes);
     }

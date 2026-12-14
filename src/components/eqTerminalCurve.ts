@@ -5,8 +5,8 @@
  * denselben RBJ-Biquads wie Engine und Bounce-Adapter (`shared/eqMath.ts`,
  * Bänder aus `shared/eqBands.ts`). Der Vorpegel wirkt frequenzunabhängig.
  */
-import { EQ_BANDS, EQ_PREAMP_MIN_DB, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType } from '../../shared/eqBands';
-import { chainResponseDb, recommendPreamp, type EqBandParams } from '../../shared/eqMath';
+import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType } from '../../shared/eqBands';
+import { chainResponseDb, eqSafeStartDb, recommendPreamp, type EqBandParams } from '../../shared/eqMath';
 
 /** Abtastrate der Anzeige (Kurvenform; Engine-Rate kann abweichen). */
 export const EQ_CURVE_SAMPLE_RATE = 48000;
@@ -61,4 +61,39 @@ export function eqTerminalPreampSuggestion(
   if (r.preampDb >= 0) return { maxGainDb: r.maxGainDb, preampDb: 0 };
   const rounded = Math.floor(r.preampDb * 10 + 1e-9) / 10;
   return { maxGainDb: r.maxGainDb, preampDb: Math.max(EQ_PREAMP_MIN_DB, rounded) };
+}
+
+/** TODO 2.4 C6: Ergebnis des Ladens einer fremden Kurve (Datei, fremdes Preset, Messung). */
+export interface EqForeignLoad {
+  gains: number[]; qs: number[]; preampDb: number;
+  types: EqBandType[]; slopes: number[];
+  /** ≤ 0 dB; 0 = normal laden, sonst Sicherheitsstart bis zur Halterbestätigung. */
+  safeStartDb: number;
+}
+
+/**
+ * TODO 2.4 C6: fremde Kurve prüfen und den Sicherheitsstart berechnen
+ * (`eqSafeStartDb`, Spitze > +6 dB oder Pegelanstieg > 3 dB inkl. Vorpegel).
+ * Ungültige Eingabe → null. Eigene Presets laufen nicht hierüber.
+ */
+export function eqForeignLoad(raw: unknown, sampleRate = EQ_CURVE_SAMPLE_RATE): EqForeignLoad | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as { gains?: unknown; qs?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown };
+  if (!Array.isArray(r.gains) || r.gains.length !== EQ_BANDS.length) return null;
+  const gains = EQ_BANDS.map((_, i) => {
+    const g = Number((r.gains as unknown[])[i]);
+    return Number.isFinite(g) ? Math.max(EQ_GAIN_MIN_DB, Math.min(EQ_GAIN_MAX_DB, g)) : 0;
+  });
+  const qs = EQ_BANDS.map((b, i) => {
+    const q = Array.isArray(r.qs) ? Number(r.qs[i]) : NaN;
+    return Number.isFinite(q) && q > 0 ? q : b.q;
+  });
+  const types = EQ_BANDS.map((b, i) => {
+    const t = Array.isArray(r.types) ? r.types[i] : undefined;
+    return isEqBandType(t) ? t : b.type;
+  });
+  const slopes = EQ_BANDS.map((_, i) => sanitizeEqSlope(Array.isArray(r.slopes) ? r.slopes[i] : undefined));
+  const preampDb = sanitizeEqPreampDb(r.preampDb);
+  const { safeStartDb } = eqSafeStartDb(eqTerminalBands(gains, qs, { types, slopes }), preampDb, sampleRate);
+  return { gains, qs, preampDb, types, slopes, safeStartDb };
 }

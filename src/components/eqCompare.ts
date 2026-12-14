@@ -74,14 +74,17 @@ export function eqSessionSettings(s: {
   ab: { slot: EqAbSlot; other: EqAbStore | null };
   /** TODO 2.4 C2: Typ/Steilheit je Band (12 Einträge). */
   types?: string[]; slopes?: number[];
+  /** TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0); fehlend/0 = keiner. */
+  safeStartDb?: number;
 }): {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: EqAbStore | null };
-  types?: string[]; slopes?: number[];
+  types?: string[]; slopes?: number[]; safeStartDb?: number;
 } {
   const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
   if (s.types) out.types = s.types;
   if (s.slopes) out.slopes = s.slopes;
+  if (s.safeStartDb) out.safeStartDb = s.safeStartDb;
   return out;
 }
 
