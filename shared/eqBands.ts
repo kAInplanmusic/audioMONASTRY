@@ -23,7 +23,77 @@
 
 export const EQ_BAND_COUNT = 12;
 
-export type EqBandType = 'lowshelf' | 'peaking' | 'highshelf';
+/**
+ * TODO 2.4 C2: Filtertyp je Band. Standard je Band steht in `EQ_BANDS`
+ * (lowshelf/peaking/highshelf); alle übrigen Typen sind wählbar.
+ * `highpass`/`lowpass` sind die Low-/High-Cuts mit Steilheit (`EQ_CUT_SLOPES`).
+ */
+export type EqBandType =
+  | 'peaking'
+  | 'lowshelf'
+  | 'highshelf'
+  | 'highpass'
+  | 'lowpass'
+  | 'notch'
+  | 'bandpass'
+  | 'allpass'
+  | 'tilt';
+
+/** Alle wählbaren Bandtypen (Reihenfolge = Auswahlliste der Oberfläche). */
+export const EQ_BAND_TYPES: readonly EqBandType[] = Object.freeze([
+  'peaking', 'lowshelf', 'highshelf', 'highpass', 'lowpass', 'notch', 'bandpass', 'allpass', 'tilt',
+] as EqBandType[]);
+
+/** Typen ohne Gain-Wirkung (Gain-Regler wirkungslos, Band nie „flach“ bei 0 dB). */
+export function eqTypeUsesGain(type: EqBandType): boolean {
+  return type === 'peaking' || type === 'lowshelf' || type === 'highshelf' || type === 'tilt';
+}
+
+/** Steilheiten der Low-/High-Cuts in dB/Okt.: 12 · n als Kaskade aus n Biquads. */
+export const EQ_CUT_SLOPES: readonly number[] = Object.freeze([12, 24, 36, 48]);
+/** Standard-Steilheit (ein Biquad, wie bisher). */
+export const EQ_DEFAULT_SLOPE = 12;
+/** Höchstzahl Biquads je Band (48 dB/Okt.); Zustand wird dafür vorab angelegt. */
+export const EQ_MAX_CASCADE = 4;
+
+export function isEqBandType(v: unknown): v is EqBandType {
+  return typeof v === 'string' && (EQ_BAND_TYPES as readonly string[]).includes(v);
+}
+
+/** Steilheit prüfen: nur 12/24/36/48, sonst Standard (12). */
+export function sanitizeEqSlope(v: unknown): number {
+  return v === 12 || v === 24 || v === 36 || v === 48 ? v : EQ_DEFAULT_SLOPE;
+}
+
+/** Biquad-Anzahl eines Bands: Cuts n = Steilheit / 12, sonst 1. */
+export function eqStageCount(type: EqBandType, slope: number): number {
+  return type === 'highpass' || type === 'lowpass' ? sanitizeEqSlope(slope) / 12 : 1;
+}
+
+/**
+ * Typ und Steilheit je Band (12 Einträge) prüfen und nach `outTypes`/
+ * `outSlopes` schreiben. Fehlende Liste (`undefined`/`null`) = SSOT-Standard;
+ * ungültige Einzelwerte = Standard des Bands. Falsche Länge verwirft den
+ * ganzen Satz (`false`, Ausgaben unverändert). Allokationsfrei.
+ */
+export function sanitizeEqBandShapes(
+  types: unknown,
+  slopes: unknown,
+  outTypes: { length: number; [i: number]: EqBandType },
+  outSlopes: { length: number; [i: number]: number },
+): boolean {
+  const t = types == null ? null : (types as ArrayLike<unknown>);
+  const s = slopes == null ? null : (slopes as ArrayLike<unknown>);
+  if (t && (typeof t !== 'object' || t.length !== EQ_BAND_COUNT)) return false;
+  if (s && (typeof s !== 'object' || s.length !== EQ_BAND_COUNT)) return false;
+  if (outTypes.length < EQ_BAND_COUNT || outSlopes.length < EQ_BAND_COUNT) return false;
+  for (let i = 0; i < EQ_BAND_COUNT; i++) {
+    const v = t ? t[i] : undefined;
+    outTypes[i] = isEqBandType(v) ? v : EQ_BANDS[i].type;
+    outSlopes[i] = sanitizeEqSlope(s ? s[i] : undefined);
+  }
+  return true;
+}
 
 export interface EqBandDefault {
   readonly freq: number;
@@ -31,7 +101,7 @@ export interface EqBandDefault {
   readonly type: EqBandType;
 }
 
-/** Die 12 Bänder (masterMONK-Preset "techno_club.tone_shift"). */
+/** Die 12 Bänder (Standardtyp je Band; Typ/Steilheit sind je Band einstellbar, TODO 2.4 C2) (masterMONK-Preset "techno_club.tone_shift"). */
 export const EQ_BANDS: readonly EqBandDefault[] = Object.freeze([
   { freq: 40, q: 1.5, type: 'lowshelf' },
   { freq: 80, q: 2.0, type: 'peaking' },

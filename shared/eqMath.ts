@@ -11,17 +11,10 @@
  * (allokationsfrei, für den Audio-Pfad) und klemmt NICHT – Aufrufer klemmen
  * vorher mit `clampEqFreq`/`clampEqQ`/`clampEqGain` oder eigenen Grenzen.
  */
-import { EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB } from './eqBands';
+import { EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, eqStageCount, type EqBandType } from './eqBands';
 
-export type BiquadFilterType =
-  | 'peaking'
-  | 'lowshelf'
-  | 'highshelf'
-  | 'highpass'
-  | 'lowpass'
-  | 'notch'
-  | 'bandpass'
-  | 'allpass';
+/** Alle Biquad-Typen = wählbare Bandtypen der SSOT (TODO 2.4 C2). */
+export type BiquadFilterType = EqBandType;
 
 /** [b0, b1, b2, a1, a2], normiert auf a0 = 1. */
 export type BiquadCoeffs = [number, number, number, number, number];
@@ -31,6 +24,8 @@ export interface EqBandParams {
   freq: number;
   q: number;
   gainDb: number;
+  /** TODO 2.4 C2: Steilheit der Cuts (12/24/36/48 dB/Okt.); fehlend = 12. */
+  slope?: number;
 }
 
 export const EQ_FREQ_MIN_HZ = 20;
@@ -118,6 +113,20 @@ export function writeBiquadCoefficients(
       a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha;
       break;
     }
+    case 'tilt': {
+      // TODO 2.4 C2: Tilt = RBJ-High-Shelf mit Gain g, um 1/A skaliert:
+      // tiefe Frequenzen −g/2 dB, hohe +g/2 dB, Drehpunkt (freq) 0 dB.
+      const a = Math.pow(10, gainDb / 40);
+      const alpha = sn / 2 * Math.sqrt((a + 1 / a) * (1 / q - 1) + 2);
+      const twoSA = 2 * Math.sqrt(a) * alpha;
+      b0 = ((a + 1) + (a - 1) * cw + twoSA);
+      b1 = -2 * ((a - 1) + (a + 1) * cw);
+      b2 = ((a + 1) + (a - 1) * cw - twoSA);
+      a0 = (a + 1) - (a - 1) * cw + twoSA;
+      a1 = 2 * ((a - 1) - (a + 1) * cw);
+      a2 = (a + 1) - (a - 1) * cw - twoSA;
+      break;
+    }
     default: { // peaking
       const a = Math.pow(10, gainDb / 40);
       const alpha = sn / (2 * q);
@@ -138,10 +147,51 @@ export function writeBiquadCoefficients(
  * Andere Typen: q unverändert. Allokationsfrei (auch im Audio-Pfad nutzbar).
  */
 export function clampShelfSlope(type: BiquadFilterType, q: number, gainDb: number): number {
-  if (type !== 'lowshelf' && type !== 'highshelf') return q;
+  if (type !== 'lowshelf' && type !== 'highshelf' && type !== 'tilt') return q;
   const a = Math.pow(10, gainDb / 40);
   const k = 1 - (2 - 0.01) / (a + 1 / a);
   return k > 0 ? Math.min(q, 1 / k) : q;
+}
+
+/**
+ * TODO 2.4 C2: Güte der Stufe `stage` (0-basiert) einer Cut-Kaskade aus
+ * `stages` Biquads. Eine Stufe (12 dB/Okt.): die Band-Güte `q` (wie bisher).
+ * Mehrere Stufen: Butterworth-Güten der Ordnung 2n,
+ * Q_k = 1 / (2·cos((2k+1)·π / (4n))) – maximal flacher Durchlass, Flanke n·12 dB/Okt.
+ */
+export function cutStageQ(stages: number, stage: number, q: number): number {
+  if (stages <= 1) return q;
+  return 1 / (2 * Math.cos(((2 * stage + 1) * Math.PI) / (4 * stages)));
+}
+
+/**
+ * Alle Stufen eines Bands in `outs[0..n-1]` schreiben (Parameter bereits
+ * geklemmt). Rückgabe: Stufenzahl n (Cuts: Steilheit/12, sonst 1).
+ * Allokationsfrei; `outs` muss `EQ_MAX_CASCADE` Einträge haben.
+ */
+export function writeBandStages(
+  type: BiquadFilterType,
+  freq: number,
+  gainDb: number,
+  q: number,
+  slope: number,
+  sampleRate: number,
+  outs: ArrayLike<{ [i: number]: number }>,
+): number {
+  const n = eqStageCount(type, slope);
+  for (let k = 0; k < n; k++) writeBiquadCoefficients(type, freq, gainDb, cutStageQ(n, k, q), sampleRate, outs[k]);
+  return n;
+}
+
+/** Koeffizienten aller Stufen eines Bands (geklemmt, neue Arrays; nicht für den Audio-Pfad). */
+export function bandStageCoefficients(band: EqBandParams, sampleRate: number): BiquadCoeffs[] {
+  const n = eqStageCount(band.type, band.slope ?? 12);
+  const outs: BiquadCoeffs[] = [];
+  for (let k = 0; k < n; k++) outs.push([1, 0, 0, 0, 0]);
+  const gainDb = clampEqGain(band.gainDb);
+  const q = clampShelfSlope(band.type, clampEqQ(band.q), gainDb);
+  writeBandStages(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, band.slope ?? 12, sampleRate, outs);
+  return outs;
 }
 
 /** Koeffizienten mit geklemmten Parametern als neues Array (nicht für den Audio-Pfad). */
@@ -180,7 +230,9 @@ export function biquadMagnitude(co: ArrayLike<number>, freq: number, sampleRate:
 /** Linearer Betrag einer Bandkette (Produkt der Einzelbeträge) bei `freq`. */
 export function chainMagnitude(bands: readonly EqBandParams[], freq: number, sampleRate: number): number {
   let m = 1;
-  for (const band of bands) m *= biquadMagnitude(biquadCoefficients(band, sampleRate), freq, sampleRate);
+  for (const band of bands) {
+    for (const co of bandStageCoefficients(band, sampleRate)) m *= biquadMagnitude(co, freq, sampleRate);
+  }
   return m;
 }
 
@@ -199,7 +251,7 @@ export function chainResponseDb(
   freqs: readonly number[],
   sampleRate: number,
 ): number[] {
-  const cos = bands.map((b) => biquadCoefficients(b, sampleRate));
+  const cos = bands.flatMap((b) => bandStageCoefficients(b, sampleRate));
   return freqs.map((f) => {
     let m = 1;
     for (const co of cos) m *= biquadMagnitude(co, f, sampleRate);

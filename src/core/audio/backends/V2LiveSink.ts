@@ -71,7 +71,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
-import { EQ_BAND_COUNT, sanitizeEqBandGains, sanitizeEqPreampDb } from '../../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandType } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 
 /** TODO 2.6 I2: Count-in-Meldung des Prozessors (Frames = hörbarer Frame). */
@@ -249,6 +249,9 @@ export class V2LiveSink {
   /** TODO 2.4 A2: letzter gültiger 12-Band-Haupt-EQ-Stand (dB). */
   private lastMasterEqBands: number[] | null = null;
   private lastMasterEqPreampDb = 0;
+  /** TODO 2.4 C2: Typ/Steilheit je Band (fehlend im Aufruf = bisheriger Stand). */
+  private lastMasterEqTypes: EqBandType[] = EQ_BANDS.map((b) => b.type);
+  private lastMasterEqSlopes: number[] = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
   private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
@@ -605,13 +608,29 @@ export class V2LiveSink {
    * oder nicht-finite Werte werden verworfen, Gains auf ±24 dB geklemmt. Der
    * Stand wird beim Neuaufbau der Master-Kette wieder eingespielt.
    */
-  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number): boolean {
+  setMasterEqBands(
+    gains: ArrayLike<number>,
+    preampDb?: number,
+    types?: ArrayLike<unknown> | null,
+    slopes?: ArrayLike<unknown> | null,
+  ): boolean {
     const next = new Array<number>(EQ_BAND_COUNT);
     if (!sanitizeEqBandGains(gains, next)) return false;
+    // TODO 2.4 C2: Typ/Steilheit je Band; fehlen beide, bleibt der bisherige Stand.
+    if (types != null || slopes != null) {
+      const nextTypes = this.lastMasterEqTypes.slice();
+      const nextSlopes = this.lastMasterEqSlopes.slice();
+      if (!sanitizeEqBandShapes(types ?? null, slopes ?? null, nextTypes, nextSlopes)) return false;
+      this.lastMasterEqTypes = nextTypes;
+      this.lastMasterEqSlopes = nextSlopes;
+    }
     this.lastMasterEqBands = next;
     // TODO 2.4 B3: Vorpegel; fehlend = bisheriger Stand.
     if (preampDb !== undefined) this.lastMasterEqPreampDb = sanitizeEqPreampDb(preampDb);
-    return this.post({ type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb });
+    return this.post({
+      type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb,
+      types: this.lastMasterEqTypes.slice(), slopes: this.lastMasterEqSlopes.slice(),
+    });
   }
 
   /**
@@ -721,6 +740,8 @@ export class V2LiveSink {
   resetMasterState(): void {
     this.lastMasterEqBands = null;
     this.lastMasterEqPreampDb = 0;
+    this.lastMasterEqTypes = EQ_BANDS.map((b) => b.type);
+    this.lastMasterEqSlopes = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
     this.lastMasterDsp = null;
     this.lastMasterDspOversampling = null;
     this.lastMasterModMatrix = null;

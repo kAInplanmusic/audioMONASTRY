@@ -1724,7 +1724,14 @@ class AudioEngine {
     // denselben 12 SSOT-Bändern wie die PA (Cue-Anteil bleibt ohne EQ). Frequenz,
     // Güte und Typ kommen dort aus `shared/eqBands.ts`; gesendet werden nur Gains.
     // TODO 2.4 B3: Vorpegel des eqMONK (dB, ≤ 0); fehlend = 0 dB.
-    this.v2LiveSink.setMasterEqBands(bands.map((b) => b.gain), sanitizeEqPreampDb(params?.preampDb));
+    // TODO 2.4 C2: Typ/Steilheit je Band nur, wenn ausdrücklich mitgegeben
+    // (`types`/`slopes`, z. B. eqMONK); Presets mit `bands[].type` ändern sie nicht.
+    this.v2LiveSink.setMasterEqBands(
+      bands.map((b) => b.gain),
+      sanitizeEqPreampDb(params?.preampDb),
+      Array.isArray(params?.types) ? params.types : undefined,
+      Array.isArray(params?.slopes) ? params.slopes : undefined,
+    );
   }
   /** TODO 2.4 C1: pegelgleicher A/B-Vergleich bzw. Delta-Solo im lokalen Monitor. */
   public setEqCompare(gainDb: number, deltaSolo: boolean): void {

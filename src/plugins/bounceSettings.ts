@@ -14,8 +14,8 @@
  */
 import { MASTERING_PRESETS } from '../data/masteringPresets';
 import { readPluginSettings } from '../utils/pluginSettings';
-import { EQ_BANDS, sanitizeEqPreampDb, toEqBandValues } from '../../shared/eqBands';
-import { EQ_GAIN_PARAMS, EQ_Q_PARAMS } from './adapters/EqPluginAdapter';
+import { EQ_BANDS, EQ_BAND_COUNT, isEqBandType, sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues } from '../../shared/eqBands';
+import { EQ_GAIN_PARAMS, EQ_Q_PARAMS, EQ_SLOPE_PARAMS, EQ_TYPE_PARAMS } from './adapters/EqPluginAdapter';
 import type { PluginSnapshot } from './plugin_interface';
 
 type PluginState = PluginSnapshot['state'];
@@ -52,7 +52,7 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
   return { pluginId: 'master', state, parameters };
 }
 
-export type EqRaw = { gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown };
+export type EqRaw = { gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown };
 
 /**
  * Snapshot für den Bounce-eqMONK aus dem Session-Stand (`writePluginSettings('eq', …)`).
@@ -63,10 +63,15 @@ export function eqBounceSnapshot(raw: EqRaw | null, state: PluginState = 'PRO'):
   if (!raw) return null;
   const gains = toEqBandValues(raw.gains, 0);
   const qs = toEqBandValues(raw.qs, Number.NaN);
-  const parameters: Record<string, number | boolean> = { power: raw.power !== false, preamp: sanitizeEqPreampDb(raw.preampDb) };
+  const parameters: Record<string, number | boolean | string> = { power: raw.power !== false, preamp: sanitizeEqPreampDb(raw.preampDb) };
+  // TODO 2.4 C2: Typ/Steilheit je Band nur, wenn gespeichert (12 Einträge).
+  const types = Array.isArray(raw.types) && raw.types.length === EQ_BAND_COUNT ? raw.types : null;
+  const slopes = Array.isArray(raw.slopes) && raw.slopes.length === EQ_BAND_COUNT ? raw.slopes : null;
   EQ_BANDS.forEach((band, i) => {
     parameters[EQ_GAIN_PARAMS[i]] = gains[i];
     parameters[EQ_Q_PARAMS[i]] = Number.isFinite(qs[i]) && qs[i] > 0 ? qs[i] : band.q;
+    if (types) parameters[EQ_TYPE_PARAMS[i]] = isEqBandType(types[i]) ? types[i] : band.type;
+    if (slopes) parameters[EQ_SLOPE_PARAMS[i]] = sanitizeEqSlope(slopes[i]);
   });
   return { pluginId: 'eq', state, parameters };
 }

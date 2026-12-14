@@ -71,6 +71,15 @@ export const EQ_COMPARE_TRANSIENT_KEYS = ['compareGainDb', 'deltaSolo', 'levelMa
 export function eqSessionSettings(s: {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null };
-}): { gains: number[]; qs: number[]; power: boolean; preampDb: number; ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null } } {
-  return { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
+  /** TODO 2.4 C2: Typ/Steilheit je Band (12 Einträge). */
+  types?: string[]; slopes?: number[];
+}): {
+  gains: number[]; qs: number[]; power: boolean; preampDb: number;
+  ab: { slot: EqAbSlot; other: { gains: number[]; qs: number[] } | null };
+  types?: string[]; slopes?: number[];
+} {
+  const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
+  if (s.types) out.types = s.types;
+  if (s.slopes) out.slopes = s.slopes;
+  return out;
 }
