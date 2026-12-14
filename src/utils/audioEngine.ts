@@ -721,7 +721,8 @@ class AudioEngine {
     },
     now: () => Tone.now(),
     mirrorDynamics: (enabled, threshold, ratio, makeup) => this.v2LiveSink.setMasterDynamics(enabled, threshold, ratio, makeup),
-    mirrorFx: (wet, feedback, rate, depth) => this.v2LiveSink.setMasterFx(wet, feedback, rate, depth),
+    // TODO 2.1: effectMONK wirkt wie im Backend-Main auf dem Send-Bus (Return in die Summe).
+    mirrorFx: (wet, feedback, rate, depth) => this.v2LiveSink.setSendEffect(true, { wet, feedback, rate, depth }),
     mirrorDsp: (cutoff, resonance, depth, drive) => this.v2LiveSink.setMasterDsp(cutoff, resonance, depth, drive),
     mirrorMastering: (threshold, ratio, makeup, ceiling) => this.v2LiveSink.setMasterMastering(threshold, ratio, makeup, ceiling),
   });
@@ -1525,10 +1526,9 @@ class AudioEngine {
   public setChannelSend(track: TrackType, amount: number): void {
     this.ensureInitialized();
     this.ensureChannelNode(track);
-    // Send wird zurückgeleitet über den C0StudioChain-Knoten oder über
-    // einen separaten Gain-Node im Channel-Strip
-    // Hier wird der Wert lokal gespeichert für künftige Implementierung
     this.channelStrip.setSend(track, amount);
+    // TODO 2.1: Post-Fader-Send auf den FX-Send-Bus des V2-Monitors (wie Backend-Main).
+    if ((V2_CHANNELS as readonly string[]).includes(track)) this.v2LiveSink.setChannelSend(track as V2Channel, amount);
   }
 
   /**
@@ -1562,8 +1562,8 @@ class AudioEngine {
   }
   public setMasterEffectLevel(level: number): void {
     this.ensureInitialized();
-    const wet = fxMacroWet(level);
-    this.v2LiveSink.setMasterFx(wet, 0.7, 0.5, 0.3);
+    // TODO 2.1: Makro 2 skaliert wie im Backend-Main nur die Pult-Sends (kein Master-Insert).
+    this.v2LiveSink.setSendMacro(fxMacroWet(level));
   }
 
   /**

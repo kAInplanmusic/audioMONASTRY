@@ -10,6 +10,9 @@
  *   DJ-Filter: Mitte = Bypass (Puffer bitgleich durchgereicht), sonst Biquad
  *   ohne Latenz; wie am DJ-Pult vor Fader und Cue-Abgriff.
  *
+ *   Pan ─(× deskSend·Makro 2)→ FX-Send-Bus → EffectNode → Return (F(Bus)−Bus) → MainBus
+ *   (TODO 2.1: dieselbe Send/Return-Struktur wie der Backend-Main; Cue ohne Send.)
+ *
  *   MainBus → Master-Kette (… → Mastering, 5 ms Lookahead) → MainMonitorGain ─┐
  *   CueBus  → CuePdc (gleiche 5 ms)                       → CueMonitorGain  ─┴→ MonitorBus
  *
@@ -35,6 +38,7 @@ import { HqReverbNode, ModMatrixNode } from './nodes/optionalDspNodes';
 import { PdcDelayNode } from './nodes/pdcDelayNode';
 import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
 import { MasterHighpassNode } from './nodes/masterHighpassNode';
+import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
@@ -71,6 +75,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly cueGains = new Map<V2Channel, GainNode>();
   readonly mainBus: MasterSumNode;
   readonly cueBus: StereoSumNode;
+  /** TODO 2.1: Post-Fader-Send je Kanal → effectMONK-Return auf die Main-Summe (wie Backend-Main). */
+  readonly fxSendReturn: FxSendReturnNode;
   /** Master-Processing-Kette (AUDIO-P0-004): EQ → DSP → FX → Dynamics → Mastering. */
   readonly masterEq: ParametricEqNode;
   readonly masterDsp: DspFilterNode;
@@ -109,7 +115,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   constructor(sampleRate = 48000, blockSize = 128) {
     super();
     this.routingPlan = defaultMonitorPlan('MON1');
-    this.mainBus = new MasterSumNode('main:sum', V2_CHANNELS.length);
+    // Letzter Eingang der Summe = FX-Return (liefert `null`, solange effectMONK aus ist).
+    this.mainBus = new MasterSumNode('main:sum', V2_CHANNELS.length + 1);
+    this.fxSendReturn = new FxSendReturnNode('main:fx-send-return', V2_CHANNELS.length);
     this.cueBus = new StereoSumNode('cue:sum', V2_CHANNELS.length, 1, 2);
     // AUDIO-P0-004: Master-Inserts im V2-Live-Graph. Defaults sind Bypass bzw.
     // V1-äquivalent (Mastering immer aktiv, Dynamics als Bypass-Insert).
@@ -143,6 +151,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.monitorBus = new StereoSumNode('monitor:sum', 2, 1, 2);
 
     this.graph.addNode(this.mainBus);
+    this.graph.addNode(this.fxSendReturn);
+    this.graph.connect(this.fxSendReturn.outputs[0], this.mainBus.inputs[V2_CHANNELS.length]);
     this.graph.addNode(this.cueBus);
     this.graph.addNode(this.masterEq);
     this.graph.addNode(this.masterDsp);
@@ -187,6 +197,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
       this.graph.connect(pan.outputs[0], this.mainBus.inputs[i]);
+      this.graph.connect(pan.outputs[0], this.fxSendReturn.inputs[i]);
       // Cue/PFL: pre-fader (nach dem Kanalfilter) parallel zum Kanalzug
       this.graph.connect(filter.outputs[0], cueGain.inputs[0]);
       this.graph.connect(cueGain.outputs[0], this.cueBus.inputs[i]);
@@ -288,6 +299,21 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     if (Number.isFinite(feedback)) this.masterFx.feedback.setValue(feedback);
     if (Number.isFinite(rate)) this.masterFx.rate.setValue(rate);
     if (Number.isFinite(depth)) this.masterFx.depth.setValue(depth);
+  }
+
+  /** TODO 2.1: Pult-Send eines Kanals (mixerMONK `c.send`, 0..1, post-fader). */
+  setChannelSend(track: V2Channel, value: number): void {
+    this.fxSendReturn.setDeskSend(V2_CHANNELS.indexOf(track), value);
+  }
+
+  /** TODO 2.1: Makro 2 skaliert nur die Pult-Sends (wie Backend-Main). */
+  setSendMacro(value: number): void {
+    this.fxSendReturn.setMacro(value);
+  }
+
+  /** TODO 2.1: effectMONK auf dem Send-Bus (aktiv + Parameter wie Backend-Main). */
+  setSendEffect(active: boolean, params: Partial<Record<EffectSendParamName, unknown>>): void {
+    this.fxSendReturn.setEffect(active, params);
   }
 
   // -------------------------------------------------------------------------

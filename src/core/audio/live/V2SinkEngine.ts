@@ -52,6 +52,8 @@ export interface V2SinkMessage {
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
+    /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
+    | 'channel-send' | 'send-macro' | 'send-effect'
     | 'master-eq-bands' | 'master-eq-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     /** TODO K1: Watchdog-Bypass eines Kanals per Nutzeraktion aufheben. */
     | 'watchdog-reset'
@@ -157,6 +159,9 @@ export interface V2SinkMessage {
   /** Makro 1: Master-Hochpass in Hz (≤ 20 = aus), Teil von 'master-dsp'. */
   highpass?: number;
   wet?: number;
+  /** TODO 2.1 `send-effect`: Bitcrusher-Parameter des effectMONK. */
+  bits?: number;
+  sampleReduction?: number;
   feedback?: number;
   enabled?: boolean;
   threshold?: number;
@@ -595,6 +600,21 @@ export class V2SinkEngine {
   /** FEAT-P3-002: optionale HQ-Reverb (4-Leitungs-FDN) auf dem Master. */
   setMasterReverb(enabled: boolean, mix: number, decayS: number, damping: number, sizeScale?: number): void {
     this.studio.setMasterReverb(enabled, mix, decayS, damping, sizeScale);
+  }
+
+  /** TODO 2.1: Pult-Send je Kanal (post-fader) auf den FX-Send-Bus. */
+  setChannelSend(channel: V2Channel, value: number): void {
+    this.studio.setChannelSend(channel, value);
+  }
+
+  /** TODO 2.1: Makro 2 (skaliert nur die Pult-Sends). */
+  setSendMacro(value: number): void {
+    this.studio.setSendMacro(value);
+  }
+
+  /** TODO 2.1: effectMONK auf dem Send-Bus (Return in die Main-Summe). */
+  setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number }): void {
+    this.studio.setSendEffect(active, params);
   }
 
   setMasterFx(wet: number, feedback: number, rate: number, depth: number): void {

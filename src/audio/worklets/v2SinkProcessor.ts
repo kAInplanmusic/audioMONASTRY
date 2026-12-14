@@ -34,6 +34,9 @@ import { BackendMainSourceRing } from '../../core/audio/backendMainSourceTap';
  *   { type: 'test-tone',  active, freq?, amplitude? }
  *   { type: 'gain-db',    channel, db }
  *   { type: 'channel-filter', channel, value }   (DJ-Kanalfilter -1..1, 0 = Bypass)
+ *   { type: 'channel-send', channel, value }     (Pult-Send 0..1, post-fader → FX-Bus)
+ *   { type: 'send-macro', value }                (Makro 2, skaliert nur Pult-Sends)
+ *   { type: 'send-effect', active, wet, feedback, rate, depth, bits, sampleReduction }
  *   { type: 'pan',        channel, pan }
  *   { type: 'master-gain', value }
  *   { type: 'transport',  playing, bpm?, swing?, gate?, stepCount?, transportEpoch? }
@@ -631,6 +634,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             msg.reverbDamping ?? 0.35,
             msg.reverbSizeScale ?? 1,
           );
+          break;
+        case 'channel-send':
+          if (msg.channel && typeof msg.value === 'number') this.engine.setChannelSend(msg.channel, msg.value);
+          break;
+        case 'send-macro':
+          if (typeof msg.value === 'number') this.engine.setSendMacro(msg.value);
+          break;
+        case 'send-effect':
+          this.engine.setSendEffect(msg.active === true, msg);
           break;
         case 'master-fx':
           this.engine.setMasterFx(msg.wet ?? 0, msg.feedback ?? 0.6, msg.rate ?? 0.5, msg.depth ?? 0.5);
