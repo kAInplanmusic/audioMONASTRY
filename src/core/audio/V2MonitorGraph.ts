@@ -34,6 +34,7 @@ import {
 import { HqReverbNode, ModMatrixNode } from './nodes/optionalDspNodes';
 import { PdcDelayNode } from './nodes/pdcDelayNode';
 import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
+import { MasterHighpassNode } from './nodes/masterHighpassNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
@@ -73,6 +74,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Master-Processing-Kette (AUDIO-P0-004): EQ → DSP → FX → Dynamics → Mastering. */
   readonly masterEq: ParametricEqNode;
   readonly masterDsp: DspFilterNode;
+  /** Makro 1 (v > 0): Master-Hochpass nach dem DSP-Tiefpass; ≤ 20 Hz = Bypass. */
+  readonly masterHighpass: MasterHighpassNode;
   /** FEAT-P3-002: optionale DSP-Bausteine (bypass-transparent, Default aus). */
   readonly masterModMatrix: ModMatrixNode;
   readonly masterReverb: HqReverbNode;
@@ -109,6 +112,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterDsp.cutoff.setValue(20000);
     this.masterDsp.depth.setValue(0);
     this.masterDsp.drive.setValue(0);
+    this.masterHighpass = new MasterHighpassNode('master:highpass');
     // FEAT-P3-002: optionale Bausteine liegen zwischen DSP und FX; Default aus
     // (bypass-transparent), damit die Einbindung die V2-Parität nicht ändert.
     this.masterModMatrix = new ModMatrixNode('master:mod-matrix');
@@ -136,6 +140,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.cueBus);
     this.graph.addNode(this.masterEq);
     this.graph.addNode(this.masterDsp);
+    this.graph.addNode(this.masterHighpass);
     this.graph.addNode(this.masterModMatrix);
     this.graph.addNode(this.masterReverb);
     this.graph.addNode(this.masterFx);
@@ -148,7 +153,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     // MAIN: Summe → Processing-Kette → lokaler MAIN-Abhörpegel.
     this.graph.connect(this.mainBus.outputs[0], this.masterEq.inputs[0]);
     this.graph.connect(this.masterEq.outputs[0], this.masterDsp.inputs[0]);
-    this.graph.connect(this.masterDsp.outputs[0], this.masterModMatrix.inputs[0]);
+    this.graph.connect(this.masterDsp.outputs[0], this.masterHighpass.inputs[0]);
+    this.graph.connect(this.masterHighpass.outputs[0], this.masterModMatrix.inputs[0]);
     this.graph.connect(this.masterModMatrix.outputs[0], this.masterReverb.inputs[0]);
     this.graph.connect(this.masterReverb.outputs[0], this.masterFx.inputs[0]);
     this.graph.connect(this.masterFx.outputs[0], this.masterDynamics.inputs[0]);
@@ -231,8 +237,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.setMasterEqBands(next);
   }
 
-  /** DSP-Filter (dynamisches Lowpass + Drive). */
-  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number): void {
+  /** DSP-Filter (dynamisches Lowpass + Drive) plus Master-Hochpass (Hz, ≤ 20 = aus). */
+  setMasterDsp(cutoff: number, resonance: number, depth: number, drive: number, highpassHz?: number): void {
+    if (highpassHz !== undefined) this.masterHighpass.setFrequency(highpassHz);
     if (Number.isFinite(cutoff)) this.masterDsp.cutoff.setValue(cutoff);
     if (Number.isFinite(resonance)) this.masterDsp.resonance.setValue(resonance);
     if (Number.isFinite(depth)) this.masterDsp.depth.setValue(depth);
