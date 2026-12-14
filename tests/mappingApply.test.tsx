@@ -36,6 +36,7 @@ vi.mock('../src/utils/audioEngine', () => ({
 }));
 
 const { applyMappedParameter, SUPPORTED_MAPPING_TARGETS } = await import('../src/hooks/useMappingApply');
+const { DECK_SHORTCUT_EVENT } = await import('../src/core/input/shortcuts');
 const { useMapping } = await import('../src/hooks/useMapping');
 const { mappingStore } = await import('../src/core/mapping/MappingStore');
 
@@ -109,27 +110,68 @@ describe('Mapping-Anwendung (Dispatcher)', () => {
 });
 
 describe('Deck-Ziele (MIDI-Learn G4)', () => {
-  beforeEach(() => vi.clearAllMocks());
+  const seen: unknown[] = [];
+  const on = (e: Event) => seen.push((e as CustomEvent).detail);
+  beforeEach(() => { vi.clearAllMocks(); seen.length = 0; window.addEventListener(DECK_SHORTCUT_EVENT, on); });
+  afterEach(() => window.removeEventListener(DECK_SHORTCUT_EVENT, on));
 
   it('Taste mit Wert 127 (v = 1) löst Hot Cue H aus statt ins Leere zu laufen', () => {
     expect(applyMappedParameter('deck.L.hotCue', 1)).toBe(true);
-    expect(deckStub.hotCue).toHaveBeenCalledWith(7, 'jump');
+    expect(seen).toEqual([{ kind: 'hotCue', side: 'L', index: 7 }]);
+    expect(deckStub.hotCue).not.toHaveBeenCalled();
   });
 
-  it('Beat Jump mit v = 1 springt +1 Beat (vorher undefined → Position NaN)', () => {
+  it('Beat-Jump-Regler: v = 1 springt +1 Beat, v = 0 −1 Beat (über den Deck-Handler)', () => {
     expect(applyMappedParameter('deck.R.beatJump', 1)).toBe(true);
-    expect(deckStub.beatJump).toHaveBeenCalledWith(1, 120);
     expect(applyMappedParameter('deck.R.beatJump', 0)).toBe(true);
-    expect(deckStub.beatJump).toHaveBeenLastCalledWith(-1, 120);
+    expect(seen).toEqual([{ kind: 'beatJump', side: 'R', beats: 1 }, { kind: 'beatJump', side: 'R', beats: -1 }]);
+    expect(deckStub.beatJump).not.toHaveBeenCalled();
   });
 
-  it('Tempo-Fader: Mitte = Rate 1.0, Enden = ±8 % (Modell E1)', () => {
+  it('Beat-Jump-Ziele ±1/4/16 wie die CDJ-Tasten', () => {
+    for (const n of [1, 4, 16]) {
+      expect(applyMappedParameter(`deck.L.beatJumpBack${n}`, 1)).toBe(true);
+      expect(applyMappedParameter(`deck.L.beatJumpFwd${n}`, 1)).toBe(true);
+    }
+    expect(seen.map((d) => (d as { beats: number }).beats)).toEqual([-1, 1, -4, 4, -16, 16]);
+    expect(applyMappedParameter('deck.L.beatJumpFwd2', 1)).toBe(false);
+  });
+
+  it('Loop In/Out/Toggle gehen an den Deck-Handler statt direkt an den Player', () => {
+    applyMappedParameter('deck.L.loopIn', 1);
+    applyMappedParameter('deck.L.loopOut', 1);
+    applyMappedParameter('deck.L.loopToggle', 1);
+    expect(seen).toEqual([{ kind: 'loopIn', side: 'L' }, { kind: 'loopOut', side: 'L' }, { kind: 'reloop', side: 'L' }]);
+    expect(deckStub.setLoopIn).not.toHaveBeenCalled();
+    expect(deckStub.setLoopOut).not.toHaveBeenCalled();
+    expect(deckStub.toggleLoop).not.toHaveBeenCalled();
+  });
+
+  it('CUE: drücken/loslassen; Quantisieren schaltet nur beim Drücken', () => {
+    applyMappedParameter('deck.R.cue', 1);
+    applyMappedParameter('deck.R.cue', 0);
+    applyMappedParameter('deck.R.quantize', 1);
+    applyMappedParameter('deck.R.quantize', 0);
+    expect(seen).toEqual([{ kind: 'cue', side: 'R', event: 'down' }, { kind: 'cue', side: 'R', event: 'up' }, { kind: 'quantize', side: 'R' }]);
+    expect(deckStub.cue).not.toHaveBeenCalled();
+  });
+
+  it('Play und Key Lock gehen an den Deck-Handler, nicht direkt an den Player', () => {
+    applyMappedParameter('deck.L.play', 1);
+    applyMappedParameter('deck.L.play', 0);
+    applyMappedParameter('deck.L.keyLock', 1);
+    applyMappedParameter('deck.L.keyLock', 0);
+    expect(seen).toEqual([{ kind: 'play', side: 'L' }, { kind: 'keyLock', side: 'L', on: true }, { kind: 'keyLock', side: 'L', on: false }]);
+    expect(deckStub.play).not.toHaveBeenCalled();
+    expect(deckStub.setKeyLock).not.toHaveBeenCalled();
+  });
+
+  it('Tempo-Fader: Mitte = Pitch 0, Enden = ±1 (Modell E1, in die Session)', () => {
     applyMappedParameter('deck.L.tempo', 0.5);
-    expect(deckStub.setRate).toHaveBeenLastCalledWith(1);
     applyMappedParameter('deck.L.tempo', 0);
-    expect(deckStub.setRate.mock.lastCall?.[0]).toBeCloseTo(0.92);
     applyMappedParameter('deck.L.tempo', 1);
-    expect(deckStub.setRate.mock.lastCall?.[0]).toBeCloseTo(1.08);
+    expect(seen.map((d) => (d as { pitch: number }).pitch)).toEqual([0, -1, 1]);
+    expect(deckStub.setRate).not.toHaveBeenCalled();
   });
 });
 

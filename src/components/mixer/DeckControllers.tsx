@@ -22,6 +22,7 @@ import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
 import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../../core/input/shortcuts';
+import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
@@ -44,6 +45,8 @@ export interface DeckSide {
   saved: SavedLoop[];
   /** Hot Cues beim Setzen auf den nächsten Beat quantisieren. */
   quant: boolean;
+  /** Key Lock (Master Tempo) des Decks. */
+  keyLock: boolean;
   page: PadPage;
   /** 16 Step-Tasten des Pad-Controllers. */
   steps: boolean[];
@@ -52,7 +55,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -211,6 +214,128 @@ function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 
 }
 
 /* ------------------------------------------------------------------ */
+/* Deck-Handler (Tasten, Tastatur K3, MIDI G4)                          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Session-wirksame Deck-Handler einer Seite. Lesen den Player live
+ * (`hasVoice`), damit sie auch außerhalb des CDJ-Skins stimmen; jeder Handler
+ * wirkt nur für den Mixer-Halter (`disabled === false`).
+ */
+export function useDeckHandlers(p: DeckControllerProps) {
+  const { s, set, tracks, titles, disabled } = p;
+  const deckPlayer = audioEngine.getDeckPlayer(p.side);
+  const ready = () => deckPlayer.hasVoice();
+  const loadedTitle = titles[s.ch]?.name;
+  const grid = loadedTitle ? audioEngine.getBeatGrid(tracks[s.ch]) : null;
+  const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
+  const clock: BeatClock | null = trackBpm && trackBpm > 0
+    ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
+    : null;
+
+  // Loop-Tasten (G1): Logik in core/mixer/deckLoops.ts; Session ist die Quelle,
+  // der Player bekommt den Bereich sofort (sample-genau in der Stimme).
+  const putLoop = (next: SessionLoop | null) => {
+    if (disabled || !ready() || sameLoop(next, s.loop)) return;
+    deckPlayer.restoreLoop(next ? { start: next.start, end: next.end, enabled: next.on } : null);
+    set({ loop: next });
+  };
+
+  // CUE wie am CDJ (Logik: core/mixer/deckControls.ts).
+  const cuePreview = useRef(false);
+  const runCue = (event: 'down' | 'up') => {
+    if (disabled) return;
+    if (!ready()) {
+      if (event === 'down') audioEngine.triggerEvent(tracks[s.ch], 0.9);
+      return;
+    }
+    const res = cueButton(event, { playing: deckPlayer.getState().playing, previewing: cuePreview.current });
+    cuePreview.current = res.previewing;
+    res.ops.forEach((op: CueOp) => {
+      if (op === 'setCue') {
+        const at = deckPlayer.getPosition();
+        deckPlayer.setCuePoint(at);
+        if (Math.abs(at - s.cue) > 1e-3) set({ cue: at });
+      } else if (op === 'play') audioEngine.deckPlay(p.side);
+      else audioEngine.deckStopToCue(p.side);
+    });
+  };
+
+  const hotCue = (i: number) => {
+    if (disabled) return;
+    const raw = deckPlayer.getPosition();
+    const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
+    const act = hotCueClick(s.cues, i, { loaded: ready(), position: at });
+    if (act.kind === 'set') set({ cues: act.cues });
+    else if (act.kind === 'jump') {
+      audioEngine.deckSeek(p.side, act.position);
+      if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
+    }
+  };
+  const reloop = () => {
+    if (disabled || !ready() || !s.loop || !(s.loop.end > s.loop.start)) return;
+    const r = reloopExit(s.loop);
+    putLoop(r.loop);
+    if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
+  };
+  const halve = () => putLoop(loopHalve(s.loop, trackBpm));
+  const double = () => putLoop(loopDouble(s.loop, deckPlayer.getState().duration));
+  const recall = (i: number) => {
+    const next = recallSavedLoop(s.saved, i);
+    if (!next || disabled || !ready()) return;
+    putLoop(next);
+    const pos = deckPlayer.getPosition();
+    if (pos < next.start || pos >= next.end) audioEngine.deckSeek(p.side, next.start);
+  };
+  // PLAY/PAUSE wie die Taste: ohne gebundenes Deck der Main-Transport.
+  const playPause = () => {
+    if (disabled) return;
+    if (!ready()) {
+      if (p.playing) audioEngine.stop();
+      else void audioEngine.play();
+    } else if (deckPlayer.getState().playing) audioEngine.deckPause(p.side);
+    else audioEngine.deckPlay(p.side);
+  };
+  const handlers: DeckActionHandlers = {
+    hotCue,
+    loopIn: () => putLoop(loopIn(s.loop, deckPlayer.getPosition())),
+    loopOut: () => { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); },
+    reloop,
+    loopHalve: halve,
+    loopDouble: double,
+    cue: runCue,
+    beatJump: (n) => { if (ready() && trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); },
+    toggleQuantize: () => set({ quant: !s.quant }),
+    tempo: (v) => { set({ pitch: v }); audioEngine.deckSetRate(p.side, rateFromPitch(v)); },
+    playPause,
+    keyLock: (on) => { if (on !== s.keyLock) set({ keyLock: on }); audioEngine.deckSetKeyLock(p.side, on); },
+  };
+  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, handlers };
+}
+
+/**
+ * Tastatur- und MIDI-Deckaktionen (K3/G4) für eine Seite. Liegt im immer
+ * gemounteten MixerDesk, damit MIDI auch bei Pad-/Bibliotheks-Skin oder
+ * ausgeblendetem Controller wirkt. Stellt außerdem Key Lock aus der Session
+ * im Player her (auch nach Halterwechsel).
+ */
+export function useDeckActionEvents(p: DeckControllerProps): void {
+  const { handlers } = useDeckHandlers(p);
+  const ref = useRef<(a: ShortcutAction) => void>(() => {});
+  useEffect(() => { ref.current = (a) => { runDeckAction(a, p.side, p.disabled, handlers); }; });
+  useEffect(() => {
+    const on = (e: Event) => ref.current((e as CustomEvent<ShortcutAction>).detail);
+    window.addEventListener(DECK_SHORTCUT_EVENT, on);
+    return () => window.removeEventListener(DECK_SHORTCUT_EVENT, on);
+  }, []);
+  const keyLock = p.s.keyLock === true;
+  useEffect(() => {
+    const deck = audioEngine.getDeckPlayer(p.side);
+    if (deck.getState().keyLock !== keyLock) audioEngine.deckSetKeyLock(p.side, keyLock);
+  }, [p.side, keyLock]);
+}
+
+/* ------------------------------------------------------------------ */
 /* Skins                                                               */
 /* ------------------------------------------------------------------ */
 
@@ -275,76 +400,8 @@ function CdjSkin(p: DeckControllerProps) {
     ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
     : null;
 
-  // Loop-Tasten (G1): Logik in core/mixer/deckLoops.ts; Session ist die Quelle,
-  // der Player bekommt den Bereich sofort (sample-genau in der Stimme).
-  const putLoop = (next: SessionLoop | null) => {
-    if (disabled || !deckReady || sameLoop(next, s.loop)) return;
-    deckPlayer.restoreLoop(next ? { start: next.start, end: next.end, enabled: next.on } : null);
-    set({ loop: next });
-  };
-
-  // CUE wie am CDJ (Logik: core/mixer/deckControls.ts).
-  const cuePreview = useRef(false);
-  const runCue = (event: 'down' | 'up') => {
-    if (disabled) return;
-    if (!deckReady) {
-      if (event === 'down') audioEngine.triggerEvent(tracks[s.ch], 0.9);
-      return;
-    }
-    const res = cueButton(event, { playing: deckPlayer.getState().playing, previewing: cuePreview.current });
-    cuePreview.current = res.previewing;
-    res.ops.forEach((op: CueOp) => {
-      if (op === 'setCue') {
-        const at = deckPlayer.getPosition();
-        deckPlayer.setCuePoint(at);
-        if (Math.abs(at - s.cue) > 1e-3) set({ cue: at });
-      } else if (op === 'play') audioEngine.deckPlay(p.side);
-      else audioEngine.deckStopToCue(p.side);
-    });
-  };
-
-  // K3: Tastaturkürzel laufen über dieselben, halter-geprüften Handler wie die Tasten.
-  const hotCue = (i: number) => {
-    if (disabled) return;
-    const raw = deckPlayer.getPosition();
-    const at = s.quant && clock ? quantizeToBeat(raw, clock) : raw;
-    const act = hotCueClick(s.cues, i, { loaded: deckReady, position: at });
-    if (act.kind === 'set') set({ cues: act.cues });
-    else if (act.kind === 'jump') {
-      audioEngine.deckSeek(p.side, act.position);
-      if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
-    }
-  };
-  const reloop = () => {
-    if (disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)) return;
-    const r = reloopExit(s.loop);
-    putLoop(r.loop);
-    if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
-  };
-  const halve = () => putLoop(loopHalve(s.loop, trackBpm));
-  const double = () => putLoop(loopDouble(s.loop, deckPlayer.getState().duration));
-  const recall = (i: number) => {
-    const next = recallSavedLoop(s.saved, i);
-    if (!next || disabled || !deckReady) return;
-    putLoop(next);
-    const pos = deckPlayer.getPosition();
-    if (pos < next.start || pos >= next.end) audioEngine.deckSeek(p.side, next.start);
-  };
-  const keyRef = useRef<(a: ShortcutAction) => void>(() => {});
-  useEffect(() => { keyRef.current = (a) => {
-    if (disabled || !('side' in a) || a.side !== p.side) return;
-    if (a.kind === 'hotCue') hotCue(a.index);
-    else if (a.kind === 'loopIn') putLoop(loopIn(s.loop, deckPlayer.getPosition()));
-    else if (a.kind === 'loopOut') { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); }
-    else if (a.kind === 'reloop') reloop();
-    else if (a.kind === 'loopHalve') halve();
-    else if (a.kind === 'loopDouble') double();
-  }; });
-  useEffect(() => {
-    const on = (e: Event) => keyRef.current((e as CustomEvent<ShortcutAction>).detail);
-    window.addEventListener(DECK_SHORTCUT_EVENT, on);
-    return () => window.removeEventListener(DECK_SHORTCUT_EVENT, on);
-  }, []);
+  // Tasten, Tastatur und MIDI teilen dieselben halter-geprüften Handler.
+  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause } = useDeckHandlers(p);
 
   return (
     <>
@@ -420,13 +477,7 @@ function CdjSkin(p: DeckControllerProps) {
             onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); runCue('down'); } }}
             onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); runCue('up'); } }}>CUE</button>
           <button type="button" className={`am-cdjround am-play ${shownPlaying ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
-            onClick={() => {
-              if (!deckReady) {
-                if (playing) audioEngine.stop();
-                else void audioEngine.play();
-              } else if (deckPlayer.getState().playing) audioEngine.deckPause(p.side);
-              else audioEngine.deckPlay(p.side);
-            }}>▶/❚❚</button>
+            onClick={playPause}>▶/❚❚</button>
         </div>
         <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} deckPlayer={deckPlayer} />
         <div className="am-tempo">

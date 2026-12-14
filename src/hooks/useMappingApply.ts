@@ -1,7 +1,6 @@
 import { audioEngine } from '../utils/audioEngine';
 import type { TrackType } from '../types';
-import { rateFromPitch } from '../core/mixer/deckTempo';
-import { DECK_SHORTCUT_EVENT } from '../core/input/shortcuts';
+import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../core/input/shortcuts';
 
 /**
  * Wendet einen gemappten Parameter (target, 0..1) auf die Audio-Engine an.
@@ -43,65 +42,48 @@ export function applyMappedParameter(target: string, value01: number): boolean {
     return true;
   }
 
-  // Deck-Aktionen für MIDI-Learn (G4)
-  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|keyLock)$/.exec(target);
+  // Deck-Aktionen für MIDI-Learn (G4). Alles, was die Mixer-Session betrifft
+  // (Loop, Hot Cues, CUE, Beat Jump, Quantisieren, Tempo), läuft über das
+  // Deck-Ereignis zu den halter-geprüften Handlern im CDJ-Skin
+  // (core/mixer/deckActions.ts) – direkt am DeckPlayer gesetzte Werte
+  // überschrieb sonst der Session-Abgleich, und Nicht-Halter wirkten mit.
+  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock)$/.exec(target);
   if (deckAction) {
-    const deckId = deckAction[1] as 'L' | 'R';
+    const side = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
-    const deck = typeof audioEngine.getDeckPlayer === 'function' ? audioEngine.getDeckPlayer(deckId) : undefined;
-    if (!deck) return false;
-    
+    const toDeck = (a: ShortcutAction): boolean => {
+      if (typeof window === 'undefined') return false;
+      window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: a }));
+      return true;
+    };
+    const jump = /^beatJump(Back|Fwd)(1|4|16)$/.exec(action);
+    if (jump) return toDeck({ kind: 'beatJump', side, beats: (jump[1] === 'Back' ? -1 : 1) * Number(jump[2]) });
+
     switch (action) {
-      case 'play':
-        deck.play();
-        return true;
-      case 'cue':
-        deck.cue();
-        return true;
-      case 'hotCue': {
-        // 0..7 für A-H. MIDI-Tasten senden meist 127 (v = 1): ohne Klemmen
-        // ergäbe das Index 8 und der Druck verpuffte.
-        const hotCueIndex = Math.min(7, Math.floor(v * 8));
-        deck.hotCue(hotCueIndex, 'jump');
-        return true;
-      }
-      case 'tempo': {
-        // Fader 0..1 → Pitch -1..+1 im Standardbereich ±8 % (Modell E1,
-        // src/core/mixer/deckTempo.ts). Vorher 0.5..2.0: Mittelstellung ergab
-        // 1.25 statt 1.0, der Fader konnte die Nullstellung nicht treffen.
-        deck.setRate(rateFromPitch(v * 2 - 1));
-        return true;
-      }
-      case 'loopIn':
-        deck.setLoopIn();
-        return true;
-      case 'loopOut':
-        deck.setLoopOut();
-        return true;
-      case 'loopToggle':
-        deck.toggleLoop();
-        return true;
-      case 'loopHalve':
-      case 'loopDouble':
-        // Über den halter-geprüften Deck-Handler, damit der Loop in der
-        // Session landet (nicht nur im Player).
-        if (typeof window === 'undefined') return false;
-        window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: { kind: action, side: deckId } }));
-        return true;
+      // Taste: 127 = drücken, 0 = loslassen (CUE-Vorhören wie am CDJ).
+      case 'cue': return toDeck({ kind: 'cue', side, event: v > 0 ? 'down' : 'up' });
+      // 0..7 für A-H; v = 1 (Taste 127) wird auf H geklemmt. Leerer Platz
+      // setzt, belegter springt – wie die Bildschirmtaste.
+      case 'hotCue': return toDeck({ kind: 'hotCue', side, index: Math.min(7, Math.floor(v * 8)) });
+      // Fader 0..1 → Pitch −1..+1 (±8 %, Modell E1) in die Session.
+      case 'tempo': return toDeck({ kind: 'tempo', side, pitch: v * 2 - 1 });
+      case 'loopIn': return toDeck({ kind: 'loopIn', side });
+      case 'loopOut': return toDeck({ kind: 'loopOut', side });
+      case 'loopToggle': return toDeck({ kind: 'reloop', side });
+      case 'loopHalve': return toDeck({ kind: 'loopHalve', side });
+      case 'loopDouble': return toDeck({ kind: 'loopDouble', side });
       case 'beatJump': {
-        // Sprung −1 / −½ / +½ / +1 Beat je nach Wert
+        // Ein Regler: −1 / −½ / +½ / +1 Beat je nach Wert (v = 1 geklemmt).
         const jumps = [-1, -0.5, 0.5, 1];
-        // Klemmen: v = 1 (Taste 127) ergab jumps[4] = undefined → Position NaN.
-        const jumpIndex = Math.min(jumps.length - 1, Math.floor(v * jumps.length));
-        const beats = jumps[jumpIndex];
-        const bpm = deck.getState().trackBpm || 128;
-        deck.beatJump(beats, bpm);
-        return true;
+        return toDeck({ kind: 'beatJump', side, beats: jumps[Math.min(jumps.length - 1, Math.floor(v * jumps.length))] });
       }
-      case 'keyLock':
-        deck.setKeyLock(v > 0.5);
-        return true;
+      // Umschalten nur beim Drücken, sonst hebt das Loslassen es wieder auf.
+      case 'quantize': return v >= 0.5 ? toDeck({ kind: 'quantize', side }) : true;
+      // Play/Pause nur beim Drücken; Key Lock folgt dem Wert (Session-Feld).
+      case 'play': return v >= 0.5 ? toDeck({ kind: 'play', side }) : true;
+      case 'keyLock': return toDeck({ kind: 'keyLock', side, on: v > 0.5 });
     }
+    return false;
   }
 
   return false;
@@ -133,6 +115,20 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'deck.R.loopDouble', description: 'Deck R Loop verdoppeln' },
   { pattern: 'deck.L.beatJump', description: 'Deck L Beat Jump' },
   { pattern: 'deck.R.beatJump', description: 'Deck R Beat Jump' },
+  { pattern: 'deck.L.beatJumpBack1', description: 'Deck L Beat Jump −1' },
+  { pattern: 'deck.L.beatJumpBack4', description: 'Deck L Beat Jump −4' },
+  { pattern: 'deck.L.beatJumpBack16', description: 'Deck L Beat Jump −16' },
+  { pattern: 'deck.L.beatJumpFwd1', description: 'Deck L Beat Jump +1' },
+  { pattern: 'deck.L.beatJumpFwd4', description: 'Deck L Beat Jump +4' },
+  { pattern: 'deck.L.beatJumpFwd16', description: 'Deck L Beat Jump +16' },
+  { pattern: 'deck.R.beatJumpBack1', description: 'Deck R Beat Jump −1' },
+  { pattern: 'deck.R.beatJumpBack4', description: 'Deck R Beat Jump −4' },
+  { pattern: 'deck.R.beatJumpBack16', description: 'Deck R Beat Jump −16' },
+  { pattern: 'deck.R.beatJumpFwd1', description: 'Deck R Beat Jump +1' },
+  { pattern: 'deck.R.beatJumpFwd4', description: 'Deck R Beat Jump +4' },
+  { pattern: 'deck.R.beatJumpFwd16', description: 'Deck R Beat Jump +16' },
+  { pattern: 'deck.L.quantize', description: 'Deck L Quantisieren an/aus' },
+  { pattern: 'deck.R.quantize', description: 'Deck R Quantisieren an/aus' },
   { pattern: 'deck.L.keyLock', description: 'Deck L Key Lock (Master Tempo)' },
   { pattern: 'deck.R.keyLock', description: 'Deck R Key Lock (Master Tempo)' },
 ];
