@@ -278,3 +278,33 @@ export function recommendPreamp(
   const preampDb = maxGainDb > 0 ? -(maxGainDb + Math.max(0, headroomDb)) : 0;
   return { maxGainDb, preampDb };
 }
+
+/** TODO 2.4 C6: höchste zulässige Spitzenanhebung beim Laden fremder Kurven (dB, inkl. Vorpegel). */
+export const EQ_SAFE_START_PEAK_DB = 6;
+/** TODO 2.4 C6: höchster zulässiger geschätzter Pegelanstieg (dB, Leistungsmittel 20 Hz–20 kHz). */
+export const EQ_SAFE_START_RISE_DB = 3;
+
+/**
+ * TODO 2.4 C6: Sicherheitsstart für eine geladene fremde Kurve. Spitze = größte
+ * Anhebung der Kette plus Vorpegel; Pegelanstieg = Leistungsmittel des Betrags
+ * auf einem Log-Raster 20 Hz–20 kHz (rosa-ähnliche Gewichtung) plus Vorpegel.
+ * Ergebnis ≤ 0 dB: Absenkung um den größeren Überschuss, auf 0,1 dB nach unten
+ * gerundet und auf −24 dB begrenzt; 0 = normal laden.
+ */
+export function eqSafeStartDb(
+  bands: readonly EqBandParams[],
+  preampDb: number,
+  sampleRate: number,
+): { safeStartDb: number; peakDb: number; riseDb: number } {
+  const pre = Number.isFinite(preampDb) ? preampDb : 0;
+  const peak = recommendPreamp(bands, sampleRate).maxGainDb + pre;
+  const hi = Math.min(20000, sampleRate / 2 * 0.999);
+  const grid: number[] = [];
+  for (let i = 0; i < 256; i++) grid.push(EQ_FREQ_MIN_HZ * Math.pow(hi / EQ_FREQ_MIN_HZ, i / 255));
+  let power = 0;
+  for (const db of chainResponseDb(bands, grid, sampleRate)) power += Math.pow(10, db / 10);
+  const rise = 10 * Math.log10(power / grid.length) + pre;
+  const excess = Math.max(peak - EQ_SAFE_START_PEAK_DB, rise - EQ_SAFE_START_RISE_DB, 0);
+  const safe = excess > 0 ? Math.max(-24, -Math.ceil(excess * 10 - 1e-9) / 10) : 0;
+  return { safeStartDb: safe, peakDb: peak, riseDb: rise };
+}

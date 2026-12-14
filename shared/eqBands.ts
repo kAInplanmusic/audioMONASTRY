@@ -194,3 +194,26 @@ export function sanitizeEqPreampDb(v: unknown): number {
   if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
   return v < EQ_PREAMP_MIN_DB ? EQ_PREAMP_MIN_DB : v > EQ_PREAMP_MAX_DB ? EQ_PREAMP_MAX_DB : v;
 }
+
+/**
+ * TODO 2.4 C6: Sicherheitsstart. Beim Laden fremder Presets/Messungen wird der
+ * EQ-Ausgang um den Überschuss abgesenkt, bis der Halter bestätigt. Der Wert ist
+ * Session-State wie `preampDb` (nur Halter/gültige Delegation schreiben) und wirkt
+ * auf Backend-Main und Monitor identisch als zusätzlicher Vorpegel (gerampt im
+ * `ParametricEqNode`, kein Klick). Bereich [−24, 0] dB; 0 = kein Sicherheitsstart.
+ */
+export const EQ_SAFE_START_MIN_DB = -24;
+
+/** Sicherheitsstart prüfen: nicht endlich/kein Zahlwert → 0 dB, sonst auf [−24, 0] dB geklemmt. */
+export function sanitizeEqSafeStartDb(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0;
+  return v < EQ_SAFE_START_MIN_DB ? EQ_SAFE_START_MIN_DB : v > 0 ? 0 : v;
+}
+
+/**
+ * Wirksamer Vorpegel = Vorpegel + Sicherheitsstart, auf die Vorpegel-Grenze
+ * [−24, 0] dB geklemmt – derselbe Wert wie im Monitor (`setMasterEqBands`).
+ */
+export function eqEffectivePreampDb(preampDb: unknown, safeStartDb: unknown): number {
+  return sanitizeEqPreampDb(sanitizeEqPreampDb(preampDb) + sanitizeEqSafeStartDb(safeStartDb));
+}

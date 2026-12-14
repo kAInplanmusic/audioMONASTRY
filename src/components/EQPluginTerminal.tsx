@@ -9,9 +9,9 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
-  sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues, type EqBandType,
+  sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType,
 } from '../../shared/eqBands';
-import { eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
+import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
 import { EqLevelMatch, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
 
 /**
@@ -178,7 +178,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [loadedEqState] = useState(() => {
     try {
       const parsed = readPluginSettings<{
-        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; types?: unknown; slopes?: unknown;
+        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; safeStartDb?: number; types?: unknown; slopes?: unknown;
         ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
@@ -190,7 +190,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         const slot: 'A' | 'B' = parsed.ab?.slot === 'B' ? 'B' : 'A';
         return {
           gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
-          preampDb: sanitizeEqPreampDb(parsed.preampDb),
+          preampDb: sanitizeEqPreampDb(parsed.preampDb), safeStartDb: sanitizeEqSafeStartDb(parsed.safeStartDb),
           types: toTypes(parsed.types), slopes: toSlopes(parsed.slopes),
         };
       }
@@ -202,6 +202,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [qValues, setQValues] = useState<number[]>(loadedEqState?.qs ?? DEFAULT_QS);
   // TODO 2.4 B3: Vorpegel (dB, ≤ 0) vor den Bändern, Stand in der Session.
   const [preampDb, setPreampDb] = useState<number>(loadedEqState?.preampDb ?? 0);
+  // TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0) nach fremdem Laden; Session-State, Halter bestätigt.
+  const [safeStartDb, setSafeStartDb] = useState<number>(loadedEqState?.safeStartDb ?? 0);
+  const safeStartRef = useRef(safeStartDb);
   // TODO 2.4 C2: Filtertyp und Steilheit je Band (Stand in der Session).
   const [shapes, setShapes] = useState<Shapes>({
     types: loadedEqState?.types ?? DEFAULT_TYPES, slopes: loadedEqState?.slopes ?? DEFAULT_SLOPES,
@@ -218,8 +221,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const canvasDrag = useRef(false);
 
   const pushEq = (gains: number[], qs: number[], pre: number, sh: Shapes = shapesRef.current) => {
+    // TODO 2.4 C6: Sicherheitsstart als zusätzlicher Vorpegel (wie Backend-Main, gerampt); Bypass ohne.
     audioEngine.updateToneShiftEQ({
-      preampDb: pre,
+      preampDb: sh === BYPASS_SHAPES ? pre : pre + safeStartRef.current,
       bands: BANDS.map((b, i) => ({
         freq: b.freq,
         gain: gains[i],
@@ -250,7 +254,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
-    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; types?: unknown; slopes?: unknown;
+    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; safeStartDb?: unknown; types?: unknown; slopes?: unknown;
     ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
@@ -262,7 +266,10 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     const slot: 'A' | 'B' = s.ab?.slot === 'B' ? 'B' : 'A';
     const nextPreamp = sanitizeEqPreampDb(s.preampDb);
     const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes) };
-    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, ab: { slot, other }, ...nextShapes });
+    const nextSafe = sanitizeEqSafeStartDb(s.safeStartDb);
+    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, safeStartDb: nextSafe, ab: { slot, other }, ...nextShapes });
+    safeStartRef.current = nextSafe;
+    setSafeStartDb(nextSafe);
     shapesRef.current = nextShapes;
     setShapes(nextShapes);
     setGainValues(gains);
@@ -277,15 +284,15 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   // Persistenz speichern.
   useEffect(() => {
-    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther }, ...shapes });
+    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, ...shapes });
     if (json === appliedRef.current) return;
     appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
     // TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo gehören nie in die Settings.
     writePluginSettings('eq', eqSessionSettings({
-      gains: gainValues, qs: qValues, power, preampDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes,
+      gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes,
     }));
-  }, [gainValues, qValues, power, preampDb, abSlot, abOther, shapes]);
+  }, [gainValues, qValues, power, preampDb, safeStartDb, abSlot, abOther, shapes]);
 
   // TODO 2.4 C1: pegelgleicher A/B (Lautheitsausgleich aus LUFS-S) und Delta-Solo.
   // Nur Halter, nur lokaler Monitor, flüchtig (kein Settings-Feld, kein Vorpegel).
@@ -361,6 +368,8 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     setGainValues(flat);
     setQValues(flatQ);
     setPreampDb(0);
+    safeStartRef.current = 0;
+    setSafeStartDb(0);
     shapesRef.current = BYPASS_SHAPES;
     setShapes(BYPASS_SHAPES);
     lastGainsRef.current = flat;
@@ -374,6 +383,36 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     lastGainsRef.current = p.gains;
     pushEq(p.gains, qValues, preampDb);
     if (!power) setPower(true);
+  };
+
+  /**
+   * TODO 2.4 C6: fremde Kurve (Datei/Messung) laden. Überschreitet sie +6 dB Spitze
+   * oder 3 dB Pegelanstieg, startet sie abgesenkt (Sicherheitsstart, Session-State).
+   */
+  const importForeign = async (file: File | undefined) => {
+    if (!file || !isHolder) return;
+    let load;
+    try { load = eqForeignLoad(JSON.parse(await file.text())); } catch { load = null; }
+    if (!load) return;
+    const nextShapes: Shapes = { types: load.types, slopes: load.slopes };
+    safeStartRef.current = load.safeStartDb;
+    setSafeStartDb(load.safeStartDb);
+    shapesRef.current = nextShapes;
+    setShapes(nextShapes);
+    setGainValues(load.gains);
+    setQValues(load.qs);
+    setPreampDb(load.preampDb);
+    lastGainsRef.current = load.gains;
+    setPower(true);
+    pushEq(load.gains, load.qs, load.preampDb, nextShapes);
+  };
+
+  /** TODO 2.4 C6: nur der Halter bestätigt; Absenkung rampt zurück auf 0 dB. */
+  const confirmSafeStart = () => {
+    if (!isHolder) return;
+    safeStartRef.current = 0;
+    setSafeStartDb(0);
+    pushEq(gainValues, qValues, power ? preampDb : 0, power ? shapesRef.current : BYPASS_SHAPES);
   };
 
   const togglePower = () => {
@@ -580,6 +619,18 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
             title="Delta-Solo: nur die Änderung durch den EQ hören (nass − trocken, nur lokaler Monitor)">Δ</button>
           <button type="button" className="am-btn am-eqflat" onClick={flatten} disabled={lockedByOther} title="Alle Bänder auf 0 dB / Q 1">FLAT</button>
         </div>
+        <label className="am-btn" title="Fremde Kurve (Preset/Messung, JSON mit 12 Gains) laden – mit Sicherheitsstart (nur Halter)">
+          Import
+          <input type="file" accept="application/json,.json" hidden disabled={!isHolder}
+            onChange={(e) => { void importForeign(e.target.files?.[0]); e.target.value = ''; }} />
+        </label>
+        {safeStartDb < 0 && (
+          <div className="am-eqrow" role="alert">
+            <span className="am-hint am-mono">Sicherheitsstart: {safeStartDb.toFixed(1)} dB, bitte bestätigen</span>
+            <button type="button" className="am-btn" onClick={confirmSafeStart} disabled={!isHolder}
+              title="Absenkung aufheben (nur Halter)">bestätigen</button>
+          </div>
+        )}
         <AmToggle on={power} onClick={togglePower} disabled={lockedByOther} ariaLabel={power ? 'EQ deaktivieren' : 'EQ aktivieren'}>
           {power ? 'EQ AN' : 'BYPASS'}
         </AmToggle>
