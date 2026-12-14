@@ -312,8 +312,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (aktiv + Parameter wie Backend-Main). */
-  setSendEffect(active: boolean, params: Partial<Record<EffectSendParamName, unknown>>): void {
-    this.fxSendReturn.setEffect(active, params);
+  setSendEffect(active: boolean, params: Partial<Record<EffectSendParamName, unknown>>, sourceSends?: ArrayLike<unknown>): void {
+    this.fxSendReturn.setEffect(active, params, sourceSends);
   }
 
   // -------------------------------------------------------------------------

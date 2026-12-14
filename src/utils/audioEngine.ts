@@ -721,8 +721,10 @@ class AudioEngine {
     },
     now: () => Tone.now(),
     mirrorDynamics: (enabled, threshold, ratio, makeup) => this.v2LiveSink.setMasterDynamics(enabled, threshold, ratio, makeup),
-    // TODO 2.1: effectMONK wirkt wie im Backend-Main auf dem Send-Bus (Return in die Summe).
-    mirrorFx: (wet, feedback, rate, depth) => this.v2LiveSink.setSendEffect(true, { wet, feedback, rate, depth }),
+    // TODO 2.1: der Send-Bus folgt NICHT dem lokalen Worklet-Spiegel, sondern dem Session-Stand
+    // (effectMONK-Modus/Halter/Delegation + backendMain-Settings) wie der Backend-Main:
+    // `setMonitorSendEffect` aus `useMonitorSendEffect`.
+    mirrorFx: () => undefined,
     mirrorDsp: (cutoff, resonance, depth, drive) => this.v2LiveSink.setMasterDsp(cutoff, resonance, depth, drive),
     mirrorMastering: (threshold, ratio, makeup, ceiling) => this.v2LiveSink.setMasterMastering(threshold, ratio, makeup, ceiling),
   });
@@ -1560,6 +1562,11 @@ class AudioEngine {
     const highpass = f.kind === 'highpass' ? f.cutoffHz : HIGHPASS_OPEN_HZ;
     this.v2LiveSink.setMasterDsp(cutoff, 0.5, 0, 0, highpass);
   }
+  /** TODO 2.1: effectMONK-Send-Zustand aus der Session (`monitorSendEffectState`). */
+  public setMonitorSendEffect(state: { active: boolean; params: Record<string, unknown>; sourceSends: number[] }): void {
+    this.v2LiveSink.setSendEffect(state.active, state.params, state.sourceSends);
+  }
+
   public setMasterEffectLevel(level: number): void {
     this.ensureInitialized();
     // TODO 2.1: Makro 2 skaliert wie im Backend-Main nur die Pult-Sends (kein Master-Insert).

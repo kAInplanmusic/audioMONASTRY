@@ -613,8 +613,8 @@ export class V2SinkEngine {
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (Return in die Main-Summe). */
-  setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number }): void {
-    this.studio.setSendEffect(active, params);
+  setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number; sourceSends?: ArrayLike<unknown> }): void {
+    this.studio.setSendEffect(active, params, Array.isArray(params.sourceSends) ? params.sourceSends : undefined);
   }
 
   setMasterFx(wet: number, feedback: number, rate: number, depth: number): void {
