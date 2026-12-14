@@ -65,7 +65,7 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     // bzw. gültige R5-Delegation schreiben, `setPluginSettings`) speisen den 12-Band-EQ
     // auf der fertigen Backend-Summe. masterMONK liefert keine EQ-Felder mehr.
     if (id === 'eq' && all) parameters = { ...parameters, main: {
-      bands: all.gains, qs: all.qs, preampDb: all.preampDb, safeStartDb: all.safeStartDb, types: all.types, slopes: all.slopes, power: all.power,
+      bands: all.gains, qs: all.qs, preampDb: all.preampDb, safeStartDb: all.safeStartDb, types: all.types, slopes: all.slopes, channels: all.channels, power: all.power,
     } };
     if (id === 'mixer') {
       const desk = mixerDeskParameters(all?.desk);

@@ -11,7 +11,7 @@
  * (allokationsfrei, für den Audio-Pfad) und klemmt NICHT – Aufrufer klemmen
  * vorher mit `clampEqFreq`/`clampEqQ`/`clampEqGain` oder eigenen Grenzen.
  */
-import { EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, eqStageCount, type EqBandType } from './eqBands';
+import { EQ_CHANNEL_MODES, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, eqStageCount, type EqBandType, type EqChannelMode } from './eqBands';
 
 /** Alle Biquad-Typen = wählbare Bandtypen der SSOT (TODO 2.4 C2). */
 export type BiquadFilterType = EqBandType;
@@ -307,4 +307,51 @@ export function eqSafeStartDb(
   const excess = Math.max(peak - EQ_SAFE_START_PEAK_DB, rise - EQ_SAFE_START_RISE_DB, 0);
   const safe = excess > 0 ? Math.max(-24, -Math.ceil(excess * 10 - 1e-9) / 10) : 0;
   return { safeStartDb: safe, peakDb: peak, riseDb: rise };
+}
+
+// ---------------------------------------------------------------------------
+// TODO 2.4 C3: Kanalmodus je Band (Stereo / Mid / Side / Links / Rechts)
+// ---------------------------------------------------------------------------
+
+/** Codes im Audio-Pfad (= Index in `EQ_CHANNEL_MODES`). */
+export const EQ_CH_STEREO = 0;
+export const EQ_CH_MID = 1;
+export const EQ_CH_SIDE = 2;
+export const EQ_CH_LEFT = 3;
+export const EQ_CH_RIGHT = 4;
+
+/** Kanalmodus → Code (unbekannt = Stereo). */
+export function eqChannelCode(mode: EqChannelMode | string | undefined): number {
+  const i = (EQ_CHANNEL_MODES as readonly string[]).indexOf(mode as string);
+  return i < 0 ? EQ_CH_STEREO : i;
+}
+
+/**
+ * Signal, das ein Band im Modus `code` (≠ Stereo) filtert:
+ * Mid M = (L+R)/2, Side S = (L−R)/2, Links L, Rechts R.
+ */
+export function eqChannelIn(code: number, l: number, r: number): number {
+  if (code === EQ_CH_MID) return (l + r) * 0.5;
+  if (code === EQ_CH_SIDE) return (l - r) * 0.5;
+  if (code === EQ_CH_RIGHT) return r;
+  return l;
+}
+
+/**
+ * Gefiltertes Signal `y` zurück nach L/R (`out[0]`, `out[1]`):
+ * Mid: L = y + S, R = y − S; Side: L = M + y, R = M − y; Links/Rechts ersetzen
+ * nur ihren Kanal. Allokationsfrei.
+ */
+export function eqChannelOut(code: number, l: number, r: number, y: number, out: { [i: number]: number }): void {
+  if (code === EQ_CH_MID) {
+    const side = (l - r) * 0.5;
+    out[0] = y + side; out[1] = y - side;
+  } else if (code === EQ_CH_SIDE) {
+    const mid = (l + r) * 0.5;
+    out[0] = mid + y; out[1] = mid - y;
+  } else if (code === EQ_CH_RIGHT) {
+    out[0] = l; out[1] = y;
+  } else {
+    out[0] = y; out[1] = r;
+  }
 }

@@ -34,8 +34,8 @@ import {
   normalizeOversamplingFactor,
   type OversamplingFactor,
 } from '../../dsp/oversampling';
-import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
-import { EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../../../shared/eqBands';
+import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
+import { EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import type { IProcessingContext } from '../types';
 import type { AutomatableV2Node } from '../state/v2NodeAutomation';
 
@@ -162,6 +162,10 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   /** TODO 2.4 C2: aktueller Typ und Steilheit je Band (Start: Spec). */
   private readonly bandType: EqBandType[];
   private readonly bandSlope: Int32Array;
+  /** TODO 2.4 C3: Kanalmodus je Band als Code (`shared/eqMath` EQ_CH_*; 0 = Stereo). */
+  private readonly bandChannel: Uint8Array;
+  /** Scratch für `eqChannelOut` (L, R), vorab angelegt. */
+  private readonly pairScratch = new Float64Array(2);
   /** Aktive Biquad-Stufen je Band (1, Cuts bis 4). */
   private readonly stageCount: Uint8Array;
   /** Gain-Parameter je Band in Bandreihenfolge (kein Map-Lookup pro Block). */
@@ -199,6 +203,7 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     this.bandType = bands.map((b) => b.type);
     this.bandSlope = Int32Array.from(bands, (b) => sanitizeEqSlope(b.slope));
     this.stageCount = Uint8Array.from(bands, (b, i) => eqStageCount(b.type, this.bandSlope[i]));
+    this.bandChannel = new Uint8Array(bands.length);
     for (const band of bands) {
       const param = new AudioParameter(band.id, -24, 24, 0);
       this.bandGains.set(band.id, param);
@@ -251,6 +256,25 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     this.coeffGain[index] = Number.NaN;
     const stages = this.states[index];
     for (let k = 0; k < stages.length; k++) for (let ch = 0; ch < stages[k].length; ch++) stages[k][ch].reset();
+  }
+
+  /**
+   * TODO 2.4 C3: Kanalmodus eines Bands (stereo/mid/side/left/right; ungültig = stereo).
+   * Bei Änderung wird der Bandzustand geleert. Allokationsfrei.
+   */
+  setBandChannel(index: number, mode: unknown): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.bands.length) return;
+    const code = eqChannelCode(sanitizeEqChannelMode(mode));
+    if (code === this.bandChannel[index]) return;
+    this.bandChannel[index] = code;
+    const stages = this.states[index];
+    for (let k = 0; k < stages.length; k++) for (let ch = 0; ch < stages[k].length; ch++) stages[k][ch].reset();
+  }
+
+  /** Aktueller Kanalmodus eines Bands (Diagnose/Tests). */
+  getBandChannel(index: number): EqChannelMode | undefined {
+    return index >= 0 && index < this.bandChannel.length
+      ? (['stereo', 'mid', 'side', 'left', 'right'] as const)[this.bandChannel[index]] : undefined;
   }
 
   /** Aktueller Typ eines Bands (Diagnose/Tests). */
@@ -323,13 +347,56 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     const cStep = len > 0 ? (c1 - c0) / len : 0;
     this.compareCurrent = c1;
     const delta = this.deltaSolo;
-    for (let ch = 0; ch < out.length; ch++) {
+    // TODO 2.4 C3: nur wenn ein aktives Band nicht Stereo ist, laufen L/R paarweise
+    // (Mid/Side/Links/Rechts); sonst der bisherige Pfad, damit Stereo bit-identisch bleibt.
+    let paired = false;
+    if (out.length >= 2) {
+      for (let band = 0; band < this.bands.length; band++) {
+        if (this.bandFlat[band] === 0 && this.bandChannel[band] !== EQ_CH_STEREO) { paired = true; break; }
+      }
+    }
+    if (paired) {
+      const pair = this.pairScratch;
+      const outL = out[0];
+      const outR = out[1];
+      for (let i = 0; i < len; i++) {
+        const dryL = outL[i];
+        const dryR = outR[i];
+        let l = dryL;
+        let r = dryR;
+        if (preamp) { const g = g0 === g1 ? g1 : g0 + gStep * (i + 1); l *= g; r *= g; }
+        for (let band = 0; band < this.bands.length; band++) {
+          if (this.bandFlat[band] !== 0) continue;
+          const st = this.states[band];
+          const n = this.stageCount[band];
+          const code = this.bandChannel[band];
+          if (code === EQ_CH_STEREO) {
+            for (let k = 0; k < n; k++) l = st[k][0].process(l);
+            for (let k = 0; k < n; k++) r = st[k][1].process(r);
+          } else {
+            const slot = code === EQ_CH_RIGHT ? 1 : 0;
+            let x = eqChannelIn(code, l, r);
+            for (let k = 0; k < n; k++) x = st[k][slot].process(x);
+            eqChannelOut(code, l, r, x, pair);
+            l = pair[0];
+            r = pair[1];
+          }
+        }
+        if (delta) { l -= dryL; r -= dryR; }
+        if (compare) { const c = c0 === c1 ? c1 : c0 + cStep * (i + 1); l *= c; r *= c; }
+        outL[i] = Number.isFinite(l) ? l : 0;
+        outR[i] = Number.isFinite(r) ? r : 0;
+      }
+    }
+    for (let ch = paired ? 2 : 0; ch < out.length; ch++) {
       for (let i = 0; i < len; i++) {
         const dry = out[ch][i];
         let s = dry;
         if (preamp) s *= g0 === g1 ? g1 : g0 + gStep * (i + 1);
         for (let band = 0; band < this.bands.length; band++) {
           if (this.bandFlat[band] !== 0) continue;
+          // Weitere Kanäle (> 2) im Paarbetrieb: nur Stereo-Bänder wirken.
+          if (paired && this.bandChannel[band] !== EQ_CH_STEREO) continue;
           const st = this.states[band];
           const n = this.stageCount[band];
           for (let k = 0; k < n; k++) s = st[k][ch].process(s);

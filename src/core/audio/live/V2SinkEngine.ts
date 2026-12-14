@@ -152,6 +152,8 @@ export interface V2SinkMessage {
   types?: string[];
   /** TODO 2.4 C2: `master-eq-bands` – Steilheit je Band (12/24/36/48 dB/Okt.). */
   slopes?: number[];
+  /** TODO 2.4 C3: `master-eq-bands` – Kanalmodus je Band (stereo/mid/side/left/right). */
+  channels?: string[];
   /** TODO 2.4 C1: `master-eq-compare` – Vergleichs-Pegel (dB, ±12) und Delta-Solo. */
   compareGainDb?: number;
   deltaSolo?: boolean;
@@ -588,8 +590,8 @@ export class V2SinkEngine {
   // -------------------------------------------------------------------------
 
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
-  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null): boolean {
-    return this.studio.setMasterEqBands(gains, preampDb, types, slopes);
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null, channels?: ArrayLike<unknown> | null): boolean {
+    return this.studio.setMasterEqBands(gains, preampDb, types, slopes, channels);
   }
 
   /** TODO J6: A/B des masterMONK (nur lokaler Monitor). */

@@ -1,5 +1,5 @@
-import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
-import { writeBandStages } from '../../../shared/eqMath';
+import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
+import { EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
 
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
@@ -10,7 +10,7 @@ import { writeBandStages } from '../../../shared/eqMath';
  * als Kaskade aus bis zu 4 Biquads (Zustand vorab angelegt).
  *
  * Steuerung über Port-Nachrichten:
- *   { bands: [{ freq, gain, q, type, slope? }], reset? }   ← 12-Band-Protokoll
+ *   { bands: [{ freq, gain, q, type, slope?, channel? }], reset? }   ← 12-Band-Protokoll
  *   { band: 'low'|'mid'|'high'|'hp', gain, freq, q } ← Legacy (4-Band)
  *
  * Koeffizienten (RBJ Audio EQ Cookbook) aus shared/eqMath.ts. Der Filterzustand
@@ -28,6 +28,8 @@ interface BandState {
   slope: number;
   /** Aktive Stufen (1, Cuts bis 4). */
   n: number;
+  /** TODO 2.4 C3: Kanalmodus-Code (0 = Stereo, shared/eqMath EQ_CH_*). */
+  ch: number;
   /** Koeffizienten je Stufe: [b0, b1, b2, a1, a2]. */
   co: Float64Array[];
   /** DF2T-Zustand je Stufe und Kanal: z[k][2 * ch], z[k][2 * ch + 1]. */
@@ -55,6 +57,8 @@ export class EqProcessor extends AudioWorkletProcessor {
   private rampTargets = new Float32Array(NUM_BANDS);
   private rampSteps = new Int32Array(NUM_BANDS);
   private rampDeltas = new Float32Array(NUM_BANDS);
+  /** TODO 2.4 C3: Scratch für eqChannelOut (L, R). */
+  private readonly pair = new Float64Array(2);
 
   constructor() {
     super();
@@ -63,6 +67,7 @@ export class EqProcessor extends AudioWorkletProcessor {
         type: DEFAULT_TYPES[i],
         slope: 12,
         n: 1,
+        ch: EQ_CH_STEREO,
         co: Array.from({ length: EQ_MAX_CASCADE }, () => Float64Array.of(1, 0, 0, 0, 0)),
         z: Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(2 * INITIAL_CHANNELS)),
       });
@@ -95,6 +100,11 @@ export class EqProcessor extends AudioWorkletProcessor {
         const freq = Number(b.freq ?? DEFAULT_FREQS[i]);
         const q = Number(b.q ?? DEFAULT_QS[i]);
         this.configure(i, type, gain, freq, q, sanitizeEqSlope(b.slope));
+        const ch = eqChannelCode(sanitizeEqChannelMode(b.channel));
+        if (ch !== this.bands[i].ch) {
+          for (const z of this.bands[i].z) z.fill(0);
+          this.bands[i].ch = ch;
+        }
       }
     } else if (m.band !== undefined) {
       // Legacy 4-Band-Protokoll (Abwärtskompatibilität zu setEqBand).
@@ -181,13 +191,44 @@ export class EqProcessor extends AudioWorkletProcessor {
     this.blockSize = input[0].length || this.blockSize; // A-6
     this.stepRamps(); // block-genaue Band-Gain-Rampen (automate)
     this.ensureChannels(output.length);
-    for (let ch = 0; ch < output.length; ch++) {
+    // TODO 2.4 C3: L/R paarweise, sobald ein Band nicht Stereo ist; sonst bisheriger Pfad.
+    let paired = false;
+    if (output.length >= 2) for (let b = 0; b < NUM_BANDS; b++) if (this.bands[b].ch !== EQ_CH_STEREO) { paired = true; break; }
+    if (paired) {
+      const inL = input[0];
+      const inR = input[1] || input[0];
+      const outL = output[0];
+      const outR = output[1];
+      const pair = this.pair;
+      for (let i = 0; i < outL.length; i++) {
+        let l = inL[i] ?? 0;
+        let r = inR[i] ?? 0;
+        for (let b = 0; b < NUM_BANDS; b++) {
+          const band = this.bands[b];
+          if (band.ch === EQ_CH_STEREO) {
+            for (let k = 0; k < band.n; k++) l = this.biquad(band.co[k], band.z[k], l, 0);
+            for (let k = 0; k < band.n; k++) r = this.biquad(band.co[k], band.z[k], r, 1);
+          } else {
+            const slot = band.ch === EQ_CH_RIGHT ? 1 : 0;
+            let x = eqChannelIn(band.ch, l, r);
+            for (let k = 0; k < band.n; k++) x = this.biquad(band.co[k], band.z[k], x, slot);
+            eqChannelOut(band.ch, l, r, x, pair);
+            l = pair[0];
+            r = pair[1];
+          }
+        }
+        outL[i] = Number.isFinite(l) ? l : 0;
+        outR[i] = Number.isFinite(r) ? r : 0;
+      }
+    }
+    for (let ch = paired ? 2 : 0; ch < output.length; ch++) {
       const inCh = input[ch] || input[0];
       const outCh = output[ch];
       for (let i = 0; i < outCh.length; i++) {
         let s = inCh[i] ?? 0;
         for (let b = 0; b < NUM_BANDS; b++) {
           const band = this.bands[b];
+          if (paired && band.ch !== EQ_CH_STEREO) continue;
           for (let k = 0; k < band.n; k++) s = this.biquad(band.co[k], band.z[k], s, ch);
         }
         outCh[i] = Number.isFinite(s) ? s : 0;

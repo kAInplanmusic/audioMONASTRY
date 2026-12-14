@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { EQ_BANDS, EQ_DEFAULT_SLOPE } from '../shared/eqBands';
-import { eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from '../src/components/eqCompare';
+import { eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from '../src/components/eqCompare';
 
 const store = (gain: number, type: EqAbStore['types'][number], slope: number): EqAbStore => ({
   gains: EQ_BANDS.map(() => gain), qs: EQ_BANDS.map(() => 1.2),
   types: EQ_BANDS.map((b, i) => (i === 0 ? type : b.type)), slopes: EQ_BANDS.map((_, i) => (i === 0 ? slope : EQ_DEFAULT_SLOPE)),
+  channels: EQ_BANDS.map(() => 'stereo'),
 });
-const parse = (o: { gains: number[]; qs: number[]; types?: unknown; slopes?: unknown }): EqAbStore =>
-  ({ gains: o.gains, qs: o.qs, types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes) });
+const parse = (o: { gains: number[]; qs: number[]; types?: unknown; slopes?: unknown; channels?: unknown }): EqAbStore =>
+  ({ gains: o.gains, qs: o.qs, types: eqAbTypes(o.types), slopes: eqAbSlopes(o.slopes), channels: eqAbChannels(o.channels) });
 
 describe('eqMONK A/B-Slots (TODO 2.4 C2 Rest)', () => {
   it('A→B→A behält Filtertyp und Steilheit je Band über die Session-Settings', () => {
