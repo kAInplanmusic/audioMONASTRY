@@ -57,6 +57,8 @@ import {
 } from './socketLiveness.ts';
 import { resolveSfuAnnouncedIp } from './sfuNetwork.ts';
 import { normalizeSfuSignalingPath } from './webrtcConfig.ts';
+import { captureHolderWrite, commitCapturedAutomation } from '../src/core/automation/captureAutomation';
+import { parseSharedClock, SHARED_CLOCK_SECTION } from '../src/core/audio/live/sharedTransportClock';
 
 /**
  * Was injiziert wird, ist genau das, was server.ts zur Laufzeit besitzt:
@@ -1162,6 +1164,31 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           (data as any)?.delegationGeneration ? 'ai-delegation' : 'user');
         const undoAfter = sessionRuntime.undoHistory.summary(pluginId);
         if (JSON.stringify(undoBefore) !== JSON.stringify(undoAfter)) io.to(`session:${roomId}`).emit('plugin-undo-state', undoAfter);
+        // J4: Reglerbewegungen des Halters in den Capture-Ring (Transportzeit).
+        captureHolderWrite(sessionRuntime.captureAutomation, {
+          pluginId, userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now),
+          delegated: Boolean((data as any)?.delegationGeneration), before, after: result.entry.settings, serverMs: now,
+          clock: parseSharedClock((sessionRuntime.session.getPluginSettings('mixer')?.settings as Record<string, unknown> | undefined)?.[SHARED_CLOCK_SECTION]),
+        });
+      });
+
+      // J4 „Automation übernehmen“: nur der Halter; die Lane geht an alle
+      // Geräte der Session (bestehendes Automationsmodell `AutomationTimeline`).
+      socket.on('capture-automation-commit', (data: unknown) => {
+        markSocketActivity();
+        const roomId = socket.data?.sessionRoom;
+        if (!canMutateSessionSocket(socket.data)) return;
+        const userId = String(socket.data?.sessionUserId ?? '');
+        const d = (data ?? {}) as Record<string, unknown>;
+        const pluginId = String(d.pluginId ?? '').trim().slice(0, 64);
+        const now = Date.now();
+        const outcome = commitCapturedAutomation(sessionRuntime.captureAutomation, {
+          userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now), nowMs: now,
+          request: { pluginId, path: String(d.path ?? '').slice(0, 200), fromStep: Number(d.fromStep), toStep: Number(d.toStep), bpm: Number(d.bpm),
+            min: d.min === undefined ? undefined : Number(d.min), max: d.max === undefined ? undefined : Number(d.max) },
+        });
+        if (!outcome.ok) { socket.emit('capture-automation-rejected', { pluginId, reason: outcome.reason }); return; }
+        io.to(`session:${roomId}`).emit('capture-automation-lane', { pluginId, userId, ...outcome.result });
       });
 
       // Paket H: Undo/Redo je Plugin. Nur Halter oder gültige Delegation (gleiche
