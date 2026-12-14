@@ -1,6 +1,38 @@
 import type { AuthoritativeSession } from '../src/core/session/authoritativeSession';
 import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
+import { SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceChannels';
+
+const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
+const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+const num = (v: unknown, fallback: number): number => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+
+/**
+ * TODO 2.1: mixerMONK-Pult (`desk`, nur der Mixer-Halter schreibt per `setPluginSettings`) →
+ * Kanalparameter des Backend-Main. Kanal i+1 → Quell-Plugin über `SOURCE_CHANNEL_NUMBERS`.
+ * Gain wie `effectiveGain` im Pult (Fader·Trim·Crossfader, Mute/Solo); Pan; DJ-Filter; Makro 1.
+ */
+export function mixerDeskParameters(desk: unknown): { sources: Record<string, Record<string, unknown>>; masterFilter: number } | null {
+  const d = rec(desk);
+  if (!Array.isArray(d.channels)) return null;
+  const channels = d.channels.slice(0, 8).map(rec);
+  const soloOn = channels.some(c => c.solo === true);
+  const x = Math.max(0, Math.min(1, num(d.xfd, 0.5)));
+  const xf = (side: unknown): number => {
+    if (side !== 'A' && side !== 'B') return 1;
+    const v = side === 'A' ? 1 - x : x;
+    return d.curve === 'cut' ? (v > 0.02 ? 1 : 0) : Math.sin((v * Math.PI) / 2);
+  };
+  const sources: Record<string, Record<string, unknown>> = {};
+  channels.forEach((c, i) => {
+    const id = CHANNEL_SOURCE[i + 1];
+    if (!id) return;
+    const muted = c.mute === true || (soloOn && c.solo !== true);
+    const gain = muted ? 0 : Math.min(1.5, Math.max(0, num(c.fader, 0.75)) * Math.pow(10, num(c.trim, 0) / 20) * xf(c.xf));
+    sources[id] = { gain, pan: num(c.pan, 0), filter: num(c.filter, 0) };
+  });
+  return { sources, masterFilter: num(rec(d.macros).flt, 0) };
+}
 
 export const MAIN_PROCESSOR_IDS = ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const;
 
@@ -24,6 +56,14 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     if (id === 'eq' && all) parameters = { ...parameters, main: {
       bands: all.gains, qs: all.qs, preampDb: all.preampDb, types: all.types, slopes: all.slopes, power: all.power,
     } };
+    if (id === 'mixer') {
+      const desk = mixerDeskParameters(all?.desk);
+      if (desk) {
+        const sources: Record<string, unknown> = { ...rec(parameters.sources) };
+        for (const [src, values] of Object.entries(desk.sources)) sources[src] = { ...rec(sources[src]), ...values };
+        parameters = { ...parameters, sources, masterFilter: desk.masterFilter };
+      }
+    }
     return [id, { active: manual || delegated, parameters,
       epoch: `${module?.revision ?? 0}:${owner ?? ''}:${grant?.generationId ?? ''}` }];
   }));
