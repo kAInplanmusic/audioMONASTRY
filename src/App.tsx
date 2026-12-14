@@ -69,7 +69,7 @@ const SpatialRack = lazyWithRetry(() => import('./components/am/SpatialRack'), (
 import { webRTCManager } from './utils/WebRTCManager';
 import { storageGetJson, storageSetJson } from './utils/storage';
 import { MetronomeControl } from './components/am/MetronomeControl';
-import { useShortcuts, ShortcutOverlay } from './hooks/useShortcuts';
+import { useShortcuts, ShortcutOverlay, ShortcutNotice } from './hooks/useShortcuts';
 
 /** Main-Visual an/aus – gilt für die ganze Session (Studio-Speicher am Server). */
 const VISUALS_KEY = 'am.visuals.on';
@@ -779,6 +779,7 @@ function AppComponent() {
       <a href="#studio-main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-cyan-500 focus:text-black focus:rounded focus:font-bold">Zum Studio-Inhalt springen</a>
       <AmDefs />
       <ShortcutOverlay open={shortcuts.helpOpen} onClose={shortcuts.closeHelp} />
+      <ShortcutNotice notice={shortcuts.notice} />
       {/* Kopf + Mastergraph nach Entwurf (docs/design/audioMONASTRY-design.html) */}
       <div className="am-top">
         <header className="am-box am-head">

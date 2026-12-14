@@ -11,7 +11,7 @@ function deck(position: number) {
   const session: { loop: SessionLoop | null; quant: boolean } = { loop: null, quant: false };
   const set = vi.fn((patch: Partial<typeof session>) => Object.assign(session, patch));
   const h: DeckActionHandlers = {
-    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(), playPause: vi.fn(), keyLock: vi.fn(), slip: vi.fn(),
+    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(), playPause: vi.fn(), keyLock: vi.fn(), slip: vi.fn(), jogTouch: vi.fn(), jog: vi.fn(),
     loopIn: () => set({ loop: loopIn(session.loop, position) }),
     loopOut: () => { if (session.loop) set({ loop: loopOut(session.loop, position) }); },
     toggleQuantize: () => set({ quant: !session.quant }),
@@ -68,5 +68,21 @@ describe('runDeckAction', () => {
     expect(d.h.cue).toHaveBeenCalledWith('up');
     runDeckAction({ kind: 'tempo', side: 'R', pitch: 3 }, 'R', false, d.h);
     expect(d.h.tempo).toHaveBeenCalledWith(1);
+  });
+
+  it('G3: Hot Cue drücken/loslassen und Jog-Ziele gehen an die Handler, nicht für Nicht-Halter', () => {
+    const d = deck(0);
+    expect(runDeckAction({ kind: 'hotCue', side: 'L', index: 2, event: 'down' }, 'L', false, d.h)).toBe(true);
+    expect(runDeckAction({ kind: 'hotCue', side: 'L', index: 0, event: 'up' }, 'L', false, d.h)).toBe(true);
+    expect(d.h.hotCue).toHaveBeenNthCalledWith(1, 2, 'down');
+    expect(d.h.hotCue).toHaveBeenNthCalledWith(2, 0, 'up');
+    expect(runDeckAction({ kind: 'hotCue', side: 'L', index: 9 }, 'L', false, d.h)).toBe(false);
+    expect(runDeckAction({ kind: 'jogTouch', side: 'L', on: true }, 'L', false, d.h)).toBe(true);
+    expect(runDeckAction({ kind: 'jog', side: 'L', value: 2 }, 'L', false, d.h)).toBe(true);
+    expect(d.h.jogTouch).toHaveBeenCalledWith(true);
+    expect(d.h.jog).toHaveBeenCalledWith(1);
+    expect(runDeckAction({ kind: 'jogTouch', side: 'L', on: true }, 'L', true, d.h)).toBe(false);
+    expect(runDeckAction({ kind: 'hotCue', side: 'L', index: 0, event: 'up' }, 'L', true, d.h)).toBe(false);
+    expect(d.h.jogTouch).toHaveBeenCalledTimes(1);
   });
 });

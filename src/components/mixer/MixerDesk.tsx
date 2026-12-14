@@ -101,6 +101,7 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
     quant: s.quant === true,
     keyLock: s.keyLock === true,
     slip: s.slip === true,
+    scratch: s.scratch === true,
     cues: fix(s.cues, 8, (v) => typeof v === 'number' && Number.isFinite(v), -1) as number[],
     steps: fix(s.steps, 16, (v) => typeof v === 'boolean', false) as boolean[],
     knobs: fix(s.knobs, 6, (v) => typeof v === 'number' && Number.isFinite(v), 0.5) as number[],

@@ -47,7 +47,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   // Deck-Ereignis zu den halter-geprüften Handlern im CDJ-Skin
   // (core/mixer/deckActions.ts) – direkt am DeckPlayer gesetzte Werte
   // überschrieb sonst der Session-Abgleich, und Nicht-Halter wirkten mit.
-  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock|slip)$/.exec(target);
+  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock|slip|jogTouch|jog)$/.exec(target);
   if (deckAction) {
     const side = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
@@ -64,7 +64,11 @@ export function applyMappedParameter(target: string, value01: number): boolean {
       case 'cue': return toDeck({ kind: 'cue', side, event: v > 0 ? 'down' : 'up' });
       // 0..7 für A-H; v = 1 (Taste 127) wird auf H geklemmt. Leerer Platz
       // setzt, belegter springt – wie die Bildschirmtaste.
-      case 'hotCue': return toDeck({ kind: 'hotCue', side, index: Math.min(7, Math.floor(v * 8)) });
+      // G3: Wert 0 (Note-Off) = Loslassen – mit Slip zurück zum Schatten;
+      // vorher setzte/sprang Note-Off fälschlich auf Hot Cue A.
+      case 'hotCue': return v > 0
+        ? toDeck({ kind: 'hotCue', side, index: Math.min(7, Math.floor(v * 8)), event: 'down' })
+        : toDeck({ kind: 'hotCue', side, index: 0, event: 'up' });
       // Fader 0..1 → Pitch −1..+1 (±8 %, Modell E1) in die Session.
       case 'tempo': return toDeck({ kind: 'tempo', side, pitch: v * 2 - 1 });
       case 'loopIn': return toDeck({ kind: 'loopIn', side });
@@ -83,6 +87,9 @@ export function applyMappedParameter(target: string, value01: number): boolean {
       case 'play': return v >= 0.5 ? toDeck({ kind: 'play', side }) : true;
       case 'keyLock': return toDeck({ kind: 'keyLock', side, on: v > 0.5 });
       case 'slip': return toDeck({ kind: 'slip', side, on: v > 0.5 });
+      // E4/G3: Teller-Berührung (Note an/aus) und Jog-Bewegung (0..1, Mitte 0,5).
+      case 'jogTouch': return toDeck({ kind: 'jogTouch', side, on: v > 0 });
+      case 'jog': return toDeck({ kind: 'jog', side, value: v });
     }
     return false;
   }
@@ -134,4 +141,8 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'deck.R.keyLock', description: 'Deck R Key Lock (Master Tempo)' },
   { pattern: 'deck.L.slip', description: 'Deck L Slip-Mode' },
   { pattern: 'deck.R.slip', description: 'Deck R Slip-Mode' },
+  { pattern: 'deck.L.jogTouch', description: 'Deck L Jog berührt (Scratch im Scratch-Modus)' },
+  { pattern: 'deck.R.jogTouch', description: 'Deck R Jog berührt (Scratch im Scratch-Modus)' },
+  { pattern: 'deck.L.jog', description: 'Deck L Jog-Bewegung (Scratch/Nudge)' },
+  { pattern: 'deck.R.jog', description: 'Deck R Jog-Bewegung (Scratch/Nudge)' },
 ];

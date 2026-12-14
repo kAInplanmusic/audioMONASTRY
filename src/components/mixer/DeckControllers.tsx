@@ -21,8 +21,9 @@ import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
-import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../../core/input/shortcuts';
+import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
+import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
@@ -49,6 +50,8 @@ export interface DeckSide {
   keyLock: boolean;
   /** G3: Slip-Mode – Hot Cue halten, Loop, Scratch laufen im Hintergrund weiter. */
   slip: boolean;
+  /** E4/G3: Jog-Modus – an: Teller oben = Scratch, Außenring = Nudge; aus: nur Nudge. */
+  scratch: boolean;
   page: PadPage;
   /** 16 Step-Tasten des Pad-Controllers. */
   steps: boolean[];
@@ -57,7 +60,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, slip: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, slip: false, scratch: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -131,9 +134,16 @@ function ScopeStrip({ color, playing, height = 46 }: { color: string; playing: b
 }
 
 /** Jogwheel: dreht mit dem Transport, Ziehen schiebt das Tempo kurz an (Nudge). */
-function Jog({ bpm, playing, disabled, color, deckPlayer }: { bpm: number; playing: boolean; disabled: boolean; color: string; deckPlayer: { nudge: (offset: number) => void } }) {
+type JogDeck = { nudge: (offset: number) => void; scratchStart: () => void; scratchRate: (rate: number) => void; scratchEnd: () => void };
+function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false }: { bpm: number; playing: boolean; disabled: boolean; color: string; deckPlayer: JogDeck; scratch?: boolean }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const nudgePos = useRef<{ x: number } | null>(null);
+  // E4/G3: Scratch – Teller oben berührt; Rate folgt der Drehung, Loslassen stellt zurück.
+  const scr = useRef<{ cx: number; cy: number; a: number; t: number } | null>(null);
+  const release = () => {
+    if (scr.current) { scr.current = null; deckPlayer.scratchEnd(); }
+    if (nudgePos.current) { nudgePos.current = null; deckPlayer.nudge(0); }
+  };
   useEffect(() => {
     const cv = ref.current;
     if (!cv) return;
@@ -174,21 +184,37 @@ function Jog({ bpm, playing, disabled, color, deckPlayer }: { bpm: number; playi
   return (
     <div
       className="am-jog am-jog-s"
-      title="Jogwheel: ziehen schiebt das Tempo kurz an (Nudge)"
+      title={scratch ? 'Jogwheel: Teller oben drehen = Scratch, Außenring ziehen = Nudge' : 'Jogwheel: ziehen schiebt das Tempo kurz an (Nudge)'}
       role="img"
-      aria-label={`Jogwheel, Tempo ${bpm.toFixed(1)}`}
+      aria-label={`Jogwheel${scratch ? ' (Scratch)' : ''}, Tempo ${bpm.toFixed(1)}`}
+      data-testid="deck-jog"
       onPointerDown={(e) => {
         if (disabled) return;
         e.currentTarget.setPointerCapture?.(e.pointerId);
+        const r = e.currentTarget.getBoundingClientRect();
+        const cx = r.left + r.width / 2;
+        const cy = r.top + r.height / 2;
+        if (scratch && isJogTop(e.clientX, e.clientY, cx, cy, Math.min(r.width, r.height) / 2)) {
+          scr.current = { cx, cy, a: jogAngle(e.clientX, e.clientY, cx, cy), t: e.timeStamp };
+          deckPlayer.scratchStart();
+          return;
+        }
         nudgePos.current = { x: e.clientX };
       }}
       onPointerMove={(e) => {
+        const sc = scr.current;
+        if (sc) {
+          const a = jogAngle(e.clientX, e.clientY, sc.cx, sc.cy);
+          const rate = jogScratchRate(angleDelta(sc.a, a), (e.timeStamp - sc.t) / 1000);
+          if (rate !== null) { deckPlayer.scratchRate(rate); sc.a = a; sc.t = e.timeStamp; }
+          return;
+        }
         if (!nudgePos.current) return;
         const d = Math.max(-1, Math.min(1, (e.clientX - nudgePos.current.x) / 120));
         deckPlayer.nudge(d * 0.04);
       }}
-      onPointerUp={() => { if (nudgePos.current) deckPlayer.nudge(0); nudgePos.current = null; }}
-      onPointerCancel={() => { if (nudgePos.current) deckPlayer.nudge(0); nudgePos.current = null; }}
+      onPointerUp={release}
+      onPointerCancel={release}
     >
       <canvas ref={ref} />
     </div>
@@ -249,6 +275,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
 
   // CUE wie am CDJ (Logik: core/mixer/deckControls.ts).
   const cuePreview = useRef(false);
+  const jogTouching = useRef(false);
   const runCue = (event: 'down' | 'up') => {
     if (disabled) return;
     if (!ready()) {
@@ -306,7 +333,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
     else audioEngine.deckPlay(p.side);
   };
   const handlers: DeckActionHandlers = {
-    hotCue: (i) => hotCue(i),
+    hotCue: (i, event) => hotCue(i, event),
     loopIn: () => putLoop(loopIn(s.loop, deckPlayer.getPosition())),
     loopOut: () => { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); },
     reloop,
@@ -319,7 +346,20 @@ export function useDeckHandlers(p: DeckControllerProps) {
     playPause,
     keyLock: (on) => { if (on !== s.keyLock) set({ keyLock: on }); audioEngine.deckSetKeyLock(p.side, on); },
     slip: (on) => { if (on !== s.slip) set({ slip: on }); audioEngine.deckSetSlipMode(p.side, on); },
+    jogTouch: (on) => {
+      if (disabled || !ready()) return;
+      jogTouching.current = on && s.scratch === true;
+      if (jogTouching.current) deckPlayer.scratchStart();
+      else { deckPlayer.scratchEnd(); deckPlayer.nudge(0); }
+    },
+    jog: (v) => {
+      if (disabled || !ready()) return;
+      const r = midiJog(v, jogTouching.current);
+      if ('scratchRate' in r) deckPlayer.scratchRate(r.scratchRate);
+      else deckPlayer.nudge(r.nudge);
+    },
   };
+  const toggleScratch = () => { if (!disabled) set({ scratch: !s.scratch }); };
   // SYNC (E3): Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
   const sync = () => {
     if (disabled) return;
@@ -336,7 +376,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
   const autoLoopBeats = (n: number) => {
     if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop);
   };
-  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, trackBpm, clock, grid };
+  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, toggleScratch, trackBpm, clock, grid };
 }
 
 /* Deck-Status (gebunden/läuft/Sekunde) für die Anzeige: der Player hat nur
@@ -371,7 +411,16 @@ function useDeckStatus(side: 'L' | 'R') {
 export function useDeckActionEvents(p: DeckControllerProps): void {
   const { handlers } = useDeckHandlers(p);
   const ref = useRef<(a: ShortcutAction) => void>(() => {});
-  useEffect(() => { ref.current = (a) => { runDeckAction(a, p.side, p.disabled, handlers); }; });
+  useEffect(() => {
+    ref.current = (a) => {
+      // K3: verweigerte Aktion (nicht Halter) sichtbar melden statt still ignorieren.
+      if (p.disabled && 'side' in a && a.side === p.side && !(a.kind === 'hotCue' && a.event === 'up') && a.kind !== 'jog') {
+        window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
+        return;
+      }
+      runDeckAction(a, p.side, p.disabled, handlers);
+    };
+  });
   useEffect(() => {
     const on = (e: Event) => ref.current((e as CustomEvent<ShortcutAction>).detail);
     window.addEventListener(DECK_SHORTCUT_EVENT, on);
@@ -440,7 +489,7 @@ function CdjSkin(p: DeckControllerProps) {
   const secs = deckReady ? deckSec : audioEngine.getTransportSeconds();
 
   // Tasten, Tastatur und MIDI teilen dieselben halter-geprüften Handler.
-  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, toggleScratch, trackBpm, clock } = useDeckHandlers(p);
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
 
 
@@ -501,6 +550,8 @@ function CdjSkin(p: DeckControllerProps) {
           title="Quantisieren: Hot Cues auf den nächsten Beat setzen" onClick={() => set({ quant: !s.quant })}>Q</button>
         <button type="button" disabled={disabled} className={s.slip ? 'am-on' : ''} aria-pressed={s.slip}
           title="Slip: Hot Cue halten, Loop und Scratch laufen im Hintergrund weiter" onClick={() => handlers.slip(!s.slip)}>SLIP</button>
+        <button type="button" disabled={disabled} className={s.scratch ? 'am-on' : ''} aria-pressed={s.scratch === true}
+          title="Jog-Modus: an = Teller oben scratcht, Außenring nudged; aus = nur Nudge" onClick={toggleScratch}>SCR</button>
       </div>
 
       {/* Gespeicherte Loops (G1): Session-Liste, nur Mixer-Halter */}
@@ -528,7 +579,7 @@ function CdjSkin(p: DeckControllerProps) {
           <button type="button" className={`am-cdjround am-play ${shownPlaying ? 'am-on' : ''}`} disabled={disabled} title="PLAY/PAUSE (Deck)"
             onClick={playPause}>▶/❚❚</button>
         </div>
-        <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} deckPlayer={deckPlayer} />
+        <Jog bpm={bpm} playing={playing} disabled={disabled} color={color} deckPlayer={deckPlayer} scratch={s.scratch === true} />
         <div className="am-tempo">
           <span className="am-lbl">Tempo</span>
           <input type="range" min={-1} max={1} step={0.01} value={s.pitch} disabled={disabled} aria-label="Tempo-Fader ±8 %"
@@ -561,7 +612,7 @@ function PadsSkin(p: DeckControllerProps) {
   };
   const KN = ['Level', 'Pitch', 'Filter', 'Attack', 'Release', 'FX'];
   // Deck-Steuerung über dieselben halter-geprüften Handler wie der CDJ-Skin.
-  const { putLoop, hotCue, reloop, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const { putLoop, hotCue, reloop, halve, double, recall, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
   const { ready: deckReady } = useDeckStatus(p.side);
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, rateFromPitch(s.pitch)) : 0;
@@ -604,7 +655,10 @@ function PadsSkin(p: DeckControllerProps) {
         {'ABCDEFGH'.split('').map((l, i) => (
           <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
             title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
-            onClick={() => hotCue(i)}
+            onClick={s.slip ? undefined : () => hotCue(i)}
+            onPointerDown={s.slip ? (e) => { e.currentTarget.setPointerCapture?.(e.pointerId); hotCue(i, 'down'); } : undefined}
+            onPointerUp={s.slip ? () => hotCue(i, 'up') : undefined}
+            onPointerCancel={s.slip ? () => hotCue(i, 'up') : undefined}
             onDoubleClick={() => { if (!disabled) set({ cues: hotCueClear(s.cues, i) }); }}>{l}</button>
         ))}
       </div>
@@ -623,7 +677,21 @@ function PadsSkin(p: DeckControllerProps) {
           <button key={`bj${n}`} type="button" disabled={disabled || !deckReady || !trackBpm} title={`Beat Jump ${n > 0 ? '+' : ''}${n}`}
             onClick={() => handlers.beatJump(n)}>{n > 0 ? `+${n}` : n}</button>
         ))}
+        <button type="button" disabled={disabled || !deckReady || !loopSet} title="Loop halbieren (min. 1/32 Beat)" onClick={halve}>½</button>
+        <button type="button" disabled={disabled || !deckReady || !loopSet} title="Loop verdoppeln (bis Titelende)" onClick={double}>×2</button>
         <button type="button" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`} onClick={sync}>SYNC</button>
+      </div>
+      {/* Gespeicherte Loops (G1) wie im CDJ-Skin: Session-Liste, nur Mixer-Halter */}
+      <div className="am-hotcues am-loops" aria-label="Gespeicherte Loops (Pads)">
+        <button type="button" disabled={disabled || !loopSet || s.saved.length >= MAX_SAVED_LOOPS}
+          title="Aktuellen Loop speichern" onClick={() => { if (!disabled) { const n = saveLoop(s.saved, s.loop); if (n !== s.saved) set({ saved: n }); } }}>SAVE</button>
+        {s.saved.map((l, i) => (
+          <button key={`sl${i}`} type="button" disabled={disabled || !deckReady}
+            className={s.loop && sameLoop(s.loop, { ...l, on: s.loop.on }) ? 'am-on' : ''}
+            title={`Loop ${i + 1} abrufen (${l.start.toFixed(2)}–${l.end.toFixed(2)} s; Doppelklick: löschen)`}
+            onClick={() => recall(i)}
+            onDoubleClick={() => { if (!disabled) set({ saved: deleteSavedLoop(s.saved, i) }); }}>L{i + 1}</button>
+        ))}
       </div>
       <div className="am-padmodes">
         {(Object.keys(PAD_PAGES) as PadPage[]).map((k) => (

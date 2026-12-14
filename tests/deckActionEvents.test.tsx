@@ -11,6 +11,7 @@ const state = { playing: false, keyLock: false, duration: 60 };
 const deck = {
   hasVoice: () => true, getPosition: vi.fn(() => 2), getState: () => state,
   restoreLoop: vi.fn(), setCuePoint: vi.fn(), setRate: vi.fn(), setHotCue: vi.fn(), setPositionChangeCallback: vi.fn(),
+  hotCueHold: vi.fn(), hotCueRelease: vi.fn(), scratchStart: vi.fn(), scratchEnd: vi.fn(), scratchRate: vi.fn(), nudge: vi.fn(),
 };
 const engine = {
   getDeckPlayer: () => deck, getBeatGrid: () => null,
@@ -23,10 +24,11 @@ vi.mock('../src/utils/audioEngine', () => ({ audioEngine: engine }));
 
 const { useDeckActionEvents, freshSide } = await import('../src/components/mixer/DeckControllers');
 const { applyMappedParameter } = await import('../src/hooks/useMappingApply');
+const { DECK_NOTICE_EVENT } = await import('../src/core/input/shortcuts');
 
-function setup(disabled: boolean, keyLock = false) {
+function setup(disabled: boolean, keyLock = false, extra: Record<string, unknown> = {}) {
   const set = vi.fn();
-  const s = { ...freshSide('pads', 0), keyLock };
+  const s = { ...freshSide('pads', 0), keyLock, ...extra };
   renderHook(() => useDeckActionEvents({
     side: 'L', s, set, sources: [], tracks: ['channel1'] as never, titles: [{ name: 'T', bpm: 120 }] as never,
     info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {}, playing: false, disabled,
@@ -79,5 +81,40 @@ describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
   it('Key Lock aus der Session wird im Player hergestellt (z. B. nach Halterwechsel)', () => {
     setup(true, true);
     expect(engine.deckSetKeyLock).toHaveBeenCalledWith('L', true);
+  });
+
+  it('G3: MIDI Hot Cue mit Slip – Note-On hält, Note-Off lässt los (kein Sprung auf A)', () => {
+    const set = setup(false, false, { slip: true, cues: [5, 8, -1, -1, -1, -1, -1, -1] });
+    act(() => { applyMappedParameter('deck.L.hotCue', 0.2); }); // B
+    expect(deck.hotCueHold).toHaveBeenCalledWith(8);
+    act(() => { applyMappedParameter('deck.L.hotCue', 0); });
+    expect(deck.hotCueRelease).toHaveBeenCalledTimes(1);
+    expect(engine.deckSeek).not.toHaveBeenCalled();
+    expect(set).not.toHaveBeenCalled();
+  });
+
+  it('E4/G3: MIDI Jog-Touch scratcht nur im Scratch-Modus, Jog setzt die Rate', () => {
+    setup(false, false, { scratch: true });
+    act(() => { applyMappedParameter('deck.L.jogTouch', 1); applyMappedParameter('deck.L.jog', 0.75); });
+    expect(deck.scratchStart).toHaveBeenCalledTimes(1);
+    expect(deck.scratchRate).toHaveBeenCalledWith(1.5);
+    act(() => { applyMappedParameter('deck.L.jogTouch', 0); });
+    expect(deck.scratchEnd).toHaveBeenCalled();
+    cleanup();
+    vi.clearAllMocks();
+    setup(false);
+    act(() => { applyMappedParameter('deck.L.jogTouch', 1); applyMappedParameter('deck.L.jog', 0.75); });
+    expect(deck.scratchStart).not.toHaveBeenCalled();
+    expect(deck.nudge).toHaveBeenCalledWith(expect.closeTo(0.02, 6));
+  });
+
+  it('K3: verweigerte Deck-Aktion meldet einen sichtbaren Hinweis', () => {
+    const seen = vi.fn();
+    window.addEventListener(DECK_NOTICE_EVENT, seen);
+    setup(true);
+    act(() => { applyMappedParameter('deck.L.loopIn', 1); applyMappedParameter('deck.L.jogTouch', 1); });
+    window.removeEventListener(DECK_NOTICE_EVENT, seen);
+    expect(seen).toHaveBeenCalledTimes(2);
+    expect(deck.scratchStart).not.toHaveBeenCalled();
   });
 });

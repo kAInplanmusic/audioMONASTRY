@@ -257,6 +257,8 @@ export class DeckPlayer {
 
   /** Setzt Rate (Tempo-Fader). 1.0 = normal; Bereich 0.25–4 wie die Stimme. */
   setRate(rate: number): void {
+    // Tempo-Fader während Scratch: nur die Rückkehr-Rate merken.
+    if (this.scratchBaselineRate !== null) { this.reanchorSlip(); this.scratchBaselineRate = clampRate(rate); return; }
     if (this.nudgeBaselineRate !== null) {
       // Tempo-Fader während eines Nudges: neue Basis, Nudge-Offset bleibt.
       const factor = this.state.rate / this.nudgeBaselineRate;
@@ -455,7 +457,8 @@ export class DeckPlayer {
   /** Schattenposition (Slip), `null` ohne laufende Slip-Aktion. */
   getSlipPosition(): number | null {
     if (this.slipHolds === 0) return null;
-    const run = this.state.playing && this.voice ? (this.voice.now() - this.slipAnchorTime) * this.state.rate : 0;
+    // Schatten läuft mit der Deck-Rate, beim Scratch mit der Rate vor dem Scratch.
+    const run = this.state.playing && this.voice ? (this.voice.now() - this.slipAnchorTime) * (this.scratchBaselineRate ?? this.state.rate) : 0;
     return Math.max(0, Math.min(this.state.duration, this.slipAnchorPos + run));
   }
 
@@ -497,12 +500,37 @@ export class DeckPlayer {
     this.endSlip(SLIP_HOTCUE);
   }
 
-  /** Scratch beginnen/enden (Slip-Klammer für Jog-Scratch). */
+  /**
+   * Jog-Scratch (E4/G3): Teller oben berührt. Merkt die Rate, startet die
+   * Slip-Klammer; `scratchRate` setzt die Rate aus der Jog-Bewegung,
+   * `scratchEnd` stellt die Rate zurück und springt mit Slip an den Schatten.
+   * Die Rate geht über die vorhandene Rate-Nachricht der Stimme (keine
+   * Allokation im Audio-Prozess); rückwärts kann die Stimme nicht – die Rate
+   * wird auf den Stimmbereich 0,25–4 geklemmt.
+   */
+  private scratchBaselineRate: number | null = null;
   scratchStart(): void {
+    if (this.scratchBaselineRate === null) this.scratchBaselineRate = this.nudgeBaselineRate ?? this.state.rate;
     this.beginSlip(SLIP_SCRATCH);
   }
 
+  scratchRate(rate: number): void {
+    if (this.scratchBaselineRate === null || !Number.isFinite(rate)) return;
+    this.applyRate(rate);
+  }
+
+  isScratching(): boolean {
+    return this.scratchBaselineRate !== null;
+  }
+
   scratchEnd(): void {
+    if (this.scratchBaselineRate !== null) {
+      const base = this.scratchBaselineRate;
+      this.reanchorSlip(); // Schatten bis jetzt mit der Vor-Scratch-Rate
+      this.scratchBaselineRate = null;
+      this.nudgeBaselineRate = null;
+      this.applyRate(base);
+    }
     this.endSlip(SLIP_SCRATCH);
   }
 
@@ -665,6 +693,7 @@ export class DeckPlayer {
     this.halt();
     this.voice = null;
     this.nudgeBaselineRate = null;
+    this.scratchBaselineRate = null;
     this.slipHolds = 0;
     this.state = this.getInitialState();
   }

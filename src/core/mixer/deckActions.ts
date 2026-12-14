@@ -13,7 +13,8 @@ import type { ShortcutAction, DeckSide } from '../input/shortcuts';
 export type DeckAction = Extract<ShortcutAction, { side: DeckSide }>;
 
 export interface DeckActionHandlers {
-  hotCue: (index: number) => void;
+  /** G3: `event` down/up für Halten (Slip); ohne = Antippen. */
+  hotCue: (index: number, event?: 'down' | 'up') => void;
   loopIn: () => void;
   loopOut: () => void;
   reloop: () => void;
@@ -28,13 +29,21 @@ export interface DeckActionHandlers {
   keyLock: (on: boolean) => void;
   /** G3: Slip-Mode des Decks (Session-Feld `slip`). */
   slip: (on: boolean) => void;
+  /** E4/G3: Jog oben berührt/losgelassen (Scratch nur im Scratch-Modus). */
+  jogTouch: (on: boolean) => void;
+  /** E4: Jog-Bewegung 0..1 (Mitte 0,5). */
+  jog: (value: number) => void;
 }
 
 /** Führt `a` für dieses Deck aus; `false` = nicht zuständig oder gesperrt. */
 export function runDeckAction(a: ShortcutAction, side: DeckSide, disabled: boolean, h: DeckActionHandlers): boolean {
   if (disabled || !('side' in a) || a.side !== side) return false;
   switch (a.kind) {
-    case 'hotCue': h.hotCue(a.index); return true;
+    case 'hotCue':
+      if (a.event === 'up') { h.hotCue(a.index, 'up'); return true; }
+      if (!Number.isInteger(a.index) || a.index < 0 || a.index > 7) return false;
+      if (a.event) h.hotCue(a.index, a.event); else h.hotCue(a.index);
+      return true;
     case 'loopIn': h.loopIn(); return true;
     case 'loopOut': h.loopOut(); return true;
     case 'reloop': h.reloop(); return true;
@@ -53,6 +62,11 @@ export function runDeckAction(a: ShortcutAction, side: DeckSide, disabled: boole
     case 'play': h.playPause(); return true;
     case 'keyLock': h.keyLock(a.on); return true;
     case 'slip': h.slip(a.on); return true;
+    case 'jogTouch': h.jogTouch(a.on); return true;
+    case 'jog':
+      if (!Number.isFinite(a.value)) return false;
+      h.jog(Math.max(0, Math.min(1, a.value)));
+      return true;
     default: return false;
   }
 }
