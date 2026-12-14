@@ -1013,10 +1013,9 @@ class AudioEngine {
           if (num(params?.gain) !== undefined) this.v2LiveSink.setMasterGain(Math.pow(10, num(params!.gain)! / 20));
           break;
         case 'masterMeHighpass':
-          // V2-Master-EQ besitzt Low-Shelf/Peaking/High-Shelf – Highpass wird als
-          // Low-Shelf-Absenkung approximiert (Routing.json-Kompatibilität).
-          if (num(params?.frequency) !== undefined) this.v2MasterEqLowDb = -6;
-          this.v2LiveSink.setMasterEq(this.v2MasterEqLowDb, this.v2MasterEqMidDb, this.v2MasterEqHighDb);
+          // Haupt-EQ hat 12 SSOT-Bänder (shared/eqBands.ts) – Highpass wird als
+          // Absenkung des Low-Shelf-Bands 0 approximiert (Routing.json-Kompatibilität).
+          if (num(params?.frequency) !== undefined) this.v2LiveSink.setMasterEqBand(0, -6);
           break;
         case 'masterMeCompressor':
           this.v2LiveSink.setMasterMastering(
@@ -1050,10 +1049,6 @@ class AudioEngine {
 
   /** Echtzeit-Dynamik (Kompressor + Gate + Dynamic EQ) als Master-Insert. */
   private dynamicsNode: AudioWorkletNode | null = null;
-  /** AUDIO-P0-004: Zuletzt gesetzte Master-EQ-Band-Gains (dB) für den V2-Live-Pfad. */
-  private v2MasterEqLowDb = 0;
-  private v2MasterEqMidDb = 0;
-  private v2MasterEqHighDb = 0;
   /**
    * FEAT-P3-002: optionale DSP-Bausteine im hörbaren V2-Pfad. Die Defaults
    * kommen aus dem Preset-Schema (`core/dsp/dspPresets.ts`) — eine Quelle für
@@ -1289,16 +1284,14 @@ class AudioEngine {
     return this.v2LiveSink.setSynthSource(channel, freq, voice);
   }
 
-  /** Task 9: EQ-Band parametrisch setzen (V2-Master-EQ; RT-AUDIT-P2-020). */
-  public setEqBand(band: 'low'|'mid'|'high'|'hp', gain: number, freq?: number, q?: number) {
+  /**
+   * Ein Haupt-EQ-Band (SSOT-Index 0…11, `shared/eqBands.ts`) im V2-Live-Pfad
+   * setzen; die übrigen Bänder behalten ihren Stand (`master-eq-bands`).
+   * Frequenz und Güte sind die SSOT-Werte; ungültiger Index → `false`.
+   */
+  public setEqBand(index: number, gainDb: number): boolean {
     this.ensureInitialized();
-    void freq; void q;
-    // AUDIO-P0-004: EQ-Band in den V2-Live-Pfad spiegeln (hp wird auf high gemappt).
-    // Der frühere `eqNode`-Worklet war nie verbunden – entfernt (RT-AUDIT-P2-020).
-    if (band === 'low') this.v2MasterEqLowDb = gain;
-    else if (band === 'mid') this.v2MasterEqMidDb = gain;
-    else this.v2MasterEqHighDb = gain;
-    this.v2LiveSink.setMasterEq(this.v2MasterEqLowDb, this.v2MasterEqMidDb, this.v2MasterEqHighDb);
+    return this.v2LiveSink.setMasterEqBand(index, gainDb);
   }
 
   /** Master-Lautstärke direkt in dB setzen (glatter Übergang). */

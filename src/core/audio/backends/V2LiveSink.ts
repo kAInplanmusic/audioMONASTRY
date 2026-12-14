@@ -71,7 +71,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
-import { EQ_BAND_COUNT, EQ_MONITOR_BAND_INDEX, sanitizeEqBandGains } from '../../../../shared/eqBands';
+import { EQ_BAND_COUNT, sanitizeEqBandGains } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 
 /** Stand eines frischen Prozessors (`V2Metronome`-Defaults). */
@@ -601,15 +601,11 @@ export class V2LiveSink {
     return this.post({ type: 'master-eq-bands', gains: next.slice() });
   }
 
-  /**
-   * Altpfad (TODO 2.4 A4): Low/Mid/High speisen die Bänder aus
-   * `EQ_MONITOR_BAND_INDEX`; die übrigen Bänder behalten ihren letzten Stand.
-   */
-  setMasterEq(lowDb: number, midDb: number, highDb: number): boolean {
+  /** Ein Band (SSOT-Index 0…11) setzen; die übrigen behalten ihren letzten Stand. */
+  setMasterEqBand(index: number, gainDb: number): boolean {
+    if (!Number.isInteger(index) || index < 0 || index >= EQ_BAND_COUNT) return false;
     const next = this.lastMasterEqBands ? this.lastMasterEqBands.slice() : new Array<number>(EQ_BAND_COUNT).fill(0);
-    next[EQ_MONITOR_BAND_INDEX.low] = lowDb;
-    next[EQ_MONITOR_BAND_INDEX.mid] = midDb;
-    next[EQ_MONITOR_BAND_INDEX.high] = highDb;
+    next[index] = gainDb;
     return this.setMasterEqBands(next);
   }
 

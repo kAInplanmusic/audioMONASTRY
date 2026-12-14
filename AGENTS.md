@@ -113,7 +113,7 @@ You are tasked with maintaining, improving, or developing the following plugin e
 ### #7 Equalizer (EQ)
 * *Status:* Finished. Maintain API stability and visual integration.
 * **Bandzahl (Betreiber 2026-12-02):** appweit genau 12 Bänder. Einzige Quelle: `shared/eqBands.ts` (Frequenz, Güte, Typ). Oberfläche, Worklet, Engine, Adapter und Backend-/PA-EQ lesen von dort; keine eigenen Bandlisten.
-* **Monitor (Betreiber 2026-12-02):** der lokale Monitor hat keinen eigenen EQ. Cue-Anteil ohne EQ; der Main-Anteil im Monitor bekommt den Haupt-EQ mit denselben 12 Bändern wie die PA. Die heutige Low/Mid/High-Projektion (`EQ_MONITOR_BAND_INDEX`) wird abgebaut (`TODO.md` 2.4, Paket A).
+* **Monitor (Betreiber 2026-12-02):** der lokale Monitor hat keinen eigenen EQ. Cue-Anteil ohne EQ; der Main-Anteil im Monitor bekommt den Haupt-EQ mit denselben 12 Bändern wie die PA. Eine Low/Mid/High-Projektion gibt es nicht mehr (2026-12-14 entfernt); alle Aufrufer nutzen die 12 Bänder (`master-eq-bands`, `sanitizeEqBandGains`), auch der Offline-Bounce (`EqPluginAdapter`).
 
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.

@@ -68,7 +68,7 @@ const SCENARIOS: Scenario[] = [
   {
     name: 'alle Master-Inserts aktiv + Testton + Sample, 2.1',
     setup: (e) => {
-      e.setMasterEq(4, -3, 2);
+      e.setMasterEqBands([4, 0, 0, 0, 0, -3, 0, 0, 0, 2, 0, 0]);
       e.setMasterDsp(900, 0.6, 0.7, 0.3);
       e.setMasterModMatrix(true, 1.5, 0.4);
       e.setMasterReverb(true, 0.3, 1.2, 0.3, 1);
@@ -131,7 +131,7 @@ describe('RT-AUDIT-P0-002 – feste Port-Puffer im V2-Live-Pfad', () => {
 
   it('V2MonitorGraph.render() liefert in jedem Block dasselbe Ergebnisobjekt', () => {
     const graph = new V2MonitorGraph(SR, N);
-    graph.setMasterEq(2, 1, -1);
+    graph.setMasterEqBands([2, 0, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0]);
     const first = graph.render(ctx(0));
     const main0 = first.main;
     const monitor0 = first.monitor;

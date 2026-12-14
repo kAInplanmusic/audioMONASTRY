@@ -1,10 +1,17 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
-import { EQ_BANDS, EQ_MONITOR_BAND_INDEX } from '../../../shared/eqBands';
+import { EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB } from '../../../shared/eqBands';
+import { clampEqFreq, writeBiquadCoefficients } from '../../../shared/eqMath';
 
-/** Band-Übergänge der Offline-Tonregelung (Ein-Pol): low | mid | high. */
-const LOW_SPLIT_HZ = 250;
-const HIGH_SPLIT_HZ = 2500;
+/** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
+export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
+export const EQ_Q_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `q${i}`));
+
+/** Q-Grenzen wie im eqProcessor-Worklet (`configure`). */
+const Q_MIN = 0.1;
+const Q_MAX = 12;
+/** Vorab angelegte Kanäle (Zustand); mehr Kanäle wachsen einmalig (wie im Worklet). */
+const INITIAL_CHANNELS = 2;
 
 /** eqMONK – Parametrischer EQ / Frequenzbearbeitung (kanonische ID `eq`). */
 export class EqPluginAdapter extends BasePluginAdapter {
@@ -22,74 +29,83 @@ export class EqPluginAdapter extends BasePluginAdapter {
     super(EqPluginAdapter.MANIFEST);
   }
 
-  /** Ein-Pol-Tiefpass-Zustand je Kanal (2 Filter) – Block-übergreifend. */
-  private lowState: number[] = [];
-  private midState: number[] = [];
+  /** Koeffizienten je Band [b0, b1, b2, a1, a2] (shared/eqMath, wie Worklet). */
+  private readonly coeffs: Float64Array[] = EQ_BANDS.map(() => Float64Array.of(1, 0, 0, 0, 0));
+  /** DF2T-Zustand je Band: z[2 * ch], z[2 * ch + 1]. */
+  private state2: Float64Array[] = EQ_BANDS.map(() => new Float64Array(2 * INITIAL_CHANNELS));
+  /** Zuletzt gerechnete Gains/Q (Änderungserkennung, auch nach restore()). */
+  private readonly curGain = new Float64Array(EQ_BAND_COUNT);
+  private readonly curQ = new Float64Array(EQ_BAND_COUNT);
   private coeffSampleRate = 0;
-  private coeffLow = 0;
-  private coeffHigh = 0;
 
   /**
-   * Block-Verarbeitung des EQ: 3-Band-Tonregelung (low/mid/high in dB).
-   *
-   * Gespiegelt wird die **Kanal-EQ-Semantik der Engine**
-   * (`audioEngine.setChannelEQ(track, 'low'|'mid'|'high', dB)`, siehe
-   * `onParameter`) – dieselbe Bedeutung, nur dort, wo offline keine Engine
-   * läuft. Keine zweite Wahrheit.
-   *
-   * Zwei Ein-Pol-Übergänge trennen die Bänder; bei Einheitsstellung (alle 0 dB)
-   * wird **nicht** gefiltert, sondern der Block bit-gleich durchgereicht.
-   * In-place, Zustand = zwei Floats je Kanal, keine Allokation im Block.
+   * 12-Band-Kette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
+   * wie das eqProcessor-Worklet (`shared/eqMath.ts`, DF2T, Klemmung wie dort).
+   * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `power` (false = flach).
+   * Alle Gains 0 dB oder `power` aus: Block bit-gleich durchgereicht.
+   * Keine Allokation im Block (außer einmalig bei mehr als zwei Kanälen).
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
+    if (this.parameters['power'] === false) return block;
     const sr = block.sampleRate > 0 ? block.sampleRate : 48000;
-    const lowDb = this.clampValue(this.numberFromParameters('low', 0), -24, 24);
-    const midDb = this.clampValue(this.numberFromParameters('mid', 0), -24, 24);
-    const highDb = this.clampValue(this.numberFromParameters('high', 0), -24, 24);
-    if (lowDb === 0 && midDb === 0 && highDb === 0) return block;
-
-    if (this.coeffSampleRate !== sr) {
-      this.coeffSampleRate = sr;
-      this.coeffLow = Math.exp((-2 * Math.PI * LOW_SPLIT_HZ) / sr);
-      this.coeffHigh = Math.exp((-2 * Math.PI * HIGH_SPLIT_HZ) / sr);
-    }
-    const cLow = this.coeffLow;
-    const cHigh = this.coeffHigh;
-
-    const gLow = Math.pow(10, lowDb / 20);
-    const gMid = Math.pow(10, midDb / 20);
-    const gHigh = Math.pow(10, highDb / 20);
-
-    for (let c = 0; c < block.channels.length; c++) {
-      const channel = block.channels[c];
-      let low = this.lowState[c] ?? 0;
-      let mid = this.midState[c] ?? 0;
-      for (let i = 0; i < channel.length; i++) {
-        const x = channel[i];
-        low = (1 - cLow) * x + cLow * low;
-        const rest = x - low;
-        mid = (1 - cHigh) * rest + cHigh * mid;
-        const high = rest - mid;
-        channel[i] = low * gLow + mid * gMid + high * gHigh;
+    let active = false;
+    let changed = sr !== this.coeffSampleRate;
+    for (let i = 0; i < EQ_BAND_COUNT; i++) {
+      const g = this.clampValue(this.numberFromParameters(EQ_GAIN_PARAMS[i], 0), EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
+      const rawQ = this.numberFromParameters(EQ_Q_PARAMS[i], EQ_BANDS[i].q);
+      const q = this.clampValue(rawQ > 0 ? rawQ : EQ_BANDS[i].q, Q_MIN, Q_MAX);
+      if (g !== 0) active = true;
+      if (g !== this.curGain[i] || q !== this.curQ[i]) {
+        changed = true;
+        this.curGain[i] = g;
+        this.curQ[i] = q;
       }
-      this.lowState[c] = low;
-      this.midState[c] = mid;
+    }
+    if (!active) return block;
+    if (changed) {
+      this.coeffSampleRate = sr;
+      for (let i = 0; i < EQ_BAND_COUNT; i++) {
+        const band = EQ_BANDS[i];
+        writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sr), this.curGain[i], this.curQ[i], sr, this.coeffs[i]);
+      }
+    }
+    const channels = block.channels.length;
+    if (this.state2[0].length < 2 * channels) {
+      this.state2 = this.state2.map((z) => {
+        const grown = new Float64Array(2 * channels);
+        grown.set(z);
+        return grown;
+      });
+    }
+    for (let c = 0; c < channels; c++) {
+      const channel = block.channels[c];
+      const k = 2 * c;
+      for (let n = 0; n < channel.length; n++) {
+        let s = channel[n];
+        for (let b = 0; b < EQ_BAND_COUNT; b++) {
+          const co = this.coeffs[b];
+          const z = this.state2[b];
+          const y = co[0] * s + z[k];
+          const z0 = co[1] * s - co[3] * y + z[k + 1];
+          const z1 = co[2] * s - co[4] * y;
+          z[k] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
+          z[k + 1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
+          s = y;
+        }
+        channel[n] = Number.isFinite(s) ? s : 0;
+      }
     }
     return block;
   }
 
   protected override onParameter(parameter: PluginParameterValue): void {
-    const value = this.numberParam(parameter, 0, -24, 24);
-    // EQ ist ein Master-Insert (insertScope: 'master'), kein Kanal-EQ.
-    // Parameter low/mid/high werden von setParameter() gespeichert und von
-    // onProcess() gelesen. Für den Online-Pfad an die Engine delegieren,
-    // auf die SSOT-Bänder low/mid/high (shared/eqBands.ts, EQ_MONITOR_BAND_INDEX).
-    const index = EQ_MONITOR_BAND_INDEX[parameter.name as keyof typeof EQ_MONITOR_BAND_INDEX];
-    if (index === undefined) return;
+    // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
+    if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power') return;
+    const on = this.parameters['power'] !== false;
     const bands = EQ_BANDS.map((d, i) => ({
       freq: d.freq,
-      gain: i === index ? value : 0,
-      q: d.q,
+      gain: on ? this.clampValue(this.numberFromParameters(EQ_GAIN_PARAMS[i], 0), EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB) : 0,
+      q: this.numberFromParameters(EQ_Q_PARAMS[i], d.q),
       type: d.type,
     }));
     this.audio.updateToneShiftEQ({ bands });

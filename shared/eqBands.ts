@@ -51,12 +51,6 @@ export const EQ_BANDS: readonly EqBandDefault[] = Object.freeze([
 export const EQ_GAIN_MIN_DB = -24;
 export const EQ_GAIN_MAX_DB = 24;
 
-/**
- * Der lokale V2-Monitor (Cue-Pfad im Browser, nicht die PA) hat nur einen
- * Low/Mid/High-Klangregler. Diese Bänder speisen ihn.
- */
-export const EQ_MONITOR_BAND_INDEX = Object.freeze({ low: 0, mid: 5, high: 9 } as const);
-
 /** Frequenz des früheren 36-Band-Rasters (1/3-Oktave 20 Hz – 20 kHz). */
 export function legacyThirdOctaveFreq(index: number): number {
   return Math.round(20 * Math.pow(10, (index * 3) / 35));
