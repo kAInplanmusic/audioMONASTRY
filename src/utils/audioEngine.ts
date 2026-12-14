@@ -1,5 +1,5 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
-import { filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
+import { BUILD_UP_FX, BUILD_UP_RELEASE_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
 import { storageGet } from './storage';
 
@@ -1574,12 +1574,14 @@ class AudioEngine {
     this.ensureInitialized();
     if (apply) {
       // Hochpass + Hall für Build-up
-      this.v2LiveSink.setMasterReverb(true, 0.6, 2.0, 0.5, 1.5);
-      this.v2LiveSink.setMasterFx(0.8, 0.5, 0.3, 0.7);
+      const r = BUILD_UP_REVERB, f = BUILD_UP_FX;
+      this.v2LiveSink.setMasterReverb(true, r.mix, r.decayS, r.damping, r.sizeScale);
+      this.v2LiveSink.setMasterFx(f.wet, f.feedback, f.rate, f.depth);
     } else {
       // Reset
+      const f = BUILD_UP_RELEASE_FX;
       this.v2LiveSink.setMasterReverb(false, 0, 0, 0, 1);
-      this.v2LiveSink.setMasterFx(0.2, 0, 0, 0);
+      this.v2LiveSink.setMasterFx(f.wet, f.feedback, f.rate, f.depth);
     }
   }
 

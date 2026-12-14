@@ -4,7 +4,8 @@ import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
-import { filterMacro } from '../src/core/mixer/macroCurves';
+import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet, shouldApplyMacro } from '../src/core/mixer/macroCurves';
+import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandShapes, sanitizeEqPreampDb, type EqBandDefault, type EqBandType } from '../shared/eqBands';
 
@@ -12,7 +13,7 @@ export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'm
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
 export type ProcessorSnapshot = Partial<Record<ProcessorPlugin, ProcessorConfig>>;
 export type MainProcessorSnapshot = ProcessorSnapshot;
-type Node = ParametricEqNode | DspFilterNode | EffectNode;
+type Node = ParametricEqNode | DspFilterNode | EffectNode | HqReverbNode;
 type Stereo = [Float32Array, Float32Array];
 export interface ProcessorStageReport { active: boolean; inputEnergy: number; outputEnergy: number; returnEnergy?: number }
 export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStageReport>; sourceIds: string[]; limiter?: { active: boolean; gainReductionDb: number; ceilingDb: number; truePeakDb?: number } }
@@ -53,6 +54,13 @@ export class BackendMainProcessors {
   /** TODO 2.1: Makro 1 (mixerMONK) als Tief-/Hochpass auf der Backend-Summe. */
   private readonly masterFilter: SmoothedSwitchFilter;
   private effect = new EffectNode('backend-effect');
+  /** TODO 2.1: Makro 2/3 des mixerMONK, zuletzt angewendete Werte (FX LOCK friert ein; NaN = kein Pult). */
+  private fxMacroApplied = Number.NaN;
+  private buildMacroApplied = Number.NaN;
+  /** Makro 3: dieselbe Build-up-Kette wie der lokale Monitor (HQ-Hall → Effekt), vorab angelegt. */
+  private readonly buildReverb = new HqReverbNode('backend-build-reverb');
+  private readonly buildFx = new EffectNode('backend-build-fx');
+  private buildBus: Stereo = stereo(0);
   private masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
   private masterEqBus: Stereo = stereo(0);
   /** TODO 2.4 C2: Typ/Steilheit/Gain je Band aus eqMONK (`eq.parameters.main`), vorab angelegt. */
@@ -187,8 +195,18 @@ export class BackendMainProcessors {
     stages.mixer.outputEnergy = energy(dry);
     stages.effect.inputEnergy = energy(effectBus);
     stages.spatial.inputEnergy = energy(spatialBus);
+    // TODO 2.1: Makro 2/3 + FX LOCK (nur mit Mixer-Halter; `shouldApplyMacro` wie am lokalen Monitor).
+    const desk = snapshot.mixer?.active ? snapshot.mixer.parameters : null;
+    if (!desk) { this.fxMacroApplied = Number.NaN; this.buildMacroApplied = Number.NaN; } else {
+      const lock = desk.fxLock === true;
+      const fxValue = number(desk.fxMacro, Number.NaN, 0, 1), buildValue = number(desk.buildMacro, Number.NaN, 0, 1);
+      if (Number.isNaN(this.fxMacroApplied) || shouldApplyMacro('fx', lock, fxValue, this.fxMacroApplied)) this.fxMacroApplied = fxValue;
+      if (Number.isNaN(this.buildMacroApplied) || shouldApplyMacro('build', lock, buildValue, this.buildMacroApplied)) this.buildMacroApplied = buildValue;
+    }
+    // Makro 2 = Effekt-Return-Pegel; ohne Pult bleibt der Return unverändert (1).
+    const fxReturn = Number.isNaN(this.fxMacroApplied) ? 1 : fxMacroWet(this.fxMacroApplied);
     const effect = snapshot.effect ?? this.lastConfigs.get('effect');
-    const effectWet = this.ramp('effect:active', snapshot.effect?.active ? 1 : 0, n);
+    const effectWet = this.ramp('effect:active', snapshot.effect?.active ? fxReturn : 0, n);
     if (effect && (effect.active || effectWet.some(value => value > 0))) {
       const p = effect.parameters;
       for (const [name, fallback, min, max] of [
@@ -224,6 +242,20 @@ export class BackendMainProcessors {
     // Mixer-Halter; Totzone bzw. kein Halter = bitgleicher Bypass. FX LOCK sperrt Makro 1 nicht.
     const macro = filterMacro(snapshot.mixer?.active ? number(snapshot.mixer.parameters.masterFilter, 0, -1, 1) : 0);
     this.masterFilter.process(dry[0], dry[1], n, macro.kind, macro.kind === 'bypass' ? 0 : macro.cutoffHz);
+    // Makro 3 (> 0,5): Build-up-Kette auf der Summe, über 5 ms eingeblendet; aus = bitgleicher Bypass.
+    const buildWet = this.ramp('mixer:build', buildMacroActive(this.buildMacroApplied) ? 1 : 0, n);
+    if (buildWet[0] > 0 || buildWet[n - 1] > 0) {
+      if (this.buildBus[0].length !== n) this.buildBus = stereo(n);
+      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.buildBus[ch][i] = dry[ch][i];
+      const r = BUILD_UP_REVERB, f = BUILD_UP_FX;
+      this.buildReverb.setEnabled(true);
+      this.buildReverb.mix.setValue(r.mix); this.buildReverb.decayS.setValue(r.decayS);
+      this.buildReverb.damping.setValue(r.damping); this.buildReverb.sizeScale.setValue(r.sizeScale);
+      this.buildFx.wet.setValue(f.wet); this.buildFx.feedback.setValue(f.feedback);
+      this.buildFx.rate.setValue(f.rate); this.buildFx.depth.setValue(f.depth);
+      const out = this.run(this.buildFx, this.run(this.buildReverb, this.buildBus));
+      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] += (out[ch][i] - dry[ch][i]) * buildWet[i];
+    }
     stages.master.inputEnergy = energy(dry);
     const master = snapshot.master;
     const p = master?.parameters ?? {};
