@@ -1,0 +1,91 @@
+/**
+ * audioMONASTRY · Gemeinsame Transport-Phase (TODO 2.6 I1/I2)
+ * ===========================================================
+ * Der Transport läuft nur beim mixerMONK-Halter. Er veröffentlicht seine Phase
+ * im vorhandenen Session-Plugin-Stand (`mixer`, Bereich `clock`; nur der Halter
+ * darf schreiben) als Anker in Serverzeit. Alle anderen Geräte folgen nur
+ * lesend: Position = Anker + (Serverzeit − Ankerzeit) / Step-Dauer, Serverzeit
+ * aus der vorhandenen Clock-Offset-Schätzung (`masterClock.getServerOffsetMs`).
+ * Kein neues Netzwerkprotokoll, kein zweiter Transport: der Folger-Sink löst
+ * keine Pattern aus, er treibt nur Metronom und Count-in im lokalen Monitor.
+ */
+
+export interface SharedClockState {
+  playing: boolean;
+  bpm: number;
+  /** Serverzeit (ms), zu der `anchorStep` hörbar ist. */
+  anchorServerMs: number;
+  /** Absolute 16tel-Position am Anker. */
+  anchorStep: number;
+  stepCount: 16 | 32;
+  epoch: number;
+}
+
+export const SHARED_CLOCK_SECTION = 'clock';
+
+export function msPerStep(bpm: number): number {
+  const b = Math.min(300, Math.max(30, Number.isFinite(bpm) ? bpm : 120));
+  return 60000 / b / 4;
+}
+
+/** Absolute 16tel-Position zur Serverzeit `serverNowMs` (extrapoliert). */
+export function sharedClockPosition(state: SharedClockState, serverNowMs: number): number {
+  if (!state.playing) return state.anchorStep;
+  return state.anchorStep + (serverNowMs - state.anchorServerMs) / msPerStep(state.bpm);
+}
+
+/** Serverzeit aus lokaler Zeit und Offset (Serverzeit − performance.now()). */
+export function localToServerMs(perfNowMs: number, serverOffsetMs: number): number {
+  return perfNowMs + (Number.isFinite(serverOffsetMs) ? serverOffsetMs : 0);
+}
+
+/** Validierung des Session-Stands; ungültig → null. */
+export function parseSharedClock(raw: unknown): SharedClockState | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.playing !== 'boolean') return null;
+  const nums = [r.bpm, r.anchorServerMs, r.anchorStep];
+  if (!nums.every((v) => typeof v === 'number' && Number.isFinite(v))) return null;
+  return {
+    playing: r.playing,
+    bpm: Math.min(300, Math.max(30, r.bpm as number)),
+    anchorServerMs: r.anchorServerMs as number,
+    anchorStep: r.anchorStep as number,
+    stepCount: r.stepCount === 32 ? 32 : 16,
+    epoch: typeof r.epoch === 'number' && Number.isFinite(r.epoch) ? r.epoch : 0,
+  };
+}
+
+/** Halter: neuer Anker (Start bzw. BPM-Wechsel ohne Phasensprung). */
+export function reanchorSharedClock(
+  prev: SharedClockState | null,
+  next: { playing: boolean; bpm: number; stepCount: 16 | 32; serverNowMs: number; epoch: number; restart?: boolean },
+): SharedClockState {
+  const keep = prev && prev.playing && next.playing && !next.restart;
+  return {
+    playing: next.playing,
+    bpm: next.bpm,
+    anchorServerMs: next.serverNowMs,
+    anchorStep: keep ? sharedClockPosition(prev, next.serverNowMs) : 0,
+    stepCount: next.stepCount,
+    epoch: next.epoch,
+  };
+}
+
+/** Folger-Meldung an den Sink: Position am aktuellen Kontext-Frame. */
+export function buildFollowMessage(
+  state: SharedClockState,
+  perfNowMs: number,
+  serverOffsetMs: number,
+  contextFrame: number,
+): { type: 'follow-transport'; playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number } {
+  return {
+    type: 'follow-transport',
+    playing: state.playing,
+    bpm: state.bpm,
+    stepCount: state.stepCount,
+    followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs)),
+    followFrame: Math.round(contextFrame),
+    transportEpoch: state.epoch,
+  };
+}

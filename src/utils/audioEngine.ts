@@ -134,6 +134,7 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
+import { buildFollowMessage, reanchorSharedClock, type SharedClockState } from '../core/audio/live/sharedTransportClock';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 
 export { pluginAudioChannels };
@@ -274,6 +275,58 @@ class AudioEngine {
     if (!this.isPlaying) return;
     this.captureTransportStartFrame = frame;
     this.captureTransportStartSec = timeSec;
+    // TODO 2.6 I1: Halter veröffentlicht die hörbare Eins als Anker in Serverzeit.
+    const ctxNow = this.ctx?.currentTime;
+    if (typeof ctxNow === 'number') {
+      this.publishSharedClock(true, true, this.sharedClockServerNow() + (timeSec - ctxNow) * 1000);
+    }
+  }
+
+  // ---- TODO 2.6 I1/I2: gemeinsame Transport-Phase (Halter schreibt, andere folgen) ----
+  private sharedClockBridge: { publish: (state: SharedClockState) => void; serverOffsetMs: () => number } | null = null;
+  private sharedClock: SharedClockState | null = null;
+  private sharedClockEpoch = 0;
+  private followedClock: SharedClockState | null = null;
+
+  /** Verbindung zum Session-Stand (`mixer`/`clock`) und zur Offset-Schätzung. */
+  public setSharedClockBridge(bridge: { publish: (state: SharedClockState) => void; serverOffsetMs: () => number } | null): void {
+    this.sharedClockBridge = bridge;
+  }
+
+  private sharedClockServerNow(): number {
+    return performance.now() + (this.sharedClockBridge?.serverOffsetMs() ?? 0);
+  }
+
+  private publishSharedClock(playing: boolean, restart: boolean, serverNowMs = this.sharedClockServerNow()): void {
+    if (!this.sharedClockBridge || !this.monitor.isMainHolderActive()) return;
+    if (restart) this.sharedClockEpoch += 1;
+    this.sharedClock = reanchorSharedClock(this.sharedClock, {
+      playing, bpm: Tone.Transport.bpm.value, stepCount: this.stepCount === 32 ? 32 : 16,
+      serverNowMs, epoch: this.sharedClockEpoch, restart,
+    });
+    try { this.sharedClockBridge.publish(this.sharedClock); } catch { /* Session nicht verbunden */ }
+  }
+
+  /**
+   * TODO 2.6 I1/I2: Nicht-Halter folgen nur lesend der gemeinsamen Phase
+   * (Metronom + Count-in im lokalen Monitor). Kein Transport-Start, keine
+   * Pattern. Beim Halter wirkungslos (sein Pfad bleibt unverändert).
+   */
+  public followSharedClock(state: SharedClockState | null): void {
+    if (this.monitor.isMainHolderActive()) { this.followedClock = null; return; }
+    const prev = this.followedClock;
+    this.followedClock = state;
+    if (!state || !state.playing) {
+      if (prev?.playing) this.v2LiveSink.followTransport({ playing: false, bpm: prev.bpm, stepCount: prev.stepCount, followPosition: 0, followFrame: 0, transportEpoch: prev.epoch });
+      return;
+    }
+    const send = () => {
+      const frame = this.v2LiveSink.currentContextFrame();
+      if (frame === null || !this.followedClock?.playing) return;
+      this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, performance.now(), this.sharedClockBridge?.serverOffsetMs() ?? 0, frame));
+    };
+    if (this.v2LiveSink.isConnected) send();
+    else void this.connectV2LiveOutput().then((ok) => { if (ok) send(); });
   }
 
   /**
@@ -892,6 +945,7 @@ class AudioEngine {
     Tone.Transport.bpm.value = value;
     // Phase 9: BPM sample-genau über den V2-Transport (V2SampleClock).
     this.v2LiveSink.updateTransport({ bpm: value });
+    if (this.isPlaying) this.publishSharedClock(true, false);
   }
 
   /** Aktuelles Transport-Tempo (BPM). */
@@ -2080,6 +2134,7 @@ class AudioEngine {
     this.captureTransportStartFrame = null;
     this.v2LiveSink.stopTransport();
     this.v2LiveSink.disconnect();
+    this.publishSharedClock(false, false);
   }
 
   public dispose() {

@@ -137,6 +137,16 @@ export class V2Metronome {
   }
 
   /**
+   * TODO 2.6 I1 (Folger): Taktzähler aus einer absoluten 16tel-Position setzen
+   * (nächster gefeuerter Step). Damit ist die Eins auf allen Geräten dieselbe.
+   */
+  alignToStep(absoluteStep: number): void {
+    if (!Number.isFinite(absoluteStep)) return;
+    const click = Math.ceil(absoluteStep / this.stepsPerClick);
+    this.beatInBar = ((click % this.numerator) + this.numerator) % this.numerator;
+  }
+
+  /**
    * TODO 2.6 I2: Vorzähler über `bars` (1|2) Takte ab der nächsten Eins.
    * Nur Zustand setzen (Message-Handler, nicht process()).
    */

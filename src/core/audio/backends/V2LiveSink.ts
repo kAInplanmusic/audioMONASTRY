@@ -829,6 +829,19 @@ export class V2LiveSink {
     });
   }
 
+  /**
+   * TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter):
+   * Metronom/Count-in folgen der Phase des Halters, keine Pattern-Auslösung.
+   */
+  followTransport(msg: { playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number }): boolean {
+    return this.post({ type: 'follow-transport', ...msg });
+  }
+
+  /** Aktuelle Kontext-Frame-Position (für den Folger-Anker). */
+  currentContextFrame(): number | null {
+    return this.context ? this.context.currentTime * this.context.sampleRate : null;
+  }
+
   /** AUDIO-2026-11-06-002: Epoch des aktuellen Laufs (0 = noch kein Start). */
   getTransportEpoch(): number {
     return this.transportEpoch;
