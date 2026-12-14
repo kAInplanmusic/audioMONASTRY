@@ -23,7 +23,12 @@ export type ShortcutAction =
   | { kind: 'loopOut'; side: DeckSide }
   | { kind: 'reloop'; side: DeckSide }
   | { kind: 'loopHalve'; side: DeckSide }
-  | { kind: 'loopDouble'; side: DeckSide };
+  | { kind: 'loopDouble'; side: DeckSide }
+  // Nur über MIDI-Ziele (useMappingApply.ts), keine eigene Taste:
+  | { kind: 'cue'; side: DeckSide; event: 'down' | 'up' }
+  | { kind: 'beatJump'; side: DeckSide; beats: number }
+  | { kind: 'quantize'; side: DeckSide }
+  | { kind: 'tempo'; side: DeckSide; pitch: number };
 
 /** Minimaler Ausschnitt aus KeyboardEvent (testbar ohne DOM). */
 export interface KeyLike {

@@ -22,6 +22,7 @@ import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
 import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../../core/input/shortcuts';
+import { runDeckAction } from '../../core/mixer/deckActions';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
@@ -332,13 +333,19 @@ function CdjSkin(p: DeckControllerProps) {
   };
   const keyRef = useRef<(a: ShortcutAction) => void>(() => {});
   useEffect(() => { keyRef.current = (a) => {
-    if (disabled || !('side' in a) || a.side !== p.side) return;
-    if (a.kind === 'hotCue') hotCue(a.index);
-    else if (a.kind === 'loopIn') putLoop(loopIn(s.loop, deckPlayer.getPosition()));
-    else if (a.kind === 'loopOut') { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); }
-    else if (a.kind === 'reloop') reloop();
-    else if (a.kind === 'loopHalve') halve();
-    else if (a.kind === 'loopDouble') double();
+    // Tastatur und MIDI (G4): dieselben halter-geprüften Handler wie die Tasten.
+    runDeckAction(a, p.side, disabled, {
+      hotCue,
+      loopIn: () => putLoop(loopIn(s.loop, deckPlayer.getPosition())),
+      loopOut: () => { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); },
+      reloop,
+      loopHalve: halve,
+      loopDouble: double,
+      cue: runCue,
+      beatJump: (n) => { if (deckReady && trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); },
+      toggleQuantize: () => set({ quant: !s.quant }),
+      tempo: (v) => { set({ pitch: v }); audioEngine.deckSetRate(p.side, rateFromPitch(v)); },
+    });
   }; });
   useEffect(() => {
     const on = (e: Event) => keyRef.current((e as CustomEvent<ShortcutAction>).detail);
