@@ -21,7 +21,9 @@ export type ShortcutAction =
   | { kind: 'hotCue'; side: DeckSide; index: number }
   | { kind: 'loopIn'; side: DeckSide }
   | { kind: 'loopOut'; side: DeckSide }
-  | { kind: 'reloop'; side: DeckSide };
+  | { kind: 'reloop'; side: DeckSide }
+  | { kind: 'loopHalve'; side: DeckSide }
+  | { kind: 'loopDouble'; side: DeckSide };
 
 /** Minimaler Ausschnitt aus KeyboardEvent (testbar ohne DOM). */
 export interface KeyLike {

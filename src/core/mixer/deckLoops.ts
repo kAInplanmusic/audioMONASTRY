@@ -97,3 +97,68 @@ export function sameLoop(a: SessionLoop | null, b: SessionLoop | null): boolean 
   if (!a || !b) return a === b;
   return a.on === b.on && Math.abs(a.start - b.start) < 1e-4 && Math.abs(a.end - b.end) < 1e-4;
 }
+
+/** Kleinste Loop-Länge beim Halbieren: 1/32 Beat. */
+export const MIN_LOOP_BEATS = 1 / 32;
+/** Ohne Tempo: kleinste Loop-Länge in Sekunden. */
+const MIN_LOOP_SEC_NO_BPM = 0.001;
+
+const hasRange = (loop: SessionLoop | null): loop is SessionLoop => !!loop && loop.end > loop.start;
+
+/** Loop halbieren: Anfang bleibt, Länge nie unter 1/32 Beat. */
+export function loopHalve(loop: SessionLoop | null, bpm?: number): SessionLoop | null {
+  if (!hasRange(loop)) return loop;
+  const beat = beatSeconds(bpm);
+  const min = beat ? beat * MIN_LOOP_BEATS : MIN_LOOP_SEC_NO_BPM;
+  const len = loop.end - loop.start;
+  const next = Math.max(min, len / 2);
+  if (next >= len - 1e-9) return loop;
+  return { ...loop, end: loop.start + next };
+}
+
+/** Loop verdoppeln: Anfang bleibt, Ende höchstens am Titelende. */
+export function loopDouble(loop: SessionLoop | null, duration: number): SessionLoop | null {
+  if (!hasRange(loop) || !fin(duration) || duration <= loop.start) return loop;
+  const end = Math.min(duration, loop.start + 2 * (loop.end - loop.start));
+  if (end <= loop.end + 1e-9) return loop;
+  return { ...loop, end };
+}
+
+/** Gespeicherter Loop der Deck-Liste. */
+export interface SavedLoop {
+  start: number;
+  end: number;
+}
+
+export const MAX_SAVED_LOOPS = 8;
+
+/** Gespeicherte Liste prüfen: nur gültige Bereiche, höchstens 8. */
+export function sanitizeSavedLoops(v: unknown): SavedLoop[] {
+  if (!Array.isArray(v)) return [];
+  const out: SavedLoop[] = [];
+  for (const it of v) {
+    if (out.length >= MAX_SAVED_LOOPS) break;
+    const o = it as Record<string, unknown> | null;
+    if (o && fin(o.start) && fin(o.end) && o.start >= 0 && o.end > o.start) out.push({ start: o.start, end: o.end });
+  }
+  return out;
+}
+
+/** Aktuellen Loop speichern; Doppelte und volle Liste ändern nichts. */
+export function saveLoop(list: SavedLoop[], loop: SessionLoop | null): SavedLoop[] {
+  if (!hasRange(loop) || list.length >= MAX_SAVED_LOOPS) return list;
+  if (list.some((l) => sameLoop({ ...l, on: true }, { start: loop.start, end: loop.end, on: true }))) return list;
+  return [...list, { start: loop.start, end: loop.end }];
+}
+
+/** Eintrag löschen. */
+export function deleteSavedLoop(list: SavedLoop[], index: number): SavedLoop[] {
+  if (!Number.isInteger(index) || index < 0 || index >= list.length) return list;
+  return list.filter((_, i) => i !== index);
+}
+
+/** Eintrag als aktiven, eingeschalteten Loop abrufen. */
+export function recallSavedLoop(list: SavedLoop[], index: number): SessionLoop | null {
+  const l = list[index];
+  return l ? { start: l.start, end: l.end, on: true } : null;
+}

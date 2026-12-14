@@ -1,6 +1,7 @@
 import { audioEngine } from '../utils/audioEngine';
 import type { TrackType } from '../types';
 import { rateFromPitch } from '../core/mixer/deckTempo';
+import { DECK_SHORTCUT_EVENT } from '../core/input/shortcuts';
 
 /**
  * Wendet einen gemappten Parameter (target, 0..1) auf die Audio-Engine an.
@@ -43,7 +44,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   }
 
   // Deck-Aktionen für MIDI-Learn (G4)
-  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|beatJump|keyLock)$/.exec(target);
+  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|keyLock)$/.exec(target);
   if (deckAction) {
     const deckId = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
@@ -79,6 +80,13 @@ export function applyMappedParameter(target: string, value01: number): boolean {
         return true;
       case 'loopToggle':
         deck.toggleLoop();
+        return true;
+      case 'loopHalve':
+      case 'loopDouble':
+        // Über den halter-geprüften Deck-Handler, damit der Loop in der
+        // Session landet (nicht nur im Player).
+        if (typeof window === 'undefined') return false;
+        window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: { kind: action, side: deckId } }));
         return true;
       case 'beatJump': {
         // Sprung −1 / −½ / +½ / +1 Beat je nach Wert
@@ -119,6 +127,10 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'deck.R.loopOut', description: 'Deck R Loop Out' },
   { pattern: 'deck.L.loopToggle', description: 'Deck L Loop Toggle/Exit' },
   { pattern: 'deck.R.loopToggle', description: 'Deck R Loop Toggle/Exit' },
+  { pattern: 'deck.L.loopHalve', description: 'Deck L Loop halbieren' },
+  { pattern: 'deck.R.loopHalve', description: 'Deck R Loop halbieren' },
+  { pattern: 'deck.L.loopDouble', description: 'Deck L Loop verdoppeln' },
+  { pattern: 'deck.R.loopDouble', description: 'Deck R Loop verdoppeln' },
   { pattern: 'deck.L.beatJump', description: 'Deck L Beat Jump' },
   { pattern: 'deck.R.beatJump', description: 'Deck R Beat Jump' },
   { pattern: 'deck.L.keyLock', description: 'Deck L Key Lock (Master Tempo)' },

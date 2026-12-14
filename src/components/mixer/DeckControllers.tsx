@@ -22,7 +22,7 @@ import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
 import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../../core/input/shortcuts';
-import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, autoLoop, loopIn, loopOut, quantizeToBeat, reloopExit, sameLoop, type BeatClock, type SessionLoop } from '../../core/mixer/deckLoops';
+import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
 export type PadPage = 'drop' | 'drum' | 'chord' | 'voc';
@@ -40,6 +40,8 @@ export interface DeckSide {
   cue: number;
   /** Aktiver Loop im Titel (Loop In/Out, an/aus) oder null. */
   loop: SessionLoop | null;
+  /** Gespeicherte Loops (höchstens 8). */
+  saved: SavedLoop[];
   /** Hot Cues beim Setzen auf den nächsten Beat quantisieren. */
   quant: boolean;
   page: PadPage;
@@ -50,7 +52,7 @@ export interface DeckSide {
 }
 
 export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
-  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, quant: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
+  on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
 export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
@@ -319,6 +321,15 @@ function CdjSkin(p: DeckControllerProps) {
     putLoop(r.loop);
     if (r.seekTo !== null) audioEngine.deckSeek(p.side, r.seekTo);
   };
+  const halve = () => putLoop(loopHalve(s.loop, trackBpm));
+  const double = () => putLoop(loopDouble(s.loop, deckPlayer.getState().duration));
+  const recall = (i: number) => {
+    const next = recallSavedLoop(s.saved, i);
+    if (!next || disabled || !deckReady) return;
+    putLoop(next);
+    const pos = deckPlayer.getPosition();
+    if (pos < next.start || pos >= next.end) audioEngine.deckSeek(p.side, next.start);
+  };
   const keyRef = useRef<(a: ShortcutAction) => void>(() => {});
   useEffect(() => { keyRef.current = (a) => {
     if (disabled || !('side' in a) || a.side !== p.side) return;
@@ -326,6 +337,8 @@ function CdjSkin(p: DeckControllerProps) {
     else if (a.kind === 'loopIn') putLoop(loopIn(s.loop, deckPlayer.getPosition()));
     else if (a.kind === 'loopOut') { if (s.loop) putLoop(loopOut(s.loop, deckPlayer.getPosition())); }
     else if (a.kind === 'reloop') reloop();
+    else if (a.kind === 'loopHalve') halve();
+    else if (a.kind === 'loopDouble') double();
   }; });
   useEffect(() => {
     const on = (e: Event) => keyRef.current((e as CustomEvent<ShortcutAction>).detail);
@@ -372,12 +385,29 @@ function CdjSkin(p: DeckControllerProps) {
           <button key={`al${n}`} type="button" disabled={disabled || !deckReady || !clock} title={`Auto-Loop ${n} Beat${n > 1 ? 's' : ''}`}
             onClick={() => { if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop); }}>{n}</button>
         ))}
+        <button type="button" disabled={disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)} title="Loop halbieren (min. 1/32 Beat)"
+          onClick={halve}>½</button>
+        <button type="button" disabled={disabled || !deckReady || !s.loop || !(s.loop.end > s.loop.start)} title="Loop verdoppeln (bis Titelende)"
+          onClick={double}>×2</button>
         {BEAT_JUMP_BEATS.flatMap((n) => [-n, n]).sort((a, b) => a - b).map((n) => (
           <button key={`bj${n}`} type="button" disabled={disabled || !deckReady || !trackBpm} title={`Beat Jump ${n > 0 ? '+' : ''}${n}`}
             onClick={() => { if (trackBpm) audioEngine.deckBeatJump(p.side, n, trackBpm); }}>{n > 0 ? `+${n}` : n}</button>
         ))}
         <button type="button" disabled={disabled} className={s.quant ? 'am-on' : ''} aria-pressed={s.quant}
           title="Quantisieren: Hot Cues auf den nächsten Beat setzen" onClick={() => set({ quant: !s.quant })}>Q</button>
+      </div>
+
+      {/* Gespeicherte Loops (G1): Session-Liste, nur Mixer-Halter */}
+      <div className="am-hotcues am-loops" aria-label="Gespeicherte Loops">
+        <button type="button" disabled={disabled || !s.loop || !(s.loop.end > s.loop.start) || s.saved.length >= MAX_SAVED_LOOPS}
+          title="Aktuellen Loop speichern" onClick={() => { if (!disabled) { const n = saveLoop(s.saved, s.loop); if (n !== s.saved) set({ saved: n }); } }}>SAVE</button>
+        {s.saved.map((l, i) => (
+          <button key={`sl${i}`} type="button" disabled={disabled || !deckReady}
+            className={s.loop && sameLoop(s.loop, { ...l, on: s.loop.on }) ? 'am-on' : ''}
+            title={`Loop ${i + 1} abrufen (${l.start.toFixed(2)}–${l.end.toFixed(2)} s; Doppelklick: löschen)`}
+            onClick={() => recall(i)}
+            onDoubleClick={() => { if (!disabled) set({ saved: deleteSavedLoop(s.saved, i) }); }}>L{i + 1}</button>
+        ))}
       </div>
 
       {/* Body mit CUE/PLAY, Jogwheel, Tempo */}

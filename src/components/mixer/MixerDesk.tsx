@@ -42,7 +42,7 @@ import { personColor, personLabel, useSessionPeople } from '../../core/session/s
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { CHANNEL_NAMES, DeckController, freshSide, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
-import { sanitizeLoop } from '../../core/mixer/deckLoops';
+import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 
 /* ------------------------------------------------------------------ */
@@ -95,6 +95,7 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
     pitch: Math.max(-1, Math.min(1, s.pitch)),
     cue: Number.isFinite(s.cue) && s.cue >= 0 ? s.cue : 0,
     loop: sanitizeLoop((saved as { loop?: unknown } | null)?.loop),
+    saved: sanitizeSavedLoops((saved as { saved?: unknown } | null)?.saved),
     quant: s.quant === true,
     cues: fix(s.cues, 8, (v) => typeof v === 'number' && Number.isFinite(v), -1) as number[],
     steps: fix(s.steps, 16, (v) => typeof v === 'boolean', false) as boolean[],
@@ -103,7 +104,7 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
 }
 
 /** Gespeicherten Stand prüfen: nur bekannte Felder, richtige Typen. */
-function restoreState(saved: unknown): DeskState {
+export function restoreState(saved: unknown): DeskState {
   const base = freshState();
   const desk = (saved as { desk?: Partial<DeskState> } | null)?.desk;
   if (!desk || typeof desk !== 'object') return base;
