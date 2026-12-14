@@ -3,7 +3,7 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
 import { toDb } from '../src/core/dsp/dynamicsMath';
-import { EQ_BANDS } from '../shared/eqBands';
+import { EQ_BANDS, sanitizeEqPreampDb } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -228,12 +228,15 @@ export class BackendMainProcessors {
     // OFF is a true bypass and activation/parameter jumps ramp over five milliseconds.
     const settings = Array.isArray(p.bands) ? p.bands : [];
     const bandGains: number[] = MASTER_EQ_BANDS.map((_band, index) => number(settings[index], 0, -24, 24));
-    const eqEngaged = Boolean(master?.active) && bandGains.some((value) => value !== 0);
+    // TODO 2.4 A5: Vorpegel wie im Monitor (`V2MonitorGraph.setMasterEqBands`), gleiche Klemme.
+    const preampDb = sanitizeEqPreampDb(p.preampDb);
+    const eqEngaged = Boolean(master?.active) && (preampDb !== 0 || bandGains.some((value) => value !== 0));
     const eqWet = this.ramp('master:eq', eqEngaged ? 1 : 0, n);
     if (eqWet[n - 1] > 0 || eqWet[0] > 0) {
       if (this.masterEqBus[0].length !== n) this.masterEqBus = stereo(n);
       for (let i = 0; i < n; i++) { this.masterEqBus[0][i] = dry[0][i]; this.masterEqBus[1][i] = dry[1][i]; }
       MASTER_EQ_BANDS.forEach((_band, index) => this.masterEq.setBandGain(`b${index}`, bandGains[index]));
+      this.masterEq.setPreampDb(preampDb);
       const shaped = this.run(this.masterEq, this.masterEqBus);
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (shaped[ch][i] - dry[ch][i]) * eqWet[i];
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];

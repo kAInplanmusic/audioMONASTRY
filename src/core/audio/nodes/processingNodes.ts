@@ -34,6 +34,7 @@ import {
   normalizeOversamplingFactor,
   type OversamplingFactor,
 } from '../../dsp/oversampling';
+import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, writeBiquadCoefficients } from '../../../../shared/eqMath';
 import type { IProcessingContext } from '../types';
 import type { AutomatableV2Node } from '../state/v2NodeAutomation';
 
@@ -70,10 +71,11 @@ export function computeBiquadCoefficients(
   sampleRate: number,
   out: BiquadCoefficients,
 ): BiquadCoefficients {
+  // TODO 2.4 B7: Klemmen und RBJ-Formeln aus `shared/eqMath.ts` (eine Quelle für
+  // Monitor, Backend-Main und Worklet). Frequenz [20 Hz, 0,999·Nyquist], Q [0,1; 18],
+  // Gain ±24 dB, Shelf-Steilheit begrenzt.
   const sr = Math.max(8000, Number.isFinite(sampleRate) ? sampleRate : 48000);
-  const f = Math.max(5, Math.min(sr / 2 - 1, Number.isFinite(freq) ? freq : 1000));
-  const qq = Math.max(0.1, Math.min(18, Number.isFinite(q) ? q : 0.707));
-  const g = Math.max(-24, Math.min(24, gainDb));
+  const g = clampEqGain(gainDb);
   // ARCH-AUDIO-002: Bei 0 dB Gain muss ein Shelf-/Peaking-Filter exakt
   // transparent sein (RBJ-Formeln degenerieren bei A=1 sonst zu b1≠a1).
   if (type !== 'highpass' && type !== 'lowpass' && Math.abs(g) < 1e-9) {
@@ -84,59 +86,8 @@ export function computeBiquadCoefficients(
     out[4] = 0;
     return out;
   }
-  const w = (2 * Math.PI * f) / sr;
-  const cw = Math.cos(w);
-  const sn = Math.sin(w);
-  if (type === 'highpass' || type === 'lowpass') {
-    const alpha = sn / (2 * qq);
-    const a0 = 1 + alpha;
-    const b0 = (1 + (type === 'highpass' ? cw : -cw)) / 2;
-    const b1 = (type === 'highpass' ? -1 : 1) * (1 + (type === 'highpass' ? cw : -cw));
-    const b2 = b0;
-    out[0] = b0 / a0;
-    out[1] = b1 / a0;
-    out[2] = b2 / a0;
-    out[3] = (-2 * cw) / a0;
-    out[4] = (1 - alpha) / a0;
-  } else {
-    const A = Math.pow(10, g / 40);
-    const sign = type === 'lowshelf' ? -1 : 1;
-    if (type === 'peaking') {
-      const alpha = sn / (2 * qq);
-      const b0 = 1 + alpha * A;
-      const b1 = -2 * cw;
-      const b2 = 1 - alpha * A;
-      const a0 = 1 + alpha / A;
-      const a1 = -2 * cw;
-      const a2 = 1 - alpha / A;
-      out[0] = b0 / a0;
-      out[1] = b1 / a0;
-      out[2] = b2 / a0;
-      out[3] = a1 / a0;
-      out[4] = a2 / a0;
-    } else {
-      // Low-/High-Shelf (RBJ)
-      const alpha = (sn / 2) * Math.sqrt((A + 1 / A) * (1 / qq - 1) + 2);
-      const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
-      const b0 = A * ((A + 1) + sign * (A - 1) * cw + twoSqrtAAlpha);
-      const b1 = sign < 0
-        ? 2 * A * ((A - 1) - (A + 1) * cw)
-        : -2 * A * ((A - 1) + (A + 1) * cw);
-      const b2 = A * ((A + 1) + sign * (A - 1) * cw - twoSqrtAAlpha);
-      const a0 = (A + 1) - sign * (A - 1) * cw + twoSqrtAAlpha;
-      const a1 = sign < 0
-        // RBJ: a1 = -2·((A−1)+(A+1)·cos w). Vorher stand hier (A+1)+(A−1)·cos w;
-        // damit war a0+a1+a2 = 0, ein Pol genau bei z = 1 (Integrator bei DC).
-        ? -2 * ((A - 1) + (A + 1) * cw)
-        : 2 * ((A - 1) - (A + 1) * cw);
-      const a2 = (A + 1) - sign * (A - 1) * cw - twoSqrtAAlpha;
-      out[0] = b0 / a0;
-      out[1] = b1 / a0;
-      out[2] = b2 / a0;
-      out[3] = a1 / a0;
-      out[4] = a2 / a0;
-    }
-  }
+  const qq = clampShelfSlope(type, clampEqQ(q, 0.707), g);
+  writeBiquadCoefficients(type, clampEqFreq(freq, sr), g, qq, sr, out);
   for (let i = 0; i < 5; i++) if (!Number.isFinite(out[i])) out[i] = 0;
   return out;
 }

@@ -16,6 +16,7 @@
 | Automation (linear) | `AudioParameter` Interpolation | identisch | ≤ 1e-5 |
 | EQ-Adapter (Bounce) 12 SSOT-Bänder | `chainMagnitude` (`shared/eqMath.ts`, wie eqProcessor-Worklet) | `EqPluginAdapter` | Betrag ≤ 0,1 dB je Band bei ±12 dB (`tests/eqAdapterSsotChain.test.ts`) |
 | eqMONK-Anzeige (Kurve inkl. Vorpegel) | `eqTerminalCurveDb` (`src/components/eqTerminalCurve.ts` auf `shared/eqMath.ts`) | `EqPluginAdapter` (Sinus je Punkt, eingeschwungen) | Betrag ≤ 0,1 dB an 10 Punkten 40 Hz – 18 kHz (`tests/eqPreampAndCurve.test.ts`) |
+| Haupt-EQ Monitor (48 kHz) und Backend-Main (96 kHz), 12 SSOT-Bänder + Vorpegel | `chainMagnitude` (`shared/eqMath.ts`) bei der jeweiligen Rate | `V2MonitorGraph.masterEq` / `BackendMainProcessors` (`ParametricEqNode`) | Betrag ≤ 0,1 dB je Band bei ±12 dB, Preset, Vorpegel (`tests/eqMonitorBackendParity.test.ts`) |
 
 ## 2. Dokumentierte Abweichungen (absichtlich)
 

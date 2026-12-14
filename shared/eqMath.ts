@@ -132,18 +132,23 @@ export function writeBiquadCoefficients(
   out[4] = a2 / a0;
 }
 
+/**
+ * Shelves nutzen q als Steilheit S; über S_max wird die Wurzel negativ (NaN)
+ * bzw. die Pole liegen auf dem Einheitskreis. Reserve 0.01 im Wurzelargument.
+ * Andere Typen: q unverändert. Allokationsfrei (auch im Audio-Pfad nutzbar).
+ */
+export function clampShelfSlope(type: BiquadFilterType, q: number, gainDb: number): number {
+  if (type !== 'lowshelf' && type !== 'highshelf') return q;
+  const a = Math.pow(10, gainDb / 40);
+  const k = 1 - (2 - 0.01) / (a + 1 / a);
+  return k > 0 ? Math.min(q, 1 / k) : q;
+}
+
 /** Koeffizienten mit geklemmten Parametern als neues Array (nicht für den Audio-Pfad). */
 export function biquadCoefficients(band: EqBandParams, sampleRate: number): BiquadCoeffs {
   const out: BiquadCoeffs = [1, 0, 0, 0, 0];
   const gainDb = clampEqGain(band.gainDb);
-  let q = clampEqQ(band.q);
-  if (band.type === 'lowshelf' || band.type === 'highshelf') {
-    // Shelves nutzen q als Steilheit S; über S_max wird die Wurzel negativ (NaN)
-    // bzw. die Pole liegen auf dem Einheitskreis. Reserve 0.01 im Wurzelargument.
-    const a = Math.pow(10, gainDb / 40);
-    const k = 1 - (2 - 0.01) / (a + 1 / a);
-    if (k > 0) q = Math.min(q, 1 / k);
-  }
+  const q = clampShelfSlope(band.type, clampEqQ(band.q), gainDb);
   writeBiquadCoefficients(band.type, clampEqFreq(band.freq, sampleRate), gainDb, q, sampleRate, out);
   return out;
 }
