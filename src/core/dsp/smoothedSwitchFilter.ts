@@ -1,4 +1,4 @@
-import { createBiquadCoefficients, djFilterCoefficients, type DjFilterKind } from '../src/core/dsp/djChannelFilter';
+import { createBiquadCoefficients, djFilterCoefficients, type DjFilterKind } from './djChannelFilter';
 
 /** Koeffizienten werden alle CHUNK Samples aus der geglätteten Frequenz neu berechnet. */
 const CHUNK = 32;
@@ -8,8 +8,9 @@ const WET_RAMP_SEC = 0.005;
 
 /**
  * Geglätteter Stereo-Biquad (Tief-/Hochpass, RBJ-Koeffizienten aus
- * `src/core/dsp/djChannelFilter.ts`) für den Backend-Main: DJ-Kanalfilter und
- * Makro-1-Summenfilter. Ohne Allokation pro Block, ohne Vorlauf (keine Latenz).
+ * `src/core/dsp/djChannelFilter.ts`). EINE Rechnung für Backend-Main
+ * (`server/backendMainProcessors.ts`: DJ-Kanalfilter und Makro-1-Summenfilter)
+ * und lokalen Monitor (`MacroFilterNode`: Makro 1, TODO 3.5 (b)). Ohne Allokation pro Block, ohne Vorlauf (keine Latenz).
  * Bypass = Block unverändert (bitgleich); Ein-/Ausschalten und Typwechsel
  * laufen über eine 5-ms-Wet-Rampe, Frequenzänderungen über eine log. Glättung.
  */
@@ -27,6 +28,12 @@ export class SmoothedSwitchFilter {
     this.wetStep = 1 / Math.max(1, Math.round(sampleRate * WET_RAMP_SEC));
     this.freqAlpha = 1 - Math.exp(-CHUNK / (sampleRate * FREQ_TAU_SEC));
   }
+
+  /** Läuft der Filter noch (Typ gesetzt oder Wet-Rampe aktiv)? Sonst ist `process` ein bitgleicher Bypass. */
+  get engaged(): boolean { return this.kind !== 'bypass'; }
+
+  /** Zustand verwerfen (Bypass). */
+  reset(): void { this.kind = 'bypass'; this.wet = 0; this.wetTarget = 0; this.z.fill(0); }
 
   /** Bearbeitet `left`/`right` in-place (Länge n). */
   process(left: Float64Array | Float32Array, right: Float64Array | Float32Array, n: number, kind: DjFilterKind, frequency: number): void {

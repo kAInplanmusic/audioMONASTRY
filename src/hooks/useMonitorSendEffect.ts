@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { mainProcessorActive, monitorSendEffectState, monitorSpatialReturnState } from '../core/audio/monitorSendState';
+import { mainProcessorActive, monitorSendEffectState, monitorSourceDspState, monitorSpatialReturnState } from '../core/audio/monitorSendState';
 import { readPluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -85,4 +85,29 @@ export function useMonitorMasterLimiter(enabled: boolean, modes: Record<string, 
     const offSession = webRTCManager.onSessionState(apply);
     return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
   }, [enabled, masterMode, owner, grant]);
+}
+
+/**
+ * TODO 3.5 (a): lokaler Monitor hört dspMONK je Quelle wie der Backend-Main
+ * (dspMONK-Modus/Halter/Delegation + `dsp.backendMain` inkl. `targets`). Nur lesend.
+ */
+export function useMonitorSourceDsp(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
+  const grants = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
+  const mode = modes.dsp;
+  const owner = locks.dsp?.active ? locks.dsp.lockedBy ?? null : null;
+  const grant = grants.dsp ?? null;
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = () => {
+      if (timer) clearTimeout(timer);
+      const state = monitorSourceDspState({ state: mode, owner, delegation: grant, dspSettings: readPluginSettings('dsp') });
+      audioEngine.setMonitorSourceDsp(state);
+      if (state.active && grant && !owner) timer = setTimeout(apply, Math.max(0, grant.expiresAt - Date.now()) + 1);
+    };
+    apply();
+    const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'dsp') apply(); });
+    const offSession = webRTCManager.onSessionState(apply);
+    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+  }, [enabled, mode, owner, grant]);
 }

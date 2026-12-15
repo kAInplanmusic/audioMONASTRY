@@ -44,7 +44,11 @@ import { SpatialSendReturnNode } from './nodes/spatialSendReturnNode';
 import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_ON, backendMainLimiterSettings } from '../dsp/backendMainLimiter';
-import { BackendMainGainRamp, backendMainMasterGain } from '../dsp/backendMainMasterGain';
+import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../dsp/backendMainMasterGain';
+import { deskMasterLevel } from '../mixer/deskChannel';
+import { sourceDspTargeted } from '../dsp/sourceDsp';
+import { MacroFilterNode, SourceDspNode } from './nodes/mainParityNodes';
+import { SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
@@ -82,6 +86,8 @@ export interface V2MonitorRenderResult {
 }
 
 const SILENCE = (len: number): Float32Array => new Float32Array(len);
+/** Kanalnummer → Quell-Plugin (`SOURCE_CHANNEL_NUMBERS`, gleiche Zuordnung wie Backend-Main). */
+const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
 
 /**
  * TODO 3.5 Lücke 4: Master-Gain des Backend-Main im Monitor – gleiche Einstellung
@@ -92,10 +98,21 @@ export class BackendMasterGainNode extends BaseNode {
   private readonly ramp = new BackendMainGainRamp();
   private gains = new Float32Array(0);
   private target = 1;
+  private masterGain = 1;
+  private deskLevel = 1;
 
   constructor(id: string) { super(id, 'gain', 1, 1); }
 
-  setTarget(value: number): void { if (Number.isFinite(value)) this.target = Math.max(0, Math.min(2, value)); }
+  /** masterMONK-Gain (`backendMainMasterGain`, 0..2). */
+  setTarget(value: number): void {
+    if (Number.isFinite(value)) this.masterGain = Math.max(0, Math.min(2, value));
+    this.target = mainOutputGain(this.masterGain, this.deskLevel);
+  }
+  /** TODO 3.5 (c): Pult-Master-Fader (`deskMasterLevel`), gleiche Stufe/Rampe wie Backend-Main. */
+  setDeskLevel(value: unknown): void {
+    this.deskLevel = deskMasterLevel(value);
+    this.target = mainOutputGain(this.masterGain, this.deskLevel);
+  }
   get targetGain(): number { return this.target; }
 
   process(ctx: IProcessingContext): void {
@@ -128,8 +145,13 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** Master-Kette (TODO 3.5, wie Backend-Main): DSP (nur Makro 1) → Hochpass → ModMatrix (aus) → Reverb/FX (nur Makro 3) → EQ → Master-Gain → Dynamics (aus) → Backend-Limiter. */
   readonly masterEq: ParametricEqNode;
   readonly masterDsp: DspFilterNode;
-  /** Makro 1 (v > 0): Master-Hochpass nach dem DSP-Tiefpass; ≤ 20 Hz = Bypass. */
+  /** Altpfad `setMasterDsp`-Hochpass (≤ 20 Hz = Bypass); Makro 1 läuft über `masterMacroFilter`. */
   readonly masterHighpass: MasterHighpassNode;
+  /** TODO 3.5 (b): Makro 1 auf der Summe – dieselbe Rechnung wie Backend-Main (`SmoothedSwitchFilter`). */
+  readonly masterMacroFilter: MacroFilterNode;
+  /** TODO 3.5 (a): dspMONK je Quelle im Kanalzug (vor dem DJ-Kanal-EQ), wie Backend-Main. */
+  readonly sourceDsps = new Map<V2Channel, SourceDspNode>();
+  private sourceDspSignature = '';
   /** FEAT-P3-002: optionale DSP-Bausteine (bypass-transparent, Default aus). */
   readonly masterModMatrix: ModMatrixNode;
   readonly masterReverb: HqReverbNode;
@@ -196,6 +218,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterDsp.depth.setValue(0);
     this.masterDsp.drive.setValue(0);
     this.masterHighpass = new MasterHighpassNode('master:highpass');
+    this.masterMacroFilter = new MacroFilterNode('master:macro-filter');
     // FEAT-P3-002: optionale Bausteine liegen zwischen DSP und FX; Default aus
     // (bypass-transparent), damit die Einbindung die V2-Parität nicht ändert.
     this.masterModMatrix = new ModMatrixNode('master:mod-matrix');
@@ -235,6 +258,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.masterEq);
     this.graph.addNode(this.masterDsp);
     this.graph.addNode(this.masterHighpass);
+    this.graph.addNode(this.masterMacroFilter);
     this.graph.addNode(this.masterModMatrix);
     this.graph.addNode(this.masterReverb);
     this.graph.addNode(this.masterFx);
@@ -251,7 +275,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     // (Reverb/FX) VOR dem 12-Band-Haupt-EQ, danach die Limiter-Stufe.
     this.graph.connect(this.mainBus.outputs[0], this.masterDsp.inputs[0]);
     this.graph.connect(this.masterDsp.outputs[0], this.masterHighpass.inputs[0]);
-    this.graph.connect(this.masterHighpass.outputs[0], this.masterModMatrix.inputs[0]);
+    this.graph.connect(this.masterHighpass.outputs[0], this.masterMacroFilter.inputs[0]);
+    this.graph.connect(this.masterMacroFilter.outputs[0], this.masterModMatrix.inputs[0]);
     this.graph.connect(this.masterModMatrix.outputs[0], this.masterReverb.inputs[0]);
     this.graph.connect(this.masterReverb.outputs[0], this.masterFx.inputs[0]);
     this.graph.connect(this.masterFx.outputs[0], this.masterEq.inputs[0]);
@@ -287,6 +312,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
 
     V2_CHANNELS.forEach((track, i) => {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
+      // TODO 3.5 (a): dspMONK je Quelle vor dem DJ-Kanal-EQ (Position wie Backend-Main).
+      const sourceDsp = new SourceDspNode(`source-dsp:${track}`, CHANNEL_SOURCE[i + 1] ?? track);
       // DJ-Kanal-EQ Hi/Mid/Low (Betreiber 2026-12-15) vor Kanalfilter und Summe, also vor eqMONK.
       const deskEq = new DeskChannelEqNode(`desk-eq:${track}`);
       const filter = new DjChannelFilterNode(`filter:${track}`);
@@ -295,13 +322,15 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       const pan = new StereoPanNode(`pan:${track}`, 0, 'balance');
       const cueGain = new GainNode(`cue-gain:${track}`, 1);
       this.graph.addNode(source);
+      this.graph.addNode(sourceDsp);
       this.graph.addNode(deskEq);
       this.graph.addNode(filter);
       this.graph.addNode(gain);
       this.graph.addNode(pan);
       this.graph.addNode(cueGain);
       // MAIN: post-fader (EQ → Filter → Gain → Pan → MasterSum)
-      this.graph.connect(source.outputs[0], deskEq.inputs[0]);
+      this.graph.connect(source.outputs[0], sourceDsp.inputs[0]);
+      this.graph.connect(sourceDsp.outputs[0], deskEq.inputs[0]);
       this.graph.connect(deskEq.outputs[0], filter.inputs[0]);
       this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
@@ -314,6 +343,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       this.sources.set(track, source);
       this.filters.set(track, filter);
       this.deskEqs.set(track, deskEq);
+      this.sourceDsps.set(track, sourceDsp);
       this.gains.set(track, gain);
       this.pans.set(track, pan);
       this.cueGains.set(track, cueGain);
@@ -411,6 +441,34 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     if (Number.isFinite(resonance)) this.masterDsp.resonance.setValue(resonance);
     if (Number.isFinite(depth)) this.masterDsp.depth.setValue(depth);
     if (Number.isFinite(drive)) this.masterDsp.drive.setValue(drive);
+  }
+
+  /** TODO 3.5 (b): Makro 1 (mixerMONK `macros.flt`, −1..1) – Rechnung wie Backend-Main. */
+  setMasterMacroFilter(value: number): void {
+    this.masterMacroFilter.setValue(value);
+  }
+
+  /**
+   * TODO 3.5 (a): dspMONK je Quelle aus dem Session-Stand (`monitorSourceDspState`):
+   * Autorität, `dsp.backendMain`-Parameter (inkl. `targets`) und Epoche. Ein Wechsel von
+   * Aktiv/Epoche setzt den Filterzustand zurück wie im Backend-Main.
+   */
+  setSourceDsp(active: boolean, parameters: Record<string, unknown>, epoch: string): void {
+    const signature = `${active}|${epoch}`;
+    const renew = signature !== this.sourceDspSignature;
+    this.sourceDspSignature = signature;
+    V2_CHANNELS.forEach((track, i) => {
+      const node = this.sourceDsps.get(track);
+      if (!node) return;
+      const id = CHANNEL_SOURCE[i + 1];
+      if (renew) node.renew();
+      node.setDsp(active && id !== undefined && sourceDspTargeted(parameters, id), parameters);
+    });
+  }
+
+  /** TODO 3.5 (c): Pult-Master-Fader (Main-Pegel) – gleiche Stufe wie Backend-Main. */
+  setDeskMasterLevel(value: number): void {
+    this.masterOutputGain.setDeskLevel(value);
   }
 
   /**

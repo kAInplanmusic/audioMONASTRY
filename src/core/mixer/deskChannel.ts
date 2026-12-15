@@ -34,6 +34,17 @@ export function deskChannelGain(desk: unknown, index: number, stopped = false): 
   return Math.min(1.5, Math.max(0, num(c.fader, 0.75)) * Math.pow(10, num(c.trim, 0) / 20) * deskXfGain(c.xf, d.xfd, d.curve));
 }
 
+/**
+ * TODO 3.5 (c): Master-Fader des Pults („Main-Out LEVEL", `desk.master`) = Main-Pegel wie am
+ * Pioneer DJM, also Teil von Main/PA und nicht nur Abhörregler. Linear 0..1,5; fehlt → 1.
+ * Backend-Main und Monitor multiplizieren ihn mit dem masterMONK-Gain in derselben Stufe
+ * (nach dem 12-Band-EQ, vor dem Limiter, 5-ms-Rampe: `mainOutputGain`).
+ */
+export const DESK_MASTER_MAX = 1.5;
+export function deskMasterLevel(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? clamp(value, 0, DESK_MASTER_MAX) : 1;
+}
+
 /** Werte eines Kanalzugs, wie Monitor und Backend-Main sie erhalten. */
 export interface DeskChannelValues {
   gain: number;

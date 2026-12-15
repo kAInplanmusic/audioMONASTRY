@@ -21,6 +21,14 @@ export function backendMainMasterGain(pluginActive: boolean | undefined, paramet
   return typeof p.gain === 'number' && Number.isFinite(p.gain) ? Math.max(0, Math.min(2, p.gain)) : fallback;
 }
 
+/**
+ * TODO 3.5 (c): wirksamer Ausgangs-Gain = masterMONK-Gain × Pult-Master-Fader
+ * (`deskMasterLevel`, bereits geklemmt). Gleiche Reihenfolge in Backend und Monitor (bitgleich).
+ */
+export function mainOutputGain(masterGain: number, deskLevel: number): number {
+  return masterGain * deskLevel;
+}
+
 /** Rampendauer (5 ms) wie die übrigen Backend-Main-Umschaltungen. */
 export const BACKEND_MAIN_GAIN_RAMP_SEC = 0.005;
 
