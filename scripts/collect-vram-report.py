@@ -87,6 +87,10 @@ def role_request(role: str) -> Dict[str, Any]:
     pod = next((p for p in fleet['pods'] + [fleet['visPod']] if p['role'] == role), None)
     if not pod:
         raise ConfigError('Unknown selected role: ' + role)
+    if not pod.get('models'):
+        # vis rendert vorhandene Medien (FLUX/Wan am 2026-11-13 entfernt) und hat kein
+        # Inferenzmodell; ihre Last misst V1 (TODO.md Phase V), nicht dieses Skript.
+        raise ConfigError(f'Rolle {role} hat kein Inferenzmodell; VRAM-Last über die Visual-Messung (Phase V) erfassen')
     model = pod['models'][0]
     manifest = json.loads((ROOT / 'services/audiomonastry-ai-runtime/model_manifest.json').read_text())
     definition = next(m for m in manifest['models'] if m['id'] == model)

@@ -122,10 +122,16 @@ class PayloadTest(unittest.TestCase):
     def test_jede_flottenrolle_hat_ein_lastprofil(self):
         fleet = json.loads((ROOT / "deploy" / "gpu" / "pod-fleet.json").read_text(encoding="utf-8"))
         for pod in fleet["pods"] + [fleet["visPod"]]:
+            if not pod["models"]:
+                # Rolle ohne Inferenzmodell (vis): klare Ablehnung statt IndexError.
+                with self.assertRaises(collect.ConfigError):
+                    collect.role_request(pod["role"])
+                continue
             load = collect.role_request(pod["role"])
             self.assertIn("task", load)
             self.assertIn("model", load)
             self.assertIsInstance(load["input"], dict)
+        self.assertGreaterEqual(sum(1 for p in fleet["pods"] if p["models"]), 7)
 
     def test_stille_wav_ist_gueltiges_wav(self):
         raw = base64.b64decode(collect.silence_wav_b64(seconds=1))
