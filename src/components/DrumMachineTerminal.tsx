@@ -48,6 +48,23 @@ const TYPE_COLORS: Record<string, string> = {
   perc: '#34d399',
 };
 
+interface DrumPlayOptionsRaw { swing?: unknown; flam?: unknown; roll?: unknown; bank?: unknown; chain?: unknown; stepCount?: unknown }
+interface DrumPlayOptions { swing: number; flam: boolean; roll: boolean; bank: 'A' | 'B'; chain: boolean; stepCount: 16 | 32 }
+
+/** Spieloptionen aus dem Session-Stand; Reihenfolge = Schreibreihenfolge. */
+function normalizeDrumPlayOptions(raw: DrumPlayOptionsRaw | null | undefined): DrumPlayOptions {
+  const r = raw ?? {};
+  const swing = typeof r.swing === 'number' && Number.isFinite(r.swing) ? Math.min(1, Math.max(0, r.swing)) : 0;
+  return {
+    swing,
+    flam: r.flam === true,
+    roll: r.roll === true,
+    bank: r.bank === 'B' ? 'B' : 'A',
+    chain: r.chain === true,
+    stepCount: r.stepCount === 32 ? 32 : 16,
+  };
+}
+
 interface DrumMachineProps {
   isPlaying?: boolean;
   currentStep?: number;
@@ -62,7 +79,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   // Persistenz einmalig beim ersten Rendern laden – keine setState-Aufrufe im Effect.
   const [loadedDrumState] = useState(() => {
     try {
-      const parsed = readPluginSettings<{ kit?: string; patterns?: Record<string, boolean[]>; stepSamples?: Record<string, Record<number, AudioSample>> }>('drumsampler', { legacyKey: 'drum-state' });
+      const parsed = readPluginSettings<{ kit?: string; patterns?: Record<string, boolean[]>; stepSamples?: Record<string, Record<number, AudioSample>> } & DrumPlayOptionsRaw>('drumsampler', { legacyKey: 'drum-state' });
       if (parsed) {
         const kit = parsed.kit && DRUM_KITS.some((k) => k.id === parsed.kit) ? parsed.kit : 'tr-808';
         const kitDef = DRUM_KITS.find((k) => k.id === kit) ?? DRUM_KITS[0];
@@ -71,10 +88,12 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
           soundId: kitDef?.sounds[0]?.id ?? '',
           patterns: parsed.patterns ?? {},
           stepSamples: parsed.stepSamples ?? {},
+          play: normalizeDrumPlayOptions(parsed),
+          hasSwing: typeof parsed.swing === 'number',
         };
       }
     } catch { /* ignore */ }
-    return { kit: 'tr-808', soundId: DRUM_KITS[0]?.sounds[0]?.id ?? '', patterns: {}, stepSamples: {} };
+    return { kit: 'tr-808', soundId: DRUM_KITS[0]?.sounds[0]?.id ?? '', patterns: {}, stepSamples: {}, play: normalizeDrumPlayOptions(null), hasSwing: false };
   });
   const [activeKit, setActiveKit] = useState(loadedDrumState.kit);
   const [selectedSoundId, setSelectedSoundId] = useState<string>(loadedDrumState.soundId);
@@ -83,12 +102,15 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   const [flashId, setFlashId] = useState<string | null>(null);
   const [currentStep, setCurrentStep] = useState(0);
   // NEW-MONK-1: 16/32 Steps, Pattern-Bank A/B + Chain, Flam/Roll, Swing.
-  const [stepCount, setStepCount] = useState<16 | 32>(16);
-  const [bank, setBank] = useState<'A' | 'B'>('A');
-  const [chain, setChain] = useState(false);
-  const [flam, setFlam] = useState(false);
-  const [roll, setRoll] = useState(false);
-  const [swing, setSwing] = useState(0);
+  // H1-Rest: Teil des Session-Stands (der nächste Halter startet damit).
+  const [stepCount, setStepCount] = useState<16 | 32>(loadedDrumState.play.stepCount);
+  const [bank, setBank] = useState<'A' | 'B'>(loadedDrumState.play.bank);
+  const [chain, setChain] = useState(loadedDrumState.play.chain);
+  const [flam, setFlam] = useState(loadedDrumState.play.flam);
+  const [roll, setRoll] = useState(loadedDrumState.play.roll);
+  const [swing, setSwing] = useState(loadedDrumState.play.swing);
+  const swingRef = useRef(swing);
+  swingRef.current = swing;
   const lastStepRef = useRef(-1);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -113,7 +135,8 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     if (didInitKitRef.current) return;
     didInitKitRef.current = true;
     audioEngine.setDrumKit(activeKit);
-  }, [activeKit]);
+    if (loadedDrumState.hasSwing) audioEngine.setSwing(swingRef.current);
+  }, [activeKit, loadedDrumState.hasSwing]);
 
   // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
   // anderer Halter). Kit-Wechsel geht an die Engine; Muster und Step-Samples
@@ -121,11 +144,15 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   const appliedRef = useRef<string | null>(null);
   const activeKitRef = useRef(activeKit);
   activeKitRef.current = activeKit;
-  useLivePluginSettings<{ kit?: unknown; patterns?: unknown; stepSamples?: unknown }>('drumsampler', (s) => {
+  useLivePluginSettings<{ kit?: unknown; patterns?: unknown; stepSamples?: unknown } & DrumPlayOptionsRaw>('drumsampler', (s) => {
     const kit = typeof s.kit === 'string' && DRUM_KITS.some((k) => k.id === s.kit) ? s.kit : activeKitRef.current;
     const nextPatterns = s.patterns && typeof s.patterns === 'object' && !Array.isArray(s.patterns) ? s.patterns as Record<string, boolean[]> : {};
     const nextSamples = s.stepSamples && typeof s.stepSamples === 'object' && !Array.isArray(s.stepSamples) ? s.stepSamples as Record<string, Record<number, AudioSample>> : {};
-    appliedRef.current = JSON.stringify({ kit, patterns: nextPatterns, stepSamples: nextSamples });
+    const play = normalizeDrumPlayOptions(s);
+    appliedRef.current = JSON.stringify({ kit, patterns: nextPatterns, stepSamples: nextSamples, ...play });
+    if (play.swing !== swingRef.current) audioEngine.setSwing(play.swing);
+    setSwing(play.swing); setFlam(play.flam); setRoll(play.roll);
+    setBank(play.bank); setChain(play.chain); setStepCount(play.stepCount);
     if (kit !== activeKitRef.current) {
       setActiveKit(kit);
       audioEngine.setDrumKit(kit);
@@ -140,11 +167,11 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   useEffect(() => {
     // NOSONAR: lokaler, JSON-serialisierter App-State; wird nicht als HTML gerendert
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
-    const settings = { kit: activeKit, patterns, stepSamples };
+    const settings = { kit: activeKit, patterns, stepSamples, swing, flam, roll, bank, chain, stepCount };
     if (JSON.stringify(settings) === appliedRef.current) return;
     appliedRef.current = null;
     writePluginSettings('drumsampler', settings);
-  }, [activeKit, patterns, stepSamples]);
+  }, [activeKit, patterns, stepSamples, swing, flam, roll, bank, chain, stepCount]);
 
   // MOA-Kommando: sichtbare Zufalls-Patterns für das aktive Kit.
   useEffect(() => {

@@ -163,6 +163,18 @@ export class PianoRollStore {
     return true;
   }
 
+  /**
+   * H1: späterer Session-Stand (Undo/Redo, anderer Halter) ersetzt die Noten –
+   * im Gegensatz zu `load` nicht nur beim ersten Mal. Ungültiges wird ignoriert.
+   */
+  applyRemote(settings: unknown): boolean {
+    if (!isValidSettings(settings)) return false;
+    this.setAllNotes(settings.tracks);
+    this.pristine = false;
+    this.hydrated = true;
+    return true;
+  }
+
   /** Serialisiert den aktuellen Stand für Plugin-Settings. */
   serialize(): PianoRollStoreSettings {
     const tracks: Record<string, PianoRollNote[]> = {};

@@ -4,6 +4,7 @@ import { useSamples } from '../context/SampleContext';
 import { audioEngine } from '../utils/audioEngine';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { random } from '../utils/random';
 import type { AudioSample } from '../data/samples';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -39,16 +40,33 @@ interface McpState {
 
 const emptyPattern = (n: number): boolean[] => Array(n).fill(false);
 
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** Session-Stand (oder alter lokaler Startwert) auf gültige MPC-Werte abbilden. */
+function normalizeMcpState(raw: Partial<McpState> | null | undefined): McpState {
+  const r = raw ?? {};
+  return {
+    bank: BANKS.includes(r.bank as Bank) ? r.bank as Bank : 'A',
+    seqCount: r.seqCount === 32 ? 32 : 16,
+    swing: typeof r.swing === 'number' && Number.isFinite(r.swing) ? r.swing : 0,
+    patterns: isRecord(r.patterns) ? r.patterns as Record<string, boolean[]> : {},
+    padSamples: isRecord(r.padSamples) ? r.padSamples as Record<number, AudioSample> : {},
+  };
+}
+
 export const McpTerminal = React.memo(function McpTerminal() {
   const { lockStatus } = usePluginState('syntisampler', 'PRO');
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const { pendingSample, setPendingSample, takeoverRequest, clearTakeoverRequest } = useSamples();
 
-  const [bank, setBank] = useState<Bank>('A');
-  const [seqCount, setSeqCount] = useState<16 | 32>(16);
-  const [swing, setSwing] = useState(0);
-  const [patterns, setPatterns] = useState<Record<string, boolean[]>>({});
-  const [padSamples, setPadSamples] = useState<Record<number, AudioSample>>({});
+  // Beständige Plugins: Einstiegsstand einmalig beim ersten Rendern (kein
+  // Default-Schreiben vor dem Laden).
+  const [loaded] = useState(() => normalizeMcpState(readPluginSettings<Partial<McpState>>('syntisampler', { section: 'mpc', legacyKey: STORAGE_KEY })));
+  const [bank, setBank] = useState<Bank>(loaded.bank);
+  const [seqCount, setSeqCount] = useState<16 | 32>(loaded.seqCount);
+  const [swing, setSwing] = useState(loaded.swing);
+  const [patterns, setPatterns] = useState<Record<string, boolean[]>>(loaded.patterns);
+  const [padSamples, setPadSamples] = useState<Record<number, AudioSample>>(loaded.padSamples);
   const [selPad, setSelPad] = useState<number>(0);
   const [noteRepeat, setNoteRepeat] = useState(false);
   const [currentStep, setCurrentStep] = useState(0);
@@ -56,24 +74,24 @@ export const McpTerminal = React.memo(function McpTerminal() {
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const repeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // Persistenz laden.
-  useEffect(() => {
-    try {
-      const parsed = readPluginSettings<McpState>('syntisampler', { section: 'mpc', legacyKey: STORAGE_KEY });
-      if (parsed) {
-        if (BANKS.includes(parsed.bank as Bank)) setBank(parsed.bank as Bank);
-        if (parsed.seqCount === 16 || parsed.seqCount === 32) setSeqCount(parsed.seqCount);
-        if (typeof parsed.swing === 'number') setSwing(parsed.swing);
-        if (parsed.patterns) setPatterns(parsed.patterns);
-        if (parsed.padSamples) setPadSamples(parsed.padSamples);
-      }
-    } catch { /* ignore */ }
-  }, []);
+  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
+  // anderer Halter). Swing geht über den Swing-Effekt an die Engine, Muster
+  // und Pad-Samples liest der Step-Loop. Kein Zurückschreiben (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  useLivePluginSettings<Partial<McpState>>('syntisampler', (raw) => {
+    const next = normalizeMcpState(raw);
+    appliedRef.current = JSON.stringify(next);
+    setBank(next.bank); setSeqCount(next.seqCount); setSwing(next.swing);
+    setPatterns(next.patterns); setPadSamples(next.padSamples);
+  }, { section: 'mpc' });
 
   // Persistenz speichern.
   useEffect(() => {
     // Beständige Plugins: MPC-Bereich des syntisampler an die Session.
-    writePluginSettings('syntisampler', { bank, seqCount, swing, patterns, padSamples } satisfies McpState, { section: 'mpc' });
+    const settings = { bank, seqCount, swing, patterns, padSamples } satisfies McpState;
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('syntisampler', settings, { section: 'mpc' });
   }, [bank, seqCount, swing, patterns, padSamples]);
 
   // Step-Anzeige vom Master-Transport.

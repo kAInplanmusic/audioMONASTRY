@@ -15,6 +15,7 @@ import { InstrumentCanvas } from './instrument/InstrumentCanvas';
 import { GarageBandInstrumentView } from './instrument/GarageBandInstrumentView';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 
 // --- WAM2 / Instrument Standards ---
 type InstrumentType = 'sampler' | 'synth' | 'soundfont' | 'synth2';
@@ -109,6 +110,9 @@ const SYNTH_PRESET_INSTRUMENTS: Instrument[] = SYNTHESIS_INSTRUMENTS.map(d => ({
   type: 'synth2',
 }));
 
+type PlayView = 'preview' | 'keys' | 'pads' | 'canvas' | 'garageband';
+const PLAY_VIEWS: PlayView[] = ['preview', 'keys', 'pads', 'canvas', 'garageband'];
+
 export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   const { lockStatus } = usePluginState('instru', 'PRO');
   const lockStatusRef = useRef(lockStatus);
@@ -126,15 +130,37 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   // Task 2: MIDI-Program-Change – zuletzt empfangene Programmnummer (UI-Spiegelung).
   const [midiProgram, setMidiProgram] = useState<number | null>(null);
   // Spielansichten: Pad-/Klavier-Eingabe als Standard (NEW-MONK-5).
-  const [playView, setPlayView] = useState<'preview' | 'keys' | 'pads' | 'canvas' | 'garageband'>(
-    ['preview', 'keys', 'pads', 'canvas', 'garageband'].includes(saved.playView) ? (saved.playView as 'keys') : 'keys',
+  const [playView, setPlayView] = useState<PlayView>(
+    PLAY_VIEWS.includes(saved.playView as PlayView) ? (saved.playView as PlayView) : 'keys',
   );
   // Übernahme: das gespeicherte Instrument einmal laden (Klang wie beim Vorgänger).
   useEffect(() => {
     if (saved.instrumentId >= 0) void instrumentBackend.load(saved.instrumentId).catch(() => { /* Instrument nicht verfügbar */ });
   }, [saved]);
+  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
+  // anderer Halter): neues Instrument wird im Backend geladen, Kategorie und
+  // Ansicht folgen. Kein Zurückschreiben des übernommenen Stands (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  const activeIdRef = useRef(activeInstrument?.id ?? -1);
+  activeIdRef.current = activeInstrument?.id ?? -1;
+  useLivePluginSettings('instru', (raw) => {
+    const next = mergeKnown({ instrumentId: -1, activeCategory: 'Alle', playView: 'keys' }, raw);
+    const inst = instruments.find((i) => i.id === next.instrumentId) ?? null;
+    const view = PLAY_VIEWS.includes(next.playView as PlayView) ? next.playView as PlayView : 'keys';
+    appliedRef.current = JSON.stringify({ instrumentId: inst?.id ?? -1, activeCategory: next.activeCategory, playView: view });
+    setActiveCategory(next.activeCategory);
+    setPlayView(view);
+    if ((inst?.id ?? -1) !== activeIdRef.current) {
+      activeIdRef.current = inst?.id ?? -1;
+      setActiveInstrument(inst);
+      if (inst) void instrumentBackend.load(inst.id).catch(() => { /* Instrument nicht verfügbar */ });
+    }
+  });
   useEffect(() => {
-    writePluginSettings('instru', { instrumentId: activeInstrument?.id ?? -1, activeCategory, playView });
+    const settings = { instrumentId: activeInstrument?.id ?? -1, activeCategory, playView };
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('instru', settings);
   }, [activeInstrument, activeCategory, playView]);
 
   // MIDI-Program-Change via WebMIDIAdapter (controllerMONK) → instrumentBackend.

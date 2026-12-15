@@ -16,6 +16,7 @@ import { OptionalDspPanel } from './dsp/OptionalDspPanel';
 import { performanceMonitor, PerformanceSnapshot } from '../utils/PerformanceMonitor';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmKnob, AmToggle } from './am/amUi';
 
 const DEFAULT_AUTO_PARAMS = { cutoff: 1200, resonance: 0.4, modIndex: 5, gain: 0.8, lfoRate: 0, lfoDepth: 0 };
@@ -145,9 +146,41 @@ export const DSPTerminal = React.memo(function DSPTerminal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Öffnen (Einstiegsstand)
   }, []);
 
+  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
+  // anderer Halter). Nur geänderte Werte gehen an die Engine – Autoparameter
+  // mit kurzer Rampe (klickfrei), Dynamik als ein Paket, Engine-Parameter
+  // einzeln. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  const liveRef = useRef({ power, autoParams, dynamics, engine });
+  liveRef.current = { power, autoParams, dynamics, engine };
+  useLivePluginSettings<DspSettings>('dsp', (raw) => {
+    const cur = liveRef.current;
+    const next = {
+      power: typeof raw.power === 'boolean' ? raw.power : true,
+      autoParams: mergeKnown(DEFAULT_AUTO_PARAMS, raw.autoParams),
+      dynamics: mergeKnown(DEFAULT_DYNAMICS, raw.dynamics),
+      engine: mergeKnown(DEFAULT_ENGINE, raw.engine),
+    };
+    appliedRef.current = JSON.stringify(next);
+    try {
+      (Object.keys(next.autoParams) as AutoParam[]).forEach((k) => {
+        if (next.autoParams[k] !== cur.autoParams[k]) audioEngine.automateItSynthParam(k, next.autoParams[k], 0.02);
+      });
+      if (JSON.stringify(next.dynamics) !== JSON.stringify(cur.dynamics)) pushDynamics(next.dynamics);
+      (Object.keys(next.engine) as EngineKey[]).forEach((k) => {
+        if (next.engine[k] !== cur.engine[k]) audioEngine.setWorkletParam(k, next.engine[k]);
+      });
+    } catch { /* Engine noch nicht bereit – Anzeige folgt trotzdem */ }
+    liveRef.current = next;
+    setPower(next.power); setAutoParams(next.autoParams); setDynamics(next.dynamics); setEngine(next.engine);
+  });
+
   // Beständige Plugins: jeden Stand an die Session (der nächste Halter startet damit).
   useEffect(() => {
-    writePluginSettings('dsp', { power, autoParams, dynamics, engine });
+    const settings = { power, autoParams, dynamics, engine };
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('dsp', settings);
   }, [power, autoParams, dynamics, engine]);
 
   const handleAutomate = (param: AutoParam, value: number, rampTime = 0.02) => {

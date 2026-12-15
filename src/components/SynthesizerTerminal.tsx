@@ -53,18 +53,47 @@ export const SynthesizerTerminal: React.FC = React.memo(() => {
   const [grainDensity, setGrainDensity] = useState(saved.grainDensity);
   const [grainPitch, setGrainPitch] = useState(saved.grainPitch);
   const [grainFreeze, setGrainFreeze] = useState(saved.grainFreeze);
+  const appliedRef = React.useRef<string | null>(null);
+  const fm6Ref = React.useRef(fm6PatchIdx);
+  useEffect(() => { fm6Ref.current = fm6PatchIdx; }, [fm6PatchIdx]);
   useEffect(() => {
-    writePluginSettings('syntisampler', {
-      cutoff, decay, engine, targetChannel, seq, seqSemi, fm6PatchIdx, grainSize, grainDensity, grainPitch, grainFreeze,
-    }, { section: 'synth' });
+    const settings = { cutoff, decay, engine, targetChannel, seq, seqSemi, fm6PatchIdx, grainSize, grainDensity, grainPitch, grainFreeze };
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('syntisampler', settings, { section: 'synth' });
   }, [cutoff, decay, engine, targetChannel, seq, seqSemi, fm6PatchIdx, grainSize, grainDensity, grainPitch, grainFreeze]);
   // J4: Session-Stand live übernehmen (Automation, Undo/Redo, anderer Halter):
   // Anzeige + hörbarer Cutoff (kurze Rampe in der Engine), Granular-Parameter.
   useLivePluginSettings<Record<string, unknown>>('syntisampler', (raw) => {
+    // H1: vollständiger Abschnitt (auch Engine, Zielkanal, Sequencer, FM-Patch),
+    // damit das anschließende Zurückschreiben exakt dem Session-Stand gleicht
+    // (Store verwirft es als unverändert – kein Echo, kein Überschreiben).
     const next = mergeKnown(saved, raw);
+    const nextSeq = Array.isArray(next.seq) && next.seq.length === 16 ? next.seq : Array(16).fill(0);
+    const patchIdx = Number.isInteger(next.fm6PatchIdx) && next.fm6PatchIdx >= 0 && next.fm6PatchIdx < DX7_REFERENCE_PATCHES.length ? next.fm6PatchIdx : 0;
+    const nextTarget = (TARGET_CHANNELS as string[]).includes(next.targetChannel) ? next.targetChannel as TrackType : 'channel4';
+    appliedRef.current = JSON.stringify({
+      cutoff: next.cutoff, decay: next.decay, engine: next.engine, targetChannel: nextTarget, seq: nextSeq, seqSemi: next.seqSemi,
+      fm6PatchIdx: patchIdx, grainSize: next.grainSize, grainDensity: next.grainDensity, grainPitch: next.grainPitch, grainFreeze: next.grainFreeze,
+    });
     setCutoff(next.cutoff); setDecay(next.decay); setSeqSemi(next.seqSemi);
+    setEngine(next.engine as typeof DEFAULT_SYNTH_PARAMS.engine);
+    setTargetChannel(nextTarget);
+    setSeq(nextSeq);
     setGrainSize(next.grainSize); setGrainDensity(next.grainDensity); setGrainPitch(next.grainPitch); setGrainFreeze(next.grainFreeze);
     try { audioEngine.automateItSynthParam('cutoff', next.cutoff, 0.02); } catch { /* Graph noch nicht bereit */ }
+    try { audioEngine.setGranularParams({ grainSize: next.grainSize, density: next.grainDensity, pitch: next.grainPitch, freeze: next.grainFreeze }); } catch { /* Granular nicht geladen */ }
+    if (fm6Ref.current !== patchIdx) {
+      fm6Ref.current = patchIdx;
+      try { audioEngine.setFm6Patch(DX7_REFERENCE_PATCHES[patchIdx]); } catch { /* FM6 nicht bereit */ }
+    }
+    setFm6PatchIdx(patchIdx);
+    const host = hostRef.current;
+    try {
+      host.setParameter('cutoff', next.cutoff);
+      host.setParameter('decay', next.decay);
+      host.setParameter('engine', next.engine === 'SUBTRACTIVE' ? 0 : next.engine === 'FM' ? 1 : 2);
+    } catch { /* optionaler WASM-Host nicht geladen */ }
   }, { section: 'synth' });
   // Übernahme: Filter-Cutoff einmal an die Engine (der Rest wirkt über State/Host).
   useEffect(() => {

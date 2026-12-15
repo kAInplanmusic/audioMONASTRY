@@ -13,7 +13,8 @@
 import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ALL_TRACKS, type TrackType } from '../../types';
 import { PianoRoll, PianoRollProps } from '../piano/PianoRoll';
-import { pianoRollStore } from '../../core/sequencer/pianoRollStore';
+import { pianoRollStore, PIANO_ROLL_STORE_ID } from '../../core/sequencer/pianoRollStore';
+import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { readPersistedPianoRoll, writePersistedPianoRoll } from '../piano/pianoRollPersistence';
 
 interface PianoRollTerminalProps {
@@ -61,6 +62,9 @@ export const PianoRollTerminal: React.FC<PianoRollTerminalProps> = React.memo(
     const [selectedTrack, setSelectedTrack] = useState<TrackType>('channel1');
 
     useHydrateOnce(store);
+    // H1: Session-Stand live übernehmen (Undo/Redo, Delegation, anderer
+    // Halter). `load` schreibt nicht zurück – kein Echo.
+    useLivePluginSettings(PIANO_ROLL_STORE_ID, (settings) => { store.applyRemote(settings); });
     const notes = usePianoRollNotes(selectedTrack, store);
 
     const handleChange = useCallback(
