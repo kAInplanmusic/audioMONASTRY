@@ -18,7 +18,9 @@ it('rejects the unchanged two-second ahead bound with the actual worker mixer', 
   const worker = new BackendMainWorkerClient(96000, { block: b => worker.ack(b.pcm.byteLength), error: () => {} });
   try {
     await worker.ready; const {frame} = await worker.state();
-    await expect(worker.enqueue('song', 0, frame + 192000, new Uint8Array(6))).rejects.toThrow('out-of-window');
+    // The mixer may advance by a few blocks between state() and enqueue (10 ms blocks);
+    // one second of margin keeps the request beyond the unchanged 2 s bound.
+    await expect(worker.enqueue('song', 0, frame + 192000 + 96000, new Uint8Array(6))).rejects.toThrow('out-of-window');
     await expect(worker.enqueue('song', 1, frame + 96000, new Uint8Array(6))).resolves.toBeDefined();
   } finally { worker.close(); }
 });
