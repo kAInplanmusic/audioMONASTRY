@@ -92,3 +92,28 @@ export class KWeightingFilter {
     this.highpass.reset();
   }
 }
+
+/**
+ * Kanalgewicht G_i nach ITU-R BS.1770-4 (Tabelle 3) für die Kanalreihenfolge
+ * SMPTE/WAVE: 5.1 = L R C LFE Ls Rs, 5.0 = L R C Ls Rs,
+ * 7.1 = L R C LFE Lb Rb Ls Rs.
+ *
+ * - L/R/C (und Mono/Stereo): 1,0
+ * - Surround-Kanäle in 60°…120° Azimut (Ls/Rs bei 5.x, Seitenkanäle bei 7.1): 1,41
+ * - Rückkanäle bei 7.1 (≈ 135°…150°): 1,0
+ * - LFE: 0 (von der Messung ausgeschlossen)
+ *
+ * Mono/Stereo/3-Kanal liefert 1,0 → bitgleich zur ungewichteten Summe.
+ */
+export function bs1770ChannelWeight(index: number, channelCount: number): number {
+  if (channelCount === 5) return index >= 3 ? 1.41 : 1.0;
+  if (channelCount === 6) {
+    if (index === 3) return 0;
+    return index >= 4 ? 1.41 : 1.0;
+  }
+  if (channelCount === 8) {
+    if (index === 3) return 0;
+    return index >= 6 ? 1.41 : 1.0;
+  }
+  return 1.0;
+}
