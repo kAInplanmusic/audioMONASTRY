@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EQ_BANDS } from '../shared/eqBands';
+import { writeBiquadCoefficients } from '../shared/eqMath';
 
 const SR = 48000;
 
@@ -19,8 +20,9 @@ beforeAll(async () => {
 });
 
 const GAINS = [6, -4, 3, 0, -6, 5, 2, -3, 4, -2, 1, 0];
-function configured(): Proc {
+function configured(design?: 'rbj' | 'matched'): Proc {
   const p = new EqProcessor();
+  if (design) p.port.onmessage!({ data: { design } });
   p.port.onmessage!({ data: { bands: EQ_BANDS.map((b, i) => ({ ...b, gain: GAINS[i] })) } });
   return p;
 }
@@ -102,9 +104,9 @@ describe('eqProcessor · Zustand je Kanal (TODO 2.4 A7)', () => {
 });
 
 describe('eqProcessor · Koeffizienten aus shared/eqMath numerisch unverändert', () => {
-  it('Ausgabe bitgleich zu den bisherigen Worklet-Formeln (Mono, alle 12 Bänder)', () => {
+  it('Ausgabe bitgleich zu den bisherigen Worklet-Formeln (Mono, alle 12 Bänder, design rbj)', () => {
     const sig = noise(1024, 5);
-    const out = run(configured(), [sig]);
+    const out = run(configured('rbj'), [sig]);
     // Referenz: DF2T mit den alten Formeln, gleiche Klemmen wie das Worklet.
     const co = EQ_BANDS.map((b, i) => legacyCoeffs(b.type, Math.max(-24, Math.min(24, GAINS[i])),
       Math.max(10, Math.min(22000, b.freq)), Math.max(0.1, Math.min(12, b.q))));
@@ -122,5 +124,36 @@ describe('eqProcessor · Koeffizienten aus shared/eqMath numerisch unverändert'
       }
       expect(out[0][i]).toBe(Math.fround(Number.isFinite(s) ? s : 0));
     }
+  });
+});
+
+describe('eqProcessor · Standard matched (TODO 2.4 C4, Betreiber 2026-12-15)', () => {
+  it('ohne design = matched: bitgleich zu DF2T mit eqMath-matched-Koeffizienten', () => {
+    const sig = noise(1024, 5);
+    const out = run(configured(), [sig]);
+    const explicit = run(configured('matched'), [sig]);
+    expect(Array.from(out[0])).toEqual(Array.from(explicit[0]));
+    const co = EQ_BANDS.map((b, i) => {
+      const c = new Float64Array(5);
+      writeBiquadCoefficients(b.type as BiquadFilterType, Math.max(10, Math.min(22000, b.freq)), Math.max(-24, Math.min(24, GAINS[i])),
+        Math.max(0.1, Math.min(12, b.q)), SR, c, true);
+      return c;
+    });
+    const z = EQ_BANDS.map(() => [0, 0]);
+    for (let i = 0; i < sig.length; i++) {
+      let s = sig[i];
+      for (let b = 0; b < co.length; b++) {
+        const c = co[b];
+        const y = c[0] * s + z[b][0];
+        const z0 = c[1] * s - c[3] * y + z[b][1];
+        const z1 = c[2] * s - c[4] * y;
+        z[b][0] = Number.isFinite(z0) ? (Math.abs(z0) < 1e-20 ? 0 : z0) : 0;
+        z[b][1] = Number.isFinite(z1) ? (Math.abs(z1) < 1e-20 ? 0 : z1) : 0;
+        s = y;
+      }
+      expect(out[0][i]).toBe(Math.fround(Number.isFinite(s) ? s : 0));
+    }
+    // RBJ unterscheidet sich (Glocken wirklich matched)
+    expect(Array.from(run(configured('rbj'), [sig])[0])).not.toEqual(Array.from(out[0]));
   });
 });

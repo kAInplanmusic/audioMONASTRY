@@ -151,6 +151,19 @@ export const EQ_BANDS: readonly EqBandDefault[] = Object.freeze([
 ] as const);
 
 /** Gain-Grenzen je Band (dB), überall gleich. */
+/**
+ * TODO 2.4 C4 (Betreiber 2026-12-15: matched wird Standard, wo genauer): Entwurf der
+ * Glocken. `'matched'` (Vicanek) gilt fuer `peaking`; Shelves, Pässe und Notch bleiben
+ * RBJ, da es fuer sie keinen matched-Entwurf gibt (Shelf-Abweichung bei 96 kHz bis
+ * 12 kHz < 0,5 dB, `tests/eqCrampingC4.test.ts`). RBJ bleibt per Schalter waehlbar.
+ */
+export type EqDesign = 'rbj' | 'matched';
+export const EQ_DEFAULT_DESIGN: EqDesign = 'matched';
+/** Fehlend/ungueltig = Standard (`matched`); nur ausdruecklich gespeichertes `'rbj'` bleibt RBJ. */
+export function resolveEqDesign(v: unknown): EqDesign {
+  return v === 'rbj' ? 'rbj' : EQ_DEFAULT_DESIGN;
+}
+
 export const EQ_GAIN_MIN_DB = -24;
 export const EQ_GAIN_MAX_DB = 24;
 

@@ -3,6 +3,7 @@ import { BasePluginAdapter } from './BasePluginAdapter';
 import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope,
   type EqBandType,
+  EQ_DEFAULT_DESIGN, resolveEqDesign,
 } from '../../../shared/eqBands';
 import { clampEqFreq, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStagesStable } from '../../../shared/eqMath';
 
@@ -58,7 +59,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
   private readonly pair = new Float64Array(2);
   private coeffSampleRate = 0;
   /** TODO 2.4 C4: zuletzt gerechneter Entwurf (true = matched). */
-  private curMatched = false;
+  private curMatched = EQ_DEFAULT_DESIGN === 'matched';
   /** TODO 2.4 B: Rechen-Scratch; instabile Sätze werden verworfen und gezählt. */
   private readonly coScratch: Float64Array[] = Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(5));
   unstableRejected = 0;
@@ -77,7 +78,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
     const sr = block.sampleRate > 0 ? block.sampleRate : 48000;
     let active = false;
     let changed = sr !== this.coeffSampleRate;
-    const matched = this.parameters[EQ_DESIGN_PARAM] === 'matched';
+    const matched = resolveEqDesign(this.parameters[EQ_DESIGN_PARAM]) === 'matched';
     if (matched !== this.curMatched) { this.curMatched = matched; changed = true; }
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
       const g = this.clampValue(this.numberFromParameters(EQ_GAIN_PARAMS[i], 0), EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
@@ -221,7 +222,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
     // TODO 2.4 C3: Kanalmodus je Band (Bypass = Stereo).
     const channels = EQ_BANDS.map((_d, i) => (on ? sanitizeEqChannelMode(this.parameters[EQ_CHANNEL_PARAMS[i]]) : 'stereo'));
     this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes, channels,
-      design: this.parameters[EQ_DESIGN_PARAM] === 'matched' ? 'matched' : 'rbj' });
+      design: resolveEqDesign(this.parameters[EQ_DESIGN_PARAM]) });
   }
 
   protected override async onCommand(command: {

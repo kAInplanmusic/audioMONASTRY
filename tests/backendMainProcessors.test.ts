@@ -70,7 +70,9 @@ describe('backend main processors', () => {
   it('crossfades EQ and DSP insertion over five milliseconds', () => {
     const values = Array.from({ length: 480 }, (_, i) => Math.sin(2 * Math.PI * 1000 * Math.floor(i / 2) / 48000) * 0.5);
     const input = source(values);
-    for (const [plugin, params] of [['eq', mainEq(12)], ['dsp', { depth: 1, cutoff: 100 }]] as const) {
+    // Rampentest (entwurfsunabhaengig): RBJ ausdruecklich, damit das Einblenden und nicht der
+    // Einschwingvorgang des matched-Standards (TODO 2.4 C4) geprueft wird.
+    for (const [plugin, params] of [['eq', { main: { ...mainEq(12).main, design: 'rbj' } }], ['dsp', { depth: 1, cutoff: 100 }]] as const) {
       const processor = new BackendMainProcessors(48000);
       processor.process(input, { [plugin]: { ...on(params), active: false } });
       const out = processor.process(input, { [plugin]: on(params) });

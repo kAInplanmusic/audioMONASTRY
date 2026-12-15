@@ -13,7 +13,7 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { EqPluginAdapter, EQ_DESIGN_PARAM, EQ_GAIN_PARAMS } from '../src/plugins/adapters/EqPluginAdapter';
 import { eqBounceSnapshot } from '../src/plugins/bounceSettings';
-import { eqTerminalCurveDb } from '../src/components/eqTerminalCurve';
+import { eqTerminalCurveDb, sanitizeEqDesign } from '../src/components/eqTerminalCurve';
 import { eqSessionSettings } from '../src/components/eqCompare';
 import type { PluginState } from '../src/plugins/types';
 
@@ -36,7 +36,7 @@ function expectedDb(freq: number, matched: boolean): number {
   return 20 * Math.log10(chainMagnitude(EQ_BANDS.map((d, i) => ({ type: d.type, freq: d.freq, q: d.q, gainDb: GAINS[i], matched })), freq, SR));
 }
 
-function monitorDb(freq: number, design: string): number {
+function monitorDb(freq: number, design?: string): number {
   const engine = new V2SinkEngine(SR, BLOCK);
   // derselbe Aufruf wie die Worklet-Nachricht `master-eq-bands` (v2SinkProcessor)
   expect(engine.setMasterEqBands(GAINS, 0, undefined, undefined, undefined, design)).toBe(true);
@@ -54,7 +54,7 @@ function monitorDb(freq: number, design: string): number {
   return tailDb(x, y);
 }
 
-function backendDb(freq: number, design: string): number {
+function backendDb(freq: number, design?: string): number {
   const proc = new BackendMainProcessors(SR);
   const x = sine(freq, SR);
   const inter = new Float32Array(SR * 2);
@@ -96,15 +96,28 @@ describe('C4 Rest: matched gleich in Monitor, Backend-Main, Bounce und Kurve', (
     expect(Math.abs(monitorDb(17000, 'matched') - monitorDb(17000, 'rbj'))).toBeGreaterThan(0.5);
   });
 
-  it('Standard RBJ bleibt bitgleich (fehlend = rbj) in Bounce, Kurve und Settings', () => {
-    const a = bounceOut(17000, {});
-    const b = bounceOut(17000, { design: 'rbj' });
-    expect(Array.from(b.y)).toEqual(Array.from(a.y));
-    expect(eqBounceSnapshot({ gains: GAINS })?.parameters[EQ_DESIGN_PARAM]).toBeUndefined();
+  it('Standard matched (Betreiber 2026-12-15): fehlend = matched, gespeichertes rbj bleibt rbj', () => {
     const qs = EQ_BANDS.map((d) => d.q);
-    expect(eqTerminalCurveDb(GAINS, qs, 0, PROBES, SR, { design: 'rbj' })).toEqual(eqTerminalCurveDb(GAINS, qs, 0, PROBES, SR));
-    const s = eqSessionSettings({ gains: GAINS, qs, power: true, preampDb: 0, ab: { slot: 'A', other: null }, design: 'rbj' });
-    expect('design' in s).toBe(false);
+    // Bounce: fehlend = matched bitgleich, rbj ausdruecklich anders
+    const a = bounceOut(17000, {});
+    const m = bounceOut(17000, { design: 'matched' });
+    const r = bounceOut(17000, { design: 'rbj' });
+    expect(Array.from(a.y)).toEqual(Array.from(m.y));
+    expect(Array.from(r.y)).not.toEqual(Array.from(a.y));
+    expect(eqBounceSnapshot({ gains: GAINS })?.parameters[EQ_DESIGN_PARAM]).toBe('matched');
+    expect(eqBounceSnapshot({ gains: GAINS, design: 'rbj' })?.parameters[EQ_DESIGN_PARAM]).toBe('rbj');
+    // Monitor/Backend: fehlend = matched
+    expect(monitorDb(17000, undefined)).toBe(monitorDb(17000, 'matched'));
+    expect(backendDb(17000, undefined)).toBe(backendDb(17000, 'matched'));
+    // Kurve: fehlend = matched
+    expect(eqTerminalCurveDb(GAINS, qs, 0, PROBES, SR)).toEqual(eqTerminalCurveDb(GAINS, qs, 0, PROBES, SR, { design: 'matched' }));
+    // Session: Entwurf wird immer gespeichert; alte Sessions ohne Feld bekommen matched
+    const base = { gains: GAINS, qs, power: true, preampDb: 0, ab: { slot: 'A' as const, other: null } };
+    expect(eqSessionSettings({ ...base, design: 'rbj' }).design).toBe('rbj');
+    expect(eqSessionSettings({ ...base, design: 'matched' }).design).toBe('matched');
+    expect(eqSessionSettings(base).design).toBe('matched');
+    expect(sanitizeEqDesign(undefined)).toBe('matched');
+    expect(sanitizeEqDesign('rbj')).toBe('rbj');
   });
 });
 

@@ -15,7 +15,7 @@
 import { MASTERING_PRESETS } from '../data/masteringPresets';
 import { applyMasterProfile, masterProfileKey, type MasterProfileKey } from './masterProfiles';
 import { readPluginSettings } from '../utils/pluginSettings';
-import { EQ_BANDS, EQ_BAND_COUNT, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues } from '../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, isEqBandType, resolveEqDesign, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues } from '../../shared/eqBands';
 import { EQ_CHANNEL_PARAMS, EQ_DESIGN_PARAM, EQ_GAIN_PARAMS, EQ_Q_PARAMS, EQ_SLOPE_PARAMS, EQ_TYPE_PARAMS } from './adapters/EqPluginAdapter';
 import type { PluginSnapshot } from './plugin_interface';
 
@@ -76,8 +76,8 @@ export function eqBounceSnapshot(raw: EqRaw | null, state: PluginState = 'PRO'):
   const gains = toEqBandValues(raw.gains, 0);
   const qs = toEqBandValues(raw.qs, Number.NaN);
   const parameters: Record<string, number | boolean | string> = { power: raw.power !== false, preamp: sanitizeEqPreampDb(raw.preampDb) };
-  // TODO 2.4 C4: matched-Entwurf nur, wenn gespeichert (Standard RBJ, bitgleich).
-  if (raw.design === 'matched') parameters[EQ_DESIGN_PARAM] = 'matched';
+  // TODO 2.4 C4: Standard matched; nur gespeichertes `'rbj'` bleibt RBJ.
+  parameters[EQ_DESIGN_PARAM] = resolveEqDesign(raw.design);
   // TODO 2.4 C2: Typ/Steilheit je Band nur, wenn gespeichert (12 Einträge).
   const types = Array.isArray(raw.types) && raw.types.length === EQ_BAND_COUNT ? raw.types : null;
   const slopes = Array.isArray(raw.slopes) && raw.slopes.length === EQ_BAND_COUNT ? raw.slopes : null;
