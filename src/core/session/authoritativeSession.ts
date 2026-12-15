@@ -146,6 +146,15 @@ export class AuthoritativeSession {
   private readonly studioStore = new Map<string, StudioStoreEntry>();
   private readonly recentEventIds: string[] = [];
   private readonly recentEventSet = new Set<string>();
+  /**
+   * Synchronous notification for authority-relevant changes (lock owner, module
+   * mode). Consumers (backend-Main authorization cache) invalidate on it; it never
+   * decides anything itself and must not throw.
+   */
+  onAuthorityChange: ((reason: string, pluginId?: string) => void) | null = null;
+  private authorityChanged(reason: string, pluginId?: string): void {
+    try { this.onAuthorityChange?.(reason, pluginId); } catch { /* notification only */ }
+  }
 
   constructor(options: AuthoritativeSessionOptions = {}) {
     this.lockTtlMs = Number.isFinite(options.lockTtlMs) && (options.lockTtlMs as number) > 0
@@ -246,6 +255,7 @@ export class AuthoritativeSession {
     this.rememberEvent(id);
     if (type === 'plugin-state' && event.pluginId && typeof event.state === 'string') {
       this.modules.set(event.pluginId, { state: event.state, revision: this.revisionCounter, updatedBy: sender });
+      this.authorityChanged('mode', event.pluginId);
     }
     return { accepted: true, revision: this.revisionCounter };
   }
@@ -257,7 +267,9 @@ export class AuthoritativeSession {
   /** Sperrt ein Plugin. Gleicher Halter = Heartbeat (Lease verlängert). */
   acquireLock(pluginId: string, userId: string, now = Date.now(), ttlMs = this.lockTtlMs): { ok: boolean; lockedBy?: string } {
     if (!pluginId || !userId) return { ok: false, lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
+    const previous = this.locks.ownerOf(pluginId, now);
     const ok = this.locks.acquire(pluginId, userId, ttlMs, now);
+    if (ok && previous !== userId) this.authorityChanged('lock-acquire', pluginId);
     return ok ? { ok: true } : { ok: false, lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
   }
 
@@ -266,7 +278,9 @@ export class AuthoritativeSession {
   }
 
   releaseLock(pluginId: string, userId: string, now = Date.now()): boolean {
-    return this.locks.release(pluginId, userId, now);
+    const released = this.locks.release(pluginId, userId, now);
+    if (released) this.authorityChanged('lock-release', pluginId);
+    return released;
   }
 
   /**
@@ -304,6 +318,7 @@ export class AuthoritativeSession {
     // Lease sauber umschreiben: erst freigeben, dann fuer den neuen Halter setzen.
     this.locks.release(pluginId, from, now);
     const ok = this.locks.acquire(pluginId, to, ttlMs, now);
+    this.authorityChanged('lock-transfer', pluginId);
     if (!ok) {
       return { ok: false, reason: 'invalid', lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
     }
@@ -327,10 +342,12 @@ export class AuthoritativeSession {
     const members = memberIdsInJoinOrder.map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean);
     const owner = this.locks.ownerOf(pluginId, now);
     if (owner && members.includes(owner)) return null;
-    if (owner) this.locks.release(pluginId, owner, now);
+    if (owner) { this.locks.release(pluginId, owner, now); this.authorityChanged('lock-release', pluginId); }
     const next = members[0];
     if (!next) return null;
-    return this.locks.acquire(pluginId, next, ttlMs, now) ? next : null;
+    const acquired = this.locks.acquire(pluginId, next, ttlMs, now);
+    if (acquired) this.authorityChanged('lock-acquire', pluginId);
+    return acquired ? next : null;
   }
 
   lockOwner(pluginId: string, now = Date.now()): string | null {
@@ -355,6 +372,7 @@ export class AuthoritativeSession {
         released.push(lock.objectId);
       }
     }
+    if (released.length) this.authorityChanged('lock-release');
     return released;
   }
 
@@ -364,6 +382,7 @@ export class AuthoritativeSession {
     // das die abgelaufenen Locks schon vorher entfernen würde.
     const expired = this.locks.all().filter((l) => l.leaseUntil <= now).map((l) => l.objectId);
     this.locks.expireAll(now);
+    if (expired.length) this.authorityChanged('lock-expiry');
     return expired;
   }
 

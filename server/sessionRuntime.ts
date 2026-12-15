@@ -81,6 +81,11 @@ export interface SessionRuntime {
   /** J4: Capture-Automation-Ring je Plugin (flüchtig, nicht persistiert). */
   readonly captureAutomation: ParameterCaptureStore;
   get session(): AuthoritativeSession;
+  /**
+   * Synchronous authority events (lock acquire/release/transfer/expiry, mode change,
+   * delegation grant/revoke/expiry, session switch/restore). Notification only.
+   */
+  onAuthorityChange(listener: (reason: string, pluginId?: string) => void): () => void;
   /** Austausch des Zustands - NUR fuer die Wiederherstellung (Redis/Snapshot). */
   setSession(session: AuthoritativeSession): void;
   getPersistence(): AuthoritativeSessionPersistence;
@@ -196,6 +201,17 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
   const delegations = new PluginDelegationAuthority(() => session, () => lockStore.kind === 'memory');
   const undoHistory = new PluginUndoHistory();
   const captureAutomation = new ParameterCaptureStore();
+  const authorityListeners = new Set<(reason: string, pluginId?: string) => void>();
+  const emitAuthority = (reason: string, pluginId?: string): void => {
+    for (const listener of [...authorityListeners]) { try { listener(reason, pluginId); } catch { /* notification only */ } }
+  };
+  const bindSession = (target: AuthoritativeSession): void => { target.onAuthorityChange = emitAuthority; };
+  bindSession(session);
+  const replaceSession = (next: AuthoritativeSession): void => {
+    if (session !== next) session.onAuthorityChange = null;
+    session = next; bindSession(session); emitAuthority('session-switch');
+  };
+  delegations.subscribe((pluginId, reason) => emitAuthority(`delegation-${reason}`, pluginId));
 
   /** Uebernimmt einen Store-Stand in die lokale Session-Sicht (nur Leser). */
   const mirrorLock = (record: PluginLockRecord, now = Date.now()): void => {
@@ -231,7 +247,8 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     undoHistory,
     captureAutomation,
     get session() { return session; },
-    setSession(next) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); session = next; },
+    setSession(next) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(next); },
+    onAuthorityChange(listener) { authorityListeners.add(listener); return () => { authorityListeners.delete(listener); }; },
     getPersistence: () => persistence,
     setPersistence(next) { persistence = next; },
     getSnapshotStore: () => snapshotStore,
@@ -384,7 +401,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         },
       };
       const restoredState = await redisPersistence.load();
-      if (restoredState) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); session = AuthoritativeSession.restore(restoredState, { lockTtlMs }); }
+      if (restoredState) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(AuthoritativeSession.restore(restoredState, { lockTtlMs })); }
       persistence = redisPersistence;
       // PERSIST-P1-003: Snapshots ueberleben den Prozess-Neustart, weil der
       // Store jetzt auf Redis schreibt (vorher nur In-Memory).
@@ -396,7 +413,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         const snapshot = await snapshotStore.restore('latest');
         if (snapshot?.payload) {
           delegations.clear(); undoHistory.clear(); captureAutomation.clear();
-          session = AuthoritativeSession.restore(snapshot.payload, { lockTtlMs });
+          replaceSession(AuthoritativeSession.restore(snapshot.payload, { lockTtlMs }));
           snapshotRestored = true;
           log(`Session aus Snapshot wiederhergestellt (id=${snapshot.id}, rev=${session.revision}).`);
         }
@@ -405,7 +422,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     },
     async restoreFromPersistence(next) {
       const state = await next.load().catch(() => null);
-      if (state) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); session = AuthoritativeSession.restore(state, { lockTtlMs }); }
+      if (state) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(AuthoritativeSession.restore(state, { lockTtlMs })); }
       persistence = next;
       return { restored: Boolean(state) };
     },

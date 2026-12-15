@@ -10,6 +10,13 @@ import type { AuthoritativeSession } from '../src/core/session/authoritativeSess
 export class PluginDelegationAuthority {
   private records = new Map<string, PluginDelegation>();
   onChange: (pluginId: string, reason: string) => void = () => {};
+  /** Additional synchronous listeners (authorization caches); independent of `onChange`. */
+  private readonly listeners = new Set<(pluginId: string, reason: string) => void>();
+  subscribe(listener: (pluginId: string, reason: string) => void): () => void { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; }
+  private changed(pluginId: string, reason: string): void {
+    for (const listener of [...this.listeners]) { try { listener(pluginId, reason); } catch { /* notification only */ } }
+    this.onChange(pluginId, reason);
+  }
   constructor(private session: () => AuthoritativeSession, private singleCoordinator: () => boolean) {}
   start(pluginId: string, actorId: string, ttlMs = 600000, now = Date.now()): PluginDelegation {
     if (!this.singleCoordinator()) throw new Error('Shared lock backend requires an atomic shared delegation store');
@@ -24,7 +31,7 @@ export class PluginDelegationAuthority {
     const changed = session.applyEvent({ id: randomUUID(), type: 'plugin-state', senderUserId: actorId, pluginId, state: 'AUTO_AI' }, now);
     if (!changed.accepted || !session.releaseLock(pluginId, actorId, now)) throw new Error('Delegation transaction rejected');
     this.records.set(pluginId, record);
-    this.onChange(pluginId, 'started');
+    this.changed(pluginId, 'started');
     return { ...record };
   }
   get(pluginId: string): PluginDelegation | null {
@@ -51,7 +58,7 @@ export class PluginDelegationAuthority {
     if (session.snapshot().modules[pluginId]?.state === 'AUTO_AI') session.applyEvent({
       id: randomUUID(), type: 'plugin-state', senderUserId: session.lockOwner(pluginId) ?? record.delegatedBy, pluginId, state: 'OFF',
     });
-    this.onChange(pluginId, reason); return true;
+    this.changed(pluginId, reason); return true;
   }
   revokeUser(actorId: string): void { for (const record of [...this.records.values()]) if (record.delegatedBy === actorId) this.revoke(record.pluginId, 'actor-left'); }
   clear(): void { for (const id of [...this.records.keys()]) this.revoke(id, 'session-ended'); }

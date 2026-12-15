@@ -24,7 +24,19 @@ export interface BackendMainTransportOptions<P> {
   onWorkerCreated?: (worker: BackendMainWorkerClient) => void;
   onMetrics?: (value: unknown) => void;
   encodeFlac?: (pcm: Buffer, sampleRate: BackendMainRate) => Promise<Buffer>;
+  /**
+   * Event-driven authorization cache (TODO 3.2). When given, the transport subscribes
+   * and every event synchronously drops all cached verdicts (fail-closed: event kind
+   * and scope are not interpreted). Without it every block asks `authorize` again.
+   */
+  authorizationEvents?: (invalidate: (event: BackendMainAuthEvent) => void) => () => void;
+  /** Synchronous per-block fence for a cached verdict (membership, lock owner, mode, delegation expiry). */
+  confirmCached?: (access: BackendMainAccess<P>) => boolean;
+  /** Backstop: a cached verdict is re-validated with `authorize` after this age (default 1000 ms). */
+  authorizationBackstopMs?: number;
 }
+export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
+export const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
 interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
@@ -37,6 +49,31 @@ export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate): Promis
 export function attachBackendMainTransport<P>(server: Server, options: BackendMainTransportOptions<P>): { close(): void } {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 192000 * 6 / 4 + BACKEND_MAIN_HEADER_BYTES, perMessageDeflate: false });
   const sessions = new Map<string, Session<P>>(); let closed = false;
+  // Cache per access object (= one source or receiver connection). The epoch rises on
+  // every authority event; an entry is only valid for the epoch it was asked in.
+  const authCache = new Map<BackendMainAccess<P>, { epoch: number; at: number }>();
+  let authEpoch = 0;
+  const backstopMs = Math.max(1, options.authorizationBackstopMs ?? BACKEND_MAIN_AUTH_BACKSTOP_MS);
+  const unsubscribeAuth = options.authorizationEvents?.(() => { authEpoch++; authCache.clear(); });
+  const cachedAuthorize = async (access: BackendMainAccess<P>): Promise<boolean> => {
+    if (!unsubscribeAuth) return await options.authorize(access);
+    const entry = authCache.get(access);
+    if (entry && entry.epoch === authEpoch && performance.now() - entry.at < backstopMs) {
+      let confirmed = false;
+      try { confirmed = !options.confirmCached || options.confirmCached(access) === true; } catch { /* fail-closed */ }
+      if (confirmed) return true;
+    }
+    authCache.delete(access);
+    // An event during the await makes the answer stale: ask once more, then refuse.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const epoch = authEpoch, at = performance.now();
+      let allowed = false;
+      try { allowed = await options.authorize(access) === true; } catch { /* fail-closed */ }
+      if (!allowed) return false;
+      if (epoch === authEpoch) { authCache.set(access, { epoch, at }); return true; }
+    }
+    return false;
+  };
   function sessionFor(id: string): Session<P> {
     const existing = sessions.get(id); if (existing) return existing;
     if (sessions.size >= 32) throw new Error('Main session limit');
@@ -50,12 +87,13 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
-      // One authorization per source/receiver and block: every block asks again, so a revoked
-      // lock/delegation takes effect at the next block at the latest (never later).
+      // One verdict per source/receiver and block. With authority events the verdict comes
+      // from the event-invalidated cache (no await of `authorize` in steady state); a revoke
+      // event clears it synchronously, so the next block re-asks and stops (≤ one block).
       const verdicts = new Map<BackendMainAccess<P>, Promise<boolean>>();
       const authorized = (access: BackendMainAccess<P>): Promise<boolean> => {
         let verdict = verdicts.get(access);
-        if (!verdict) { verdict = Promise.resolve(options.authorize(access)); verdicts.set(access, verdict); }
+        if (!verdict) { verdict = cachedAuthorize(access); verdicts.set(access, verdict); }
         return verdict;
       };
       for (const plugin of result.sourceIds) if (session.sources.get(plugin)?.streamId!==result.streamIds[plugin]) throw new Error('Main source generation changed before publication');
@@ -121,7 +159,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (checking || session.failed) return;
       checking = true;
       void (async () => {
-        for (const client of [...session.clients]) if (client.access.role === 'contributor' && !await options.authorize(client.access)) evict(session,client);
+        for (const client of [...session.clients]) if (client.access.role === 'contributor' && !await cachedAuthorize(client.access)) evict(session,client);
         session.mixer.snapshot(options.processorSnapshot?.(id) ?? {});
         session.mixer.pruneDrainedTracks(new Set([...session.clients].filter(c=>c.access.role==='contributor').map(c=>c.access.plugin!)));
       })().catch(fail).finally(()=>{checking=false;});
@@ -129,6 +167,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     sessions.set(id, session); return session;
   }
   function evict(session: Session<P>, client: Client<P>, reason = 'Main authorization expired'): void {
+    authCache.delete(client.access);
     if (!session.clients.delete(client)) return;
     if (client.access.role === 'contributor' && client.access.plugin) session.mixer.removeTrack(client.access.plugin);
     client.ws.close(1008, reason);
@@ -167,7 +206,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         if (role === 'contributor') session.sources.set(plugin!,client);
         ws.send(JSON.stringify({ type: 'ready', sampleRate: session.mixer.sampleRate, channels: 2, format: 's24le', frame: session.mixer.frame }));
         ws.on('error', () => {}); ws.on('close', () => {
-          session.clients.delete(client); session.playback.delete(client);
+          session.clients.delete(client); session.playback.delete(client); authCache.delete(access);
           if (role === 'contributor') void Promise.resolve().then(() => options.authorize(access)).catch(() => false).then(allowed => {
             if (!allowed && ![...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) session.mixer.removeTrack(plugin!);
           });
@@ -210,5 +249,5 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     })().catch(() => socket.destroy());
   };
   server.on('upgrade', upgrade);
-  return { close() { closed = true; server.off('upgrade', upgrade); for (const session of sessions.values()) { clearInterval(session.timer); session.mixer.close(); for (const client of session.clients) client.ws.terminate(); } sessions.clear(); wss.close(); } };
+  return { close() { closed = true; unsubscribeAuth?.(); authCache.clear(); server.off('upgrade', upgrade); for (const session of sessions.values()) { clearInterval(session.timer); session.mixer.close(); for (const client of session.clients) client.ws.terminate(); } sessions.clear(); wss.close(); } };
 }
