@@ -11,7 +11,7 @@ import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CHANNEL_MODES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
   sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType, type EqChannelMode,
 } from '../../shared/eqBands';
-import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion } from './eqTerminalCurve';
+import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion, sanitizeEqDesign, type EqDesign } from './eqTerminalCurve';
 import { EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
 
 /**
@@ -185,7 +185,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [loadedEqState] = useState(() => {
     try {
       const parsed = readPluginSettings<{
-        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; safeStartDb?: number; types?: unknown; slopes?: unknown; channels?: unknown;
+        gains?: number[]; qs?: number[]; power?: boolean; preampDb?: number; safeStartDb?: number; types?: unknown; slopes?: unknown; channels?: unknown; design?: unknown;
         ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown; channels?: unknown } | null };
       }>('eq', { legacyKey: 'eq-state' });
       if (parsed) {
@@ -199,6 +199,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
           gains, qs, power: typeof parsed.power === 'boolean' ? parsed.power : true, slot, other,
           preampDb: sanitizeEqPreampDb(parsed.preampDb), safeStartDb: sanitizeEqSafeStartDb(parsed.safeStartDb),
           types: toTypes(parsed.types), slopes: toSlopes(parsed.slopes), channels: toChannels(parsed.channels),
+          design: sanitizeEqDesign(parsed.design),
         };
       }
     } catch { /* ignore */ }
@@ -212,6 +213,9 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0) nach fremdem Laden; Session-State, Halter bestätigt.
   const [safeStartDb, setSafeStartDb] = useState<number>(loadedEqState?.safeStartDb ?? 0);
   const safeStartRef = useRef(safeStartDb);
+  // TODO 2.4 C4: Entwurf der Glocken (RBJ / Analog-genau = matched), Stand in der Session.
+  const [design, setDesign] = useState<EqDesign>(loadedEqState?.design ?? 'rbj');
+  const designRef = useRef<EqDesign>(design);
   // TODO 2.4 C2: Filtertyp und Steilheit je Band (Stand in der Session).
   const [shapes, setShapes] = useState<Shapes>({
     types: loadedEqState?.types ?? DEFAULT_TYPES, slopes: loadedEqState?.slopes ?? DEFAULT_SLOPES,
@@ -241,6 +245,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
       types: sh.types,
       slopes: sh.slopes,
       channels: sh.channels,
+      design: designRef.current,
     });
   };
 
@@ -263,7 +268,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
-    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; safeStartDb?: unknown; types?: unknown; slopes?: unknown; channels?: unknown;
+    gains?: unknown; qs?: unknown; power?: unknown; preampDb?: unknown; safeStartDb?: unknown; types?: unknown; slopes?: unknown; channels?: unknown; design?: unknown;
     ab?: { slot?: unknown; other?: { gains?: unknown; qs?: unknown; types?: unknown; slopes?: unknown; channels?: unknown } | null };
   }>('eq', (s) => {
     const gains = toGains(s.gains);
@@ -276,7 +281,10 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     const nextPreamp = sanitizeEqPreampDb(s.preampDb);
     const nextShapes: Shapes = { types: toTypes(s.types), slopes: toSlopes(s.slopes), channels: toChannels(s.channels) };
     const nextSafe = sanitizeEqSafeStartDb(s.safeStartDb);
-    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, safeStartDb: nextSafe, ab: { slot, other }, ...nextShapes });
+    const nextDesign = sanitizeEqDesign(s.design);
+    appliedRef.current = JSON.stringify({ gains, qs, power: nextPower, preampDb: nextPreamp, safeStartDb: nextSafe, design: nextDesign, ab: { slot, other }, ...nextShapes });
+    designRef.current = nextDesign;
+    setDesign(nextDesign);
     safeStartRef.current = nextSafe;
     setSafeStartDb(nextSafe);
     shapesRef.current = nextShapes;
@@ -293,15 +301,15 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   // Persistenz speichern.
   useEffect(() => {
-    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, ...shapes });
+    const json = JSON.stringify({ gains: gainValues, qs: qValues, power, preampDb, safeStartDb, design, ab: { slot: abSlot, other: abOther }, ...shapes });
     if (json === appliedRef.current) return;
     appliedRef.current = null;
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
     // TODO 2.4 C1: Vergleichs-Pegel/Delta-Solo gehören nie in die Settings.
     writePluginSettings('eq', eqSessionSettings({
-      gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes, channels: shapes.channels,
+      gains: gainValues, qs: qValues, power, preampDb, safeStartDb, ab: { slot: abSlot, other: abOther }, types: shapes.types, slopes: shapes.slopes, channels: shapes.channels, design,
     }));
-  }, [gainValues, qValues, power, preampDb, safeStartDb, abSlot, abOther, shapes]);
+  }, [gainValues, qValues, power, preampDb, safeStartDb, design, abSlot, abOther, shapes]);
 
   // TODO 2.4 C1: pegelgleicher A/B (Lautheitsausgleich aus LUFS-S) und Delta-Solo.
   // Nur Halter, nur lokaler Monitor, flüchtig (kein Settings-Feld, kein Vorpegel).
@@ -434,6 +442,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     pushEq(gainValues, qValues, power ? preampDb : 0, power ? shapesRef.current : BYPASS_SHAPES);
   };
 
+  /** TODO 2.4 C4: RBJ / Analog-genau (matched) umschalten – nur Halter (Delegation schreibt über die Session). */
+  const selectDesign = (next: EqDesign) => {
+    if (!isHolder || next === designRef.current) return;
+    designRef.current = next;
+    setDesign(next);
+    pushEq(gainValues, qValues, power ? preampDb : 0, power ? shapesRef.current : BYPASS_SHAPES);
+  };
+
   const togglePower = () => {
     if (power) {
       // Bypass: flach an die Engine senden, Zustand merken.
@@ -467,13 +483,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   // Kurve (shared/eqMath, wie Engine) nur bei Änderung neu berechnen.
   const curve = useMemo(() => {
-    const pts = eqTerminalCurveDb(gainValues, qValues, preampDb, CURVE_FREQS, undefined, shapes);
-    const bandDb = eqTerminalCurveDb(gainValues, qValues, preampDb, BAND_FREQS, undefined, shapes);
+    const curveShapes = { ...shapes, design };
+    const pts = eqTerminalCurveDb(gainValues, qValues, preampDb, CURVE_FREQS, undefined, curveShapes);
+    const bandDb = eqTerminalCurveDb(gainValues, qValues, preampDb, BAND_FREQS, undefined, curveShapes);
     return { pts, bandDb };
-  }, [gainValues, qValues, preampDb, shapes]);
+  }, [gainValues, qValues, preampDb, shapes, design]);
 
   // TODO 2.4 B3: Vorpegel-Empfehlung (größte Anhebung der Kette + Reserve).
-  const preampHint = useMemo(() => eqTerminalPreampSuggestion(gainValues, qValues, undefined, shapes), [gainValues, qValues, shapes]);
+  const preampHint = useMemo(() => eqTerminalPreampSuggestion(gainValues, qValues, undefined, { ...shapes, design }), [gainValues, qValues, shapes, design]);
   const applyPreamp = (db: number) => {
     if (lockedByOther || !power) return;
     const next = sanitizeEqPreampDb(db);
@@ -651,6 +668,8 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
               title="Absenkung aufheben (nur Halter)">bestätigen</button>
           </div>
         )}
+        <AmSeg label="Glocken-Entwurf" value={design} options={[['rbj', 'RBJ'], ['matched', 'Analog-genau']] as const}
+          onChange={selectDesign} disabled={!isHolder} />
         <AmToggle on={power} onClick={togglePower} disabled={lockedByOther} ariaLabel={power ? 'EQ deaktivieren' : 'EQ aktivieren'}>
           {power ? 'EQ AN' : 'BYPASS'}
         </AmToggle>

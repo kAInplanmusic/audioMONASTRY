@@ -4,7 +4,7 @@ import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope,
   type EqBandType,
 } from '../../../shared/eqBands';
-import { clampEqFreq, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
+import { clampEqFreq, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStagesStable } from '../../../shared/eqMath';
 
 /** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
 export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
@@ -16,6 +16,8 @@ export const EQ_SLOPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_,
 export const EQ_CHANNEL_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `channel${i}`));
 /** TODO 2.4 B3: Vorpegel vor den Bändern (dB, −24…0), wie `master-eq-bands.preampDb`. */
 export const EQ_PREAMP_PARAM = 'preamp';
+/** TODO 2.4 C4: Entwurf der Glocken (`'matched'` = analog-genau, sonst RBJ), wie eqMONK `design`. */
+export const EQ_DESIGN_PARAM = 'design';
 
 /** Q-Grenzen wie im eqProcessor-Worklet (`configure`). */
 const Q_MIN = 0.1;
@@ -55,6 +57,11 @@ export class EqPluginAdapter extends BasePluginAdapter {
   private readonly curChannel = new Uint8Array(EQ_BAND_COUNT);
   private readonly pair = new Float64Array(2);
   private coeffSampleRate = 0;
+  /** TODO 2.4 C4: zuletzt gerechneter Entwurf (true = matched). */
+  private curMatched = false;
+  /** TODO 2.4 B: Rechen-Scratch; instabile Sätze werden verworfen und gezählt. */
+  private readonly coScratch: Float64Array[] = Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(5));
+  unstableRejected = 0;
 
   /**
    * 12-Band-Kette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
@@ -70,6 +77,8 @@ export class EqPluginAdapter extends BasePluginAdapter {
     const sr = block.sampleRate > 0 ? block.sampleRate : 48000;
     let active = false;
     let changed = sr !== this.coeffSampleRate;
+    const matched = this.parameters[EQ_DESIGN_PARAM] === 'matched';
+    if (matched !== this.curMatched) { this.curMatched = matched; changed = true; }
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
       const g = this.clampValue(this.numberFromParameters(EQ_GAIN_PARAMS[i], 0), EQ_GAIN_MIN_DB, EQ_GAIN_MAX_DB);
       const rawQ = this.numberFromParameters(EQ_Q_PARAMS[i], EQ_BANDS[i].q);
@@ -109,8 +118,11 @@ export class EqPluginAdapter extends BasePluginAdapter {
       this.coeffSampleRate = sr;
       for (let i = 0; i < EQ_BAND_COUNT; i++) {
         const band = EQ_BANDS[i];
-        this.stages[i] = writeBandStages(this.curType[i], clampEqFreq(band.freq, sr), this.curGain[i], this.curQ[i],
-          this.curSlope[i], sr, this.coeffs[i]);
+        // TODO 2.4 B: instabile Sätze verwerfen, letzter stabiler Satz bleibt.
+        const n = writeBandStagesStable(this.curType[i], clampEqFreq(band.freq, sr), this.curGain[i], this.curQ[i],
+          this.curSlope[i], sr, this.coeffs[i], this.coScratch, this.curMatched);
+        if (n < 0) this.unstableRejected++;
+        else this.stages[i] = n;
       }
     }
     const channels = block.channels.length;
@@ -191,7 +203,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
   protected override onParameter(parameter: PluginParameterValue): void {
     // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
     if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power'
-      && parameter.name !== EQ_PREAMP_PARAM && !EQ_TYPE_PARAMS.includes(parameter.name)
+      && parameter.name !== EQ_PREAMP_PARAM && parameter.name !== EQ_DESIGN_PARAM && !EQ_TYPE_PARAMS.includes(parameter.name)
       && !EQ_SLOPE_PARAMS.includes(parameter.name) && !EQ_CHANNEL_PARAMS.includes(parameter.name)) return;
     const on = this.parameters['power'] !== false;
     const bands = EQ_BANDS.map((d, i) => ({
@@ -208,7 +220,8 @@ export class EqPluginAdapter extends BasePluginAdapter {
     const slopes = EQ_BANDS.map((_d, i) => (on ? sanitizeEqSlope(this.parameters[EQ_SLOPE_PARAMS[i]]) : 12));
     // TODO 2.4 C3: Kanalmodus je Band (Bypass = Stereo).
     const channels = EQ_BANDS.map((_d, i) => (on ? sanitizeEqChannelMode(this.parameters[EQ_CHANNEL_PARAMS[i]]) : 'stereo'));
-    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes, channels });
+    this.audio.updateToneShiftEQ({ bands, preampDb: on ? sanitizeEqPreampDb(this.parameters[EQ_PREAMP_PARAM]) : 0, types, slopes, channels,
+      design: this.parameters[EQ_DESIGN_PARAM] === 'matched' ? 'matched' : 'rbj' });
   }
 
   protected override async onCommand(command: {

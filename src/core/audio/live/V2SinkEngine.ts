@@ -154,6 +154,8 @@ export interface V2SinkMessage {
   slopes?: number[];
   /** TODO 2.4 C3: `master-eq-bands` – Kanalmodus je Band (stereo/mid/side/left/right). */
   channels?: string[];
+  /** TODO 2.4 C4: `master-eq-bands` – Entwurf der Glocken (`'matched'` = analog-genau, sonst RBJ). */
+  design?: string;
   /** TODO 2.4 C1: `master-eq-compare` – Vergleichs-Pegel (dB, ±12) und Delta-Solo. */
   compareGainDb?: number;
   deltaSolo?: boolean;
@@ -590,8 +592,8 @@ export class V2SinkEngine {
   // -------------------------------------------------------------------------
 
   /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
-  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null, channels?: ArrayLike<unknown> | null): boolean {
-    return this.studio.setMasterEqBands(gains, preampDb, types, slopes, channels);
+  setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null, channels?: ArrayLike<unknown> | null, design?: unknown): boolean {
+    return this.studio.setMasterEqBands(gains, preampDb, types, slopes, channels, design);
   }
 
   /** TODO J6: A/B des masterMONK (nur lokaler Monitor). */

@@ -252,8 +252,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     types?: ArrayLike<unknown> | null,
     slopes?: ArrayLike<unknown> | null,
     channels?: ArrayLike<unknown> | null,
+    design?: unknown,
   ): boolean {
     if (!sanitizeEqBandGains(gains, this.masterEqScratch)) return false;
+    // TODO 2.4 C4: Entwurf der Glocken; fehlend/ungültig = bisheriger Stand.
+    if (design === 'matched' || design === 'rbj') this.masterEq.setMatchedDesign(design === 'matched');
     // TODO 2.4 C3: Kanalmodi je Band; fehlend = bisheriger Stand.
     if (channels != null) {
       if (!sanitizeEqChannelModes(channels, this.masterEqChannelScratch)) return false;

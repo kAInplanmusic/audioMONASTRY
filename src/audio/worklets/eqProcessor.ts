@@ -1,5 +1,5 @@
 import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
-import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStages } from '../../../shared/eqMath';
+import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStagesStable } from '../../../shared/eqMath';
 
 /**
  * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
@@ -81,6 +81,9 @@ export class EqProcessor extends AudioWorkletProcessor {
 
   /** TODO 2.4 C4: Glocken als matched-Entwurf (`{ design: 'matched' | 'rbj' }`). */
   private matched = false;
+  /** TODO 2.4 B: Rechen-Scratch und Zähler verworfener instabiler Koeffizientensätze. */
+  private readonly coScratch: Float64Array[] = Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(5));
+  unstableRejected = 0;
 
   private onMessage(m: any) {
     if (!m) return;
@@ -156,7 +159,10 @@ export class EqProcessor extends AudioWorkletProcessor {
   /** Koeffizienten aller Stufen (shared/eqMath.ts, RBJ Cookbook). */
   private writeBand(b: BandState, gain: number, freq: number, q: number) {
     // Shelf-Steilheit begrenzen (sonst NaN-Koeffizienten bei großer Güte), wie Monitor/Backend.
-    b.n = writeBandStages(b.type, freq, gain, clampShelfSlope(b.type, q, gain), b.slope, sampleRate, b.co, this.matched);
+    // TODO 2.4 B: instabile Sätze verwerfen, letzter stabiler Satz bleibt (gezählt).
+    const n = writeBandStagesStable(b.type, freq, gain, clampShelfSlope(b.type, q, gain), b.slope, sampleRate, b.co, this.coScratch, this.matched);
+    if (n < 0) this.unstableRejected++;
+    else b.n = n;
   }
 
   // Biquad übertragen (DF2T) – direkter Index-Zugriff (kein Destructuring pro

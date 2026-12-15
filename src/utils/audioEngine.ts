@@ -1743,6 +1743,8 @@ class AudioEngine {
       Array.isArray(params?.slopes) ? params.slopes : undefined,
       // TODO 2.4 C3: Kanalmodus je Band (eqMONK `channels`), sonst unverändert.
       Array.isArray(params?.channels) ? params.channels : undefined,
+      // TODO 2.4 C4: Entwurf der Glocken (eqMONK `design`), sonst unverändert.
+      params?.design === 'matched' || params?.design === 'rbj' ? params.design : undefined,
     );
   }
   /** TODO 2.4 C1: pegelgleicher A/B-Vergleich bzw. Delta-Solo im lokalen Monitor. */

@@ -78,16 +78,19 @@ export function eqSessionSettings(s: {
   channels?: string[];
   /** TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0); fehlend/0 = keiner. */
   safeStartDb?: number;
+  /** TODO 2.4 C4: Entwurf der Glocken; nur `'matched'` wird gespeichert (RBJ = fehlend). */
+  design?: string;
 }): {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: EqAbStore | null };
-  types?: string[]; slopes?: number[]; channels?: string[]; safeStartDb?: number;
+  types?: string[]; slopes?: number[]; channels?: string[]; safeStartDb?: number; design?: 'matched';
 } {
   const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
   if (s.types) out.types = s.types;
   if (s.slopes) out.slopes = s.slopes;
   if (s.channels) out.channels = s.channels;
   if (s.safeStartDb) out.safeStartDb = s.safeStartDb;
+  if (s.design === 'matched') out.design = 'matched';
   return out;
 }
 

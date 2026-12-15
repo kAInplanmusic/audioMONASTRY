@@ -285,6 +285,8 @@ export class V2LiveSink {
   private lastMasterEqSlopes: number[] = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
   /** TODO 2.4 C3: Kanalmodus je Band (fehlend im Aufruf = bisheriger Stand). */
   private lastMasterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
+  /** TODO 2.4 C4: Entwurf der Glocken im Monitor (wie Backend-Main eqMONK `design`). */
+  private lastMasterEqDesign: 'rbj' | 'matched' = 'rbj';
   private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
@@ -656,6 +658,7 @@ export class V2LiveSink {
     types?: ArrayLike<unknown> | null,
     slopes?: ArrayLike<unknown> | null,
     channels?: ArrayLike<unknown> | null,
+    design?: 'rbj' | 'matched',
   ): boolean {
     const next = new Array<number>(EQ_BAND_COUNT);
     if (!sanitizeEqBandGains(gains, next)) return false;
@@ -673,12 +676,13 @@ export class V2LiveSink {
       this.lastMasterEqChannels = nextChannels;
     }
     this.lastMasterEqBands = next;
+    if (design === 'matched' || design === 'rbj') this.lastMasterEqDesign = design;
     // TODO 2.4 B3: Vorpegel; fehlend = bisheriger Stand.
     if (preampDb !== undefined) this.lastMasterEqPreampDb = sanitizeEqPreampDb(preampDb);
     return this.post({
       type: 'master-eq-bands', gains: next.slice(), preampDb: this.lastMasterEqPreampDb,
       types: this.lastMasterEqTypes.slice(), slopes: this.lastMasterEqSlopes.slice(),
-      channels: this.lastMasterEqChannels.slice(),
+      channels: this.lastMasterEqChannels.slice(), design: this.lastMasterEqDesign,
     });
   }
 
