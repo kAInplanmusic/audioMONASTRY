@@ -42,9 +42,9 @@ function hash(parts: Float32Array[]): string {
   return h.digest('hex');
 }
 
-function monitorHash(types?: unknown[], slopes?: number[]): string {
+function monitorHash(types?: unknown[], slopes?: number[], design?: string): string {
   const graph = new V2MonitorGraph(48000, 128);
-  graph.setMasterEqBands(PROBE_GAINS, PROBE_PREAMP, types, slopes);
+  graph.setMasterEqBands(PROBE_GAINS, PROBE_PREAMP, types, slopes, undefined, design);
   const node = graph.masterEq;
   const x = signal(4800);
   const yl = new Float32Array(x.length);
@@ -92,29 +92,49 @@ function adapterHash(extra: Record<string, number | string> = {}): string {
   return hash(parts);
 }
 
-/** Mit dem Code vor C2 (4bee6ba) aufgezeichnet. */
+/** Mit dem Code vor C2 (4bee6ba) aufgezeichnet (RBJ-Entwurf; seit 2026-12-15 nur noch mit `design: 'rbj'`). */
 const BASELINE = {
   monitor: 'c7419bdc4d4a80a61a1751581db8171a668ee5c21cff7f03d72df18536568954',
   backend: 'a5068d9ccd4ad09e3a8129bbbbc24716c7414feaf80470919be96e4e64dcd0c9',
   adapter: '401cbbc57f8cda2702f0dcb11119c13bff2ba4c7db297c2d136e19040bc07e38',
+};
+/**
+ * TODO 2.4 C4 (Betreiber 2026-12-15): Standard ist der matched-Entwurf. Mit diesem Stand
+ * aufgezeichnet; unabhaengig geprueft ueber den Frequenzgang gegen das analoge Vorbild
+ * (`tests/eqMatchedParityC4.test.ts`, `tests/eqCrampingC4.test.ts`) und ueber Gleichheit
+ * zum ausdruecklichen `design: 'matched'` unten.
+ */
+const BASELINE_MATCHED = {
+  monitor: '208ec76b04a603e49dd8ef15dc9d517c2a0621cc1a2e302af5eaa6d9f6391ebb',
+  backend: '1851410ae06ed7da18e0f93e3aa1913b21bc278732460b2f95c7e963a1ea65dd',
+  adapter: 'e2e300ae5a8cf0139e45e79e809ba4278e92c699915be5c308cfb0e106b3e0a2',
 };
 const DEFAULT_TYPES = EQ_BANDS.map((b) => b.type);
 const DEFAULT_SLOPES = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
 
 describe('C2: Standardeinstellungen bit-gleich mit dem Stand vor C2', () => {
   it('Monitor-Main-EQ (ohne und mit ausdrücklichen Standardtypen)', () => {
-    expect(monitorHash()).toBe(BASELINE.monitor);
-    expect(monitorHash(DEFAULT_TYPES, DEFAULT_SLOPES)).toBe(BASELINE.monitor);
+    expect(monitorHash(undefined, undefined, 'rbj')).toBe(BASELINE.monitor);
+    expect(monitorHash(DEFAULT_TYPES, DEFAULT_SLOPES, 'rbj')).toBe(BASELINE.monitor);
+    expect(monitorHash()).toBe(BASELINE_MATCHED.monitor);
+    expect(monitorHash(DEFAULT_TYPES, DEFAULT_SLOPES)).toBe(BASELINE_MATCHED.monitor);
+    expect(monitorHash(undefined, undefined, 'matched')).toBe(BASELINE_MATCHED.monitor);
   });
   it('Backend-Main-EQ (ohne und mit ausdrücklichen Standardtypen)', () => {
-    expect(backendHash()).toBe(BASELINE.backend);
-    expect(backendHash({ types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES })).toBe(BASELINE.backend);
+    expect(backendHash({ design: 'rbj' })).toBe(BASELINE.backend);
+    expect(backendHash({ types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES, design: 'rbj' })).toBe(BASELINE.backend);
+    expect(backendHash()).toBe(BASELINE_MATCHED.backend);
+    expect(backendHash({ types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES })).toBe(BASELINE_MATCHED.backend);
+    expect(backendHash({ design: 'matched' })).toBe(BASELINE_MATCHED.backend);
   });
   it('Bounce-Adapter (ohne und mit ausdrücklichen Standardtypen)', () => {
-    expect(adapterHash()).toBe(BASELINE.adapter);
+    expect(adapterHash({ design: 'rbj' })).toBe(BASELINE.adapter);
     const extra: Record<string, number | string> = {};
     EQ_BANDS.forEach((b, i) => { extra[EQ_TYPE_PARAMS[i]] = b.type; extra[EQ_SLOPE_PARAMS[i]] = 12; });
-    expect(adapterHash(extra)).toBe(BASELINE.adapter);
+    expect(adapterHash({ ...extra, design: 'rbj' })).toBe(BASELINE.adapter);
+    expect(adapterHash()).toBe(BASELINE_MATCHED.adapter);
+    expect(adapterHash(extra)).toBe(BASELINE_MATCHED.adapter);
+    expect(adapterHash({ design: 'matched' })).toBe(BASELINE_MATCHED.adapter);
   });
   it('ein nicht-standardmäßiger Typ ändert die Ausgabe (Gegenprobe)', () => {
     const types = DEFAULT_TYPES.slice();
@@ -313,7 +333,7 @@ function shapedAdapterDb(freq: number): number {
 }
 function shapedExpectedDb(freq: number, sr: number): number {
   const bands: EqBandParams[] = EQ_BANDS.map((d, i) => ({
-    type: SHAPED_TYPES[i], freq: d.freq, q: d.q, gainDb: SHAPED_GAINS[i], slope: SHAPED_SLOPES[i],
+    type: SHAPED_TYPES[i], freq: d.freq, q: d.q, gainDb: SHAPED_GAINS[i], slope: SHAPED_SLOPES[i], matched: true,
   }));
   return 20 * Math.log10(chainMagnitude(bands, freq, sr));
 }

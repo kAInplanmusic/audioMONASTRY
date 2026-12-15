@@ -5,7 +5,7 @@
  * denselben RBJ-Biquads wie Engine und Bounce-Adapter (`shared/eqMath.ts`,
  * Bänder aus `shared/eqBands.ts`). Der Vorpegel wirkt frequenzunabhängig.
  */
-import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandType, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
+import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandType, resolveEqDesign, type EqDesign, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
 import { chainResponseDb, eqSafeStartDb, recommendPreamp, type EqBandParams } from '../../shared/eqMath';
 
 /** Abtastrate der Anzeige (Kurvenform; Engine-Rate kann abweichen). */
@@ -22,10 +22,10 @@ export interface EqTerminalShapes {
 }
 
 /** TODO 2.4 C4: Entwurf der Glocken des eqMONK (Session-Setting `design`). */
-export type EqDesign = 'rbj' | 'matched';
-/** Ungültig/fehlend = RBJ (Standard, bitgleich). */
+export type { EqDesign };
+/** Fehlend/ungültig = Standard matched; nur `'rbj'` bleibt RBJ (`resolveEqDesign`). */
 export function sanitizeEqDesign(v: unknown): EqDesign {
-  return v === 'matched' ? 'matched' : 'rbj';
+  return resolveEqDesign(v);
 }
 
 /** 12 SSOT-Bänder mit den Gains/Q (und ggf. Typ/Steilheit) des Terminals. */
@@ -38,7 +38,7 @@ export function eqTerminalBands(gains: readonly number[], qs: readonly number[],
       q: Number.isFinite(qs[i]) && qs[i] > 0 ? qs[i] : b.q,
       gainDb: Number.isFinite(gains[i]) ? gains[i] : 0,
       slope: sanitizeEqSlope(shapes?.slopes?.[i]),
-      ...(shapes?.design === 'matched' ? { matched: true } : {}),
+      ...(resolveEqDesign(shapes?.design) === 'matched' ? { matched: true } : {}),
     };
   });
 }

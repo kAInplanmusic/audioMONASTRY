@@ -70,7 +70,7 @@ function backendDb(gains: number[], preampDb: number, freq: number): number {
 }
 
 function expectedDb(gains: number[], preampDb: number, freq: number, sr: number): number {
-  const bands = EQ_BANDS.map((d, i) => ({ type: d.type, freq: d.freq, q: d.q, gainDb: gains[i] }));
+  const bands = EQ_BANDS.map((d, i) => ({ type: d.type, freq: d.freq, q: d.q, gainDb: gains[i], matched: true }));
   return preampDb + 20 * Math.log10(chainMagnitude(bands, freq, sr));
 }
 

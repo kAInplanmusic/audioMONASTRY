@@ -1,4 +1,4 @@
-import { EQ_BAND_COUNT, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
+import { EQ_BAND_COUNT, EQ_DEFAULT_DESIGN, EQ_BANDS, EQ_MAX_CASCADE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType } from '../../../shared/eqBands';
 import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStagesStable } from '../../../shared/eqMath';
 
 /**
@@ -80,7 +80,8 @@ export class EqProcessor extends AudioWorkletProcessor {
   }
 
   /** TODO 2.4 C4: Glocken als matched-Entwurf (`{ design: 'matched' | 'rbj' }`). */
-  private matched = false;
+  /** Standard matched (`EQ_DEFAULT_DESIGN`, Betreiber 2026-12-15). */
+  private matched = EQ_DEFAULT_DESIGN === 'matched';
   /** TODO 2.4 B: Rechen-Scratch und Zähler verworfener instabiler Koeffizientensätze. */
   private readonly coScratch: Float64Array[] = Array.from({ length: EQ_MAX_CASCADE }, () => new Float64Array(5));
   unstableRejected = 0;

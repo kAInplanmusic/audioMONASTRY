@@ -35,7 +35,7 @@ describe('EqPluginAdapter = SSOT-12-Band-Kette (eqMath)', () => {
         const band = EQ_BANDS[b];
         const probe = Math.min(band.freq, 18000);
         const expected = 20 * Math.log10(chainMagnitude(
-          EQ_BANDS.map((d, i) => ({ type: d.type, freq: d.freq, q: d.q, gainDb: i === b ? gain : 0 })),
+          EQ_BANDS.map((d, i) => ({ type: d.type, freq: d.freq, q: d.q, gainDb: i === b ? gain : 0, matched: true })),
           probe,
           SR,
         ));

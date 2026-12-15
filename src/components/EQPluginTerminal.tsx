@@ -10,6 +10,7 @@ import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CHANNEL_MODES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
   sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType, type EqChannelMode,
+  EQ_DEFAULT_DESIGN,
 } from '../../shared/eqBands';
 import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion, sanitizeEqDesign, type EqDesign } from './eqTerminalCurve';
 import { EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
@@ -214,7 +215,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const [safeStartDb, setSafeStartDb] = useState<number>(loadedEqState?.safeStartDb ?? 0);
   const safeStartRef = useRef(safeStartDb);
   // TODO 2.4 C4: Entwurf der Glocken (RBJ / Analog-genau = matched), Stand in der Session.
-  const [design, setDesign] = useState<EqDesign>(loadedEqState?.design ?? 'rbj');
+  const [design, setDesign] = useState<EqDesign>(loadedEqState?.design ?? EQ_DEFAULT_DESIGN);
   const designRef = useRef<EqDesign>(design);
   // TODO 2.4 C2: Filtertyp und Steilheit je Band (Stand in der Session).
   const [shapes, setShapes] = useState<Shapes>({

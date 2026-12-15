@@ -35,7 +35,7 @@ import {
   type OversamplingFactor,
 } from '../../dsp/oversampling';
 import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, isStableBiquad, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
-import { EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
+import { EQ_DEFAULT_DESIGN, EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import type { IProcessingContext } from '../types';
 import type { AutomatableV2Node } from '../state/v2NodeAutomation';
 
@@ -182,8 +182,8 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   /** TODO 2.4 C2 Rest: Güte je Band (Start = Spec-Güte), per `setBandQ` änderbar. */
   private readonly bandQ: Float64Array;
   private coeffSampleRate = Number.NaN;
-  /** TODO 2.4 C4: Glocken als „matched“-Entwurf (kein Cramping nahe Nyquist); Standard RBJ. */
-  private matched = false;
+  /** TODO 2.4 C4: Glocken als „matched“-Entwurf (kein Cramping nahe Nyquist); Standard matched (`EQ_DEFAULT_DESIGN`). */
+  private matched = EQ_DEFAULT_DESIGN === 'matched';
   /** TODO 2.4 B: Rechen-Scratch je Stufe; instabile Sätze werden verworfen und gezählt. */
   private readonly coScratch: BiquadCoefficients[] = Array.from({ length: EQ_MAX_CASCADE }, () => createBiquadCoefficients());
   /** TODO 2.4 B: Anzahl verworfener instabiler Koeffizientensätze (letzter stabiler Satz bleibt). */

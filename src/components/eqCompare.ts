@@ -7,7 +7,7 @@
  * (`audioEngine.setEqCompare`) – nie der gespeicherte Vorpegel `preampDb`,
  * nie Teil der Session-Settings, nie im Backend-Main.
  */
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, resolveEqDesign, type EqDesign, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
 
 /** Grenze des Lautheitsausgleichs (dB). */
 export const EQ_COMPARE_MAX_DB = 12;
@@ -78,19 +78,18 @@ export function eqSessionSettings(s: {
   channels?: string[];
   /** TODO 2.4 C6: Sicherheitsstart (dB, ≤ 0); fehlend/0 = keiner. */
   safeStartDb?: number;
-  /** TODO 2.4 C4: Entwurf der Glocken; nur `'matched'` wird gespeichert (RBJ = fehlend). */
+  /** TODO 2.4 C4: Entwurf der Glocken; immer gespeichert; fehlend (alte Sessions) = Standard matched. */
   design?: string;
 }): {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: EqAbStore | null };
-  types?: string[]; slopes?: number[]; channels?: string[]; safeStartDb?: number; design?: 'matched';
+  types?: string[]; slopes?: number[]; channels?: string[]; safeStartDb?: number; design: EqDesign;
 } {
-  const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab };
+  const out: ReturnType<typeof eqSessionSettings> = { gains: s.gains, qs: s.qs, power: s.power, preampDb: s.preampDb, ab: s.ab, design: resolveEqDesign(s.design) };
   if (s.types) out.types = s.types;
   if (s.slopes) out.slopes = s.slopes;
   if (s.channels) out.channels = s.channels;
   if (s.safeStartDb) out.safeStartDb = s.safeStartDb;
-  if (s.design === 'matched') out.design = 'matched';
   return out;
 }
 

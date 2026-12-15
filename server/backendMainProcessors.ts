@@ -9,7 +9,7 @@ import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, resolveEqDesign, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -310,8 +310,8 @@ export class BackendMainProcessors {
         this.masterEq.setBandGain(`b${index}`, bandGains[index]);
       }
       this.masterEq.setPreampDb(preampDb);
-      // TODO 2.4 C4: optionaler matched-Entwurf der Glocken (eqMONK `design: 'matched'`).
-      this.masterEq.setMatchedDesign(main.design === 'matched');
+      // TODO 2.4 C4: matched-Entwurf ist Standard; nur gespeichertes `design: 'rbj'` bleibt RBJ.
+      this.masterEq.setMatchedDesign(resolveEqDesign(main.design) === 'matched');
       const eqOut = this.run(this.masterEq, this.masterEqBus);
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) this.masterEqBus[ch][i] = dry[ch][i] + (eqOut[ch][i] - dry[ch][i]) * eqWet[i];
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];

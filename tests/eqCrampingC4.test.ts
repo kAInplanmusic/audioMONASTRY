@@ -91,8 +91,10 @@ describe('C4: Cramping nahe Nyquist (Messung gegen analogen Prototyp)', () => {
       return 10 * Math.log10(ey / ex);
     };
     const target = 20 * Math.log10(analog(band, f, sr));
-    expect(Math.abs(measure() - target)).toBeGreaterThan(1);
+    expect(Math.abs(measure('rbj') - target)).toBeGreaterThan(1);
     expect(Math.abs(measure('matched') - target)).toBeLessThan(0.1);
+    // Betreiber 2026-12-15: ohne Feld gilt der matched-Standard.
+    expect(Math.abs(measure() - target)).toBeLessThan(0.1);
   });
 
   it('Aliasing (aliasingMeasure): EQ-Kette ist linear, Rest bei 48/96 kHz < −120 dB', () => {

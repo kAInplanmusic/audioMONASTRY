@@ -36,7 +36,7 @@ const SETTINGS: Setting[] = [
 ];
 
 function bandsOf(s: Setting): EqBandParams[] {
-  return EQ_BANDS.map((b, i) => ({ type: s.types[i], freq: b.freq, q: s.qs[i], gainDb: s.gains[i], slope: s.slopes[i] }));
+  return EQ_BANDS.map((b, i) => ({ type: s.types[i], freq: b.freq, q: s.qs[i], gainDb: s.gains[i], slope: s.slopes[i], matched: true }));
 }
 
 function toneAmplitude(y: Float64Array, freq: number, sr: number, from: number, len: number): number {

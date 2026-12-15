@@ -74,7 +74,7 @@ export interface V2MeterValues {
   peakHoldR: number;
 }
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_DESIGN, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 import { sanitizeTempoMap, tempoMapMessage, type TempoChange } from '../live/meter';
 
@@ -290,7 +290,7 @@ export class V2LiveSink {
   /** TODO 2.4 C3: Kanalmodus je Band (fehlend im Aufruf = bisheriger Stand). */
   private lastMasterEqChannels: EqChannelMode[] = EQ_BANDS.map(() => 'stereo');
   /** TODO 2.4 C4: Entwurf der Glocken im Monitor (wie Backend-Main eqMONK `design`). */
-  private lastMasterEqDesign: 'rbj' | 'matched' = 'rbj';
+  private lastMasterEqDesign: 'rbj' | 'matched' = EQ_DEFAULT_DESIGN;
   private lastMasterDsp: [number, number, number, number, number] | null = null;
   /** DSP-P1-OVS-001: zuletzt gesetzter Oversampling-Faktor des DSP-Saettigers. */
   private lastMasterDspOversampling: OversamplingFactor | null = null;
