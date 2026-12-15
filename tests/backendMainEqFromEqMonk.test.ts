@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 // TODO 2.4 C2 Rest: eqMONK-Session-Settings (serverseitig, nur Halter/gültige R5-Delegation)
 // speisen den Haupt-EQ im Backend-Main. Schreibpfad wie `plugin-settings` in server/realtime.ts.
@@ -20,7 +22,7 @@ function setup() {
   const write = (user: string, settings: unknown, generation?: string) => runtime.session.setPluginSettings('eq', user, settings, Date.now(),
     () => runtime.delegations.valid({ pluginId: 'eq', generationId: generation as string }, user, 'eq'));
   /** Rendert 0,2 s 80-Hz-Ton in 10-ms-Paketen und liefert den RMS der zweiten Hälfte. */
-  const render = (processor = new BackendMainProcessors(SR)) => {
+  const render = (processor = withLimiterOff(new BackendMainProcessors(SR))) => {
     const out: number[] = [];
     for (let p = 0; p < 20; p++) out.push(...processor.process(new Map([['song', tone(80)]]), mainProcessorSnapshot(runtime.session, runtime.delegations)));
     return rms(Float32Array.from(out), out.length / 2);
@@ -47,7 +49,7 @@ describe('Backend-Main EQ is fed by eqMONK session settings', () => {
     await runtime.acquirePluginLock('eq', 'a'); mode('PRO');
     write('a', boost(12));
     const dry = Array.from({ length: 5 }, () => tone(80));
-    const run = () => { const p = new BackendMainProcessors(SR); return dry.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]); };
+    const run = () => { const p = withLimiterOff(new BackendMainProcessors(SR)); return dry.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]); };
     const expected = dry.map(x => [...x]);
     mode('OFF');
     expect(run()).toEqual(expected);

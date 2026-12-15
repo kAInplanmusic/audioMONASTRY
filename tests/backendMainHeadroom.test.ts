@@ -15,6 +15,11 @@ import { createBackendMainLazyPublisher } from '../src/core/audio/backendMainLaz
 import { backendMainClipStats, resetBackendMainClipStats, trackBackendMainClipSource } from '../src/core/audio/backendMainClipStats';
 import type { PluginAudioBlock } from '../src/plugins/plugin_interface';
 
+import { limiterOffProvider } from './fixtures/limiterOff';
+
+// Betreiber 2026-12-15: Limiter standardmäßig an – diese Tests prüfen die Stufen davor (Limiter ausdrücklich aus).
+const LIMITER_OFF = limiterOffProvider();
+
 const closers: Array<() => void> = [];
 afterEach(() => { while (closers.length) closers.pop()!(); });
 beforeEach(() => resetBackendMainClipStats());
@@ -34,7 +39,7 @@ async function packetsFor(values: number[]): Promise<Uint8Array[]> {
 }
 
 function mixPackets(packets: Uint8Array[]): Float64Array {
-  const mixer = new BackendMainMixer(48000);
+  const mixer = new BackendMainMixer(48000, LIMITER_OFF);
   let frames = 0;
   for (const p of packets) {
     const view = new DataView(p.buffer, p.byteOffset);
@@ -53,14 +58,14 @@ it('Protokoll: BMA1 = Schub 0, BMA2 = Schub 2, alles andere ungültig', () => {
   expect(backendMainInputShift('BMA2')).toBe(2);
   expect(backendMainInputShift('BMA3')).toBeUndefined();
   expect(String.fromCharCode(...encodeBackendMainInput(0, 0, new Uint8Array(6), true).slice(0, 4))).toBe('BMA2');
-  expect(() => new BackendMainMixer(48000).enqueue('x', 0, 0, new Uint8Array(6), 1)).toThrow();
+  expect(() => new BackendMainMixer(48000, LIMITER_OFF).enqueue('x', 0, 0, new Uint8Array(6), 1)).toThrow();
 });
 
 it('+6 dBFS-Sinus erreicht den Mixer unbegrenzt (vorher hart auf ±1,0), Vergleich gegen die Quelle', async () => {
   const src = Array.from({ length: 480 }, (_, i) => 2 * Math.sin((2 * Math.PI * 1000 * i) / 48000));
   const packets = await packetsFor(src);
   expect(String.fromCharCode(...packets[0].slice(0, 4))).toBe('BMA2');
-  const mixer = new BackendMainMixer(48000);
+  const mixer = new BackendMainMixer(48000, LIMITER_OFF);
   const view = new DataView(packets[0].buffer, packets[0].byteOffset);
   mixer.enqueue('drop', 0, view.getUint32(8, true), packets[0].subarray(16), 2);
   // Interne Summe vor der PCM24-Ausgabe: Spitze ≈ 2,0 statt 1,0; Abweichung = PCM22-Quantisierung.
@@ -86,7 +91,7 @@ it('Signale im Bereich bleiben bitgleich (BMA1, unverändert gegenüber bisher)'
 
 it('Transport nimmt BMA2 an und gibt die zurückgeschobenen Werte aus; BMA3 wird abgewiesen', async () => {
   const server = createServer();
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', authorize: () => true,
     encodeFlac: async () => { await new Promise(resolve => setTimeout(resolve, 150)); return Buffer.from('fLaC'); },
   });

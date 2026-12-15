@@ -3,6 +3,7 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics } from '../src/core/dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBackendMainLimiter } from '../src/core/dsp/backendMainLimiter';
+import { BackendMainGainRamp, backendMainMasterGain } from '../src/core/dsp/backendMainMasterGain';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
@@ -108,12 +109,17 @@ export class BackendMainProcessors {
   private limiter?: MasteringDynamics;
   /** R18: Scratch buffers for limiter (avoids allocations in process loop). */
   private limiterScratch: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
+  /** TODO 3.5 Lücke 4: Master-Gain-Rampe (gemeinsames Modul mit dem Monitor). */
+  private readonly masterGainRamp = new BackendMainGainRamp();
+  private masterGainScratch: Float32Array = new Float32Array(0);
   /** R20: Pre-allocated output buffer for allocation-free processing. */
   private outputBuffer: Float32Array = new Float32Array(0);
 
   constructor(private readonly sampleRate: number) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError('Invalid sample rate');
     this.masterFilter = new SmoothedSwitchFilter(sampleRate);
+    // Betreiber 2026-12-15: Limiter standardmäßig an – vorab anlegen (keine Allokation im ersten Block).
+    this.limiter = new MasteringDynamics(sampleRate, 2, { truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak });
   }
 
   process(sources: Map<string, Float32Array>, snapshot: ProcessorSnapshot, frames = 0): Float32Array {
@@ -317,9 +323,10 @@ export class BackendMainProcessors {
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) dry[ch][i] = this.masterEqBus[ch][i];
     }
     stages.eq.outputEnergy = energy(dry);
-    const dbGain = typeof p.masterVolumeDb === 'number' && Number.isFinite(p.masterVolumeDb) ? Math.pow(10, p.masterVolumeDb / 20) : 1;
-    const gain = master?.active ? number(p.gain, Math.min(2, dbGain), 0, 2) : 1;
-    const masterGains = this.ramp('master:gain', gain, n);
+    // TODO 3.5 Lücke 4: Master-Gain aus EINER Quelle (`backendMainMasterGain`), gleiche Rampe/Position wie Monitor.
+    if (this.masterGainScratch.length !== n) this.masterGainScratch = new Float32Array(n);
+    const masterGains = this.masterGainScratch;
+    this.masterGainRamp.fill(backendMainMasterGain(master?.active, p), this.sampleRate, masterGains, n);
     if (this.outputBuffer.length !== length) this.outputBuffer = new Float32Array(length);
     const result = this.outputBuffer;
     for (let i = 0; i < n; i++) { result[2 * i] = dry[0][i] * masterGains[i]; result[2 * i + 1] = dry[1][i] * masterGains[i]; }

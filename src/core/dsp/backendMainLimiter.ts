@@ -7,8 +7,11 @@
  * und Parametrierung nur von hier – keine zweite Zahlenliste.
  *
  * Settings-Pfad: masterMONK-Session-Settings `backendMain.limiter`
- * (`{ active, ceilingDb, releaseSec, truePeak }`); wirksam nur, wenn das
- * Plugin selbst aktiv ist UND `limiter.active` gesetzt ist. Sonst kein Limiter.
+ * (`{ active, ceilingDb, releaseSec, truePeak }`).
+ * Betreiber 2026-12-15: der Limiter ist standardmäßig AN (Ceiling −1,0 dBFS) und
+ * schützt Main/PA immer. Fehlt `limiter.active` → aktiv; nur ein ausdrücklich
+ * gespeichertes `active: false` schaltet ihn aus. Ist masterMONK selbst OFF bzw.
+ * nicht gehalten, gelten die Defaults (also aktiv, −1,0 dBFS).
  */
 import { MASTERING_DEFAULTS, type MasteringDynamics } from './masteringDynamics';
 
@@ -32,6 +35,14 @@ export interface BackendMainLimiterSettings {
   truePeak: boolean;
 }
 
+/** Default-Zustand (Betreiber 2026-12-15): an, Ceiling −1,0 dBFS. */
+export const BACKEND_MAIN_LIMITER_ON: Readonly<BackendMainLimiterSettings> = Object.freeze({
+  active: true,
+  ceilingDb: BACKEND_MAIN_LIMITER_DEFAULTS.ceilingDb,
+  releaseSec: BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec,
+  truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak,
+});
+
 export const BACKEND_MAIN_LIMITER_OFF: Readonly<BackendMainLimiterSettings> = Object.freeze({
   active: false,
   ceilingDb: BACKEND_MAIN_LIMITER_DEFAULTS.ceilingDb,
@@ -47,10 +58,11 @@ const rec = (v: unknown): Record<string, unknown> =>
  * `pluginActive`: Plugin selbst aktiv (Backend: `mainProcessorActive`).
  */
 export function backendMainLimiterSettings(pluginActive: boolean | undefined, parameters: unknown): BackendMainLimiterSettings {
-  const cfg = rec(rec(parameters).limiter);
+  // masterMONK OFF/nicht gehalten → Defaults (Limiter an); sonst gespeicherte Werte.
+  const cfg = pluginActive ? rec(rec(parameters).limiter) : {};
   const d = BACKEND_MAIN_LIMITER_DEFAULTS;
   return {
-    active: Boolean(pluginActive) && Boolean(cfg.active),
+    active: cfg.active !== false,
     ceilingDb: typeof cfg.ceilingDb === 'number' && Number.isFinite(cfg.ceilingDb) ? cfg.ceilingDb : d.ceilingDb,
     releaseSec: typeof cfg.releaseSec === 'number' && Number.isFinite(cfg.releaseSec) && cfg.releaseSec > 0 ? cfg.releaseSec : d.releaseSec,
     truePeak: typeof cfg.truePeak === 'boolean' ? cfg.truePeak : d.truePeak,

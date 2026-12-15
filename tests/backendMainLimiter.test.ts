@@ -99,11 +99,23 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
     expect([...out]).toEqual(dry);
   });
 
-  it('is transparent bypass when master completely OFF', () => {
+  it('Betreiber 2026-12-15: ausdrücklich `limiter.active: false` ist transparenter Bypass', () => {
     const input = tone(1000);
     const dry = [...input.get('song')!];
-    const out = new BackendMainProcessors(SR).process(input, {});
+    const out = new BackendMainProcessors(SR).process(input, masterOn({ gain: 1, limiter: { active: false } }));
     expect([...out]).toEqual(dry);
+  });
+
+  it('Betreiber 2026-12-15: Limiter standardmäßig an – heiße Quellen bleiben unter −1 dBTP, auch mit masterMONK OFF', () => {
+    const ceilingLin = Math.pow(10, -1 / 20);
+    for (const snapshot of [{}, { master: { active: false, parameters: { limiter: { active: false } }, epoch: 1 } }, masterOn({ gain: 1 })]) {
+      const processor = new BackendMainProcessors(SR);
+      const hot = tone(997, 0.25, 1.8);
+      const out = processor.process(hot, snapshot);
+      expect(processor.lastReport.limiter?.active).toBe(true);
+      expect(processor.lastReport.limiter?.ceilingDb).toBe(-1);
+      expect(peak(out)).toBeLessThanOrEqual(ceilingLin * 1.01);
+    }
   });
 
   it('limits a +6dB burst to the ceiling', () => {
@@ -188,10 +200,10 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
     
     const outNoLimiter = processor.process(input, masterOn({ gain: 1, limiter: { active: false }, bands: Array(12).fill(0) }));
     const processor2 = new BackendMainProcessors(SR);
-    const outLimiterOff = processor2.process(input, masterOn({ gain: 1, bands: Array(12).fill(0) }));
-    // When limiter is not configured at all, it should also be transparent
-    
+    // Betreiber 2026-12-15: nur ein ausdrückliches `active: false` ist Bypass (fehlend = an).
+    const outLimiterOff = processor2.process(input, masterOn({ gain: 1, limiter: { active: false } }));
     expect([...outNoLimiter]).toEqual([...outLimiterOff]);
+    expect([...outNoLimiter]).toEqual([...input.get('song')!]);
   });
 
   it('reports zero gain reduction when signal is below ceiling', () => {
@@ -257,8 +269,11 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
 
   it('TODO 3.5: Limiter-Settings des Backends sind die gemeinsame Quelle des Monitors', () => {
     expect(backendMainLimiterSettings(true, { limiter: { active: true } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
-    expect(backendMainLimiterSettings(false, { limiter: { active: true } }).active).toBe(false);
-    expect(backendMainLimiterSettings(true, {}).active).toBe(false);
+    // Betreiber 2026-12-15: Default an; masterMONK OFF → Defaults (an); nur gespeichertes false = aus.
+    expect(backendMainLimiterSettings(true, {})).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(backendMainLimiterSettings(false, { limiter: { active: false, ceilingDb: -6 } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(backendMainLimiterSettings(undefined, undefined).active).toBe(true);
+    expect(backendMainLimiterSettings(true, { limiter: { active: false } }).active).toBe(false);
   });
 });
 

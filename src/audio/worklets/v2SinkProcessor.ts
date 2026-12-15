@@ -719,6 +719,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'send-macro':
           if (typeof msg.value === 'number') this.engine.setSendMacro(msg.value);
           break;
+        case 'spatial-return':
+          this.engine.setSpatialReturn(msg.active === true, msg.spatialPan, msg.spatialWidth, Array.isArray(msg.sourceSends) ? msg.sourceSends : undefined);
+          break;
         case 'send-effect':
           this.engine.setSendEffect(msg.active === true, msg);
           break;

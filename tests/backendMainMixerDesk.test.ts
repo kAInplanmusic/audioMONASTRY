@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 // TODO 2.1: mixerMONK-Pult (serverseitige Session-Settings, nur Mixer-Halter) speist
 // Fader, Pan, DJ-Kanalfilter und Makro 1 des Backend-Main.
@@ -20,7 +22,7 @@ function setup() {
   const runtime = createSessionRuntime();
   const write = (user: string, settings: unknown) => runtime.session.setPluginSettings('mixer', user, settings);
   /** 0,2 s rendern (10-ms-Pakete), RMS je Quelle getrennt bestimmbar über eigene Prozessorinstanz. */
-  const render = (sources: Record<string, number>, processor = new BackendMainProcessors(SR)) => {
+  const render = (sources: Record<string, number>, processor = withLimiterOff(new BackendMainProcessors(SR))) => {
     const l: number[] = [], r: number[] = [];
     for (let p = 0; p < 20; p++) {
       const out = processor.process(new Map(Object.entries(sources).map(([id, hz]) => [id, tone(hz)])), mainProcessorSnapshot(runtime.session, runtime.delegations));
@@ -67,7 +69,7 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     const { runtime } = setup();
     await runtime.acquirePluginLock('mixer', 'a');
     const blocks = Array.from({ length: 5 }, () => tone(440));
-    const p = new BackendMainProcessors(SR);
+    const p = withLimiterOff(new BackendMainProcessors(SR));
     const out = blocks.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
     expect(out).toEqual(blocks.map(x => [...x]));
   });
@@ -77,7 +79,7 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     await runtime.acquirePluginLock('mixer', 'a');
     write('a', desk());
     const blocks = Array.from({ length: 5 }, () => tone(440));
-    const p = new BackendMainProcessors(SR);
+    const p = withLimiterOff(new BackendMainProcessors(SR));
     const out = blocks.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
     expect(out).toEqual(blocks.map(x => [...x]));
   });
@@ -101,7 +103,7 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     const { runtime, write } = setup();
     await runtime.acquirePluginLock('mixer', 'a');
     write('a', desk());
-    const p = new BackendMainProcessors(SR);
+    const p = withLimiterOff(new BackendMainProcessors(SR));
     const dc = () => { const x = new Float32Array(PACKET * 2).fill(0.5); return x; };
     const snap = () => mainProcessorSnapshot(runtime.session, runtime.delegations);
     const a = p.process(new Map([['song', dc()]]), snap()).slice();

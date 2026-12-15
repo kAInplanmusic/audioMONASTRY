@@ -33,7 +33,7 @@ export const SEND_RAMP_SECONDS = 0.005;
 const clampNum = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 
-class Ramp {
+export class SendRamp {
   value = 0;
   target = 0;
   remaining = 0;
@@ -57,8 +57,8 @@ export class FxSendReturnNode extends BaseNode {
   readonly effect: EffectNode;
   private readonly deskSends: Float64Array;
   private readonly sourceSends: Float64Array;
-  private readonly sendRamps: Ramp[];
-  private readonly wetRamp = new Ramp();
+  private readonly sendRamps: SendRamp[];
+  private readonly wetRamp = new SendRamp();
   private macro = 0;
   private effectActive = false;
   private readonly params = new Float64Array(EFFECT_SEND_PARAMS.length);
@@ -69,7 +69,7 @@ export class FxSendReturnNode extends BaseNode {
     super(id, 'fx-send-return', channels, 1);
     this.deskSends = new Float64Array(channels);
     this.sourceSends = new Float64Array(channels);
-    this.sendRamps = Array.from({ length: channels }, () => new Ramp());
+    this.sendRamps = Array.from({ length: channels }, () => new SendRamp());
     this.effect = new EffectNode(`${id}:effect`);
     this.busPort = new AudioPort(this.effect, 'output', `${id}:bus`);
     this.effect.inputs[0].connections[0] = this.busPort;

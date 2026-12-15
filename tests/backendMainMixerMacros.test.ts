@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot, mixerDeskParameters } from '../server/backendMainProcessorControl';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 // TODO 2.1: Kanal-Send, Makro 2 (FX-Return), Makro 3 (Build-up) und FX LOCK am Backend-Main.
 const SR = 48000;
@@ -26,7 +28,7 @@ async function setup(withEffect = true) {
     runtime.session.setPluginSettings('effect', 'a', { backendMain: { wet: 1, feedback: 0, rate: 0.5, depth: 0.5, bits: 4, sampleReduction: 8 } });
   }
   const write = (user: string, settings: unknown) => runtime.session.setPluginSettings('mixer', user, settings);
-  const processor = new BackendMainProcessors(SR);
+  const processor = withLimiterOff(new BackendMainProcessors(SR));
   /** Differenz-Energie zum trockenen Eingang (song, 1 kHz) über 10 Pakete nach 10 Einschwingpaketen. */
   const diff = () => {
     let e = 0;

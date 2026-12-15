@@ -14,6 +14,8 @@ import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
 import type { IProcessingContext } from '../src/core/audio/types';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const flat = { low: 0, mid: 0, high: 0 };
 
@@ -128,7 +130,7 @@ function renderMonitor(low: number, mid: number, high: number): number[] {
 }
 
 function renderBackend(low: number, mid: number, high: number): number[] {
-  const p = new BackendMainProcessors(SR);
+  const p = withLimiterOff(new BackendMainProcessors(SR));
   const out: number[] = [];
   for (let b = 0; b < BLOCKS; b++) {
     const src = new Float32Array(BLOCK * 2);
@@ -167,8 +169,8 @@ describe('DJ-Kanal-EQ · Monitor/Backend-Main-Parität', () => {
       }
       return out;
     })());
-    const p = new BackendMainProcessors(SR);
-    const ref = new BackendMainProcessors(SR);
+    const p = withLimiterOff(new BackendMainProcessors(SR));
+    const ref = withLimiterOff(new BackendMainProcessors(SR));
     for (let b = 0; b < 4; b++) {
       const src = new Float32Array(BLOCK * 2).map((_, k) => Math.fround(tone(b, k >> 1)));
       const mk = (eq: boolean) => ({ mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, deskSend: 0, ...(eq ? { low: 0, mid: 0, hi: 0 } : {}) } }, fxMacro: 0, buildMacro: 0, fxLock: false } } });

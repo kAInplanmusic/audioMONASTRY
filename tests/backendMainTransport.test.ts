@@ -4,12 +4,14 @@ import { WebSocket } from 'ws';
 import { afterEach, expect, it } from 'vitest';
 import { attachBackendMainTransport } from '../server/backendMainTransport';
 import { encodeBackendMainInput } from '../src/core/transport/backendMainProtocol';
+import { limiterOffProvider } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const closers: Array<() => void> = [];
 afterEach(() => { while (closers.length) closers.pop()!(); });
 it('authenticates upgrades and revokes contributor access before accepting another packet', async () => {
   const server = createServer(); let authorized = true;
-  const transport = attachBackendMainTransport(server, { authenticate: req => req.headers.cookie === 'session=ok' ? 'user' : null, authorize: access => authorized && access.session === 'studio' && access.plugin === 'synth' });
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(), authenticate: req => req.headers.cookie === 'session=ok' ? 'user' : null, authorize: access => authorized && access.session === 'studio' && access.plugin === 'synth' });
   closers.push(() => { transport.close(); server.close(); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const port = (server.address() as {port: number}).port;
@@ -24,7 +26,7 @@ it('authenticates upgrades and revokes contributor access before accepting anoth
 
 it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks', async () => {
   const server = createServer(); let encodes = 0;
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', authorize: () => true,
     encodeFlac: async () => { encodes++; await new Promise(resolve => setTimeout(resolve, 150)); return Buffer.from('fLaC'); },
   });
@@ -57,7 +59,7 @@ it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks
 
 it('keeps a valid contributor against duplicates and replaces it after authority changes', async () => {
   const server = createServer(); let owner = 'alice';
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: req => String(req.headers.cookie), authorize: access => access.principal === owner,
     encoding: 'pcm24',
   });
@@ -79,7 +81,7 @@ it('keeps a valid contributor against duplicates and replaces it after authority
 
 it('serializes packets while authorization is asynchronous', async () => {
   const server = createServer(); let calls = 0;
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'alice', authorize: async () => { calls++; await new Promise(resolve => setTimeout(resolve, 15)); return true; }, encoding: 'pcm24',
   });
   closers.push(() => { transport.close(); server.close(); });
@@ -96,7 +98,7 @@ it('serializes packets while authorization is asynchronous', async () => {
 
 it('closes output connections on worker crash and refuses a silent new epoch', async () => {
   const server=createServer();let crash: (()=>void)|undefined;
-  const transport=attachBackendMainTransport(server,{authenticate:()=> 'alice',authorize:()=>true,encoding:'pcm24',onWorkerCreated:w=>{crash=()=>w.testCrash();}});
+  const transport=attachBackendMainTransport(server,{ processorSnapshot: limiterOffProvider(),authenticate:()=> 'alice',authorize:()=>true,encoding:'pcm24',onWorkerCreated:w=>{crash=()=>w.testCrash();}});
   closers.push(()=>{transport.close();server.close();});server.listen(0,'127.0.0.1');await once(server,'listening');
   const url=`ws://127.0.0.1:${(server.address() as {port:number}).port}/api/main-audio?session=crash&role=pa`;
   const ws=new WebSocket(url);ws.on('error',()=>{});closers.push(()=>ws.terminate());await once(ws,'message');
@@ -105,7 +107,7 @@ it('closes output connections on worker crash and refuses a silent new epoch', a
 });
 
 it('admits only one concurrent contributor across the async worker handshake', async()=>{
- const server=createServer();const transport=attachBackendMainTransport(server,{authenticate:()=> 'alice',authorize:()=>true,encoding:'pcm24'});
+ const server=createServer();const transport=attachBackendMainTransport(server,{ processorSnapshot: limiterOffProvider(),authenticate:()=> 'alice',authorize:()=>true,encoding:'pcm24'});
  closers.push(()=>{transport.close();server.close();});server.listen(0,'127.0.0.1');await once(server,'listening');
  const url=`ws://127.0.0.1:${(server.address() as {port:number}).port}/api/main-audio?session=concurrent&role=contributor&plugin=song`;
  const sockets=[new WebSocket(url),new WebSocket(url)];for(const s of sockets){s.on('error',()=>{});closers.push(()=>s.terminate());}
@@ -115,7 +117,7 @@ it('admits only one concurrent contributor across the async worker handshake', a
 
 it('asks authorization once per receiver and block, and a revoke between blocks stops the next block', async () => {
   const server = createServer(); let receiverAllowed = true; let receiverCalls = 0;
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', encoding: 'pcm24',
     authorize: access => { if (access.role !== 'pa') return true; receiverCalls++; return receiverAllowed; },
   });
@@ -138,7 +140,7 @@ it('asks authorization once per receiver and block, and a revoke between blocks 
 
 it('a source revoked between blocks is not published in the next block', async () => {
   const server = createServer(); let sourceAllowed = true; let revoked = false; let audible = 0; let sent = 0; let lateAudible = 0; let silentAfterRevoke = false; let headerFrames = 0; let loudFrames = 0;
-  const transport = attachBackendMainTransport(server, {
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', encoding: 'pcm24',
     authorize: access => access.role === 'contributor' ? sourceAllowed : true,
   });

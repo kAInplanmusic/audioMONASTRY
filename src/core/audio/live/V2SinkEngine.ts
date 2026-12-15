@@ -56,6 +56,8 @@ export interface V2SinkMessage {
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'sfz-control' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
+    /** TODO 3.5 Lücke 5: Spatial-Return wie Backend-Main. */
+    | 'spatial-return'
     | 'master-eq-bands' | 'master-eq-compare' | 'master-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     /** TODO 3.5: Backend-Main-Limiter im Monitor nachbilden. */
     | 'master-limiter'
@@ -200,6 +202,10 @@ export interface V2SinkMessage {
   /** Makro 1: Master-Hochpass in Hz (≤ 20 = aus), Teil von 'master-dsp'. */
   highpass?: number;
   wet?: number;
+  /** TODO 3.5 `spatial-return`: spatialMONK pan/width und Sends je Kanal. */
+  spatialPan?: number;
+  spatialWidth?: number;
+  sourceSends?: number[];
   /** TODO 2.1 `send-effect`: Bitcrusher-Parameter des effectMONK. */
   bits?: number;
   sampleReduction?: number;
@@ -758,6 +764,11 @@ export class V2SinkEngine {
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (Return in die Main-Summe). */
+  /** TODO 3.5 Lücke 5: Spatial-Return (gleiche Rechnung wie Backend-Main). */
+  setSpatialReturn(active: boolean, pan: unknown, width: unknown, sourceSends?: ArrayLike<unknown>): void {
+    this.studio.setSpatialReturn(active, { pan, width }, sourceSends);
+  }
+
   setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number; sourceSends?: ArrayLike<unknown> }): void {
     this.studio.setSendEffect(active, params, Array.isArray(params.sourceSends) ? params.sourceSends : undefined);
   }
