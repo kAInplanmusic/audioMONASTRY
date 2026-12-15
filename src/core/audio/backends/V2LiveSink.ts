@@ -1,4 +1,5 @@
 import { BackendMainSourceRing } from '../backendMainSourceTap';
+import { recordStageBudget } from '../live/stageBudgetStats';
 import type { WatchdogReason } from '../live/workletWatchdog';
 import type { PluginAudioBlock } from '../../../plugins/plugin_interface';
 /**
@@ -1329,6 +1330,8 @@ export class V2LiveSink {
         this.meterView = new Float32Array(data.sab);
         return;
       }
+      // TODO K1 (a): Zeitbudget je Master-Insert → perforMONK (nur Anzeige).
+      if (data.type === 'stage-budget') { recordStageBudget(data); return; }
       // TODO K1: Watchdog-Auslösung (NaN/Dauer-Clipping) → Bypass-Meldung.
       if (data.type === 'watchdog-trip') {
         const d = data as { channel?: unknown; reason?: unknown };

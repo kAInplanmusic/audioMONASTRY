@@ -276,6 +276,19 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private readonly watchdogMsg: { type: 'watchdog-trip'; channel: string; reason: WatchdogReason } = {
     type: 'watchdog-trip', channel: 'channel1', reason: 'nan',
   };
+  /**
+   * TODO K1 (a): Zeitbudget je Master-Insert an perforMONK, etwa 1×/s, vorallokiert
+   * (nur `.set()` in process()). Ohne Feintimer genau eine Meldung `available: false`.
+   */
+  private readonly stageBudgetMsg = {
+    type: 'stage-budget' as const, available: false, budgetMs: 0,
+    plugins: PROCESSOR_WATCHDOG_PLUGINS as readonly string[],
+    lastMs: new Float64Array(PROCESSOR_WATCHDOG_PLUGINS.length),
+    maxMs: new Float64Array(PROCESSOR_WATCHDOG_PLUGINS.length),
+    overruns: new Int32Array(PROCESSOR_WATCHDOG_PLUGINS.length),
+  };
+  private stageBudgetBlocks = 0;
+  private stageBudgetUnavailableSent = false;
   /** V2Meters for audio metering (RT-AUDIT-P0-005). */
   private readonly meters: V2Meters;
   /**
@@ -930,6 +943,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       msg.reason = watchdogReasonName(pwd.reasonOf(w)) ?? 'nan';
       this.port.postMessage(msg);
     }
+    this.reportStageBudget();
     if (this.spatialTransport && length === 128) {
       const frame = this.engine.getSpatialSourceFrame();
       if (frame) this.spatialTransport.publish(frame);
@@ -1140,6 +1154,26 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    * Audio-Uhr; sie ist die massgebliche Aussage, waehrend `maxMs` bei grober
    * Zeitquelle nur informativ ist.
    */
+  /** TODO K1 (a): gemessene Insert-Zeiten melden – nur echte Messwerte, keine Schätzung. */
+  private reportStageBudget(): void {
+    const tb = this.engine.studio.processorTimeBudget;
+    const msg = this.stageBudgetMsg;
+    if (!tb.available) {
+      if (this.stageBudgetUnavailableSent) return;
+      this.stageBudgetUnavailableSent = true;
+      this.port.postMessage(msg);
+      return;
+    }
+    if (++this.stageBudgetBlocks < Math.ceil(sampleRate / 128)) return;
+    this.stageBudgetBlocks = 0;
+    msg.available = true;
+    msg.budgetMs = tb.nodeBudgetMs;
+    msg.lastMs.set(tb.lastMs);
+    msg.maxMs.set(tb.maxMs);
+    msg.overruns.set(tb.overruns);
+    this.port.postMessage(msg);
+  }
+
   private recordCpu(startedAt: number, gapQuanta: number): void {
     if (!this.measure) return;
     try {
