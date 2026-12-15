@@ -111,6 +111,35 @@ export class V2SampleClock {
     return b;
   }
 
+  /**
+   * TODO 2.6 I4: Position nach `frames` Samples ab `position`, exakt über die
+   * Tempo-Tabelle integriert (Wechsel an ihren 16tel-Grenzen). Ohne Tabelle
+   * bzw. für negative `frames` die bisherige lineare Formel mit dem Tempo an
+   * `position`. Allokationsfrei.
+   */
+  advancePosition(position: number, frames: number): number {
+    if (this.tempoCount === 0 || !(frames > 0)) return position + frames / this.samplesPerSixteenth(this.bpmAtPosition(position));
+    let pos = position;
+    let rest = frames;
+    for (;;) {
+      let b = this.bpm;
+      let next = Infinity;
+      for (let i = 0; i < this.tempoCount; i++) {
+        if (this.tempoStart[i] <= pos) b = this.tempoBpm[i];
+        else { next = this.tempoStart[i]; break; }
+      }
+      const sps = this.samplesPerSixteenth(b);
+      const toNext = (next - pos) * sps;
+      if (rest <= toNext) return pos + rest / sps;
+      rest -= toNext;
+      pos = next;
+    }
+  }
+
+  private samplesPerSixteenth(bpm: number): number {
+    return (this.sampleRate * 60) / Math.min(300, Math.max(30, bpm)) / 4;
+  }
+
   /** Das Intervall vor Step `absNext` beginnt bei `absNext − 1`. */
   private updateMapBpm(): void {
     if (this.tempoCount === 0) { this.mapBpm = NaN; return; }

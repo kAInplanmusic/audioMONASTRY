@@ -64,6 +64,7 @@ class AiDropGenerator {
         key: request.context.key,
         activePlugins: request.context.activePlugins,
         currentEnergy: request.context.currentEnergy,
+        timeSignature: request.context.timeSignature,
       },
       targetPlugins: request.targetPlugins || request.context.activePlugins.slice(0, 3),
       style: request.style || 'moderate',

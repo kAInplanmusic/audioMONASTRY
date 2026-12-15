@@ -19,6 +19,8 @@ export interface DropGenerationRequest {
   currentEnergy?: number;
   style?: DropStyle;
   duration?: number; // ms
+  /** TODO 2.6 I4-Rest: Projekt-Taktart (`desk.timeSig`); fehlt → 4/4 (bitgleich). */
+  timeSignature?: unknown;
 }
 
 export interface DropGenerationResult {
@@ -100,6 +102,7 @@ function promptSeed(prompt: string): number {
  */
 export function buildDropPrompt(request: DropGenerationRequest): string {
   const bpm = request.bpm ?? 128;
+  const ts = request.timeSignature ?? '4/4';
   const energy = clamp01(request.currentEnergy, 0.5);
   const plugins = (request.activePlugins ?? []).join(', ') || 'synthesizer, effect, drum, mixer';
   const paramList = SUPPORTED_DROP_PARAMETERS.map((p) => `${p.pluginId}:${p.parameterId}`).join(', ');
@@ -124,7 +127,7 @@ export function buildDropPrompt(request: DropGenerationRequest): string {
     '"buildupTime":ms,"dropDuration":ms,"quantization":"4bar","intensity":0..1,"confidence":0..1}',
     '',
     'Regeln: alle Werte normalisiert (0..1), Dauer in Millisekunden,',
-    `der Drop muss in 4 Takte bei ${bpm} BPM passen (${Math.round(barsToMs(4, bpm))} ms).`,
+    `der Drop muss in 4 Takte bei ${bpm} BPM passen (${Math.round(barsToMs(4, bpm, ts))} ms).`,
   ].join('\n');
 }
 
@@ -151,7 +154,8 @@ export function sanitizeAiDropResponse(
 ): DropGenerationResult {
   const parsed = JSON.parse(extractJsonBlock(raw)) as Record<string, unknown>;
   const bpm = request.bpm ?? 128;
-  const maxDuration = Math.round(barsToMs(4, bpm));
+  const ts = request.timeSignature ?? '4/4';
+  const maxDuration = Math.round(barsToMs(4, bpm, ts));
 
   const sequenceInput = Array.isArray(parsed.parameterSequence) ? parsed.parameterSequence : [];
   const parameterSequence: ParameterTransformation[] = [];
@@ -190,8 +194,8 @@ export function sanitizeAiDropResponse(
     description: String(parsed.description ?? request.userPrompt).slice(0, 400),
     category,
     parameterSequence: parameterSequence.slice(0, 8),
-    buildupTime: clampMs(parsed.buildupTime, Math.round(barsToMs(2, bpm)), 0, maxDuration * 2),
-    dropDuration: clampMs(parsed.dropDuration, request.duration ?? Math.round(barsToMs(1, bpm)), 100, maxDuration * 2),
+    buildupTime: clampMs(parsed.buildupTime, Math.round(barsToMs(2, bpm, ts)), 0, maxDuration * 2),
+    dropDuration: clampMs(parsed.dropDuration, request.duration ?? Math.round(barsToMs(1, bpm, ts)), 100, maxDuration * 2),
     quantization,
     intensity: clamp01(parsed.intensity, intensityForStyle(request.style)),
     confidence: clamp01(parsed.confidence, 0.75),
@@ -207,6 +211,7 @@ export function sanitizeAiDropResponse(
 export function generateDeterministicDrop(request: DropGenerationRequest): DropGenerationResult {
   const prompt = request.userPrompt.trim();
   const bpm = request.bpm ?? 128;
+  const ts = request.timeSignature ?? '4/4';
   const style: DropStyle = request.style ?? 'moderate';
   const intensity = intensityForStyle(style);
   const seed = promptSeed(`${prompt}|${bpm}|${style}`);
@@ -216,8 +221,8 @@ export function generateDeterministicDrop(request: DropGenerationRequest): DropG
   const isTransition = /transition|übergang|mix|blend|wechsel/.test(lower);
   const category: DropCategory = isBreakdown ? 'breakdown' : isTransition ? 'transition' : 'buildup';
 
-  const barDuration = Math.round(barsToMs(1, bpm));
-  const sweepDuration = Math.round(barsToMs(4, bpm));
+  const barDuration = Math.round(barsToMs(1, bpm, ts));
+  const sweepDuration = Math.round(barsToMs(4, bpm, ts));
   const curve: CurveType = CURVES[seed % CURVES.length];
 
   const parameterSequence: ParameterTransformation[] = [
@@ -268,7 +273,7 @@ export function generateDeterministicDrop(request: DropGenerationRequest): DropG
     category,
     parameterSequence,
     buildupTime: sweepDuration,
-    dropDuration: request.duration ?? Math.round(barsToMs(2, bpm)),
+    dropDuration: request.duration ?? Math.round(barsToMs(2, bpm, ts)),
     quantization: '4bar',
     intensity,
     confidence: 0.45,

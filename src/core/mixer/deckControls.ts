@@ -27,6 +27,20 @@ export interface SyncPlan {
   seekTo: number | null;
 }
 
+/**
+ * TODO 2.6 I4-Rest: SYNC-Eingaben an die Tempo-Map anpassen. Mit `mapped`
+ * gelten Tempo und Taktart an der Transportposition, die Master-Zeit zählt ab
+ * der Eins des gültigen Segments (Phase im Takt bleibt exakt). Ohne Map wird
+ * die Eingabe unverändert zurückgegeben.
+ */
+export function syncInputFromTempo(
+  input: SyncPlanInput,
+  tempo: { bpm: number; timeSig: unknown; segmentSeconds: number; mapped: boolean } | null | undefined,
+): SyncPlanInput {
+  if (!tempo?.mapped) return input;
+  return { ...input, masterBpm: tempo.bpm, timeSignature: tempo.timeSig, masterSeconds: tempo.segmentSeconds };
+}
+
 /** SYNC: Rate auf Master-BPM; Phase auf den nächsten Takt, wenn Beatgrid und beide laufen. */
 export function planSync(p: SyncPlanInput): SyncPlan | null {
   const trackBpm = p.grid && p.grid.bpm > 0 ? p.grid.bpm : p.trackBpm;

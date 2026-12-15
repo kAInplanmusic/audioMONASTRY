@@ -288,6 +288,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
             const win = punch ? punchFrames({
               range: punch, downbeatFrame: preRoll.downbeatFrame, startFrame: preRoll.startFrame,
               bpm: currentBpm(), timeSignature: readProjectTimeSignature(), contextRate: audioContext.sampleRate, takeRate: buf.sampleRate,
+              // TODO 2.6 I4-Rest: Bereichslänge über die Tempo-Map ab der gemeldeten Eins.
+              rangeSeconds: (audioEngine as { barsDurationAtContextTime?: (s: number, b: number) => number | null }).barsDurationAtContextTime?.((preRoll.downbeatFrame ?? NaN) / audioContext.sampleRate, punch.outBar - punch.inBar) ?? null,
             }) : null;
             if (win) {
               blob = encodeWav(cutFrames(chsAll, win.start, win.end), buf.sampleRate, { format: 'float32' });

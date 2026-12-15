@@ -213,3 +213,47 @@ export function tempoChangesInWindow(
   }
   return out;
 }
+
+/**
+ * TODO 2.6 I4-Rest: Tempo/Taktart an einer Transportzeit (Sekunden ab Takt 1)
+ * plus Sekunden seit Beginn des gültigen Segments (Segmente beginnen immer auf
+ * einer Takt-Eins – Phase innerhalb des Takts bleibt damit exakt).
+ */
+export function tempoAtSeconds(sec: number, segs: readonly TempoSegment[]): { bpm: number; timeSig: TimeSignature; segmentSeconds: number; segmentBar: number } {
+  const t = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].startSeconds <= t + 1e-9; i++) s = segs[i];
+  return { bpm: s.bpm, timeSig: s.timeSig, segmentSeconds: Math.max(0, t - s.startSeconds), segmentBar: s.bar };
+}
+
+/** Tempo/Taktart, die für Takt `bar` (1-basiert) gilt. */
+export function tempoAtBar(bar: number, segs: readonly TempoSegment[]): { bpm: number; timeSig: TimeSignature } {
+  const b = Math.max(1, Math.floor(Number.isFinite(bar) ? bar : 1));
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].bar <= b; i++) s = segs[i];
+  return { bpm: s.bpm, timeSig: s.timeSig };
+}
+
+/**
+ * Dauer (Sekunden) von `bars` ganzen Takten ab dem Takt, der zur Transportzeit
+ * `sec` beginnt bzw. läuft (über die Map integriert, Taktart je Takt).
+ */
+export function barsDurationFrom(sec: number, bars: number, segs: readonly TempoSegment[]): number {
+  const pos = secondsToSixteenth(Math.max(0, sec), segs);
+  const bar = sixteenthToBarCount(pos + 1e-6, segs).bar;
+  const n = Math.max(0, Math.round(bars));
+  return barStartSeconds(bar + n, segs) - barStartSeconds(bar, segs);
+}
+
+/**
+ * Zukünftige Tempowechsel als Zeitplan in Kontextzeit: `transportStartSec` =
+ * Takt 1, ab `nowSec`. Für Main-Thread-Transporte, die Tempo zeitgenau setzen.
+ */
+export function tempoScheduleFrom(segs: readonly TempoSegment[], transportStartSec: number, nowSec: number): { atSec: number; bpm: number; timeSig: TimeSignature }[] {
+  const out: { atSec: number; bpm: number; timeSig: TimeSignature }[] = [];
+  for (const s of segs) {
+    const at = transportStartSec + s.startSeconds;
+    if (at > nowSec) out.push({ atSec: at, bpm: s.bpm, timeSig: s.timeSig });
+  }
+  return out;
+}

@@ -40,7 +40,7 @@
  * Rein (keine Plattform-APIs), direkt testbar.
  */
 import { ALL_TRACKS, type TrackType } from '../../types';
-import { barLengthSixteenths } from '../audio/live/meter';
+import { barLengthSixteenths, barStartSeconds, barStartSixteenth, secondsToSixteenth, sixteenthToBarCount, tempoAtBar, tempoSegments, type TempoChange } from '../audio/live/meter';
 import { CAPTURE_BARS, barSeconds, isDrumCaptureKind, type CaptureEvent } from './eventCaptureLog';
 
 const CAPTURE_STEPS_PER_BAR = 16;
@@ -83,6 +83,12 @@ export interface QuantizeOptions {
   maxBars?: number;
   /** Projekt-Taktart (`desk.timeSig`); fehlt → 4/4. */
   timeSignature?: unknown;
+  /**
+   * TODO 2.6 I4-Rest: Tempo-Map der Session. Nur wirksam mit bekanntem
+   * Transport-Start (Takt 1); dann folgen Raster, Taktlänge und Step-Länge
+   * Tempo/Taktart an der jeweiligen Eingabeposition. Leer = bisherige Regel.
+   */
+  tempoMap?: readonly TempoChange[] | null;
 }
 
 function emptyCaptureBar(): CaptureBar {
@@ -117,6 +123,11 @@ export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, op
     return { bars: [], notes: [], drumHits: [], suggestedBarIndex: -1, gridStartSec: 0, stepSec };
   }
   const sorted = [...events].sort((a, b) => a.time - b.time);
+  const tStart = options.transportStartSec;
+  if (options.tempoMap && options.tempoMap.length > 0 && typeof tStart === 'number' && Number.isFinite(tStart)) {
+    const segs = tempoSegments(options.tempoMap, bpm, ts);
+    if (segs.length > 1) return quantizeOnMap(sorted, segs, tStart, maxBars);
+  }
   const origin = captureGridOrigin(sorted[0].time, bpm, options.transportStartSec, ts);
 
   const indexed = sorted.map((e) => ({ e, index: Math.max(0, Math.round((e.time - origin) / stepSec)) }));
@@ -168,5 +179,55 @@ export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, op
     suggestedBarIndex,
     gridStartSec: origin + firstBar * barSeconds(bpm, ts),
     stepSec,
+  };
+}
+
+/**
+ * TODO 2.6 I4-Rest: Quantisierung über die Tempo-Map (Transport-Start bekannt).
+ * Jede Eingabe wird auf die nächste absolute 16tel-Position der Map gerundet;
+ * Takt und Step ergeben sich aus der Taktart an dieser Position. Eingaben vor
+ * Takt 1 landen auf Takt 1 Step 1.
+ */
+function quantizeOnMap(sorted: readonly CaptureEvent[], segs: ReturnType<typeof tempoSegments>, transportStartSec: number, maxBars: number): QuantizedCapture {
+  const placed = sorted.map((e) => {
+    const idx = Math.max(0, Math.round(secondsToSixteenth(Math.max(0, e.time - transportStartSec), segs)));
+    const absBar = sixteenthToBarCount(idx + 1e-6, segs).bar;
+    return { e, absBar, step: idx - barStartSixteenth(absBar, segs) };
+  });
+  const lastBar = placed[placed.length - 1].absBar;
+  const firstBar = Math.max(placed[0].absBar, lastBar - maxBars + 1);
+  const bars: CaptureBar[] = [];
+  for (let b = firstBar; b <= lastBar; b++) bars.push(emptyCaptureBar());
+  const notes: CaptureNote[] = [];
+  const drumHits: CaptureDrumHit[] = [];
+  const drumBarHit = new Array<boolean>(bars.length).fill(false);
+  for (const { e, absBar, step } of placed) {
+    if (absBar < firstBar || step < 0 || step >= CAPTURE_STEPS_PER_BAR) continue;
+    const bar = absBar - firstBar;
+    if (isDrumCaptureKind(e.kind)) {
+      const kitId = e.kitId ?? '';
+      const soundId = e.soundId ?? '';
+      if (!kitId || !soundId) continue;
+      const prev = drumHits.find((h) => h.bar === bar && h.step === step && h.kitId === kitId && h.soundId === soundId);
+      if (prev) { if (e.velocity > prev.velocity) prev.velocity = e.velocity; }
+      else drumHits.push({ bar, step, kitId, soundId, velocity: e.velocity });
+      drumBarHit[bar] = true;
+      continue;
+    }
+    bars[bar][e.track][step] = true;
+    if (e.kind === 'note-on' && e.note >= 0) notes.push({ bar, step, track: e.track, note: e.note, velocity: e.velocity });
+  }
+  let suggestedBarIndex = -1;
+  for (let b = bars.length - 1; b >= 0; b--) {
+    if (drumBarHit[b] || barHasHits(bars[b])) { suggestedBarIndex = b; break; }
+  }
+  const ref = tempoAtBar(firstBar + Math.max(0, suggestedBarIndex), segs);
+  return {
+    bars,
+    notes,
+    drumHits,
+    suggestedBarIndex,
+    gridStartSec: transportStartSec + barStartSeconds(firstBar, segs),
+    stepSec: 15 / ref.bpm,
   };
 }

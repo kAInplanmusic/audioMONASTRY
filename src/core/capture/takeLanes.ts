@@ -130,6 +130,11 @@ export function punchFrames(opts: {
   timeSignature: unknown;
   contextRate: number;
   takeRate?: number;
+  /**
+   * TODO 2.6 I4-Rest: Länge des Bereichs in Sekunden über die Tempo-Map
+   * (ab der Eins von `inBar`); fehlt → (out − in) Takte bei `bpm`/Taktart.
+   */
+  rangeSeconds?: number | null;
 }): { start: number; end: number } | null {
   const { range, downbeatFrame, startFrame, bpm, contextRate } = opts;
   const takeRate = opts.takeRate ?? contextRate;
@@ -137,7 +142,9 @@ export function punchFrames(opts: {
   if (bpm <= 0 || contextRate <= 0 || takeRate <= 0 || !sanitizePunchRange(range)) return null;
   const lead = Math.max(0, downbeatFrame - startFrame);
   const start = Math.round((lead * takeRate) / contextRate);
-  const len = Math.round((range.outBar - range.inBar) * barLengthFrames(bpm, opts.timeSignature, takeRate));
+  const len = typeof opts.rangeSeconds === 'number' && Number.isFinite(opts.rangeSeconds) && opts.rangeSeconds > 0
+    ? Math.round(opts.rangeSeconds * takeRate)
+    : Math.round((range.outBar - range.inBar) * barLengthFrames(bpm, opts.timeSignature, takeRate));
   return { start, end: start + len };
 }
 
