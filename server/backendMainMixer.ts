@@ -97,7 +97,10 @@ export class BackendMainMixer {
         trackCovered += Math.max(0, to - from) * 2;
         covered += Math.max(0, to - from) * 2;
       }
-      track.segments = track.segments.filter(s => { if (s.end <= end) { track.bytes -= s.bytes; return false; } return true; });
+      // In-place compaction (same order and result as filter, no new array per track and block).
+      { const list = track.segments; let kept = 0;
+        for (let i = 0; i < list.length; i++) { const s = list[i]; if (s.end <= end) track.bytes -= s.bytes; else list[kept++] = s; }
+        list.length = kept; }
       // Kurze lineare Rampen nur an echten Lückenrändern: Einblenden nach einer
       // Lücke in einem laufenden Strom (auch über die Blockgrenze, `tailCovered`;
       // der erste Frame eines neuen Stroms bleibt bitgleich), Ausblenden vor einer

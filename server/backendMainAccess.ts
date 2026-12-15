@@ -3,7 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { resolveCanonicalPluginId } from '../src/plugins/legacyAliases';
 import type { BackendMainRole } from '../src/core/transport/backendMainProtocol';
-import type { BackendMainAccess } from './backendMainTransport';
+import type { BackendMainAccess, BackendMainAuthEvent } from './backendMainTransport';
 
 const TICKET_LIFETIME_MS = 30_000;
 const MAX_TICKETS = 1024;
@@ -28,9 +28,14 @@ export function attachBackendMainAccess(io: Server, options: {
    * (mixerMONK holder, masterMONK holder, or an explicitly allowed listener).
    */
   authorizeMonitor?: (userId: string) => Promise<boolean> | boolean;
+  /** Source of synchronous authority events (locks, modes, delegations, session switch). */
+  authorityEvents?: (listener: (reason: string, pluginId?: string) => void) => () => void;
 }): {
   authenticate(request: IncomingMessage): MainTicketPrincipal | null;
   authorize(access: BackendMainAccess<MainTicketPrincipal>): Promise<boolean>;
+  /** Present only with `authorityEvents`; enables the transport's event-driven cache. */
+  authorizationEvents?: (invalidate: (event: BackendMainAuthEvent) => void) => () => void;
+  confirmCached(access: BackendMainAccess<MainTicketPrincipal>): boolean;
   close(): void;
 } {
   const tickets = new Map<string, Ticket>();
@@ -63,6 +68,20 @@ export function attachBackendMainAccess(io: Server, options: {
       return joined(p) && (!options.confirmAuthority || options.confirmAuthority(p) === true);
     } catch { return false; }
   }
+  // Socket-level events (disconnect, room leave = session leave/switch) plus the
+  // runtime's authority events feed the transport cache. Any event invalidates all.
+  const invalidators = new Set<(event: BackendMainAuthEvent) => void>();
+  const notify = (event: BackendMainAuthEvent): void => { for (const fn of [...invalidators]) { try { fn(event); } catch { /* notification only */ } } };
+  const onLeaveRoom = () => notify({ type: 'session-leave' });
+  const adapter = (io as unknown as { of?: (nsp: string) => { adapter?: { on?: (e: string, f: () => void) => void; off?: (e: string, f: () => void) => void } } }).of?.('/')?.adapter;
+  adapter?.on?.('leave-room', onLeaveRoom); adapter?.on?.('delete-room', onLeaveRoom);
+  const unsubscribeAuthority = options.authorityEvents?.((reason, pluginId) => notify({ type: reason, plugin: pluginId }));
+  function confirmCached(access: BackendMainAccess<MainTicketPrincipal>): boolean {
+    const p = access.principal;
+    if (!p || p.session !== access.session || p.role !== access.role || p.plugin !== access.plugin || !joined(p)) return false;
+    if (p.role !== 'contributor') return true;
+    return !options.confirmAuthority || options.confirmAuthority(p) === true;
+  }
   const onConnection = (socket: Socket) => {
     const handler = (payload: unknown, ack: TicketAck) => {
       if (typeof ack !== 'function') return;
@@ -91,7 +110,7 @@ export function attachBackendMainAccess(io: Server, options: {
       }).catch(() => ack({ ok: false }));
     };
     handlers.set(socket, handler); socket.on('backend-main-ticket', handler);
-    socket.once('disconnect', () => { handlers.delete(socket); });
+    socket.once('disconnect', () => { handlers.delete(socket); notify({ type: 'session-leave', userId: socket.data?.sessionUserId }); });
   };
   io.on('connection', onConnection);
   return {
@@ -107,6 +126,8 @@ export function attachBackendMainAccess(io: Server, options: {
       return found.principal;
     },
     authorize,
-    close() { closed = true; io.off('connection', onConnection); for (const [socket, handler] of handlers) socket.off('backend-main-ticket', handler); handlers.clear(); tickets.clear(); },
+    ...(options.authorityEvents ? { authorizationEvents: (invalidate: (event: BackendMainAuthEvent) => void) => { invalidators.add(invalidate); return () => { invalidators.delete(invalidate); }; } } : {}),
+    confirmCached,
+    close() { closed = true; notify({ type: 'closed' }); invalidators.clear(); unsubscribeAuthority?.(); adapter?.off?.('leave-room', onLeaveRoom); adapter?.off?.('delete-room', onLeaveRoom); io.off('connection', onConnection); for (const [socket, handler] of handlers) socket.off('backend-main-ticket', handler); handlers.clear(); tickets.clear(); },
   };
 }

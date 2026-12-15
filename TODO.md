@@ -123,7 +123,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] Ausblenden vor einer Lücke an einer Blockgrenze** (geht nur mit Vorlauf); die 1–2-ms-Rampen an Lückenrändern wirken seit 2026-12-13 über die Paketabdeckung (Test in `tests/backendMainMixer.test.ts`).
 
 ### 3.2 Funktion und Stabilität
-- [ ] **[A] Berechtigung ereignisgesteuert statt je Block.** Seit 2026-12-14 fragt `publish()` (`server/backendMainTransport.ts`) je Block genau einmal je Quelle/Empfänger (Widerruf greift spätestens im nächsten Block, Test in `tests/backendMainTransport.test.ts`). Ein Widerruf während eines laufenden Blocks wird erst im nächsten Block wirksam; Umstellung auf Lock-/Delegationsereignisse bleibt offen. Der ffmpeg-je-Block-Encoder ist durch einen prozesslosen FLAC-Encoder ersetzt (`server/backendMainFlac.ts`); ein langlebiger ffmpeg-Pipe-Prozess war gemessen ungeeignet (hält ein 1024-Sample-Paket zurück → +1 Block Latenz).
+- [ ] **[A] Berechtigung ereignisgesteuert – Rest.** Seit 2026-12-15 nutzt `publish()` einen Berechtigungs-Cache je Verbindung (`server/backendMainTransport.ts`), synchron geleert bei jedem Autoritätsereignis (Lock vergeben/frei/übergeben/abgelaufen, Modus, Delegation Start/Widerruf/Ablauf, Session-Wechsel/Restore über `sessionRuntime.onAuthorityChange`; Socket-Trennung/Raumverlassen in `server/backendMainAccess.ts`; Abbau des Taps). Je Block nur synchroner Zaun `confirmCached` (Mitgliedschaft, Halter, Modus, Delegationsablauf), Rückfallprüfung mit `authorize` spätestens nach 1 s; ohne Ereignisquelle weiter je Block. Paketprüfung der Beiträge unverändert. Tests: `tests/backendMainAuthEvents.test.ts`. Offen: Ein Widerruf während eines laufenden Blocks wird erst im nächsten Block wirksam; Redis-Lockspiegel wirkt nur über Rückfallprüfung, falls der Spiegel verzögert. Der ffmpeg-je-Block-Encoder ist durch einen prozesslosen FLAC-Encoder ersetzt (`server/backendMainFlac.ts`); ein langlebiger ffmpeg-Pipe-Prozess war gemessen ungeeignet (hält ein 1024-Sample-Paket zurück → +1 Block Latenz).
 
 ### 3.3 Latenz
 - Stand 2026-12-15: Blockraster konfigurierbar (`server/backendMainBlock.ts`, ENV `BACKEND_MAIN_BLOCK_MS` = 10/20/50/100, sonst Startfehler), **Standard 10 ms** = Paketgröße. Messung (96 kHz, 4 Quellen, 20 s Audio, ein Kern, Mix im Worker + FLAC im Hauptthread; CPU-ms je s Audio):
@@ -139,7 +139,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ### 3.4 Effizienz (Kopien im heißen Pfad)
 - [ ] **[A] Browser-Hauptthread:** `backendMainPublisher.ts` sammelt Samples in JS-Zahlenarrays (`pending[channel].push`) und kopiert per `slice()`. Vorbelegte `Float32Array`-Ringe nutzen.
-- [ ] **[A] Server-Mixer, Rest:** Puffer je Spur, Int32-Pfade und sortiertes Einfügen sind umgesetzt (Bitgleichheitstest `tests/backendMainMixerEquality.test.ts`). Ausgabe-`Buffer` wird im Worker wiederverwendet (`reuseOutput`, Worker kopiert synchron in das transferierbare Array; Stand 2026-12-15). Offen: `segments.filter()` je Spur.
 
 ### 3.5 Architektur
 - [ ] **[A/B] Zwei Mastering-Wahrheiten.** Browser-Monitor (`V2MonitorGraph.ts`, Limiter-Lookahead + DSP-Latenz) und Backend-Main (`backendMainProcessors.ts`) haben eigene Master-/Limiter-Ketten. Laut R9/R10 ist Backend-Mastering Integrationsarbeit; eine Kette als maßgeblich festlegen.

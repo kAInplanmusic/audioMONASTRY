@@ -1330,6 +1330,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     resolveLockOwner: id => sessionRuntime.resolveLockOwner(id),
     resolveMode: id => sessionRuntime.session.snapshot().modules[id]?.state,
     validateDelegation: (proof, actor, target) => sessionRuntime.delegations.valid(proof, actor, target),
+    // TODO 3.2: authority events invalidate the backend-Main authorization cache.
+    authorityEvents: listener => sessionRuntime.onAuthorityChange(listener),
     // R16 §P2: the backend Main monitor is the finished mix (with mastering). Only the
     // mixerMONK holder and the masterMONK holder may listen to it.
     authorizeMonitor: async userId => {
