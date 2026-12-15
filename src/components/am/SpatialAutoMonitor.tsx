@@ -4,6 +4,7 @@ import {roomMonitorPlan,roomMonitorStatusKey,type RoomMonitorPlan} from '../../c
 import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
 import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
+import {getBinauralMonitorSettings,subscribeBinauralMonitorSettings} from '../../audio/spatial/binauralMonitorSettings';
 import {virtualSpatialOutputLabel} from '../../core/spatial/v2/virtualSpatialOutput';
 
 type SpatialObject={x:number;y:number;on:boolean};
@@ -38,6 +39,9 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     let statusKey='';
     let planCount=0;
     const controller=new LocalV2SpatialMonitorController(audioEngine.v2LiveSink,spatialMeterBridge);
+    // TODO 5.2: privater HRIR-Binaural-Schalter (bleibt über Neuaufbau erhalten).
+    controller.setBinaural(getBinauralMonitorSettings());
+    const unsubscribeBinaural=subscribeBinauralMonitorSettings((s)=>controller.setBinaural(s));
     const pushPositions=(sink:typeof audioEngine.v2LiveSink)=>{
       const r=roomRef.current??DEFAULT_ROOM_SETUP;
       const hw=r.widthM/2,hd=r.depthM/2;
@@ -119,6 +123,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     const timer=window.setInterval(()=>{void reconcile();},1000);
     return ()=>{
       cancelled=true;
+      unsubscribeBinaural();
       window.clearInterval(timer);
       ++attempt;
       controller.stop();

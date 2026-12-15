@@ -9,6 +9,7 @@ import {  Suspense, useCallback, useEffect, useState, useSyncExternalStore  } fr
 import { getPluginRegistry, discoverPlugins } from './plugins/registry';
 import { audioEngine } from './utils/audioEngine';
 import {SpatialAutoMonitor} from './components/am/SpatialAutoMonitor';
+import {BinauralMonitorControl} from './components/am/BinauralMonitorControl';
 import {getSpatialMonitorSnapshot,subscribeSpatialMonitor,getSpatialRoomSnapshot,subscribeSpatialRoom} from './audio/spatial/spatialMonitorState';
 import {shouldRunSpatialBinaural} from './audio/spatial/shouldRunSpatialBinaural';
 import { masterClock } from './core/clock/MonastryMasterClock';
@@ -1083,6 +1084,7 @@ function AppComponent() {
               <option value="PLUGIN_ONLY">Nur eigene aktive Plugins</option>
             </select>}
             <MetronomeControl />
+            <BinauralMonitorControl />
             <MonitorSinkWarning />
             {!mainHolder && monitorMix !== 'PLUGIN_ONLY' && privateMonitorStatus !== 'receiving' && backendMonitor.status !== 'playing'
               ? <span role="status" data-backend-monitor={backendMonitor.status} className="am-hint">

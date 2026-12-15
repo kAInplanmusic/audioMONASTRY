@@ -17,6 +17,7 @@ export class LocalV2SpatialMonitorController {
   private generation=0;
   private active=false;
   private device:LocalHeadphoneDevice|null=null;
+  private binaural={enabled:false,volume:0.8,yaw:0};
   readonly meter:SpatialMeterBridge;
   /** `meter` ist pro Browser; die Visualisierung abonniert dieselbe Instanz. */
   constructor(private readonly sink:V2LiveSink,meter:SpatialMeterBridge=new SpatialMeterBridge()){this.meter=meter;}
@@ -53,6 +54,9 @@ export class LocalV2SpatialMonitorController {
         monitor.attachMeterBridge(this.meter);
         // Standardausgang: interne VirtualSpatialOutput (Satelliten + Subs des Raumplans).
         monitor.startVirtualOutput(plan.subwoofers.length);
+        monitor.setHeadYaw(this.binaural.yaw);
+        monitor.setHeadphoneVolume(this.binaural.volume);
+        monitor.setBinaural(this.binaural.enabled);
       }catch(e){
         this.stopInternal();
         throw e;
@@ -84,6 +88,17 @@ export class LocalV2SpatialMonitorController {
     }
   }
 
+  /** Privater HRIR-Binaural-Monitor (bleibt über Neuaufbau erhalten). */
+  setBinaural(settings:{enabled?:boolean;volume?:number;yaw?:number}):void{
+    if(typeof settings.enabled==='boolean')this.binaural.enabled=settings.enabled;
+    if(typeof settings.volume==='number'&&Number.isFinite(settings.volume))this.binaural.volume=Math.max(0,Math.min(1,settings.volume));
+    if(typeof settings.yaw==='number'&&Number.isFinite(settings.yaw))this.binaural.yaw=settings.yaw;
+    if(!this.active||!this.monitor)return;
+    this.monitor.setHeadYaw(this.binaural.yaw);
+    this.monitor.setHeadphoneVolume(this.binaural.volume);
+    this.monitor.setBinaural(this.binaural.enabled);
+  }
+  get binauralSettings(){return {...this.binaural};}
   get channelCount():number{return this.monitor?.channelCount??0;}
   /**
    * Raumplan ohne Neuaufbau tauschen (gleiche Satellitenzahl). `false` ⇒
