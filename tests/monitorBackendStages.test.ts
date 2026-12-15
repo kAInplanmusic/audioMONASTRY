@@ -3,7 +3,9 @@ import { BackendMainProcessors, type ProcessorSnapshot } from '../server/backend
 import { V2_CHANNELS } from '../src/core/audio/V2StudioGraph';
 import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { backendMainMasterGain } from '../src/core/dsp/backendMainMasterGain';
-import { monitorSpatialReturnState } from '../src/core/audio/monitorSendState';
+import { monitorSourceDspState, monitorSpatialReturnState } from '../src/core/audio/monitorSendState';
+import { mixerDeskParameters } from '../server/backendMainProcessorControl';
+import { deskMasterLevel } from '../src/core/mixer/deskChannel';
 
 // TODO 3.5: Lücken 3–5 zwischen Monitor- und Backend-Kette – Backend-Main ist die Wahrheit.
 const SR = 48000;
@@ -137,5 +139,65 @@ describe('TODO 3.5 Lücken 1+2: dspMONK je Quelle, kein ModMatrix-/Dynamics-Inse
     const g = new V2MonitorGraph(SR, N);
     expect(g.masterModMatrix.enabled.value).toBe(0);
     expect(g.masterDynamics.enabled.value).toBe(0);
+  });
+});
+
+describe('TODO 3.5 (a): dspMONK je Quelle – Monitor hört dieselbe Kanal-DSP wie Backend-Main', () => {
+  it('Session-Stand: Autorität wie Backend, Parameter aus dsp.backendMain, Epoche aus Halter/Delegation', () => {
+    const s = monitorSourceDspState({ state: 'PRO', owner: 'a', delegation: null, dspSettings: { backendMain: { cutoff: 500, targets: ['drop'] } } });
+    expect(s).toEqual({ active: true, params: { cutoff: 500, targets: ['drop'] }, epoch: 'a:' });
+    expect(monitorSourceDspState({ state: 'OFF', owner: 'a', delegation: null, dspSettings: {} }).active).toBe(false);
+    expect(monitorSourceDspState({ state: 'AUTO_AI', owner: null, delegation: { expiresAt: 2, generationId: 'g' }, dspSettings: {}, now: 1 }))
+      .toEqual({ active: true, params: {}, epoch: ':g' });
+  });
+
+  it('dspMONK auf die Quelle gezielt (Ein/Aus mit Rampe, Parameterwechsel, Drive) – Monitor = Backend bitgleich', () => {
+    const left = sine(220, 0.4), right = sine(3300, 0.3, 0.5);
+    const on = (b: number) => b >= 10 && b < 90;
+    const params = (b: number) => ({ cutoff: b < 50 ? 600 : 2400, resonance: 0.8, depth: 0.7, drive: 0.5, targets: ['drop'] });
+    const { mon, be } = renderBoth({
+      left, right,
+      monitor: (g, b) => g.setSourceDsp(on(b), params(b), 'e1'),
+      backend: (b) => ({ dsp: { active: on(b), parameters: params(b), epoch: 1 } }),
+    });
+    const dry = renderBoth({ left, right, monitor: () => undefined, backend: () => ({}) });
+    expect(maxDiff(dry.be, be)).toBeGreaterThan(0.05);
+    expect(maxDiff(mon, be)).toBe(0);
+  });
+});
+
+describe('TODO 3.5 (b): Makro 1 – Monitor rechnet wie Backend-Main (SmoothedSwitchFilter)', () => {
+  it('Tiefpass-/Hochpass-Sweep und Rückkehr in den Bypass innerhalb 1e-6 (Float32- vs. Float64-Summe)', () => {
+    const left = sine(5000, 0.3), right = sine(80, 0.3, 1);
+    const flt = (b: number) => (b < 10 ? 0 : b < 50 ? -0.7 : b < 80 ? 0.6 : 0);
+    const { mon, be } = renderBoth({
+      left, right,
+      monitor: (g, b) => g.setMasterMacroFilter(flt(b)),
+      backend: (b) => ({ mixer: { active: true, parameters: { masterFilter: flt(b) }, epoch: 1 } }),
+    });
+    const dry = renderBoth({ left, right, monitor: () => undefined, backend: () => ({}) });
+    expect(maxDiff(dry.be, be)).toBeGreaterThan(0.05);
+    expect(maxDiff(mon, be)).toBeLessThan(1e-6);
+  });
+});
+
+describe('TODO 3.5 (c): Pult-Master-Fader ist Main-Pegel (Pioneer-DJM-Logik) – im Backend-Main wie im Monitor', () => {
+  it('eine Einstellung: desk.master → masterLevel (geklemmt 0..1,5, fehlt → 1)', () => {
+    expect(mixerDeskParameters({ channels: [], master: 0.5 })?.masterLevel).toBe(0.5);
+    expect(mixerDeskParameters({ channels: [], master: 9 })?.masterLevel).toBe(1.5);
+    expect(mixerDeskParameters({ channels: [] })?.masterLevel).toBe(1);
+    expect(deskMasterLevel(Number.NaN)).toBe(1);
+  });
+
+  it('gleiche Stufe und 5-ms-Rampe wie der masterMONK-Gain – Monitor = Backend bitgleich', () => {
+    const sig = sine(440, 0.4);
+    const level = (b: number) => (b < 40 ? 0.8 : b < 80 ? 0.3 : 1.2);
+    const { mon, be } = renderBoth({
+      left: sig, right: sig,
+      monitor: (g, b) => { g.setDeskMasterLevel(level(b)); g.setMasterLimiter(true, { gain: 0.9 }); },
+      backend: (b) => ({ mixer: { active: true, parameters: { masterLevel: level(b) }, epoch: 1 }, master: { active: true, parameters: { gain: 0.9 }, epoch: 1 } }),
+    });
+    expect(peak(be.map((c) => c.subarray(60 * N, 75 * N)))).toBeLessThan(0.4 * 0.3 * 0.9 + 1e-6);
+    expect(maxDiff(mon, be)).toBe(0);
   });
 });

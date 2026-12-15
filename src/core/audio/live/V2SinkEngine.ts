@@ -58,6 +58,8 @@ export interface V2SinkMessage {
     | 'channel-send' | 'send-macro' | 'send-effect'
     /** TODO 3.5 Lücke 5: Spatial-Return wie Backend-Main. */
     | 'spatial-return'
+    /** TODO 3.5 (a)–(c): dspMONK je Quelle, Makro 1, Pult-Master-Fader wie Backend-Main. */
+    | 'source-dsp' | 'master-macro-filter' | 'desk-master'
     | 'master-eq-bands' | 'master-eq-compare' | 'master-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
     /** TODO 3.5: Backend-Main-Limiter im Monitor nachbilden. */
     | 'master-limiter'
@@ -206,6 +208,9 @@ export interface V2SinkMessage {
   spatialPan?: number;
   spatialWidth?: number;
   sourceSends?: number[];
+  /** TODO 3.5 (a) `source-dsp`: dspMONK `backendMain`-Parameter und Epoche (Halter/Delegation). */
+  dspParams?: Record<string, unknown>;
+  dspEpoch?: string;
   /** TODO 2.1 `send-effect`: Bitcrusher-Parameter des effectMONK. */
   bits?: number;
   sampleReduction?: number;
@@ -767,6 +772,21 @@ export class V2SinkEngine {
   /** TODO 3.5 Lücke 5: Spatial-Return (gleiche Rechnung wie Backend-Main). */
   setSpatialReturn(active: boolean, pan: unknown, width: unknown, sourceSends?: ArrayLike<unknown>): void {
     this.studio.setSpatialReturn(active, { pan, width }, sourceSends);
+  }
+
+  /** TODO 3.5 (a): dspMONK je Quelle (gleiche Stufe wie Backend-Main). */
+  setSourceDsp(active: boolean, params: Record<string, unknown>, epoch: string): void {
+    this.studio.setSourceDsp(active, params, epoch);
+  }
+
+  /** TODO 3.5 (b): Makro 1 auf der Summe (gleiche Rechnung wie Backend-Main). */
+  setMasterMacroFilter(value: number): void {
+    this.studio.setMasterMacroFilter(value);
+  }
+
+  /** TODO 3.5 (c): Pult-Master-Fader (Main-Pegel, gleiche Stufe wie Backend-Main). */
+  setDeskMasterLevel(value: number): void {
+    this.studio.setDeskMasterLevel(value);
   }
 
   setSendEffect(active: boolean, params: { wet?: number; feedback?: number; rate?: number; depth?: number; bits?: number; sampleReduction?: number; sourceSends?: ArrayLike<unknown> }): void {

@@ -58,6 +58,22 @@ export function monitorSpatialReturnState(input: { state: string | undefined; ow
   return { active, pan: num(p.pan, 0, -1, 1), width: num(p.width, 1, 0, 2), sourceSends };
 }
 
+export interface MonitorSourceDspState { active: boolean; params: Record<string, unknown>; epoch: string }
+
+/**
+ * TODO 3.5 (a): dspMONK je Quelle im Monitor wie Backend-Main. Autorität wie
+ * `mainProcessorSnapshot` (dspMONK-Halter PRO bzw. gültige Delegation), Parameter =
+ * `pluginSettings.dsp.backendMain` (inkl. `targets`). Epoche aus Halter und Delegations-
+ * Generation: ein Wechsel setzt den Filterzustand zurück (Backend zusätzlich bei Revision).
+ */
+export function monitorSourceDspState(input: { state: string | undefined; owner: string | null | undefined; delegation: { expiresAt: number; generationId?: string } | null | undefined; dspSettings: unknown; now?: number }): MonitorSourceDspState {
+  const now = input.now ?? Date.now();
+  const delegated = input.state === 'AUTO_AI' && !input.owner && Boolean(input.delegation && input.delegation.expiresAt > now);
+  const active = mainProcessorActive('dsp', input.state, input.owner, delegated);
+  const params = { ...rec(rec(input.dspSettings).backendMain) };
+  return { active, params, epoch: `${input.owner ?? ''}:${delegated ? input.delegation?.generationId ?? '' : ''}` };
+}
+
 export function monitorSendEffectState(input: MonitorSendEffectInput): MonitorSendEffectState {
   const now = input.now ?? Date.now();
   const delegated = input.state === 'AUTO_AI' && !input.owner

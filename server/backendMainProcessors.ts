@@ -1,24 +1,25 @@
-import { DspFilterNode, EffectNode, ParametricEqNode } from '../src/core/audio/nodes/processingNodes';
+import { EffectNode, ParametricEqNode } from '../src/core/audio/nodes/processingNodes';
 import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics } from '../src/core/dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBackendMainLimiter } from '../src/core/dsp/backendMainLimiter';
-import { BackendMainGainRamp, backendMainMasterGain } from '../src/core/dsp/backendMainMasterGain';
+import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../src/core/dsp/backendMainMasterGain';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
 import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet, MacroLatch } from '../src/core/mixer/macroCurves';
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
-import { SmoothedSwitchFilter } from './backendMainChannelFilter';
-import { DeskChannelEq } from '../src/core/mixer/deskChannel';
+import { SmoothedSwitchFilter } from '../src/core/dsp/smoothedSwitchFilter';
+import { SourceDspStage, sourceDspTargeted } from '../src/core/dsp/sourceDsp';
+import { DeskChannelEq, deskMasterLevel } from '../src/core/mixer/deskChannel';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, resolveEqDesign, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
 export type ProcessorSnapshot = Partial<Record<ProcessorPlugin, ProcessorConfig>>;
 export type MainProcessorSnapshot = ProcessorSnapshot;
-type Node = ParametricEqNode | DspFilterNode | EffectNode | HqReverbNode;
+type Node = ParametricEqNode | EffectNode | HqReverbNode;
 type Stereo = [Float32Array, Float32Array];
 export interface ProcessorStageReport { active: boolean; inputEnergy: number; outputEnergy: number; returnEnergy?: number }
 export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStageReport>; sourceIds: string[]; limiter?: { active: boolean; gainReductionDb: number; ceilingDb: number; truePeakDb?: number } }
@@ -45,7 +46,6 @@ export const MASTER_EQ_BANDS: readonly EqBandDefault[] = EQ_BANDS;
 const MASTER_EQ_SPECS = MASTER_EQ_BANDS.map((band, index) => ({ id: `b${index}`, type: band.type, freq: band.freq, q: band.q }));
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const stereo = (length: number): Stereo => [new Float32Array(length), new Float32Array(length)];
-const targeted = (params: Record<string, unknown>, id: string): boolean => !Array.isArray(params.targets) || params.targets.length === 0 || params.targets.includes(id);
 
 /**
  * P1 classification: EQ and the spatial matrix are linear for fixed settings;
@@ -55,7 +55,7 @@ const targeted = (params: Record<string, unknown>, id: string): boolean => !Arra
  * paths have zero additional sample offset; intentional effect delays remain.
  */
 export class BackendMainProcessors {
-  private readonly perSource = new Map<string, { dsp: DspFilterNode; filter: SmoothedSwitchFilter; deskEq: DeskChannelEq }>();
+  private readonly perSource = new Map<string, { dsp: SourceDspStage; filter: SmoothedSwitchFilter; deskEq: DeskChannelEq }>();
   /** TODO 2.1: Makro 1 (mixerMONK) als Tief-/Hochpass auf der Backend-Summe. */
   private readonly masterFilter: SmoothedSwitchFilter;
   private effect = new EffectNode('backend-effect');
@@ -98,12 +98,6 @@ export class BackendMainProcessors {
     }
     return result;
   }
-  /** J4: DSP-Cutoff gleitet 5 ms (log.), sonst 10-Hz-Stufen bei Automation hörbar. */
-  private makeDsp(id: string): DspFilterNode {
-    const node = new DspFilterNode(`backend-dsp-${id}`);
-    node.cutoffGlideSamples = Math.max(1, Math.round(this.sampleRate * 0.005));
-    return node;
-  }
   lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [] };
   /** R18: True-Peak Lookahead Limiter (inactive by default, transparent bypass). */
   private limiter?: MasteringDynamics;
@@ -142,7 +136,7 @@ export class BackendMainProcessors {
         if (plugin === 'effect') this.effect = new EffectNode('backend-effect');
         if (plugin === 'eq') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
         if (plugin === 'dsp') {
-          for (const [id, pair] of this.perSource) pair.dsp = this.makeDsp(id);
+          for (const pair of this.perSource.values()) pair.dsp.renew();
         }
         if (previous) { previous.active = active; previous.epoch = epoch; } else this.signatures.set(plugin, { active, epoch });
       }
@@ -178,7 +172,7 @@ export class BackendMainProcessors {
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
-        pair = { dsp: this.makeDsp(id), filter: new SmoothedSwitchFilter(this.sampleRate), deskEq: new DeskChannelEq(this.sampleRate) };
+        pair = { dsp: new SourceDspStage(`backend-${id}`, this.sampleRate), filter: new SmoothedSwitchFilter(this.sampleRate), deskEq: new DeskChannelEq(this.sampleRate) };
         this.perSource.set(id, pair);
       }
       let channels = this.sourceScratch.get(id);
@@ -186,21 +180,9 @@ export class BackendMainProcessors {
       for (let i = 0; i < n; i++) { channels[0][i] = samples[2 * i]; channels[1][i] = samples[2 * i + 1]; }
       // Kein Per-Quelle-EQ (AGENTS.md #7, TODO 2.4 C2): eqMONK wirkt nur als 12-Band-Haupt-EQ auf der Summe.
       stages.dsp.inputEnergy += energy(channels);
+      // TODO 3.5 (a): dspMONK je Quelle – dieselbe Stufe wie der lokale Monitor (`src/core/dsp/sourceDsp.ts`).
       const dsp = snapshot.dsp ?? this.lastConfigs.get('dsp');
-      const dspWet = this.ramp(`dsp:${id}`, snapshot.dsp?.active && targeted(snapshot.dsp.parameters, id) ? 1 : 0, n);
-      if (dsp && dspWet.some(value => value > 0)) {
-        const before = channels;
-        const p = dsp.parameters;
-        pair.dsp.cutoff.setValue(number(p.cutoff, 1000, 20, 20000));
-        pair.dsp.resonance.setValue(number(p.resonance, 0.5, 0.1, 1));
-        pair.dsp.depth.setValue(number(p.depth, 0, 0, 1));
-        pair.dsp.drive.setValue(number(p.drive, 0, 0, 1));
-        const requestedOversampling = number(p.oversampling, 1, 1, 4);
-        const oversampling = requestedOversampling >= 4 ? 4 : requestedOversampling >= 2 ? 2 : 1;
-        if (pair.dsp.oversamplingFactor !== oversampling) pair.dsp.setOversampling(oversampling);
-        channels = this.run(pair.dsp, channels);
-        for (let ch = 0; ch < 2; ch++) for (let i = 0; i < n; i++) channels[ch][i] = before[ch][i] + (channels[ch][i] - before[ch][i]) * dspWet[i];
-      }
+      channels = pair.dsp.process(channels, n, snapshot.dsp?.active && sourceDspTargeted(snapshot.dsp.parameters, id) ? 1 : 0, dsp?.parameters, this.frames / this.sampleRate) as Stereo;
       stages.dsp.outputEnergy += energy(channels);
       stages.mixer.inputEnergy += energy(channels);
       const settings = snapshot.mixer?.active ? record(mixer[id]) : {};
@@ -326,7 +308,9 @@ export class BackendMainProcessors {
     // TODO 3.5 Lücke 4: Master-Gain aus EINER Quelle (`backendMainMasterGain`), gleiche Rampe/Position wie Monitor.
     if (this.masterGainScratch.length !== n) this.masterGainScratch = new Float32Array(n);
     const masterGains = this.masterGainScratch;
-    this.masterGainRamp.fill(backendMainMasterGain(master?.active, p), this.sampleRate, masterGains, n);
+    // TODO 3.5 (c): Pult-Master-Fader (nur mit Mixer-Halter) in derselben Stufe/Rampe.
+    const deskLevel = snapshot.mixer?.active ? deskMasterLevel(snapshot.mixer.parameters.masterLevel) : 1;
+    this.masterGainRamp.fill(mainOutputGain(backendMainMasterGain(master?.active, p), deskLevel), this.sampleRate, masterGains, n);
     if (this.outputBuffer.length !== length) this.outputBuffer = new Float32Array(length);
     const result = this.outputBuffer;
     for (let i = 0; i < n; i++) { result[2 * i] = dry[0][i] * masterGains[i]; result[2 * i + 1] = dry[1][i] * masterGains[i]; }

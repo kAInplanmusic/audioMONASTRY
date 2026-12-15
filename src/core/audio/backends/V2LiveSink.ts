@@ -265,6 +265,10 @@ export class V2LiveSink {
   private readonly channelEqs = new Map<V2Channel, [number, number, number]>();
   private sendMacro = 0;
   private spatialReturn: { active: boolean; spatialPan: number; spatialWidth: number; sourceSends: number[] } | null = null;
+  /** TODO 3.5 (a)–(c): zuletzt gesetzte Backend-Main-Stufen (bei Neuverbindung erneut senden). */
+  private sourceDsp: { active: boolean; dspParams: Record<string, unknown>; dspEpoch: string } | null = null;
+  private macroFilter = 0;
+  private deskMaster: number | null = null;
   private sendEffect: { active: boolean; sourceSends?: number[]; [key: string]: unknown } | null = null;
   private readonly lastMuted = new Map<V2Channel, boolean>();
   private lastMasterGain: number | null = null;
@@ -449,6 +453,9 @@ export class V2LiveSink {
       if (this.sendMacro !== 0) this.post({ type: 'send-macro', value: this.sendMacro });
       if (this.sendEffect) this.post({ type: 'send-effect', ...this.sendEffect });
       if (this.spatialReturn) this.post({ type: 'spatial-return', ...this.spatialReturn });
+      if (this.sourceDsp) this.post({ type: 'source-dsp', ...this.sourceDsp });
+      if (this.macroFilter !== 0) this.post({ type: 'master-macro-filter', value: this.macroFilter });
+      if (this.deskMaster !== null) this.post({ type: 'desk-master', value: this.deskMaster });
       return true;
     } catch (e) {
       console.warn('[v2-sink] V2-Live-Sink nicht verfügbar – V2 bleibt offline.', e);
@@ -835,6 +842,26 @@ export class V2LiveSink {
   setSpatialReturn(active: boolean, pan: number, width: number, sourceSends: number[]): boolean {
     this.spatialReturn = { active, spatialPan: pan, spatialWidth: width, sourceSends: [...sourceSends] };
     return this.post({ type: 'spatial-return', ...this.spatialReturn });
+  }
+
+  /** TODO 3.5 (a): dspMONK je Quelle wie Backend-Main (Session-Stand `monitorSourceDspState`). */
+  setSourceDsp(active: boolean, params: Record<string, unknown>, epoch: string): boolean {
+    this.sourceDsp = { active, dspParams: { ...params }, dspEpoch: epoch };
+    return this.post({ type: 'source-dsp', ...this.sourceDsp });
+  }
+
+  /** TODO 3.5 (b): Makro 1 (−1..1) auf der Summe, Rechnung wie Backend-Main. */
+  setMasterMacroFilter(value: number): boolean {
+    const v = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : 0;
+    this.macroFilter = v;
+    return this.post({ type: 'master-macro-filter', value: v });
+  }
+
+  /** TODO 3.5 (c): Pult-Master-Fader (Main-Pegel 0..1,5) in der Backend-Main-Stufe nachbilden. */
+  setDeskMasterLevel(value: number): boolean {
+    const v = Number.isFinite(value) ? Math.max(0, Math.min(1.5, value)) : 0;
+    this.deskMaster = v;
+    return this.post({ type: 'desk-master', value: v });
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (gleiche Parameter wie Backend-Main). */

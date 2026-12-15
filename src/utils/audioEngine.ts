@@ -1,7 +1,7 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { startRenderLoadProbe, type RenderLoadContext } from '../core/audio/renderLoadProbe';
 import type { StemCaptureData } from '../core/capture/stemCaptureRing';
-import { BUILD_UP_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
+import { BUILD_UP_FX, BUILD_UP_REVERB, fxMacroWet } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
 import { storageGet } from './storage';
 
@@ -1497,16 +1497,21 @@ class AudioEngine {
   }
 
   /** #DJ: Master-Gain-Fader (0..1). */
+  /**
+   * TODO 3.5 (c): Master-Fader des Pults („Main-Out LEVEL", `desk.master`) ist wie am
+   * Pioneer DJM der Main-Pegel. Backend-Main liest ihn aus dem Session-Pult und wendet ihn
+   * nach dem 12-Band-EQ vor dem Limiter an (`mainOutputGain`); der Monitor bildet dieselbe
+   * Stufe nach (gleiche 5-ms-Rampe) statt ihn auf die eigene Summe zu legen. Wirksam für
+   * Main/PA ist nur der im Session-Pult gespeicherte Wert (mixerMONK-Halter).
+   */
   public setMasterVolume(gain01: number): void {
     this.ensureInitialized();
-    if (!this.masterVolume) return;
     const v = Number.isFinite(gain01) ? Math.max(0, Math.min(1.5, gain01)) : 0;
-    const db = v <= 0.001 ? -Infinity : 20 * Math.log10(v);
-    this.lastMasterVolumeDb = db;
-    this.masterVolume.volume.rampTo(db, 0.03);
+    this.v2LiveSink.setDeskMasterLevel(v);
   }
 
-  private lastMasterVolumeDb = -6;
+  /** Lokaler Summenpegel (dB) für Idle-Stille/`setMasterVolumeDb`; neutral 0 dB (Pult-Master separat). */
+  private lastMasterVolumeDb = 0;
 
   /** P0-4: Silence-Gate – bei 0 aktiven Plugins wird der Master weich stummgeschaltet. */
   public setIdleSilence(silent: boolean): void {
@@ -1632,12 +1637,14 @@ class AudioEngine {
   public setMasterFilter(value: number): void {
     this.ensureInitialized();
     if (!this.masterVolume) return;
-    const f = filterMacro(value);
-    // Tiefpass über den Master-DSP, Hochpass über die Master-HP-Stufe derselben
-    // 'master-dsp'-Nachricht; der jeweils andere Zweig bleibt offen.
-    const cutoff = f.kind === 'lowpass' ? f.cutoffHz : LOWPASS_OPEN_HZ;
-    const highpass = f.kind === 'highpass' ? f.cutoffHz : HIGHPASS_OPEN_HZ;
-    this.v2LiveSink.setMasterDsp(cutoff, 0.5, 0, 0, highpass);
+    // TODO 3.5 (b): Makro 1 mit derselben Rechnung wie Backend-Main (`SmoothedSwitchFilter`
+    // + `filterMacro`, Stufe `MacroFilterNode`) statt über DSP-Tiefpass/Master-Hochpass.
+    this.v2LiveSink.setMasterMacroFilter(value);
+  }
+
+  /** TODO 3.5 (a): dspMONK je Quelle aus dem Session-Stand (`monitorSourceDspState`). */
+  public setMonitorSourceDsp(state: { active: boolean; params: Record<string, unknown>; epoch: string }): void {
+    this.v2LiveSink.setSourceDsp(state.active, state.params, state.epoch);
   }
   /** TODO 2.1: effectMONK-Send-Zustand aus der Session (`monitorSendEffectState`). */
   public setMonitorSendEffect(state: { active: boolean; params: Record<string, unknown>; sourceSends: number[] }): void {

@@ -3,7 +3,7 @@ import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceChannels';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
-import { deskChannelValues } from '../src/core/mixer/deskChannel';
+import { deskChannelValues, deskMasterLevel } from '../src/core/mixer/deskChannel';
 
 const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -21,6 +21,8 @@ export interface MixerDeskParameters {
   fxMacro: number;
   buildMacro: number;
   fxLock: boolean;
+  /** TODO 3.5 (c): Pult-Master-Fader (Main-Pegel, linear 0..1,5). */
+  masterLevel: number;
 }
 
 export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
@@ -36,7 +38,7 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
     sources[id] = { gain: v.gain, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
   }
   const macros = rec(d.macros);
-  return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true };
+  return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true, masterLevel: deskMasterLevel(d.master) };
 }
 
 export const MAIN_PROCESSOR_IDS = ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const;
@@ -66,7 +68,7 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
         const sources: Record<string, unknown> = { ...rec(parameters.sources) };
         for (const [src, values] of Object.entries(desk.sources)) sources[src] = { ...rec(sources[src]), ...values };
         parameters = { ...parameters, sources, masterFilter: desk.masterFilter,
-          fxMacro: desk.fxMacro, buildMacro: desk.buildMacro, fxLock: desk.fxLock };
+          fxMacro: desk.fxMacro, buildMacro: desk.buildMacro, fxLock: desk.fxLock, masterLevel: desk.masterLevel };
       }
     }
     return [id, { active: mainProcessorActive(id, module?.state, owner, delegated), parameters,

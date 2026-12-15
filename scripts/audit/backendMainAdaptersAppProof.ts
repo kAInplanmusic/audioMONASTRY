@@ -12,6 +12,9 @@ const report: { scope: string; status: string; assertions: unknown[]; members?: 
 };
 const log = createWriteStream(`${directory}/server.log`);
 const accepted: Record<string, {packets: number; nonzero: number; energy: number}> = {};
+// TODO 3.5: masterMONK ist Prozessor ohne Quellausgang. Der Masterpfad wird an der Summe
+// beobachtet (Backend-Audit `R13-PROCESS`: Stufenbericht je fünftem Block).
+const masterPath = { since: Number.POSITIVE_INFINITY, until: Number.POSITIVE_INFINITY, blocks: 0, activeBlocks: 0, processedBlocks: 0, limiterBlocks: 0, inputEnergy: 0, outputEnergy: 0 };
 const instrumentation = `
 import { BackendMainMixer } from './server/backendMainMixer.ts';
 const enqueue = BackendMainMixer.prototype.enqueue;
@@ -24,7 +27,7 @@ BackendMainMixer.prototype.enqueue = function (...args) {
 };
 await import('./server.ts').then(m => m.startServer(8196));`;
 const server = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', instrumentation], {
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', AUDIOMONASTRY_NO_AUTOSTART: '1', AI_MODE: 'off', PORT: '8196' },
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR, NODE_ENV: 'test', BACKEND_MAIN_AUDIT: '1', AUDIOMONASTRY_NO_AUTOSTART: '1', AI_MODE: 'off', PORT: '8196' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 server.stdout.pipe(log); server.stderr.pipe(log);
@@ -35,6 +38,17 @@ server.stdout.on('data', chunk => {
     const event = JSON.parse(line.slice(11));
     const entry = accepted[event.plugin] ??= { packets: 0, nonzero: 0, energy: 0 };
     entry.packets++; entry.nonzero += event.nonzero; entry.energy += event.energy;
+  } else if (line.startsWith('R13-PROCESS ')) {
+    const event = JSON.parse(line.slice(12));
+    if (!(event.wall >= masterPath.since && event.wall < masterPath.until)) continue;
+    const stage = event.report?.stages?.master;
+    masterPath.blocks++;
+    if (stage?.active) masterPath.activeBlocks++;
+    // Gain/Limiter wirken auf die fertige Summe: Eingang und Ausgang der Master-Stufe nicht still.
+    if (stage?.active && stage.inputEnergy > 0 && stage.outputEnergy > 0) {
+      masterPath.processedBlocks++; masterPath.inputEnergy += stage.inputEnergy; masterPath.outputEnergy += stage.outputEnergy;
+      if (event.report?.limiter?.active) masterPath.limiterBlocks++;
+    }
   }
 });
 const contexts: BrowserContext[] = [], pages: Page[] = [];
@@ -142,7 +156,10 @@ try {
   // R10 explicitly asks for Master ON, but does not authorize backend mastering.
   await pages[0].locator('#rack-master').getByRole('button', { name: /^masterMONK An$/i }).click();
   await pages[0].locator('#rack-master[data-plugin-mode="ON"][data-plugin-owner="me"]').waitFor({ timeout: 15000 });
-  await wait(1000);
+  await wait(500);
+  masterPath.since = Date.now();
+  await wait(1500);
+  masterPath.until = Date.now();
   const dj = await snapshot(pages[0]);
   const acceptedBeforeClose = structuredClone(accepted);
   const beforeClose = (await snapshot(pa)).buffers.length;
@@ -152,8 +169,12 @@ try {
   const after = await snapshot(pa), remaining = await Promise.all(pages.slice(1).map(snapshot));
   const continuation = after.buffers.slice(beforeClose).some((x: { energy: number }) => x.energy > 0);
   const acceptedAfterClose = structuredClone(accepted);
-  report.assertions.push({ test: 'master-contribution-and-DJ-close', passed: (dj.packets.master?.nonzero ?? 0) > 0 && continuation,
-    masterPacket: dj.packets.master ?? null, backendPlaybackContinues: after.buffers.length > beforeClose,
+  // masterMONK hat keinen Quellkanal (kein eigenes Paket erwartet): nachgewiesen wird der
+  // Masterpfad – autorisierte Master-Stufe mit Gain + Limiter (Standard an) auf hörbarer Summe.
+  const masterPathPassed = masterPath.activeBlocks > 0 && masterPath.processedBlocks > 0 && masterPath.limiterBlocks === masterPath.processedBlocks
+    && masterPath.activeBlocks === masterPath.blocks && !dj.packets.master;
+  report.assertions.push({ test: 'master-contribution-and-DJ-close', passed: masterPathPassed && continuation,
+    masterPath: { ...masterPath }, masterPacket: dj.packets.master ?? null, backendPlaybackContinues: after.buffers.length > beforeClose,
     nonzeroRemainingAudio: continuation, acceptedBeforeClose, acceptedAfterClose, remaining, pa: after });
   report.status = report.assertions.every((x: any) => x.passed) ? 'pass' : 'fail';
 } catch (error) {

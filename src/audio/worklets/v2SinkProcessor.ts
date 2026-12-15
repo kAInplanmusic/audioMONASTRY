@@ -719,6 +719,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'send-macro':
           if (typeof msg.value === 'number') this.engine.setSendMacro(msg.value);
           break;
+        case 'source-dsp':
+          this.engine.setSourceDsp(msg.active === true, msg.dspParams && typeof msg.dspParams === 'object' ? msg.dspParams : {}, String(msg.dspEpoch ?? ''));
+          break;
+        case 'master-macro-filter':
+          if (typeof msg.value === 'number') this.engine.setMasterMacroFilter(msg.value);
+          break;
+        case 'desk-master':
+          if (typeof msg.value === 'number') this.engine.setDeskMasterLevel(msg.value);
+          break;
         case 'spatial-return':
           this.engine.setSpatialReturn(msg.active === true, msg.spatialPan, msg.spatialWidth, Array.isArray(msg.sourceSends) ? msg.sourceSends : undefined);
           break;
