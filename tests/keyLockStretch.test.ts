@@ -14,16 +14,18 @@ const SR = 48000;
 const BLOCK = 128;
 const F0 = 440;
 
-type Render = (state: unknown, c: number, len: number, sr: number) => Float32Array[];
+type Render = (state: unknown, outL: Float32Array, outR: Float32Array | null, mono: Float32Array[], stereo: Float32Array[], len: number, sr: number) => Float32Array[];
 function setup(stereo = false) {
   const e = new V2SinkEngine(SR, BLOCK);
   const n = SR * 6;
   const src = new Float32Array(n);
   for (let i = 0; i < n; i++) src[i] = 0.5 * Math.sin((2 * Math.PI * F0 * i) / SR);
   e.setSampleBuffer('channel1', src, stereo ? src.slice() : null, SR);
+  const outL = new Float32Array(BLOCK);
+  const outR = new Float32Array(BLOCK);
   const priv = e as unknown as { samplePlayback: Map<string, unknown>; renderSampleBlock: Render };
   const state = priv.samplePlayback.get('channel1')!;
-  const block = (): Float32Array => priv.renderSampleBlock.call(e, state, 0, BLOCK, SR)[0];
+  const block = (): Float32Array => priv.renderSampleBlock.call(e, state, outL, outR, [outL], [outL, outR], BLOCK, SR)[0];
   return { e, block };
 }
 

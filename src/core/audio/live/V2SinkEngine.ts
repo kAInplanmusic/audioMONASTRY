@@ -121,6 +121,11 @@ export interface V2SinkMessage {
   offset?: number;
   /** F2: Key Lock einer Deck-Stimme (`sample-keylock`). */
   keyLock?: boolean;
+  /**
+   * D1: Deck-Stimme (0 = links, 1 = rechts) für `sample-trigger`/`-stop`/
+   * `-rate`/`-loop`/`-keylock`. Ohne Angabe gilt die Kanal-Sample-Stimme.
+   */
+  deck?: number;
   /** DJ-Deck-Loop-Bereich in Sekunden (`sample-trigger`, `sample-loop`). */
   loopStart?: number;
   loopEnd?: number;
@@ -261,6 +266,48 @@ interface V2SamplePlaybackState extends V2LoadedSample {
 /** F2: Überblendlänge beim Umschalten normal ↔ Key Lock (Samples). */
 const KEY_LOCK_XFADE_SAMPLES = 256;
 
+/** D1: Stimme eines DJ-Decks mit eigenen Render-Puffern (vorab angelegt). */
+interface V2DeckVoiceSlot {
+  /** Kanal, in dessen Zug das Deck gemischt wird; −1 = keiner. */
+  channelIdx: number;
+  state: V2SamplePlaybackState;
+  outL: Float32Array;
+  outR: Float32Array;
+  mono: Float32Array[];
+  stereo: Float32Array[];
+}
+
+const EMPTY_SAMPLE = new Float32Array(0);
+
+function createDeckSlot(): V2DeckVoiceSlot {
+  const outL = new Float32Array(128);
+  const outR = new Float32Array(128);
+  return {
+    channelIdx: -1,
+    state: {
+      left: EMPTY_SAMPLE,
+      sourceRate: 48000,
+      playing: false,
+      loop: false,
+      rate: 1,
+      position: 0,
+      pendingStart: -1,
+      pendingPosition: 0,
+      pendingLoop: false,
+      pendingRate: 1,
+      loopStart: 0,
+      loopEnd: 0,
+      keyLock: false,
+      stretchMix: 0,
+      stretcher: new KeyLockStretcher(),
+    },
+    outL,
+    outR,
+    mono: [outL],
+    stereo: [outL, outR],
+  };
+}
+
 /** Konfigurierbare Synthese-/Step-Quelle je Kanal (Synth-Source-Registry). */
 export type V2SynthVoice = 'kick' | 'hat' | 'clap' | 'bass' | 'lead' | 'phase' | 'epiano';
 
@@ -349,13 +396,23 @@ function voiceKindOf(voice: V2SynthVoice): number {
  *   b = w + a
  *   y(t) = ((a·t − b)·t + c)·t + y0
  *
- * Randbehandlung: im Loop wird zyklisch gewickelt, sonst am Pufferende auf das
- * jeweils äußerste Sample geklemmt (kein Sprung auf 0 → kein Klick).
+ * Randbehandlung: im Loop wird zyklisch innerhalb des Loop-Bereichs [lo, hi)
+ * gewickelt (ganze Datei: 0..len), sonst am Pufferende auf das jeweils äußerste
+ * Sample geklemmt (kein Sprung auf 0 → kein Klick).
  */
-function hermite4(buf: Float32Array, idx: number, t: number, loop: boolean, len: number): number {
-  const im1 = loop ? (idx - 1 + len) % len : (idx > 0 ? idx - 1 : 0);
-  const ip1 = loop ? (idx + 1) % len : (idx + 1 < len ? idx + 1 : len - 1);
-  const ip2 = loop ? (idx + 2) % len : (idx + 2 < len ? idx + 2 : len - 1);
+function hermite4(buf: Float32Array, idx: number, t: number, loop: boolean, len: number, lo = 0, hi = len): number {
+  let im1: number, ip1: number, ip2: number;
+  if (loop && hi > lo && idx >= lo && idx < hi) {
+    // D1: Nachbarn innerhalb des Loop-Bereichs [lo, hi) wickeln – am Rand
+    // liest die Interpolation so dieselben Samples wie nach dem Rücksprung.
+    im1 = idx - 1 < lo ? hi - 1 : idx - 1;
+    ip1 = idx + 1 >= hi ? lo + (idx + 1 - hi) % (hi - lo) : idx + 1;
+    ip2 = idx + 2 >= hi ? lo + (idx + 2 - hi) % (hi - lo) : idx + 2;
+  } else {
+    im1 = idx > 0 ? idx - 1 : 0;
+    ip1 = idx + 1 < len ? idx + 1 : len - 1;
+    ip2 = idx + 2 < len ? idx + 2 : len - 1;
+  }
   const ym1 = buf[im1];
   const y0 = buf[idx];
   const y1 = buf[ip1];
@@ -476,6 +533,17 @@ export class V2SinkEngine {
   private readonly sampleBuffers = new Map<V2Channel, V2LoadedSample>();
   /** Aktive Sample-Playback-Zustände je Kanal. */
   private readonly samplePlayback = new Map<V2Channel, V2SamplePlaybackState>();
+  /**
+   * D1: eigene Stimme je DJ-Deck (0 = links, 1 = rechts), vorab angelegt.
+   * Sie wird in den Kanalzug ihres Kanals gemischt (vor Filter/Gain/Pan, also
+   * gleicher Monitor und gleicher Backend-Main-Quellabgriff), ist aber von der
+   * Kanal-Sample-Stimme (`triggerEvent`/Pads) und vom anderen Deck getrennt.
+   */
+  private readonly deckVoices: V2DeckVoiceSlot[] = [createDeckSlot(), createDeckSlot()];
+  /** Kanal-Sample-Stimme hat in diesem Block in sampleOut* geschrieben. */
+  private readonly sampleOnChannel: boolean[] = [];
+  /** sampleOut* des Kanals ist in diesem Block stereo. */
+  private readonly sampleStereo: boolean[] = [];
   /** Synth-/Step-Quellen je Kanal (Phase 3, V2-Source-Registry). */
   private readonly synthSources = new Map<V2Channel, V2SynthSourceConfig>();
   /** AUDIO-P0-001: stummgeschaltete Kanäle (V1-Mute-Parität). */
@@ -536,6 +604,8 @@ export class V2SinkEngine {
     for (let c = 0; c < V2_CHANNELS.length; c++) {
       this.voiceOnChannel.push(false);
       this.channelUsed.push(false);
+      this.sampleOnChannel.push(false);
+      this.sampleStereo.push(false);
       this.externalBlocks.push(null);
     }
     this.allocateChannelBuffers(blockSize);
@@ -681,6 +751,7 @@ export class V2SinkEngine {
   setSampleBuffer(channel: V2Channel, left: Float32Array, right?: Float32Array | null, sourceRate = 48000): void {
     if (!left) return;
     this.stopSample(channel);
+    this.stopDecksOn(channel);
     const loaded: V2LoadedSample = {
       left,
       right: right ?? undefined,
@@ -720,6 +791,7 @@ export class V2SinkEngine {
   /** Entfernt die Sample-Quelle eines Kanals. */
   clearSampleBuffer(channel: V2Channel): void {
     this.stopSample(channel);
+    this.stopDecksOn(channel);
     this.sampleBuffers.delete(channel);
   }
 
@@ -797,6 +869,90 @@ export class V2SinkEngine {
     const b = Math.max(0, Math.min(len, Math.round(endSec * state.sourceRate)));
     state.loopStart = a;
     state.loopEnd = b > a ? b : 0;
+  }
+
+  private deckSlot(deck: number): V2DeckVoiceSlot | null {
+    return deck === 0 || deck === 1 ? this.deckVoices[deck] : null;
+  }
+
+  private stopDecksOn(channel: V2Channel): void {
+    const idx = V2_CHANNELS.indexOf(channel);
+    for (let d = 0; d < this.deckVoices.length; d++) {
+      const slot = this.deckVoices[d];
+      if (slot.channelIdx === idx) { slot.state.playing = false; slot.state.pendingStart = -1; }
+    }
+  }
+
+  /**
+   * D1: startet die eigene Stimme eines Decks mit dem Sample, das gerade auf
+   * `channel` liegt, und mischt sie in dessen Kanalzug. Unabhängig von der
+   * Kanal-Sample-Stimme (`triggerSample`) und vom anderen Deck. Allokationsfrei.
+   */
+  triggerDeck(deck: number, channel: V2Channel, options?: V2SampleTriggerOptions): boolean {
+    const slot = this.deckSlot(deck);
+    const loaded = this.sampleBuffers.get(channel);
+    const idx = V2_CHANNELS.indexOf(channel);
+    if (!slot || !loaded || idx < 0 || loaded.left.length === 0) return false;
+    const st = slot.state;
+    if (st.left !== loaded.left || slot.channelIdx !== idx) {
+      st.playing = false;
+      st.stretchMix = 0;
+    }
+    slot.channelIdx = idx;
+    st.left = loaded.left;
+    st.right = loaded.right;
+    st.sourceRate = loaded.sourceRate;
+    const offsetSec = Math.max(0, options?.offset ?? 0);
+    const start = options?.startSample ?? 0;
+    st.pendingStart = Number.isFinite(start) ? Math.max(0, Math.floor(start)) : 0;
+    st.pendingPosition = Math.min(st.left.length - 1, Math.round(offsetSec * st.sourceRate));
+    st.pendingLoop = Boolean(options?.loop);
+    st.pendingRate = Math.max(0.25, Math.min(4, options?.rate ?? 1));
+    this.applyLoopRegion(st, options?.loopStart, options?.loopEnd);
+    return true;
+  }
+
+  /** D1: Rate einer Deck-Stimme ohne Positionssprung. */
+  setDeckRate(deck: number, rate: number): boolean {
+    const slot = this.deckSlot(deck);
+    if (!slot || !Number.isFinite(rate)) return false;
+    const r = Math.max(0.25, Math.min(4, rate));
+    slot.state.rate = r;
+    slot.state.pendingRate = r;
+    return true;
+  }
+
+  /** D1: Key Lock einer Deck-Stimme. */
+  setDeckKeyLock(deck: number, enabled: boolean): boolean {
+    const slot = this.deckSlot(deck);
+    if (!slot) return false;
+    slot.state.keyLock = enabled === true;
+    return true;
+  }
+
+  /** D1: Loop-Bereich (s) einer Deck-Stimme setzen bzw. mit `null` lösen. */
+  setDeckLoop(deck: number, loop: { start: number; end: number } | null): boolean {
+    const slot = this.deckSlot(deck);
+    if (!slot) return false;
+    const st = slot.state;
+    const on = loop !== null && Number.isFinite(loop.start) && Number.isFinite(loop.end) && loop.end > loop.start;
+    st.loop = on;
+    st.pendingLoop = on;
+    if (on) this.applyLoopRegion(st, loop!.start, loop!.end);
+    else { st.loopStart = 0; st.loopEnd = 0; }
+    return true;
+  }
+
+  /** D1: stoppt eine Deck-Stimme. */
+  stopDeck(deck: number): void {
+    const slot = this.deckSlot(deck);
+    if (slot) { slot.state.playing = false; slot.state.pendingStart = -1; }
+  }
+
+  /** D1: läuft (oder startet im nächsten Block) die Deck-Stimme? */
+  isDeckPlaying(deck: number): boolean {
+    const slot = this.deckSlot(deck);
+    return slot !== null && (slot.state.playing || slot.state.pendingStart >= 0);
   }
 
   /** Stoppt die Sample-Wiedergabe eines Kanals. */
@@ -934,7 +1090,7 @@ export class V2SinkEngine {
     const length = ctx.bufferSize;
     this.ensureSourceBlockSize(length);
     const channelCount = V2_CHANNELS.length;
-    for (let c = 0; c < channelCount; c++) this.channelUsed[c] = false;
+    for (let c = 0; c < channelCount; c++) { this.channelUsed[c] = false; this.sampleOnChannel[c] = false; }
 
     // Phase 3 Rest: extern erzeugte Quellen (SFZ/Instrument) zuerst übernehmen.
     // AUDIO-2026-11-06-002: Mute-Parität gilt auch hier – vorher wurde der
@@ -959,9 +1115,44 @@ export class V2SinkEngine {
       if (this.mutedChannels.has(channel)) continue;
       const state = this.samplePlayback.get(channel);
       if (!state || (!state.playing && state.pendingStart < 0)) continue;
-      const block = this.renderSampleBlock(state, c, length, ctx.sampleRate);
+      const block = this.renderSampleBlock(state, this.sampleOutL[c], this.sampleOutR[c], this.sampleBlockMono[c], this.sampleBlockStereo[c], length, ctx.sampleRate);
       this.studio.setSourceBuffer(channel, block);
       this.channelUsed[c] = true;
+      this.sampleOnChannel[c] = true;
+      this.sampleStereo[c] = state.right !== undefined;
+    }
+
+    // D1: Deck-Stimmen in den Kanalzug ihres Kanals mischen (vor Filter/Gain/
+    // Pan). Eigene Puffer je Deck; die Kanal-Sample-Stimme bleibt unberührt.
+    for (let d = 0; d < this.deckVoices.length; d++) {
+      const slot = this.deckVoices[d];
+      const c = slot.channelIdx;
+      const st = slot.state;
+      if (c < 0 || (!st.playing && st.pendingStart < 0)) continue;
+      this.renderSampleBlock(st, slot.outL, st.right ? slot.outR : null, slot.mono, slot.stereo, length, ctx.sampleRate);
+      const channel = V2_CHANNELS[c];
+      if (this.mutedChannels.has(channel)) continue;
+      // Externer Block (SFZ/Instrument) belegt den Kanal: wie die Kanal-Stimme
+      // verdrängt (fremde Puffer werden nicht verändert).
+      if (this.channelUsed[c] && !this.sampleOnChannel[c]) continue;
+      const L = this.sampleOutL[c];
+      const R = this.sampleOutR[c];
+      if (!this.sampleOnChannel[c]) {
+        L.fill(0, 0, length);
+        this.sampleOnChannel[c] = true;
+        this.sampleStereo[c] = false;
+        this.channelUsed[c] = true;
+      }
+      const deckStereo = st.right !== undefined;
+      if (deckStereo && !this.sampleStereo[c]) {
+        for (let i = 0; i < length; i++) R[i] = L[i];
+        this.sampleStereo[c] = true;
+      }
+      const dL = slot.outL;
+      const dR = deckStereo ? slot.outR : slot.outL;
+      for (let i = 0; i < length; i++) L[i] += dL[i];
+      if (this.sampleStereo[c]) for (let i = 0; i < length; i++) R[i] += dR[i];
+      this.studio.setSourceBuffer(channel, this.sampleStereo[c] ? this.sampleBlockStereo[c] : this.sampleBlockMono[c]);
     }
 
     // RT-AUDIT-P0-001: neue Stimmen starten (Events + ausstehende Trigger).
@@ -1117,9 +1308,17 @@ export class V2SinkEngine {
    * Kanal-Puffer. Ein ausstehender (Re-)Start greift sample-genau bei
    * `pendingStart`; davor spielt eine laufende Wiedergabe weiter, sonst Stille.
    */
-  private renderSampleBlock(state: V2SamplePlaybackState, channelIdx: number, length: number, ctxSampleRate: number): Float32Array[] {
-    const outL = this.sampleOutL[channelIdx];
-    const outR = state.right ? this.sampleOutR[channelIdx] : null;
+  private renderSampleBlock(
+    state: V2SamplePlaybackState,
+    outLBuf: Float32Array,
+    outRBuf: Float32Array | null,
+    blockMono: Float32Array[],
+    blockStereo: Float32Array[],
+    length: number,
+    ctxSampleRate: number,
+  ): Float32Array[] {
+    const outL = outLBuf;
+    const outR = state.right ? outRBuf : null;
     const pendingStart = state.pendingStart >= 0 ? Math.min(length - 1, state.pendingStart) : -1;
     let advance = state.rate * (state.sourceRate / ctxSampleRate);
     const left = state.left;
@@ -1179,6 +1378,11 @@ export class V2SinkEngine {
         state.position += advance;
         continue;
       }
+      // D1: Loop-Bereich als Wickelgrenze der Hermite-Nachbarn.
+      const region = state.loopEnd > state.loopStart;
+      const lo = region ? state.loopStart : 0;
+      const hiL = region ? Math.min(state.loopEnd, lenL) : lenL;
+      const hiR = region ? Math.min(state.loopEnd, lenR) : lenR;
       if (stretchTarget || state.stretchMix > 0) {
         // F2: Überblendung normal ↔ Key Lock; Start der Überblendung setzt den Stretcher.
         if (stretchTarget && state.stretchMix === 0) stretcher.reset(state.position, pitchAdvance);
@@ -1190,8 +1394,8 @@ export class V2SinkEngine {
           if (outR) outR[i] = stretcher.outR;
         } else {
           const t = state.position - idx;
-          const l = interpolate ? hermite4(left, idx, t, state.loop, lenL) : left[idx];
-          const r = outR ? (interpolate ? (lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR) : l) : (right !== undefined && idx < lenR ? right[idx] : l)) : l;
+          const l = interpolate ? hermite4(left, idx, t, state.loop, lenL, lo, hiL) : left[idx];
+          const r = outR ? (interpolate ? (lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR, lo, hiR) : l) : (right !== undefined && idx < lenR ? right[idx] : l)) : l;
           outL[i] = l + (stretcher.outL - l) * m;
           if (outR) outR[i] = r + (stretcher.outR - r) * m;
         }
@@ -1199,9 +1403,9 @@ export class V2SinkEngine {
         // RT-AUDIT-P1-009: 4-Punkt-Hermite (Catmull-Rom-nah) statt Nearest-Neighbor
         // – Nearest erzeugt bei 44,1→48 kHz hörbares Aliasing (SINAD ~14 dB).
         const t = state.position - idx;
-        const l = hermite4(left, idx, t, state.loop, lenL);
+        const l = hermite4(left, idx, t, state.loop, lenL, lo, hiL);
         outL[i] = l;
-        if (outR) outR[i] = lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR) : l;
+        if (outR) outR[i] = lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR, lo, hiR) : l;
       } else {
         const l = left[idx];
         outL[i] = l;
@@ -1211,7 +1415,7 @@ export class V2SinkEngine {
     }
 
     if (state.playing && !state.loop && state.position >= lenL) state.playing = false;
-    return outR ? this.sampleBlockStereo[channelIdx] : this.sampleBlockMono[channelIdx];
+    return outR ? blockStereo : blockMono;
   }
 
   /** Fordert die 64-Sample-Ausblendung einer Stimme ab Sample `at` des aktuellen Blocks an. */
@@ -1467,6 +1671,14 @@ export class V2SinkEngine {
       this.sampleOutR.push(right);
       this.sampleBlockMono.push([left]);
       this.sampleBlockStereo.push([left, right]);
+    }
+    for (let d = 0; d < this.deckVoices.length; d++) {
+      const slot = this.deckVoices[d];
+      if (slot.outL.length >= size) continue;
+      slot.outL = new Float32Array(size);
+      slot.outR = new Float32Array(size);
+      slot.mono = [slot.outL];
+      slot.stereo = [slot.outL, slot.outR];
     }
   }
 }

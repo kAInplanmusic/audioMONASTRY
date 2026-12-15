@@ -1072,7 +1072,7 @@ export class V2LiveSink {
    * den Steuer-Ring, damit Start, `setSampleRate` und `setSampleLoop` in
    * Sendereihenfolge ankommen (Ring und Port haben keine gemeinsame Ordnung).
    */
-  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null }): boolean {
+  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null }, deck?: 0 | 1): boolean {
     return this.post({
       type: 'sample-trigger',
       channel,
@@ -1081,22 +1081,28 @@ export class V2LiveSink {
       loop: options.loop !== null,
       loopStart: options.loop?.start,
       loopEnd: options.loop?.end,
+      ...(deck === undefined ? {} : { deck }),
     });
   }
 
+  /** D1: stoppt die eigene Stimme eines Decks (Kanal-Stimme bleibt). */
+  stopDeckSample(channel: V2Channel, deck: 0 | 1): boolean {
+    return this.post({ type: 'sample-stop', channel, deck });
+  }
+
   /** DJ-Deck: Rate der laufenden Sample-Stimme ändern (ohne Positionssprung). */
-  setSampleRate(channel: V2Channel, rate: number): boolean {
-    return this.post({ type: 'sample-rate', channel, rate });
+  setSampleRate(channel: V2Channel, rate: number, deck?: 0 | 1): boolean {
+    return this.post({ type: 'sample-rate', channel, rate, ...(deck === undefined ? {} : { deck }) });
   }
 
   /** F2: Key Lock der Sample-Stimme (Tempo ohne Tonhöhe, WSOLA im Sink). */
-  setSampleKeyLock(channel: V2Channel, keyLock: boolean): boolean {
-    return this.post({ type: 'sample-keylock', channel, keyLock });
+  setSampleKeyLock(channel: V2Channel, keyLock: boolean, deck?: 0 | 1): boolean {
+    return this.post({ type: 'sample-keylock', channel, keyLock, ...(deck === undefined ? {} : { deck }) });
   }
 
   /** DJ-Deck: Loop-Bereich (s) der Sample-Stimme setzen, `null` löst ihn. */
-  setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null): boolean {
-    return this.post({ type: 'sample-loop', channel, loopStart: loop?.start, loopEnd: loop?.end });
+  setSampleLoop(channel: V2Channel, loop: { start: number; end: number } | null, deck?: 0 | 1): boolean {
+    return this.post({ type: 'sample-loop', channel, loopStart: loop?.start, loopEnd: loop?.end, ...(deck === undefined ? {} : { deck }) });
   }
 
   /** Registriert eine Synth-/Step-Quelle für einen V2-Kanal. */
