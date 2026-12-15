@@ -76,3 +76,77 @@ describe('V2-Sample-Stimme für DJ-Decks', () => {
     expect(sink.setSampleLoop('channel1', null)).toBe(false);
   });
 });
+
+interface DeckProbe { channelIdx: number; state: PlaybackProbe }
+const deckProbe = (e: V2SinkEngine, d: number): DeckProbe =>
+  (e as unknown as { deckVoices: DeckProbe[] }).deckVoices[d];
+const ch1Out = (e: V2SinkEngine): Float32Array =>
+  (e as unknown as { sampleOutL: Float32Array[] }).sampleOutL[0];
+
+describe('D1: eigene Stimme je Deck', () => {
+  it('Trigger auf dem Deck-Kanal stoppt das Deck nicht', () => {
+    const e = engineWith();
+    expect(e.triggerDeck(0, 'channel1', { offset: 0.5, rate: 1 })).toBe(true);
+    render(e, 10);
+    const before = deckProbe(e, 0).state.position;
+    e.triggerSample('channel1', { offset: 0 }); // Sequenzer/Pad
+    e.render(CTX, [{ track: 'channel1', startSample: 0, velocity: 1 } as never]);
+    render(e, 9);
+    const st = deckProbe(e, 0).state;
+    expect(e.isDeckPlaying(0)).toBe(true);
+    expect(st.position).toBeCloseTo(before + 10 * 128, 6);
+    expect(probe(e, 'channel1').playing).toBe(true);
+    expect(probe(e, 'channel1').position).toBeLessThan(2000);
+  });
+
+  it('zwei Decks auf einem Kanal laufen unabhängig', () => {
+    const e = engineWith();
+    e.triggerDeck(0, 'channel1', { offset: 0, rate: 1 });
+    e.triggerDeck(1, 'channel1', { offset: 1, rate: 1.5 });
+    render(e, 20);
+    e.stopDeck(0);
+    render(e, 20);
+    expect(e.isDeckPlaying(0)).toBe(false);
+    expect(e.isDeckPlaying(1)).toBe(true);
+    expect(deckProbe(e, 0).state.position).toBeCloseTo(20 * 128, 6);
+    expect(deckProbe(e, 1).state.position).toBeCloseTo(48000 + 40 * 128 * 1.5, 6);
+    e.setDeckRate(1, 1);
+    e.setDeckLoop(1, { start: 1, end: 1.01 });
+    render(e, 10);
+    const p = deckProbe(e, 1).state.position;
+    expect(p).toBeGreaterThanOrEqual(48000);
+    expect(p).toBeLessThan(48480);
+    expect(e.isSamplePlaying('channel1')).toBe(false);
+  });
+
+  it('Deck-Stimme klingt im Kanalzug, zusammen mit der Kanal-Stimme', () => {
+    const e = engineWith();
+    e.triggerDeck(0, 'channel1', { offset: 0.5, rate: 1 });
+    render(e, 1);
+    const deckOnly = Float32Array.from(ch1Out(e).subarray(0, 128));
+    expect(deckOnly.some((v) => v !== 0)).toBe(true);
+  });
+
+  it('Loop-Rand: Hermite liest Nachbarn im Loop-Bereich (kein Klick)', () => {
+    const e = new V2SinkEngine(48000, 128);
+    // Loop [1000, 1100) enthält genau eine Sinusperiode (nahtlos gewickelt);
+    // außerhalb steht 1.0 – liest die Interpolation am Rand Nachbarn außerhalb
+    // des Bereichs, entsteht ein Sprung.
+    const src = new Float32Array(48000).fill(1);
+    for (let i = 1000; i < 1100; i++) src[i] = Math.sin((2 * Math.PI * i) / 100) * 0.5;
+    e.setSampleBuffer('channel1', src, null, 44100); // advance != 1 → Interpolation
+    e.triggerDeck(0, 'channel1', { offset: 1000 / 44100, rate: 1, loop: true, loopStart: 1000 / 44100, loopEnd: 1100 / 44100 });
+    let maxStep = 0;
+    let prev = Number.NaN;
+    for (let b = 0; b < 40; b++) {
+      e.render(CTX);
+      const out = (e as unknown as { deckVoices: { outL: Float32Array }[] }).deckVoices[0].outL;
+      for (let i = 0; i < 128; i++) {
+        if (Number.isFinite(prev)) maxStep = Math.max(maxStep, Math.abs(out[i] - prev));
+        prev = out[i];
+      }
+    }
+    // Sinus mit Periode 100 Quell-Samples, 44,1→48 kHz: max. Steigung ≈ 0,5·2π/100·0,919 ≈ 0,029.
+    expect(maxStep).toBeLessThan(0.035);
+  });
+});

@@ -1832,14 +1832,17 @@ class AudioEngine {
   }
 
   /**
-   * Hörbare Stimme eines Decks: die Sample-Stimme seines Kanals im V2-Sink.
+   * Hörbare Stimme eines Decks: die eigene Deck-Stimme im V2-Sink (D1), in
+   * den Kanalzug seines Kanals gemischt – getrennt von der Kanal-Sample-Stimme
+   * (Sequenzer/Pads) und vom anderen Deck.
    * Damit läuft das Deck durch denselben Kanalzug, Monitor und Backend-Main
    * wie jede andere Quelle; es gibt keinen zweiten Ausgangspfad. Alle Befehle
    * gehen über den Nachrichtenport, damit Start/Rate/Loop geordnet ankommen.
    * Starten darf nur, wer auch `triggerEvent` darf (Main-Halter bzw.
    * attestierte R10-Quelle dieses Kanals).
    */
-  private makeDeckVoice(track: TrackType): DeckVoice {
+  private makeDeckVoice(track: TrackType, side: 'L' | 'R'): DeckVoice {
+    const deck: 0 | 1 = side === 'L' ? 0 : 1;
     return {
       now: () => this.v2LiveSink.getAudioContext()?.currentTime ?? Tone.now(),
       start: (offset, rate, loop) => {
@@ -1848,12 +1851,12 @@ class AudioEngine {
         if (!buffer || buffer.numberOfChannels === 0) return false;
         // Kanal-Zuordnung sicherstellen (zwischengespeichert, sendet nur bei Wechsel).
         this.bridgeAudioBufferToV2(track, buffer);
-        return this.v2LiveSink.startDeckSample(track, { offset, rate, loop });
+        return this.v2LiveSink.startDeckSample(track, { offset, rate, loop }, deck);
       },
-      stop: () => { this.v2LiveSink.stopSample(track); },
-      setRate: (rate) => { this.v2LiveSink.setSampleRate(track, rate); },
-      setLoop: (loop) => { this.v2LiveSink.setSampleLoop(track, loop); },
-      setKeyLock: (on) => { this.v2LiveSink.setSampleKeyLock(track, on); },
+      stop: () => { this.v2LiveSink.stopDeckSample(track, deck); },
+      setRate: (rate) => { this.v2LiveSink.setSampleRate(track, rate, deck); },
+      setLoop: (loop) => { this.v2LiveSink.setSampleLoop(track, loop, deck); },
+      setKeyLock: (on) => { this.v2LiveSink.setSampleKeyLock(track, on, deck); },
     };
   }
 
@@ -1877,7 +1880,7 @@ class AudioEngine {
     this.deckBindings[side] = { track, buffer };
     // Erst die Stimme (stoppt die alte), dann laden: die Lade-Meldung an die
     // Oberfläche sieht so schon ein abspielbares Deck.
-    deck.setVoice(this.makeDeckVoice(track));
+    deck.setVoice(this.makeDeckVoice(track, side));
     void deck.loadSample(buffer, track);
     return true;
   }

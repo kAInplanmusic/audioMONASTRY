@@ -515,26 +515,30 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'sample-trigger':
           if (msg.channel) {
-            this.engine.triggerSample(msg.channel, { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd });
+            const opts = { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd };
+            if (typeof msg.deck === 'number') this.engine.triggerDeck(msg.deck, msg.channel, opts);
+            else this.engine.triggerSample(msg.channel, opts);
           }
           break;
         case 'sample-stop':
-          if (msg.channel) this.engine.stopSample(msg.channel);
+          if (typeof msg.deck === 'number') this.engine.stopDeck(msg.deck);
+          else if (msg.channel) this.engine.stopSample(msg.channel);
           break;
         case 'sample-rate':
-          if (msg.channel && typeof msg.rate === 'number') this.engine.setSampleRate(msg.channel, msg.rate);
+          if (typeof msg.rate !== 'number') break;
+          if (typeof msg.deck === 'number') this.engine.setDeckRate(msg.deck, msg.rate);
+          else if (msg.channel) this.engine.setSampleRate(msg.channel, msg.rate);
           break;
         case 'sample-keylock':
-          if (msg.channel) this.engine.setSampleKeyLock(msg.channel, msg.keyLock === true);
+          if (typeof msg.deck === 'number') this.engine.setDeckKeyLock(msg.deck, msg.keyLock === true);
+          else if (msg.channel) this.engine.setSampleKeyLock(msg.channel, msg.keyLock === true);
           break;
-        case 'sample-loop':
-          if (msg.channel) {
-            this.engine.setSampleLoop(
-              msg.channel,
-              typeof msg.loopStart === 'number' && typeof msg.loopEnd === 'number' ? { start: msg.loopStart, end: msg.loopEnd } : null,
-            );
-          }
+        case 'sample-loop': {
+          const loop = typeof msg.loopStart === 'number' && typeof msg.loopEnd === 'number' ? { start: msg.loopStart, end: msg.loopEnd } : null;
+          if (typeof msg.deck === 'number') this.engine.setDeckLoop(msg.deck, loop);
+          else if (msg.channel) this.engine.setSampleLoop(msg.channel, loop);
           break;
+        }
         case 'synth-source':
           if (msg.channel && typeof msg.freq === 'number') {
             this.engine.setSynthSource(msg.channel, {
