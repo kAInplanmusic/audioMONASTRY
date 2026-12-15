@@ -95,6 +95,12 @@ export class BackendMainProcessors {
     }
     return result;
   }
+  /** J4: DSP-Cutoff gleitet 5 ms (log.), sonst 10-Hz-Stufen bei Automation hörbar. */
+  private makeDsp(id: string): DspFilterNode {
+    const node = new DspFilterNode(`backend-dsp-${id}`);
+    node.cutoffGlideSamples = Math.max(1, Math.round(this.sampleRate * 0.005));
+    return node;
+  }
   lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [] };
   /** R18: True-Peak Lookahead Limiter (inactive by default, transparent bypass). */
   private limiter?: MasteringDynamics;
@@ -134,7 +140,7 @@ export class BackendMainProcessors {
         if (plugin === 'effect') this.effect = new EffectNode('backend-effect');
         if (plugin === 'eq') this.masterEq = new ParametricEqNode('backend-master-eq', MASTER_EQ_SPECS);
         if (plugin === 'dsp') {
-          for (const [id, pair] of this.perSource) pair.dsp = new DspFilterNode(`backend-dsp-${id}`);
+          for (const [id, pair] of this.perSource) pair.dsp = this.makeDsp(id);
         }
         if (previous) { previous.active = active; previous.epoch = epoch; } else this.signatures.set(plugin, { active, epoch });
       }
@@ -170,7 +176,7 @@ export class BackendMainProcessors {
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
-        pair = { dsp: new DspFilterNode(`backend-dsp-${id}`), filter: new SmoothedSwitchFilter(this.sampleRate) };
+        pair = { dsp: this.makeDsp(id), filter: new SmoothedSwitchFilter(this.sampleRate) };
         this.perSource.set(id, pair);
       }
       let channels = this.sourceScratch.get(id);
@@ -203,12 +209,13 @@ export class BackendMainProcessors {
       const pan = number(settings.pan, 0, -1, 1);
       const gains = this.ramp(`gain:${id}`, gain, n), pans = this.ramp(`pan:${id}`, pan, n);
       const fxs = this.ramp(`send:${id}`, Math.min(1, number(settings.sendEffect, 0, 0, 1) + number(settings.deskSend, 0, 0, 1) * deskSendLevel), n);
-      const spatial = number(settings.sendSpatial, 0, 0, 1);
+      // J4: Spatial-Send ebenfalls 5 ms gerampt (Automation in 10-Hz-Schritten).
+      const spatial = this.ramp(`spatialSend:${id}`, number(settings.sendSpatial, 0, 0, 1), n);
       for (let i = 0; i < n; i++) {
         const l = channels[0][i] * gains[i] * panGainLeft(pans[i]), r = channels[1][i] * gains[i] * panGainRight(pans[i]);
         dry[0][i] += l; dry[1][i] += r;
         effectBus[0][i] += l * fxs[i]; effectBus[1][i] += r * fxs[i];
-        spatialBus[0][i] += l * spatial; spatialBus[1][i] += r * spatial;
+        spatialBus[0][i] += l * spatial[i]; spatialBus[1][i] += r * spatial[i];
       }
     }
     stages.mixer.outputEnergy = energy(dry);
@@ -230,9 +237,12 @@ export class BackendMainProcessors {
     const spatial = snapshot.spatial ?? this.lastConfigs.get('spatial');
     const spatialWet = this.ramp('spatial:active', snapshot.spatial?.active ? 1 : 0, n);
     if (spatial && (spatial.active || spatialWet.some(value => value > 0))) {
-      const pan = number(spatial.parameters.pan, 0, -1, 1), width = number(spatial.parameters.width, 1, 0, 2);
+      // J4: Pan/Breite 5 ms gerampt (vorher Blockstufen).
+      const pans = this.ramp('spatial:pan', number(spatial.parameters.pan, 0, -1, 1), n);
+      const widths = this.ramp('spatial:width', number(spatial.parameters.width, 1, 0, 2), n);
       let outputEnergy = 0, returnEnergy = 0;
       for (let i = 0; i < n; i++) {
+        const pan = pans[i], width = widths[i];
         const l = spatialBus[0][i], r = spatialBus[1][i], mid = (l + r) / 2, side = (l - r) * width / 2;
         const outL = (mid + side) * (pan > 0 ? 1 - pan : 1), outR = (mid - side) * (pan < 0 ? 1 + pan : 1);
         outputEnergy += outL * outL + outR * outR;

@@ -26,8 +26,10 @@
  * Reines Modul ohne DOM/Socket, testbar.
  */
 import { sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
+import { AUTOMATION_MAX_ARRAY_ITEMS } from './captureAutomation';
 import { AUTOMATION_SECTION, laneTimeAt, playbackMeta, timelineFromSettings } from './automationSession';
 
+export { AUTOMATION_MAX_ARRAY_ITEMS };
 export const AUTOMATION_TICK_MS = 20;
 export const AUTOMATION_SEND_INTERVAL_MS = 100;
 export const AUTOMATION_SMOOTHING_MS = 30;
@@ -55,27 +57,44 @@ export interface AutomationPlaybackOptions {
 const EPS = 1e-6;
 const isObj = (v: unknown): v is Settings => !!v && typeof v === 'object' && !Array.isArray(v);
 
+const INDEX_RE = /^(0|[1-9]\d?)$/;
+
+/**
+ * Listen-Element per Index-Segment (`desk.channels.3.fader`). Nur kurze Listen
+ * (≤ `AUTOMATION_MAX_ARRAY_ITEMS`) und vorhandene Elemente; der gespeicherte
+ * Stand behält seine Form (Liste bleibt Liste).
+ */
+const childOf = (cur: unknown, key: string): unknown => {
+  if (Array.isArray(cur)) {
+    if (cur.length > AUTOMATION_MAX_ARRAY_ITEMS || !INDEX_RE.test(key)) return undefined;
+    return cur[Number(key)];
+  }
+  return isObj(cur) ? cur[key] : undefined;
+};
+
 export function readPath(settings: unknown, path: string): number | null {
   let cur: unknown = settings;
   for (const key of path.split('.')) {
-    if (!isObj(cur)) return null;
-    cur = cur[key];
+    cur = childOf(cur, key);
+    if (cur === undefined) return null;
   }
   return typeof cur === 'number' && Number.isFinite(cur) ? cur : null;
 }
 
-/** Kopie mit neuem Zahlenwert; nur bestehende Zahlenblätter werden ersetzt. */
+/** Kopie mit neuem Zahlenwert; nur bestehende Zahlenblätter werden ersetzt (auch in kurzen Listen). */
 export function writePath(settings: Settings, path: string, value: number): Settings | null {
   const keys = path.split('.');
   if (readPath(settings, path) === null) return null;
   const root: Settings = { ...settings };
-  let cur = root;
+  let cur: Settings | unknown[] = root;
   for (let i = 0; i < keys.length - 1; i += 1) {
-    const next = { ...(cur[keys[i]] as Settings) };
-    cur[keys[i]] = next;
-    cur = next;
+    const child = childOf(cur, keys[i]);
+    const copy: Settings | unknown[] = Array.isArray(child) ? child.slice() : { ...(child as Settings) };
+    if (Array.isArray(cur)) cur[Number(keys[i])] = copy; else cur[keys[i]] = copy;
+    cur = copy;
   }
-  cur[keys[keys.length - 1]] = value;
+  const last = keys[keys.length - 1];
+  if (Array.isArray(cur)) cur[Number(last)] = value; else cur[last] = value;
   return root;
 }
 

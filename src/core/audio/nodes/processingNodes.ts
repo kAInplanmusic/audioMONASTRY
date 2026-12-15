@@ -446,6 +446,9 @@ const DSP_COEFF_INTERVAL_MASK = 15;
 
 export class DspFilterNode extends BaseNode implements AutomatableV2Node {
   readonly cutoff: AudioParameter;
+  /** Cutoff-Gleitlänge in Samples (0 = aus, Standard); Backend-Main setzt 5 ms. */
+  cutoffGlideSamples = 0;
+  private glideCutoff = Number.NaN;
   readonly resonance: AudioParameter;
   readonly depth: AudioParameter;
   readonly drive: AudioParameter;
@@ -535,7 +538,16 @@ export class DspFilterNode extends BaseNode implements AutomatableV2Node {
     }
 
     let lastCutoff = -1;
+    // Opt-in Cutoff-Gleiten (Backend-Main): log. Rampe vom zuletzt wirksamen
+    // Wert zum neuen über `cutoffGlideSamples`; 0 = bisheriges Verhalten.
+    const glide = this.cutoffGlideSamples;
+    if (glide <= 0 || !(this.glideCutoff > 0)) this.glideCutoff = baseCutoff;
+    const glideTarget = Math.log(baseCutoff);
+    let glideLog = Math.log(this.glideCutoff);
+    const glideStep = glide > 0 ? (glideTarget - glideLog) / glide : 0;
+    let glideLeft = glide > 0 && Math.abs(glideTarget - glideLog) > 1e-9 ? glide : 0;
     for (let i = 0; i < len; i++) {
+      if (glideLeft > 0) { glideLog = --glideLeft === 0 ? glideTarget : glideLog + glideStep; }
       let mono = 0;
       for (let ch = 0; ch < input.length; ch++) {
         const inCh = input[ch];
@@ -549,7 +561,8 @@ export class DspFilterNode extends BaseNode implements AutomatableV2Node {
       // läuft weiter pro Sample) und in den vorhandenen Satz geschrieben – vorher
       // pro Sample mit neuem Array. Bei statischer Hüllkurve identisch (Sample 0).
       if ((i & DSP_COEFF_INTERVAL_MASK) === 0) {
-        const modCutoff = Math.min(sr / 2 - 1, Math.max(20, baseCutoff + depth * this.env * 4000));
+        const base = glide > 0 ? Math.exp(glideLog) : baseCutoff;
+        const modCutoff = Math.min(sr / 2 - 1, Math.max(20, base + depth * this.env * 4000));
         if (Math.abs(modCutoff - lastCutoff) > 0.1) {
           lastCutoff = modCutoff;
           computeBiquadCoefficients('lowpass', modCutoff, 0, q, sr, this.lowpassCoeffs);
@@ -567,12 +580,14 @@ export class DspFilterNode extends BaseNode implements AutomatableV2Node {
         out[ch][i] = Number.isFinite(s) ? s : 0;
       }
     }
+    if (glide > 0) this.glideCutoff = Math.exp(glideLog);
     this.outputs[0].buffer = out;
   }
 
   reset(): void {
     for (const state of this.lowpassStates) state?.reset();
     this.env = 0;
+    this.glideCutoff = Number.NaN;
     this.oversampler.reset();
     this.oversamplingActive = false;
     this.outputs[0].buffer = null;

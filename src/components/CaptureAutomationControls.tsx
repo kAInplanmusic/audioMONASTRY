@@ -4,7 +4,7 @@ import { flushPluginSettings, isPluginSettingsHolder, readPluginSettings, writeP
 import { masterClock } from '../core/clock/MonastryMasterClock';
 import { SHARED_CLOCK_SECTION, localToServerMs, parseSharedClock, sharedClockPosition } from '../core/audio/live/sharedTransportClock';
 import {
-  AUTOMATION_SECTION, captureRangeToSteps, playbackMeta, setLaneEnabled, timelineFromSettings, captureRejectionMessage, mergeCapturedLane, numericParameterPaths, type CaptureRange,
+  AUTOMATION_SECTION, captureRangeToSteps, playbackMeta, setLaneEnabled, timelineFromSettings, captureRejectionMessage, mergeCapturedLane, numericParameterPaths, parameterPathLabel, type CaptureRange,
 } from '../core/automation/automationSession';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
@@ -30,7 +30,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
         const section = mergeCapturedLane(readPluginSettings(pluginId), msg.lane, Number(msg.startStep), { timeBase: msg.timeBase, bpm: msg.bpm });
         writePluginSettings(pluginId, section, { section: AUTOMATION_SECTION });
         flushPluginSettings(pluginId);
-        setMessage(`Automation für „${String(msg.lane.parameterId)}“ übernommen (${msg.lane.points?.length ?? 0} Punkte).`);
+        setMessage(`Automation für „${parameterPathLabel(String(msg.lane.parameterId))}“ übernommen (${msg.lane.points?.length ?? 0} Punkte).`);
       } catch {
         setMessage('Automation konnte nicht übernommen werden.');
       }
@@ -81,7 +81,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
       {open && (
         <span role="group" aria-label={`${name} Automation-Bereich`}>
           <select aria-label="Parameter" value={path || params[0] || ''} onChange={(e) => setPath(e.target.value)}>
-            {params.map((p) => <option key={p} value={p}>{p}</option>)}
+            {params.map((p) => <option key={p} value={p}>{parameterPathLabel(p)}</option>)}
           </select>
           <select aria-label="Bereich" value={rangeKind} onChange={(e) => setRangeKind(e.target.value as typeof rangeKind)}>
             <option value="1">letzter Takt</option>
@@ -101,7 +101,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
             <label key={l.id}>
               <input type="checkbox" checked={meta[l.id]?.enabled !== false}
                 onChange={(e) => toggleLane(l.id, e.target.checked)} />
-              {` Lane ${l.parameterId}`}
+              {` Lane ${parameterPathLabel(l.parameterId)}`}
             </label>
           ))}
         </span>

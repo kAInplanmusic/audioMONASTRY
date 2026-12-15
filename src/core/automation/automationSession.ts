@@ -22,7 +22,7 @@
  */
 import { AutomationTimeline, type AutomationLane, type AutomationCurve } from '../audio/state/automationTimeline';
 import { barLengthSixteenths } from '../audio/live/meter';
-import { importCapturedLane, STEPS_PER_BAR, CAPTURE_MAX_DEPTH } from './captureAutomation';
+import { importCapturedLane, STEPS_PER_BAR, CAPTURE_MAX_DEPTH, AUTOMATION_MAX_ARRAY_ITEMS } from './captureAutomation';
 
 export const AUTOMATION_SECTION = 'automation';
 export const MAX_SESSION_LANES = 32;
@@ -166,7 +166,14 @@ export function numericParameterPaths(settings: unknown): string[] {
   const walk = (v: unknown, path: string, depth: number): void => {
     if (out.length >= 200) return;
     if (fin(v)) { if (path) out.push(path); return; }
-    if (!isObj(v) || depth >= CAPTURE_MAX_DEPTH) return;
+    if (depth >= CAPTURE_MAX_DEPTH) return;
+    if (Array.isArray(v)) {
+      // Kurze Listen (Pult-Kanalzüge) per Index, gleiche Pfade wie der Capture-Ring.
+      if (v.length > AUTOMATION_MAX_ARRAY_ITEMS) return;
+      v.forEach((item, i) => walk(item, path ? `${path}.${i}` : String(i), depth + 1));
+      return;
+    }
+    if (!isObj(v)) return;
     for (const key of Object.keys(v)) {
       if (key.includes('::') || key.includes('.')) continue;
       if (depth === 0 && (key === AUTOMATION_SECTION || key === 'clock')) continue;
@@ -175,6 +182,17 @@ export function numericParameterPaths(settings: unknown): string[] {
   };
   walk(settings, '', 0);
   return out;
+}
+
+/**
+ * Lesbarer Name eines Parameterpfads: Listen-Index (0-basiert im Pfad) wird
+ * 1-basiert angezeigt, Pult-Kanalzüge als „Kanal N“ (`desk.channels.3.fader`
+ * → „Kanal 4 · fader“). Der gespeicherte Pfad bleibt unverändert.
+ */
+export function parameterPathLabel(path: string): string {
+  const m = /^desk\.channels\.(\d+)\.(.+)$/.exec(path);
+  if (m) return `Kanal ${Number(m[1]) + 1} · ${m[2]}`;
+  return path.split('.').map((k) => (/^\d+$/.test(k) ? `#${Number(k) + 1}` : k)).join('.');
 }
 
 export type CaptureRange = { kind: 'last'; bars: 1 | 2 | 4 | 8 } | { kind: 'bars'; fromBar: number; toBar: number };
