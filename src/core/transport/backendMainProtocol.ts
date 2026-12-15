@@ -5,7 +5,7 @@ export const BACKEND_MAIN_RATES = [48000, 96000, 192000] as const;
 export type BackendMainRate = typeof BACKEND_MAIN_RATES[number];
 export type BackendMainRole = 'contributor' | 'pa' | 'monitor';
 export interface BackendMainReady { type: 'ready'; sampleRate: BackendMainRate; channels: 2; format: 's24le'; frame: number }
-export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; /** Optional (seit I1): Server-Wanduhr (ms, Date.now-Basis) des Frames `startFrame`, aus dem Frame-Uhr-Anker des Mixers; fehlt bei älteren Servern. */ serverMs?: number; /** TODO 3.1: fehlende Samples je Quelle in diesem Block. */ missingByTrack?: Record<string, number> }
+export interface BackendMainChunk { type: 'chunk'; sequence: number; startFrame: number; frames: number; sampleRate: BackendMainRate; format: 'flac' | 's24le'; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; /** Optional (seit I1): Server-Wanduhr (ms, Date.now-Basis) des Frames `startFrame`, aus dem Frame-Uhr-Anker des Mixers; fehlt bei älteren Servern. */ serverMs?: number; /** TODO 3.1: fehlende Samples je Quelle in diesem Block. */ missingByTrack?: Record<string, number>; /** TODO 3.5: kleinster Vorlauf-Rest je Quelle bei Ankunft im Mixer (Frames, gemessen). */ leadByTrack?: Record<string, number> }
 
 /** I1: Server-Wanduhr eines Mixer-Frames aus dem festen Anker (Wanduhr bei Frame 0), nicht "jetzt beim Senden". */
 export function backendMainFrameServerMs(anchorWallMs: number, frame: number, sampleRate: number): number {
