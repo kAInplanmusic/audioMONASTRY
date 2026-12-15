@@ -55,6 +55,7 @@ import { LatencyHistogram } from './src/core/observability/latencyHistogram';
 import { createSessionRuntime, DEFAULT_PLUGIN_LOCK_TTL_MS } from './server/sessionRuntime.ts';
 import { createRealtimeHub, type RealtimeHub } from './server/realtime.ts';
 import { createFleetWiring } from './server/fleetWiring.ts';
+import { initAiStartModeFromEnv } from './src/core/ai/orchestrator/aiStartMode';
 import { resolveRateLimitIdentity, resolveTrustedCostIdentity, SESSION_IDENTITY_HEADER } from './server/rateLimitKeys.ts';
 import { buildCspPolicy, buildReportingHeaders, CSP_REPORT_PATH } from './server/csp.ts';
 import { buildCrossOriginIsolationHeaders } from './server/crossOriginIsolation.ts';
@@ -786,6 +787,11 @@ const killSwitchOn = isKillSwitchActive(process.env);
 // FLEET-P1-001: Socket.io laeuft im Wartungszustand weiter - ohne diesen Hook
 // wuerde ein Session-Start trotzdem Pods wecken.
 setPodWakeKillSwitch(() => killSwitchOn);
+// S2-U: Startmodus der KI (AI_START_MODE=simulation|on). "simulation" ruft Vast nie
+// auf; "on" prüft Schlüssel und Guthaben fail-closed, sonst bleibt AI aus.
+void initAiStartModeFromEnv().then((started) => {
+  if (started.startMode) console.log(`[ai-start] ${started.startMode}: ${started.message}`);
+});
 // FLEET-P1-012: Auto-Stop der Pods – erst Session-Checkpoint (Persistenz +
 // geprüfter Snapshot), dann Terminate; Fehler gehen über die bestehende
 // Alarmzustellung (kritisch → auch im Ruhe-Modus sofort).

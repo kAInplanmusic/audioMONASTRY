@@ -47,6 +47,8 @@ import {
 } from '../visionArtifacts.ts';
 import { fetchVisualStyleRanking, insertVisualFeedback } from '../cloudAutomation.ts';
 import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrator/fleetWake';
+import { aiStartModeStatus } from '../../src/core/ai/orchestrator/aiStartMode';
+import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
 import { aiLogger } from '../../src/core/ai/orchestrator/aiLogger';
 import {
@@ -246,7 +248,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     'llm', 'tts', 'sing', 'song', 'stem.separate',
     'gui.execute', 'audio.master', 'audio.upsample',
     'audio.classify', 'audio.transcribe', 'audio.embed',
-    'audio.analyze', 'audio.generate', 'multimodal',
+    'audio.analyze', 'audio.generate',
   ]);
 
   /** Task muss aus der zulässigen AiTask-Menge stammen (kein freies Routing). */
@@ -735,6 +737,10 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
 
     const safeTask = task as AiTask;
     const safeModel = model;
+    const disabledReason = disabledTaskReason(safeTask);
+    if (disabledReason) {
+      return res.status(422).json({ error: 'task disabled', task: safeTask, message: disabledReason });
+    }
     if (!isValidAiTask(safeTask)) {
       return res.status(422).json({ error: 'unknown task', task: safeTask.slice(0, 80) });
     }
@@ -893,7 +899,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // `on-no-visuals` sperrt die Visual-Rollen, `on-with-visuals` erlaubt sie bei
   // Abruf. Quelle des Defaults ist `AI_MODE` (siehe aiGate.ts).
   app.get('/api/ai/mode', (_req, res) => {
-    return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), budget: budgetSnapshot() });
+    return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), startMode: aiStartModeStatus(), budget: budgetSnapshot() });
   });
 
   app.post('/api/ai/mode', (req, res) => {
@@ -908,7 +914,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     if (previous !== mode) {
       console.log(`[ai-mode] ${previous} -> ${mode} (Quelle: ${parsed.data.source ?? 'api'})`);
     }
-    return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), budget: budgetSnapshot() });
+    return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), startMode: aiStartModeStatus(), budget: budgetSnapshot() });
   });
 
   // --- Budget-Prüfung (INFRA-FEAT-003) --------------------------------------

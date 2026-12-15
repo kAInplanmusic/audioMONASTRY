@@ -634,6 +634,8 @@ Authorization: Bearer <RP_AGENT_KEY|RP_API_KEY|RUNPOD_API_KEY>
 | `AI_COST_*` | `AI_COST_*_USD_PER_HOUR` u. a. | rollenabhängig | costTracker.ts | nein |
 | `AI_CB_FAILURE_THRESHOLD` / `AI_CB_RESET_MS` | `AI_CB_*` | 5 / 30000 | circuitBreaker.ts | nein |
 | `AI_MAX_VRAM` | `AI_MAX_VRAM` | 80 | modelManager.ts | nein |
+| `AI_START_MODE` | `AI_START_MODE` | – (Verhalten aus `AI_MODE`) | aiStartMode.ts: `simulation` (CPU-Fallback, nie Vast, Status `degraded`) oder `on` (nur mit `VAST_API_KEY` + Guthaben, fail-closed) | nein |
+| `AI_MIN_VAST_CREDIT_USD` | `AI_MIN_VAST_CREDIT_USD` | 10 | aiStartMode.ts (Mindestguthaben für „AI on“) | nein |
 
 ### 6. Python-AI-Runtime (services/audiomonastry-ai-runtime)
 

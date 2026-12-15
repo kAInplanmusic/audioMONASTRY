@@ -1,0 +1,164 @@
+{
+  "schemaVersion": 1,
+  "$comment": "Status je Vast-Rolle (TODO.md Abschnitt 4, 0.7). Definition of Done D1-D6 und Statusleiter in SSOT.md (Kapitel Flotte). Rollen muessen exakt deploy/gpu/pod-fleet.json (pods[].role + visPod.role) entsprechen (tests/fleetStatusFile.test.ts). Nur belegte Ergebnisse eintragen; ohne Beleg bleibt eine Stufe 'nicht erreicht'.",
+  "statusLadder": [
+    "PLANNED",
+    "BUILD_READY",
+    "GPU_VERIFIED",
+    "APP_CONNECTED",
+    "PRODUCTION_READY"
+  ],
+  "roles": [
+    {
+      "role": "brain",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-brain-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "ears",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-ears-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "voice",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-voice-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "music",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804; teilt das Image mit voice (Audit-ID R5-IMAGE-voice-2509042c9d52)"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "studio",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-studio-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "audio-brain",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-audio-brain-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "song",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-song-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        }
+      ]
+    },
+    {
+      "role": "vis",
+      "status": "BUILD_READY",
+      "checks": [
+        {
+          "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
+          "result": "erreicht",
+          "date": "2026-11-13",
+          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-vis-2509042c9d52"
+        },
+        {
+          "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "nicht erreicht",
+          "date": "2026-12-15",
+          "evidence": "kein App-Code ruft /visual/* auf (TODO.md Abschnitt 4, 3.4)"
+        }
+      ]
+    }
+  ],
+  "$commentEvidence": "BUILD_READY-Belege beziehen sich auf den Runde5-Quellstand; TODO.md Abschnitt 4 verlangt einen Neubau mit Attestierung (neue Dateien im Image-Kontext) vor jeder Provisionierung."
+}

@@ -18,6 +18,42 @@
 import { GPU_ROLE_IDS, endpointNameForRole, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { aiLogger } from './aiLogger';
 import type { AiTask } from './types';
+import podFleet from '../../../../deploy/gpu/pod-fleet.json';
+
+/**
+ * Vorladelisten kommen aus EINER Quelle: `deploy/gpu/pod-fleet.json`
+ * (`pods[].models` je `aiRole`). Diese Tabelle sagt nur, welche Pod-`aiRole`s
+ * eine logische GPU-Rolle abdecken. Rollen ohne Pod (Visual-Rollen, seit
+ * 2026-11-13 entfernt) haben keine Vorladeliste.
+ */
+export const GPU_ROLE_POD_AI_ROLES: Readonly<Record<GpuRoleId, readonly string[]>> = {
+  brain: ['brain', 'executor'],
+  ears: ['ears'],
+  voiceGen: ['voiceGen'],
+  music: ['music'],
+  imageHq: [],
+  videoReal: [],
+  videoAbstract: [],
+  orchestrator: ['executor'],
+};
+
+interface FleetPodSpec { aiRole?: string; models?: readonly string[] }
+
+/** Modelle der Pods mit den angegebenen `aiRole`s (Reihenfolge der Tabelle, ohne Dubletten). */
+export function preloadFromPodFleet(
+  aiRoles: readonly string[],
+  pods: readonly FleetPodSpec[] = (podFleet as { pods: FleetPodSpec[] }).pods,
+): string[] {
+  const out: string[] = [];
+  for (const aiRole of aiRoles) {
+    const pod = pods.find((entry) => entry.aiRole === aiRole);
+    if (!pod) throw new Error(`pod-fleet.json: keine Pod-Rolle mit aiRole '${aiRole}'`);
+    for (const model of pod.models ?? []) if (!out.includes(model)) out.push(model);
+  }
+  return out;
+}
+
+const preloadFor = (role: GpuRoleId): readonly string[] => preloadFromPodFleet(GPU_ROLE_POD_AI_ROLES[role]);
 
 /** Vollständige Beschreibung einer Flotten-Rolle. */
 export interface GpuRoleDefinition {
@@ -69,7 +105,7 @@ export interface GpuRoleDefinition {
 }
 
 /**
- * Task-Mengen sind disjunkt. `llm`/`nlu` gehören dem Gehirn, `audio.*` den
+ * Task-Mengen sind disjunkt. `llm` gehört dem Gehirn, `audio.*` den
  * Ohren, Erzeugung/Trennung der Voice-/Generierungs-Rolle.
  */
 export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
@@ -82,12 +118,11 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     gpuCount: 1,
     vramBudgetGb: 48,
     idleTimeoutSeconds: 15,
-    tasks: ['llm', 'nlu', 'gui.execute'],
+    tasks: ['llm', 'gui.execute'],
     warmupMode: 'task',
-    // Vast-A40-SSOT: zwei gepinnte Brain-Gewichte, zusammen 29GB.
-    preload: ['qwen3-30b-a3b-awq', 'qwen3-4b'],
-    brainModel: 'qwen3-30b-a3b-awq',
-    executorModel: 'qwen3-4b',
+    preload: preloadFor('brain'),
+    brainModel: preloadFromPodFleet(['brain'])[0],
+    executorModel: preloadFromPodFleet(['executor'])[0],
   },
   ears: {
     role: 'ears',
@@ -105,20 +140,9 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
       'audio.analyze',
       'audio.diarize',
       'audio.understand',
-      'multimodal',
     ],
     warmupMode: 'task',
-    // Full-Preload (Plan Instanz 2): alle sieben Analyse-Modelle sind fest
-    // resident (~26 GB + 6 GB Puffer). Kein on-demand-Nachladen.
-    preload: [
-      'whisper-large-v3',
-      'clap-music',
-      'mert-v2-330m',
-      'qwen2-audio-7b',
-      'pyannote-diarization',
-      'ast-audioset',
-      'essentia',
-    ],
+    preload: preloadFor('ears'),
   },
   voiceGen: {
     role: 'voiceGen',
@@ -131,8 +155,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     idleTimeoutSeconds: 120,
     tasks: ['tts', 'audio.generate', 'stem.separate', 'audio.master', 'audio.upsample'],
     warmupMode: 'task',
-    // Vast-A40-SSOT: alle sechs ausgewählten voice-Gewichte resident.
-    preload: ['qwen3-tts-17b', 'qwen3-tts-voicedesign', 'qwen3-tts-06b-base', 'moss-soundeffect-v2.0', 'acestep-v15-xl-base', 'acestep-v15-shared'],
+    preload: preloadFor('voiceGen'),
   },
   music: {
     role: 'music',
@@ -147,18 +170,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     // Vorgefertigter ACE-Step-ComfyUI-Worker (Hub): kennt unseren `warmup`-Task
     // nicht, wird nur per workersMin geweckt.
     warmupMode: 'endpoint',
-    // XL-SFT und XL-Turbo teilen Tokenizer/VAE und bleiben zusammen mit dem
-    // 4B-LM-Planer resident. Betreiber-Entscheid 2026-10-12: xl-base gehoert
-    // zu RP4 (voice, LEGO) und ist nicht mehr im Preload dieser Rolle.
-    preload: [
-      'acestep-v15-xl-sft',
-      'acestep-v15-xl-turbo',
-      'acestep-5hz-lm-4b',
-      // bark-small ist aus dem Zielbild raus (Gesang laeuft ueber ACE-Step-Lyrics,
-      // FLEET-P1-010) - es war hier der letzte Rest des abgeloesten Wegs. An seiner
-      // Stelle steht der gemeinsame Baustein, den die XL-Modelle ohnehin brauchen.
-      'acestep-v15-shared',
-    ],
+    preload: preloadFor('music'),
   },
   imageHq: {
     role: 'imageHq',
@@ -172,18 +184,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     tasks: ['image.generate'],
     // Vorgefertigter ComfyUI-Worker: kennt unseren `warmup`-Task nicht.
     warmupMode: 'endpoint',
-    // FLUX.1-dev komprimiert (FP8, ~12 GB) + Qwen-Image (~15 GB) passen zusammen in
-    // 48 GB (~27 GB + Aufsätze); FLUX.2 [dev] (~32 GB) wurde am 2026-09-29 verworfen
-    // (kein Raum für LoRA-Training + Beispiele). ControlNet, IP-Adapter und Upscaler
-    // bleiben dauerhaft resident; der Gruppenwechsel bleibt für Trainings-Läufe.
-    preload: [
-      'flux1-dev',
-      'qwen-image-2512',
-      'controlnet-depth',
-      'controlnet-canny',
-      'ip-adapter-image',
-      'realesrgan-x4',
-    ],
+    preload: preloadFor('imageHq'),
   },
   videoReal: {
     role: 'videoReal',
@@ -199,14 +200,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     tasks: ['video.generate'],
     // Vorgefertigter Wan2.2-Worker: kennt unseren `warmup`-Task nicht.
     warmupMode: 'endpoint',
-    preload: [
-      'wan22-t2v-a14b',
-      'controlnet-depth-video',
-      'controlnet-canny-video',
-      'ip-adapter-video',
-      'rife-interpolation',
-      'realesrgan-video-x4',
-    ],
+    preload: preloadFor('videoReal'),
   },
   videoAbstract: {
     role: 'videoAbstract',
@@ -221,14 +215,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     tasks: ['video.abstract'],
     // Vorgefertigter ComfyUI-Worker: kennt unseren `warmup`-Task nicht.
     warmupMode: 'endpoint',
-    preload: [
-      'ltx-video-13b',
-      'controlnet-depth-video',
-      'controlnet-canny-video',
-      'ip-adapter-video',
-      'rife-interpolation',
-      'realesrgan-video-x4',
-    ],
+    preload: preloadFor('videoAbstract'),
   },
   orchestrator: {
     role: 'orchestrator',
@@ -241,16 +228,7 @@ export const GPU_ROLES: Record<GpuRoleId, GpuRoleDefinition> = {
     idleTimeoutSeconds: 120,
     tasks: ['agent.orchestrate'],
     warmupMode: 'task',
-    // MoA: EIN starkes + EIN schnelles Modell, beide native Qwen3 (Apache-2.0,
-    // oeffentlich, kein Repo-Code): qwen3-4b schnell fuer Classifier und
-    // Planner B, qwen3-8b stark fuer Planner A und Aggregator.
-    // Preload-VRAM 25 GB bei 48 GB Budget (6 GB Sicherheitsabstand).
-    // Muss exakt dem `preloadModels`-Satz der Rolle `orchestrator` im
-    // Python-Manifest entsprechen (Drift-Test tests/manifestRoles.test.ts).
-    preload: [
-      'qwen3-4b',
-      'qwen3-8b',
-    ],
+    preload: preloadFor('orchestrator'),
   },
 };
 
@@ -281,6 +259,22 @@ export const LONG_RUNNING_TASKS: ReadonlySet<AiTask> = new Set<AiTask>([
 /** Alle Rollen in Anzeige-Reihenfolge. */
 export const GPU_ROLE_LIST: readonly GpuRoleDefinition[] = GPU_ROLE_IDS.map((id) => GPU_ROLES[id]);
 
+/**
+ * Aufgaben ohne Runtime-Handler auf der Flotte (TODO.md Abschnitt 4, Phase 3):
+ * kein Pod-Image bedient sie, und kein App-Pfad sendet sie. Sie sind deshalb aus
+ * der Freigabe genommen (fail-closed) statt still auf eine Rolle zu laufen, die
+ * sie nicht versteht.
+ */
+export const DISABLED_AI_TASKS: Readonly<Partial<Record<AiTask, string>>> = {
+  nlu: "Aufgabe 'nlu' ist nicht freigegeben: kein Pod der KI-Flotte hat dafür einen Handler (für Sprachverständnis 'llm' verwenden).",
+  multimodal: "Aufgabe 'multimodal' ist nicht freigegeben: kein Pod der KI-Flotte hat dafür einen Handler (für Audio-Verständnis 'audio.understand' verwenden).",
+};
+
+/** Klartext-Sperrgrund, wenn der Task aus der Freigabe genommen ist, sonst null. */
+export function disabledTaskReason(task: string): string | null {
+  return (DISABLED_AI_TASKS as Record<string, string | undefined>)[task] ?? null;
+}
+
 /** Zuständige Rolle für einen Task (oder null, wenn keiner Rolle zugeordnet). */
 export function roleForTask(task: AiTask): GpuRoleId | null {
   for (const role of GPU_ROLE_LIST) {
@@ -291,6 +285,8 @@ export function roleForTask(task: AiTask): GpuRoleId | null {
 
 /** Definitionsgemäß zuständige Rolle; wirft, wenn der Task unbekannt ist. */
 export function requireRoleForTask(task: AiTask): GpuRoleDefinition {
+  const disabled = disabledTaskReason(task);
+  if (disabled) throw new Error(disabled);
   const role = roleForTask(task);
   if (!role) throw new Error(`kein GPU-Rollen-Endpoint für Task ${task}`);
   return GPU_ROLES[role];

@@ -180,6 +180,15 @@ export function isPseudoGpuFallback(): boolean {
 }
 
 /**
+ * true nur in den echten GPU-Modi ("AI on"). In "AI simulation" (pseudo-gpu)
+ * und bei "AI aus" darf kein Vast-Aufruf (Start, Wake, Warmup) passieren.
+ */
+export function isGpuTrafficAllowed(): boolean {
+  const current = getAiOperatingMode();
+  return current === 'on-no-visuals' || current === 'on-with-visuals';
+}
+
+/**
  * INFRA-AI-005: Qualitätsstufe der Modellwahl, gesteuert über die Einstellung.
  *
  *   standard - aiMONK = AUTO_AI bzw. on-no-visuals oder pseudo-gpu: schnelle/guenstige
