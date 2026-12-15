@@ -21,7 +21,7 @@ import type { StemCaptureData } from './stemCaptureRing';
 import { buildSmf, type SmfNoteEvent } from '../../utils/smfWriter';
 import { encodeFlacOnServer } from '../../utils/recordingDownload';
 import type { StemPackageFile } from '../../utils/stemPackage';
-import type { CaptureEvent } from './eventCaptureLog';
+import type { CaptureMidiEvent } from './eventCaptureLog';
 
 export type StemRecordFormat = WavExportFormat | 'flac';
 
@@ -52,8 +52,8 @@ export interface StemExportInput {
   baseName?: string;
   /** Digital stille Kanäle weglassen (Standard: ja). */
   skipSilent?: boolean;
-  /** Aufgezeichnete Eingaben im Aufnahmefenster (AudioContext-Sekunden) → MIDI. */
-  events?: readonly CaptureEvent[];
+  /** Aufgezeichnete Eingaben im Aufnahmefenster (AudioContext-Sekunden) → MIDI (inkl. Note-Off/CC/Pitchbend). */
+  events?: readonly CaptureMidiEvent[];
   /** TODO 2.6 I4: Tempo-Map des Projekts (Session); leer = konstantes Tempo. */
   tempoMap?: readonly TempoChange[] | null;
   /** TODO 2.6 I4: Takt 1 (Transport-Start) in derselben Uhr wie `data.startFrame / sampleRate`. */
@@ -68,15 +68,27 @@ export interface StemExportResult {
   midiNotes: number;
 }
 
-/** Capture-Events → SMF-Events relativ zum Aufnahmestart. */
-export function stemMidiEvents(events: readonly CaptureEvent[], startSec: number, endSec: number): SmfNoteEvent[] {
+/** Capture-Events → SMF-Events relativ zum Aufnahmestart (Note-Off/CC/Pitchbend inklusive). */
+export function stemMidiEvents(events: readonly CaptureMidiEvent[], startSec: number, endSec: number): SmfNoteEvent[] {
   const out: SmfNoteEvent[] = [];
   for (const e of events) {
     if (!(e.time >= startSec && e.time <= endSec)) continue;
+    const time = e.time - startSec;
+    if ('value' in e) {
+      out.push({ time, track: e.track, type: e.kind, note: e.note, velocity: 0, value: e.value });
+      continue;
+    }
     const drum = e.kind === 'drum-pad' || e.kind === 'drum-step' || e.note < 0;
-    out.push({ time: e.time - startSec, track: e.track, note: e.note, velocity: e.velocity, drum });
+    out.push({ time, track: e.track, note: e.note, velocity: e.velocity, drum });
   }
   return out;
+}
+
+/** Anzahl der Noten (Note-On/Pads) unter den SMF-Events. */
+export function smfNoteCount(events: readonly SmfNoteEvent[]): number {
+  let n = 0;
+  for (const e of events) if ((e.type ?? 'note-on') === 'note-on') n++;
+  return n;
 }
 
 /** Baut das Stem-Paket; `null`, wenn kein Halter oder nichts aufgenommen wurde. */
@@ -114,10 +126,10 @@ export function buildStemExport(input: StemExportInput): StemExportResult | null
   if (pkg.manifest.bpm !== null) {
     const startSec = data.startFrame / data.sampleRate;
     const midi = stemMidiEvents(input.events ?? [], startSec, startSec + data.frames / data.sampleRate);
-    midiNotes = midi.length;
+    midiNotes = smfNoteCount(midi);
     const json = pkg.files.findIndex((f) => f.fileName.endsWith('.json'));
     const base = json >= 0 ? pkg.files[json].fileName.replace(/\.json$/, '') : 'audioMONASTRY-stems';
-    const smf = buildSmf({ bpm: pkg.manifest.bpm, timeSignature: pkg.manifest.timeSignature, events: midi, tempoChanges });
+    const smf = buildSmf({ bpm: pkg.manifest.bpm, timeSignature: pkg.manifest.timeSignature, events: midi, tempoChanges, endTime: data.frames / data.sampleRate });
     pkg.files.push({ fileName: `${base}.mid`, blob: new Blob([smf], { type: 'audio/midi' }) });
   }
   return { pkg, flacOnDownload: wav.substituted, midiNotes };

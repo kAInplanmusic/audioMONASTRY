@@ -19,7 +19,7 @@ import { storageGet, storageSet } from '../../utils/storage';
 let engineRef: {
   loadInstrument(id: number): Promise<void>;
   instrumentNote(note: string | number): void;
-  instrumentRelease(note?: string | number, time?: number): void;
+  instrumentRelease(note?: string | number, time?: number, captureNote?: string | number): void;
   playSynthesisInstrument(def: InstrumentDefinition, note: NoteInput, velocity?: number): void;
 } | null = null;
 
@@ -122,7 +122,9 @@ export class InstrumentBackend implements IInstrumentBackend {
    * bleibt das alte Verhalten (alle Stimmen frei).
    */
   noteOff(note?: NoteInput, time?: number): void {
-    void this.enqueue(async () => { (await getEngine()).instrumentRelease(note, time); });
+    // Capture-Log: dieselbe (transponierte) Note wie beim Note-On.
+    const captureNote = note === undefined ? undefined : this.transpose(note);
+    void this.enqueue(async () => { (await getEngine()).instrumentRelease(note, time, captureNote); });
   }
 
   /**

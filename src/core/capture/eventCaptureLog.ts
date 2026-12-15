@@ -17,6 +17,13 @@
  * Sound im selben Ring (`recordDrum`, ebenfalls ohne Allokation: die Strings
  * sind die übergebenen Referenzen).
  *
+ * TODO J3/J5: Note-Off, CC und Pitchbend liegen in einem ZWEITEN, ebenso
+ * vorallokierten Ring gleicher Kapazität (`recordNoteOff`/`recordCc`/
+ * `recordPitchBend`, `expressionBetween`). Der Hauptring, `snapshot`,
+ * `eventsBetween` und der Relay-Listener sehen davon nichts – Quantisierung,
+ * Aktiv-Erkennung und Mehrgeräte-Relay bleiben unverändert, und ein dichter
+ * CC-Strom kann keine Note-Ons aus dem Hauptring verdrängen.
+ *
  * Reine Klasse, keine Plattform-APIs.
  */
 import type { TrackType } from '../../types';
@@ -43,6 +50,27 @@ export interface CaptureEvent {
   /** Drum-Sound im Kit (nur `drum-*`; im Ring sonst ''). */
   soundId?: string;
 }
+
+/** TODO J3/J5: Ereignisse des Ausdrucks-Rings (nicht im Hauptring). */
+export type CaptureExpressionKind = 'note-off' | 'cc' | 'pitchbend';
+
+export interface CaptureExpressionEvent {
+  /** AudioContext-Zeit in Sekunden. */
+  time: number;
+  kind: CaptureExpressionKind;
+  track: TrackType;
+  /**
+   * `note-off`: MIDI-Note (`-1` = alle gehaltenen Noten der Spur, z. B.
+   * monophoner Synth ohne Notenidentität); `cc`: Controller-Nummer 0..127;
+   * `pitchbend`: immer `-1`.
+   */
+  note: number;
+  /** `cc`: 0..127; `pitchbend`: 0..16383 (8192 = Mitte); `note-off`: 0. */
+  value: number;
+}
+
+/** Alles, was der SMF-Export aus dem Log lesen kann. */
+export type CaptureMidiEvent = CaptureEvent | CaptureExpressionEvent;
 
 const CAPTURE_LOG_CAPACITY = 4096;
 /** Standard-Fenster für den Pattern-Vorschlag. */
@@ -74,6 +102,9 @@ export class EventCaptureLog {
   private head = 0; // nächster Schreibplatz
   private count = 0;
   private listener: CaptureRecordListener | null = null;
+  private readonly expr: CaptureExpressionEvent[];
+  private exprHead = 0;
+  private exprCount = 0;
 
   constructor(readonly capacity = CAPTURE_LOG_CAPACITY) {
     const cap = Math.max(1, Math.floor(capacity));
@@ -81,6 +112,68 @@ export class EventCaptureLog {
     for (let i = 0; i < cap; i++) {
       this.slots[i] = { time: 0, kind: 'trigger', track: 'channel1', note: CAPTURE_NO_NOTE, velocity: 0, kitId: '', soundId: '' };
     }
+    this.expr = new Array<CaptureExpressionEvent>(cap);
+    for (let i = 0; i < cap; i++) this.expr[i] = { time: 0, kind: 'note-off', track: 'channel1', note: CAPTURE_NO_NOTE, value: 0 };
+  }
+
+  /** Anzahl der gehaltenen Note-Off/CC/Pitchbend-Ereignisse (≤ Kapazität). */
+  get expressionSize(): number {
+    return this.exprCount;
+  }
+
+  private writeExpr(time: number, kind: CaptureExpressionKind, track: TrackType, note: number, value: number): void {
+    if (!Number.isFinite(time)) return;
+    const slot = this.expr[this.exprHead];
+    slot.time = time;
+    slot.kind = kind;
+    slot.track = track;
+    slot.note = note;
+    slot.value = value;
+    this.exprHead = (this.exprHead + 1) % this.expr.length;
+    if (this.exprCount < this.expr.length) this.exprCount++;
+  }
+
+  /** Note-Off (echte Notenlänge). `note < 0` = alle gehaltenen Noten der Spur. */
+  recordNoteOff(time: number, track: TrackType, note: number): void {
+    const n = Number.isFinite(note) && note >= 0 ? Math.min(127, Math.round(note)) : CAPTURE_NO_NOTE;
+    this.writeExpr(time, 'note-off', track, n, 0);
+  }
+
+  /** Note-Off aus einer Frequenz (Instrument-Bridges arbeiten mit Hz). */
+  recordNoteOffFreq(time: number, track: TrackType, freq: number): void {
+    this.recordNoteOff(time, track, freqToMidi(freq));
+  }
+
+  /** Control Change: Controller 0..127, Wert 0..127. */
+  recordCc(time: number, track: TrackType, controller: number, value: number): void {
+    if (!Number.isFinite(controller) || controller < 0 || controller > 127 || !Number.isFinite(value)) return;
+    this.writeExpr(time, 'cc', track, Math.round(controller), Math.max(0, Math.min(127, Math.round(value))));
+  }
+
+  /** Pitchbend 14 Bit: 0..16383, 8192 = Mitte. */
+  recordPitchBend(time: number, track: TrackType, value14: number): void {
+    if (!Number.isFinite(value14)) return;
+    this.writeExpr(time, 'pitchbend', track, CAPTURE_NO_NOTE, Math.max(0, Math.min(16383, Math.round(value14))));
+  }
+
+  /** Note-Off/CC/Pitchbend im Fenster [fromSec, toSec] chronologisch (Kopie; Allokation nur hier). */
+  expressionBetween(fromSec: number, toSec: number): CaptureExpressionEvent[] {
+    const out: CaptureExpressionEvent[] = [];
+    const cap = this.expr.length;
+    const oldest = (this.exprHead - this.exprCount + cap) % cap;
+    for (let i = 0; i < this.exprCount; i++) {
+      const e = this.expr[(oldest + i) % cap];
+      if (e.time >= fromSec && e.time <= toSec) out.push({ ...e });
+    }
+    out.sort((a, b) => a.time - b.time);
+    return out;
+  }
+
+  /** Hauptring + Ausdrucks-Ring im Fenster, chronologisch (nur für SMF-Export). */
+  midiEventsBetween(fromSec: number, toSec: number): CaptureMidiEvent[] {
+    const out: CaptureMidiEvent[] = [...this.eventsBetween(fromSec, toSec), ...this.expressionBetween(fromSec, toSec)];
+    out.sort((a, b) => a.time - b.time);
+    return out;
   }
 
   /** Anzahl der aktuell gehaltenen Events (≤ Kapazität). */
@@ -136,6 +229,8 @@ export class EventCaptureLog {
   clear(): void {
     this.head = 0;
     this.count = 0;
+    this.exprHead = 0;
+    this.exprCount = 0;
   }
 
   /**

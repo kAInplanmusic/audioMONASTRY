@@ -8,9 +8,9 @@
  * 16 Takte konstanter Länge. Reine Funktionen; die Datei geht wie jeder Take
  * in die Bibliothek (Server).
  */
-import type { CaptureEvent } from './eventCaptureLog';
+import type { CaptureMidiEvent } from './eventCaptureLog';
 import { CAPTURE_BARS } from './eventCaptureLog';
-import { stemMidiEvents } from './stemExport';
+import { smfNoteCount, stemMidiEvents } from './stemExport';
 import { buildSmf } from '../../utils/smfWriter';
 import {
   barSecondsAt, barStartSeconds, secondsToSixteenth, sixteenthToBarCount, tempoChangesInWindow, tempoSegments,
@@ -40,9 +40,9 @@ export function retroMidiWindow(opts: {
   return { startSec: Math.max(0, endSec - bars * barSecondsAt(bpm, opts.timeSignature)), endSec, startBar: null };
 }
 
-/** SMF der Eingaben im Fenster (Zeit 0 = Fensteranfang); `notes` = Anzahl Ereignisse. */
+/** SMF der Eingaben im Fenster (Zeit 0 = Fensteranfang); `notes` = Anzahl Note-Ons/Pads. Hängende Noten enden am Fensterende. */
 export function buildRetroMidi(opts: {
-  events: readonly CaptureEvent[];
+  events: readonly CaptureMidiEvent[];
   window: RetroMidiWindow;
   bpm: number;
   timeSignature: unknown;
@@ -56,7 +56,7 @@ export function buildRetroMidi(opts: {
     ? tempoChangesInWindow(tempoSegments(opts.tempoMap ?? [], bpm, opts.timeSignature), t0, w.startSec, w.endSec)
     : null;
   return {
-    smf: buildSmf({ bpm, timeSignature: timeSignatureTuple(opts.timeSignature), events: midi, tempoChanges }),
-    notes: midi.length,
+    smf: buildSmf({ bpm, timeSignature: timeSignatureTuple(opts.timeSignature), events: midi, tempoChanges, endTime: w.endSec - w.startSec }),
+    notes: smfNoteCount(midi),
   };
 }

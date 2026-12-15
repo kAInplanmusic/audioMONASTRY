@@ -110,7 +110,7 @@ import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
-import { EventCaptureLog, type CaptureEvent } from '../core/capture/eventCaptureLog';
+import { EventCaptureLog, freqToMidi, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
 import type { FrameTakeSource } from '../core/capture/frameTake';
 import { AudioCaptureTap } from '../core/capture/audioCapture';
 import { buildCaptureResult, mergeCaptureBar, type CaptureResult } from '../core/capture/captureSession';
@@ -1284,6 +1284,7 @@ class AudioEngine {
   }
 
   public sfzNoteOff(note: number): void {
+    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, this.sfz.channel, note);
     this.sfz.noteOff(note);
   }
 
@@ -2182,6 +2183,8 @@ class AudioEngine {
     this.instrumentNotes.noteOn(freq, velocity);
   }
   public noteOffWorklet() {
+    // Monophoner Pfad ohne Notenidentität: löst alle gehaltenen Noten der Spur.
+    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, 'channel8', -1);
     this.instrumentNotes.noteOff();
   }
 
@@ -2333,7 +2336,12 @@ class AudioEngine {
    * Note-Off: `note` benennt die zu lösende Note (mehrstimmig), `time` den
    * Zeitpunkt am Instrument-Synth. Ohne `note` werden alle Stimmen frei.
    */
-  public instrumentRelease(note?: string | number, time?: number) {
+  public instrumentRelease(note?: string | number, time?: number, captureNote?: string | number) {
+    // TODO J3/J5: Note-Off in den Capture-Log (Spur wie das Note-On in
+    // `playSynthesisInstrument`); ohne Note = alle gehaltenen Noten.
+    const cn = captureNote ?? note;
+    const midi = cn === undefined ? -1 : typeof cn === 'number' ? cn : freqToMidi(Tone.Frequency(cn).toFrequency());
+    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, 'channel5', midi);
     // Worklet-Pfad: Note freigeben (ADSR-Release im Audio-Thread).
     this.instrumentSynth.release(time);
     // itSynth-Stimmen kennen ihre Note – nur die angefragte Note lösen.
@@ -2618,9 +2626,12 @@ class AudioEngine {
     return out;
   }
 
-  /** TODO J5: aufgezeichnete Eingaben (Noten/Pads) im Zeitfenster [from, to] (AudioContext-Sekunden). */
-  public captureEventsBetween(fromSec: number, toSec: number): CaptureEvent[] {
-    return this.captureLog.eventsBetween(fromSec, toSec);
+  /**
+   * TODO J5/J3: aufgezeichnete Eingaben (Noten/Pads + Note-Off/CC/Pitchbend) im
+   * Zeitfenster [from, to] (AudioContext-Sekunden) – nur für den SMF-Export.
+   */
+  public captureEventsBetween(fromSec: number, toSec: number): CaptureMidiEvent[] {
+    return this.captureLog.midiEventsBetween(fromSec, toSec);
   }
 
   /** TODO J5: Stem-Abgriff beenden; ausgerichtete Kanäle + Abtastrate (oder null). */

@@ -4,9 +4,14 @@
  * Spur 0 = Tempo-Map (Tempo + Taktart), danach eine Spur je Quellkanal mit den
  * aufgezeichneten Eingaben (`EventCaptureLog`: Noten/Pads). Reine Funktion.
  *
- * Grenze: der Capture-Log kennt nur Note-On (keine Note-Off/Längen). Jede Note
- * bekommt deshalb eine feste Länge von einer Sechzehntel; Pads ohne Tonhöhe
- * (note < 0) werden als GM-Drum (36) auf MIDI-Kanal 10 geschrieben.
+ * Notenlängen (TODO J3/J5): ein Note-On endet am nächsten passenden Note-Off
+ * derselben Spur (gleiche Note, oder Note-Off ohne Note = alle gehaltenen) bzw.
+ * an einem erneuten Note-On derselben Note. Enthält eine Spur im Fenster gar
+ * kein Note-Off (Quelle liefert keines), bekommt jede Note wie bisher eine
+ * Sechzehntel. Gibt es Note-Offs, wird eine bis zum Fensterende (`endTime`)
+ * hängende Note dort geschlossen. Drums/Pads (note < 0 oder `drum`) bleiben
+ * Sechzehntel als GM-Drum (36) auf MIDI-Kanal 10. CC (0xB0) und Pitchbend
+ * (0xE0) gehen auf Kanal 1 der Spur.
  */
 import { smfClocksPerClick } from '../core/audio/live/meter';
 
@@ -17,12 +22,20 @@ export interface SmfNoteEvent {
   time: number;
   /** Spurname (z. B. Quellkanal). */
   track: string;
+  /**
+   * Ereignistyp; fehlt = `note-on` (bisheriges Verhalten). `note-off`: `note`
+   * < 0 löst alle gehaltenen Noten der Spur. `cc`: `note` = Controller,
+   * `value` 0..127. `pitchbend`: `value` 0..16383.
+   */
+  type?: 'note-on' | 'note-off' | 'cc' | 'pitchbend';
   /** MIDI-Note; < 0 = Pad ohne Tonhöhe. */
   note: number;
   /** 0..1 */
   velocity: number;
   /** Drum-Event (Kanal 10). */
   drum?: boolean;
+  /** Wert für `cc`/`pitchbend`. */
+  value?: number;
 }
 
 export interface SmfInput {
@@ -35,6 +48,8 @@ export interface SmfInput {
    * `timeSignature` konstant (bisherige Datei, bytegleich).
    */
   tempoChanges?: readonly SmfTempoChange[] | null;
+  /** Fensterende in Sekunden (wie `time`): hier werden hängende Noten geschlossen. */
+  endTime?: number | null;
 }
 
 export interface SmfTempoChange {
@@ -126,15 +141,58 @@ export function buildSmf(input: SmfInput): Uint8Array {
   const tracks: number[][] = [chunk('MTrk', tempo)];
   for (const [name, list] of byTrack) {
     const msgs: { tick: number; order: number; bytes: number[] }[] = [];
-    for (const e of list) {
+    const hasNoteOff = list.some((e) => e.type === 'note-off');
+    const endTick = typeof input.endTime === 'number' && Number.isFinite(input.endTime) && input.endTime >= 0
+      ? toTick(input.endTime)
+      : null;
+    // Gehaltene Noten dieser Spur: MIDI-Note → Tick des Note-On.
+    const open = new Map<number, number>();
+    const close = (note: number, tick: number, onTick: number): void => {
+      msgs.push({ tick: Math.max(onTick + 1, tick), order: 0, bytes: [0x80, note, 0] });
+    };
+    const sorted = list.slice().sort((a, b) => a.time - b.time
+      || (a.type === 'note-off' ? 0 : 1) - (b.type === 'note-off' ? 0 : 1));
+    for (const e of sorted) {
+      const type = e.type ?? 'note-on';
+      const tick = toTick(e.time);
+      if (type === 'cc') {
+        if (!(e.note >= 0 && e.note <= 127)) continue;
+        const v = Math.max(0, Math.min(127, Math.round(e.value ?? 0)));
+        msgs.push({ tick, order: 1, bytes: [0xb0, Math.round(e.note), v] });
+        continue;
+      }
+      if (type === 'pitchbend') {
+        const v = Math.max(0, Math.min(16383, Math.round(e.value ?? 8192)));
+        msgs.push({ tick, order: 1, bytes: [0xe0, v & 0x7f, (v >> 7) & 0x7f] });
+        continue;
+      }
+      if (type === 'note-off') {
+        if (e.drum) continue;
+        if (e.note < 0) {
+          for (const [n, on] of open) close(n, tick, on);
+          open.clear();
+        } else {
+          const n = Math.max(0, Math.min(127, Math.round(e.note)));
+          const on = open.get(n);
+          if (on !== undefined) { close(n, tick, on); open.delete(n); }
+        }
+        continue;
+      }
       const drum = e.drum || e.note < 0;
       const ch = drum ? 9 : 0;
       const note = Math.max(0, Math.min(127, e.note < 0 ? 36 : Math.round(e.note)));
       const vel = Math.max(1, Math.min(127, Math.round(e.velocity * 127)));
-      const on = toTick(e.time);
-      msgs.push({ tick: on, order: 1, bytes: [0x90 | ch, note, vel] });
-      msgs.push({ tick: on + sixteenth, order: 0, bytes: [0x80 | ch, note, 0] });
+      msgs.push({ tick, order: 2, bytes: [0x90 | ch, note, vel] });
+      if (drum || !hasNoteOff) {
+        msgs.push({ tick: tick + sixteenth, order: 0, bytes: [0x80 | ch, note, 0] });
+        continue;
+      }
+      const prev = open.get(note);
+      if (prev !== undefined) close(note, tick, prev);
+      open.set(note, tick);
     }
+    // Am Fensterende noch gehaltene Noten schließen (ohne Fensterende: eine Sechzehntel).
+    for (const [n, on] of open) close(n, endTick ?? on + sixteenth, on);
     msgs.sort((a, b) => a.tick - b.tick || a.order - b.order);
     const body: number[] = textMeta(0x03, name);
     let last = 0;
