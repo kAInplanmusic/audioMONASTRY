@@ -21,3 +21,16 @@ export async function enumerateMediaDevices(): Promise<MediaDeviceInfo[]> {
     return [];
   }
 }
+
+/** Gibt es eine Geräteliste (enumerateDevices) in diesem Browser? */
+export function hasMediaDeviceList(): boolean {
+  return typeof globalThis.navigator?.mediaDevices?.enumerateDevices === 'function';
+}
+
+/** Meldet Geräteänderungen (An-/Abstecken); gibt eine Abmeldefunktion zurück, oder null ohne Unterstützung. */
+export function onMediaDeviceChange(cb: () => void): (() => void) | null {
+  const md = globalThis.navigator?.mediaDevices;
+  if (!md || typeof md.addEventListener !== 'function') return null;
+  md.addEventListener('devicechange', cb);
+  return () => md.removeEventListener('devicechange', cb);
+}

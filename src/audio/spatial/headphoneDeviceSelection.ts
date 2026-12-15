@@ -9,6 +9,8 @@
  * - Verschwindet das gewählte Gerät (`devicechange`), fällt die Auswahl auf
  *   Standard zurück und setzt einen Hinweis.
  */
+
+import { enumerateMediaDevices, hasMediaDeviceList, onMediaDeviceChange } from '../../utils/mediaDevices';
 export interface HeadphoneOutputDevice { deviceId: string; label: string }
 
 export interface HeadphoneSelectionState {
@@ -39,16 +41,11 @@ export function supportsAudioOutputSelection(): boolean {
   return typeof (HTMLMediaElement.prototype as HTMLMediaElement & { setSinkId?: unknown }).setSinkId === 'function';
 }
 
-function mediaDevices(): MediaDevices | null {
-  const md = typeof navigator !== 'undefined' ? (navigator.mediaDevices as MediaDevices | undefined) : undefined;
-  return md && typeof md.enumerateDevices === 'function' ? md : null;
-}
 
 /** Liest die Ausgabegeräte (ohne Standard/Kommunikations-Pseudogeräte). */
 export async function listHeadphoneOutputs(): Promise<HeadphoneOutputDevice[]> {
-  const md = mediaDevices();
-  if (!md) return [];
-  const all = await md.enumerateDevices();
+  if (!hasMediaDeviceList()) return [];
+  const all = await enumerateMediaDevices();
   let n = 0;
   return all
     .filter((d) => d.kind === 'audiooutput' && d.deviceId && d.deviceId !== 'default' && d.deviceId !== 'communications')
@@ -57,7 +54,7 @@ export async function listHeadphoneOutputs(): Promise<HeadphoneOutputDevice[]> {
 
 /** Geräteliste neu lesen; ein verschwundenes gewähltes/aktives Gerät fällt auf Standard zurück. */
 export async function refreshHeadphoneOutputs(): Promise<void> {
-  const supported = supportsAudioOutputSelection() && !!mediaDevices();
+  const supported = supportsAudioOutputSelection() && hasMediaDeviceList();
   if (!supported) { emit({ supported: false, devices: [], selectedId: null }); return; }
   let devices: HeadphoneOutputDevice[];
   try { devices = await listHeadphoneOutputs(); } catch { devices = []; }
@@ -69,11 +66,8 @@ export async function refreshHeadphoneOutputs(): Promise<void> {
 
 /** Startet die Gerätebeobachtung; Rückgabe beendet sie, wenn kein Abonnent mehr da ist. */
 export function watchHeadphoneOutputs(): () => void {
-  const md = mediaDevices();
-  if (md && !deviceChangeAttached && typeof md.addEventListener === 'function') {
-    const onChange = () => { void refreshHeadphoneOutputs(); };
-    md.addEventListener('devicechange', onChange);
-    deviceChangeAttached = () => md.removeEventListener('devicechange', onChange);
+  if (!deviceChangeAttached) {
+    deviceChangeAttached = onMediaDeviceChange(() => { void refreshHeadphoneOutputs(); });
   }
   void refreshHeadphoneOutputs();
   return () => {
