@@ -17,6 +17,15 @@ export const EQ_PREAMP_RESERVE_DB = 0.5;
 export interface EqTerminalShapes {
   types?: readonly (EqBandType | string)[];
   slopes?: readonly number[];
+  /** TODO 2.4 C4: Entwurf der Glocken (`'matched'` = analog-genau, sonst RBJ). */
+  design?: EqDesign | string;
+}
+
+/** TODO 2.4 C4: Entwurf der Glocken des eqMONK (Session-Setting `design`). */
+export type EqDesign = 'rbj' | 'matched';
+/** Ungültig/fehlend = RBJ (Standard, bitgleich). */
+export function sanitizeEqDesign(v: unknown): EqDesign {
+  return v === 'matched' ? 'matched' : 'rbj';
 }
 
 /** 12 SSOT-Bänder mit den Gains/Q (und ggf. Typ/Steilheit) des Terminals. */
@@ -29,6 +38,7 @@ export function eqTerminalBands(gains: readonly number[], qs: readonly number[],
       q: Number.isFinite(qs[i]) && qs[i] > 0 ? qs[i] : b.q,
       gainDb: Number.isFinite(gains[i]) ? gains[i] : 0,
       slope: sanitizeEqSlope(shapes?.slopes?.[i]),
+      ...(shapes?.design === 'matched' ? { matched: true } : {}),
     };
   });
 }

@@ -34,7 +34,7 @@ import {
   normalizeOversamplingFactor,
   type OversamplingFactor,
 } from '../../dsp/oversampling';
-import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
+import { clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, cutStageQ, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqChannelOut, isStableBiquad, writeBiquadCoefficients, type BiquadFilterType } from '../../../../shared/eqMath';
 import { EQ_MAX_CASCADE, eqStageCount, eqTypeUsesGain, isEqBandType, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import type { IProcessingContext } from '../types';
 import type { AutomatableV2Node } from '../state/v2NodeAutomation';
@@ -184,6 +184,10 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   private coeffSampleRate = Number.NaN;
   /** TODO 2.4 C4: Glocken als „matched“-Entwurf (kein Cramping nahe Nyquist); Standard RBJ. */
   private matched = false;
+  /** TODO 2.4 B: Rechen-Scratch je Stufe; instabile Sätze werden verworfen und gezählt. */
+  private readonly coScratch: BiquadCoefficients[] = Array.from({ length: EQ_MAX_CASCADE }, () => createBiquadCoefficients());
+  /** TODO 2.4 B: Anzahl verworfener instabiler Koeffizientensätze (letzter stabiler Satz bleibt). */
+  unstableRejected = 0;
   /**
    * TODO 2.4 B3: Vorpegel vor den Bändern (linear). Zielwert und aktueller
    * Wert; ein Wechsel wird linear über einen Block gerampt. 1 = kein Eingriff
@@ -326,10 +330,15 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
       const type = this.bandType[b];
       const stages = this.stageCount[b];
       // TODO 2.4 C2: Cut-Kaskade mit Butterworth-Güten; eine Stufe = Band-Güte (wie bisher).
-      const co = computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, 0, bandQ), ctx.sampleRate, this.coeffs[b][0], this.matched);
-      for (let k = 1; k < stages; k++) {
-        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, bandQ), ctx.sampleRate, this.coeffs[b][k], this.matched);
+      // TODO 2.4 B: erst in den Scratch rechnen; nur stabile Sätze übernehmen.
+      let stable = true;
+      for (let k = 0; k < stages; k++) {
+        computeBiquadCoefficients(type, band.freq, gain, cutStageQ(stages, k, bandQ), ctx.sampleRate, this.coScratch[k], this.matched);
+        if (!isStableBiquad(this.coScratch[k])) stable = false;
       }
+      if (!stable) { this.unstableRejected++; continue; }
+      for (let k = 0; k < stages; k++) this.coeffs[b][k].set(this.coScratch[k]);
+      const co = this.coeffs[b][0];
       const flat = stages === 1 && co[0] === 1 && co[1] === 0 && co[2] === 0 && co[3] === 0 && co[4] === 0 ? 1 : 0;
       // Flaches Band: überspringen und Zustand leeren, damit beim Wiedereinschalten
       // kein veralteter Filterzustand nachklingt.

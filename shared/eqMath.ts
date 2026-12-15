@@ -259,6 +259,29 @@ export function isStableBiquad(co: ArrayLike<number>): boolean {
   return Math.abs(a2) < 1 && Math.abs(a1) < 1 + a2;
 }
 
+/**
+ * TODO 2.4 B: Wie `writeBandStages`, aber erst in `scratch` gerechnet; nur wenn
+ * alle Stufen `isStableBiquad` erfüllen, werden sie nach `outs` übernommen.
+ * Rückgabe: Stufenzahl, oder −1 = instabiler Satz verworfen (`outs` behält den
+ * letzten stabilen Satz). Allokationsfrei (Scratch vorab anlegen).
+ */
+export function writeBandStagesStable(
+  type: BiquadFilterType,
+  freq: number,
+  gainDb: number,
+  q: number,
+  slope: number,
+  sampleRate: number,
+  outs: ArrayLike<{ [i: number]: number }>,
+  scratch: ArrayLike<{ [i: number]: number; length: number }>,
+  matched = false,
+): number {
+  const n = writeBandStages(type, freq, gainDb, q, slope, sampleRate, scratch, matched);
+  for (let k = 0; k < n; k++) if (!isStableBiquad(scratch[k])) return -1;
+  for (let k = 0; k < n; k++) for (let i = 0; i < 5; i++) outs[k][i] = scratch[k][i];
+  return n;
+}
+
 /** Betrag |H(e^jw)| eines Biquads bei `freq`. */
 export function biquadMagnitude(co: ArrayLike<number>, freq: number, sampleRate: number): number {
   const w = 2 * Math.PI * freq / sampleRate;

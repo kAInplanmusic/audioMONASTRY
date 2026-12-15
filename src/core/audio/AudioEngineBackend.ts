@@ -73,7 +73,7 @@ class AudioEngineBackend implements IAudioBackend {
     AE.updateMasterMe?.(params);
   }
 
-  updateToneShiftEQ(params: { bands: Array<{ freq: number; gain: number; q: number; type: string }>; preampDb?: number; types?: string[]; slopes?: number[]; channels?: string[] }): void {
+  updateToneShiftEQ(params: { bands: Array<{ freq: number; gain: number; q: number; type: string }>; preampDb?: number; types?: string[]; slopes?: number[]; channels?: string[]; design?: 'rbj' | 'matched' }): void {
     AE.updateToneShiftEQ?.(params);
   }
 
