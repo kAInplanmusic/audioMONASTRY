@@ -164,7 +164,8 @@ describe('MAIN-Signal: Effekt und Mastering', () => {
   it('Mastering-Limiter hält den Ausgang unter dem Ceiling', () => {
     const e = new V2SinkEngine(SR, BLOCK);
     e.setTestTone(true, 440, 0.8);            // absichtlich laut
-    e.setMasterMastering(-30, 20, 1, 0.3);    // hart limitieren auf ~0.3
+    // TODO 3.5: Monitor-Limiter = Backend-Main-Limiter, nur mit `limiter.active`.
+    e.setMasterLimiter(true, { limiter: { active: true, ceilingDb: 20 * Math.log10(0.3) } }); // hart limitieren auf ~0.3
     render(e, 10);
     const m = render(e, 40);
     // Der Limiter greift hörbar (deutlich unter dem ungebremsten 0,8-Pegel),

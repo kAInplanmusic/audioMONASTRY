@@ -270,7 +270,8 @@ describe('V2SinkEngine · AUDIO-P0-001/003/004 (Drum-Stimmen, Mute, Master-Proce
   it('AUDIO-P0-004: Mastering-Limiter hält den Output unter dem Ceiling', () => {
     const engine = new V2SinkEngine(48000, 128);
     engine.setMasterGain(2);
-    engine.setMasterMastering(-14, 4, 1.5, 0.5);
+    // TODO 3.5: Backend-Main-Limiter (Ceiling 0,5 linear), aktiv nur mit `limiter.active`.
+    engine.setMasterLimiter(true, { limiter: { active: true, ceilingDb: 20 * Math.log10(0.5) } });
     engine.setTestTone(true, 440, 0.9);
     const out = renderSeconds(engine, 0.05);
     let peak = 0;

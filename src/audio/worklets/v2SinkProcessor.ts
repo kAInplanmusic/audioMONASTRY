@@ -733,6 +733,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             msg.makeup ?? 0,
           );
           break;
+        case 'master-limiter':
+          this.engine.setMasterLimiter(msg.active === true, msg.parameters);
+          break;
         case 'master-mastering':
           this.engine.setMasterMastering(
             msg.threshold ?? -14,

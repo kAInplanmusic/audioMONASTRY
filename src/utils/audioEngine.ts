@@ -1640,6 +1640,11 @@ class AudioEngine {
     this.v2LiveSink.setSendEffect(state.active, state.params, state.sourceSends);
   }
 
+  /** TODO 3.5: Backend-Main-Limiter im lokalen Monitor nachbilden (masterMONK aktiv + `backendMain`). */
+  public setMonitorMasterLimiter(pluginActive: boolean, parameters: unknown): void {
+    this.v2LiveSink.setMasterLimiter(pluginActive, parameters);
+  }
+
   public setMasterEffectLevel(level: number): void {
     this.ensureInitialized();
     // TODO 2.1: Makro 2 skaliert wie im Backend-Main nur die Pult-Sends (kein Master-Insert).

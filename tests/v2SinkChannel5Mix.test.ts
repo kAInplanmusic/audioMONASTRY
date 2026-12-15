@@ -398,7 +398,11 @@ describe('P1-010 · Block-Offset: aufeinanderfolgende Bloecke ohne Ueberlauf', (
 // ---------------------------------------------------------------------------
 describe('P1-010 · Clipping: die Kanal-Summe ueberschreitet 1.0 im Ausgang nicht', () => {
   it('heisse Quellen (SFZ 1.0 + 16 itSynth-Stimmen) werden vom Mastering-Limiter gesichert', () => {
-    const session = newSession((s) => { startSfz(s, 1, 127); startItSynth(s, LOUD_NOTES, 1.5); });
+    // TODO 3.5: Sicherung = Backend-Main-Limiter, aktiv nur mit masterMONK `limiter.active`.
+    const session = newSession((s) => {
+      s.send({ type: 'master-limiter', active: true, parameters: { limiter: { active: true } } });
+      startSfz(s, 1, 127); startItSynth(s, LOUD_NOTES, 1.5);
+    });
     session.render(SETTLE + 10);
 
     const prePeak = peakOf(session.pre.slice(SETTLE));
@@ -406,9 +410,10 @@ describe('P1-010 · Clipping: die Kanal-Summe ueberschreitet 1.0 im Ausgang nich
 
     // Der Kanal summiert wirklich ueber 1.0 (Clipping-Kandidat) …
     expect(prePeak).toBeGreaterThan(1);
-    // … aber der Ausgang bleibt unter dem Ceiling (harte Sicherung im
-    // Mastering-Weg: V2MonitorGraph → MasteringNode). Kein Fix noetig.
+    // … aber der Ausgang bleibt unter dem Ceiling (Backend-Main-Limiter im
+    // Mastering-Weg: V2MonitorGraph → MasteringNode, −1 dBFS).
     expect(outPeak).toBeLessThanOrEqual(0.9801);
+    expect(outPeak).toBeLessThanOrEqual(Math.pow(10, -1 / 20) + 1e-6);
     for (const block of session.blocks) {
       for (let i = 0; i < block.length; i++) {
         expect(Number.isFinite(block[i])).toBe(true);
