@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-  addTakeToLane, cutFrames, DEFAULT_TAKE_LANE_STATE, punchFrames, renderComp, sanitizeTakeLaneState, setCompSegment,
+  addTakeToLane, cutFrames, DEFAULT_TAKE_LANE_STATE, punchBarBounds, punchContextFrames, renderComp, renderCompChunks, sanitizeTakeLaneState, setCompSegment,
   type LaneTake,
 } from '../src/core/capture/takeLanes';
 import { PluginSettingsStore } from '../src/core/session/pluginSettingsSync';
@@ -11,18 +11,20 @@ import { PluginSettingsStore } from '../src/core/session/pluginSettingsSync';
 const take = (id: string, owner = 'u1', inBar = 3, outBar = 5): LaneTake =>
   ({ id, sampleId: `rec-${id}`, owner, created: '2026-12-14T00:00:00.000Z', inBar, outBar });
 
-describe('J2 Punch', () => {
-  it('Bereich → Start-/Endframe ab der Eins (120 BPM, 4/4, 48 kHz)', () => {
-    // Recorder startet 1 Takt (96000 Frames) vor der Eins von Takt 3.
-    const w = punchFrames({ range: { inBar: 3, outBar: 5 }, startFrame: 1000, downbeatFrame: 97000, bpm: 120, timeSignature: '4/4', contextRate: 48000 });
-    expect(w).toEqual({ start: 96000, end: 96000 + 2 * 96000 });
+describe('J2 Punch (absolute Transport-Taktposition)', () => {
+  it('Takt 3–5 ab Takt-1-Anker, unabhängig vom Vorzähler (120 BPM, 4/4, 48 kHz)', () => {
+    const w = punchContextFrames({ range: { inBar: 3, outBar: 5 }, transportStartFrame: 1000, bpm: 120, timeSignature: '4/4', sampleRate: 48000 });
+    expect(w).toEqual({ inFrame: 1000 + 2 * 96000, outFrame: 1000 + 4 * 96000 });
   });
-  it('rechnet in die Take-Rate um und kennt x/8', () => {
-    const w = punchFrames({ range: { inBar: 1, outBar: 2 }, startFrame: 0, downbeatFrame: 48000, bpm: 120, timeSignature: '6/8', contextRate: 48000, takeRate: 96000 });
-    expect(w).toEqual({ start: 96000, end: 96000 + 6 * 0.25 * 96000 });
+  it('folgt der Tempo-Map (Takt 3 in 3/4 bei 60 BPM)', () => {
+    const map = [{ bar: 3, bpm: 60, timeSig: '3/4' as const }];
+    const w = punchContextFrames({ range: { inBar: 2, outBar: 5 }, transportStartFrame: 0, bpm: 120, timeSignature: '4/4', tempoMap: map, sampleRate: 1000 })!;
+    // Takt 1–2: je 2 s; ab Takt 3: 3 s je Takt.
+    expect(w).toEqual({ inFrame: 2000, outFrame: 4000 + 2 * 3000 });
+    expect(punchBarBounds({ range: { inBar: 2, outBar: 5 }, bpm: 120, timeSignature: '4/4', tempoMap: map, sampleRate: 1000 })).toEqual([0, 2000, 5000, 8000]);
   });
   it('ungültiger Bereich → null; Schnitt füllt fehlendes Ende mit Stille', () => {
-    expect(punchFrames({ range: { inBar: 4, outBar: 4 }, startFrame: 0, downbeatFrame: 0, bpm: 120, timeSignature: '4/4', contextRate: 48000 })).toBeNull();
+    expect(punchContextFrames({ range: { inBar: 4, outBar: 4 }, transportStartFrame: 0, bpm: 120, timeSignature: '4/4', sampleRate: 48000 })).toBeNull();
     const [c] = cutFrames([Float32Array.from([1, 2, 3, 4])], 2, 6);
     expect(Array.from(c)).toEqual([3, 4, 0, 0]);
   });
@@ -85,5 +87,24 @@ describe('J2 Lanes und Comp', () => {
     expect(back).toEqual(s);
     // Fremde/kaputte Einträge fallen weg.
     expect(sanitizeTakeLaneState({ lanes: [{ inBar: 2, outBar: 1 }], punch: { enabled: 'x' } })).toEqual(DEFAULT_TAKE_LANE_STATE);
+  });
+});
+
+describe('J2 Comp stückweise', () => {
+  it('Generator liefert dasselbe wie renderComp, gibt mehrfach ab und kennt Taktgrenzen aus der Map', () => {
+    const a = Float32Array.from({ length: 900 }, (_, i) => Math.sin(i));
+    const b = Float32Array.from({ length: 900 }, (_, i) => Math.cos(i));
+    const takes = new Map([['a', [a]], ['b', [b]]]);
+    const opts = { comp: ['a', 'b', 'a'], takes, barFrames: 0, barBounds: [0, 200, 500, 900], sampleRate: 1000, channels: 1, crossfadeMs: 10 };
+    const gen = renderCompChunks(opts, 100);
+    let yields = 0;
+    let r = gen.next();
+    while (!r.done) { yields++; r = gen.next(); }
+    expect(yields).toBeGreaterThan(2);
+    const ref = renderComp(opts);
+    expect(Array.from(r.value[0])).toEqual(Array.from(ref[0]));
+    expect(r.value[0].length).toBe(900);
+    expect(r.value[0][300]).toBe(b[300]);
+    expect(r.value[0][100]).toBe(a[100]);
   });
 });

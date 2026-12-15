@@ -28,6 +28,14 @@ export const CAPTURE_HEADER = {
   CHANNELS: 4,
   /** Kapazität in Frames je Kanal. */
   CAPACITY: 5,
+  /**
+   * J2/I2: AudioContext-Frame minus Gesamtzähler (konstant, solange der Tap
+   * jedes Quantum schreibt), untere 32 Bit. Damit hat jedes Ring-Sample einen
+   * exakten Kontext-Frame: `frame(t) = offset + t`.
+   */
+  CTX_OFFSET_LOW: 6,
+  /** Obere Bits; `-1` = noch kein Kontext-Frame bekannt. */
+  CTX_OFFSET_HIGH: 7,
 } as const;
 
 export const CAPTURE_HEADER_LENGTH = 8;
@@ -43,6 +51,15 @@ export function initCaptureHeader(header: Int32Array, capacityFrames: number, sa
   Atomics.store(header, CAPTURE_HEADER.SAMPLE_RATE, Math.round(sampleRate));
   Atomics.store(header, CAPTURE_HEADER.CHANNELS, CAPTURE_CHANNELS);
   Atomics.store(header, CAPTURE_HEADER.CAPACITY, capacityFrames);
+  Atomics.store(header, CAPTURE_HEADER.CTX_OFFSET_LOW, 0);
+  Atomics.store(header, CAPTURE_HEADER.CTX_OFFSET_HIGH, -1);
+}
+
+/** J2/I2: Kontext-Frame des Ring-Samples mit Gesamtindex 0 (null: unbekannt). */
+export function captureContextOffset(header: Int32Array): number | null {
+  const high = Atomics.load(header, CAPTURE_HEADER.CTX_OFFSET_HIGH);
+  if (high < 0) return null;
+  return high * TWO_POW_32 + (Atomics.load(header, CAPTURE_HEADER.CTX_OFFSET_LOW) >>> 0);
 }
 
 /** Gesamt geschriebene Frames (bis 2^53 exakt). */
@@ -64,9 +81,19 @@ export function writeCaptureBlock(
   inL: Float32Array | null,
   inR: Float32Array | null,
   frames: number,
+  ctxFrame = -1,
 ): void {
   const cap = ringL.length;
   if (cap === 0 || frames <= 0) return;
+  // J2/I2: Kontext-Frame-Versatz vor dem Zähler veröffentlichen (Leser lädt
+  // den Zähler; der Versatz ist bei lückenlosem Schreiben konstant).
+  if (ctxFrame >= 0) {
+    const offset = ctxFrame - captureTotalFrames(header);
+    if (offset >= 0) {
+      Atomics.store(header, CAPTURE_HEADER.CTX_OFFSET_LOW, (offset % TWO_POW_32) | 0);
+      Atomics.store(header, CAPTURE_HEADER.CTX_OFFSET_HIGH, Math.floor(offset / TWO_POW_32));
+    }
+  }
   const src = inR ?? inL;
   let w = Atomics.load(header, CAPTURE_HEADER.WRITE_FRAME);
   if (w < 0 || w >= cap) w = 0;
@@ -113,6 +140,52 @@ export function readCaptureRing(
     right.set(ringR.subarray(0, n - first), first);
   }
   return [left, right];
+}
+
+export interface CaptureRange {
+  left: Float32Array;
+  right: Float32Array;
+  /** Gesamtindex des ersten gelieferten Frames. */
+  fromTotal: number;
+  /** Gesamtindex nach dem letzten gelieferten Frame. */
+  toTotal: number;
+  /** Frames zwischen gewünschtem Start und `fromTotal`, die schon überschrieben waren. */
+  lost: number;
+}
+
+/**
+ * J2/I2: Frames ab Gesamtindex `fromTotal` bis zum aktuellen Zähler lesen
+ * (Main-Thread). Positionen kommen nur aus dem Zähler (`t mod cap`), damit
+ * Zähler und Daten konsistent sind (Daten werden vor dem Zähler geschrieben).
+ * `guardFrames` hält Abstand zum Bereich, den der Audio-Thread gerade
+ * überschreiben könnte.
+ */
+export function readCaptureSince(
+  ringL: Float32Array,
+  ringR: Float32Array,
+  header: Int32Array,
+  fromTotal: number,
+  guardFrames = 0,
+): CaptureRange {
+  const cap = ringL.length;
+  const toTotal = captureTotalFrames(header);
+  const maxBack = Math.max(0, cap - Math.max(0, Math.floor(guardFrames)));
+  const wanted = Math.max(0, Math.floor(fromTotal));
+  const start = Math.min(toTotal, Math.max(wanted, toTotal - maxBack));
+  const n = toTotal - start;
+  const left = new Float32Array(n);
+  const right = new Float32Array(n);
+  if (n > 0) {
+    const p = start % cap;
+    const first = Math.min(n, cap - p);
+    left.set(ringL.subarray(p, p + first), 0);
+    right.set(ringR.subarray(p, p + first), 0);
+    if (first < n) {
+      left.set(ringL.subarray(0, n - first), first);
+      right.set(ringR.subarray(0, n - first), first);
+    }
+  }
+  return { left, right, fromTotal: start, toTotal, lost: Math.max(0, start - wanted) };
 }
 
 function dbToLinear(db: number): number {

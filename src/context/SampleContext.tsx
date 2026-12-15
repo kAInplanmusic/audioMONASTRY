@@ -113,7 +113,7 @@ export const SampleProvider: React.FC<{ children: ReactNode }> = ({ children }) 
       const kind = /voice/i.test(sample.type) ? 'voice' : /record/i.test(sample.type) ? 'recording' : /stem/i.test(sample.type) ? 'stem' : 'sample';
       void fetch(sample.url)
         .then((r) => r.blob())
-        .then((blob) => uploadFileInChunks(new File([blob], `${sample.id}.wav`, { type: blob.type || 'audio/wav' }), {
+        .then((blob) => uploadFileInChunks(new File([blob], `${sample.id}.${blob.type === 'audio/midi' ? 'mid' : 'wav'}`, { type: blob.type || 'audio/wav' }), {
           kind,
           fields: { kind, name: sample.name, tags: (sample.tags ?? []).join(',') },
         }))

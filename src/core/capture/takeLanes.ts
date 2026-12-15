@@ -3,11 +3,11 @@
  * ================================================================
  * Reine Hilfsfunktionen (kein AudioContext, kein React), direkt testbar.
  *
- * Punch: Der Halter wählt einen Taktbereich [inBar, outBar) auf dem Raster der
- * Projekt-Taktart. Die Aufnahme nutzt den Count-in-Mechanismus (I2): mindestens
- * ein Takt Vorlauf (Pre-Roll = der Takt vor `inBar`), Start auf der vom
- * Audio-Thread gemeldeten Eins; nach dem Stopp wird der Take auf genau
- * (outBar − inBar) Takte ab dieser Eins geschnitten.
+ * Punch: Der Halter wählt einen Taktbereich [inBar, outBar) auf der
+ * ABSOLUTEN Transport-Taktposition (Takt 1 = erster Step 0 nach Start,
+ * Taktlängen über die Tempo-Map). Der Recorder läuft ab dem Klick (Pre-Roll =
+ * alles vor Punch-in), stoppt automatisch auf die Audio-Thread-Meldung am
+ * Punch-out-Frame und wird frame-genau auf [in, out) geschnitten.
  *
  * Lanes: Takes desselben Bereichs bilden eine Lane (Metadaten im
  * Session-Plugin-Stand von `record`). Die Lane hält alle Takes
@@ -17,7 +17,8 @@
  * Take mit kurzen Equal-Power-Überblendungen an den Wechselgrenzen. Die
  * Originale werden nur gelesen.
  */
-import { barLengthFrames } from '../audio/live/countIn';
+import { barStartSeconds, tempoSegments, type TempoChange } from '../audio/live/meter';
+import { runToEnd } from '../../utils/analysisThrottle';
 
 export const MAX_PUNCH_BARS = 64;
 export const MAX_TAKES_PER_LANE = 32;
@@ -118,34 +119,41 @@ export function sanitizeTakeLaneState(raw: unknown): TakeLaneState {
 }
 
 /**
- * Punch-Fenster im dekodierten Take. Der Take beginnt bei `startFrame`
- * (Kontextframes); `downbeatFrame` ist die gemeldete Eins von `inBar`.
- * Ergebnis in Take-Frames: [start, end).
+ * Punch-Grenzen als hörbare Kontext-Frames aus der ABSOLUTEN Transport-
+ * Taktposition: Takt 1 = `transportStartFrame` (hörbarer Frame des ersten
+ * Step 0), Taktlängen über die Tempo-Map (I4). Unabhängig vom Vorzähler.
  */
-export function punchFrames(opts: {
+export function punchContextFrames(opts: {
   range: PunchRange;
-  downbeatFrame: number;
-  startFrame: number;
+  transportStartFrame: number;
   bpm: number;
   timeSignature: unknown;
-  contextRate: number;
-  takeRate?: number;
-  /**
-   * TODO 2.6 I4-Rest: Länge des Bereichs in Sekunden über die Tempo-Map
-   * (ab der Eins von `inBar`); fehlt → (out − in) Takte bei `bpm`/Taktart.
-   */
-  rangeSeconds?: number | null;
-}): { start: number; end: number } | null {
-  const { range, downbeatFrame, startFrame, bpm, contextRate } = opts;
-  const takeRate = opts.takeRate ?? contextRate;
-  if (![downbeatFrame, startFrame, bpm, contextRate, takeRate].every(Number.isFinite)) return null;
-  if (bpm <= 0 || contextRate <= 0 || takeRate <= 0 || !sanitizePunchRange(range)) return null;
-  const lead = Math.max(0, downbeatFrame - startFrame);
-  const start = Math.round((lead * takeRate) / contextRate);
-  const len = typeof opts.rangeSeconds === 'number' && Number.isFinite(opts.rangeSeconds) && opts.rangeSeconds > 0
-    ? Math.round(opts.rangeSeconds * takeRate)
-    : Math.round((range.outBar - range.inBar) * barLengthFrames(bpm, opts.timeSignature, takeRate));
-  return { start, end: start + len };
+  tempoMap?: readonly TempoChange[] | null;
+  sampleRate: number;
+}): { inFrame: number; outFrame: number } | null {
+  const { range, transportStartFrame, bpm, sampleRate } = opts;
+  if (![transportStartFrame, bpm, sampleRate].every(Number.isFinite) || bpm <= 0 || sampleRate <= 0) return null;
+  if (!sanitizePunchRange(range)) return null;
+  const segs = tempoSegments(opts.tempoMap ?? [], bpm, opts.timeSignature);
+  return {
+    inFrame: transportStartFrame + Math.round(barStartSeconds(range.inBar, segs) * sampleRate),
+    outFrame: transportStartFrame + Math.round(barStartSeconds(range.outBar, segs) * sampleRate),
+  };
+}
+
+/** Taktgrenzen des Bereichs in Frames ab `inBar` (Länge = Takte + 1), mit Tempo-Map. */
+export function punchBarBounds(opts: {
+  range: PunchRange;
+  bpm: number;
+  timeSignature: unknown;
+  tempoMap?: readonly TempoChange[] | null;
+  sampleRate: number;
+}): number[] {
+  const segs = tempoSegments(opts.tempoMap ?? [], opts.bpm, opts.timeSignature);
+  const t0 = barStartSeconds(opts.range.inBar, segs);
+  const out: number[] = [];
+  for (let b = opts.range.inBar; b <= opts.range.outBar; b++) out.push(Math.round((barStartSeconds(b, segs) - t0) * opts.sampleRate));
+  return out;
 }
 
 /** Schneidet [start, end) aus (Kopie); fehlende Frames am Ende werden Stille. */
@@ -192,55 +200,77 @@ export function setCompSegment(
 
 /**
  * Comp rendern: neue Kanäle aus den gewählten Takt-Segmenten. Alle Takes sind
- * auf die Eins von `inBar` ausgerichtet. An jeder Grenze, an der die Quelle
- * wechselt, eine Equal-Power-Überblendung (cos/sin) von `crossfadeMs`,
- * zentriert auf die Grenze. `null`-Segmente sind Stille. Originale bleiben
- * unverändert (nur gelesen).
+ * auf den Anfang von `inBar` ausgerichtet. Taktgrenzen aus `barBounds`
+ * (Tempo-Map, Länge = Takte + 1) oder konstant `barFrames`. An jeder Grenze,
+ * an der die Quelle wechselt, eine Equal-Power-Überblendung (cos/sin) von
+ * `crossfadeMs`, zentriert auf die Grenze. `null`-Segmente sind Stille.
+ * Originale bleiben unverändert (nur gelesen).
  */
-export function renderComp(opts: {
+export interface RenderCompOptions {
   comp: readonly (string | null)[];
   takes: ReadonlyMap<string, readonly Float32Array[]>;
   barFrames: number;
+  barBounds?: readonly number[];
   sampleRate: number;
   channels?: number;
   crossfadeMs?: number;
-}): Float32Array[] {
+}
+
+/** Stückweise (Generator, `yield` je `chunkFrames`) – für `throttleAnalysis`. */
+export function* renderCompChunks(opts: RenderCompOptions, chunkFrames = 32768): Generator<void, Float32Array[], void> {
   const { comp, takes, sampleRate } = opts;
   const barFrames = Math.max(1, Math.round(opts.barFrames));
+  const bounds = opts.barBounds && opts.barBounds.length === comp.length + 1
+    ? opts.barBounds.map((b) => Math.max(0, Math.round(b)))
+    : Array.from({ length: comp.length + 1 }, (_, i) => i * barFrames);
   const nCh = opts.channels ?? 2;
-  const total = comp.length * barFrames;
+  const total = bounds[comp.length];
   const out = Array.from({ length: nCh }, () => new Float32Array(total));
-  const sample = (id: string | null, ch: number, i: number): number => {
-    if (id === null || i < 0) return 0;
+  const srcOf = (id: string | null, ch: number): Float32Array | null => {
+    if (id === null) return null;
     const src = takes.get(id);
-    if (!src || src.length === 0) return 0;
-    const c = src[Math.min(ch, src.length - 1)];
-    return i < c.length ? c[i] : 0;
+    return src && src.length > 0 ? src[Math.min(ch, src.length - 1)] : null;
   };
-  for (let ch = 0; ch < nCh; ch++) {
-    const o = out[ch];
-    for (let s = 0; s < comp.length; s++) {
-      const base = s * barFrames;
-      for (let i = 0; i < barFrames; i++) o[base + i] = sample(comp[s], ch, base + i);
+  const step = Math.max(1, Math.floor(chunkFrames));
+  let budget = step;
+  for (let s = 0; s < comp.length; s++) {
+    for (let ch = 0; ch < nCh; ch++) {
+      const c = srcOf(comp[s], ch);
+      if (!c) continue;
+      const a = bounds[s];
+      const b = Math.min(bounds[s + 1], c.length);
+      if (b > a) out[ch].set(c.subarray(a, b), a);
     }
+    budget -= bounds[s + 1] - bounds[s];
+    if (budget <= 0) { budget = step; yield; }
   }
   const half = Math.max(0, Math.floor(((opts.crossfadeMs ?? COMP_CROSSFADE_MS) / 1000) * sampleRate / 2));
   if (half === 0) return out;
   const len = 2 * half;
+  const at = (c: Float32Array | null, i: number): number => (c && i >= 0 && i < c.length ? c[i] : 0);
   for (let s = 1; s < comp.length; s++) {
     const a = comp[s - 1];
     const b = comp[s];
     if (a === b) continue;
-    const border = s * barFrames;
+    const border = bounds[s];
     for (let ch = 0; ch < nCh; ch++) {
       const o = out[ch];
+      const ca = srcOf(a, ch);
+      const cb = srcOf(b, ch);
       for (let k = 0; k < len; k++) {
         const i = border - half + k;
         if (i < 0 || i >= total) continue;
         const t = (k + 0.5) / len;
-        o[i] = sample(a, ch, i) * Math.cos((t * Math.PI) / 2) + sample(b, ch, i) * Math.sin((t * Math.PI) / 2);
+        o[i] = at(ca, i) * Math.cos((t * Math.PI) / 2) + at(cb, i) * Math.sin((t * Math.PI) / 2);
       }
     }
+    budget -= len;
+    if (budget <= 0) { budget = step; yield; }
   }
   return out;
+}
+
+/** Synchron (Tests/Referenz): gleiche Ausgabe wie `renderCompChunks`. */
+export function renderComp(opts: RenderCompOptions): Float32Array[] {
+  return runToEnd(renderCompChunks(opts));
 }

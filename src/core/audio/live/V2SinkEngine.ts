@@ -68,6 +68,8 @@ export interface V2SinkMessage {
     | 'metronome'
     /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
     | 'count-in'
+    /** TODO J2: Punch-out-Marke (Main → Worklet), Erreichen (Worklet → Main). */
+    | 'frame-mark'
     /** TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter). */
     | 'follow-transport'
     /** TODO 2.6 I4: Tempo-Map (Wechsel als absolute 16tel-Positionen). */
@@ -111,6 +113,8 @@ export interface V2SinkMessage {
   timeSignature?: string;
   /** TODO 2.6 I2: 1|2 = Vorzähler-Takte, 0 = abbrechen. */
   countInBars?: number;
+  /** TODO J2: hörbarer Kontext-Frame der Marke; fehlt → aufheben. */
+  markFrame?: number;
   steps?: boolean[];
   /**
    * RT-AUDIT-P1-010: Sample-Pool. `sample-load {id, left, right, sourceRate}`

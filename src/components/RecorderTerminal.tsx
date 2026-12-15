@@ -11,7 +11,7 @@ import { usePluginState } from '../hooks/usePluginState';
 import { useAudio } from '../context/AudioContext';
 import { requestUserMedia } from '../utils/mediaDevices';
 import { audioEngine } from '../utils/audioEngine';
-import { markRecordingActive } from '../utils/analysisThrottle';
+import { markRecordingActive, throttleAnalysis } from '../utils/analysisThrottle';
 import { openAudioActionMenu } from './AudioActionMenuHost';
 import { sampleToContent } from '../core/audio/audioContent';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -24,12 +24,13 @@ import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { useModuleState } from '../context/ModuleStateContext';
 import { encodeWav } from '../utils/wavEncode';
-import { buildRetroTake, countInTrimFrames, retroTakeWav, RETRO_TAKE_SECONDS, trimLeadingFrames } from '../core/capture/retroTake';
+import { buildRetroTake, retroTakeWav, RETRO_TAKE_SECONDS } from '../core/capture/retroTake';
 import {
-  addTakeToLane, cutFrames, punchFrames, renderComp, sanitizePunchRange, sanitizeTakeLaneState, setCompSegment,
-  type LaneTake, type TakeLane, type TakeLaneState,
+  addTakeToLane, cutFrames, punchBarBounds, punchContextFrames, renderCompChunks, sanitizePunchRange, sanitizeTakeLaneState, setCompSegment,
+  type LaneTake, type PunchRange, type TakeLane, type TakeLaneState,
 } from '../core/capture/takeLanes';
-import { barLengthFrames } from '../core/audio/live/countIn';
+import { FrameTakeRecorder, takeWindow } from '../core/capture/frameTake';
+import { buildRetroMidi, retroMidiWindow } from '../core/capture/retroMidi';
 import { readProjectTempoMap, readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { timeSignatureParts } from '../core/audio/live/V2Metronome';
 import { buildStemExport, stemDownloadFiles } from '../core/capture/stemExport';
@@ -71,6 +72,23 @@ const readExportFormat = (raw: unknown): RecordExportFormat => {
   const f = mergeKnown(RECORD_DEFAULTS, raw).exportFormat;
   return isRecordExportFormat(f) ? f : DEFAULT_RECORD_EXPORT_FORMAT;
 };
+
+/** I2/J2: Abholintervall des Capture-Rings (Ring 60 s + 1 s Schutz → großzügig). */
+const TAP_POLL_MS = 500;
+
+interface RecSession {
+  recorder: MediaRecorder | null;
+  frame: FrameTakeRecorder | null;
+  punch: PunchRange | null;
+  punchWin: { inFrame: number; outFrame: number } | null;
+  /** MediaRecorder-Rückfall: geschätzter Startframe (`currentTime`). */
+  startFrame: number | null;
+  /** Gemeldete Eins nach dem Vorzähler (hörbarer Frame). */
+  downbeatFrame: number | null;
+  discard: boolean;
+  pollTimer: ReturnType<typeof setInterval> | null;
+  markArmed: boolean;
+}
 
 /** TODO J5: feste Kapazität des Stem-Abgriffs (Puffer wird beim Scharfschalten angelegt). */
 const STEM_CAPTURE_SECONDS = 60;
@@ -175,11 +193,10 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const [compInfo, setCompInfo] = useState<string | null>(null);
   const [bounceBusy, setBounceBusy] = useState(false);
   const [bounceInfo, setBounceInfo] = useState<string | null>(null);
-  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const masterDestRef = useRef<MediaStreamAudioDestinationNode | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  /** I2: Startframe des Recorders (vor der Eins) und gemeldete Eins. */
-  const preRollRef = useRef<{ startFrame: number | null; downbeatFrame: number | null; discard: boolean } | null>(null);
+  /** I2/J2: laufende Aufnahme (Tap- oder MediaRecorder-Pfad, Eins, Punch-Fenster). */
+  const sessionRef = useRef<RecSession | null>(null);
   const [retroInfo, setRetroInfo] = useState<string | null>(null);
   // TODO J5: kanalgetrennte Stem-Aufnahme (nur Halter). Paket bleibt im
   // Arbeitsspeicher und in der Server-Bibliothek; Download nur auf Klick.
@@ -218,11 +235,14 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     parameters: {},
   });
 
-  /** Stream-Ressourcen freigeben, wenn der Vorzähler abbricht (nichts aufgenommen). */
-  const releasePending = useCallback(() => {
-    const rec = mediaRecorderRef.current;
-    mediaRecorderRef.current = null;
-    if (preRollRef.current) preRollRef.current.discard = true;
+  /** Laufende Aufnahme beenden/verwerfen: Poll, Punch-Marke, Recorder, Stream. */
+  const releaseSession = useCallback((discard: boolean) => {
+    const s = sessionRef.current;
+    if (!s) return;
+    if (discard) s.discard = true;
+    if (s.pollTimer !== null) { clearInterval(s.pollTimer); s.pollTimer = null; }
+    if (s.markArmed) { audioEngine.v2LiveSink.cancelFrameMark(); s.markArmed = false; }
+    const rec = s.recorder;
     if (rec && rec.state !== 'inactive') { try { rec.stop(); } catch { /* schon gestoppt */ } }
     if (rec && masterDestRef.current === null) rec.stream.getTracks().forEach((t) => t.stop());
     if (masterDestRef.current) {
@@ -231,149 +251,188 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     }
   }, []);
 
+  /** Stream-Ressourcen freigeben, wenn der Vorzähler abbricht (nichts aufgenommen). */
+  const releasePending = useCallback(() => {
+    releaseSession(true);
+    sessionRef.current = null;
+  }, [releaseSession]);
+
+  const stopRef = useRef<() => void>(() => undefined);
   const isHolder = lockStatus.active && lockStatus.lockedBy === webRTCManager.userId;
   const startRecording = useCallback(async () => {
     if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
-    if (countIn.counting) return;
-    // J2: Punch braucht den Vorlauftakt (Pre-Roll) aus dem Count-in, sonst keine Eins.
-    if (lanesRef.current.punch.enabled && (countIn.bars === 0 || !audioContext)) {
-      setCompInfo('Punch: Vorzähler ≥ 1 Takt wählen (Pre-Roll = Takt vor Punch-in).');
-      return;
+    if (countIn.counting || sessionRef.current) return;
+    const rate = audioContext?.sampleRate ?? 0;
+    // J2: Punch auf der ABSOLUTEN Transport-Taktposition (Takt 1 = erster Step 0).
+    const punch = lanesRef.current.punch.enabled ? sanitizePunchRange(lanesRef.current.punch) : null;
+    let punchWin: { inFrame: number; outFrame: number } | null = null;
+    if (lanesRef.current.punch.enabled) {
+      const anchor = audioEngine.getCaptureTransportStart();
+      punchWin = punch && audioContext && anchor ? punchContextFrames({
+        range: punch, transportStartFrame: anchor.frame, bpm: currentBpm(), timeSignature: readProjectTimeSignature(),
+        tempoMap: readProjectTempoMap(), sampleRate: rate,
+      }) : null;
+      if (!punchWin || !audioContext) {
+        setCompInfo('Punch: Transport muss laufen (Takt-1-Anker fehlt).');
+        return;
+      }
+      if (punchWin.inFrame <= Math.round(audioContext.currentTime * rate)) {
+        setCompInfo(`Punch-in (Takt ${punch!.inBar}) liegt schon zurück – späteren Takt wählen.`);
+        return;
+      }
     }
 
     try {
-      let stream: MediaStream;
-
-      if (audioContext && inputSource === 'MASTER_OUT') {
-        // Record from the master audio output via AudioContext
-        // Verwende MasterStreamTap (V2-Live-Sink) statt isolierter createMediaStreamDestination,
-        // da sonst nichts mit der Destination verbunden ist und Stille aufgenommen wird.
-        const dest = audioEngine.createMasterStreamDestination();
-        if (!dest) {
-          throw new Error('Master-Stream-Destination konnte nicht erstellt werden (kein AudioContext/V2-Sink).');
+      // I2/J2: Main-Ausgang frame-genau über den Capture-Tap (gemessener erster Frame).
+      const tap = audioContext && inputSource === 'MASTER_OUT' ? audioEngine.frameTakeSource() : null;
+      let frame: FrameTakeRecorder | null = tap ? new FrameTakeRecorder(tap) : null;
+      if (frame && !frame.start()) frame = null;
+      let recorder: MediaRecorder | null = null;
+      if (!frame) {
+        // Rückfall (Mikrofon/Line oder kein SharedArrayBuffer): MediaRecorder.
+        let stream: MediaStream;
+        if (audioContext && inputSource === 'MASTER_OUT') {
+          const dest = audioEngine.createMasterStreamDestination();
+          if (!dest) throw new Error('Master-Stream-Destination konnte nicht erstellt werden (kein AudioContext/V2-Sink).');
+          masterDestRef.current = dest;
+          stream = dest.stream;
+        } else {
+          stream = await requestUserMedia({ audio: true });
         }
-        masterDestRef.current = dest;
-        stream = dest.stream;
-      } else {
-        // Fallback: record from microphone input
-        stream = await requestUserMedia({ audio: true });
+        // Task 13: Bevorzugung eines verlustfreien Formats, falls verfügbar.
+        const preferred = ['audio/wav', 'audio/webm;codecs=pcm', 'audio/webm;codecs=opus']
+          .find(t => MediaRecorder.isTypeSupported(t)) ?? '';
+        recorder = new MediaRecorder(stream, { mimeType: preferred });
+        chunksRef.current = [];
+        recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       }
-
-            // Task 13: Bevorzugung eines verlustfreien Formats, falls verfügbar.
-      const preferred = ['audio/wav', 'audio/webm;codecs=pcm', 'audio/webm;codecs=opus']
-        .find(t => MediaRecorder.isTypeSupported(t)) ?? '';
-      const recorder = new MediaRecorder(stream, { mimeType: preferred });
-      chunksRef.current = [];
-
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data);
+      const session: RecSession = {
+        recorder, frame, punch, punchWin, startFrame: null, downbeatFrame: null, discard: false, pollTimer: null, markArmed: false,
       };
+      sessionRef.current = session;
+      if (frame) session.pollTimer = setInterval(() => frame!.poll(), TAP_POLL_MS);
+      if (recorder) recorder.onstop = () => { void finishTake(session); };
 
-      const punch = lanesRef.current.punch.enabled ? sanitizePunchRange(lanesRef.current.punch) : null;
-      const preRoll = { startFrame: null as number | null, downbeatFrame: null as number | null, discard: false };
-      preRollRef.current = preRoll;
-      recorder.onstop = () => { void finishTake(); };
-      const finishTake = async () => {
-        if (preRoll.discard) return;
-        let blob = new Blob(chunksRef.current, { type: 'audio/webm' });
-        let ext = 'webm';
-        // I2: Take auf die gemeldete Eins kürzen (dekodiert, als 32-Bit-Float-WAV,
-        // damit das Kürzen keinen weiteren Verlust hinzufügt).
-        let punchTake = false;
-        if (audioContext && preRoll.startFrame !== null && preRoll.downbeatFrame !== null) {
-          try {
-            const buf = await audioContext.decodeAudioData(await blob.arrayBuffer());
-            const chsAll = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i));
-            // J2: Punch – nur der Bereich [inBar, outBar) ab der Eins (Pre-Roll = Vorzählertakt).
-            const win = punch ? punchFrames({
-              range: punch, downbeatFrame: preRoll.downbeatFrame, startFrame: preRoll.startFrame,
-              bpm: currentBpm(), timeSignature: readProjectTimeSignature(), contextRate: audioContext.sampleRate, takeRate: buf.sampleRate,
-              // TODO 2.6 I4-Rest: Bereichslänge über die Tempo-Map ab der gemeldeten Eins.
-              rangeSeconds: (audioEngine as { barsDurationAtContextTime?: (s: number, b: number) => number | null }).barsDurationAtContextTime?.((preRoll.downbeatFrame ?? NaN) / audioContext.sampleRate, punch.outBar - punch.inBar) ?? null,
-            }) : null;
-            if (win) {
-              blob = encodeWav(cutFrames(chsAll, win.start, win.end), buf.sampleRate, { format: 'float32' });
-              punchTake = true;
-            } else {
-              const trim = countInTrimFrames(preRoll.downbeatFrame, preRoll.startFrame, audioContext.sampleRate, buf.sampleRate);
-              blob = encodeWav(trimLeadingFrames(chsAll, trim), buf.sampleRate, { format: 'float32' });
-            }
-            ext = 'wav';
-          } catch (e) {
-            console.warn('[record] Count-in-Trimmung nicht möglich – Take ungekürzt.', e);
-          }
-        }
-        const url = URL.createObjectURL(blob);
-        const sizeMB = (blob.size / (1024 * 1024)).toFixed(1);
-        const stamp = Date.now();
-
-        const newTake: Take = {
-          id: stamp,
-          name: `${inputSource}_Take_${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`,
-          duration: formatTime(recordTime),
-          size: `${sizeMB} MB`,
-          date: new Date().toISOString().split('T')[0],
-          url,
-          sampleId: `rec-${stamp}`,
-        };
-        setTakes(prev => [newTake, ...prev]);
-
-        const newSample: AudioSample = {
-          id: `rec-${stamp}`,
-          name: newTake.name,
-          category: 'mids',
-          type: 'Recording',
-          url,
-          description: `Master recording from ${inputSource}`,
-          parameters: {}
-        };
-        addSample(newSample);
-        if (punchTake && punch) {
-          const userId = webRTCManager.userId;
-          const laneTake: LaneTake = { id: `take-${stamp}`, sampleId: newSample.id, owner: userId, created: new Date(stamp).toISOString(), ...punch };
-          setLanes((prev) => addTakeToLane(prev, laneTake, userId, userId) ?? prev);
-        }
+      const begin = () => {
+        if (sessionRef.current !== session) return;
+        setIsRecording(true);
+        // J2: automatischer Stopp am Punch-out (Audio-Thread-Meldung am hörbaren Frame).
+        if (punchWin) session.markArmed = audioEngine.v2LiveSink.armFrameMark(punchWin.outFrame, () => {
+          session.markArmed = false;
+          if (sessionRef.current === session) stopRef.current();
+        });
       };
-
-      mediaRecorderRef.current = recorder;
-      // TODO 2.6 I2: Start sofort (Vorzähler aus) oder auf der Eins nach dem
-      // Vorzähler – gemeldet vom Audio-Thread, kein Timer.
-      // I2 frame-genau: mit Vorzähler läuft der Recorder schon vorher; nach dem
-      // Stopp wird auf den gemeldeten Frame der Eins gekürzt.
-      if (countIn.bars > 0 && audioContext) {
+      if (punch || countIn.bars === 0) {
+        // Punch: Pre-Roll = alles vor Punch-in, kein Vorzähler nötig.
+        if (recorder) {
+          recorder.start(100);
+          if (audioContext) session.startFrame = Math.round(audioContext.currentTime * rate);
+        }
+        begin();
+        return;
+      }
+      // TODO 2.6 I2: Count-in – Aufnahme läuft schon, Take beginnt auf der gemeldeten Eins.
+      if (recorder && audioContext) {
         recorder.start(100);
-        preRoll.startFrame = Math.round(audioContext.currentTime * audioContext.sampleRate);
+        session.startFrame = Math.round(audioContext.currentTime * rate);
       }
       countIn.run((start) => {
-        if (mediaRecorderRef.current !== recorder) return;
-        if (recorder.state === 'inactive') recorder.start(100); // Collect data every 100ms
-        preRoll.downbeatFrame = start.frame;
-        setIsRecording(true);
+        if (sessionRef.current !== session) return;
+        if (recorder && recorder.state === 'inactive') recorder.start(100);
+        session.downbeatFrame = start.frame;
+        begin();
       }, releasePending);
     } catch (err) {
       console.error('Failed to start recording:', err);
+      releasePending();
     }
 // eslint-disable-next-line react-hooks/exhaustive-deps -- bewusst beibehalten (Runde 3, Hook-Deps werden separat auditiert)
   }, [audioContext, inputSource, lockStatus, takes.length, recordTime, addSample, countIn.run, countIn.counting, countIn.bars, releasePending]);
+
+  /**
+   * Take abschließen: Tap-PCM (gemessener Startframe) oder dekodierter
+   * MediaRecorder-Blob (Startframe geschätzt), dann frame-genau auf Eins bzw.
+   * [Punch-in, Punch-out) schneiden; Ergebnis 32-Bit-Float-WAV.
+   */
+  const finishTake = async (session: RecSession) => {
+    if (session.discard) return;
+    const rate = audioContext?.sampleRate ?? 0;
+    let blob: Blob | null = null;
+    let ext = 'wav';
+    let punchTake = false;
+    const from = session.punchWin?.inFrame ?? session.downbeatFrame;
+    const to = session.punchWin?.outFrame ?? null;
+    const cut = (chs: Float32Array[], takeStart: number, takeRate: number): Blob => {
+      const win = from !== null && rate > 0 ? takeWindow({ takeStartFrame: takeStart, fromFrame: from, toFrame: to, contextRate: rate, takeRate }) : null;
+      if (win && session.punchWin) punchTake = true;
+      return encodeWav(win ? cutFrames(chs, win.start, win.end ?? chs[0].length) : chs, takeRate, { format: 'float32' });
+    };
+    if (session.frame) {
+      const t = session.frame.finish();
+      if (!t) return;
+      if (t.lost > 0) console.warn(`[record] ${t.lost} Frames im Capture-Ring verpasst (als Stille eingefügt).`);
+      blob = cut(t.channels, t.startFrame, t.sampleRate);
+    } else {
+      blob = new Blob(chunksRef.current, { type: 'audio/webm' });
+      ext = 'webm';
+      if (audioContext && session.startFrame !== null && from !== null) {
+        try {
+          const buf = await audioContext.decodeAudioData(await blob.arrayBuffer());
+          const chs = Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i));
+          blob = cut(chs, session.startFrame, buf.sampleRate);
+          ext = 'wav';
+        } catch (e) {
+          console.warn('[record] Count-in-/Punch-Schnitt nicht möglich – Take ungekürzt.', e);
+        }
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const sizeMB = (blob.size / (1024 * 1024)).toFixed(1);
+    const stamp = Date.now();
+    const newTake: Take = {
+      id: stamp,
+      name: `${inputSource}_Take_${new Date().toISOString().replace(/[:.]/g, '-')}.${ext}`,
+      duration: formatTime(recordTime),
+      size: `${sizeMB} MB`,
+      date: new Date().toISOString().split('T')[0],
+      url,
+      sampleId: `rec-${stamp}`,
+    };
+    setTakes(prev => [newTake, ...prev]);
+    const newSample: AudioSample = {
+      id: `rec-${stamp}`,
+      name: newTake.name,
+      category: 'mids',
+      type: 'Recording',
+      url,
+      description: `Master recording from ${inputSource}`,
+      parameters: {}
+    };
+    addSample(newSample);
+    if (punchTake && session.punch) {
+      const userId = webRTCManager.userId;
+      const laneTake: LaneTake = { id: `take-${stamp}`, sampleId: newSample.id, owner: userId, created: new Date(stamp).toISOString(), ...session.punch };
+      setLanes((prev) => addTakeToLane(prev, laneTake, userId, userId) ?? prev);
+    }
+  };
 
   const handleStop = useCallback(() => {
     // TODO 2.6 I2: Stopp während des Vorzählens → abbrechen, nichts aufnehmen.
     if (countIn.counting) {
       countIn.cancel();
-      if (preRollRef.current) preRollRef.current.discard = true;
       releasePending();
       return;
     }
-    if (isRecording && mediaRecorderRef.current) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
-      // Master-Stream-Destination sauber trennen
-      if (masterDestRef.current) {
-        audioEngine.disconnectMasterStreamDestination(masterDestRef.current);
-        masterDestRef.current = null;
-      }
-    }
-  }, [isRecording, countIn, releasePending]);
+    const s = sessionRef.current;
+    if (!s) return;
+    sessionRef.current = null;
+    setIsRecording(false);
+    releaseSession(false);
+    // Tap-Take sofort abschließen; MediaRecorder schließt über onstop ab.
+    if (s.frame) void finishTake(s);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- finishTake liest nur Refs/aktuelle Werte
+  }, [countIn, releasePending, releaseSession]);
+  stopRef.current = handleStop;
 
   /**
    * Bounce durch die Signalkette: Das auf Kanal 1 geladene Lied läuft offline
@@ -546,8 +605,30 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       description: `Rückwirkende Aufnahme (letzte ${RETRO_TAKE_SECONDS} s Main)`,
       parameters: {},
     });
-    setRetroInfo(take.complete ? `Übernommen: ${take.frames} Frames.` : `Ring noch nicht voll: ${take.frames} Frames übernommen.`);
-  }, [isHolder, addSample]);
+    // J3: dazu die letzten 16 Takte Eingaben (Capture-Ring) als SMF, Fensterende = Take-Ende.
+    let midiInfo = '';
+    const endSec = typeof ring!.endFrame === 'number' ? ring!.endFrame / take.sampleRate : audioContext?.currentTime ?? null;
+    const bpm = currentBpm();
+    const timeSignature = readProjectTimeSignature();
+    const tempoMap = readProjectTempoMap();
+    const transportStartSec = audioEngine.transportStartSeconds ?? null;
+    const win = endSec !== null ? retroMidiWindow({ endSec, bpm, timeSignature, tempoMap, transportStartSec }) : null;
+    if (win) {
+      const events = audioEngine.captureEventsBetween?.(win.startSec, win.endSec) ?? [];
+      const midi = buildRetroMidi({ events, window: win, bpm, timeSignature, tempoMap, transportStartSec });
+      addSample({
+        id: `retro-${stamp}-midi`,
+        name: newTake.name.replace(/\.wav$/, '.mid'),
+        category: 'mids',
+        type: 'Recording (MIDI)',
+        url: URL.createObjectURL(new Blob([midi.smf as BlobPart], { type: 'audio/midi' })),
+        description: `Rückwirkende Eingaben (letzte 16 Takte${win.startBar ? ` ab Takt ${win.startBar}` : ''})`,
+        parameters: {},
+      });
+      midiInfo = ` · MIDI ${midi.notes} Noten`;
+    }
+    setRetroInfo((take.complete ? `Übernommen: ${take.frames} Frames.` : `Ring noch nicht voll: ${take.frames} Frames übernommen.`) + midiInfo);
+  }, [isHolder, addSample, audioContext]);
 
   /** J2: Halter ändert Punch-Bereich / Comp (Session-Stand; Nicht-Halter: kein Effekt). */
   const updatePunch = useCallback((patch: Partial<TakeLaneState['punch']>) => {
@@ -580,7 +661,12 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         rate = buf.sampleRate;
         pcm.set(t.id, Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)));
       }
-      const out = renderComp({ comp: lane.comp, takes: pcm, barFrames: barLengthFrames(currentBpm(), readProjectTimeSignature(), rate), sampleRate: rate });
+      // J2: Taktgrenzen aus der Tempo-Map; Rendern stückweise, Main-Thread bleibt frei.
+      const bounds = punchBarBounds({ range: lane, bpm: currentBpm(), timeSignature: readProjectTimeSignature(), tempoMap: readProjectTempoMap(), sampleRate: rate });
+      const out = await throttleAnalysis(
+        renderCompChunks({ comp: lane.comp, takes: pcm, barFrames: bounds[1] ?? 1, barBounds: bounds, sampleRate: rate }),
+        { isBlocked: () => false },
+      );
       const blob = encodeWav(out, rate, { format: 'float32' });
       const stamp = Date.now();
       const sampleId = `comp-${stamp}`;
@@ -719,7 +805,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         <label className="am-recfmt">
           <span className="am-lbl">Punch</span>
           <input type="checkbox" checked={lanes.punch.enabled} disabled={!isHolder || isRecording}
-            onChange={(e) => { updatePunch({ enabled: e.target.checked }); if (e.target.checked && countIn.bars === 0) countIn.setBars(1); }}
+            onChange={(e) => updatePunch({ enabled: e.target.checked })}
             aria-label="Punch-in/Punch-out aktiv" />
           <input type="number" className="am-vb" min={1} value={lanes.punch.inBar} disabled={!isHolder || isRecording}
             onChange={(e) => updatePunch({ inBar: Number(e.target.value) })} aria-label="Punch-in Takt" style={{ width: 48 }} />

@@ -8,7 +8,7 @@ import { countInDisplay } from '../src/core/audio/live/countIn';
 import { quantizeCapture } from '../src/core/capture/quantizeCapture';
 import type { CaptureEvent } from '../src/core/capture/eventCaptureLog';
 import { planSync, syncInputFromTempo, type SyncPlanInput } from '../src/core/mixer/deckControls';
-import { punchFrames } from '../src/core/capture/takeLanes';
+import { punchContextFrames } from '../src/core/capture/takeLanes';
 import { buildDropPrompt, generateDeterministicDrop } from '../src/core/drop/DropTemplateGenerator';
 
 const SR = 48000;
@@ -119,10 +119,11 @@ describe('TODO 2.6 I4-Rest: Main-Thread folgt der Tempo-Map', () => {
   it('Punch-Länge über die Map; ohne Map unverändert', () => {
     const dur = barsDurationFrom(barStartSeconds(2, SEGS), 2, SEGS);
     expect(dur).toBeCloseTo(2 + 3 * (60 / 90), 12);
-    const base = { range: { inBar: 1, outBar: 3 }, downbeatFrame: 1000, startFrame: 0, bpm: 120, timeSignature: '4/4', contextRate: SR };
-    expect(punchFrames({ ...base, rangeSeconds: dur })).toEqual({ start: 1000, end: 1000 + Math.round(dur * SR) });
-    expect(punchFrames({ ...base, rangeSeconds: null })).toEqual(punchFrames(base));
-    expect(punchFrames(base)).toEqual({ start: 1000, end: 1000 + 4 * SR });
+    // Punch auf absoluter Taktposition (J2): Länge = Map-Dauer ab Takt 2.
+    const w = punchContextFrames({ range: { inBar: 2, outBar: 4 }, transportStartFrame: 1000, bpm: 120, timeSignature: '4/4', tempoMap: MAP, sampleRate: SR })!;
+    expect(w.outFrame - w.inFrame).toBe(Math.round(dur * SR));
+    expect(punchContextFrames({ range: { inBar: 1, outBar: 3 }, transportStartFrame: 1000, bpm: 120, timeSignature: '4/4', sampleRate: SR }))
+      .toEqual({ inFrame: 1000, outFrame: 1000 + 4 * SR });
   });
 
   it('Drop: Projekt-Taktart fließt in barsToMs; ohne Angabe bitgleich 4/4', () => {

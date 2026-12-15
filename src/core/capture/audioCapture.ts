@@ -17,8 +17,12 @@ import { WorkletIntegrityError, addVerifiedModule } from '../audio/workletIntegr
 import {
   CAPTURE_CHANNELS,
   CAPTURE_HEADER_LENGTH,
+  captureContextOffset,
+  captureTotalFrames,
   initCaptureHeader,
   readCaptureRing,
+  readCaptureSince,
+  type CaptureRange,
 } from './captureRing';
 
 const CAPTURE_TAP_PROCESSOR = 'capture-tap-processor';
@@ -51,6 +55,12 @@ export interface AudioCaptureHandle {
   readonly attached: boolean;
   /** Letzte `seconds` (Standard: volle Länge) chronologisch, [links, rechts]. */
   read(seconds?: number): [Float32Array, Float32Array];
+  /** J2/I2: Gesamtzähler geschriebener Frames. */
+  totalFrames(): number;
+  /** J2/I2: Kontext-Frame des Gesamtindex 0 (null, bevor der Tap lief). */
+  contextOffset(): number | null;
+  /** J2/I2: Frames ab Gesamtindex (mit 1-s-Schutzabstand zum Schreibkopf). */
+  readSince(fromTotal: number): CaptureRange;
   /** Nach Neuaufbau des V2-Sinks wieder anhängen (idempotent). */
   reattach(): boolean;
   /** Abgriff trennen und den Knoten beenden. */
@@ -121,6 +131,9 @@ async function startAudioCapture(
     read(sec = seconds) {
       return readCaptureRing(ringL, ringR, header, Math.min(sec, seconds), sampleRate);
     },
+    totalFrames: () => captureTotalFrames(header),
+    contextOffset: () => captureContextOffset(header),
+    readSince: (fromTotal) => readCaptureSince(ringL, ringR, header, fromTotal, Math.ceil(CAPTURE_GUARD_SECONDS * sampleRate)),
     reattach() {
       if (stopped) return false;
       // Doppelte connect()-Aufrufe derselben Knoten sind in WebAudio ein No-Op.

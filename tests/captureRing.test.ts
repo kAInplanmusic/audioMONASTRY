@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   CAPTURE_HEADER,
   CAPTURE_HEADER_LENGTH,
+  captureContextOffset,
   captureTotalFrames,
   initCaptureHeader,
   readCaptureRing,
@@ -142,7 +143,11 @@ describe('captureTapProcessor (echter Worklet-Code, gestubte Globals)', () => {
     p.port.onmessage?.({ data: { type: 'capture-sab', data, header: headerBuf, frames } });
 
     const out = [new Float32Array(128).fill(7)];
+    (globalThis as unknown as Record<string, number>).currentFrame = 9000;
     expect(p.process([[ramp(1, 128), ramp(1, 128, -1)]], [out])).toBe(true);
+    // I2/J2: Ring-Index 0 = Kontext-Frame 9000 (Versatz aus `currentFrame`).
+    expect(captureContextOffset(header)).toBe(9000);
+    (globalThis as unknown as Record<string, number>).currentFrame = 9128;
     expect(out[0].every((v) => v === 0)).toBe(true);
     expect(p.process([[ramp(200, 128)]], [[new Float32Array(128)]])).toBe(true);
     expect(p.process([[]], [[new Float32Array(128)]])).toBe(true); // kein Eingang → Stille
