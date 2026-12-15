@@ -4,6 +4,8 @@ import {LocalBinauralMonitor} from './localBinauralMonitor';
 import {connectLocalV2SpatialPcm} from './connectLocalV2SpatialPcm';
 import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {LocalHeadphoneDevice} from './localHeadphoneDevice';
+import {resolveRoomOutputRouting} from '../../core/spatial/v2/outputAdapter';
+import {virtualOutputRouting,type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
 
 /** Local browser-only monitor coordinator. Each user/browser must create its own instance.
  * Does not authorize remote user streams, select a hardware device or replace the shared MAIN.
@@ -49,6 +51,8 @@ export class LocalV2SpatialMonitorController {
       try{
         monitor.connectHeadphones(target);
         monitor.attachMeterBridge(this.meter);
+        // Standardausgang: interne VirtualSpatialOutput (Satelliten + Subs des Raumplans).
+        monitor.startVirtualOutput(plan.subwoofers.length);
       }catch(e){
         this.stopInternal();
         throw e;
@@ -91,10 +95,25 @@ export class LocalV2SpatialMonitorController {
     return this.sink.setSpatialPlan(plan);
   }
   /** Mute/Solo an den Bus (Rampe im Worklet) und Status an die Messung. */
-  applyChannelStatus(status:{channelGains:readonly number[];muted:readonly boolean[];unassigned:readonly boolean[]}):void{
+  applyChannelStatus(status:{channelGains:readonly number[];muted:readonly boolean[];unassigned:readonly boolean[];
+    speakerIds?:readonly string[];deviceChannels?:readonly (number|null)[]}):void{
     if(!this.active||!this.monitor)return;
     this.sink.setSpatialChannelGains(status.channelGains);
-    this.monitor.setMeterChannelStatus(status.muted,status.unassigned);
+    const n=this.monitor.channelCount;
+    const routing=status.speakerIds&&status.deviceChannels
+      ?resolveRoomOutputRouting({speakerIds:status.speakerIds,deviceChannels:status.deviceChannels},n)
+      :null;
+    const map=routing?virtualOutputRouting(routing,n):Array.from({length:n},(_,i)=>i);
+    // Ungültig/nicht zugeordnet wird nicht ausgegeben und im Meter markiert.
+    const off=map.map((d)=>d===null);
+    this.monitor.setMeterChannelStatus(status.muted,status.unassigned.map((u,i)=>u||off[i]));
+    this.monitor.setVirtualOutputStatus(map,status.channelGains);
+  }
+  /** Interne VirtualSpatialOutput (virtuell, kein Hardwareausgang) – `null` ohne aktiven Monitor. */
+  get virtualOutput(){return this.active?this.monitor?.virtualOutput??null:null;}
+  subscribeVirtualOutput(consumer:VirtualSpatialOutputConsumer):()=>void{
+    if(!this.active||!this.monitor)throw new Error('Spatial monitor inactive');
+    return this.monitor.subscribeVirtualOutput(consumer);
   }
 
   /** Stop wet monitor before restoring dry stereo output. */

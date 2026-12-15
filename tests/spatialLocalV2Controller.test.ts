@@ -5,7 +5,7 @@ import type {V2LiveSink} from '../src/core/audio/backends/V2LiveSink';
 
 const fakeMonitor={
  connectHeadphones:vi.fn(),disconnectHeadphones:vi.fn(),dispose:vi.fn(),
- attachMeterBridge:vi.fn(),
+ attachMeterBridge:vi.fn(),startVirtualOutput:vi.fn(),
 };
 vi.mock('../src/audio/spatial/localBinauralMonitor',()=>({
  LocalBinauralMonitor:{create:vi.fn(async()=>fakeMonitor)}
@@ -37,6 +37,7 @@ describe('local V2 spatial headphone lifecycle',()=>{
   expect(gainNode.gain.value).toBe(0);
   expect(dryInsert).toHaveBeenCalledWith(gainNode);
   expect(fakeMonitor.connectHeadphones).toHaveBeenCalled();
+  expect(fakeMonitor.startVirtualOutput).toHaveBeenCalledWith(plan.subwoofers.length);
   controller.stop();
   expect(controller.isActive).toBe(false);
   expect(fakeMonitor.disconnectHeadphones).toHaveBeenCalled();

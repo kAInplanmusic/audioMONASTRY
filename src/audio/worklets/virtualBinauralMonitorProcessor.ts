@@ -7,6 +7,7 @@ import {VirtualBinauralRenderer} from '../../core/spatial/v2/virtualBinauralRend
 import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import {PostRouterMeterWriter,type SpatialMeterRingShared} from '../../core/spatial/v2/postRouterMeter';
+import {VirtualSpatialOutputWriter,type VirtualSpatialOutputRingShared} from '../../core/spatial/v2/virtualSpatialOutput';
 
 const Base: typeof AudioWorkletProcessor =
   (typeof AudioWorkletProcessor === 'undefined'
@@ -22,6 +23,8 @@ export class VirtualBinauralMonitorProcessor extends Base {
   /** Echte Post-Router-Messung in einen vorbelegten Ring (kein postMessage im Render). */
   private meter:PostRouterMeterWriter|null=null;
   private meterEnabled=false;
+  /** Interne VirtualSpatialOutput hinter dem Bus (Mute/Solo-Gate, deviceMap, Subs). */
+  private vso:VirtualSpatialOutputWriter|null=null;
   constructor(){
     super();
     this.port.onmessage=(e:MessageEvent)=>{
@@ -34,11 +37,11 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.renderer=renderer;
           this.channelCount=renderer.channelCount;
           this.inputs=Array.from({length:this.channelCount},()=>this.silent);
-          this.meter=null;
+          this.meter=null;this.vso=null;
           this.port.postMessage({type:'ready',channels:this.channelCount});
         }catch(err){
           this.renderer=null;this.channelCount=0;this.inputs=[];
-          this.meter=null;
+          this.meter=null;this.vso=null;
           this.port.postMessage({type:'error',reason:String(err)});
         }
       }else if(m?.type==='plan'){
@@ -77,8 +80,24 @@ export class VirtualBinauralMonitorProcessor extends Base {
         for(let c=0;c<this.channelCount;c++)this.meter?.setChannelStatus(c,muted[c]===true,unassigned[c]===true);
       }else if(m?.type==='meter-enabled'){
         this.meterEnabled=m.enabled===true;
+      }else if(m?.type==='vso-ring'){
+        try{
+          const ring=m.ring as VirtualSpatialOutputRingShared|null;
+          if(ring&&ring.satellites!==this.channelCount)throw new RangeError('Virtual output channel mismatch');
+          this.vso=ring?new VirtualSpatialOutputWriter(ring):null;
+          this.port.postMessage({type:'vso-ready',channels:this.vso?.deviceChannels??0});
+        }catch(err){this.vso=null;this.port.postMessage({type:'vso-error',reason:String(err)});}
+      }else if(m?.type==='vso-status'){
+        if(Array.isArray(m.channelMap))this.vso?.setRouting(m.channelMap);
+        if(Array.isArray(m.gains))this.vso?.setChannelGates(m.gains);
+      }else if(m?.type==='vso-pull'){
+        // Fallback ohne SharedArrayBuffer: Kopie im Nachrichten-Handler, nie in process().
+        if(this.vso){
+          const p=this.vso.exportSince(typeof m.from==='number'?m.from:0);
+          this.port.postMessage({type:'vso-frames',...p},[p.data.buffer,p.frames.buffer] as any);
+        }
       }else if(m?.type==='reset'){
-        this.renderer?.reset();
+        this.renderer?.reset();this.vso?.reset();
       }
     };
   }
@@ -95,11 +114,15 @@ export class VirtualBinauralMonitorProcessor extends Base {
       this.inputs[i]=shared?.[i]??direct??this.silent;
       if(meter&&!shared&&!direct)meter.markDisconnected(i);
     }
+    const now=typeof currentFrame==='number'?currentFrame:0;
+    const vso=this.vso;
+    if(vso)vso.process(this.inputs,now+128);
     if(meter){
       if(transport&&!transport.lastFresh)meter.markUnderrun();
-      const now=typeof currentFrame==='number'?currentFrame:0;
-      meter.accumulate(this.inputs,128,now+128);
+      // Messpunkt: Frames der VirtualSpatialOutput (nach Gate/Routing), sonst Busskanäle.
+      meter.accumulate(vso?vso.logical:this.inputs,128,now+128);
     }
+    // Stereo-Monitor unverändert aus den Busskanälen.
     const stereo=this.renderer.process(this.inputs);
     l.set(stereo[0]);r.set(stereo[1]);
     return true;

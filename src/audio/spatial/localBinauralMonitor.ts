@@ -4,6 +4,15 @@ import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping'
 import type {SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import {createSpatialMeterRing,PostRouterMeterReader,METER_SNAPSHOT_HZ,type PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
 import {addVerifiedModule} from '../../core/audio/workletIntegrity';
+import {createVirtualSpatialOutputRing,VirtualSpatialOutputReader,VSO_BLOCK,
+  type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
+
+/** Abholtakt des virtuellen Ausgangs (Ring fasst 64 Blöcke; 50 Hz reicht bis 192 kHz). */
+export const VSO_DRAIN_HZ=50;
+interface VirtualOutputState{
+  reader:VirtualSpatialOutputReader;timer:ReturnType<typeof setInterval>;
+  consumers:Set<VirtualSpatialOutputConsumer>;subs:number;shared:boolean;
+}
 /**
  * Per-user local spatial monitor branch. Connect actual mono spatial stems to
  * input(channel). Does NOT attach to V2LiveSink's already-summed stereo output.
@@ -24,6 +33,7 @@ export class LocalBinauralMonitor {
   private pendingSharedPcm:{resolve:()=>void;reject:(error:Error)=>void;timeout:ReturnType<typeof setTimeout>}|null=null;
   private meterReader:PostRouterMeterReader|null=null;
   private meterTimer:ReturnType<typeof setInterval>|null=null;
+  private vso:VirtualOutputState|null=null;
   onMeter:((packet:SpatialMonitorMeterPacket)=>void)|null=null;
   onSnapshot:((snapshot:PostRouterSnapshot)=>void)|null=null;
   private constructor(node:AudioWorkletNode,channels:number){
@@ -52,6 +62,10 @@ export class LocalBinauralMonitor {
               }else if(data?.type==='spatial-pcm-error'&&monitor.pendingSharedPcm){
                 const pending=monitor.pendingSharedPcm;monitor.pendingSharedPcm=null;
                 clearTimeout(pending.timeout);pending.reject(new Error(String(data.reason)));
+              }
+              if(data?.type==='vso-frames'&&monitor.vso&&!monitor.vso.shared){
+                const state=monitor.vso;
+                try{state.reader.ingest(data,(b)=>{for(const c of state.consumers)c(b);});}catch{/* malformed packet */}
               }
               if(data?.type==='spatial-meter'&&data.channels===monitor.channelCount&&
                 Array.isArray(data.peak)&&Array.isArray(data.rms)&&
@@ -181,6 +195,52 @@ export class LocalBinauralMonitor {
     }else this.node.port.postMessage({type:'meter-ring',ring:null});
     this.node.port.postMessage({type:'meter-enabled',enabled});
   }
+  /**
+   * Interne VirtualSpatialOutput starten (idempotent): Satelliten + `subs`
+   * Gerätekanäle, vorbelegter Ring (SAB, sonst Nachrichten-Abholung).
+   * Virtuell – kein Hardwareausgang.
+   */
+  startVirtualOutput(subs:number):void{
+    if(this.disposed||!this.ready)throw new Error('Binaural monitor unavailable');
+    if(this.vso&&this.vso.subs===subs)return;
+    this.stopVirtualOutput();
+    const shared=typeof SharedArrayBuffer!=='undefined';
+    const ring=createVirtualSpatialOutputRing(this.channelCount,subs,this.node.context.sampleRate,shared);
+    const reader=new VirtualSpatialOutputReader(ring);
+    const consumers=new Set<VirtualSpatialOutputConsumer>();
+    this.node.port.postMessage({type:'vso-ring',ring});
+    const timer=setInterval(()=>this.pollVirtualOutput(),Math.round(1000/VSO_DRAIN_HZ));
+    this.vso={reader,timer,consumers,subs,shared};
+  }
+  stopVirtualOutput():void{
+    const state=this.vso;if(!state)return;
+    this.vso=null;
+    clearInterval(state.timer);
+    state.consumers.clear();
+    if(!this.disposed)try{this.node.port.postMessage({type:'vso-ring',ring:null});}catch{/* port closed */}
+  }
+  get virtualOutput():{deviceChannels:number;subs:number;shared:boolean;droppedBlocks:number;blockFrames:number}|null{
+    const s=this.vso;
+    return s?{deviceChannels:s.reader.deviceChannels,subs:s.subs,shared:s.shared,
+      droppedBlocks:s.reader.droppedBlocks,blockFrames:VSO_BLOCK}:null;
+  }
+  /** Abgriff: Verbraucher (Meter, Visualisierung, später Gerät/Export). Gibt Abmeldung zurück. */
+  subscribeVirtualOutput(consumer:VirtualSpatialOutputConsumer):()=>void{
+    const s=this.vso;if(!s)throw new Error('Virtual spatial output not running');
+    s.consumers.add(consumer);
+    return ()=>{s.consumers.delete(consumer);};
+  }
+  /** Mute/Solo-Gate und deviceMap-Routing (Busskanal → Gerätekanal, `null` = aus). */
+  setVirtualOutputStatus(channelMap:readonly (number|null)[],gains:readonly number[]):void{
+    if(this.disposed||!this.vso)return;
+    this.node.port.postMessage({type:'vso-status',channelMap:[...channelMap],gains:[...gains]});
+  }
+  /** Ein Abholvorgang (auch für Tests). */
+  pollVirtualOutput():number{
+    const s=this.vso;if(!s||this.disposed)return 0;
+    if(!s.shared){this.node.port.postMessage({type:'vso-pull',from:s.reader.position});return 0;}
+    return s.reader.drain((b)=>{for(const c of s.consumers)c(b);});
+  }
   /** Raumplan tauschen (gleiche Kanalzahl); Transport und Messring bleiben. */
   updatePlan(plan:ClubPlan):void{
     if(this.disposed||!this.ready)throw new Error('Binaural monitor unavailable');
@@ -215,6 +275,7 @@ export class LocalBinauralMonitor {
   dispose():void{
     if(this.disposed)return;
     this.detachSharedSpatialPcm();
+    this.stopVirtualOutput();
     this.disposed=true;
     this.stopMeterPolling();
     this.meterBridge?.clear();

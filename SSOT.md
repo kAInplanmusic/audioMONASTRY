@@ -1091,7 +1091,8 @@ For each speaker i and listener L:
 - `src/core/spatial/v2/clubPlanner.ts`: rectangular 12/16/24/32 planner, fixed L/R, theoretical delays and adjacent panning.
 - `src/components/spatial/SpatialRoomEditor.tsx`: unified rectangular room editor and static preview, **not a live PCM visualizer**; planning in `src/core/spatial/v2/roomSetup.ts`.
 - `src/core/spatial/v2/virtualInterface.ts`: pure PCM block metering (offline/tests); the worklet path uses `postRouterMeter.ts`.
-- `src/core/spatial/v2/outputAdapter.ts`: adapter contract and virtual test prototype; USB and network implementations not present.
+- `src/core/spatial/v2/outputAdapter.ts`: adapter contract, virtual test prototype and `deviceMap` router; USB and network implementations not present.
+- `src/core/spatial/v2/virtualSpatialOutput.ts`: internal default `VirtualSpatialOutput` in the monitor worklet (satellite + sub frames, mute/solo gate, `deviceMap` routing, preallocated tap ring). Virtual only – no hardware output.
 - `scripts/spatial-virtual-32.sh`: safety-gated experimental script; **does not currently start 32-channel native PipeWire node**.
 - `docs/architecture/spatialMONK_REFERENCE_HARDWARE_VIRTUAL_MEASUREMENT.md` and `docs/architecture/spatialMONK_OUTPUT_TRANSPORT_CONTRACT.md`: design notes.
 - `tests/spatialClubPlanner.test.ts`, `tests/spatialVirtualInterface.test.ts`, `tests/spatialOutputAdapter.test.ts`: committed tests; execution unverified.

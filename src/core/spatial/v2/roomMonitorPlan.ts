@@ -105,7 +105,7 @@ export function roomMonitorPlan(setup: SpatialRoomSetup): RoomMonitorPlan | null
   };
 }
 
-/** Schlüssel nur für Mute/Solo/Zuordnung (Statuswechsel ohne Planwechsel). */
+/** Schlüssel nur für Mute/Solo/Zuordnung/deviceMap (Statuswechsel ohne Planwechsel). */
 export function roomMonitorStatusKey(p: RoomMonitorPlan): string {
-  return JSON.stringify([p.channelGains, p.unassigned]);
+  return JSON.stringify([p.channelGains, p.unassigned, p.deviceChannels]);
 }

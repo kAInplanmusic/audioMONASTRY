@@ -4,6 +4,7 @@ import {roomMonitorPlan,roomMonitorStatusKey,type RoomMonitorPlan} from '../../c
 import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
 import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
+import {virtualSpatialOutputLabel} from '../../core/spatial/v2/virtualSpatialOutput';
 
 type SpatialObject={x:number;y:number;on:boolean};
 type Props={active:boolean;positions:Record<string,SpatialObject>;room?:SpatialRoomSetup};
@@ -20,6 +21,7 @@ export function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorP
  */
 export function SpatialAutoMonitor({active,positions,room}:Props){
   const [mode,setMode]=useState<'stereo'|'binaural'|'starting'>('stereo');
+  const [vsoLabel,setVsoLabel]=useState<string|null>(null);
   const positionsRef=useRef(positions);
   useEffect(()=>{positionsRef.current=positions;},[positions]);
   const roomRef=useRef(room);
@@ -99,6 +101,8 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         previousPositions=JSON.stringify([positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
         pushPositions(sink);
         retryAfter=0;
+        const vso=controller.virtualOutput;
+        setVsoLabel(vso?virtualSpatialOutputLabel(vso.deviceChannels-vso.subs,vso.subs):null);
         setMode('binaural');
       }catch{
         if(thisAttempt!==attempt)return;
@@ -122,5 +126,6 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
   },[active]);
   return <p className="am-hint" role="status" aria-live="polite" data-testid="spatial-auto-monitor">
     User Monitor: {mode==='binaural'?'Binaural 2.0':mode==='starting'?'Spatial wird verbunden':'Stereo 2.0'}
+    {mode==='binaural'&&vsoLabel?<span data-testid="spatial-virtual-output"> · {vsoLabel}</span>:null}
   </p>;
 }
