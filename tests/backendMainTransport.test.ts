@@ -137,7 +137,7 @@ it('asks authorization once per receiver and block, and a revoke between blocks 
 });
 
 it('a source revoked between blocks is not published in the next block', async () => {
-  const server = createServer(); let sourceAllowed = true; let revoked = false; let audible = 0; let sent = 0; let lateAudible = 0;
+  const server = createServer(); let sourceAllowed = true; let revoked = false; let audible = 0; let sent = 0; let lateAudible = 0; let silentAfterRevoke = false; let headerFrames = 0; let loudFrames = 0;
   const transport = attachBackendMainTransport(server, {
     authenticate: () => 'user', encoding: 'pcm24',
     authorize: access => access.role === 'contributor' ? sourceAllowed : true,
@@ -147,7 +147,7 @@ it('a source revoked between blocks is not published in the next block', async (
   const port = (server.address() as {port: number}).port;
   const base = `ws://127.0.0.1:${port}/api/main-audio?session=studio`;
   const receiver = new WebSocket(`${base}&role=pa`); receiver.on('error', () => {}); closers.push(() => receiver.terminate());
-  receiver.on('message', (data, binary) => { if (!binary) { const m = JSON.parse(data.toString()); if (m.type === 'chunk') sent = m.startFrame + m.frames; return; } if ((data as Buffer).some(byte => byte !== 0)) { if (revoked) lateAudible++; else audible++; } });
+  receiver.on('message', (data, binary) => { if (!binary) { const m = JSON.parse(data.toString()); if (m.type === 'chunk') { sent = m.startFrame + m.frames; headerFrames = m.frames; } return; } const loud = (data as Buffer).some(byte => byte !== 0); if (loud) loudFrames += headerFrames; if (!revoked) { if (loud) audible++; return; } if (!loud) silentAfterRevoke = true; else if (silentAfterRevoke) lateAudible++; });
   await once(receiver, 'open');
   const contributor = new WebSocket(`${base}&role=contributor&plugin=synth`); contributor.on('error', () => {}); closers.push(() => contributor.terminate());
   const [ready] = await once(contributor, 'message');
@@ -160,5 +160,12 @@ it('a source revoked between blocks is not published in the next block', async (
   sourceAllowed = false; revoked = true;
   await new Promise(resolve => setTimeout(resolve, 600));
   // Either the block is withheld (session fails closed) or the source is evicted; never released after the revoke.
+  // Blocks published before the revoke may still sit in the receiver's socket buffer under load (same
+  // process, 10 ms blocks); once the first post-revoke silent block arrives, nothing audible may follow.
   expect(lateAudible).toBe(0);
+  // The revoke must actually cut the source: a post-revoke silent block arrives (the 0.5 s contribution
+  // is far from its end) or the receiver is closed.
+  expect(silentAfterRevoke || receiver.readyState !== WebSocket.OPEN).toBe(true);
+  // ...and before the contribution's natural end (5 × 9600 frames), so the silence is not just its end.
+  expect(loudFrames).toBeLessThan(5 * 9600);
 });
