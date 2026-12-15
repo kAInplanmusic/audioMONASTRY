@@ -64,7 +64,7 @@ export interface V2SinkMessage {
     /** RT-AUDIT-P0-005: Worklet → Main: Mess-SAB einmalig übergeben. */
     /** AUDIO-P0-BEATMATCH-B1: Time-Stretch, Key-Lock, Phase-Lock */
     | 'time-stretch' | 'key-lock' | 'phase-lock'
-    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position' | 'spatial-demo'
+    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position' | 'spatial-demo' | 'spatial-plan' | 'spatial-channel-gains'
     /** TODO 2.6 I1/I3: lokales Metronom (an/aus, Lautstärke) und Taktart. */
     | 'metronome'
     /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
@@ -151,6 +151,8 @@ export interface V2SinkMessage {
   velocity?: number;
   plan?: MonitorRoutingPlan;
   spatialPlan?:ClubPlan;
+  /** Mute/Solo je Spatial-Busskanal (0..1). */
+  spatialGains?:number[];
   shared?:SpatialPcmShared;
   position?:SpatialVec2;
   /** spatialMONK Demo: Session-Zustand, Raum, Start in AudioContext-Sekunden. */
@@ -496,6 +498,15 @@ export class V2SinkEngine {
   setSpatialDemoMotion(track:V2Channel,state:DemoMotionState|null,room:DemoRoom|null,elapsedSec:number,sampleRate:number):void{
     if(!this.spatialSourceBus)throw new Error('Spatial source bus not configured');
     this.spatialSourceBus.setDemoMotion(track,state,room,elapsedSec,sampleRate);
+  }
+  /** Raumplan tauschen (gleiche Kanalzahl; Nachricht, nie im Render). */
+  setSpatialSourcePlan(plan:ClubPlan):void{
+    if(!this.spatialSourceBus)throw new Error('Spatial source bus not configured');
+    this.spatialSourceBus.setPlan(plan);
+  }
+  setSpatialChannelGains(gains:ArrayLike<number>,sampleRate:number):void{
+    if(!this.spatialSourceBus)throw new Error('Spatial source bus not configured');
+    this.spatialSourceBus.setChannelGains(gains,sampleRate);
   }
   getSpatialSourceFrame():readonly Float32Array[]|null{return this.spatialSourceFrame;}
 

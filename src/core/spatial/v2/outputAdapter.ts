@@ -116,3 +116,46 @@ export class SpatialOutputRouter {
     this.adapter=null;
   }
 }
+
+/**
+ * `deviceMap` des Session-Raums → Ausgangszuordnung des (virtuellen) Routers.
+ * Ohne jede Zuordnung gilt die Identität (virtueller Standard, nichts markiert).
+ * Sobald etwas zugeordnet ist, gilt nur die Zuordnung: nicht zugeordnete
+ * Satelliten werden NICHT ausgegeben und in `unassigned` gemeldet; Konflikte
+ * und Kanäle außerhalb des Geräts landen in `invalid`. Nie aus Position abgeleitet.
+ */
+export interface RoomOutputRouting {
+  mode:'identity'|'device-map';
+  /** Gerätekanal je logischem Busskanal (`null` = nicht ausgegeben). */
+  channelMap:(number|null)[];
+  unassigned:string[];
+  invalid:string[];
+}
+export function resolveRoomOutputRouting(room:{speakerIds:readonly string[];deviceChannels:readonly (number|null)[]},
+  maxDiscreteChannels:number):RoomOutputRouting{
+  const n=room.speakerIds.length;
+  if(room.deviceChannels.every(c=>c===null)){
+    return {mode:'identity',channelMap:Array.from({length:n},(_,i)=>i<maxDiscreteChannels?i:null),
+      unassigned:[],invalid:room.speakerIds.filter((_,i)=>i>=maxDiscreteChannels)};
+  }
+  const seen=new Map<number,number>();
+  const channelMap:(number|null)[]=[];const unassigned:string[]=[];const invalid=new Set<string>();
+  room.deviceChannels.forEach((ch,i)=>{
+    const id=room.speakerIds[i];
+    if(ch===null){unassigned.push(id);channelMap.push(null);return;}
+    if(!Number.isSafeInteger(ch)||ch<0||ch>=maxDiscreteChannels){invalid.add(id);channelMap.push(null);return;}
+    const prev=seen.get(ch);
+    if(prev!==undefined){invalid.add(id);invalid.add(room.speakerIds[prev]);channelMap[prev]=null;channelMap.push(null);return;}
+    seen.set(ch,i);channelMap.push(ch);
+  });
+  return {mode:'device-map',channelMap,unassigned,invalid:[...invalid]};
+}
+
+/** Logischen Block auf Gerätekanäle legen (Haupt-Thread/Prototyp; nicht im Render). */
+export function routeBlockToDevice(block:readonly Float32Array[],routing:RoomOutputRouting,
+  deviceChannels:number):Float32Array[]{
+  const len=block[0]?.length??0;
+  const out=Array.from({length:deviceChannels},()=>new Float32Array(len));
+  routing.channelMap.forEach((dev,i)=>{if(dev!==null&&dev<deviceChannels&&block[i])out[dev].set(block[i]);});
+  return out;
+}

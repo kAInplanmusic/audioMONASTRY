@@ -35,13 +35,17 @@ export interface SpatialRoomSetup {
   sources: Record<string, SpatialVec2>;
   /** Gerätezuordnung: Lautsprecher-ID → nullbasierter Ausgangskanal (nie aus Position abgeleitet). */
   deviceMap: Record<string, number | null>;
+  /** Stummgeschaltete Satelliten je Lautsprecher-ID (Session, nur Halter/Delegation schreibt). */
+  muted: Record<string, boolean>;
+  /** Solo eines Satelliten (alle anderen stumm, Pegel begrenzt; siehe roomMonitorPlan). */
+  soloId: string | null;
 }
 
 export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
   version: ROOM_SETUP_VERSION,
   widthM: 8, depthM: 8, satellites: 16, subs: 0,
   anchors: { enabled: false, left: { x: -2, y: 4 }, right: { x: 2, y: 4 } },
-  overrides: {}, sources: {}, deviceMap: {},
+  overrides: {}, sources: {}, deviceMap: {}, muted: {}, soloId: null,
 }) as SpatialRoomSetup;
 
 export type RoomWarningCode =
@@ -98,6 +102,9 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
     if (ch === null) deviceMap[id] = null;
     else if (Number.isSafeInteger(ch) && (ch as number) >= 0 && (ch as number) < 256) deviceMap[id] = ch as number;
   }
+  const muted: Record<string, boolean> = {};
+  if (isObj(v.muted)) for (const [id, m] of Object.entries(v.muted)) if (id && m === true) muted[id] = true;
+  const soloId = typeof v.soloId === 'string' && v.soloId ? v.soloId : null;
   return {
     version: ROOM_SETUP_VERSION,
     widthM: dim(v.widthM, DEFAULT_ROOM_SETUP.widthM),
@@ -109,7 +116,7 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
       left: vec(a.left) ?? { ...DEFAULT_ROOM_SETUP.anchors.left },
       right: vec(a.right) ?? { ...DEFAULT_ROOM_SETUP.anchors.right },
     },
-    overrides, sources, deviceMap,
+    overrides, sources, deviceMap, muted, soloId,
   };
 }
 
@@ -301,4 +308,17 @@ export function routingIssueIds(layout: RoomLayout): Set<string> {
   const anyMapped = layout.speakers.some((s) => s.outputChannel !== null);
   if (anyMapped) for (const s of layout.speakers) if (s.outputChannel === null) ids.add(s.id);
   return ids;
+}
+
+/** Satellit stumm schalten/freigeben (nur Halter/Delegation ruft das; Store prüft zusätzlich). */
+export function setSpeakerMuted(setup: SpatialRoomSetup, id: string, muted: boolean): SpatialRoomSetup {
+  if (!id) return setup;
+  const next = { ...setup.muted };
+  if (muted) next[id] = true; else delete next[id];
+  return { ...setup, muted: next };
+}
+
+/** Solo setzen (`null` = aus). */
+export function setSpeakerSolo(setup: SpatialRoomSetup, id: string | null): SpatialRoomSetup {
+  return { ...setup, soloId: id || null };
 }

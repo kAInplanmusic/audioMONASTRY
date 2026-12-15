@@ -1,4 +1,5 @@
 import {readPluginSettings,subscribeSpatialSettings} from '../../utils/pluginSettings';
+import {normalizeRoomSetup,sourceNormalized,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 
 export type SpatialMonitorObject={x:number;y:number;on:boolean};
 type Snapshot=Readonly<Record<string,SpatialMonitorObject>>;
@@ -10,7 +11,20 @@ let initialized=false;
 /** Accept only valid source IDs and finite coordinates from replicated session state. */
 function validatedObjects(settings:unknown):Snapshot{
   if(!settings||typeof settings!=='object')return EMPTY;
-  const objects=(settings as {objects?:unknown}).objects;
+  let objects=(settings as {objects?:unknown}).objects;
+  // Seit 2026-12-15 leben Quellpositionen in `room.sources` (Meter) und `enabled`.
+  const room=(settings as {room?:unknown}).room;
+  const enabled=(settings as {enabled?:unknown}).enabled;
+  if((!objects||typeof objects!=='object')&&room&&typeof room==='object'&&enabled&&typeof enabled==='object'){
+    const r=normalizeRoomSetup(room);
+    const derived:Record<string,SpatialMonitorObject>={};
+    for(const [id,on] of Object.entries(enabled as Record<string,unknown>)){
+      if(typeof on!=='boolean')continue;
+      const n=sourceNormalized(r,id);
+      derived[id]={x:n.x,y:n.y,on};
+    }
+    objects=derived;
+  }
   if(!objects||typeof objects!=='object'||Array.isArray(objects))return EMPTY;
   const validated:Record<string,SpatialMonitorObject>={};
   for(const [key,value] of Object.entries(objects)){
@@ -51,9 +65,34 @@ export function publishSpatialMonitor(objects:Record<string,SpatialMonitorObject
 
 /** React subscription survives rack unmounts and session holder changes. */
 subscribeSpatialSettings(settings=>{
+  acceptRoom(settings);
   const next=validatedObjects(settings);
   if(initialized&&sameObjects(current,next))return;
   initialized=true;
   current=next;
   listeners.forEach(fn=>fn());
 });
+
+/** Session-Raum für Monitor/Bus/Meter (eine Quelle mit Editor und Visualisierung). */
+let currentRoom:SpatialRoomSetup|null=null;
+let roomKey='';
+const roomListeners=new Set<()=>void>();
+function readRoom(settings:unknown):SpatialRoomSetup{
+  const raw=settings&&typeof settings==='object'?(settings as {room?:unknown}).room:undefined;
+  return normalizeRoomSetup(raw);
+}
+export function getSpatialRoomSnapshot():SpatialRoomSetup{
+  if(!currentRoom){currentRoom=readRoom(readPluginSettings('spatial'));roomKey=JSON.stringify(currentRoom);}
+  return currentRoom;
+}
+export function subscribeSpatialRoom(listener:()=>void):()=>void{
+  roomListeners.add(listener);
+  return ()=>{roomListeners.delete(listener);};
+}
+function acceptRoom(settings:unknown):void{
+  const next=readRoom(settings);
+  const key=JSON.stringify(next);
+  if(currentRoom&&key===roomKey)return;
+  currentRoom=next;roomKey=key;
+  roomListeners.forEach(fn=>fn());
+}

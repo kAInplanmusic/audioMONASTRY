@@ -646,6 +646,17 @@ class V2SinkProcessor extends AudioWorkletProcessor {
               now-(msg.demoStartAudioSec??now),sampleRate);
           }catch{/* bus not configured / invalid demo */}
           break;
+        case 'spatial-plan':
+          try{
+            if(!msg.spatialPlan||!this.spatialTransport||msg.spatialPlan.satellites.length!==this.spatialTransport.channels)
+              throw new RangeError('Spatial plan/transport channel mismatch');
+            this.engine.setSpatialSourcePlan(msg.spatialPlan);
+            this.port.postMessage({type:'spatial-plan-ready',channels:this.spatialTransport.channels});
+          }catch(e){this.port.postMessage({type:'spatial-plan-error',reason:String(e)});}
+          break;
+        case 'spatial-channel-gains':
+          try{this.engine.setSpatialChannelGains(msg.spatialGains??[],sampleRate);}catch{/* bus not configured */}
+          break;
         case 'spatial-track-position':
           try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position!);}catch{/* invalid position */}
           break;
