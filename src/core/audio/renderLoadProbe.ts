@@ -67,6 +67,7 @@ export function startRenderLoadProbe(ctx: RenderLoadContext, deps: RenderLoadDep
   setInterval: (fn, ms) => globalThis.setInterval(fn, ms),
   clearInterval: (id) => globalThis.clearInterval(id as ReturnType<typeof setInterval>),
 }): () => void {
+  if (!ctx) { current = NONE; return () => { /* kein Kontext */ }; }
   const cap = ctx.renderCapacity;
   if (cap && typeof cap.start === 'function' && typeof cap.addEventListener === 'function') {
     current = { ...NONE, source: 'renderCapacity' };

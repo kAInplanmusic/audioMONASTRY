@@ -194,6 +194,8 @@ class AudioEngine {
    * write im AudioWorklet). Die Knoten entfallen ersatzlos.
    */
   public sharedWaveformBuffer!: Float32Array;
+  /** Stoppt die Render-Last-Messung (perforMONK); null, wenn keine läuft. */
+  private stopRenderLoadProbe: (() => void) | null = null;
 
   public onWaveformUpdate: (data: Float32Array) => void = () => {};
   public onLufsChange: (value: number) => void = () => {};
@@ -875,7 +877,9 @@ class AudioEngine {
       telemetry.recordXrun('v2-sink-underrun');
     });
     // TODO K1: Render-Last host-seitig (renderCapacity bzw. getOutputTimestamp) für perforMONK.
-    startRenderLoadProbe(this.ctx as unknown as RenderLoadContext);
+    // Kontext kann während der asynchronen Initialisierung schon geschlossen sein.
+    this.stopRenderLoadProbe?.();
+    this.stopRenderLoadProbe = this.ctx ? startRenderLoadProbe(this.ctx as unknown as RenderLoadContext) : null;
 
     // Phase 9: KEINE Legacy-Mastering-/Synth-Kette und KEIN zweiter Pfad zur
     // ctx.destination mehr. Der hörbare Ausgang läuft ausschließlich über
@@ -2312,6 +2316,8 @@ class AudioEngine {
     this.masteringNode = null as unknown as typeof this.masteringNode;
     // RT-AUDIT-P0-005: keine Analyse-Knoten mehr (siehe init()).
     this.v2LiveSink.stopUnderrunWatch();
+    this.stopRenderLoadProbe?.();
+    this.stopRenderLoadProbe = null;
     this.effectNode = null;
     this.dynamicsNode = null;
     this.granularNode = null;
