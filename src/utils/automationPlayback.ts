@@ -5,6 +5,7 @@
 import { AutomationPlaybackEngine, AUTOMATION_TICK_MS } from '../core/automation/automationPlayback';
 import { SHARED_CLOCK_SECTION, localToServerMs, parseSharedClock } from '../core/audio/live/sharedTransportClock';
 import { masterClock } from '../core/clock/MonastryMasterClock';
+import { readProjectTempoMap, readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import {
   applyAutomationSettings, flushPluginSettings, isPluginSettingsHolder, knownPluginSettingsIds, readPluginSettings,
 } from './pluginSettings';
@@ -17,6 +18,7 @@ export function startAutomationPlayback(): void {
   const engine = new AutomationPlaybackEngine({
     readClock: () => parseSharedClock(readPluginSettings('mixer', { section: SHARED_CLOCK_SECTION })),
     serverNowMs: () => localToServerMs(performance.now(), masterClock.getServerOffsetMs()),
+    readMeter: () => ({ tempoMap: readProjectTempoMap(), timeSignature: readProjectTimeSignature() }),
     pluginIds: knownPluginSettingsIds,
     readSettings: (id) => readPluginSettings<Record<string, unknown>>(id),
     isWriter: isPluginSettingsHolder,

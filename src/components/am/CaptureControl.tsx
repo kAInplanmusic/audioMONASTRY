@@ -41,6 +41,7 @@ import {
   CAPTURE_DRUM_MERGE_EVENT,
   drumHitsOfBar,
   mergeCaptureDrumHits,
+  droppedCaptureSteps,
   type CaptureDrumMergeDetail,
 } from '../../core/capture/captureDrumPatterns';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
@@ -245,8 +246,11 @@ export function CaptureControl({ mainHolder }: { mainHolder: boolean }) {
     }
     if (barDrumHits.length > 0) {
       const bank = applyDrumHits(barDrumHits.map((h) => ({ ...h, bar: 0 })));
-      parts.push(`${barDrumHits.length} Drum-Steps (Bank ${bank})`);
+      parts.push(`${barDrumHits.length - droppedCaptureSteps(barDrumHits)} Drum-Steps (Bank ${bank})`);
     }
+    // TODO 2.6 I3-Rest: bei Takten > 16 16tel (5/4) fallen Steps 17–20 aus dem Raster.
+    const dropped = droppedCaptureSteps(barDrumHits);
+    if (dropped > 0) parts.push(`${dropped} Steps jenseits Step 16 nicht übernommen (Sequencer hat 16 Steps je Takt)`);
     setNotice(`Takt ${barIndex + 1} in den Sequencer (drumsamplerMONK) übernommen: ${parts.join(', ') || 'keine Steps'}.`);
     setConfirmingKey(null);
     updateCaptureView(open.id, barIndex, 'applied', me);

@@ -146,12 +146,14 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    */
   private readonly stepQueue = new V2StepQueue(V2_STEP_QUEUE_CAPACITY);
   private readonly clockOut: V2ScheduledStep[] = Array.from({ length: CLOCK_OUT_CAPACITY }, () => ({
-    step: 0, frame: 0, time: 0, swing: 0, gate: 0, secondsPerStep: 0,
+    step: 0, frame: 0, time: 0, swing: 0, gate: 0, secondsPerStep: 0, absStep: 0,
   }));
   private readonly firedStart = new Int32Array(V2_STEP_QUEUE_CAPACITY);
   private readonly firedStep = new Int32Array(V2_STEP_QUEUE_CAPACITY);
   private readonly firedFrame = new Float64Array(V2_STEP_QUEUE_CAPACITY);
   private readonly firedSps = new Float64Array(V2_STEP_QUEUE_CAPACITY);
+  /** TODO 2.6 I4: absolute 16tel-Position je gefeuertem Step (Taktart-Map im Metronom). */
+  private readonly firedAbs = new Float64Array(V2_STEP_QUEUE_CAPACITY);
   /** Wiederverwendete Optionen für Step-getriggerte Samples (kein Objekt-Literal pro Step). */
   private readonly stepSampleOptions: V2SampleTriggerOptions = { loop: false, rate: 1, offset: 0, startSample: 0 };
   /** Letzter `currentFrame` (Zeitsprung rückwärts → Queue leeren). */
@@ -464,6 +466,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (typeof msg.metronomeVolume === 'number') this.engine.metronome.setVolume(msg.metronomeVolume);
           if (typeof msg.timeSignature === 'string') this.engine.metronome.setTimeSignature(msg.timeSignature);
           break;
+        case 'tempo-map': {
+          // TODO 2.6 I4: Tempo-/Taktart-Tabelle kopieren (Message-Handler, nicht process()).
+          const n = typeof msg.tempoCount === 'number' ? msg.tempoCount : 0;
+          const starts = Array.isArray(msg.tempoStarts) ? msg.tempoStarts : [];
+          const bpms = Array.isArray(msg.tempoBpms) ? msg.tempoBpms : [];
+          this.clock.setTempoTable(starts, bpms, n);
+          this.engine.metronome.setMeterTable(starts, Array.isArray(msg.tempoNums) ? msg.tempoNums : [], Array.isArray(msg.tempoDens) ? msg.tempoDens : [], n);
+          break;
+        }
         case 'count-in':
           // TODO 2.6 I2: Vorzähler scharf schalten (1|2) oder abbrechen (0).
           if (msg.countInBars === 1 || msg.countInBars === 2) {
@@ -789,7 +800,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // TODO 2.6 I1: Folger an die gemeinsame Phase angleichen (nur bei Drift > 2 ms).
     if (this.followPending) {
       this.followPending = false;
-      const sps = (sampleRate * 60) / Math.min(300, Math.max(30, this.clock.bpm)) / 4;
+      // TODO 2.6 I4: Tempo an der Folgeposition (Map, sonst Transport-BPM).
+      const sps = (sampleRate * 60) / Math.min(300, Math.max(30, this.clock.bpmAtPosition(this.followPosition))) / 4;
       const target = this.followPosition + (currentFrame - this.followFrame) / sps;
       const current = this.followNextAbs - 1 + this.clock.phaseValue;
       if (!this.clock.playing || Math.abs(target - current) * sps > sampleRate * 0.002) {
@@ -806,19 +818,19 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       if (this.follower) this.followNextAbs += count;
       for (let k = 0; k < count; k++) {
         const planned = this.clockOut[k];
-        this.stepQueue.push(planned.frame, planned.step, planned.secondsPerStep);
+        this.stepQueue.push(planned.frame, planned.step, planned.secondsPerStep, planned.absStep ?? -1);
       }
     }
 
     // Alle Steps feuern, deren Frame in diesen Block fällt (verspätete bei 0).
-    const fired = this.stepQueue.popDue(currentFrame, length, this.firedStart, this.firedStep, this.firedFrame, this.firedSps);
+    const fired = this.stepQueue.popDue(currentFrame, length, this.firedStart, this.firedStep, this.firedFrame, this.firedSps, this.firedAbs);
     for (let k = 0; k < fired; k++) {
       const startSample = this.firedStart[k];
       const step = this.firedStep[k];
       // TODO 2.6 I1: Metronom aus derselben Transport-Uhr, sample-genau, um die
       // Main-Latenz verzögert (Klick fällt mit dem hörbaren Main zusammen).
       const audibleFrame = this.firedFrame[k] + this.pdcLookaheadSamples;
-      this.engine.metronome.onStep(step, startSample, this.pdcLookaheadSamples, audibleFrame);
+      this.engine.metronome.onStep(step, startSample, this.pdcLookaheadSamples, audibleFrame, this.firedAbs[k]);
       // TODO 2.6 I2: Count-in-Schlag/Aufnahmestart (hörbarer Frame) melden.
       const ciEvent = this.engine.metronome.takeCountInEvent();
       if (ciEvent !== COUNT_IN_EVENT_NONE) {

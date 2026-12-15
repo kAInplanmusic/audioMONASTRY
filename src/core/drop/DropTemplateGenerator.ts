@@ -8,6 +8,7 @@
  */
 
 import type { CurveType, DropCategory, ParameterTransformation, QuantizationType } from './types/DropProfile';
+import { barLengthBeats } from '../audio/live/meter';
 
 export type DropStyle = 'subtle' | 'moderate' | 'extreme';
 
@@ -69,7 +70,12 @@ const isSupported = (pluginId: string, parameterId: string): boolean =>
   SUPPORTED_DROP_PARAMETERS.some((p) => p.pluginId === pluginId && p.parameterId === parameterId);
 
 /** Millisekunden für n Takte bei gegebenem Tempo (4/4). */
-export const barsToMs = (bars: number, bpm: number): number => (bars * 240000) / Math.max(1, bpm);
+/**
+ * Takte → Millisekunden. TODO 2.6 I3: Taktlänge aus der gemeinsamen
+ * Taktmathematik (`meter.ts`); ohne Taktart 4/4 (bitgleich wie bisher).
+ */
+export const barsToMs = (bars: number, bpm: number, timeSignature: unknown = '4/4'): number =>
+  (bars * (60000 * barLengthBeats(timeSignature))) / Math.max(1, bpm);
 
 /** Style → Intensität. */
 const intensityForStyle = (style: DropStyle = 'moderate'): number =>

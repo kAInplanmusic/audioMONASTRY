@@ -7,9 +7,9 @@
  * Die Taktart (I3) kommt aus dem gemeinsamen mixerMONK-Stand.
  */
 import React, { useEffect, useState } from 'react';
-import { audioEngine } from '../../utils/audioEngine';
+import { audioEngine, setProjectClockMeterReader } from '../../utils/audioEngine';
 import { storageGetJson, storageSetJson } from '../../utils/storage';
-import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+import { readProjectTempoMap, readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 import { METRONOME_TOGGLE_EVENT } from '../../core/input/shortcuts';
 import { formatClickAlignment, type ClickAlignment } from '../../core/audio/live/followClickAlign';
 
@@ -44,11 +44,19 @@ export function MetronomeControl(): React.ReactElement {
     return () => window.removeEventListener(METRONOME_TOGGLE_EVENT, toggle);
   }, []);
 
+  // TODO 2.6 I4: gemeinsame Phase (Halter-Anker, Folger) liest die Tempo-Map der Session.
+  useEffect(() => {
+    setProjectClockMeterReader(() => ({ tempoMap: readProjectTempoMap(), timeSignature: readProjectTimeSignature() }));
+  }, []);
+
   useEffect(() => {
     storageSetJson(METRONOME_KEY, settings);
-    const push = () => audioEngine.v2LiveSink.setMetronome({
-      enabled: settings.on, volume: settings.volume, timeSignature: readProjectTimeSignature(),
-    });
+    const push = () => {
+      const timeSignature = readProjectTimeSignature();
+      audioEngine.v2LiveSink.setMetronome({ enabled: settings.on, volume: settings.volume, timeSignature });
+      // TODO 2.6 I4: Tempo-Map an Transport/Metronom (leer → nichts gesendet).
+      audioEngine.v2LiveSink.setTempoMap(readProjectTempoMap(), timeSignature);
+    };
     push();
     // Taktart kann der mixerMONK-Halter jederzeit ändern (UI-Takt, nicht Audio-Thread).
     const id = window.setInterval(push, 1000);

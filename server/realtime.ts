@@ -58,6 +58,7 @@ import {
 import { resolveSfuAnnouncedIp } from './sfuNetwork.ts';
 import { normalizeSfuSignalingPath } from './webrtcConfig.ts';
 import { captureHolderWrite, commitCapturedAutomation, sanitizeAutomatedValues } from '../src/core/automation/captureAutomation';
+import { sanitizeTempoMap } from '../src/core/audio/live/meter';
 import { parseSharedClock, SHARED_CLOCK_SECTION } from '../src/core/audio/live/sharedTransportClock';
 
 /**
@@ -1172,6 +1173,11 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           pluginId, userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now),
           delegated: Boolean((data as any)?.delegationGeneration), before, after: result.entry.settings, serverMs: now,
           clock: parseSharedClock((sessionRuntime.session.getPluginSettings('mixer')?.settings as Record<string, unknown> | undefined)?.[SHARED_CLOCK_SECTION]),
+          // TODO 2.6 I4: musikalische Zeit über die Tempo-Map des mixerMONK-Stands.
+          meter: (() => {
+            const desk = (sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { timeSig?: unknown; tempoMap?: unknown } } | undefined)?.desk;
+            return { tempoMap: sanitizeTempoMap(desk?.tempoMap), timeSignature: desk?.timeSig };
+          })(),
         });
       });
 
@@ -1189,6 +1195,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now), nowMs: now,
           request: { pluginId, path: String(d.path ?? '').slice(0, 200), fromStep: Number(d.fromStep), toStep: Number(d.toStep), bpm: Number(d.bpm),
             timeSignature: ((sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { timeSig?: unknown } } | undefined)?.desk?.timeSig),
+            tempoMap: sanitizeTempoMap((sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { tempoMap?: unknown } } | undefined)?.desk?.tempoMap),
             min: d.min === undefined ? undefined : Number(d.min), max: d.max === undefined ? undefined : Number(d.max) },
         });
         if (!outcome.ok) { socket.emit('capture-automation-rejected', { pluginId, reason: outcome.reason }); return; }

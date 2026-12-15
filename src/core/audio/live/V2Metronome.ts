@@ -81,6 +81,9 @@ export function clickGroupSize(value: unknown): number {
   return p.denominator === 8 && p.numerator % 3 === 0 && p.numerator > 3 ? 3 : 1;
 }
 
+/** TODO 2.6 I4: Kapazität der Taktart-Tabelle (= MAX_TEMPO_CHANGES). */
+const METER_TABLE_CAPACITY = 32;
+
 /** Count-in-Zustand (TODO 2.6 I2). */
 const CI_IDLE = 0;
 const CI_ARMED = 1;
@@ -100,6 +103,13 @@ export class V2Metronome {
   private stepsPerClick = 4;
   private groupSize = 1;
   private beatInBar = 0;
+  // TODO 2.6 I4: Taktart vor dem ersten Map-Wechsel und Taktart-Tabelle (vorallokiert).
+  private baseNumerator = 4;
+  private baseDenominator = 4;
+  private readonly meterStart = new Float64Array(METER_TABLE_CAPACITY);
+  private readonly meterNum = new Int32Array(METER_TABLE_CAPACITY);
+  private readonly meterDen = new Int32Array(METER_TABLE_CAPACITY);
+  private meterCount = 0;
 
   // Warteschlange geplanter Klicks (Samples bis zum Start ab Blockanfang).
   private readonly qDelay = new Float64Array(QUEUE_CAPACITY);
@@ -145,7 +155,48 @@ export class V2Metronome {
     this.numerator = p.numerator;
     this.stepsPerClick = p.denominator === 8 ? 2 : 4;
     this.groupSize = clickGroupSize(value);
+    this.baseNumerator = p.numerator;
+    this.baseDenominator = p.denominator;
     if (this.beatInBar >= this.numerator) this.beatInBar = 0;
+  }
+
+  /**
+   * TODO 2.6 I4: Taktartwechsel der Tempo-Map (Message-Handler, nicht
+   * process()). `starts` = absolute 16tel-Positionen (Takt 1 = 0). Mit Tabelle
+   * leitet `onStep` Schlag und Eins aus der absoluten Position ab.
+   */
+  setMeterTable(starts: ArrayLike<number>, nums: ArrayLike<number>, dens: ArrayLike<number>, count: number): void {
+    const n = Math.max(0, Math.min(METER_TABLE_CAPACITY, Math.floor(count), starts.length, nums.length, dens.length));
+    for (let i = 0; i < n; i++) {
+      this.meterStart[i] = starts[i];
+      this.meterNum[i] = nums[i] > 0 ? nums[i] : 4;
+      this.meterDen[i] = dens[i] === 8 ? 8 : 4;
+    }
+    this.meterCount = n;
+    if (n === 0) {
+      this.numerator = this.baseNumerator;
+      this.stepsPerClick = this.baseDenominator === 8 ? 2 : 4;
+      this.groupSize = clickGroupSize({ numerator: this.baseNumerator, denominator: this.baseDenominator });
+      if (this.beatInBar >= this.numerator) this.beatInBar = 0;
+    }
+  }
+
+  /** Taktart an der absoluten Position setzen; false = kein Klick-Step. */
+  private applyMeterAt(abs: number): boolean {
+    let num = this.baseNumerator;
+    let den = this.baseDenominator;
+    let start = 0;
+    for (let i = 0; i < this.meterCount && this.meterStart[i] <= abs; i++) {
+      num = this.meterNum[i]; den = this.meterDen[i]; start = this.meterStart[i];
+    }
+    const spc = den === 8 ? 2 : 4;
+    const pos = (abs - start) % (num * spc);
+    this.numerator = num;
+    this.stepsPerClick = spc;
+    this.groupSize = den === 8 && num % 3 === 0 && num > 3 ? 3 : 1;
+    if (pos % spc !== 0) return false;
+    this.beatInBar = pos / spc;
+    return true;
   }
   get beatsPerBar(): number { return this.numerator; }
 
@@ -207,8 +258,9 @@ export class V2Metronome {
    * Ein gefeuerter 16tel-Step der Transport-Uhr. `offset` = Sample im aktuellen
    * Block, `latency` = Main-Latenz (Klick soll mit dem hörbaren Main kommen).
    */
-  onStep(step: number, offset: number, latency = 0, frame = 0): void {
-    if (step % this.stepsPerClick !== 0) return;
+  onStep(step: number, offset: number, latency = 0, frame = 0, absStep = -1): void {
+    if (this.meterCount > 0 && absStep >= 0) { if (!this.applyMeterAt(absStep)) return; }
+    else if (step % this.stepsPerClick !== 0) return;
     const accent = this.beatInBar === 0;
     const level = accent ? CLICK_ACCENT : this.beatInBar % this.groupSize === 0 ? CLICK_BEAT : CLICK_SUB;
     this.beatInBar = (this.beatInBar + 1) % this.numerator;

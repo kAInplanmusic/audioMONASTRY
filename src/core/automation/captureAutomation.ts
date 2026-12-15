@@ -35,9 +35,9 @@
  * Reines Modul ohne Socket-/DOM-Zugriff; die Halterprüfung erfolgt im
  * Aufrufer (`server/realtime.ts`) über den vorhandenen Lock (`lockOwner`).
  */
-import { stepToBarCount } from '../audio/live/meter';
+import { sixteenthToBarCount, stepToBarCount, tempoSegments, type TempoChange } from '../audio/live/meter';
 import { AutomationTimeline, type AutomationLane } from '../audio/state/automationTimeline';
-import { SHARED_CLOCK_SECTION, sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
+import { SHARED_CLOCK_SECTION, sharedClockPosition, type SharedClockMeter, type SharedClockState } from '../audio/live/sharedTransportClock';
 
 export const CAPTURE_WINDOW_MS = 5 * 60_000;
 export const CAPTURE_RING_CAPACITY = 4096;
@@ -82,7 +82,9 @@ export interface CapturedMove {
 }
 
 /** Bar/Beat (1-basiert, 4/4) einer 16tel-Position. */
-export function stepToBarBeat(step: number, timeSignature?: unknown): { bar: number; beat: number } {
+export function stepToBarBeat(step: number, timeSignature?: unknown, tempoMap?: readonly TempoChange[] | null): { bar: number; beat: number } {
+  // TODO 2.6 I4: Taktartwechsel der Tempo-Map (leer = bisherige Rechnung).
+  if (tempoMap && tempoMap.length > 0) return sixteenthToBarCount(step, tempoSegments(tempoMap, 120, timeSignature));
   return stepToBarCount(step, timeSignature);
 }
 
@@ -148,7 +150,7 @@ export class ParameterCaptureStore {
    * Schreibvorgangs. Der Aufrufer stellt sicher, dass `userId` der menschliche
    * Halter ist. Rückgabe: Anzahl erfasster Bewegungen.
    */
-  record(pluginId: string, userId: string, before: unknown, after: unknown, serverMs: number, clock: SharedClockState | null, automated?: AutomatedValues | null): number {
+  record(pluginId: string, userId: string, before: unknown, after: unknown, serverMs: number, clock: SharedClockState | null, automated?: AutomatedValues | null, meter?: SharedClockMeter): number {
     if (!pluginId || !userId || !clock || !clock.playing || !Number.isFinite(serverMs)) return 0;
     // Die Transport-Phase selbst (mixer/clock) ist keine Reglerbewegung,
     // ebenso Werte, die die Automations-Wiedergabe geschrieben hat.
@@ -161,7 +163,7 @@ export class ParameterCaptureStore {
       ring = new MoveRing(this.capacity);
       this.rings.set(pluginId, ring);
     }
-    const step = sharedClockPosition(clock, serverMs);
+    const step = sharedClockPosition(clock, serverMs, meter);
     for (const leaf of leaves) ring.push({ serverMs, step, userId, path: leaf.path, value: leaf.value });
     return leaves.length;
   }
@@ -208,6 +210,8 @@ export interface CaptureCommitRequest {
   bpm: number;
   /** TODO 2.6 I3: Projekt-Taktart aus dem Session-Stand (Server), fehlt → 4/4. */
   timeSignature?: unknown;
+  /** TODO 2.6 I4: Tempo-Map aus dem Session-Stand (Server), fehlt → keine Wechsel. */
+  tempoMap?: readonly TempoChange[] | null;
   min?: number;
   max?: number;
 }
@@ -246,7 +250,7 @@ export function movesToLane(moves: readonly CapturedMove[], req: CaptureCommitRe
   const id = timeline.createLane(req.pluginId, req.path, { min, max, defaultValue: thinned[0].value });
   timeline.addPoints(id, thinned);
   timeline.setLength(id, to - from);
-  return { lane: timeline.getLane(id)!, timeBase: 'step', bpm: req.bpm, startStep: from, start: stepToBarBeat(from, req.timeSignature), rawPoints: raw.length };
+  return { lane: timeline.getLane(id)!, timeBase: 'step', bpm: req.bpm, startStep: from, start: stepToBarBeat(from, req.timeSignature, req.tempoMap), rawPoints: raw.length };
 }
 
 /** Übernimmt eine erfasste Lane in eine bestehende Timeline (Client-Seite). */
@@ -265,10 +269,10 @@ export function importCapturedLane(timeline: AutomationTimeline, lane: Automatio
  */
 export function captureHolderWrite(
   store: ParameterCaptureStore,
-  args: { pluginId: string; userId: string; lockOwner: string | null; delegated: boolean; before: unknown; after: unknown; serverMs: number; clock: SharedClockState | null; automated?: AutomatedValues | null },
+  args: { pluginId: string; userId: string; lockOwner: string | null; delegated: boolean; before: unknown; after: unknown; serverMs: number; clock: SharedClockState | null; automated?: AutomatedValues | null; meter?: SharedClockMeter },
 ): number {
   if (args.delegated || !args.lockOwner || args.lockOwner !== args.userId) return 0;
-  return store.record(args.pluginId, args.userId, args.before, args.after, args.serverMs, args.clock, args.automated);
+  return store.record(args.pluginId, args.userId, args.before, args.after, args.serverMs, args.clock, args.automated, args.meter);
 }
 
 /** „Automation übernehmen“: nur der aktuelle Halter des Plugins. */

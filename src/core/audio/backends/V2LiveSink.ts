@@ -74,6 +74,7 @@ export interface V2MeterValues {
 import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
+import { sanitizeTempoMap, tempoMapMessage, type TempoChange } from '../live/meter';
 
 /** TODO 2.6 I2: Count-in-Meldung des Prozessors (Frames = hörbarer Frame). */
 export interface CountInSinkEvent {
@@ -87,6 +88,7 @@ export interface CountInSinkEvent {
 
 /** Stand eines frischen Prozessors (`V2Metronome`-Defaults). */
 const METRONOME_DEFAULT_KEY = 'false|0.5|4/4';
+const TEMPO_MAP_DEFAULT_KEY = '[]|';
 
 /**
  * RT-AUDIT-P1-010-F1: kanonischer Schlüssel eines MonitorRoutingPlans für den
@@ -415,6 +417,9 @@ export class V2LiveSink {
       // vom Prozessor-Default (aus, 0,5, 4/4) abweicht.
       this.lastMetronomeKey = METRONOME_DEFAULT_KEY;
       this.setMetronome({});
+      // TODO 2.6 I4: Tempo-Map ebenso (leer = Prozessor-Default, nichts gesendet).
+      this.lastTempoMapKey = TEMPO_MAP_DEFAULT_KEY;
+      this.setTempoMap(this.tempoMapState.map, this.tempoMapState.timeSignature);
       this.attachControlRing();
       // RT-AUDIT-P1-010-F1: frischer Prozessor → Dedupe-Cache leeren, damit der
       // nächste Sync (syncV2FromV1) wirklich alles einmal sendet.
@@ -845,6 +850,7 @@ export class V2LiveSink {
     this.lastMuted.clear();
     this.lastMasterGain = null;
     this.lastMonitorPlanKey = null;
+    this.lastTempoMapKey = TEMPO_MAP_DEFAULT_KEY;
   }
 
   /** TODO 2.6 I1/I3: lokaler Metronom-Stand (nur Arbeitsspeicher, nur dieser Sink). */
@@ -865,6 +871,25 @@ export class V2LiveSink {
     if (key === this.lastMetronomeKey) return true;
     const ok = this.post({ type: 'metronome', ...st });
     if (ok) this.lastMetronomeKey = key;
+    return ok;
+  }
+
+  /** TODO 2.6 I4: zuletzt gesendete Tempo-Map ('[]|…' = keine, Prozessor-Default). */
+  private lastTempoMapKey = TEMPO_MAP_DEFAULT_KEY;
+  private readonly tempoMapState: { map: TempoChange[]; timeSignature: unknown } = { map: [], timeSignature: '4/4' };
+
+  /**
+   * TODO 2.6 I4: Tempo-Map (Session, `desk.tempoMap`) an den Prozessor. Leere
+   * Map wird nur nach einer nicht-leeren gesendet (Prozessor-Default = leer).
+   */
+  setTempoMap(map: readonly TempoChange[] | null | undefined, timeSignature: unknown): boolean {
+    const clean = sanitizeTempoMap(map ?? []);
+    this.tempoMapState.map = clean;
+    this.tempoMapState.timeSignature = timeSignature;
+    const key = `${JSON.stringify(clean)}|${clean.length ? sanitizeTimeSignature(timeSignature) : ''}`;
+    if (key === this.lastTempoMapKey) return true;
+    const ok = this.post(tempoMapMessage(clean, timeSignature));
+    if (ok) this.lastTempoMapKey = key;
     return ok;
   }
 

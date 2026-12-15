@@ -25,7 +25,7 @@
  *
  * Reines Modul ohne DOM/Socket, testbar.
  */
-import { sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
+import { sharedClockPosition, type SharedClockMeter, type SharedClockState } from '../audio/live/sharedTransportClock';
 import { AUTOMATION_SECTION, laneTimeAt, playbackMeta, timelineFromSettings } from './automationSession';
 
 export const AUTOMATION_TICK_MS = 20;
@@ -37,6 +37,8 @@ type Settings = Record<string, unknown>;
 export interface AutomationPlaybackDeps {
   readClock(): SharedClockState | null;
   serverNowMs(): number;
+  /** TODO 2.6 I4: Tempo-Map + Taktart der Session (fehlt = konstantes Tempo). */
+  readMeter?(): SharedClockMeter | null;
   pluginIds(): readonly string[];
   readSettings(pluginId: string): Settings | null;
   /** Halter oder gültige Delegation dieses Clients. */
@@ -113,7 +115,7 @@ export class AutomationPlaybackEngine {
     const dt = this.lastTickMs === null ? Infinity : Math.max(0, nowMs - this.lastTickMs);
     this.lastTickMs = nowMs;
     const alpha = this.smoothingMs <= 0 ? 1 : 1 - Math.exp(-dt / this.smoothingMs);
-    const step = sharedClockPosition(clock, this.deps.serverNowMs());
+    const step = sharedClockPosition(clock, this.deps.serverNowMs(), this.deps.readMeter?.() ?? undefined);
 
     for (const pluginId of this.deps.pluginIds()) {
       if (!this.deps.isWriter(pluginId)) { this.dropPlugin(pluginId); continue; }

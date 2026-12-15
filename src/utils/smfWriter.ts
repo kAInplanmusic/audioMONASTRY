@@ -29,7 +29,35 @@ export interface SmfInput {
   bpm: number;
   timeSignature?: readonly [number, number] | null;
   events?: readonly SmfNoteEvent[];
+  /**
+   * TODO 2.6 I4: Tempo-/Taktartwechsel (Zeit in Sekunden ab Dateianfang,
+   * aufsteigend, erster bei 0) aus der Tempo-Map. Fehlt/leer → `bpm` und
+   * `timeSignature` konstant (bisherige Datei, bytegleich).
+   */
+  tempoChanges?: readonly SmfTempoChange[] | null;
 }
+
+export interface SmfTempoChange {
+  time: number;
+  bpm: number;
+  timeSignature: readonly [number, number];
+}
+
+interface TickSegment { time: number; tick: number; ticksPerSec: number }
+
+/** Sekunden → Ticks über stückweise konstante Tempi. */
+function tickAt(t: number, segs: readonly TickSegment[]): number {
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].time <= t; i++) s = segs[i];
+  return Math.round(s.tick + (t - s.time) * s.ticksPerSec);
+}
+
+const tempoMeta = (bpm: number): number[] => {
+  const us = Math.round(60_000_000 / bpm);
+  return [0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255];
+};
+const sigMeta = (num: number, den: number): number[] =>
+  [0xff, 0x58, 4, num & 255, Math.max(0, Math.round(Math.log2(den))), smfClocksPerClick({ numerator: num, denominator: den }), 8];
 
 function vlq(n: number): number[] {
   let v = Math.max(0, Math.floor(n));
@@ -62,6 +90,31 @@ export function buildSmf(input: SmfInput): Uint8Array {
     0, 0xff, 0x2f, 0,
   ];
   const ticksPerSec = (SMF_PPQ * bpm) / 60;
+  // TODO 2.6 I4: mehrere Tempo-/Taktart-Metaereignisse aus der Tempo-Map.
+  const changes = (input.tempoChanges ?? []).filter((c) => Number.isFinite(c.time) && c.time >= 0 && Number.isFinite(c.bpm) && c.bpm > 0)
+    .slice().sort((a, b) => a.time - b.time);
+  let toTick = (t: number): number => Math.round(t * ticksPerSec);
+  if (changes.length > 0) {
+    if (changes[0].time > 0) changes.unshift({ time: 0, bpm, timeSignature: [num, den] });
+    const segs: TickSegment[] = [];
+    for (const c of changes) {
+      const tick = segs.length ? tickAt(c.time, segs) : 0;
+      segs.push({ time: c.time, tick, ticksPerSec: (SMF_PPQ * c.bpm) / 60 });
+    }
+    tempo.length = 0;
+    tempo.push(...textMeta(0x03, 'Tempo'));
+    let last = 0;
+    let lastSig = '';
+    changes.forEach((c, i) => {
+      const tick = segs[i].tick;
+      tempo.push(...vlq(tick - last), ...tempoMeta(c.bpm));
+      last = tick;
+      const [cn, cd] = c.timeSignature[0] > 0 && c.timeSignature[1] > 0 ? c.timeSignature : [num, den];
+      if (`${cn}/${cd}` !== lastSig) { tempo.push(0, ...sigMeta(cn, cd)); lastSig = `${cn}/${cd}`; }
+    });
+    tempo.push(0, 0xff, 0x2f, 0);
+    toTick = (t: number): number => tickAt(t, segs);
+  }
   const sixteenth = SMF_PPQ / 4;
   const byTrack = new Map<string, SmfNoteEvent[]>();
   for (const e of input.events ?? []) {
@@ -78,7 +131,7 @@ export function buildSmf(input: SmfInput): Uint8Array {
       const ch = drum ? 9 : 0;
       const note = Math.max(0, Math.min(127, e.note < 0 ? 36 : Math.round(e.note)));
       const vel = Math.max(1, Math.min(127, Math.round(e.velocity * 127)));
-      const on = Math.round(e.time * ticksPerSec);
+      const on = toTick(e.time);
       msgs.push({ tick: on, order: 1, bytes: [0x90 | ch, note, vel] });
       msgs.push({ tick: on + sixteenth, order: 0, bytes: [0x80 | ch, note, 0] });
     }

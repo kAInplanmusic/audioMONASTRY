@@ -10,13 +10,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings } from '../../utils/pluginSettings';
 import { loadAutoloadSong } from '../../core/session/autoloadSong';
-import { lufsLabel, transportReadout } from '../MastergraphReadout';
+import { lufsLabel, tempoMapReadout, transportReadout } from '../MastergraphReadout';
 import { EngineStatusBadge } from '../EngineStatusBadge';
 import { AmMeter } from './amUi';
 import { useBackendWaveform, type BackendWaveformState } from '../../hooks/useBackendWaveform';
 import { CaptureControl } from './CaptureControl';
 import { AutomationPanel } from './AutomationPanel';
-import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+import { readProjectTempoMap, readProjectTimeSignature } from '../../core/session/projectTimeSignature';
+import type { TempoChange } from '../../core/audio/live/meter';
 import { timeSignatureLabel, timeSignatureParts, type TimeSignature } from '../../core/audio/live/V2Metronome';
 
 const HISTORY = 240;
@@ -34,6 +35,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
   const { seconds, lufs, lufsM, truePeak } = readout;
   const [key, setKey] = useState('–');
   const [timeSig, setTimeSig] = useState<TimeSignature>('4/4');
+  const [tempoMap, setTempoMap] = useState<TempoChange[]>([]);
   const [title] = useState(() => loadAutoloadSong()?.name ?? 'Main Out');
   // R16 §P3: the shared Main waveform comes from the finished backend block. Local
   // meters are no longer a substitute; when telemetry is missing the header says so.
@@ -47,6 +49,9 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
       const k = (readPluginSettings('mixer') as { desk?: { key?: unknown } } | null)?.desk?.key;
       setKey(typeof k === 'string' ? k : '–');
       setTimeSig(readProjectTimeSignature());
+      // TODO 2.6 I4: nur bei echter Änderung neu setzen (kein Render pro Sekunde).
+      const map = readProjectTempoMap();
+      setTempoMap((p) => (JSON.stringify(p) === JSON.stringify(map) ? p : map));
     };
     read();
     const id = window.setInterval(read, 1000);
@@ -110,7 +115,8 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
   }, [isPlaying]);
 
   const sig = timeSignatureParts(timeSig);
-  const r = transportReadout(seconds, bpm, sig.numerator, sig.denominator);
+  const mapped = tempoMap.length > 0 ? tempoMapReadout(seconds, bpm, timeSig, tempoMap) : null;
+  const r = mapped ?? transportReadout(seconds, bpm, sig.numerator, sig.denominator);
   return (
     <>
       <section id="rack-mastergraph" className="am-box am-mp" aria-label="Mastergraph, nur Ansicht">
@@ -129,8 +135,8 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
         <div className="am-mpw"><canvas ref={canvas} aria-hidden="true" /></div>
         <dl className="am-mpi" style={{ gridTemplateColumns: 'repeat(4, auto)' }}>
           <div><dt>ZEIT</dt><dd className="am-big">{r.time}</dd></div>
-          <div><dt>BPM</dt><dd>{bpm.toFixed(1)}</dd></div>
-          <div><dt>TAKT</dt><dd>{timeSignatureLabel(timeSig)}</dd></div>
+          <div><dt>BPM</dt><dd>{(mapped?.bpm ?? bpm).toFixed(1)}</dd></div>
+          <div><dt>TAKT</dt><dd>{timeSignatureLabel(mapped?.timeSig ?? timeSig)}</dd></div>
           <div><dt>TRANSPORT</dt><dd>{isPlaying ? 'PLAY' : 'STOP'}</dd></div>
           <div><dt>POSITION</dt><dd>{r.position}</dd></div>
           <div><dt>TONART</dt><dd>{key}</dd></div>

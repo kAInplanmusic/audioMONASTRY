@@ -26,6 +26,8 @@ export class V2StepQueue {
   private readonly frames: Float64Array;
   private readonly steps: Int32Array;
   private readonly secondsPerStep: Float64Array;
+  /** TODO 2.6 I4: absolute 16tel-Position je Eintrag (−1 = unbekannt). */
+  private readonly absSteps: Float64Array;
   /** Index des ältesten (= frühesten) Eintrags im Ring. */
   private head = 0;
   private count = 0;
@@ -37,6 +39,7 @@ export class V2StepQueue {
     this.frames = new Float64Array(this.capacity);
     this.steps = new Int32Array(this.capacity);
     this.secondsPerStep = new Float64Array(this.capacity);
+    this.absSteps = new Float64Array(this.capacity);
   }
 
   /** Anzahl der vorgemerkten Steps. */
@@ -56,7 +59,7 @@ export class V2StepQueue {
    * Reihenfolge an, das Einfügen ist dann O(1)). Liefert `false`, wenn die
    * Queue voll ist (der Step wird dann gezählt und verworfen).
    */
-  push(frame: number, step: number, secondsPerStep = 0): boolean {
+  push(frame: number, step: number, secondsPerStep = 0, absStep = -1): boolean {
     if (this.count >= this.capacity) {
       this.overflowCount++;
       return false;
@@ -72,12 +75,14 @@ export class V2StepQueue {
       this.frames[cur] = this.frames[prev];
       this.steps[cur] = this.steps[prev];
       this.secondsPerStep[cur] = this.secondsPerStep[prev];
+      this.absSteps[cur] = this.absSteps[prev];
       pos--;
     }
     const idx = (this.head + pos) % cap;
     this.frames[idx] = frame;
     this.steps[idx] = step;
     this.secondsPerStep[idx] = secondsPerStep;
+    this.absSteps[idx] = absStep;
     this.count++;
     return true;
   }
@@ -99,6 +104,7 @@ export class V2StepQueue {
     outStep: Int32Array,
     outFrame: Float64Array,
     outSps: Float64Array,
+    outAbs?: Float64Array,
   ): number {
     const end = blockStart + length;
     const max = Math.min(outStart.length, outStep.length, outFrame.length, outSps.length);
@@ -112,6 +118,7 @@ export class V2StepQueue {
       outStep[n] = this.steps[idx];
       outFrame[n] = frame;
       outSps[n] = this.secondsPerStep[idx];
+      if (outAbs && n < outAbs.length) outAbs[n] = this.absSteps[idx];
       n++;
       this.head = (this.head + 1) % this.capacity;
       this.count--;
