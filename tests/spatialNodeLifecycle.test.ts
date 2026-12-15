@@ -49,4 +49,19 @@ describe('spatial AudioWorklet lifetime', () => {
     expect(cluster.instanceCount).toBe(1);
     cluster.dispose();
   });
+
+  it('does not auto-split under CPU load and keeps every source input (SP-P0-05)', async () => {
+    const ctx = createContext();
+    const cluster = await SpatialCluster.create(ctx, { maxSources: 4, maxInstances: 4, autoSplitCpuThreshold: 0.1 });
+    const inputs = [1, 2, 3].map((id) => cluster.addSource({ id } as never));
+    expect(inputs.every((g) => g !== null)).toBe(true);
+    const worklet = (cluster as unknown as { instances: { node: FakeAudioWorkletNode }[] }).instances[0].node;
+    worklet.port.onmessage?.({ data: { cmd: 'metrics', cpuEstimate: 0.99, activeSources: 3, quality: 'low' } });
+    await cluster.splitNow();
+    await Promise.resolve();
+    expect(cluster.instanceCount).toBe(1);
+    expect(cluster.totalActiveSources).toBe(3);
+    [1, 2, 3].forEach((id, i) => expect(cluster.sourceInput(id)).toBe(inputs[i]));
+    cluster.dispose();
+  });
 });

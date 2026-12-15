@@ -43,4 +43,33 @@ describe('SP-P0-03 SpatialBus graph lifecycle', () => {
     bus.reset();
     expect(splitters[0].disconnect).toHaveBeenCalledTimes(1);
   });
+
+  it('100 rebuilds leave only the current generation connected (no node leak)', () => {
+    const created: { disconnect: ReturnType<typeof vi.fn> }[] = [];
+    const track = <T extends { disconnect: ReturnType<typeof vi.fn> }>(n: T) => { created.push(n); return n; };
+    const ctx = {
+      currentTime: 0, sampleRate: 48000,
+      createChannelSplitter: vi.fn(() => track(node())),
+      createChannelMerger: vi.fn(() => track(node())),
+      createGain: vi.fn(() => track(gain())),
+    } as unknown as AudioContext;
+    const bus = new SpatialBus({
+      getContext: () => ctx,
+      getMasterOut: () => node() as unknown as AudioNode,
+      getDestination: () => node() as unknown as AudioNode,
+      getOutputGain: () => gain() as unknown as GainNode,
+      setChannelPan: () => {},
+      canRouteLegacyOutput: () => true,
+    });
+    bus.build();
+    const perGeneration = created.length;
+    expect(perGeneration).toBeGreaterThan(0);
+    for (let i = 0; i < 100; i++) bus.build();
+    expect(created.length).toBe(perGeneration * 101);
+    const live = created.filter((n) => n.disconnect.mock.calls.length === 0);
+    expect(live.length).toBe(perGeneration);
+    for (const n of created) expect(n.disconnect.mock.calls.length).toBeLessThanOrEqual(1);
+    bus.reset();
+    expect(created.every((n) => n.disconnect.mock.calls.length === 1)).toBe(true);
+  });
 });

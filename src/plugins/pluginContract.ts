@@ -523,3 +523,28 @@ export function mergeLatencyFrames(pathLatencies: readonly number[]): number {
 export function compensationFrames(pathLatency: number, referenceFrames: number): number {
   return Math.max(0, referenceFrames - pathLatency);
 }
+
+/**
+ * SP-P0-06: spatialMONK hat zwei getrennte Fähigkeiten, die nicht vermischt
+ * werden dürfen.
+ *  - `channelInsert`: Positionsrechnung je Quelle im Kanalzug vor der Summe
+ *    (Vertragseintrag `spatial`, latenzfrei, kein eigener Producer).
+ *  - `spatialMainOutput`: eigener N-Kanal-Ausgang (`spatial-main-exclusive`,
+ *    `src/core/spatial/v2/outputPolicy.ts`). Nicht Teil der Master-Kette,
+ *    nur mit verifiziertem Gerät, sonst Rückfall auf den Stereo-Main.
+ * Beide teilen sich keine Latenz: der Insert trägt nichts zur Kanal-PDC bei.
+ */
+export const SPATIAL_CAPABILITIES = Object.freeze({
+  channelInsert: Object.freeze({
+    pluginId: 'spatial',
+    insertScope: 'channel' as const,
+    latencyFrames: 0,
+    producesAudio: false,
+  }),
+  spatialMainOutput: Object.freeze({
+    outputMode: 'spatial-main-exclusive' as const,
+    inMasterChain: false,
+    requiresVerifiedDevice: true,
+    fallbackMode: 'stereo-main' as const,
+  }),
+});

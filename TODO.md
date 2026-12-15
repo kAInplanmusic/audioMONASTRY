@@ -259,13 +259,7 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 - [ ] **[A] P1:** globaler Assistent „Audio-Interface / Routing / Mikrofon / Messung“ für alle Plugins; REW-Methodik als Referenz, nur lizenzierte/offene DSP-Implementierungen.
 
 ### 5.6 spatialMONK-Architektur-Backlog (SP-*, aus dem früheren Architekturplan)
-Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core/spatial/v2/objectRenderer.ts`, `scripts/spatial-regression.ts`); die Abnahme je Zeile ist nicht belegt. Test- und Release-Gates dazu in `SSOT.md`, Kapitel spatialMONK.
-- [ ] **[A] SP-P0-01** `SpatialPluginAdapter.ts`: Mono-Pan-Mute reparieren. Abnahme: fünf Pan-Positionen ohne Stille.
-- [ ] **[A] SP-P0-02** `spatialBus.ts`, `audioEngine.ts`, `V2OutputGraph.ts`: Graph-Routing je Modus inventarisieren, Doppelausgabe ausschließen. Abnahme: ein physischer Producer je Ausgang.
-- [ ] **[A] SP-P0-03** `spatialBus.ts`: Splitter/Gain/Merger-Lebenszyklus idempotent. Abnahme: 100 Rebuilds ohne Node-/CPU-Leck.
-- [ ] **[A] SP-P0-04** `spatial/node.ts`: kontextgebundenes Worklet-Laden + Retry. Abnahme: zwei Contexts + Fehlerfall grün.
-- [ ] **[A] SP-P0-05** `spatial/node.ts`: Auto-Split deaktivieren bis vollständiges Audio-Rewire. Abnahme: kein Quellverlust beim Split.
-- [ ] **[A] SP-P0-06** `pluginContract.ts`, `audioEngine.ts`: Kanal-Insert und Spatial-Main-Ausgang als getrennte Fähigkeiten modellieren (deckt sich mit 2.3). Abnahme: Vertrags-/PDC-/Routing-Tests.
+SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.test.ts`, `tests/spatialRoutingInventory.test.ts`, `tests/spatialBusLifecycle.test.ts`, `tests/spatialNodeLifecycle.test.ts`, `tests/spatialCapabilitySplit.test.ts` mit `SPATIAL_CAPABILITIES` in `pluginContract.ts`). Teilweise begonnen (SceneV2 in `src/core/spatial/v2/model.ts`, VBAP in `src/core/spatial/v2/objectRenderer.ts`, `scripts/spatial-regression.ts`); die Abnahme je Zeile ist nicht belegt. Test- und Release-Gates dazu in `SSOT.md`, Kapitel spatialMONK.
 - [ ] **[A] SP-P1-01** SceneV2 + Migration + Revision; alte Presets verlustfrei.
 - [ ] **[A] SP-P1-02** exakter 2D-VBAP für echte Positionen; 360°-Sweep, Wrap, Energienorm.
 - [ ] **[A] SP-P1-03** N-Kanal-Worklet/Matrix mit explizitem Ausgangslayout; 16+2 isolierte Puffer.
