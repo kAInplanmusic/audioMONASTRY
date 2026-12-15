@@ -35,12 +35,15 @@ export function watchdogReasonName(code: number): WatchdogReason | null {
 
 export class WorkletWatchdog {
   readonly clipBlocks: number;
+  /** Schwelle für Dauer-Clipping (|x| >= clipLevel). Quellen: 1,0; Prozessoren: höher. */
+  readonly clipLevel: number;
   private readonly tripped: Uint8Array;
   private readonly reason: Uint8Array;
   private readonly pending: Uint8Array;
   private readonly clipRun: Int32Array;
 
-  constructor(channelCount: number, sampleRate: number, blockSize = 128, clipHoldMs = WATCHDOG_CLIP_HOLD_MS) {
+  constructor(channelCount: number, sampleRate: number, blockSize = 128, clipHoldMs = WATCHDOG_CLIP_HOLD_MS, clipLevel = 1) {
+    this.clipLevel = clipLevel;
     this.tripped = new Uint8Array(channelCount);
     this.reason = new Uint8Array(channelCount);
     this.pending = new Uint8Array(channelCount);
@@ -64,6 +67,7 @@ export class WorkletWatchdog {
     if (this.tripped[idx] === 1) return true;
     if (!block) { this.clipRun[idx] = 0; return false; }
     let clipped = false;
+    const lvl = this.clipLevel;
     for (let k = 0; k < block.length; k++) {
       const ch = block[k];
       if (!ch) continue;
@@ -72,7 +76,7 @@ export class WorkletWatchdog {
         const x = ch[i];
         // x - x ist für NaN/±Inf NaN, sonst 0.
         if (x - x !== 0) return this.trip(idx, WATCHDOG_REASON_NAN);
-        if (x >= 1 || x <= -1) clipped = true;
+        if (x >= lvl || x <= -lvl) clipped = true;
       }
     }
     if (!clipped) { this.clipRun[idx] = 0; return false; }
@@ -105,6 +109,47 @@ export class WorkletWatchdog {
     this.pending[idx] = 0;
     this.clipRun[idx] = 0;
   }
+}
+
+/**
+ * Prozessor-Plugins im Live-Graphen (Master-Inserts), die der Watchdog
+ * überwacht. Reihenfolge = Index im Prozessor-Watchdog.
+ */
+export const PROCESSOR_WATCHDOG_PLUGINS = ['eq', 'dsp', 'effect', 'master'] as const;
+export type ProcessorWatchdogPlugin = (typeof PROCESSOR_WATCHDOG_PLUGINS)[number];
+
+/**
+ * Clip-Schwelle für Prozessoren: +12,04 dBFS (±4,0), dieselbe Grenze, bis zu
+ * der Übersteuerung den Backend-Master erreicht (BMA2). Ein Prozessorausgang,
+ * der 200 ms dauerhaft darüber liegt, gilt als defekt; normale Übersteuerung
+ * (z. B. EQ-Boost, Limiter an 0 dBFS) löst nicht aus.
+ */
+export const PROCESSOR_WATCHDOG_CLIP_LEVEL = 4;
+
+/**
+ * Prüft den Ausgang eines Prozessor-Knotens nach seinem `process()`. Ist der
+ * Prozessor im Bypass, wird sein Ausgang durch den Eingang ersetzt
+ * (transparenter Bypass; nicht-endliche Eingangswerte → 0). Allokationsfrei.
+ */
+export function guardProcessorBlock(
+  wd: WorkletWatchdog,
+  idx: number,
+  input: readonly Float32Array[] | null | undefined,
+  output: Float32Array[] | null | undefined,
+): boolean {
+  if (!output || output.length === 0) return false;
+  const len = output[0].length;
+  if (!wd.check(idx, output, len)) return false;
+  for (let k = 0; k < output.length; k++) {
+    const dst = output[k];
+    const src = input && input.length > 0 ? (input[k] ?? input[0]) : null;
+    const n = dst.length;
+    for (let i = 0; i < n; i++) {
+      const x = src && i < src.length ? src[i] : 0;
+      dst[i] = x - x === 0 ? x : 0;
+    }
+  }
+  return true;
 }
 
 /** Anzeigetext der Watchdog-Meldung (für alle Session-Nutzer gleich). */

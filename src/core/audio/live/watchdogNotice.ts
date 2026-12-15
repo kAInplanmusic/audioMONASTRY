@@ -11,9 +11,12 @@
  * Session-/Plugin-Module zieht. Reiner Zustand, nichts auf dem Gerät.
  */
 import { BACKEND_MAIN_ADAPTERS, type BackendMainPluginId } from '../backendMainAdapter';
-import type { WatchdogReason } from './workletWatchdog';
+import { PROCESSOR_WATCHDOG_PLUGINS, type ProcessorWatchdogPlugin, type WatchdogReason } from './workletWatchdog';
 
-export type WatchdogChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
+/** V2-Quellkanal oder überwachter Master-Insert (eq/dsp/effect/master). */
+export type WatchdogChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}` | ProcessorWatchdogPlugin;
+
+const PROCESSOR_SET: ReadonlySet<string> = new Set(PROCESSOR_WATCHDOG_PLUGINS);
 
 const CHANNEL_PLUGIN: Readonly<Record<string, BackendMainPluginId>> = Object.freeze(
   Object.fromEntries(
@@ -24,16 +27,18 @@ const CHANNEL_PLUGIN: Readonly<Record<string, BackendMainPluginId>> = Object.fre
 );
 
 export function isWatchdogChannel(v: unknown): v is WatchdogChannel {
-  return typeof v === 'string' && /^channel[1-8]$/.test(v);
+  return typeof v === 'string' && (/^channel[1-8]$/.test(v) || PROCESSOR_SET.has(v));
 }
 
 /** Kanal → kanonische Plugin-ID (channel1 → drop …); unbekannt → null. */
 export function watchdogPluginOf(channel: string): BackendMainPluginId | null {
+  if (PROCESSOR_SET.has(channel)) return channel as BackendMainPluginId;
   return CHANNEL_PLUGIN[channel] ?? null;
 }
 
 /** Plugin-ID → V2-Quellkanal; Plugins ohne eigenen Quellkanal → null. */
 export function watchdogChannelOf(pluginId: string): WatchdogChannel | null {
+  if (PROCESSOR_SET.has(pluginId)) return pluginId as ProcessorWatchdogPlugin;
   const a = (BACKEND_MAIN_ADAPTERS as Record<string, { tapSource: string | null }>)[pluginId];
   return a?.tapSource && isWatchdogChannel(a.tapSource) ? a.tapSource : null;
 }

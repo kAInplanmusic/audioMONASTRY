@@ -1280,7 +1280,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (!roomId || !canMutateSessionSocket(socket.data)) return;
         const channel = String(data?.channel ?? '');
         const reason = data?.reason === 'clip' ? 'clip' : data?.reason === 'nan' ? 'nan' : '';
-        if (!/^channel[1-8]$/.test(channel) || !reason) return;
+        if (!isWatchdogChannel(channel) || !reason) return;
         const senderUserId = String(socket.data?.sessionUserId ?? socket.id);
         io.to(`session:${roomId}`).emit('worklet-watchdog', { channel, reason, senderUserId, ts: Date.now() });
       });

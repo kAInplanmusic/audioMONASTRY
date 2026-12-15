@@ -129,7 +129,7 @@ export interface V2LiveSinkOptions {
    */
   onTransportStarted?: (frame: number, timeSec: number) => void;
   /** TODO K1: Worklet-Watchdog hat eine Quelle in den Bypass gesetzt (einmal je Auslösung). */
-  onWatchdogTrip?: (info: { channel: V2Channel; reason: WatchdogReason }) => void;
+  onWatchdogTrip?: (info: { channel: string; reason: WatchdogReason }) => void;
   /**
    * AUDIO-2026-11-06-002: Step-Impuls aus dem Prozessor (hörbarer Frame des
    * Steps, inkl. PDC-Lookahead). Träger für Step-Lampen und die dropMONK-Clock.
@@ -203,7 +203,7 @@ export class V2LiveSink {
   onFault: ((info: V2SinkFaultInfo) => void) | null;
   /** IDEA-2026-10-07-A-F1: Transport-Start-Callback; kann jederzeit gesetzt werden. */
   onTransportStarted: ((frame: number, timeSec: number) => void) | null;
-  onWatchdogTrip: ((info: { channel: V2Channel; reason: WatchdogReason }) => void) | null;
+  onWatchdogTrip: ((info: { channel: string; reason: WatchdogReason }) => void) | null;
   /** AUDIO-2026-11-06-002: Step-Callback; kann jederzeit gesetzt werden. */
   onStep: ((info: V2StepInfo) => void) | null;
   /**
@@ -1167,8 +1167,8 @@ export class V2LiveSink {
 
   /** SFZ-Note-Off an die V2-Quelle des Kanals senden. */
   /** TODO K1: Watchdog-Bypass eines Kanals aufheben (nur explizite Nutzeraktion). */
-  resetWatchdog(channel: V2Channel): boolean {
-    return this.post({ type: 'watchdog-reset', channel });
+  resetWatchdog(channel: string): boolean {
+    return this.post({ type: 'watchdog-reset', channel: channel as V2Channel }); // auch Prozessor-IDs (eq/dsp/effect/master), Worklet prüft selbst
   }
 
   sfzNoteOff(channel: V2Channel, note: number): boolean {
@@ -1267,7 +1267,7 @@ export class V2LiveSink {
       if (data.type === 'watchdog-trip') {
         const d = data as { channel?: unknown; reason?: unknown };
         if (typeof d.channel !== 'string' || (d.reason !== 'nan' && d.reason !== 'clip')) return;
-        try { this.onWatchdogTrip?.({ channel: d.channel as V2Channel, reason: d.reason }); } catch (e) {
+        try { this.onWatchdogTrip?.({ channel: d.channel, reason: d.reason }); } catch (e) {
           console.warn('[v2-sink] Watchdog-Callback fehlgeschlagen:', e);
         }
         return;

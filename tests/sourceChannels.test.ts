@@ -10,6 +10,7 @@ import { SOURCE_CHANNEL, SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceCha
 import { CONTRACT_BY_ID } from '../src/plugins/pluginContract';
 import { BACKEND_MAIN_ADAPTERS } from '../src/core/audio/backendMainAdapter';
 import { watchdogChannelOf, watchdogPluginOf } from '../src/core/audio/live/watchdogNotice';
+import { PROCESSOR_WATCHDOG_PLUGINS } from '../src/core/audio/live/workletWatchdog';
 import { CANONICAL_PLUGIN_IDS } from '../src/plugins/adapters';
 import { SongPluginAdapter } from '../src/plugins/adapters/SongPluginAdapter';
 import { VoicePluginAdapter } from '../src/plugins/adapters/VoicePluginAdapter';
@@ -59,7 +60,9 @@ describe('Kanalnummern der Quell-Plugins', () => {
       expect(CONTRACT_BY_ID[id]?.channel ?? null, `contract ${id}`).toBe(n);
       const tap = (BACKEND_MAIN_ADAPTERS as Record<string, { tapSource: string | null }>)[id].tapSource;
       expect(tap, `backend ${id}`).toBe(n ? `channel${n}` : null);
-      expect(watchdogChannelOf(id), `watchdog ${id}`).toBe(n ? `channel${n}` : null);
+      // K1: Master-Inserts (eq/dsp/effect/master) haben eine eigene Watchdog-ID statt eines Quellkanals.
+      const proc = (PROCESSOR_WATCHDOG_PLUGINS as readonly string[]).includes(id);
+      expect(watchdogChannelOf(id), `watchdog ${id}`).toBe(n ? `channel${n}` : proc ? id : null);
       if (n) expect(watchdogPluginOf(`channel${n}`)).toBe(id);
     }
   });
