@@ -1,6 +1,9 @@
 import { beforeEach as beforeCompatibilityProvider, afterEach as afterCompatibilityProvider } from 'vitest';
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
+  DISABLED_AI_TASKS,
+  GPU_ROLE_POD_AI_ROLES,
   GPU_ROLES,
   GPU_ROLE_LIST,
   LONG_RUNNING_TASKS,
@@ -74,12 +77,16 @@ describe('GPU-Rollen-Registry', () => {
         seen.set(task, role.role);
       }
     }
-    expect([...seen.keys()].sort()).toEqual([...ALL_TASKS].sort());
+    // nlu/multimodal haben keinen Runtime-Handler und sind aus der Freigabe genommen.
+    const enabled = ALL_TASKS.filter((task) => !(task in DISABLED_AI_TASKS));
+    expect([...seen.keys()].sort()).toEqual([...enabled].sort());
+    expect(Object.keys(DISABLED_AI_TASKS).sort()).toEqual(['multimodal', 'nlu']);
   });
 
   it('ordnet die Tasks den richtigen Rollen zu', () => {
     expect(roleForTask('llm')).toBe('brain');
-    expect(roleForTask('nlu')).toBe('brain');
+    expect(roleForTask('nlu')).toBeNull();
+    expect(roleForTask('multimodal')).toBeNull();
     expect(roleForTask('audio.transcribe')).toBe('ears');
     expect(roleForTask('audio.understand')).toBe('ears');
     expect(roleForTask('tts')).toBe('voiceGen');
@@ -99,7 +106,8 @@ describe('GPU-Rollen-Registry', () => {
       expect(role.vramBudgetGb).toBeGreaterThan(0);
       expect(role.gpuId).toMatch(/^NVIDIA /);
       expect(role.endpointIdEnv).toMatch(/^VAST_ENDPOINT_ID_/);
-      expect(role.preload.length).toBeGreaterThan(0);
+      // Rollen ohne Pod (entfernte Visual-Rollen) haben keine Vorladeliste.
+      expect(role.preload.length > 0, role.role).toBe(GPU_ROLE_POD_AI_ROLES[role.role].length > 0);
     }
     // INFRA-RUNPOD-002: eine Wahrheit je Rolle, jetzt als GEPINNTE Karte statt
     // Pool-ID – Sprache, Musik und Bild auf NVIDIA A40 (48 GB), die Video-Rollen
@@ -129,6 +137,27 @@ describe('GPU-Rollen-Registry', () => {
 
   it('wirft für Tasks ohne Rolle', () => {
     expect(() => requireRoleForTask('unbekannt' as AiTask)).toThrow(/kein GPU-Rollen-Endpoint/);
+  });
+
+  it('nimmt nlu/multimodal fail-closed mit verständlicher Meldung aus der Freigabe', () => {
+    expect(() => requireRoleForTask('nlu')).toThrow(/'nlu' ist nicht freigegeben/);
+    expect(() => requireRoleForTask('multimodal')).toThrow(/'multimodal' ist nicht freigegeben/);
+  });
+
+  it('leitet die Vorladelisten aus deploy/gpu/pod-fleet.json ab (eine Quelle)', () => {
+    const fleet = JSON.parse(readFileSync('deploy/gpu/pod-fleet.json', 'utf8')) as { pods: { aiRole: string; models: string[] }[] };
+    const models = (aiRole: string) => fleet.pods.find((p) => p.aiRole === aiRole)?.models ?? [];
+    for (const role of GPU_ROLE_LIST) {
+      const expected = [...new Set(GPU_ROLE_POD_AI_ROLES[role.role].flatMap(models))];
+      expect(role.preload, role.role).toEqual(expected);
+    }
+    expect(GPU_ROLES.brain.preload).toEqual(['qwen38-27b-fp8', 'qwen3-4b']);
+    expect(GPU_ROLES.brain.brainModel).toBe('qwen38-27b-fp8');
+    expect(GPU_ROLES.brain.executorModel).toBe('qwen3-4b');
+    expect(GPU_ROLES.ears.preload).toEqual(models('ears'));
+    for (const role of GPU_ROLE_LIST) {
+      for (const aiRole of GPU_ROLE_POD_AI_ROLES[role.role]) expect(models(aiRole).length, aiRole).toBeGreaterThan(0);
+    }
   });
 
   it('fällt ohne Rollen-ID auf VAST_ENDPOINT_ID zurück (Legacy-Modus)', () => {

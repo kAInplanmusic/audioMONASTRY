@@ -145,15 +145,13 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
-Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 von 8 `GPU_VERIFIED` mit den aktuellen Images, 0 von 8 `PRODUCTION_READY`.** Alle acht sind `BUILD_READY`; vis ist zusätzlich nicht in der App verdrahtet.
+Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 von 8 `GPU_VERIFIED` mit den aktuellen Images, 0 von 8 `PRODUCTION_READY`.** Alle acht sind `BUILD_READY`; vis ist zusätzlich nicht in der App verdrahtet. Belegter Stand je Rolle: `deploy/gpu/fleet-status.json` (bei jedem Phase-1-Ergebnis nachziehen; `tests/fleetStatusFile.test.ts`).
 
 ### Phase 0 – Blocker und Ist-Aufnahme (ohne GPU-Kosten, wo möglich)
 - [ ] **[B] 0.1 Neuen Vast-Schlüssel auch in GitHub eintragen:** im Secret `AUDIO_PROD_PROVIDER_ENV` den Wert `VAST_API_KEY` ersetzen und das eigene Secret `VAST_API_KEY` aktualisieren (der alte Schlüssel liefert 401). Guthaben am 2026-12-13: 14,72 $ (Ziel ≥ 10 €), 0 Instanzen.
 - [ ] **[A] 0.3 Ist-Inventur read-only:** `scripts/gpu-lifecycle-preflight.py --check-r2`, `scripts/gpu-pods.py status`, `scripts/vast-fleet-plan.py --region global`. Akzeptanz: Datei mit aktuellen Angeboten, 0 Instanzen bestätigt.
-- [ ] **[A] 0.4 CPU-Fallback absichern:** App-Fleet-Status meldet `degraded`, Fallback zählt nie als GPU-Erfolg; Test, der fehlschlägt, wenn `pseudo-gpu` „ready“ liefert. *(Teil erledigt 2026-12-02: Pseudo-GPU nur noch im Simulationsmodus, `tests/pseudoGpuRouting.test.ts`.)*
 - [ ] **[B] 0.5 Key-Konzept:** Lifecycle-Worker mit Vast-Key statt Key auf dem App-Server. Entscheidung und Berechtigungsumfang dokumentieren.
 - [ ] **[B] 0.6 Messort festlegen:** Hetzner-Messserver (`scripts/measure-from-hetzner.py`, `pod_reach_probe.py`) oder GitHub Actions. Nie aus der Sandbox messen. Dort einmal einen einzelnen `audio-brain`-Pod per TLS erreichen (ca. 0,05 €, Obergrenze 0,10 €).
-- [ ] **[A] 0.7 Status je Rolle als Datei** (`deploy/gpu/fleet-status.json`: Rolle, Kriterium, Ergebnis, Datum, Beleg).
 - [ ] **[B] Zugangsdaten am Messort** (GHCR-Token klassisch mit `read:packages`, R2, Vast, Pod-Token); keine Schlüssel in Chat oder Repo. Pull-Nachweis der privaten GHCR-Images auf Vast steht aus.
 - [ ] **[A] Preflight grün:** Kosten ≤ Limit, Registry-Digests, Gewichts-Links; Abbruchregeln (30 min Höchstzeit, `down` bei jedem Fehler, Kostenobergrenze aus dem Preflight).
 - [ ] **[A] Images neu bauen und attestieren.** Neue Dateien im Image-Kontext (u. a. `visual-src/podScene.ts`, UniverSR-Entfernung). Keine Provisionierung ohne passende Attestierung.
@@ -168,7 +166,6 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] 6. voice** (`OfflineModeIsEnabled`-Fix, MOSS-SFX/Inductor mit gcc, Qwen3-TTS-Lader)
 - [ ] **[A] 7. music** (Pull-Hänger; Hedge/Late-Hedge testen)
 - [ ] **[A] 8. studio** (SonicMaster-venv, Blackwell-sm_120-Prüfung, Host-Knappheit)
-- [ ] **[A] S2-U Startmodi im Server:** „AI simulation“ und „AI on“ beim Start wählbar und im Status sichtbar; Simulation ruft Vast nie auf und zählt nie als „bereit“; AI on startet nur mit gültigem Key und Guthaben.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
@@ -185,12 +182,10 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
 - [ ] **[A] 3.5 UI-Zustände je Rolle** und „Offline“-Buttons je Funktion.
 - [ ] **[A] 3.6 Routing-Schalter je Rolle** statt globalem Override.
-- [ ] **[A] KI-Aufgaben ohne Runtime-Handler:** `nlu` (Brain-Endpunkt in `endpointRegistry.ts`, nirgends gesendet) und `multimodal` (erlaubt in `server/routes/aiRoutes.ts:248`). Handler bauen oder Aufgabe aus der Freigabe nehmen.
-- [ ] **[A] Vorladelisten veraltet** (`endpointRegistry.ts` `GPU_ROLES[*].preload`): brain nennt `qwen3-30b-a3b-awq` (Flotte: `qwen38-27b-fp8`), ears listet Modelle ohne Pod. Aus `deploy/gpu/pod-fleet.json` ableiten.
-- [ ] **[A] Fehlender Pod-Preis** blockt alle KI-Aufträge mit „… kosten Infinity €/h“ (`podStartTriggers.ts`, gewolltes fail-closed). Meldung verständlich machen („Preis für Pod X fehlt“).
+- [ ] **[A] S2-U Rest:** Startmodus (`AI_START_MODE=simulation|on`, `aiStartMode.ts`) wirkt beim Serverstart; eine spätere Umschaltung über `POST /api/ai/mode` auf „AI on“ prüft Schlüssel/Guthaben noch nicht, und die UI zeigt `startMode` noch nicht an.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
-- [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – nur für Rollen mit Bereitzeit unter 30 s (in Phase 1 messen), alle anderen always-on.
+- [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – nur für Rollen mit Bereitzeit unter 30 s (in Phase 1 messen), alle anderen always-on. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.
 - [ ] **[A] 4.3 Experiment studio ohne Dauerresidenz** (eigener Pod bleibt): Modellwechselzeit, SonicMaster-Isolation, Readiness-Vertrag; Pins unverändert.
 - [ ] **[A] 4.5 Idle je Rolle**, Kosten je Job, VRAM-/Auslastungsmonitoring.
 - [ ] **[A] 4.6 Mikro-Messung Host-RAM-Cache** (14-GB-Modell Pinned-RAM ↔ VRAM, 10 Wiederholungen). Erst danach 4.3 entscheiden.

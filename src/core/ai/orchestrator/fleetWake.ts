@@ -47,7 +47,9 @@ import {
   fleetBudgetReport,
   isVisualRole,
 } from '../../../config/aiInfrastructure';
-import { aiGateStatus, isAiDisabled, isRoleAllowed, roleBlockCode } from '../aiGate';
+import { aiStartModeStatus, fleetHealth } from './aiStartMode';
+import { fleetTieringDecisions } from './fleetTiering';
+import { aiGateStatus, isAiDisabled, isGpuTrafficAllowed, isPseudoGpuFallback, isRoleAllowed, roleBlockCode } from '../aiGate';
 import { aiLogger } from './aiLogger';
 import { auditRoleEndpointIds, resolveGpuRoles, type GpuRoleDefinition, type ResolvedGpuRole } from './endpointRegistry';
 import { resolveCanonicalPluginId } from '../../../plugins/legacyAliases';
@@ -75,7 +77,7 @@ import {
 const DEFAULT_REST_BASE = 'https://rest.vast.ai/v1';
 
 /** Grund, warum ein Flotten-Lauf gar nicht erst gestartet wurde. */
-type FleetBlockReason = 'ai-off' | 'visuals-off' | 'budget';
+type FleetBlockReason = 'ai-off' | 'simulation' | 'visuals-off' | 'budget';
 
 /** Status einer Rolle nach einem Wake-/Sleep-Lauf. */
 interface FleetRoleStatus {
@@ -137,7 +139,7 @@ async function setWorkersMin(role: ResolvedGpuRole, workersMin: number, signal?:
   // INFRA-FEAT-001: Wecken (workersMin > 0) einer gesperrten Rolle ist verboten –
   // die Sperre sitzt hier zusätzlich zum Wake-Einstieg, damit kein Pfad daran
   // vorbeikommt. Schlafen (0) ist IMMER erlaubt: es senkt nur die Kosten.
-  if (workersMin > 0 && !isRoleAllowed(role.role)) {
+  if (workersMin > 0 && (!isGpuTrafficAllowed() || !isRoleAllowed(role.role))) {
     aiLogger.info('fleet wake suppressed by ai mode', { role: role.role, block: roleBlockCode(role.role) });
     return false;
   }
@@ -378,6 +380,13 @@ async function doWake(options: WakeOptions): Promise<FleetReport> {
     return blockedReport(resolved, 'ai-off', reason, intended);
   }
 
+  // S2-U: "AI simulation" weckt keine GPU-Rolle und meldet nie "bereit".
+  if (isPseudoGpuFallback()) {
+    const reason = 'AI simulation aktiv (CPU-Fallback) – kein Vast-Start, keine GPU.';
+    aiLogger.info('fleet wake blocked: ai simulation', { roles: intended });
+    return blockedReport(resolved, 'simulation', reason, intended);
+  }
+
   // INFRA-FEAT-002: Visual-Rollen nur bei Abruf und nur mit Visual-Freigabe.
   const blockedVisuals = requested.filter((role) => isVisualRole(role.role) && !isRoleAllowed(role.role));
   if (blockedVisuals.length > 0) {
@@ -541,6 +550,13 @@ export function fleetStatus(): Record<string, unknown> {
     // INFRA-FEAT-001/002/003: Modus, erlaubte Rollen und Kostenrahmen im Status.
     aiMode: gate.mode,
     aiModeSource: gate.source,
+    // 0.4/S2-U: CPU-Fallback ("AI simulation") ist immer `degraded` und nie ein
+    // GPU-Erfolg; der Startmodus steht sichtbar im Status.
+    health: fleetHealth(),
+    pseudoGpuFallback: gate.pseudoGpuFallback,
+    gpuSuccessPossible: isGpuTrafficAllowed(),
+    startMode: aiStartModeStatus(),
+    tiering: fleetTieringDecisions(),
     aiEnabled: gate.aiEnabled,
     visualsEnabled: gate.visualsEnabled,
     allowedRoles: gate.allowedRoles,

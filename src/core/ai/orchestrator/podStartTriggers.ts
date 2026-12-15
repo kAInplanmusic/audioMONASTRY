@@ -5,7 +5,7 @@
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { usesVast, gpuControlKey, gpuControlUrl, gpuAction } from './gpuControl';
-import { isAiDisabled, isRoleAllowed } from '../aiGate';
+import { isAiDisabled, isPseudoGpuFallback, isRoleAllowed } from '../aiGate';
 import { aiLogger } from './aiLogger';
 import { podQueue, setJobFinishedHook } from './podJobQueue';
 import { formatEurPerHour, podCostMeter } from './costTracker';
@@ -24,7 +24,7 @@ import fleetLayout from '../../../../deploy/gpu/pod-fleet.json';
 import type { AiTask } from './types';
 
 type PodWakeState = 'off' | 'starting' | 'ready' | 'failed' | 'blocked';
-export type PodWakeBlock = 'ai-off' | 'kill-switch' | 'budget' | 'disabled';
+export type PodWakeBlock = 'ai-off' | 'simulation' | 'kill-switch' | 'budget' | 'disabled';
 
 /** GPU-Rollen, die ein Pod abdeckt (für den AI-Schalter je Rolle). */
 const POD_GPU_ROLES: Readonly<Record<PodRoleId, readonly GpuRoleId[]>> = {
@@ -128,9 +128,25 @@ function readyPollMs(): number {
   return Math.max(10, envNumber('AI_POD_READY_POLL_MS', 5_000));
 }
 
+const SIMULATION_BLOCK_MESSAGE = 'AI simulation aktiv (CPU-Fallback) – kein Pod-Start, keine GPU, nie „bereit“.';
+
 /** Server-Hook: Kill-Switch (server/killSwitch.ts) sperrt auch das Pod-Wecken. */
 export function setPodWakeKillSwitch(guard: () => boolean): void {
   killSwitchGuard = guard;
+}
+
+/** env-Variable mit dem Stundenpreis eines Pods (Vast). */
+export function podPriceEnv(pod: PodRoleId): string {
+  return `VAST_POD_EUR_PER_HOUR_${pod.toUpperCase().replace(/-/g, '_')}`;
+}
+
+/** Pods ohne gültigen (endlichen, positiven) Stundenpreis – leer außerhalb von Vast. */
+export function missingPodPrices(pods: readonly PodRoleId[]): PodRoleId[] {
+  if (!usesVast()) return [];
+  return pods.filter((pod) => {
+    const rate = envNumber(podPriceEnv(pod), Number.POSITIVE_INFINITY);
+    return !(Number.isFinite(rate) && rate > 0);
+  });
 }
 
 /** Planned cost of the selected mixed GPU roles, including tax and reserve. */
@@ -138,7 +154,7 @@ export function podFleetEurPerHour(selection: number | readonly PodRoleId[]): nu
   const roles = typeof selection === 'number' ? POD_ROLE_IDS.slice(0, selection) : selection;
   if (usesVast()) {
     if (!roles.length) return 0;
-    const rates = roles.map(role => envNumber(`VAST_POD_EUR_PER_HOUR_${role.toUpperCase().replace(/-/g, '_')}`, Number.POSITIVE_INFINITY));
+    const rates = roles.map(role => envNumber(podPriceEnv(role), Number.POSITIVE_INFINITY));
     return rates.some(rate => rate <= 0 || !Number.isFinite(rate)) ? Number.POSITIVE_INFINITY
       : rates.reduce((a, b) => a + b, 0) + fleetLayout.budget.unbilledEurPerHourReserve;
   }
@@ -335,6 +351,12 @@ async function triggerPodStart(
   if (!wakeEnabled()) {
     return remember({ trigger, reason, mode: 'pods', blocked: 'disabled', message: 'AI_FLEET_WAKE=0', pods: pods.map((pod) => ({ pod, state: rt(pod).state, block: 'disabled', startRequested: false })) });
   }
+  // S2-U/0.4: "AI simulation" (CPU-Fallback) ruft Vast nie auf und meldet nie
+  // "ready" – auch nicht für Pods, die vor dem Umschalten bereit waren.
+  if (isPseudoGpuFallback()) {
+    const message = SIMULATION_BLOCK_MESSAGE;
+    return remember({ trigger, reason, mode: 'pods', blocked: 'simulation', message, pods: pods.map((pod) => ({ pod, state: 'blocked', block: 'simulation', startRequested: false, message })) });
+  }
   // FLEET-P1-012: Ein Trigger (Praesenz, Plugin, Auftrag) zaehlt als Aktivitaet -
   // fuer ALLE Pods des Triggers, nicht nur wenn alle schon bereit sind. Vorher stand
   // das nur im Fastpath: sind einige Pods pending, bekamen die bereits bereiten keine
@@ -364,6 +386,12 @@ async function triggerPodStart(
   const afterStart = new Set<PodRoleId>([...activePods(), ...allowed]);
   const eurPerHour = podFleetEurPerHour([...afterStart]);
   const limit = podFleetMaxEurPerHour();
+  const unpriced = missingPodPrices([...afterStart]);
+  if (unpriced.length > 0) {
+    const message = `${unpriced.map((pod) => `Preis für Pod ${pod} fehlt`).join('; ')} `
+      + `(${unpriced.map(podPriceEnv).join(', ')}) – ohne Preis startet kein Pod (fail-closed).`;
+    return remember(blockAll(allowed, 'budget', message, trigger, reason));
+  }
   if (eurPerHour > limit) {
     const message = `${afterStart.size} Pods kosten ${eurPerHour.toFixed(2)} €/h und übersteigen das AI-Budget von ${limit} €/h (AI_MAX_AI_EUR_PER_HOUR).`;
     return remember(blockAll(allowed, 'budget', message, trigger, reason));
@@ -423,6 +451,7 @@ export class PodWakeBlockedError extends Error {
  * (der Provider meldet dann den echten Fehler).
  */
 export async function ensurePodForJob(pod: PodRoleId, task: AiTask, signal?: AbortSignal): Promise<PodWakeResult> {
+  if (isPseudoGpuFallback()) throw new PodWakeBlockedError(pod, 'simulation', SIMULATION_BLOCK_MESSAGE);
   notePodActivity(`job ${task} on ${pod}`);
   const r = rt(pod);
   // FLEET-P1-012: jeder Auftrag zaehlt als Aktivitaet - auch wenn der Pod schon
@@ -699,6 +728,8 @@ export function podStartTriggerStatus(): Record<string, unknown> {
         pod,
         startTrigger: POD_START_TRIGGERS[pod],
         state: r.state,
+        // 0.4: im CPU-Fallback zählt kein Pod als GPU-Erfolg.
+        countsAsGpuReady: r.state === 'ready' && !isPseudoGpuFallback(),
         trigger: r.trigger,
         reason: r.reason,
         since: r.since,
