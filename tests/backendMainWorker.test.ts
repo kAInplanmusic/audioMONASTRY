@@ -9,7 +9,7 @@ it('catches up a 500ms delayed wake without skipping any output frames', async (
   try {
     await worker.ready; await wait(220); worker.testDelay(500); await wait(850);
     expect(failure).toBeUndefined(); expect(blocks.length).toBeGreaterThanOrEqual(9);
-    for (let i = 0; i < blocks.length; i++) expect(blocks[i].startFrame).toBe(i * 9600);
+    for (let i = 0; i < blocks.length; i++) expect(blocks[i].startFrame).toBe(i * worker.blockFrames);
     expect(blocks.at(-1)!.lagMs).toBeLessThan(100);
     expect(Math.max(...blocks.map(b => b.lagMs))).toBeGreaterThan(450);
   } finally { worker.close(); }
@@ -32,7 +32,7 @@ it('continues sample-counted rendering while the HTTP thread is blocked for 250m
   try { await worker.ready; await wait(120); const before=blocks.length;
     const end=performance.now()+250; while(performance.now()<end) { /* Deliberate HTTP/main-thread starvation. */ }
     await wait(80); expect(blocks.length-before).toBeGreaterThanOrEqual(2);
-    for(let i=1;i<blocks.length;i++)expect(blocks[i].startFrame).toBe(blocks[i-1].startFrame+9600);
+    for(let i=1;i<blocks.length;i++)expect(blocks[i].startFrame).toBe(blocks[i-1].startFrame+worker.blockFrames);
   } finally {worker.close();}
 });
 

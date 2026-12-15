@@ -2,6 +2,7 @@ import { Worker } from 'node:worker_threads';
 import { resolve, dirname } from 'node:path';
 import type { BackendMainRate } from '../src/core/transport/backendMainProtocol';
 import type { MainMixResult } from './backendMainMixer';
+import { backendMainBlockFrames, parseBackendMainBlockMs, type BackendMainBlockMs } from './backendMainBlock';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 export interface WorkerBlock extends Omit<MainMixResult, 'pcm'> { type: 'block'; pcm: ArrayBuffer; snapshot: MainProcessorSnapshot; sourceIds: string[]; streamIds: Record<string,string>; renderedFrames: number; lagMs: number; renderMs: number; /** I1: Server-Wanduhr von startFrame (optional für ältere Worker/Fixtures). */ serverMs?: number }
 export class BackendMainWorkerClient {
@@ -13,11 +14,16 @@ export class BackendMainWorkerClient {
   readonly ready: Promise<void>;
   private rejectReady?: (error: Error) => void;
   private startupTimer?: ReturnType<typeof setTimeout>;
-  constructor(readonly sampleRate: BackendMainRate, callbacks: { block: (block: WorkerBlock) => void; error: (error: Error) => void; metrics?: (value: unknown) => void }) {
+  /** TODO 3.3: validated block size (10/20/50/100 ms; default/ENV `BACKEND_MAIN_BLOCK_MS`). */
+  readonly blockMs: BackendMainBlockMs;
+  readonly blockFrames: number;
+  constructor(readonly sampleRate: BackendMainRate, callbacks: { block: (block: WorkerBlock) => void; error: (error: Error) => void; metrics?: (value: unknown) => void }, blockMs?: BackendMainBlockMs) {
+    this.blockMs = parseBackendMainBlockMs(blockMs ?? process.env.BACKEND_MAIN_BLOCK_MS);
+    this.blockFrames = backendMainBlockFrames(sampleRate, this.blockMs);
     const built = process.argv[1]?.endsWith('.cjs');
     const path = built ? resolve(dirname(process.argv[1]), 'backendMainWorker.cjs') : resolve('server/backendMainWorker.ts');
     const bootstrap = built ? `require(${JSON.stringify(path)})` : `require('tsx/cjs');require(${JSON.stringify(path)})`;
-    this.worker = new Worker(bootstrap, { eval: true, execArgv: [], workerData: { sampleRate } });
+    this.worker = new Worker(bootstrap, { eval: true, execArgv: [], workerData: { sampleRate, blockMs: this.blockMs } });
     this.ready = new Promise((resolveReady, rejectReady) => {
       this.rejectReady = rejectReady;
       const fail = (error: Error) => {
