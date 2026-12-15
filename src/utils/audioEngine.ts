@@ -1,4 +1,5 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
+import { startRenderLoadProbe, type RenderLoadContext } from '../core/audio/renderLoadProbe';
 import type { StemCaptureData } from '../core/capture/stemCaptureRing';
 import { BUILD_UP_FX, BUILD_UP_RELEASE_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
@@ -873,6 +874,8 @@ class AudioEngine {
       this.onDropout?.(total);
       telemetry.recordXrun('v2-sink-underrun');
     });
+    // TODO K1: Render-Last host-seitig (renderCapacity bzw. getOutputTimestamp) für perforMONK.
+    startRenderLoadProbe(this.ctx as unknown as RenderLoadContext);
 
     // Phase 9: KEINE Legacy-Mastering-/Synth-Kette und KEIN zweiter Pfad zur
     // ctx.destination mehr. Der hörbare Ausgang läuft ausschließlich über

@@ -104,8 +104,7 @@ export class BackendMainMixer {
       // Kurze lineare Rampen nur an echten Lückenrändern: Einblenden nach einer
       // Lücke in einem laufenden Strom (auch über die Blockgrenze, `tailCovered`;
       // der erste Frame eines neuen Stroms bleibt bitgleich), Ausblenden vor einer
-      // Lücke innerhalb des Blocks. Lücken ab Blockbeginn des nächsten Blocks
-      // lassen sich ohne zusätzliche Latenz nicht vorab ausblenden.
+      // Lücke innerhalb des Blocks (Blockgrenze: Vorschau unten).
       if (FADE_SAMPLES > 0 && trackCovered > 0) {
         let playedBefore = track.hasPlayed === true;
         let i = 0;
@@ -133,6 +132,28 @@ export class BackendMainMixer {
           }
           playedBefore = true;
           i = runEnd;
+        }
+      }
+      // TODO 3.1: Ausblenden vor einer Lücke genau an der Blockgrenze. Der
+      // Main-Vorlauf (1 s) hält künftige Pakete bereits in der Warteschlange;
+      // fehlt das erste Frame des nächsten Blocks, wird das Blockende jetzt
+      // ausgeblendet – ohne zusätzliche Latenz. Ohne Lücke bitgleich.
+      // (Segmente mit Ende ≤ Blockende sind oben bereits entfernt.)
+      if (FADE_SAMPLES > 0 && coveredMask[frames - 1] === 1) {
+        let nextCovered = false;
+        const list = track.segments;
+        for (let k = 0; k < list.length; k++) { const s = list[k]; if (s.start <= end && s.end > end) { nextCovered = true; break; } }
+        // Nur mit Vorlauf: liegen spätere Pakete schon vor, ist die Lücke sicher.
+        // Ohne Folgedaten (Stromende oder verspätetes Paket) bleibt es wie bisher.
+        if (!nextCovered && list.length > 0) {
+          let runStart = frames - 1;
+          while (runStart > 0 && coveredMask[runStart - 1]) runStart--;
+          const len = Math.min(FADE_SAMPLES, frames - runStart);
+          for (let f = 0; f < len; f++) {
+            const g = (len - f) / (len + 1);
+            const j = frames - len + f;
+            aligned[j * 2] *= g; aligned[j * 2 + 1] *= g;
+          }
         }
       }
       if (trackCovered > 0) track.hasPlayed = true;

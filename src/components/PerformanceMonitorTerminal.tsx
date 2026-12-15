@@ -6,6 +6,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
 import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
 import { backendMainGapStats, type BackendMainGapStat } from '../core/audio/backendMainGapStats';
+import { formatRenderLoad, renderLoadStatus } from '../core/audio/renderLoadProbe';
 import { backendMainLatencyRows, type BackendMainLatencyRow } from '../core/audio/backendMainLatency';
 
 type SignalMode = 'OSCILLOSCOPE' | 'SPECTROGRAM';
@@ -57,6 +58,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
   const [signalMode, setSignalMode] = useState<SignalMode>('OSCILLOSCOPE');
   const [clipStats, setClipStats] = useState<BackendMainClipStat[]>(() => backendMainClipStats());
   const [gapStats, setGapStats] = useState<BackendMainGapStat[]>(() => backendMainGapStats());
+  const [renderLoad, setRenderLoad] = useState(() => renderLoadStatus());
   const [latencyRows, setLatencyRows] = useState<BackendMainLatencyRow[]>(() => backendMainLatencyRows());
   const signalCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -81,6 +83,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
       setGapStats(backendMainGapStats());
       // TODO 3.5: Latenz Plugin → Backend-Main je Quelle.
       setLatencyRows(backendMainLatencyRows());
+      // TODO K1: Render-Last (gemessen, Quelle im Tooltip) oder „nicht verfügbar“.
+      setRenderLoad(renderLoadStatus());
     }, 1000);
     return () => { clearInterval(timer); performanceMonitor.stop(); };
   }, []);
@@ -167,6 +171,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
           {kpi('Lookahead', `${latencyBudget.masteringLookaheadMs.toFixed(1)} ms`)}
           {kpi('OS-Sättiger', `${latencyBudget.saturatorOversamplingMs.toFixed(2)} ms`, undefined, 'DSP-Saettiger-Oversampling (DSP-P1-OVS-001), in der Cue-PDC ausgeglichen')}
           {kpi('Cue PDC', `${latencyBudget.cuePdcMs.toFixed(1)} ms`)}
+          {(() => { const r = formatRenderLoad(renderLoad); return kpi('Render-Last', r.value, r.ok, r.title); })()}
           {kpi('Worklets', worklets.length ? `${Math.round(worst * 100)} %` : '–', worst < 1, budgets.map((b) => `${b.pipeline} ${b.lastMs}/${b.budgetMs} ms`).join(' · '))}
         </div>
         <div className="am-kgroup"><span className="am-lbl"><Activity className="am-ico" /> Main-Quellen</span>
