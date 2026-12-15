@@ -189,9 +189,12 @@ export function numericParameterPaths(settings: unknown): string[] {
  * 1-basiert angezeigt, Pult-Kanalzüge als „Kanal N“ (`desk.channels.3.fader`
  * → „Kanal 4 · fader“). Der gespeicherte Pfad bleibt unverändert.
  */
+/** DJ-Kanal-EQ (Betreiber 2026-12-15): Pultfelder hi/mid/low sind hörbare Kanalzug-Bänder in dB. */
+const DESK_FIELD_LABEL: Record<string, string> = { hi: 'EQ Hi', mid: 'EQ Mid', low: 'EQ Low' };
+
 export function parameterPathLabel(path: string): string {
   const m = /^desk\.channels\.(\d+)\.(.+)$/.exec(path);
-  if (m) return `Kanal ${Number(m[1]) + 1} · ${m[2]}`;
+  if (m) return `Kanal ${Number(m[1]) + 1} · ${DESK_FIELD_LABEL[m[2]] ?? m[2]}`;
   return path.split('.').map((k) => (/^\d+$/.test(k) ? `#${Number(k) + 1}` : k)).join('.');
 }
 

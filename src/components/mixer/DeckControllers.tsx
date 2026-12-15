@@ -18,6 +18,7 @@ import { useMusicCatalog } from '../../data/musicCatalog';
 import { readMainLevel } from '../../core/audio/mainLevel';
 import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
+import { DESK_PAD_KNOBS, deskPadPatch, type DeskPadField } from '../../core/mixer/deskChannel';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, planSync, syncInputFromTempo, type CueOp } from '../../core/mixer/deckControls';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
@@ -91,10 +92,10 @@ export interface DeckControllerProps {
   setBpm: (v: number) => void;
   playing: boolean;
   disabled: boolean;
-  /** Pad-Regler 1: DJ-Kanalfilter des Deck-Kanals (-1..1) aus dem Pult-Stand. */
-  channelFilter?: number;
-  /** Schreibt den Kanalfilter in den Pult-Stand (Session → Monitor und Backend-Main). */
-  setChannelFilter?: (value: number) => void;
+  /** Pad-Regler 1–6: Kanalzug des Deck-Kanals (Trim, Hi, Mid, Low, Color/Filter, FX-Send) aus dem Pult-Stand. */
+  channelStrip?: Partial<Record<DeskPadField, number>>;
+  /** Schreibt in den Pult-Stand `desk.channels[ch]` (nur Halter; Session → Monitor und Backend-Main). */
+  patchChannelStrip?: (patch: Partial<Record<DeskPadField, number>>) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -622,16 +623,16 @@ function PadsSkin(p: DeckControllerProps) {
     setHit(k);
     window.setTimeout(() => setHit(-1), 120);
   };
-  const KN = ['Level', 'Pitch', 'Filter', 'Attack', 'Release', 'FX'];
   // Deck-Steuerung über dieselben halter-geprüften Handler wie der CDJ-Skin.
   const { putLoop, hotCue, reloop, halve, double, recall, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
   const { ready: deckReady } = useDeckStatus(p.side);
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, rateFromPitch(s.pitch)) : 0;
   const loopSet = !!s.loop && s.loop.end > s.loop.start;
-  // Regler 1 (Level) = Kanal-Filter des Deck-Kanals: schreibt `desk.channels[ch].filter`
-  // (nur Halter, über das Pult) → lokaler Monitor und Backend-Main gleich (TODO 2.1).
-  const chFilter = p.channelFilter ?? 0;
+  // Regler 1–6 = Kanalzug des Deck-Kanals (Betreiber 2026-12-15): schreiben `desk.channels[ch]`
+  // (nur Halter, über das Pult) → lokaler Monitor und Backend-Main gleich. Die Deck-Rate
+  // stellt nur der Tempo-Fader.
+  const strip = p.channelStrip ?? {};
   return (
     <>
       <div className="am-screen am-padscreen">
@@ -647,17 +648,17 @@ function PadsSkin(p: DeckControllerProps) {
         </div>
       </div>
       <div className="am-sixknobs">
-        {KN.map((n, i) => (
-          i === 1
-            // E2: Pitch stellt nur die Deck-Rate (wie der Tempo-Fader), nie die globale BPM.
-            ? <AmKnob key={n} size="xs" value={(s.pitch + 1) / 2} def={0.5} unit="pct" label={n} title="Pitch: Deck-Tempo ±8 %" disabled={disabled}
-              onChange={(v) => handlers.tempo(Math.max(-1, Math.min(1, v * 2 - 1)))} />
-            : i === 0 && p.setChannelFilter
-            ? <AmKnob key={n} size="xs" value={(chFilter + 1) / 2} def={0.5} unit="pct" label={n} title="Kanal-Filter: links Tiefpass, rechts Hochpass" disabled={disabled}
-              onChange={(v) => p.setChannelFilter?.(Math.max(-1, Math.min(1, v * 2 - 1)))} />
-            : <AmKnob key={n} size="xs" value={s.knobs[i]} def={0.5} unit="pct" label={n} title={`Pad-Regler ${n}`} disabled={disabled}
-              onChange={(v) => set({ knobs: s.knobs.map((x, k) => (k === i ? v : x)) })} />
+        {DESK_PAD_KNOBS.map((k, i) => (
+          <AmKnob key={k.field} size="xs" value={strip[k.field] ?? k.def} min={k.min} max={k.max} def={k.def} unit={k.unit}
+            label={k.label} title={`Regler ${i + 1}: ${k.title}`} disabled={disabled || !p.patchChannelStrip}
+            onChange={(v) => { const patch = deskPadPatch(i, v); if (patch) p.patchChannelStrip?.(patch); }} />
         ))}
+      </div>
+      <div className="am-tempo">
+        <span className="am-lbl">Tempo</span>
+        <input type="range" min={-1} max={1} step={0.01} value={s.pitch} disabled={disabled} aria-label="Tempo-Fader ±8 %"
+          // E2: Tempo-Fader stellt nur die Deck-Rate, nie die globale BPM (Pad-Regler sind der Kanalzug).
+          onChange={(e) => handlers.tempo(Number(e.target.value))} />
       </div>
       <div className="am-hotcues" aria-label="Hot Cues (Pads)">
         {'ABCDEFGH'.split('').map((l, i) => (

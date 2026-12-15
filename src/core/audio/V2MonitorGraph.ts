@@ -38,6 +38,7 @@ import { MasteringCompareNode } from './nodes/masteringCompareNode';
 import { HqReverbNode, ModMatrixNode } from './nodes/optionalDspNodes';
 import { PdcDelayNode } from './nodes/pdcDelayNode';
 import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
+import { DeskChannelEqNode } from './nodes/deskChannelEqNode';
 import { MasterHighpassNode } from './nodes/masterHighpassNode';
 import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
@@ -235,18 +236,22 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
 
     V2_CHANNELS.forEach((track, i) => {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
+      // DJ-Kanal-EQ Hi/Mid/Low (Betreiber 2026-12-15) vor Kanalfilter und Summe, also vor eqMONK.
+      const deskEq = new DeskChannelEqNode(`desk-eq:${track}`);
       const filter = new DjChannelFilterNode(`filter:${track}`);
       const gain = new GainNode(`gain:${track}`, 1);
       // Pan-Gesetz wie Backend-Main/PA (linear, Mitte = Einheit; `src/core/mixer/panLaw.ts`).
       const pan = new StereoPanNode(`pan:${track}`, 0, 'balance');
       const cueGain = new GainNode(`cue-gain:${track}`, 1);
       this.graph.addNode(source);
+      this.graph.addNode(deskEq);
       this.graph.addNode(filter);
       this.graph.addNode(gain);
       this.graph.addNode(pan);
       this.graph.addNode(cueGain);
-      // MAIN: post-fader (Gain → Pan → MasterSum)
-      this.graph.connect(source.outputs[0], filter.inputs[0]);
+      // MAIN: post-fader (EQ → Filter → Gain → Pan → MasterSum)
+      this.graph.connect(source.outputs[0], deskEq.inputs[0]);
+      this.graph.connect(deskEq.outputs[0], filter.inputs[0]);
       this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
       this.graph.connect(pan.outputs[0], this.mainBus.inputs[i]);
@@ -256,6 +261,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       this.graph.connect(cueGain.outputs[0], this.cueBus.inputs[i]);
       this.sources.set(track, source);
       this.filters.set(track, filter);
+      this.deskEqs.set(track, deskEq);
       this.gains.set(track, gain);
       this.pans.set(track, pan);
       this.cueGains.set(track, cueGain);

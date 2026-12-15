@@ -49,7 +49,7 @@ import {
 import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVoice';
 
 export interface V2SinkMessage {
-  type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'master-gain' | 'transport' | 'pattern'
+  type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'channel-eq' | 'master-gain' | 'transport' | 'pattern'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
@@ -95,6 +95,10 @@ export interface V2SinkMessage {
   channel?: V2Channel;
   db?: number;
   pan?: number;
+  /** mixerMONK `channel-eq`: DJ-Kanal-EQ in dB (−26…+6, 0 = Bypass). */
+  low?: number;
+  mid?: number;
+  high?: number;
   value?: number;
   playing?: boolean;
   bpm?: number;
@@ -686,6 +690,11 @@ export class V2SinkEngine {
   /** mixerMONK: DJ-Kanalfilter (-1..1, Mitte = Bypass) auf der V2-Graph-Instanz. */
   setChannelFilter(channel: V2Channel, value: number): void {
     this.studio.setFilter(channel, value);
+  }
+
+  /** mixerMONK: DJ-Kanal-EQ Hi/Mid/Low in dB (0 = Bypass) auf der V2-Graph-Instanz. */
+  setChannelEq(channel: V2Channel, low: number, mid: number, high: number): void {
+    this.studio.setChannelEq(channel, low, mid, high);
   }
 
   /** Setzt den Master-Gain (linear, 0..2) auf der V2-Graph-Instanz. */

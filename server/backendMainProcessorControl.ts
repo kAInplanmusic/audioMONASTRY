@@ -33,7 +33,7 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
     // Gleiche Rechnung wie der lokale Monitor (`src/core/mixer/deskChannel.ts`).
     // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
     const v = deskChannelValues(d, i);
-    sources[id] = { gain: v.gain, pan: v.pan, filter: v.filter, deskSend: v.send };
+    sources[id] = { gain: v.gain, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
   }
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true };

@@ -37,13 +37,28 @@ beforeEach(() => { vi.clearAllMocks(); });
 afterEach(cleanup);
 
 describe('Pad-Skin Deck-Steuerung', () => {
-  it('Pitch-Regler stellt die Deck-Rate, nicht die globale BPM', () => {
+  it('Tempo-Fader stellt die Deck-Rate, nicht die globale BPM', () => {
     const p = props();
     render(<DeckController {...p} />);
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Pitch: Deck-Tempo ±8 %' }), { key: 'ArrowUp' });
+    fireEvent.change(screen.getByLabelText('Tempo-Fader ±8 %'), { target: { value: '0.1' } });
     expect(p.set).toHaveBeenCalledWith({ pitch: expect.closeTo(0.1, 5) });
     expect(engine.deckSetRate).toHaveBeenCalledWith('L', expect.closeTo(1.008, 5));
     expect(p.setBpm).not.toHaveBeenCalled();
+  });
+
+  it('Pad-Regler 1–6 = Kanalzug (Trim, Hi, Mid, Low, Color, FX) über den Pult-Stand, nie die Deck-Rate', () => {
+    const patchChannelStrip = vi.fn();
+    const p = { ...props(), channelStrip: { trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0 }, patchChannelStrip };
+    render(<DeckController {...p} />);
+    const knobs = ['Trim', 'EQ Höhen', 'EQ Mitten', 'EQ Bässe', 'Color/Filter', 'FX-Send'];
+    knobs.forEach((name, i) => {
+      const el = screen.getByRole('slider', { name: new RegExp(`^Regler ${i + 1}: ${name}`) });
+      fireEvent.keyDown(el, { key: 'ArrowUp' });
+    });
+    const fields = patchChannelStrip.mock.calls.map(([patch]) => Object.keys(patch)[0]);
+    expect(fields).toEqual(['trim', 'hi', 'mid', 'low', 'filter', 'send']);
+    expect(engine.deckSetRate).not.toHaveBeenCalled();
+    expect(p.set).not.toHaveBeenCalled();
   });
 
   it('Hot-Cue-Pad setzt den Cue in der Session', () => {
@@ -57,7 +72,12 @@ describe('Pad-Skin Deck-Steuerung', () => {
     const p = props(true);
     render(<DeckController {...p} />);
     fireEvent.click(screen.getByTitle('Hot Cue A setzen'));
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Pitch: Deck-Tempo ±8 %' }), { key: 'ArrowUp' });
+    fireEvent.change(screen.getByLabelText('Tempo-Fader ±8 %'), { target: { value: '0.1' } });
+    const patchChannelStrip = vi.fn();
+    cleanup();
+    render(<DeckController {...p} channelStrip={{ hi: 0 }} patchChannelStrip={patchChannelStrip} />);
+    fireEvent.keyDown(screen.getByRole('slider', { name: /^Regler 2: EQ Höhen/ }), { key: 'ArrowUp' });
+    expect(patchChannelStrip).not.toHaveBeenCalled();
     expect(p.set).not.toHaveBeenCalled();
     expect(engine.deckSetRate).not.toHaveBeenCalled();
   });

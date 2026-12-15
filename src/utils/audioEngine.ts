@@ -1464,11 +1464,30 @@ class AudioEngine {
     this.channelStrip.ensure(track);
   }
 
-  /** #DJ: Pro-Kanal 3-Band-EQ. gain in dB, band: 'low'|'mid'|'high'. */
+  /**
+   * DJ-Kanal-EQ Hi/Mid/Low in dB (−26…+6, 0 = Bypass; Betreiber 2026-12-15).
+   * Hörbar im V2-Kanalzug (Worklet: Quelle → EQ → Filter → Fader) und im
+   * V2-Studio-Spiegel; Rechnung `src/core/mixer/deskChannel.ts` wie Backend-Main.
+   */
+  /** #DJ: einzelnes Band des DJ-Kanal-EQ in dB; die anderen Bänder bleiben (Sollzustand im V2-Sink). */
   public setChannelEQ(track: TrackType, band: 'low' | 'mid' | 'high', gain: number): void {
     this.ensureInitialized();
     this.ensureChannelNode(track);
     this.channelStrip.setEq(track, band, gain);
+    if (!(V2_CHANNELS as readonly string[]).includes(track)) return;
+    const [low, mid, high] = this.v2LiveSink.getChannelEq(track as V2Channel);
+    this.applyChannelEq(track as V2Channel, band === 'low' ? gain : low, band === 'mid' ? gain : mid, band === 'high' ? gain : high);
+  }
+
+  public setChannelEqBands(track: TrackType, low: number, mid: number, high: number): void {
+    this.ensureInitialized();
+    if (!(V2_CHANNELS as readonly string[]).includes(track)) return;
+    this.applyChannelEq(track as V2Channel, low, mid, high);
+  }
+
+  private applyChannelEq(channel: V2Channel, low: number, mid: number, high: number): void {
+    this.v2Studio.setChannelEq(channel, low, mid, high);
+    this.v2LiveSink.setChannelEq(channel, low, mid, high);
   }
 
   /** #DJ: Master-Gain-Fader (0..1). */

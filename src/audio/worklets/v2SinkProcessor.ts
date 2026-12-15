@@ -36,6 +36,7 @@ import { StemCaptureRing } from '../../core/capture/stemCaptureRing';
  *   { type: 'test-tone',  active, freq?, amplitude? }
  *   { type: 'gain-db',    channel, db }
  *   { type: 'channel-filter', channel, value }   (DJ-Kanalfilter -1..1, 0 = Bypass)
+ *   { type: 'channel-eq', channel, low, mid, high } (DJ-Kanal-EQ in dB, 0 = Bypass)
  *   { type: 'channel-send', channel, value }     (Pult-Send 0..1, post-fader → FX-Bus)
  *   { type: 'send-macro', value }                (Makro 2, skaliert nur Pult-Sends)
  *   { type: 'send-effect', active, wet, feedback, rate, depth, bits, sampleReduction }
@@ -402,6 +403,11 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'channel-filter':
           if (msg.channel && typeof msg.value === 'number') this.engine.setChannelFilter(msg.channel, msg.value);
+          break;
+        case 'channel-eq':
+          if (msg.channel && typeof msg.low === 'number' && typeof msg.mid === 'number' && typeof msg.high === 'number') {
+            this.engine.setChannelEq(msg.channel, msg.low, msg.mid, msg.high);
+          }
           break;
         case 'master-gain':
           if (typeof msg.value === 'number') this.engine.setMasterGain(msg.value);

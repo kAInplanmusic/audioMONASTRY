@@ -65,16 +65,19 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
     expect(backend.gain).toBe(1);
   });
 
-  it('cue is monitor-only; channel EQ hi/mid/low has no audible path at either end (known gap)', async () => {
+  it('cue is monitor-only; channel EQ hi/mid/low reaches Backend-Main and monitor (DJ-Kanal-EQ 2026-12-15)', async () => {
     const runtime = createSessionRuntime();
     await runtime.acquirePluginLock('mixer', 'a');
     runtime.session.setPluginSettings('mixer', 'a', { desk: desk({ cue: true, hi: -26, mid: 3, low: -10 }) });
     const stored = runtime.session.snapshot().pluginSettings.mixer?.settings.desk;
     const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, unknown>>).song;
     expect(monitorStrip(stored, 1).cue).toBe(true);
-    expect(backend).toEqual({ gain: 1, pan: 0, filter: 0, deskSend: 0 });
-    // TODO 2.1: Kanal-EQ fehlt im Backend-Main UND im V2-Monitorgraphen (nur Tone-Zustand).
-    expect(Object.keys(backend)).not.toContain('hi');
+    expect(backend).toEqual({ gain: 1, pan: 0, filter: 0, deskSend: 0, hi: -26, mid: 3, low: -10 });
+    // Monitor: dieselben Werte im V2-Kanalzug (`DeskChannelEq`, gleiche Klasse wie Backend-Main).
+    const v = deskChannelValues(stored, 1);
+    const g = new V2StudioGraph();
+    g.setChannelEq(V2_CHANNELS[1], v.low, v.mid, v.hi);
+    expect(g.deskEqs.get(V2_CHANNELS[1])!.eq.getTargets()).toEqual({ low: backend.low, mid: backend.mid, high: backend.hi });
   });
 });
 

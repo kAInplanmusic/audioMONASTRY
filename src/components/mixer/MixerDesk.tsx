@@ -159,9 +159,8 @@ function pushChannel(s: DeskState, i: number, stopped: boolean[]): void {
   const c = s.channels[i];
   const t = TRACKS[i];
   audioEngine.setChannelGain(t, effectiveGain(s, i, stopped));
-  audioEngine.setChannelEQ(t, 'high', c.hi);
-  audioEngine.setChannelEQ(t, 'mid', c.mid);
-  audioEngine.setChannelEQ(t, 'low', c.low);
+  // DJ-Kanal-EQ (Betreiber 2026-12-15): Pult-Stand → V2-Kanalzug, wie Backend-Main.
+  audioEngine.setChannelEqBands(t, c.low, c.mid, c.hi);
   audioEngine.setChannelFilter(t, c.filter);
   audioEngine.setChannelPan(t, c.pan);
   audioEngine.setChannelSend(t, c.send);
@@ -542,7 +541,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" channelFilter={s.channels[s.left.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.left.ch, { filter: v })} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController side="L" channelStrip={s.channels[s.left.ch]} patchChannelStrip={(v) => patchChannel(s.left.ch, v)} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -647,7 +646,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" channelFilter={s.channels[s.right.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.right.ch, { filter: v })} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController side="R" channelStrip={s.channels[s.right.ch]} patchChannelStrip={(v) => patchChannel(s.right.ch, v)} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import type {DemoMotionState,DemoRoom} from '../../spatial/v2/demoMotion';
 import { BackendMainSourceRing } from '../backendMainSourceTap';
+import { deskEqDb } from '../../mixer/deskChannel';
 import { recordStageBudget } from '../live/stageBudgetStats';
 import type { WatchdogReason } from '../live/workletWatchdog';
 import type { PluginAudioBlock } from '../../../plugins/plugin_interface';
@@ -260,6 +261,8 @@ export class V2LiveSink {
   private readonly channelFilters = new Map<V2Channel, number>();
   /** TODO 2.1: Sollzustand der FX-Sends (wie `channelFilters`, für frische Prozessoren). */
   private readonly channelSends = new Map<V2Channel, number>();
+  /** mixerMONK: Sollzustand DJ-Kanal-EQ [low, mid, high] in dB (für frische Prozessoren). */
+  private readonly channelEqs = new Map<V2Channel, [number, number, number]>();
   private sendMacro = 0;
   private sendEffect: { active: boolean; sourceSends?: number[]; [key: string]: unknown } | null = null;
   private readonly lastMuted = new Map<V2Channel, boolean>();
@@ -435,6 +438,9 @@ export class V2LiveSink {
       for (const [channel, value] of this.channelFilters) {
         if (value !== 0) this.post({ type: 'channel-filter', channel, value });
       }
+      for (const [channel, [low, mid, high]] of this.channelEqs) {
+        if (low !== 0 || mid !== 0 || high !== 0) this.post({ type: 'channel-eq', channel, low, mid, high });
+      }
       for (const [channel, value] of this.channelSends) {
         if (value !== 0) this.post({ type: 'channel-send', channel, value });
       }
@@ -594,6 +600,20 @@ export class V2LiveSink {
     if (this.channelFilters.get(channel) === v && this.node) return true;
     this.channelFilters.set(channel, v);
     return this.post({ type: 'channel-filter', channel, value: v });
+  }
+
+  /** mixerMONK: DJ-Kanal-EQ Hi/Mid/Low in dB (geklemmt −26…+6, 0 = Bypass) im Worklet setzen. */
+  setChannelEq(channel: V2Channel, low: number, mid: number, high: number): boolean {
+    const v: [number, number, number] = [deskEqDb(low), deskEqDb(mid), deskEqDb(high)];
+    const prev = this.channelEqs.get(channel);
+    if (prev && prev[0] === v[0] && prev[1] === v[1] && prev[2] === v[2] && this.node) return true;
+    this.channelEqs.set(channel, v);
+    return this.post({ type: 'channel-eq', channel, low: v[0], mid: v[1], high: v[2] });
+  }
+
+  /** Aktueller Sollwert des DJ-Kanal-EQ [low, mid, high] in dB. */
+  getChannelEq(channel: V2Channel): [number, number, number] {
+    return this.channelEqs.get(channel) ?? [0, 0, 0];
   }
 
   /** Aktueller Sollwert des DJ-Kanalfilters (0 = Bypass). */

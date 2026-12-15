@@ -9,6 +9,7 @@ import { BUILD_UP_FX, BUILD_UP_REVERB, buildMacroActive, filterMacro, fxMacroWet
 import { EFFECT_SEND_PARAMS } from '../src/core/audio/nodes/fxSendReturnNode';
 import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from './backendMainChannelFilter';
+import { DeskChannelEq } from '../src/core/mixer/deskChannel';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
@@ -52,7 +53,7 @@ const targeted = (params: Record<string, unknown>, id: string): boolean => !Arra
  * paths have zero additional sample offset; intentional effect delays remain.
  */
 export class BackendMainProcessors {
-  private readonly perSource = new Map<string, { dsp: DspFilterNode; filter: SmoothedSwitchFilter }>();
+  private readonly perSource = new Map<string, { dsp: DspFilterNode; filter: SmoothedSwitchFilter; deskEq: DeskChannelEq }>();
   /** TODO 2.1: Makro 1 (mixerMONK) als Tief-/Hochpass auf der Backend-Summe. */
   private readonly masterFilter: SmoothedSwitchFilter;
   private effect = new EffectNode('backend-effect');
@@ -176,7 +177,7 @@ export class BackendMainProcessors {
     for (const [id, samples] of sources) {
       let pair = this.perSource.get(id);
       if (!pair) {
-        pair = { dsp: this.makeDsp(id), filter: new SmoothedSwitchFilter(this.sampleRate) };
+        pair = { dsp: this.makeDsp(id), filter: new SmoothedSwitchFilter(this.sampleRate), deskEq: new DeskChannelEq(this.sampleRate) };
         this.perSource.set(id, pair);
       }
       let channels = this.sourceScratch.get(id);
@@ -202,6 +203,10 @@ export class BackendMainProcessors {
       stages.dsp.outputEnergy += energy(channels);
       stages.mixer.inputEnergy += energy(channels);
       const settings = snapshot.mixer?.active ? record(mixer[id]) : {};
+      // DJ-Kanal-EQ Hi/Mid/Low (Betreiber 2026-12-15): vor Kanalfilter und Summe, also vor eqMONK;
+      // dieselbe Klasse wie der lokale Monitor (`src/core/mixer/deskChannel.ts`), 0 dB = bitgleich.
+      pair.deskEq.setGains(settings.low, settings.mid, settings.hi);
+      pair.deskEq.process(channels, 2, n);
       // TODO 2.1: DJ-Kanalfilter (mixerMONK `filter`, -1..1) vor Fader/Pan, wie am lokalen Monitor.
       const djFilter = djFilterSetting(number(settings.filter, 0, -1, 1));
       pair.filter.process(channels[0], channels[1], n, djFilter.kind, djFilter.frequency);

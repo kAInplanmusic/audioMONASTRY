@@ -11,6 +11,7 @@
 import { AudioGraph } from './AudioGraph';
 import { GainNode, MasterSumNode, SourceNode, StereoPanNode } from './nodes/basicNodes';
 import { DjChannelFilterNode } from './nodes/djChannelFilterNode';
+import { DeskChannelEqNode } from './nodes/deskChannelEqNode';
 import { v2GainDbToLinear } from './v2GainDb';
 import type { IProcessingContext } from './types';
 
@@ -37,6 +38,8 @@ export abstract class V2ChannelStripGraph {
   readonly pans = new Map<V2Channel, StereoPanNode>();
   /** mixerMONK: DJ-Kanalfilter (Mitte = Bypass) vor dem Fader. */
   readonly filters = new Map<V2Channel, DjChannelFilterNode>();
+  /** mixerMONK: DJ-Kanal-EQ Hi/Mid/Low (Betreiber 2026-12-15) vor dem Kanalfilter. */
+  readonly deskEqs = new Map<V2Channel, DeskChannelEqNode>();
 
   // RT-AUDIT-P0-007: Ein unbekannter Kanal (z. B. aus einer Port-Nachricht)
   // wird ignoriert. Vorher warf der `!`-Zugriff einen TypeError – im Render-
@@ -58,6 +61,11 @@ export abstract class V2ChannelStripGraph {
   setFilter(track: V2Channel, value: number): void {
     this.filters.get(track)?.setValue(value);
   }
+
+  /** DJ-Kanal-EQ in dB (−26…+6, 0 = Bypass); Rechnung `src/core/mixer/deskChannel.ts`. */
+  setChannelEq(track: V2Channel, low: number, mid: number, high: number): void {
+    this.deskEqs.get(track)?.setGains(low, mid, high);
+  }
 }
 
 export class V2StudioGraph extends V2ChannelStripGraph {
@@ -69,18 +77,22 @@ export class V2StudioGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.master);
     V2_CHANNELS.forEach((track, i) => {
       const source = new SourceNode(`source:${track}`, [SILENCE(blockSize)], sampleRate);
+      const deskEq = new DeskChannelEqNode(`desk-eq:${track}`);
       const filter = new DjChannelFilterNode(`filter:${track}`);
       const gain = new GainNode(`gain:${track}`, 1);
       const pan = new StereoPanNode(`pan:${track}`, 0);
       this.graph.addNode(source);
+      this.graph.addNode(deskEq);
       this.graph.addNode(filter);
       this.graph.addNode(gain);
       this.graph.addNode(pan);
-      this.graph.connect(source.outputs[0], filter.inputs[0]);
+      this.graph.connect(source.outputs[0], deskEq.inputs[0]);
+      this.graph.connect(deskEq.outputs[0], filter.inputs[0]);
       this.graph.connect(filter.outputs[0], gain.inputs[0]);
       this.graph.connect(gain.outputs[0], pan.inputs[0]);
       this.graph.connect(pan.outputs[0], this.master.inputs[i]);
       this.sources.set(track, source);
+      this.deskEqs.set(track, deskEq);
       this.filters.set(track, filter);
       this.gains.set(track, gain);
       this.pans.set(track, pan);
