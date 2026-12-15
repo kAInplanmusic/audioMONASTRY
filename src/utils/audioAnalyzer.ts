@@ -6,22 +6,20 @@
  *   - Key (Chromagramm + Krumhansl-Schmuckler-Template → Camelot)
  *   - Energy / Danceability / Loudness / Spectral Flux
  *
- * Ergebnis wird pro URL gecached (in-Memory und optional localStorage/Supabase).
+ * Ergebnis liegt je Sample im Studio-Speicher der Session (Server, G5);
+ * im Fenster nur ein Arbeitsspeicher-Zwischenspeicher.
  */
 
 import { createAnalysisAudioContext } from './audioContextFactory';
-import { storageGet, storageSet } from './storage';
-import { runToEnd, throttleAnalysis } from './analysisThrottle';
+import { storageGetJson, storageSet } from './storage';
+import { runToEnd, throttleAnalysis, waitUntilAnalysisAllowed } from './analysisThrottle';
+import {
+  buildBeatGrid, trackAnalysisStoreKey, validateTrackAnalysis,
+  TRACK_ANALYSIS_MAX_CHARS, TRACK_ANALYSIS_PEAKS, TRACK_ANALYSIS_VERSION, type StoredTrackAnalysis,
+} from '../../shared/trackAnalysis';
 
 /** Frames pro Analyse-Stück, bevor die Event-Loop freigegeben wird. */
 const FLUX_FRAMES_PER_CHUNK = 512;
-
-// Typdefinitionen für Track-Analyse
-interface WaveformData {
-  points: number[];
-  duration: number;
-  sampleRate: number;
-}
 
 export interface TrackAnalysis {
   bpm: number;
@@ -32,7 +30,10 @@ export interface TrackAnalysis {
   loudness: number;     // RMS-ähnlich in dB
   duration: number;     // Sekunden
   flux: number;         // Spectral Flux (0..~1)
-  waveform?: WaveformData;
+  /** G5: Zeitstempel je Beat (s). */
+  beats?: number[];
+  /** G5: kompakte Wellenform 0..255. */
+  peaks?: number[];
 }
 
 // Krumhansl-Schmuckler Major/Minor Key-Profile (12 Halbtöne, C als Basis).
@@ -45,89 +46,41 @@ const CAMELOT_MAJOR = ['8B', '3B', '10B', '5B', '12B', '7B', '2B', '9B', '4B', '
 const CAMELOT_MINOR = ['5A', '12A', '7A', '2A', '9A', '4A', '11A', '6A', '1A', '8A', '3A', '10A'];
 
 let analysisCache: Record<string, TrackAnalysis> = {};
+/** Laufende Analysen je URL – verhindert Doppelrechnung im selben Fenster. */
+const inflight = new Map<string, Promise<TrackAnalysis | null>>();
 
-/**
- * Lädt Audio-Analyse aus Supabase (falls implementiert).
- * Prüft zuerst den lokalen Cache, dann den Server.
- */
-async function loadAnalysisFromSupabase(url: string): Promise<TrackAnalysis | null> {
-  // Lokaler Cache prüfen
-  if (analysisCache[url]) return analysisCache[url];
-  
-  // LocalStorage prüfen
-  try {
-    const cached = storageGet(`am_analysis_${btoa(url)}`);
-    if (cached) {
-      const parsed = JSON.parse(cached) as TrackAnalysis;
-      analysisCache[url] = parsed;
-      return parsed;
-    }
-  } catch { /* ignore */ }
-  
-  // Supabase prüfen
-  try {
-    const sb = await getSupabase();
-    if (sb) {
-      const { data, error } = await sb.from('track_analyses').select('*');
-      if (!error && data) {
-        const analysis = data.find((row: any) => row.url === url) as TrackAnalysis | undefined;
-        if (analysis) {
-          analysisCache[url] = analysis;
-          return analysis;
-        }
-      }
-    }
-  } catch (e) {
-    console.warn('Supabase-Analyse-Laden fehlgeschlagen:', e);
-  }
-  
-  return null;
+function toTrackAnalysis(s: StoredTrackAnalysis): TrackAnalysis {
+  return {
+    bpm: s.bpm, key: s.key, camelot: s.camelot, energy: s.energy, danceability: s.danceability,
+    loudness: s.loudness, duration: s.duration, flux: s.flux, beats: s.beats, peaks: s.peaks,
+  };
 }
 
 /**
- * Speichert Audio-Analyse in Supabase (falls implementiert).
+ * G5: gespeicherte Analyse aus dem Studio-Speicher der Session lesen (Server-Wahrheit,
+ * für alle Mitglieder gleich). Fehlt sie, ist sie ungültig oder veraltet → null.
  */
-async function saveAnalysisToSupabase(
-  url: string,
-  analysis: TrackAnalysis
-): Promise<boolean> {
-  try {
-    const sb = await getSupabase();
-    if (sb) {
-      const { error } = await sb.from('track_analyses').upsert({
-        url,
-        ...analysis,
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      });
-      if (error) {
-        console.warn('Supabase-Analyse-Speichern fehlgeschlagen:', error);
-        return false;
-      }
-    }
-  } catch (e) {
-    console.warn('Supabase-Analyse-Speichern fehlgeschlagen:', e);
-  }
-  
-  // Lokaler Cache aktualisieren
-  analysisCache[url] = analysis;
-  try {
-    storageSet(`am_analysis_${btoa(url)}`, JSON.stringify(analysis));
-  } catch { /* ok */ }
-  
+export function readStoredAnalysis(url: string): TrackAnalysis | null {
+  const key = trackAnalysisStoreKey(url);
+  const stored = validateTrackAnalysis(storageGetJson<unknown>(key), key);
+  if (!stored || stored.version !== TRACK_ANALYSIS_VERSION || stored.url !== url) return null;
+  return toTrackAnalysis(stored);
+}
+
+/** G5: Analyse geprüft in den Studio-Speicher schreiben (geht an den Server). */
+export function writeStoredAnalysis(url: string, a: TrackAnalysis): boolean {
+  const record: StoredTrackAnalysis = {
+    version: TRACK_ANALYSIS_VERSION, url,
+    bpm: a.bpm, beats: a.beats ?? [], key: a.key, camelot: a.camelot,
+    energy: a.energy, danceability: a.danceability, loudness: a.loudness,
+    duration: a.duration, flux: a.flux, peaks: a.peaks ?? [],
+  };
+  const key = trackAnalysisStoreKey(url);
+  if (!validateTrackAnalysis(record, key)) return false;
+  const json = JSON.stringify(record);
+  if (json.length > TRACK_ANALYSIS_MAX_CHARS) return false;
+  storageSet(key, json);
   return true;
-}
-
-/** Lädt den Supabase-Client dynamisch. */
-let supabase: {
-  from: (table: string) => any;
-} | null = null;
-
-async function getSupabase() {
-  if (supabase) return supabase;
-  if (typeof window === 'undefined' || !window.supabase) return null;
-  supabase = window.supabase;
-  return supabase;
 }
 
 /** Lädt und dekodiert eine Audio-Datei (offline, ohne Wiedergabe). */
@@ -156,19 +109,65 @@ function decode(ctx: AudioContext, ab: ArrayBuffer): Promise<AudioBuffer> {
   });
 }
 
-/** Reduziert mono, alle Kanäle gemittelt. */
-function toMonoMono(buffer: AudioBuffer, maxSec = 180): { ch: Float32Array; sr: number; duration: number } {
+/** Samples je Stück bei Mono-Mischung und Wellenform (G6). */
+const MONO_SAMPLES_PER_CHUNK = 65536;
+
+interface ChannelSource { sampleRate: number; duration: number; numberOfChannels: number; getChannelData(c: number): Float32Array }
+
+/** Reduziert auf mono (alle Kanäle gemittelt) – in Stücken für `throttleAnalysis()` (G6). */
+export function* toMonoChunked(buffer: ChannelSource, maxSec = 180): Generator<void, { ch: Float32Array; sr: number; duration: number }, void> {
   const sr = buffer.sampleRate;
   const duration = buffer.duration;
-  const len = Math.floor(sr * Math.min(duration, maxSec));
-  const n = Math.min(buffer.numberOfChannels, 8);
+  const len = Math.max(0, Math.floor(sr * Math.min(duration, maxSec)));
+  const n = Math.max(1, Math.min(buffer.numberOfChannels, 8));
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < Math.min(buffer.numberOfChannels, 8); c++) channels.push(buffer.getChannelData(c));
   const ch = new Float32Array(len);
-  for (let i = 0; i < len; i++) {
-    let s = 0;
-    for (let c = 0; c < n; c++) s += buffer.getChannelData(c)[i] || 0;
-    ch[i] = s / n;
+  for (let start = 0; start < len; start += MONO_SAMPLES_PER_CHUNK) {
+    const end = Math.min(len, start + MONO_SAMPLES_PER_CHUNK);
+    for (let i = start; i < end; i++) {
+      let s = 0;
+      for (let c = 0; c < channels.length; c++) s += channels[c][i] || 0;
+      ch[i] = s / n;
+    }
+    if (end < len) yield;
   }
   return { ch, sr, duration };
+}
+
+/** Kompakte Wellenform: Spitzenwerte (0..255) über das ganze Mono-Signal, in Stücken. */
+export function* computePeaks(ch: Float32Array, count = TRACK_ANALYSIS_PEAKS): Generator<void, number[], void> {
+  const out: number[] = [];
+  if (ch.length === 0) return out;
+  const bins = Math.min(count, ch.length);
+  let since = 0;
+  for (let b = 0; b < bins; b++) {
+    const from = Math.floor((b * ch.length) / bins);
+    const to = Math.floor(((b + 1) * ch.length) / bins);
+    let m = 0;
+    for (let i = from; i < to; i++) { const v = Math.abs(ch[i]); if (v > m) m = v; }
+    out.push(Math.max(0, Math.min(255, Math.round(m * 255))));
+    since += to - from;
+    if (since >= MONO_SAMPLES_PER_CHUNK) { since = 0; yield; }
+  }
+  return out;
+}
+
+/** Erster Beat: Phase, an der die Onset-Hüllkurve im BPM-Raster am stärksten ist. */
+function* detectFirstBeat(ch: Float32Array, sr: number, bpm: number): Generator<void, number, void> {
+  const flux = yield* computeFlux(ch, sr);
+  const hop = Math.floor(sr / 43);
+  if (flux.length < 2 || hop <= 0 || !(bpm > 0)) return 0;
+  const fps = sr / hop;
+  const period = (60 / bpm) * fps;
+  let best = 0, bestScore = -1;
+  for (let off = 0; off < Math.ceil(period); off++) {
+    let score = 0;
+    for (let t = off; t < flux.length; t += period) score += flux[Math.round(t)] ?? 0;
+    if (score > bestScore) { bestScore = score; best = off; }
+    if (off % 16 === 15) yield;
+  }
+  return best / fps;
 }
 
 /** Spectral-Flux an allen Windows via FFT (vereinfacht: Frame-Energie-Differenz). */
@@ -348,54 +347,57 @@ export function* analyzeSamples(ch: Float32Array, sr: number, duration: number):
   const bpm = yield* detectBpm(ch, sr);
   const { key, camelot } = yield* detectKey(ch, sr);
   const { energy, danceability, loudness, flux } = yield* energyAndDance(ch, sr);
-  return { bpm, key, camelot, energy, danceability, loudness, duration, flux };
+  const firstBeat = yield* detectFirstBeat(ch, sr, bpm);
+  const beats = buildBeatGrid(bpm, firstBeat, duration);
+  const peaks = yield* computePeaks(ch);
+  return { bpm, key, camelot, energy, danceability, loudness, duration, flux, beats, peaks };
 }
 
 export function analyzeSamplesSync(ch: Float32Array, sr: number, duration: number): TrackAnalysis {
   return runToEnd(analyzeSamples(ch, sr, duration));
 }
 
-/** Haupt-Analysefunktion: gibt - für eine url - BPM/Key/etc (offline). */
+/**
+ * Haupt-Analysefunktion: BPM/Beatgrid/Key/Wellenform für eine URL.
+ * G5: zuerst der gespeicherte Eintrag der Session (alle Nutzer sehen dieselben
+ * Werte); gerechnet wird nur, wenn er fehlt oder die Version veraltet ist.
+ * G6: Warten vor dem Dekodieren, Mono-Mischung und Analyse in Stücken mit
+ * Pause bei Wiedergabe/Aufnahme.
+ */
 export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
-  // Prüfe Cache
+  const stored = readStoredAnalysis(url);
+  if (stored) { analysisCache[url] = stored; return stored; }
   if (analysisCache[url]) return analysisCache[url];
-  
-  // Versuche vorhandene Analyse zu laden
-  const cached = await loadAnalysisFromSupabase(url);
-  if (cached) return cached;
-  
-  try {
-    const buf = await fetchAudioBuffer(url);
-    if (!buf) return null;
-    const { ch, sr, duration } = toMonoMono(buf);
-    // G6: gedrosselt – kleine Stücke, Pause bei Wiedergabe/Aufnahme.
-    const analysis = await throttleAnalysis(analyzeSamples(ch, sr, duration));
-    analysisCache[url] = analysis;
-    
-    // Speichere in Supabase (falls implementiert)
-    await saveAnalysisToSupabase(url, analysis);
-    
-    return analysis;
-  } catch (err) {
-    console.warn('Audio-Analyse fehlgeschlagen:', url, err);
-    return null;
-  }
+  const running = inflight.get(url);
+  if (running) return running;
+  const job = (async () => {
+    try {
+      await waitUntilAnalysisAllowed();
+      const buf = await fetchAudioBuffer(url);
+      if (!buf) return null;
+      const analysis = await throttleAnalysis((function* () {
+        const { ch, sr, duration } = yield* toMonoChunked(buf);
+        return yield* analyzeSamples(ch, sr, duration);
+      })());
+      // Ein anderes Mitglied war schneller: dessen Eintrag gilt für alle.
+      const again = readStoredAnalysis(url);
+      if (again) { analysisCache[url] = again; return again; }
+      analysisCache[url] = analysis;
+      writeStoredAnalysis(url, analysis);
+      return analysis;
+    } catch (err) {
+      console.warn('Audio-Analyse fehlgeschlagen:', url, err);
+      return null;
+    } finally {
+      inflight.delete(url);
+    }
+  })();
+  inflight.set(url, job);
+  return job;
 }
 
-// Beim Start: Cache aus dem Storage laden.
-try {
-  const raw = storageGet('am_analysis');
-  if (raw) analysisCache = { ...JSON.parse(raw) };
-} catch { /* ignore */ }
-
-// Global Type-Erweiterung für window.supabase (wird von der App bereitgestellt)
-declare global {
-  interface Window {
-    supabase?: {
-      from: (table: string) => {
-        select: () => Promise<{ data: any[] | null; error: any }>;
-        upsert: (data: any) => Promise<{ data: any; error: any }>;
-      };
-    };
-  }
+/** Nur für Tests. */
+export function resetAnalysisCacheForTests(): void {
+  analysisCache = {};
+  inflight.clear();
 }
