@@ -31,7 +31,7 @@ const MIME_BY_EXT: Record<string, string> = {
   mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', aiff: 'audio/aiff',
   aif: 'audio/aiff', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg',
   mp4: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', jpeg: 'image/jpeg',
-  png: 'image/png', webp: 'image/webp', json: 'application/json',
+  png: 'image/png', webp: 'image/webp', json: 'application/json', mid: 'audio/midi',
 };
 
 function mimeFor(key: string): string {

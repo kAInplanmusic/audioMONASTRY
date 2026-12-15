@@ -49,7 +49,7 @@ export interface UploadDeps {
 
 const UPLOAD_MAX_MB = Number(process.env.UPLOAD_MAX_MB || 100);
 const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice']);
-const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|oga|opus|weba|m4a|aac|aiff|aif)$/i;
+const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|oga|opus|weba|m4a|aac|aiff|aif|mid)$/i;
 
 /**
  * Erlaubte Audio-Endungen -> MIME-Typ.
@@ -80,6 +80,8 @@ const AUDIO_MIME_BY_EXT: Record<string, string> = {
   aac: 'audio/aac',
   aiff: 'audio/aiff',
   aif: 'audio/aiff',
+  // J3: MIDI-Takes aus recordMONK („Letzte 60 s übernehmen") liegen neben dem Audio in der Bibliothek.
+  mid: 'audio/midi',
 };
 
 /**
@@ -151,7 +153,7 @@ export async function processSampleUpload(
   if (!AUDIO_EXT_RE.test(input.filename) && !(input.contentType || '').startsWith('audio/')) {
     return {
       httpStatus: 415,
-      body: { status: 'error', message: `Nicht unterstütztes Audio-Format (.${ext || '?'}). Erlaubt: wav/mp3/flac/ogg/oga/opus/weba/m4a/aac/aiff.` },
+      body: { status: 'error', message: `Nicht unterstütztes Audio-Format (.${ext || '?'}). Erlaubt: wav/mp3/flac/ogg/oga/opus/weba/m4a/aac/aiff/mid.` },
     };
   }
   if (data.length === 0) {

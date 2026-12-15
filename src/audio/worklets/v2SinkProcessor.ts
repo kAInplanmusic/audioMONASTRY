@@ -1,3 +1,4 @@
+import { FrameMark } from '../../core/audio/live/frameMark';
 import { BackendMainSourceRing } from '../../core/audio/backendMainSourceTap';
 import { StemCaptureRing } from '../../core/capture/stemCaptureRing';
 /**
@@ -185,6 +186,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private readonly countInMsg: { type: 'count-in'; state: 'beat' | 'done' | 'cancelled' | 'no-transport'; remaining: number; beatsPerBar: number; frame: number; time: number; epoch: number } = {
     type: 'count-in', state: 'beat', remaining: 0, beatsPerBar: 4, frame: 0, time: 0, epoch: 0,
   };
+  /** TODO J2: Punch-out-Marke (hörbarer Frame) + vorallokierte Meldung. */
+  private readonly frameMark = new FrameMark();
+  private readonly frameMarkMsg = { type: 'frame-mark' as const, frame: 0, reached: 0 };
   /**
    * RT-AUDIT-P0-004-F1: Mastering-Lookahead (PDC) in Samples. Die Master-Kette
    * verzögert das hörbare Signal real um diesen Betrag – Step-Meldungen an den
@@ -475,6 +479,11 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           this.engine.metronome.setMeterTable(starts, Array.isArray(msg.tempoNums) ? msg.tempoNums : [], Array.isArray(msg.tempoDens) ? msg.tempoDens : [], n);
           break;
         }
+        case 'frame-mark':
+          // TODO J2: Punch-out-Marke setzen/aufheben (Message-Handler, nicht process()).
+          if (typeof msg.markFrame === 'number') this.frameMark.arm(msg.markFrame);
+          else this.frameMark.cancel();
+          break;
         case 'count-in':
           // TODO 2.6 I2: Vorzähler scharf schalten (1|2) oder abbrechen (0).
           if (msg.countInBars === 1 || msg.countInBars === 2) {
@@ -796,6 +805,13 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // RT-AUDIT-P0-003: Zeitsprung rückwärts (Kontext-Neustart) → Queue leeren.
     if (currentFrame < this.lastQueueFrame) this.stepQueue.clear();
     this.lastQueueFrame = currentFrame;
+
+    // TODO J2: Punch-out erreicht → einmal melden (vorallokiertes Objekt).
+    if (this.frameMark.due(currentFrame, length)) {
+      this.frameMarkMsg.frame = this.frameMark.firedFrame;
+      this.frameMarkMsg.reached = currentFrame;
+      this.port.postMessage(this.frameMarkMsg);
+    }
 
     // TODO 2.6 I1: Folger an die gemeinsame Phase angleichen (nur bei Drift > 2 ms).
     if (this.followPending) {

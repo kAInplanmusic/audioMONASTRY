@@ -62,7 +62,8 @@ class CaptureTapProcessor extends AudioWorkletProcessor {
     const inL = input && input.length > 0 ? input[0] : null;
     const inR = input && input.length > 1 ? input[1] : null;
     const frames = inL ? inL.length : out && out.length > 0 ? out[0].length : 128;
-    writeCaptureBlock(ringL, ringR, header, inL, inR, frames);
+    // J2/I2: Kontext-Frame des Blocks → Ring-Samples sind frame-genau zuordenbar.
+    writeCaptureBlock(ringL, ringR, header, inL, inR, frames, currentFrame);
     return true;
   }
 }

@@ -110,6 +110,7 @@ import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
 import { EventCaptureLog, type CaptureEvent } from '../core/capture/eventCaptureLog';
+import type { FrameTakeSource } from '../core/capture/frameTake';
 import { AudioCaptureTap } from '../core/capture/audioCapture';
 import { buildCaptureResult, mergeCaptureBar, type CaptureResult } from '../core/capture/captureSession';
 import type { CaptureBar } from '../core/capture/quantizeCapture';
@@ -2593,10 +2594,22 @@ class AudioEngine {
     return data && sampleRate > 0 ? { ...data, sampleRate } : null;
   }
 
-  public readCaptureAudio(seconds: number): { channels: [Float32Array, Float32Array]; sampleRate: number } | null {
+  public readCaptureAudio(seconds: number): { channels: [Float32Array, Float32Array]; sampleRate: number; endFrame: number | null } | null {
     const h = this.captureTap.current;
     if (!h) return null;
-    return { channels: h.read(seconds), sampleRate: h.sampleRate };
+    // J3: über den Zähler lesen → Ende des Takes als exakter Kontext-Frame (MIDI-Fenster).
+    const r = h.readSince(h.totalFrames() - Math.max(0, Math.floor(seconds * h.sampleRate)));
+    const offset = h.contextOffset();
+    return { channels: [r.left, r.right], sampleRate: h.sampleRate, endFrame: offset === null ? null : offset + r.toTotal };
+  }
+
+  /**
+   * I2/J2: frame-gestempelte Quelle für recordMONK-Takes (Capture-Tap am
+   * hörbaren V2-Ausgang); null ohne Tap (kein SAB) – dann MediaRecorder.
+   */
+  public frameTakeSource(): FrameTakeSource | null {
+    const h = this.captureTap.current;
+    return h && h.attached ? h : null;
   }
 
   /**

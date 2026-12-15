@@ -914,6 +914,27 @@ export class V2LiveSink {
     this.post({ type: 'count-in', countInBars: 0 });
   }
 
+  /** TODO J2: Empfänger der Punch-out-Marke (eine laufende Anforderung). */
+  private frameMarkListener: ((frame: number) => void) | null = null;
+
+  /**
+   * TODO J2: Der Prozessor meldet einmal, sobald der hörbare Kontext-Frame
+   * `frame` gerendert wird (Punch-out). false: Sink nicht bereit.
+   */
+  armFrameMark(frame: number, listener: (frame: number) => void): boolean {
+    if (!Number.isFinite(frame) || frame < 0) return false;
+    this.frameMarkListener = listener;
+    const ok = this.post({ type: 'frame-mark', markFrame: frame });
+    if (!ok) this.frameMarkListener = null;
+    return ok;
+  }
+
+  cancelFrameMark(): void {
+    if (!this.frameMarkListener) return;
+    this.frameMarkListener = null;
+    this.post({ type: 'frame-mark' });
+  }
+
   /** Phase 4: Überträgt den lokalen MonitorRoutingPlan in den V2-Sink. */
   setMonitorRouting(plan: MonitorRoutingPlan): boolean {
     if (!plan) return false;
@@ -1268,6 +1289,16 @@ export class V2LiveSink {
           try { this.onTransportStarted?.(data.frame, timeSec); } catch (e) {
             console.warn('[v2-sink] Transport-Start-Callback fehlgeschlagen:', e);
           }
+        }
+        return;
+      }
+      // TODO J2: Punch-out-Marke erreicht.
+      if (data.type === 'frame-mark') {
+        const listener = this.frameMarkListener;
+        this.frameMarkListener = null;
+        const f = (data as { frame?: unknown }).frame;
+        if (listener && typeof f === 'number') {
+          try { listener(f); } catch (e) { console.warn('[v2-sink] Frame-Marke-Callback fehlgeschlagen:', e); }
         }
         return;
       }

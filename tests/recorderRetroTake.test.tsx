@@ -25,7 +25,10 @@ vi.mock('../src/utils/WebRTCManager', () => ({
 }));
 vi.mock('../src/utils/audioEngine', () => ({
   audioEngine: {
-    readCaptureAudio: () => (ring.channels ? { channels: ring.channels, sampleRate: RATE } : null),
+    readCaptureAudio: () => (ring.channels ? { channels: ring.channels, sampleRate: RATE, endFrame: 100 * RATE } : null),
+    captureEventsBetween: (from: number, to: number) => [{ time: 99, kind: 'note-on', track: 'channel5', note: 60, velocity: 1 }, { time: 10, kind: 'note-on', track: 'channel5', note: 61, velocity: 1 }].filter((e) => e.time >= from && e.time <= to),
+    transportStartSeconds: null,
+    getBpm: () => 120,
     previewSample: () => undefined,
     readMeterValues: () => null,
   },
@@ -80,11 +83,15 @@ describe('J3 rückwirkender Take', () => {
     ring.channels = [new Float32Array(n).fill(0.25), new Float32Array(n).fill(-0.25)];
     render(<RecorderTerminal />);
     fireEvent.click(screen.getByText('Letzte 60 s übernehmen'));
-    await waitFor(() => expect(addSample).toHaveBeenCalledTimes(1));
+    // J3: Audio-Take + SMF der letzten 16 Takte Eingaben, beide in die Bibliothek (Server).
+    await waitFor(() => expect(addSample).toHaveBeenCalledTimes(2));
     const s = (addSample.mock.calls[0] as unknown as [{ id: string; name: string }])[0];
     expect(s.id).toMatch(/^retro-\d+$/);
     expect(s.name).toMatch(/^Retro_Take_.*\.wav$/);
-    expect(screen.getByText(`Übernommen: ${n} Frames.`)).toBeTruthy();
+    const m = (addSample.mock.calls[1] as unknown as [{ id: string; name: string; type: string }])[0];
+    expect(m.id).toMatch(/^retro-\d+-midi$/);
+    expect(m.name).toMatch(/^Retro_Take_.*\.mid$/);
+    expect(screen.getByText(`Übernommen: ${n} Frames. · MIDI 1 Noten`)).toBeTruthy();
   });
 
   it('Nicht-Halter: Button gesperrt, nichts übernommen', () => {
