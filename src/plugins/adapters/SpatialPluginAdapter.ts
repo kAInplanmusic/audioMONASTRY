@@ -1,8 +1,18 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
 
-/** spatialMONK – Spatial Audio, 2.1/N.x, HRTF (kanonische ID `spatial`). */
+/**
+ * spatialMONK – Spatial Audio, 2.1/N.x, HRTF (kanonische ID `spatial`).
+ *
+ * Kettenposition (Entscheidung 2026-12-15): Kanal-Insert je Quelle VOR der
+ * Mixer-Summe – identisch zu `pluginContract` (`insertScope: 'channel'`),
+ * `signalChain.isChannelInsert` und `pluginAudioRouter` (`isolation:
+ * 'channel-insert'`). Kein Send, kein Master-Insert.
+ */
 export class SpatialPluginAdapter extends BasePluginAdapter {
+  /** Wirkort in der Kette; muss mit dem Vertrag übereinstimmen (Test). */
+  public static readonly INSERT_SCOPE = 'channel' as const;
+
   public static readonly MANIFEST: PluginManifest = {
     id: 'spatial',
     name: 'spatialMONK',

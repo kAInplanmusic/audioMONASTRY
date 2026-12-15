@@ -12,13 +12,14 @@ import { audioEngine, pluginAudioChannels } from '../utils/audioEngine';
 import type { TrackType } from '../types';
 import {
   SIGNAL_CHAIN_ORDER,
+  isChannelInsert,
   signalOrderIndex,
   signalStageOf,
   type SignalStageId,
 } from '../plugins/signalChain';
 
 export type PluginActiveState = 'AUTO_AI' | 'PRO';
-type PluginIsolationLevel = 'insert' | 'send' | 'ui-only';
+type PluginIsolationLevel = 'insert' | 'channel-insert' | 'send' | 'ui-only';
 
 export interface PluginRouteConfig {
   id: string;
@@ -31,7 +32,9 @@ export interface PluginRouteConfig {
   /**
    * AM-E2-1: Audio-Isolation-Level des Plugins.
    *   insert  = eigene Quelle → Kanalzug → MAIN (z. B. synth/drum/sampler)
-   *   send    = Kanalweg-/Bus-Einspeisung (z. B. mixer/effect/eq/dsp/spatial)
+   *   channel-insert = verarbeitet jede Quelle im Kanalzug vor der Summe,
+   *             ohne eigene Quelle/MAIN-Einspeisung (spatial; `signalChain.isChannelInsert`)
+   *   send    = Bus-Einspeisung / Send-Ziel (mixer)
    *   ui-only = kein Audio-Graph (z. B. biblio/master/record)
    */
   isolation: PluginIsolationLevel;
@@ -66,7 +69,7 @@ const PLUGIN_ROUTE_DEFS: Array<[string, PluginRouteConfig['source'], boolean]> =
   ['voice', 'voice', true],
   ['sound', 'sampler', true],
   ['stem', 'sampler', true],
-  ['spatial', 'channel', false],
+  ['spatial', 'channel', false], // isolation 'channel-insert' (vor der Summe)
   ['eq', 'ui-only', false],
   ['dsp', 'ui-only', false],
   ['master', 'ui-only', false],
@@ -84,7 +87,7 @@ const ROUTES: Record<string, PluginRouteConfig> = Object.fromEntries(
       channels: pluginAudioChannels(id),
       source,
       mainFeeder,
-      isolation: isolationFor(source),
+      isolation: isolationFor(id, source),
       chainStage: signalStageOf(id)?.id ?? null,
       chainIndex: signalOrderIndex(id),
     },
@@ -92,7 +95,9 @@ const ROUTES: Record<string, PluginRouteConfig> = Object.fromEntries(
 );
 
 /** AM-E2-1: Isolation-Level aus der Quellklasse ableiten. */
-function isolationFor(source: PluginRouteConfig['source']): PluginIsolationLevel {
+function isolationFor(id: string, source: PluginRouteConfig['source']): PluginIsolationLevel {
+  // Kanal-Insert vor der Summe (Vertrag insertScope 'channel'); kein Send-Weg.
+  if (isChannelInsert(id)) return 'channel-insert';
   if (source === 'ui-only') return 'ui-only';
   if (source === 'channel') return 'send';
   return 'insert';

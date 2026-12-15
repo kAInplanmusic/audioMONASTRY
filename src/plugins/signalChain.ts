@@ -111,3 +111,19 @@ export function signalChainPath(): string[] {
   }
   return labels;
 }
+
+/**
+ * Kanal-Inserts (Entscheidung 2026-12-15, Vertrag `insertScope: 'channel'`):
+ * wirken je Quelle im Kanalzug VOR der Mixer-Summe und liegen daher bewusst
+ * nicht im linearen Summenpfad oben. Heute genau `spatial` (C0StudioChain:
+ * 8 Quellen → Kanalzug (Insert: spatial) → Mixer-Summe). Abgeleitet aus dem
+ * Vertrag, keine zweite Liste.
+ */
+export const CHANNEL_INSERTS: readonly CanonicalPluginId[] = PLUGIN_CONTRACTS
+  .filter((c) => c.insertScope === 'channel')
+  .map((c) => c.id as CanonicalPluginId);
+
+/** TRUE, wenn das Plugin als Kanal-Insert vor der Summe wirkt. */
+export function isChannelInsert(id: string): boolean {
+  return CHANNEL_INSERTS.includes(id as CanonicalPluginId);
+}

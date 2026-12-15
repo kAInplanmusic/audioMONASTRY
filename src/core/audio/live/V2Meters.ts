@@ -195,6 +195,7 @@ export class V2Meters {
     const denom = Math.sqrt(blockL2 * blockR2);
     this.view[METER_LAYOUT.CORRELATION] = denom > 1e-9 ? blockCorrSum / denom : 0;
 
+    // V2Meters misst nur Stereo: G_i = 1 (Surround-Gewichte: kWeighting.bs1770ChannelWeight).
     // LUFS: BS.1770-4 SUMMIERT die mittleren Leistungen der Kanäle (G_L = G_R = 1),
     // es wird nicht gemittelt – sonst misst Stereo 3 dB zu leise.
     const blockEnergy = (blockSumL2 + blockSumR2) / len;

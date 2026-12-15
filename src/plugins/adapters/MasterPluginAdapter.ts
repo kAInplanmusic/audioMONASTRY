@@ -3,7 +3,7 @@ import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../
 import { BasePluginAdapter } from './BasePluginAdapter';
 import { v2MasteringLookaheadSamples } from '../../core/audio/live/v2Pdc';
 import { TRUE_PEAK_TAPS, TruePeakDetector } from '../../core/dsp/truePeak';
-import { KWeightingFilter } from '../../core/dsp/kWeighting';
+import { KWeightingFilter, bs1770ChannelWeight } from '../../core/dsp/kWeighting';
 
 /** Höchste unterstützte Rate für den vorallokierten Lookahead-Ring. */
 const MAX_SAMPLE_RATE = 192000;
@@ -90,6 +90,9 @@ export class MasterPluginAdapter extends BasePluginAdapter {
 
   // Lautheit (K-bewertet, Eingang vor Make-up).
   private readonly kFilters: KWeightingFilter[] = [];
+  /** BS.1770 G_i je Kanal; nur bei Kanalzahl-Wechsel neu belegt (keine Allokation). */
+  private readonly kWeights = new Float64Array(MAX_CHANNELS).fill(1);
+  private kWeightsFor = -1;
   private readonly hopMeanSquare = new Float64Array(SHORT_TERM_HOPS);
   private readonly histCount = new Float64Array(HIST_BINS);
   private readonly histEnergy = new Float64Array(HIST_BINS);
@@ -218,6 +221,11 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     const channels = block.channels;
     const chCount = Math.min(channels.length, MAX_CHANNELS);
     const frames = chCount > 0 ? channels[0].length : 0;
+    if (chCount !== this.kWeightsFor) {
+      for (let c = 0; c < MAX_CHANNELS; c++) this.kWeights[c] = bs1770ChannelWeight(c, chCount);
+      this.kWeightsFor = chCount;
+    }
+    const kWeights = this.kWeights;
     const L = this.lookahead;
     const window = L + 1;
     const cap = this.dqValue.length;
@@ -242,7 +250,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
         let x = channels[c][i] * gain;
         if (!Number.isFinite(x)) x = 0;
         const k = this.kFilters[c].process(x);
-        kSum += k * k;
+        kSum += kWeights[c] * (k * k); // G_i = 1 bei Mono/Stereo → bitgleich
         if (makeupActive) x *= makeup;
         this.ring[c][writePos] = x;
         const a = x < 0 ? -x : x;
