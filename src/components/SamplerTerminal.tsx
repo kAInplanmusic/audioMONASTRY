@@ -21,6 +21,7 @@ import {
   type SamplerPad,
 } from '../core/sampler/samplerPads';
 import { captureToClip } from '../core/sampler/samplerCapture';
+import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
 /**
  * audioMONASTRY samplerMONK — Echter 16-Pad-Sample-Sampler.
@@ -170,7 +171,7 @@ export const SamplerTerminal = React.memo(() => {
     setCapturing(true);
     setNotice(null);
     try {
-      const result = await audioEngine.captureNow();
+      const result = await audioEngine.captureNow(readProjectTimeSignature());
       const outcome = captureToClip(result);
       // `in`-Verengung statt `ok`-Bool: das Projekt laeuft ohne strictNullChecks,
       // dort greift die Diskriminanten-Verengung eines Boolean-Literals nicht.

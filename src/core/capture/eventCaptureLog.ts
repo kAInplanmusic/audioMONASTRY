@@ -20,6 +20,7 @@
  * Reine Klasse, keine Plattform-APIs.
  */
 import type { TrackType } from '../../types';
+import { barSecondsAt } from '../audio/live/meter';
 
 export type CaptureEventKind = 'trigger' | 'note-on' | 'drum-pad' | 'drum-step';
 
@@ -49,10 +50,9 @@ export const CAPTURE_BARS = 16;
 /** Kein Ton (Pad-Trigger). */
 const CAPTURE_NO_NOTE = -1;
 
-/** Länge eines 4/4-Takts in Sekunden. */
-export function barSeconds(bpm: number): number {
-  const b = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
-  return (60 / b) * 4;
+/** Taktlänge in Sekunden in der Projekt-Taktart (ohne Angabe 4/4; TODO 2.6 I3). */
+export function barSeconds(bpm: number, timeSignature?: unknown): number {
+  return barSecondsAt(bpm, timeSignature);
 }
 
 /** Frequenz (Hz) → nächste MIDI-Note (A4 = 440 Hz = 69). Ohne Allokation. */
@@ -142,8 +142,8 @@ export class EventCaptureLog {
    * Events der letzten `bars` Takte bis `nowSec` (einschließlich), chronologisch.
    * Liefert Kopien – der Aufrufer darf sie behalten.
    */
-  snapshot(nowSec: number, bpm: number, bars = CAPTURE_BARS): CaptureEvent[] {
-    const from = nowSec - barSeconds(bpm) * Math.max(1, bars);
+  snapshot(nowSec: number, bpm: number, bars = CAPTURE_BARS, timeSignature?: unknown): CaptureEvent[] {
+    const from = nowSec - barSeconds(bpm, timeSignature) * Math.max(1, bars);
     const out: CaptureEvent[] = [];
     const cap = this.slots.length;
     const oldest = (this.head - this.count + cap) % cap;

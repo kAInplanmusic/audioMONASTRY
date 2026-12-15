@@ -48,6 +48,7 @@ import { CAPTURE_TARGET_PLUGIN_ID } from '../../core/capture/captureRelay';
 import { getCaptureSuggestion, publishCaptureSuggestion, updateCaptureView, useCaptureSuggestion } from '../../core/capture/captureMirror';
 import { DRUM_KITS } from '../../data/drumKits';
 import { ALL_TRACKS, type TrackType } from '../../types';
+import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 
 /** Plugin, dessen Halter das Sequencer-Pattern ändern darf (Katalog #2, Step-Sequencer). */
 export const CAPTURE_SEQUENCER_PLUGIN_ID = CAPTURE_TARGET_PLUGIN_ID;
@@ -153,7 +154,7 @@ export function CaptureControl({ mainHolder }: { mainHolder: boolean }) {
     if (prev) setDismissedKey(`${prev.id}:${prev.status}`);
     try {
       const now = new Date();
-      const r = await audioEngine.captureNow();
+      const r = await audioEngine.captureNow(readProjectTimeSignature());
       const msgs: string[] = [];
       const seconds = storeCaptureAudio(r, addSample, now);
       if (seconds !== null) msgs.push(`${seconds.toFixed(1)} s Audio still in der Bibliothek abgelegt.`);

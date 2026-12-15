@@ -10,6 +10,7 @@ import {
   getDropProfilesByCategory,
   getDropProfilesByIntensity} from './types/DropProfile';
 import type { DropSpectrum } from './spectrum';
+import { sanitizeTimeSignature } from '../audio/live/V2Metronome';
 
 export interface MixerChannel {
   id: string;
@@ -67,7 +68,7 @@ export class DropContextAnalyzer {
     mixerChannels: MixerChannel[],
     currentEnergy?: number,
     key?: string,
-    timeSignature: string = '4/4',
+    timeSignature: unknown = '4/4',
     spectrum: DropSpectrum | null = null
   ): AudioContext {
     const spectralEnergy = spectrum ? spectrum.overall : undefined;
@@ -84,7 +85,8 @@ export class DropContextAnalyzer {
       currentEnergy: energy,
       energySource,
       spectrum: spectrum ?? null,
-      timeSignature,
+      // TODO 2.6 I3: Projekt-Taktart, normalisiert („6 / 8“ → „6/8“, ungültig → 4/4).
+      timeSignature: sanitizeTimeSignature(timeSignature),
       analysisTimestamp: Date.now(),
     };
 

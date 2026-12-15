@@ -8,6 +8,7 @@
  * bekommt deshalb eine feste Länge von einer Sechzehntel; Pads ohne Tonhöhe
  * (note < 0) werden als GM-Drum (36) auf MIDI-Kanal 10 geschrieben.
  */
+import { smfClocksPerClick } from '../core/audio/live/meter';
 
 export const SMF_PPQ = 480;
 
@@ -57,7 +58,7 @@ export function buildSmf(input: SmfInput): Uint8Array {
   const tempo: number[] = [
     ...textMeta(0x03, 'Tempo'),
     0, 0xff, 0x51, 3, (usPerQuarter >> 16) & 255, (usPerQuarter >> 8) & 255, usPerQuarter & 255,
-    0, 0xff, 0x58, 4, num & 255, denPow, 24, 8,
+    0, 0xff, 0x58, 4, num & 255, denPow, smfClocksPerClick({ numerator: num, denominator: den }), 8,
     0, 0xff, 0x2f, 0,
   ];
   const ticksPerSec = (SMF_PPQ * bpm) / 60;

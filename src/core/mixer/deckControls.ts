@@ -16,6 +16,8 @@ export interface SyncPlanInput {
   deckPlaying: boolean;
   masterSeconds: number;
   masterPlaying: boolean;
+  /** TODO 2.6 I3: Projekt-Taktart; fehlt → Takt aus dem Beatgrid (bisher). */
+  timeSignature?: unknown;
 }
 
 export interface SyncPlan {
@@ -39,6 +41,7 @@ export function planSync(p: SyncPlanInput): SyncPlan | null {
       beatsPerBar: p.grid.beatsPerBar,
       masterSeconds: p.masterSeconds,
       masterBpm: p.masterBpm,
+      timeSignature: p.timeSignature,
     });
     if (target !== null && Math.abs(target - p.deckPosition) > 1e-3) seekTo = target;
   }

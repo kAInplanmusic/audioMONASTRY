@@ -26,6 +26,7 @@ import type { AudioDropProfile } from '../core/drop';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { attachDropBridges } from '../utils/dropAudioBridge';
+import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
 export type DropMode = 'generator' | 'dj_transition' | 'sampler_top';
 
@@ -223,7 +224,7 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // die Herkunft. Im Pegel-Fall wird der bisherige Wert durchgereicht.
       energy.source === 'spectrum' ? undefined : energy.energy,
       undefined,
-      '4/4',
+      readProjectTimeSignature(),
       energy.spectrum,
     );
   }, []);

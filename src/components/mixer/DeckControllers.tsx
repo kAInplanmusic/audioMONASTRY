@@ -25,6 +25,7 @@ import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAct
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
+import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 
 export type DeckSkin = 'cdj' | 'pads' | 'lib';
 export type PadPage = 'drop' | 'drum' | 'chord' | 'voc';
@@ -367,6 +368,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
       trackBpm, masterBpm: p.bpm, grid,
       deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
       masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: p.playing,
+      timeSignature: readProjectTimeSignature(),
     });
     if (!plan) return;
     audioEngine.deckSetRate(p.side, plan.rate);

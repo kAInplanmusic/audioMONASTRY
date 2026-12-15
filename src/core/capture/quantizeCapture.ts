@@ -20,6 +20,10 @@
  *     Event, auf das 16tel-Raster der AudioContext-Uhr ABGERUNDET
  *     (floor(t / Step) · Step). Der erste Treffer landet so auf Step 1 (Index 0)
  *     eines Takts oder knapp dahinter.
+ * TODO 2.6 I3: Taktlänge folgt der Projekt-Taktart (`timeSignature`, ohne
+ * Angabe 4/4): Steps je Takt = Takt in 16teln (3/4 und 6/8 → 12, 7/8 → 14,
+ * 5/4 → 20). Das Engine-Raster hat 16 Steps; bei 5/4 fallen die Steps 17–20
+ * eines Takts nicht ins Raster (werden verworfen).
  * Jedes Event wird auf den NÄCHSTEN Step gerundet: index = round((t − Ursprung) / Step),
  * Takt = floor(index / 16), Step = index mod 16. Ergeben sich mehr als
  * `maxBars` Takte, bleiben die letzten `maxBars`.
@@ -36,6 +40,7 @@
  * Rein (keine Plattform-APIs), direkt testbar.
  */
 import { ALL_TRACKS, type TrackType } from '../../types';
+import { barLengthSixteenths } from '../audio/live/meter';
 import { CAPTURE_BARS, barSeconds, isDrumCaptureKind, type CaptureEvent } from './eventCaptureLog';
 
 const CAPTURE_STEPS_PER_BAR = 16;
@@ -76,6 +81,8 @@ export interface QuantizeOptions {
   /** AudioContext-Zeit des Transport-Starts (oder null/undefiniert). */
   transportStartSec?: number | null;
   maxBars?: number;
+  /** Projekt-Taktart (`desk.timeSig`); fehlt → 4/4. */
+  timeSignature?: unknown;
 }
 
 function emptyCaptureBar(): CaptureBar {
@@ -90,9 +97,9 @@ function barHasHits(bar: CaptureBar): boolean {
 }
 
 /** Raster-Ursprung nach der Regel im Kopfkommentar. */
-export function captureGridOrigin(firstEventSec: number, bpm: number, transportStartSec?: number | null): number {
-  const bar = barSeconds(bpm);
-  const step = bar / CAPTURE_STEPS_PER_BAR;
+export function captureGridOrigin(firstEventSec: number, bpm: number, transportStartSec?: number | null, timeSignature?: unknown): number {
+  const bar = barSeconds(bpm, timeSignature);
+  const step = bar / barLengthSixteenths(timeSignature);
   const half = step / 2;
   if (typeof transportStartSec === 'number' && Number.isFinite(transportStartSec) && transportStartSec <= firstEventSec + half) {
     const k = Math.floor((firstEventSec + half - transportStartSec) / bar + 1e-9);
@@ -103,15 +110,17 @@ export function captureGridOrigin(firstEventSec: number, bpm: number, transportS
 
 export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, options: QuantizeOptions = {}): QuantizedCapture {
   const maxBars = Math.max(1, Math.floor(options.maxBars ?? CAPTURE_BARS));
-  const stepSec = barSeconds(bpm) / CAPTURE_STEPS_PER_BAR;
+  const ts = options.timeSignature;
+  const stepsPerBar = barLengthSixteenths(ts);
+  const stepSec = barSeconds(bpm, ts) / stepsPerBar;
   if (events.length === 0) {
     return { bars: [], notes: [], drumHits: [], suggestedBarIndex: -1, gridStartSec: 0, stepSec };
   }
   const sorted = [...events].sort((a, b) => a.time - b.time);
-  const origin = captureGridOrigin(sorted[0].time, bpm, options.transportStartSec);
+  const origin = captureGridOrigin(sorted[0].time, bpm, options.transportStartSec, ts);
 
   const indexed = sorted.map((e) => ({ e, index: Math.max(0, Math.round((e.time - origin) / stepSec)) }));
-  const lastBar = Math.floor(indexed[indexed.length - 1].index / CAPTURE_STEPS_PER_BAR);
+  const lastBar = Math.floor(indexed[indexed.length - 1].index / stepsPerBar);
   const firstBar = Math.max(0, lastBar - maxBars + 1);
 
   const bars: CaptureBar[] = [];
@@ -121,10 +130,11 @@ export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, op
   const drumBarHit = new Array<boolean>(bars.length).fill(false);
   const drumSeen = new Set<string>();
   for (const { e, index } of indexed) {
-    const absBar = Math.floor(index / CAPTURE_STEPS_PER_BAR);
+    const absBar = Math.floor(index / stepsPerBar);
     if (absBar < firstBar) continue;
     const bar = absBar - firstBar;
-    const step = index % CAPTURE_STEPS_PER_BAR;
+    const step = index % stepsPerBar;
+    if (step >= CAPTURE_STEPS_PER_BAR) continue;
     if (isDrumCaptureKind(e.kind)) {
       // Ein Treffer je (Takt, Step, Kit, Sound) – lauteste Velocity gewinnt.
       const kitId = e.kitId ?? '';
@@ -156,7 +166,7 @@ export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, op
     notes,
     drumHits,
     suggestedBarIndex,
-    gridStartSec: origin + firstBar * barSeconds(bpm),
+    gridStartSec: origin + firstBar * barSeconds(bpm, ts),
     stepSec,
   };
 }

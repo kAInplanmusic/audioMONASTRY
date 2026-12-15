@@ -4,7 +4,13 @@
  * Synchronisiert Drops mit der Master-Clock (taktgenauer Recall).
  * Die App-Schicht speist updateClock() aus dem Transport/Step-Listener,
  * ohne dass der Core Plattform-APIs kennt.
+ *
+ * TODO 2.6 I3: Takt = Projekt-Taktart (`setTimeSignature`, Standard 4/4).
+ * `currentBeat` zählt in der Einheit der Taktart (6/8: Achtel), Takt-Raster
+ * ('1bar' …) nutzen die Taktlänge in Vierteln aus `meter.ts`.
  */
+import { barLengthBeats, beatUnitQuarters } from '../audio/live/meter';
+import { sanitizeTimeSignature, timeSignatureParts, type TimeSignature } from '../audio/live/V2Metronome';
 
 /**
  * Clock State
@@ -12,7 +18,7 @@
 export interface ClockState {
   isRunning: boolean;
   bpm: number;
-  currentBeat: number; // 0..3 (in 4/4)
+  currentBeat: number; // 0..Zähler-1 (Einheit der Taktart; 4/4: 0..3)
   currentBar: number; // Global bar counter
   sampleRate: number;
   currentSample: number;
@@ -23,15 +29,17 @@ export interface ClockState {
  */
 export type QuantizationLevel = '1beat' | '2beat' | '1bar' | '2bar' | '4bar' | '8bar';
 
-/** Beats pro Quantisierungsraster (4/4). */
-const QUANTIZATION_BEATS: Record<QuantizationLevel, number> = {
-  '1beat': 1,
-  '2beat': 2,
-  '1bar': 4,
-  '2bar': 8,
-  '4bar': 16,
-  '8bar': 32,
-};
+/** Viertel pro Quantisierungsraster; Takte in der Projekt-Taktart (4/4: 4/8/16/32). */
+export function quantizationBeats(q: QuantizationLevel, timeSignature: unknown = '4/4'): number {
+  switch (q) {
+    case '1beat': return 1;
+    case '2beat': return 2;
+    case '1bar': return barLengthBeats(timeSignature);
+    case '2bar': return 2 * barLengthBeats(timeSignature);
+    case '4bar': return 4 * barLengthBeats(timeSignature);
+    case '8bar': return 8 * barLengthBeats(timeSignature);
+  }
+}
 
 /**
  * Clock Synchronization Bridge
@@ -46,6 +54,8 @@ export class ClockBridge {
     sampleRate: 44100,
     currentSample: 0,
   };
+
+  private timeSignature: TimeSignature = '4/4';
 
   private callbacks: Map<string, (state: ClockState) => void> = new Map();
   private scheduledDrops: Array<{
@@ -63,6 +73,15 @@ export class ClockBridge {
   }
 
   /** Tempo-Änderung übernehmen. */
+  /** Projekt-Taktart (`desk.timeSig`); ungültig → 4/4. */
+  setTimeSignature(value: unknown): void {
+    this.timeSignature = sanitizeTimeSignature(value);
+  }
+
+  getTimeSignature(): TimeSignature {
+    return this.timeSignature;
+  }
+
   setBpm(bpm: number): void {
     if (Number.isFinite(bpm) && bpm > 0) this.clockState.bpm = bpm;
   }
@@ -75,11 +94,12 @@ export class ClockBridge {
     this.clockState.isRunning = isRunning;
     this.clockState.currentSample = Math.max(0, currentSample);
 
-    const samplesPerBeat = this.getSamplesPerBeat();
-    const currentBeat = Math.floor(this.clockState.currentSample / samplesPerBeat);
+    const samplesPerCount = this.getSamplesPerBeat() * beatUnitQuarters(this.timeSignature);
+    const currentCount = Math.floor(this.clockState.currentSample / samplesPerCount);
+    const countsPerBar = timeSignatureParts(this.timeSignature).numerator;
 
-    this.clockState.currentBeat = currentBeat % 4;
-    this.clockState.currentBar = Math.floor(currentBeat / 4); // 4/4 time
+    this.clockState.currentBeat = currentCount % countsPerBar;
+    this.clockState.currentBar = Math.floor(currentCount / countsPerBar);
 
     this._processScheduledDrops();
     this._broadcastClockUpdate();
@@ -115,7 +135,7 @@ export class ClockBridge {
    * Samples bis zum nächsten Quantisierungspunkt
    */
   getSamplesToQuantization(quantization: QuantizationLevel): number {
-    const samplesPerQuantum = this.getSamplesPerBeat() * QUANTIZATION_BEATS[quantization];
+    const samplesPerQuantum = this.getSamplesPerBeat() * quantizationBeats(quantization, this.timeSignature);
     const samplesInCurrent = this.clockState.currentSample % samplesPerQuantum;
     return Math.ceil(samplesPerQuantum - samplesInCurrent);
   }
@@ -219,15 +239,15 @@ export class ClockBridge {
   /**
    * Time to milliseconds
    */
-  static barToMs(bars: number, bpm: number): number {
-    return (bars * 240000) / bpm; // (bars * 60000 * 4) / bpm
+  static barToMs(bars: number, bpm: number, timeSignature: unknown = '4/4'): number {
+    return (bars * 60000 * barLengthBeats(timeSignature)) / bpm;
   }
 
   /**
    * Milliseconds to bars
    */
-  static msToBar(ms: number, bpm: number): number {
-    return (ms * bpm) / 240000;
+  static msToBar(ms: number, bpm: number, timeSignature: unknown = '4/4'): number {
+    return (ms * bpm) / (60000 * barLengthBeats(timeSignature));
   }
 }
 
