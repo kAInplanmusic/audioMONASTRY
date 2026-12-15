@@ -15,13 +15,23 @@
  * Entsprechung und sind deshalb entfernt statt als Attrappe stehen gelassen.
  * Der Pfad (`sp.spd`) ist echt: er bewegt die Quelle über setSpatialPosition.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
-import { AmCard, AmKnob, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AM_MODULE } from './amUi';
+import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
 import type { TrackType } from '../../types';
-import { SpatialRoomEditor, ROOM_SECTION } from '../spatial/SpatialRoomEditor';
-import {normalizeMotionPath,positionAt,type MotionPath,type MotionPoint} from '../../core/spatial/v2/motionPath';
+import { SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom } from '../spatial/SpatialRoomEditor';
+import { normalizeMotionPath, positionAt, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
+import {
+  migrateRackObjects, planRoomLayout, setSourceFromNormalized, sourceNormalized, type SpatialRoomSetup,
+} from '../../core/spatial/v2/roomSetup';
+import {
+  DEMO_MOTION_OPTIONS, DEMO_SECTION, DEMO_MAX_PERIOD_S, DEMO_MIN_PERIOD_S, demoPositionAt, isMovingDemo,
+  normalizeDemoMotion, startDemo, type DemoMotionKind, type DemoMotionState,
+} from '../../core/spatial/v2/demoMotion';
+import { localToServerMs } from '../../core/audio/live/sharedTransportClock';
+import { masterClock } from '../../core/clock/MonastryMasterClock';
+import type { SpatialVec2 } from '../../core/spatial/v2/model';
 
 /** Kanäle in Mixer-Reihenfolge 1–8 (Quellen, die über die Kanalzüge Ton senden). */
 const CHANNELS: { id: TrackType; name: string }[] = [
@@ -35,64 +45,75 @@ const CHANNELS: { id: TrackType; name: string }[] = [
   { id: 'channel8', name: 'Stems' },
 ];
 
-interface SpatialObject { x: number; y: number; on: boolean }
-
+/**
+ * Rack-Stand. Quellpositionen gibt es hier NICHT: einzige Quelle ist
+ * `room.sources` (Meter, Session-Abschnitt `room`); die normierte XY-Sicht
+ * wird daraus abgeleitet. Demo-Bewegung lebt im Abschnitt `demo`.
+ */
 interface SpatialState {
   setup: string;
   mode: 'ON_TOP' | 'SEPARATION';
-  pathOn: boolean;
-  pathSpeed: number;
-  objects: Record<string, SpatialObject>;
+  enabled: Record<string, boolean>;
   recordedPaths?: Record<string, MotionPath>;
 }
 
-const DEFAULTS: SpatialState = {
-  setup: '2.0',
-  mode: 'ON_TOP',
-  pathOn: false,
-  pathSpeed: 0.5,
-  recordedPaths: {},
-  objects: CHANNELS.reduce((acc, c) => {
-    acc[c.id] = { x: 0, y: 0, on: false };
-    return acc;
-  }, {} as Record<string, SpatialObject>),
-};
+const serverNowMs = () => localToServerMs(performance.now(), masterClock.getServerOffsetMs());
 
-function restore(): SpatialState {
-  const raw = readPluginSettings<Partial<SpatialState>>('spatial');
-  const objects = { ...DEFAULTS.objects };
-  CHANNELS.forEach((c) => {
-    const saved = raw?.objects?.[c.id];
-    if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) && typeof saved.on === 'boolean')
-      objects[c.id] = { x: Math.max(-1, Math.min(1, saved.x)), y: Math.max(-1, Math.min(1, saved.y)), on: saved.on };
-  });
-  const recordedPaths:Record<string,MotionPath>={};
-  for(const c of CHANNELS){const p=normalizeMotionPath(raw?.recordedPaths?.[c.id]);if(p)recordedPaths[c.id]=p;}
-  // Der Raumzustand (Abschnitt `room`) gehört dem Raum-Editor und wird beim Schreiben frisch gelesen.
-  const { room: _room, ...rest } = (raw ?? {}) as Partial<SpatialState> & { room?: unknown };
-  return { ...DEFAULTS, ...rest, objects, recordedPaths,
-    setup: typeof raw?.setup==='string'?raw.setup:DEFAULTS.setup,
-    mode: raw?.mode==='SEPARATION'?'SEPARATION':'ON_TOP',
-    pathOn: raw?.pathOn===true,
-    pathSpeed: typeof raw?.pathSpeed==='number'&&Number.isFinite(raw.pathSpeed)?Math.max(0,Math.min(1,raw.pathSpeed)):DEFAULTS.pathSpeed };
+function parseState(raw: Record<string, unknown> | null, room: SpatialRoomSetup): { state: SpatialState; room: SpatialRoomSetup; migrated: boolean } {
+  const m = migrateRackObjects(room, raw?.objects);
+  const enabled: Record<string, boolean> = {};
+  const savedEnabled = (raw?.enabled && typeof raw.enabled === 'object' ? raw.enabled : {}) as Record<string, unknown>;
+  for (const c of CHANNELS) enabled[c.id] = typeof savedEnabled[c.id] === 'boolean' ? savedEnabled[c.id] as boolean : m.enabled[c.id] === true;
+  const recordedPaths: Record<string, MotionPath> = {};
+  const rp = (raw?.recordedPaths ?? {}) as Record<string, unknown>;
+  for (const c of CHANNELS) { const p = normalizeMotionPath(rp[c.id]); if (p) recordedPaths[c.id] = p; }
+  return {
+    room: m.room, migrated: m.migrated.length > 0 || raw?.objects !== undefined,
+    state: {
+      setup: typeof raw?.setup === 'string' ? raw.setup : '2.0',
+      mode: raw?.mode === 'SEPARATION' ? 'SEPARATION' : 'ON_TOP',
+      enabled, recordedPaths,
+    },
+  };
+}
+
+function restore() {
+  return parseState(readPluginSettings<Record<string, unknown>>('spatial'), loadSpatialRoom());
+}
+
+/** Position (Meter) → Engine. Normierte Legacy-Pan-Sicht wird aus dem Raum abgeleitet. */
+function applyToEngine(ch: TrackType, room: SpatialRoomSetup, positionM: SpatialVec2 | null) {
+  try {
+    const p = positionM ?? { x: 0, y: 0 };
+    const hw = room.widthM / 2, hd = room.depthM / 2;
+    audioEngine.setSpatialPosition(ch, Math.max(-1, Math.min(1, p.x / hw)), Math.max(-1, Math.min(1, p.y / hd)));
+    audioEngine.v2LiveSink.setSpatialTrackPosition(ch, { x: p.x, y: p.y });
+  } catch { /* Engine noch nicht bereit */ }
 }
 
 export const SpatialRack = React.memo(function SpatialRack() {
-  const [state, setState] = useState<SpatialState>(restore);
+  const [initial] = useState(restore);
+  const [state, setState] = useState<SpatialState>(initial.state);
+  const [room, setRoom] = useState<SpatialRoomSetup>(initial.room);
+  const [demo, setDemo] = useState<DemoMotionState>(() => normalizeDemoMotion(readPluginSettings('spatial', { section: DEMO_SECTION })));
   const [activeChannel, setActiveChannel] = useState<TrackType>('channel1');
-  const [activeTab, setActiveTab] = useState<'objects' | 'layout' | 'paths'>('objects');
-  const phaseRef = useRef(0);
-  const lastFrameRef = useRef<number | null>(null);
+  const [activeTab, setActiveTab] = useState<'objects' | 'layout' | 'paths' | 'demo'>('objects');
   const recordingRef = useRef<{channel:TrackType;started:number;points:MotionPoint[]}|null>(null);
   const [recording,setRecording] = useState(false);
   const [playRecorded,setPlayRecorded] = useState(false);
   const [loopRecorded,setLoopRecorded] = useState(true);
   const [holder,setHolder] = useState(()=>isPluginSettingsHolder('spatial'));
-  const sourceRef = useRef<SpatialObject>(state.objects[activeChannel]);
-  sourceRef.current=state.objects[activeChannel];
+  const [livePositions, setLivePositions] = useState<Record<string, SpatialVec2>>({});
+  const [soloSpeaker, setSoloSpeaker] = useState('');
+  const [demoPeriod, setDemoPeriod] = useState(8);
+  const roomRef = useRef(room);
+  roomRef.current = room;
+  const enabledRef = useRef(state.enabled);
+  enabledRef.current = state.enabled;
   const color = AM_MODULE['spatial']?.color ?? '#4cc9f0';
+  const layout = useMemo(() => planRoomLayout(room), [room]);
+  const satellites = useMemo(() => layout.speakers.filter((s) => s.role === 'satellite'), [layout]);
 
-  // Setups einmal aus der Engine lesen (echte Liste, keine eigene Kopie).
   const [setups] = useState(() => {
     try {
       return audioEngine.getSpatialSetups().map((s) => ({ id: s.id, label: s.label }));
@@ -101,19 +122,27 @@ export const SpatialRack = React.memo(function SpatialRack() {
     }
   });
 
-  // Anfangsstand in die Engine schreiben
+  /** Nur Halter/Delegation schreibt den Raum (Store prüft zusätzlich). */
+  const commitRoom = (next: SpatialRoomSetup) => {
+    if (!isPluginSettingsHolder('spatial')) return;
+    writePluginSettings('spatial', next, { section: ROOM_SECTION });
+    setRoom(next);
+  };
+  const commitDemo = (next: DemoMotionState) => {
+    if (!holder || !isPluginSettingsHolder('spatial')) return;
+    writePluginSettings('spatial', next, { section: DEMO_SECTION });
+    setDemo(next);
+  };
+
+  // Anfangsstand in die Engine schreiben; Migration alter `objects` nur durch den Halter.
   useEffect(() => {
     try {
       audioEngine.setSpatialSetup(state.setup);
       audioEngine.setSpatialMode(state.mode);
-      CHANNELS.forEach((c) => {
-        const o = state.objects[c.id];
-        const x = o.on ? o.x : 0;
-        const y = o.on ? o.y : 0;
-        audioEngine.setSpatialPosition(c.id, x, y);
-        audioEngine.v2LiveSink.setSpatialTrackPosition(c.id, {x:x*3.5,y:y*3.5});
-      });
-    } catch { /* Engine noch nicht bereit – Werte bleiben im Stand */ }
+    } catch { /* Engine noch nicht bereit */ }
+    CHANNELS.forEach((c) => applyToEngine(c.id, room, state.enabled[c.id] ? room.sources[c.id] ?? null : null));
+    if (initial.migrated && isPluginSettingsHolder('spatial'))
+      writePluginSettings('spatial', initial.room, { section: ROOM_SECTION });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
 
@@ -123,15 +152,10 @@ export const SpatialRack = React.memo(function SpatialRack() {
       recordingRef.current=null;
       setRecording(false);
       setPlayRecorded(false);
-      setState(previous=>{
-        const raw=settings as Partial<SpatialState>|null;
-        if(!raw)return previous;
-        const objects={...DEFAULTS.objects};
-        for(const c of CHANNELS){const o=raw.objects?.[c.id];if(o&&Number.isFinite(o.x)&&Number.isFinite(o.y)&&typeof o.on==='boolean')objects[c.id]={x:Math.max(-1,Math.min(1,o.x)),y:Math.max(-1,Math.min(1,o.y)),on:o.on};}
-        const recordedPaths:Record<string,MotionPath>={};
-        for(const c of CHANNELS){const p=normalizeMotionPath(raw.recordedPaths?.[c.id]);if(p)recordedPaths[c.id]=p;}
-        return {...previous,objects,recordedPaths};
-      });
+      const parsed=parseState((settings ?? null) as Record<string, unknown> | null, loadSpatialRoom());
+      setRoom(parsed.room);
+      setState(prev=>({...prev,enabled:parsed.state.enabled,recordedPaths:parsed.state.recordedPaths}));
+      setDemo(normalizeDemoMotion(readPluginSettings('spatial', { section: DEMO_SECTION })));
     });
     const timer=window.setInterval(()=>{
       const owns=isPluginSettingsHolder('spatial');
@@ -142,96 +166,110 @@ export const SpatialRack = React.memo(function SpatialRack() {
     return ()=>{unsubscribe();window.clearInterval(timer);};
   },[]);
 
-  // Persistieren (Session-Stand, nur der Halter schreibt)
+  // Persistieren (Session-Stand, nur der Halter schreibt). Abschnitte room/demo bleiben erhalten.
   useEffect(() => {
-    const room = readPluginSettings('spatial', { section: ROOM_SECTION });
-    writePluginSettings('spatial', room ? { ...state, [ROOM_SECTION]: room } : state);
+    if (!isPluginSettingsHolder('spatial')) return;
+    const roomPart = readPluginSettings('spatial', { section: ROOM_SECTION });
+    const demoPart = readPluginSettings('spatial', { section: DEMO_SECTION });
+    writePluginSettings('spatial', {
+      ...state,
+      ...(roomPart ? { [ROOM_SECTION]: roomPart } : {}),
+      ...(demoPart ? { [DEMO_SECTION]: demoPart } : {}),
+    });
   }, [state]);
 
-  const activeSourceEnabled = state.objects[activeChannel]?.on;
+  const activeSourceEnabled = state.enabled[activeChannel];
   const activeRecordedPath = state.recordedPaths?.[activeChannel];
 
-  // Spatial movement is time-based (not monitor-refresh-rate based). A stopped
-  // or disabled source must never keep receiving motion updates.
+  // Aufgezeichneten Pfad abspielen (nur Halter). Pfad ist normiert → Meter über den Raum.
   useEffect(() => {
-    if ((!state.pathOn && !playRecorded) || !activeSourceEnabled || !holder || recording) {
-      lastFrameRef.current = null;
-      return;
-    }
+    if (!playRecorded || !activeSourceEnabled || !holder || recording || !activeRecordedPath) return;
     let frame: number | null = null;
     const started = performance.now();
     const path = activeRecordedPath;
-    if(playRecorded && !path){return;}
     const step = (now: number) => {
-      const previous = lastFrameRef.current;
-      lastFrameRef.current = now;
-      // Clamp long background-tab gaps so returning to the tab does not jump.
-      const dt = previous === null ? 0 : Math.max(0, Math.min(0.05, (now - previous) / 1000));
-      if(!playRecorded)phaseRef.current += dt * 0.24 * (0.2 + state.pathSpeed * 1.8);
-      const recorded = playRecorded && path ? positionAt(path,(now-started)/1000,loopRecorded) : null;
-      const x = recorded?.x ?? Math.cos(phaseRef.current);
-      const y = recorded?.y ?? Math.sin(phaseRef.current) * 0.7;
-      try {
-        audioEngine.setSpatialPosition(activeChannel, x, y);
-        audioEngine.v2LiveSink.setSpatialTrackPosition(activeChannel, { x: x * 3.5, y: y * 3.5 });
-      } catch { /* Engine may not be ready yet. */ }
-      if(playRecorded && path && !loopRecorded && (now-started)/1000>=path.duration){
-        setPlayRecorded(false);
-        return;
-      }
+      const r = roomRef.current;
+      const n = positionAt(path, (now - started) / 1000, loopRecorded);
+      const p = { x: n.x * r.widthM / 2, y: n.y * r.depthM / 2 };
+      applyToEngine(activeChannel, r, p);
+      setLivePositions({ [activeChannel]: p });
+      if (!loopRecorded && (now - started) / 1000 >= path.duration) { setPlayRecorded(false); return; }
       frame = requestAnimationFrame(step);
     };
     frame = requestAnimationFrame(step);
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
-      lastFrameRef.current = null;
-      // Restore the user's manual position after motion stops or changes track.
-      try {
-        const latest=sourceRef.current;
-        const x = latest.on ? latest.x : 0;
-        const y = latest.on ? latest.y : 0;
-        audioEngine.setSpatialPosition(activeChannel, x, y);
-        audioEngine.v2LiveSink.setSpatialTrackPosition(activeChannel, { x: x * 3.5, y: y * 3.5 });
-      } catch { /* Engine may already be detached. */ }
+      setLivePositions({});
+      const r = roomRef.current;
+      applyToEngine(activeChannel, r, enabledRef.current[activeChannel] ? r.sources[activeChannel] ?? null : null);
     };
-  }, [state.pathOn, state.pathSpeed, activeSourceEnabled, activeRecordedPath, playRecorded, loopRecorded, activeChannel, holder, recording]);
+  }, [playRecorded, loopRecorded, activeSourceEnabled, activeRecordedPath, activeChannel, holder, recording]);
 
-  const patchObject = (ch: TrackType, patch: Partial<SpatialObject>) => {
+  // Demo-Bewegung: Position = f(Session-Demo, Raum, Serverzeit) – alle Nutzer sehen dieselbe Bahn,
+  // nur der Halter schreibt in die Engine. Kein Sprung am Schleifenende (periodische Bahn).
+  useEffect(() => {
+    if (demo.kind === 'off' || !demo.sourceId) { setLivePositions({}); return; }
+    const id = demo.sourceId as TrackType;
+    let frame: number | null = null;
+    const step = () => {
+      const r = roomRef.current;
+      const p = demoPositionAt(demo, r, (serverNowMs() - demo.startedAtMs) / 1000,
+        demo.kind === 'solo' ? planRoomLayout(r).speakers : []);
+      if (p) {
+        if (isPluginSettingsHolder('spatial')) applyToEngine(id, r, p);
+        setLivePositions({ [id]: p });
+      }
+      if (p && isMovingDemo(demo.kind)) frame = requestAnimationFrame(step);
+    };
+    step();
+    return () => {
+      if (frame !== null) cancelAnimationFrame(frame);
+      setLivePositions({});
+      const r = roomRef.current;
+      if (isPluginSettingsHolder('spatial'))
+        applyToEngine(id, r, enabledRef.current[id] ? r.sources[id] ?? null : null);
+    };
+  }, [demo]);
+
+  const moveSource = (ch: TrackType, nx: number, ny: number) => {
     if(!holder)return;
-    const recording = recordingRef.current;
-    if(recording?.channel===ch && (patch.x!==undefined||patch.y!==undefined)){
-      const previous=state.objects[ch];
-      const x=Math.max(-1,Math.min(1,patch.x??previous.x));
-      const y=Math.max(-1,Math.min(1,patch.y??previous.y));
-      const time=Math.max(0,(performance.now()-recording.started)/1000);
-      if(time<=3600 && recording.points.length<36000 && time>(recording.points.at(-1)?.time??-1))recording.points.push({time,x,y});
+    const rec = recordingRef.current;
+    if(rec?.channel===ch){
+      const time=Math.max(0,(performance.now()-rec.started)/1000);
+      const x=Math.max(-1,Math.min(1,nx)),y=Math.max(-1,Math.min(1,ny));
+      if(time<=3600 && rec.points.length<36000 && time>(rec.points.at(-1)?.time??-1))rec.points.push({time,x,y});
     }
-    const previous = state.objects[ch];
-    const nextObject = { ...previous, ...patch };
-    // Side effects must not run inside a React state updater (StrictMode may
-    // replay updaters). A disabled source is kept at its neutral position.
-    try {
-      const x = nextObject.on ? nextObject.x : 0;
-      const y = nextObject.on ? nextObject.y : 0;
-      audioEngine.setSpatialPosition(ch, x, y);
-      audioEngine.v2LiveSink.setSpatialTrackPosition(ch, { x: x * 3.5, y: y * 3.5 });
-    } catch { /* Engine may not be ready yet. */ }
-    setState(prev => ({ ...prev, objects: { ...prev.objects, [ch]: { ...prev.objects[ch], ...patch } } }));
+    const next = setSourceFromNormalized(room, ch, nx, ny);
+    if (state.enabled[ch]) applyToEngine(ch, next, next.sources[ch] ?? null);
+    commitRoom(next);
+  };
+  const setEnabled = (ch: TrackType, on: boolean) => {
+    if(!holder)return;
+    applyToEngine(ch, room, on ? room.sources[ch] ?? null : null);
+    setState(prev => ({ ...prev, enabled: { ...prev.enabled, [ch]: on } }));
+  };
+
+  const runDemo = (kind: DemoMotionKind) => {
+    if (!holder) return;
+    if (kind === 'off') { commitDemo(normalizeDemoMotion(null)); return; }
+    setPlayRecorded(false);
+    commitDemo(startDemo(kind, activeChannel, serverNowMs(), {
+      periodSec: demoPeriod, soloSpeakerId: kind === 'solo' ? (soloSpeaker || satellites[0]?.id || null) : null,
+    }));
   };
 
   const toggleRecording = () => {
     if(!holder)return;
     if(recordingRef.current){
-      const recording=recordingRef.current;
+      const rec=recordingRef.current;
       recordingRef.current=null;
       setRecording(false);
-      const duration=Math.max(0,(performance.now()-recording.started)/1000);
-      const path=normalizeMotionPath({version:1,duration:Math.min(duration,3600),points:recording.points});
-      if(path)setState(prev=>({...prev,recordedPaths:{...prev.recordedPaths,[recording.channel]:path}}));
+      const duration=Math.max(0,(performance.now()-rec.started)/1000);
+      const path=normalizeMotionPath({version:1,duration:Math.min(duration,3600),points:rec.points});
+      if(path)setState(prev=>({...prev,recordedPaths:{...prev.recordedPaths,[rec.channel]:path}}));
     }else{
       setPlayRecorded(false);
-      setState(p=>({...p,pathOn:false}));
-      const o=state.objects[activeChannel];
+      const o=sourceNormalized(room,activeChannel);
       recordingRef.current={channel:activeChannel,started:performance.now(),points:[{time:0,x:o.x,y:o.y}]};
       setRecording(true);
     }
@@ -251,12 +289,13 @@ export const SpatialRack = React.memo(function SpatialRack() {
     try { audioEngine.setSpatialMode(mode); } catch { /* noop */ }
   };
 
-  const chName = (id: TrackType) => CHANNELS.find((c) => c.id === id)?.name ?? id;
-  const obj = state.objects[activeChannel];
+  const chName = (id: string) => CHANNELS.find((c) => c.id === id)?.name ?? id;
+  const obj = sourceNormalized(room, activeChannel);
+  const objOn = state.enabled[activeChannel] === true;
+  const busy = recording || playRecorded || demo.kind !== 'off';
 
   return (
     <div className="am-rackrow" data-testid="spatial-rack">
-      {/* Raum-Konfiguration */}
       <AmCard title="Raum" style={{ width: 220 }}>
         <span className="am-lbl">Mehrkanal</span>
         <select
@@ -281,42 +320,19 @@ export const SpatialRack = React.memo(function SpatialRack() {
         <p className="am-hint" style={{ marginTop: 8 }}>
           ON TOP: Stereo bleibt hörbar, Spatial-Bus läuft zusätzlich. SEPARATION: nur der Mehrkanal-Bus ist hörbar.
         </p>
-        <div className="am-row am-c" style={{ marginTop: 10, gap: 8 }}>
-          <AmToggle
-            on={state.pathOn}
-            onClick={() => {if(!holder||recording)return;setPlayRecorded(false);setState((p) => ({ ...p, pathOn: !p.pathOn }));}}
-            kind="m"
-            ariaLabel="Pfad-Bewegung ein/aus"
-          >
-            PFAD
-          </AmToggle>
-          <AmLed on={state.pathOn} color="ok" size="s" label="Pfad" />
-        </div>
-        {state.pathOn && (
-          <AmKnob
-            size="s"
-            value={state.pathSpeed}
-            min={0}
-            max={1}
-            def={0.5}
-            unit="pct"
-            label="Tempo"
-            title="Geschwindigkeit der Kreisbewegung"
-            onChange={(v) => {if(holder)setState((p) => ({ ...p, pathSpeed: v }));}}
-          />
-        )}
+        <p className="am-hint">Raum {room.widthM} × {room.depthM} m · Demo: <b>{demo.kind === 'off' ? 'aus' : `${demo.kind} · ${chName(demo.sourceId)}`}</b></p>
       </AmCard>
 
-      {/* Objekt platzieren */}
       <AmCard title={`Objekt · ${chName(activeChannel)}`} style={{ flex: 1, minWidth: 420 }}>
         <AmTabs
           tabs={[
             { id: 'objects', label: 'Objekte' },
             { id: 'layout', label: 'Raum' },
             { id: 'paths', label: 'Pfade' },
+            { id: 'demo', label: 'Demo' },
           ]}
           active={activeTab}
-          onChange={(id: string) => setActiveTab(id as 'objects' | 'layout' | 'paths')}
+          onChange={(id: string) => setActiveTab(id as 'objects' | 'layout' | 'paths' | 'demo')}
         />
         <div id={`panel-${activeTab}`} role="tabpanel" aria-labelledby={`tab-${activeTab}`}>
           {activeTab === 'objects' && (
@@ -327,14 +343,14 @@ export const SpatialRack = React.memo(function SpatialRack() {
                     key={c.id}
                     type="button"
                     className={`am-tg ${activeChannel === c.id ? 'am-on' : ''}`}
-                    onClick={() => {if(recording || playRecorded)return;setActiveChannel(c.id);}}
+                    onClick={() => {if(busy)return;setActiveChannel(c.id);}}
                     aria-pressed={activeChannel === c.id}
-                    disabled={(recording || playRecorded) && activeChannel !== c.id}
+                    disabled={busy && activeChannel !== c.id}
                     aria-label={`Kanal ${c.name}`}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                       {c.name}
-                      <AmLed on={state.objects[c.id].on} color={state.objects[c.id].on ? 'ok' : 'lock'} size="xs" />
+                      <AmLed on={state.enabled[c.id]} color={state.enabled[c.id] ? 'ok' : 'lock'} size="xs" />
                     </span>
                   </button>
                 ))}
@@ -345,7 +361,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
                   <AmXyPad
                     x={obj.x}
                     y={obj.y}
-                    onChange={(x, y) => patchObject(activeChannel, { x, y })}
+                    onChange={(x, y) => moveSource(activeChannel, x, y)}
                     label={`${chName(activeChannel)} Position`}
                     xLabel="Links/Rechts"
                     yLabel="Hinten/Vorne"
@@ -355,15 +371,15 @@ export const SpatialRack = React.memo(function SpatialRack() {
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
                   <AmToggle
-                    on={obj.on}
-                    onClick={() => patchObject(activeChannel, { on: !obj.on })}
+                    on={objOn}
+                    onClick={() => setEnabled(activeChannel, !objOn)}
                     kind="m"
                     ariaLabel={`${chName(activeChannel)} im Raum aktiv`}
                   >
-                    {obj.on ? 'ON' : 'OFF'}
+                    {objOn ? 'ON' : 'OFF'}
                   </AmToggle>
                   <span className="am-hint" style={{ textAlign: 'center', maxWidth: 90 }}>
-                    X {obj.x.toFixed(2)}<br />Y {obj.y.toFixed(2)}
+                    X {(room.sources[activeChannel]?.x ?? 0).toFixed(2)} m<br />Y {(room.sources[activeChannel]?.y ?? 0).toFixed(2)} m
                   </span>
                 </div>
               </div>
@@ -374,68 +390,65 @@ export const SpatialRack = React.memo(function SpatialRack() {
               <p className="am-hint">
                 Konfiguration: <b>{state.setup}</b> · Ausgabe: <b>{state.mode === 'ON_TOP' ? 'ON TOP' : 'SEPARATION'}</b>.
               </p>
-              <SpatialRoomEditor disabled={!holder}
-                sources={CHANNELS.map((c) => ({ id: c.id, name: c.name }))}
-                onSourcePosition={(id, p) => {
-                  // Raum-Meter → normierte Rack-Position (±1 = Wand), gleiche Engine-Pfade.
-                  const room = readPluginSettings<{ widthM?: number; depthM?: number }>('spatial', { section: ROOM_SECTION });
-                  const hw = (room?.widthM ?? 8) / 2, hd = (room?.depthM ?? 8) / 2;
-                  patchObject(id as TrackType, { x: Math.max(-1, Math.min(1, p.x / hw)), y: Math.max(-1, Math.min(1, p.y / hd)) });
-                }} />
+              <SpatialRoomEditor disabled={!holder} room={room} onRoomChange={(next) => {
+                  setRoom(next);
+                  CHANNELS.forEach((c) => { if (state.enabled[c.id] && !livePositions[c.id]) applyToEngine(c.id, next, next.sources[c.id] ?? null); });
+                }}
+                livePositions={livePositions}
+                sources={CHANNELS.map((c) => ({ id: c.id, name: c.name }))} />
             </div>
           )}
           {activeTab === 'paths' && (
             <div style={{ marginTop: 12 }}>
-              <div className="am-row am-c" style={{ gap: 12 }}>
-                <AmToggle
-                  on={state.pathOn}
-                  onClick={() => {if(!holder||recording)return;setPlayRecorded(false);setState((p) => ({ ...p, pathOn: !p.pathOn }));}}
-                  kind="m"
-                  ariaLabel="Pfad-Bewegung"
-                >
-                  PFAD
-                </AmToggle>
-                <AmKnob
-                  size="s"
-                  value={state.pathSpeed}
-                  min={0}
-                  max={1}
-                  def={0.5}
-                  unit="pct"
-                  label="Tempo"
-                  title="Geschwindigkeit der Kreisbewegung"
-                  onChange={(v) => setState((p) => ({ ...p, pathSpeed: v }))}
-                  disabled={!state.pathOn||!holder}
-                />
-              </div>
-              <div className="am-row am-c" style={{gap:8,marginTop:12,flexWrap:'wrap'}}>
-                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder}>{recording?'STOP REC':'REC'}</button>
-                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!state.objects[activeChannel].on||!state.recordedPaths?.[activeChannel]||recording} onClick={()=>{setState(p=>({...p,pathOn:false}));setPlayRecorded(p=>!p);}}>{playRecorded?'STOP':'PLAY'}</button>
+              <div className="am-row am-c" style={{gap:8,flexWrap:'wrap'}}>
+                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder||demo.kind!=='off'}>{recording?'STOP REC':'REC'}</button>
+                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!objOn||!state.recordedPaths?.[activeChannel]||recording||demo.kind!=='off'} onClick={()=>setPlayRecorded(p=>!p)}>{playRecorded?'STOP':'PLAY'}</button>
                 <button type="button" className="am-tg" aria-pressed={loopRecorded} onClick={()=>setLoopRecorded(p=>!p)} disabled={!holder}>LOOP {loopRecorded?'ON':'OFF'}</button>
               </div>
-              <p className="am-hint">Aufnahme: XY-Punkte des gewählten Kanals. Der aufgezeichnete Pfad wird mit den Plugin-Einstellungen gespeichert.</p>
-              <p className="am-hint" style={{ marginTop: 8 }}>
-                Der Pfad bewegt <b>{chName(activeChannel)}</b> auf einem Kreis und schreibt jede Position
-                über <code>setSpatialPosition</code> in die Engine – hörbar, nicht nur als Animation.
-              </p>
+              <p className="am-hint">Aufnahme: XY-Punkte des gewählten Kanals (normiert, beim Abspielen auf den aktuellen Raum skaliert). Der Pfad wird mit den Plugin-Einstellungen gespeichert.</p>
+            </div>
+          )}
+          {activeTab === 'demo' && (
+            <div style={{ marginTop: 12 }} data-testid="spatial-demo">
+              <p className="am-hint">Bewegt <b>{chName(activeChannel)}</b> · Stand liegt in der Session (alle sehen dieselbe Bahn) · nur der Halter steuert.</p>
+              <div className="am-row am-c" style={{ gap: 6, flexWrap: 'wrap' }}>
+                {DEMO_MOTION_OPTIONS.map((o) => (
+                  <button key={o.kind} type="button" className={`am-tg ${demo.kind === o.kind ? 'am-on' : ''}`}
+                    aria-pressed={demo.kind === o.kind} disabled={!holder || recording || (o.kind !== 'off' && !objOn)}
+                    onClick={() => runDemo(o.kind)}>{o.label}</button>
+                ))}
+              </div>
+              <div className="am-row am-c" style={{ gap: 12, marginTop: 10, flexWrap: 'wrap' }}>
+                <label className="am-lbl">Solo-Kanal
+                  <select className="am-sel" aria-label="Solo-Lautsprecher" value={soloSpeaker} disabled={!holder}
+                    onChange={(e) => setSoloSpeaker(e.target.value)} style={{ display: 'block' }}>
+                    <option value="">{satellites[0]?.id ?? '–'}</option>
+                    {satellites.map((s) => <option key={s.id} value={s.id}>{s.id}</option>)}
+                  </select>
+                </label>
+                <AmKnob size="s" value={demoPeriod} min={DEMO_MIN_PERIOD_S} max={DEMO_MAX_PERIOD_S} def={8}
+                  label="Periode" title="Sekunden je Umlauf" disabled={!holder}
+                  onChange={(v) => setDemoPeriod(Math.round(v))} />
+              </div>
+              <p className="am-hint">Solo: Quelle exakt auf dem gewählten Satelliten (nur Satelliten im Raum, keine Subs). Bewegungen sind periodisch ohne Sprung am Schleifenende; Bahn bleibt innerhalb des Raums.</p>
             </div>
           )}
         </div>
       </AmCard>
 
-      {/* Übersicht */}
       <AmCard title="Ansicht" style={{ width: 160 }}>
-        <div style={{ position: 'relative', width: 140, height: 140, background: 'var(--pn2)', border: '1px solid var(--ln2)', borderRadius: 'var(--r)' }}>
+        <div style={{ position: 'relative', width: 140, height: 140 * Math.min(3, Math.max(1 / 3, room.depthM / room.widthM)), maxHeight: 280, background: 'var(--pn2)', border: '1px solid var(--ln2)', borderRadius: 'var(--r)' }}>
           {CHANNELS.map((c) => {
-            const o = state.objects[c.id];
-            if (!o.on) return null;
+            if (!state.enabled[c.id]) return null;
+            const live = livePositions[c.id];
+            const n = live ? { x: live.x / (room.widthM / 2), y: live.y / (room.depthM / 2) } : sourceNormalized(room, c.id);
             return (
               <div
                 key={c.id}
                 style={{
                   position: 'absolute',
-                  left: `${((o.x + 1) / 2) * 100}%`,
-                  top: `${(1 - (o.y + 1) / 2) * 100}%`,
+                  left: `${((n.x + 1) / 2) * 100}%`,
+                  top: `${(1 - (n.y + 1) / 2) * 100}%`,
                   width: 10,
                   height: 10,
                   borderRadius: '50%',
@@ -443,13 +456,13 @@ export const SpatialRack = React.memo(function SpatialRack() {
                   transform: 'translate(-50%,-50%)',
                   boxShadow: `0 0 6px ${color}`,
                 }}
-                title={`${c.name} · X ${o.x.toFixed(2)} · Y ${o.y.toFixed(2)}`}
+                title={`${c.name} · X ${(n.x * room.widthM / 2).toFixed(2)} m · Y ${(n.y * room.depthM / 2).toFixed(2)} m`}
               />
             );
           })}
         </div>
         <span className="am-hint" style={{ marginTop: 6, display: 'block', textAlign: 'center' }}>
-          {CHANNELS.filter((c) => state.objects[c.id].on).length} Objekte im Raum
+          {CHANNELS.filter((c) => state.enabled[c.id]).length} Objekte im Raum
         </span>
       </AmCard>
     </div>

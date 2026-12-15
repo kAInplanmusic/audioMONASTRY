@@ -251,3 +251,54 @@ export function recomputeRoom(setup: SpatialRoomSetup): SpatialRoomSetup {
 export function resetRoom(setup: SpatialRoomSetup): SpatialRoomSetup {
   return { ...setup, overrides: {} };
 }
+
+/** Alter Rack-Stand: normierte Objekte (±1 = Wand) je Kanal. */
+export interface LegacyRackObject { x?: unknown; y?: unknown; on?: unknown }
+
+/**
+ * Einzige Quelle der Quellpositionen ist `room.sources` (Meter). Alte normierte
+ * Rack-`objects` werden einmalig übernommen, sofern der Raum für die Quelle noch
+ * keine Position hat (vorhandene Meterwerte haben Vorrang). `on` wandert in
+ * `enabled`. Idempotent.
+ */
+export function migrateRackObjects(room: SpatialRoomSetup, objects: unknown): {
+  room: SpatialRoomSetup; enabled: Record<string, boolean>; migrated: string[];
+} {
+  const enabled: Record<string, boolean> = {};
+  const migrated: string[] = [];
+  if (!isObj(objects)) return { room, enabled, migrated };
+  const sources = { ...room.sources };
+  const hw = room.widthM / 2, hd = room.depthM / 2;
+  for (const [id, raw] of Object.entries(objects)) {
+    if (!id || !isObj(raw)) continue;
+    const o = raw as LegacyRackObject;
+    if (typeof o.on === 'boolean') enabled[id] = o.on;
+    if (sources[id] || !finite(o.x) || !finite(o.y)) continue;
+    const nx = Math.max(-1, Math.min(1, o.x)), ny = Math.max(-1, Math.min(1, o.y));
+    sources[id] = { x: r3(nx * hw), y: r3(ny * hd) };
+    migrated.push(id);
+  }
+  return { room: migrated.length ? { ...room, sources } : room, enabled, migrated };
+}
+
+/** Normierte Sicht (±1 = Wand) einer Quelle – nur abgeleitet, nie gespeichert. */
+export function sourceNormalized(room: SpatialRoomSetup, id: string): SpatialVec2 {
+  const p = room.sources[id] ?? { x: 0, y: 0 };
+  const n = (v: number, h: number) => Math.max(-1, Math.min(1, h > 0 ? v / h : 0));
+  return { x: n(p.x, room.widthM / 2), y: n(p.y, room.depthM / 2) };
+}
+
+/** Quelle aus normierter Eingabe (XY-Pad) setzen; gespeichert wird in Metern. */
+export function setSourceFromNormalized(room: SpatialRoomSetup, id: string, nx: number, ny: number): SpatialRoomSetup {
+  if (!finite(nx) || !finite(ny) || !id) return room;
+  const cx = Math.max(-1, Math.min(1, nx)), cy = Math.max(-1, Math.min(1, ny));
+  return { ...room, sources: { ...room.sources, [id]: { x: r3(cx * room.widthM / 2), y: r3(cy * room.depthM / 2) } } };
+}
+
+/** Ausgänge, die als ungültiges Routing markiert werden (Konflikt oder fehlende Zuordnung). */
+export function routingIssueIds(layout: RoomLayout): Set<string> {
+  const ids = new Set<string>(layout.warnings.flatMap((w) => w.ids));
+  const anyMapped = layout.speakers.some((s) => s.outputChannel !== null);
+  if (anyMapped) for (const s of layout.speakers) if (s.outputChannel === null) ids.add(s.id);
+  return ids;
+}

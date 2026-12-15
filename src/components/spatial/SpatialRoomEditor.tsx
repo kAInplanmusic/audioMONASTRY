@@ -19,7 +19,7 @@ export const ROOM_SECTION = 'room';
 const LEGACY_CLUB_KEY = 'spatialmonk-club-setup-v3';
 const LEGACY_XY_KEY = 'spatialmonk-v2-xy-room-ui';
 
-function loadRoom(): SpatialRoomSetup {
+export function loadSpatialRoom(): SpatialRoomSetup {
   return migrateRoomSetup({
     room: readPluginSettings('spatial', { section: ROOM_SECTION }),
     club: storageGetJson(LEGACY_CLUB_KEY),
@@ -34,14 +34,22 @@ export interface RoomEditorSource { id: string; name: string; color?: string }
  * Subs, L/R-Anker, Korrekturen, Quellpositionen und Gerätezuordnung.
  * Planung in `core/spatial/v2/roomSetup.ts`; keine Hardwareausgabe.
  */
-export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosition, onLayoutChange }: {
+export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosition, onLayoutChange,
+  room: roomProp, onRoomChange, livePositions }: {
   disabled?: boolean;
   sources?: readonly RoomEditorSource[];
   onSourcePosition?: (id: string, positionM: SpatialVec2) => void;
   onLayoutChange?: (layoutId: string) => void;
+  /** Gesteuert: der Raumzustand gehört dem Aufrufer (SpatialRack), eine Quelle. */
+  room?: SpatialRoomSetup;
+  onRoomChange?: (room: SpatialRoomSetup) => void;
+  /** Aktuelle (z. B. Demo-)Positionen der Quellen für die Visualisierung. */
+  livePositions?: Readonly<Record<string, SpatialVec2>>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [room, setRoom] = useState<SpatialRoomSetup>(loadRoom);
+  const [ownRoom, setOwnRoom] = useState<SpatialRoomSetup>(loadSpatialRoom);
+  const room = roomProp ?? ownRoom;
+  const controlled = roomProp !== undefined;
   const [editingId, setEditingId] = useState<string>('');
   const [showTable, setShowTable] = useState(false);
   const [visualizerOpen, setVisualizerOpen] = useState(false);
@@ -51,9 +59,9 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   const canWrite = !disabled;
 
   useEffect(() => subscribeSpatialSettings(() => {
-    if (isPluginSettingsHolder('spatial')) return;
-    setRoom(loadRoom());
-  }), []);
+    if (controlled || isPluginSettingsHolder('spatial')) return;
+    setOwnRoom(loadSpatialRoom());
+  }), [controlled]);
   useEffect(() => {
     spatialMeterBridge.configure(room.satellites);
     return spatialMeterBridge.subscribe(setMeterFrame);
@@ -62,11 +70,9 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   /** Nur Halter/Delegation schreiben; der Store verwirft alles andere zusätzlich. */
   const commit = (next: (old: SpatialRoomSetup) => SpatialRoomSetup) => {
     if (!canWrite || !isPluginSettingsHolder('spatial')) return;
-    setRoom((old) => {
-      const value = next(old);
-      writePluginSettings('spatial', value, { section: ROOM_SECTION });
-      return value;
-    });
+    const value = next(room);
+    writePluginSettings('spatial', value, { section: ROOM_SECTION });
+    if (onRoomChange) onRoomChange(value); else setOwnRoom(value);
   };
 
   const layout = useMemo(() => planRoomLayout(room), [room]);
@@ -257,7 +263,10 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
           Kein Testton und keine Änderung des DJ-Stereo-Masters.</div>
       </>}
     </>}
-    {visualizerOpen && layout.plan && <SpatialLiveVisualizer plan={layout.plan} frame={meterFrame}
+    {visualizerOpen && <SpatialLiveVisualizer room={room} layout={layout} frame={meterFrame}
+      sources={sources.map((src) => ({ id: src.id, name: src.name,
+        positionM: livePositions?.[src.id] ?? room.sources[src.id] ?? { x: 0, y: 0 },
+        moving: !!livePositions?.[src.id] }))}
       onClose={() => setVisualizerOpen(false)}/>}
   </div>;
 }
