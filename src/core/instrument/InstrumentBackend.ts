@@ -14,6 +14,7 @@ import type {
 import { catalogStats, getInstrument, INSTRUMENT_CATALOG, listByCategory } from '../instrument/catalog';
 import { getInstrumentByProgram } from './midiProgramMap';
 import { storageGet, storageSet } from '../../utils/storage';
+import { CC_SUSTAIN, MidiExpressionState, type InstrumentExpression } from './midiExpression';
 
 /** Lazy-Referenz auf die Audio-Engine (Vermeidung eines zirkulären Imports). */
 let engineRef: {
@@ -21,6 +22,9 @@ let engineRef: {
   instrumentNote(note: string | number): void;
   instrumentRelease(note?: string | number, time?: number, captureNote?: string | number): void;
   playSynthesisInstrument(def: InstrumentDefinition, note: NoteInput, velocity?: number): void;
+  instrumentExpression(expr: InstrumentExpression): void;
+  recordInstrumentCc(controller: number, value: number): void;
+  recordInstrumentPitchBend(value14: number): void;
 } | null = null;
 
 async function getEngine() {
@@ -64,6 +68,9 @@ export class InstrumentBackend implements IInstrumentBackend {
     return next;
   }
 
+  /** Pitchbend/Modwheel/Lautstärke/Sustain des Controllers (TODO J3/J5). */
+  readonly expression = new MidiExpressionState();
+
   private preset: InstrumentPreset = {
     instrumentId: 1, gain: 1, pan: 0, transpose: 0, velocity: 1, label: 'Default',
     persisted: false,
@@ -105,6 +112,7 @@ export class InstrumentBackend implements IInstrumentBackend {
     const v = Math.max(0, Math.min(1, velocity ?? this.preset.velocity));
     const gain = this.preset.gain;
     const transposed = this.transpose(note);
+    this.expression.noteOn(note);
     void this.enqueue(async () => {
       const eng = await getEngine();
       if (def.kind === 'acoustic' && def.id <= 50) {
@@ -122,9 +130,44 @@ export class InstrumentBackend implements IInstrumentBackend {
    * bleibt das alte Verhalten (alle Stimmen frei).
    */
   noteOff(note?: NoteInput, time?: number): void {
+    // Sustain-Pedal (CC64): gedrückt → Note-Off zurückhalten, beim Loslassen
+    // nachholen. Ohne Note (alle aus) wird sofort freigegeben.
+    if (note !== undefined && !this.expression.noteOff(note)) return;
+    this.releaseNow(note, time);
+  }
+
+  private releaseNow(note?: NoteInput, time?: number): void {
     // Capture-Log: dieselbe (transponierte) Note wie beim Note-On.
     const captureNote = note === undefined ? undefined : this.transpose(note);
     void this.enqueue(async () => { (await getEngine()).instrumentRelease(note, time, captureNote); });
+  }
+
+  /**
+   * MIDI Control Change (0..127). CC1/7/11 ändern den Klangausdruck, CC64
+   * hält Noten. Jeder CC landet im Capture-Log (SMF-Export).
+   */
+  controlChange(controller: number, value: number): void {
+    if (!Number.isFinite(controller) || controller < 0 || controller > 127 || !Number.isFinite(value)) return;
+    const { release, expressionChanged } = this.expression.controlChange(Math.round(controller), value);
+    const expr = expressionChanged ? this.expression.expression() : null;
+    void this.enqueue(async () => {
+      const eng = await getEngine();
+      eng.recordInstrumentCc(controller, value);
+      if (expr) eng.instrumentExpression(expr);
+    });
+    if (controller === CC_SUSTAIN) for (const n of release) this.releaseNow(n);
+  }
+
+  /** MIDI Pitchbend 14 Bit (8192 = Mitte), Bereich `expression.pitchBendRange`. */
+  pitchBend(value14: number): void {
+    if (!Number.isFinite(value14)) return;
+    this.expression.setPitchBend(value14);
+    const expr = this.expression.expression();
+    void this.enqueue(async () => {
+      const eng = await getEngine();
+      eng.recordInstrumentPitchBend(value14);
+      eng.instrumentExpression(expr);
+    });
   }
 
   /**

@@ -63,6 +63,9 @@ function oscWave(type: string, phase: number, dt: number): number {
 }
 
 /** Clamp value (NaN/Inf safe). */
+const VIBRATO_HZ = 5.5;
+const VIBRATO_MAX_SEMIS = 0.5;
+
 function clamp(v: number, lo: number, hi: number): number {
   if (!Number.isFinite(v)) return lo;
   return v < lo ? lo : v > hi ? hi : v;
@@ -351,7 +354,13 @@ export class ItSynthBank {
     gain:     { current: 0.8,  from: 0.8,  to: 0.8,  steps: 0, count: 0 } as Ramp,
     lfoRate:  { current: 0,    from: 0,    to: 0,    steps: 0, count: 0 } as Ramp,
     lfoDepth: { current: 0,    from: 0,    to: 0,    steps: 0, count: 0 } as Ramp,
+    // MIDI-Ausdruck: Pitchbend (Halbtöne), Modwheel → Vibrato 0..1, CC7×CC11.
+    pitchBend: { current: 0,   from: 0,    to: 0,    steps: 0, count: 0 } as Ramp,
+    vibrato:  { current: 0,    from: 0,    to: 0,    steps: 0, count: 0 } as Ramp,
+    expression:{ current: 1,   from: 1,    to: 1,    steps: 0, count: 0 } as Ramp,
   };
+  /** Phase des Modwheel-Vibratos (5,5 Hz, max. ±0,5 Halbton). */
+  private vibPhase = 0;
   // reusable snapshot (no object allocation in hot path)
   private autoSnapshot = { cutoff: 1200, resonance: 0.4, modIndex: 5, lfoRate: 0, lfoDepth: 0 };
   // reusable mix buffer (no allocation per render quantum)
@@ -443,6 +452,15 @@ export class ItSynthBank {
       case 'lfoDepth':
         this.beginRamp(this.auto.lfoDepth, clamp(value, 0, 1), rampTimeSec);
         break;
+      case 'pitchBend':
+        this.beginRamp(this.auto.pitchBend, clamp(value, -48, 48), rampTimeSec);
+        break;
+      case 'vibrato':
+        this.beginRamp(this.auto.vibrato, clamp(value, 0, 1), rampTimeSec);
+        break;
+      case 'expression':
+        this.beginRamp(this.auto.expression, clamp(value, 0, 1), rampTimeSec);
+        break;
     }
   }
 
@@ -477,6 +495,9 @@ export class ItSynthBank {
     this.stepRamp(this.auto.gain);
     this.stepRamp(this.auto.lfoRate);
     this.stepRamp(this.auto.lfoDepth);
+    this.stepRamp(this.auto.pitchBend);
+    this.stepRamp(this.auto.vibrato);
+    this.stepRamp(this.auto.expression);
     this.autoSnapshot.cutoff = this.auto.cutoff.current;
     this.autoSnapshot.resonance = this.auto.resonance.current;
     this.autoSnapshot.modIndex = this.auto.modIndex.current;
@@ -504,10 +525,18 @@ export class ItSynthBank {
     let hasInactive = false;
     for (let i = 0; i < n; i++) {
       this.stepAutomation();
-      const gain = this.auto.gain.current;
+      const gain = this.auto.gain.current * this.auto.expression.current;
+      // Pitchbend + Modwheel-Vibrato als (gebrochener) Halbtonversatz.
+      let semis = this.transpose + this.auto.pitchBend.current;
+      const vib = this.auto.vibrato.current;
+      if (vib > 0) {
+        this.vibPhase += VIBRATO_HZ / sr;
+        if (this.vibPhase >= 1) this.vibPhase -= 1;
+        semis += vib * VIBRATO_MAX_SEMIS * Math.sin(2 * Math.PI * this.vibPhase);
+      }
       for (const v of this.voices) {
         if (v && v.active) {
-          buf[i] += v.next(sr, gain, this.transpose, this.autoSnapshot);
+          buf[i] += v.next(sr, gain, semis, this.autoSnapshot);
         } else if (v) {
           hasInactive = true;
         }

@@ -45,11 +45,30 @@ export class SfzVoiceBankCore {
   private ageCounter = 0;
   private attackSec: number;
   private releaseSec: number;
+  // MIDI-Ausdruck (Pitchbend → Abspielrate, CC7×CC11 → Gain). Ziel per
+  // Nachricht, Ist-Wert pro Sample einpolig geglättet (~5 ms) gegen Klicks.
+  private rateTarget = 1;
+  private rate = 1;
+  private gainTarget = 1;
+  private gain = 1;
+  private readonly smoothK: number;
 
   constructor(sampleRate = 48000, attackSec = 0.002, releaseSec = 0.08) {
     this.sampleRate = Math.max(8000, sampleRate);
     this.attackSec = attackSec;
     this.releaseSec = releaseSec;
+    this.smoothK = 1 - Math.exp(-1 / (0.005 * this.sampleRate));
+  }
+
+  /** Pitchbend (Halbtöne, ±48) und Lautstärkefaktor (0..1); allokationsfrei. */
+  setControl(bendSemis: number, gain: number): void {
+    if (Number.isFinite(bendSemis)) this.rateTarget = Math.pow(2, Math.max(-48, Math.min(48, bendSemis)) / 12);
+    if (Number.isFinite(gain)) this.gainTarget = Math.max(0, Math.min(1, gain));
+  }
+
+  /** Aktuelle (geglättete) Abspielrate und Gain – für Tests/Diagnose. */
+  get controlState(): { rate: number; gain: number } {
+    return { rate: this.rate, gain: this.gain };
   }
 
   /**
@@ -116,7 +135,11 @@ export class SfzVoiceBankCore {
   renderBlock(out: Float32Array, blockLen: number): void {
     out.fill(0);
     const voices = this.voices;
+    const k = this.smoothK;
     for (let i = 0; i < blockLen; i++) {
+      this.rate += (this.rateTarget - this.rate) * k;
+      this.gain += (this.gainTarget - this.gain) * k;
+      const rate = this.rate;
       let mix = 0;
       for (let k = 0; k < voices.length; k++) {
         const v = voices[k];
@@ -147,8 +170,9 @@ export class SfzVoiceBankCore {
         }
         if (v.releasing) v.voicesAmpRelease = (v.voicesAmpRelease ?? 0) + 1 / rel;
         mix += s * env * v.velocity;
-        v.pos += 1;
+        v.pos += rate;
       }
+      mix *= this.gain;
       if (!Number.isFinite(mix)) mix = 0;
       out[i] = Math.max(-1, Math.min(1, mix));
     }

@@ -4,6 +4,7 @@
  * Einheitlicher Kontrollpfad für alle Instrumenten-Eingaben:
  *
  *   UI (Canvas/Keyboard/Pads) + MIDI/HID/OSC → ControlMessage → IInstrumentBackend
+ *   (Note-On/Off, Program, CC1/7/11/64 und Pitchbend)
  *
  * Damit laufen UI-Noten über dieselbe Control-Abstraktion wie physische
  * Controller – keine UI-Komponente spricht die Audio-Engine direkt an.
@@ -28,8 +29,16 @@ export function dispatchInstrumentControl(msg: ControlMessage): void {
     case 'program':
       void instrumentBackend.handleProgramChange(msg.idNum, msg.channel);
       break;
+    case 'cc':
+      // CC1 Modwheel, CC7 Volume, CC11 Expression, CC64 Sustain → Instrument;
+      // alle CCs zusätzlich in den Capture-Log.
+      instrumentBackend.controlChange(msg.idNum, msg.value);
+      break;
+    case 'pitch':
+      instrumentBackend.pitchBend(msg.value);
+      break;
     default:
-      // CC/Pitch/Transport etc. betreffen nicht den Instrumenten-Backend.
+      // Transport/SysEx/Aftertouch etc. betreffen den Instrumenten-Backend nicht.
       break;
   }
 }

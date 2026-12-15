@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Music, Piano, Guitar, Layers, Cpu, Radio, Drum, Sparkles } from 'lucide-react';
 import { AmCard } from './am/amUi';
 import { DropTarget } from './DropTarget';
@@ -7,6 +7,7 @@ import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { SYNTHESIS_INSTRUMENTS } from '../core/instrument/catalog';
 import { instrumentBackend } from '../core/instrument/InstrumentBackend';
+import { dispatchInstrumentControl } from '../core/instrument/instrumentControl';
 import { webMIDIAdapter } from '../core/adapters';
 import { UniversalKeyboard } from './instrument/UniversalKeyboard';
 import { PadGrid } from './instrument/PadGrid';
@@ -110,6 +111,8 @@ const SYNTH_PRESET_INSTRUMENTS: Instrument[] = SYNTHESIS_INSTRUMENTS.map(d => ({
 
 export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   const { lockStatus } = usePluginState('instru', 'PRO');
+  const lockStatusRef = useRef(lockStatus);
+  useLayoutEffect(() => { lockStatusRef.current = lockStatus; }, [lockStatus]);
   // Beständige Plugins: Einstiegsstand = zuletzt gewähltes Instrument + Ansicht.
   const [saved] = useState(() => mergeKnown({ instrumentId: -1, activeCategory: 'Alle', playView: 'keys' }, readPluginSettings('instru')));
   const [activeCategory, setActiveCategory] = useState(saved.activeCategory);
@@ -137,6 +140,15 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   // MIDI-Program-Change via WebMIDIAdapter (controllerMONK) → instrumentBackend.
   useEffect(() => {
     webMIDIAdapter.onControl((msg) => {
+      // Noten, CC1/7/11/64 und Pitchbend → instrumentMONK, nur für den Halter
+      // (frischer Lock-Stand über den Ref, nicht die Closure dieses Effekts).
+      if (msg.kind === 'noteOn' || msg.kind === 'noteOff' || msg.kind === 'cc' || msg.kind === 'pitch') {
+        const lock = lockStatusRef.current;
+        const me = webRTCManager.userId;
+        if (!lock.active || lock.lockedBy == null || me == null || lock.lockedBy !== me) return;
+        dispatchInstrumentControl(msg);
+        return;
+      }
       if (msg.kind !== 'program') return;
       if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
       const program = msg.idNum;

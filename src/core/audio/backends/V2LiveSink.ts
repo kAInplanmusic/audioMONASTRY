@@ -1255,6 +1255,12 @@ export class V2LiveSink {
     return this.post({ type: 'sfz-note-off', channel, note });
   }
 
+  /** MIDI-Ausdruck an die SFZ-Bank des Kanals (Pitchbend-Halbtöne, Gain 0..1; im Worklet geglättet). */
+  sfzControl(channel: V2Channel, bendSemis: number, exprGain: number): boolean {
+    if (!Number.isFinite(bendSemis) || !Number.isFinite(exprGain)) return false;
+    return this.post({ type: 'sfz-control', channel, bendSemis, exprGain });
+  }
+
   /**
    * RT-AUDIT-P0-007: `processorerror` und die Fehler-Meldungen des Prozessors
    * abonnieren. `onprocessorerror` wird auf dem frisch erzeugten Knoten gesetzt
