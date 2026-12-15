@@ -14,7 +14,7 @@ function fakeNode() {
 
 function fakeGain() {
   return {
-    gain: { value: 0, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn() },
+    gain: { value: 0, setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
     connect: vi.fn(),
     disconnect: vi.fn(),
   };
@@ -55,7 +55,7 @@ function makeDeps(overrides: Partial<SpatialBusDeps> = {}) {
 
 /** Nur die Ring-Gains (nicht sourceL/sourceR/monoSource) tragen Gewichte. */
 function weightedGains(gains: ReturnType<typeof fakeGain>[]) {
-  return gains.filter((g) => g.gain.setTargetAtTime.mock.calls.length > 0);
+  return gains.filter((g) => g.gain.linearRampToValueAtTime.mock.calls.length > 0);
 }
 
 afterEach(() => {

@@ -638,6 +638,14 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           this.spatialTransport=null;
           this.engine.configureSpatialSourceBus(null);
           break;
+        case 'spatial-demo':
+          try{
+            // Bahnzeit zum Beginn des nächsten Blocks (Audio-Uhr, keine UI-Takte).
+            const now=typeof currentFrame==='number'?currentFrame/sampleRate:0;
+            this.engine.setSpatialDemoMotion(msg.channel as V2Channel,msg.demo??null,msg.demoRoom??null,
+              now-(msg.demoStartAudioSec??now),sampleRate);
+          }catch{/* bus not configured / invalid demo */}
+          break;
         case 'spatial-track-position':
           try{this.engine.setSpatialTrackPosition(msg.channel as V2Channel,msg.position!);}catch{/* invalid position */}
           break;

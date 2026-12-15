@@ -4,8 +4,11 @@
  * never infer meters from intended geometry or UI animation.
  */
 export type VirtualChannelCount = 12|16|24|32;
-interface ChannelMeter { channel:number; peak:number; rms:number; active:boolean; clipped:boolean }
-export interface VirtualFrame { sequence:number; sampleRate:number; frameLength:number; channels:ChannelMeter[] }
+interface ChannelMeter { channel:number; peak:number; rms:number; active:boolean; clipped:boolean;
+  muted?:boolean; disconnected?:boolean; unassigned?:boolean }
+export interface VirtualFrame { sequence:number; sampleRate:number; frameLength:number; channels:ChannelMeter[];
+  /** Nur bei echter Post-Router-Messung gesetzt. */
+  underruns?:number; latencyMs?:number|null; source?:'post-router' }
 export interface VirtualInterfaceOptions { channels:VirtualChannelCount; sampleRate?:number; thresholdDbfs?:number }
 export class VirtualSpatialInterface {
   readonly channels:VirtualChannelCount;
@@ -44,7 +47,8 @@ export class VirtualSpatialInterface {
     return {sequence:++this.sequence,sampleRate:this.sampleRate,frameLength:len,channels};
   }
 }
-export interface VirtualSpeakerView {id:string;channel:number; x:number;y:number; peak:number;rms:number;active:boolean;clipped:boolean}
+export interface VirtualSpeakerView {id:string;channel:number; x:number;y:number; peak:number;rms:number;active:boolean;clipped:boolean;
+  muted:boolean;disconnected:boolean;unassigned:boolean}
 export function mapVirtualMeters(frame:VirtualFrame, speakers:readonly {
  id:string;positionM:{x:number;y:number};outputChannel:number|null
 }[]):VirtualSpeakerView[] {
@@ -57,6 +61,7 @@ export function mapVirtualMeters(frame:VirtualFrame, speakers:readonly {
    seen.add(ch);
    const meter=frame.channels[ch];
    return {id:sp.id,channel:ch,x:sp.positionM.x,y:sp.positionM.y,
-     peak:meter.peak,rms:meter.rms,active:meter.active,clipped:meter.clipped};
+     peak:meter.peak,rms:meter.rms,active:meter.active,clipped:meter.clipped,
+     muted:meter.muted===true,disconnected:meter.disconnected===true,unassigned:meter.unassigned===true};
  });
 }

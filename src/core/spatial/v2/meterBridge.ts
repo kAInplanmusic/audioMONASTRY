@@ -1,3 +1,4 @@
+import type {PostRouterSnapshot} from './postRouterMeter';
 import {VirtualSpatialInterface,type VirtualChannelCount,type VirtualFrame} from './virtualInterface';
 
 /**
@@ -45,6 +46,16 @@ export class SpatialMeterBridge {
     });
     this.frame={sequence:++this.sequence,sampleRate:this.meter.sampleRate,
       frameLength:packet.frameLength,channels};
+    this.notify();
+    return this.frame;
+  }
+  /** Echter Post-Router-Schnappschuss aus dem Worklet-Ring (Status, Underrun, Verzug). */
+  ingestSnapshot(snap:PostRouterSnapshot):VirtualFrame {
+    if(!this.meter||this.channels===null)throw new Error('Spatial meter not configured');
+    if(snap.channels.length!==this.channels||snap.sampleRate!==this.meter.sampleRate)
+      throw new RangeError('Invalid spatial meter snapshot');
+    this.frame={sequence:++this.sequence,sampleRate:snap.sampleRate,frameLength:snap.frameLength,
+      channels:snap.channels.map(c=>({...c})),underruns:snap.underruns,latencyMs:snap.latencyMs,source:'post-router'};
     this.notify();
     return this.frame;
   }

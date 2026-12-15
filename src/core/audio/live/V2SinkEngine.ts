@@ -29,6 +29,7 @@ import { V2OutputGraph } from '../V2OutputGraph';
 import { V2Metronome } from './V2Metronome';
 import { WorkletWatchdog, PROCESSOR_WATCHDOG_PLUGINS, type ProcessorWatchdogPlugin } from './workletWatchdog';
 import { V2PreStereoSpatialBus } from '../../spatial/v2/v2PreStereoSpatialBus';
+import type { DemoMotionState, DemoRoom } from '../../spatial/v2/demoMotion';
 import type {ClubPlan} from '../../spatial/v2/clubPlanner';
 import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
 import type {SpatialVec2} from '../../spatial/v2/model';
@@ -63,7 +64,7 @@ export interface V2SinkMessage {
     /** RT-AUDIT-P0-005: Worklet → Main: Mess-SAB einmalig übergeben. */
     /** AUDIO-P0-BEATMATCH-B1: Time-Stretch, Key-Lock, Phase-Lock */
     | 'time-stretch' | 'key-lock' | 'phase-lock'
-    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position'
+    | 'meter-sab' | 'spatial-pcm-transport' | 'spatial-pcm-disable' | 'spatial-track-position' | 'spatial-demo'
     /** TODO 2.6 I1/I3: lokales Metronom (an/aus, Lautstärke) und Taktart. */
     | 'metronome'
     /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
@@ -152,6 +153,10 @@ export interface V2SinkMessage {
   spatialPlan?:ClubPlan;
   shared?:SpatialPcmShared;
   position?:SpatialVec2;
+  /** spatialMONK Demo: Session-Zustand, Raum, Start in AudioContext-Sekunden. */
+  demo?:DemoMotionState|null;
+  demoRoom?:DemoRoom|null;
+  demoStartAudioSec?:number;
   layoutId?: string;
   // AUDIO-P0-001: Synth-Stimme + Mute
   voice?: V2SynthVoice;
@@ -486,6 +491,11 @@ export class V2SinkEngine {
   setSpatialTrackPosition(track:V2Channel,position:SpatialVec2):void{
     if(!this.spatialSourceBus)throw new Error('Spatial source bus not configured');
     this.spatialSourceBus.setTrackPosition(track,position);
+  }
+  /** Demo-Bahn sample-genau im Audio-Thread (siehe V2PreStereoSpatialBus.setDemoMotion). */
+  setSpatialDemoMotion(track:V2Channel,state:DemoMotionState|null,room:DemoRoom|null,elapsedSec:number,sampleRate:number):void{
+    if(!this.spatialSourceBus)throw new Error('Spatial source bus not configured');
+    this.spatialSourceBus.setDemoMotion(track,state,room,elapsedSec,sampleRate);
   }
   getSpatialSourceFrame():readonly Float32Array[]|null{return this.spatialSourceFrame;}
 

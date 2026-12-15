@@ -131,8 +131,16 @@ export function planClubSpeakers(input: ClubLayoutInput): ClubPlan {
 export function adjacentPan2D(plan: ClubPlan, positionM: SpatialVec2): {
   first: number; second: number; gainFirst: number; gainSecond: number
 } {
+  const out={first:0,second:0,gainFirst:0,gainSecond:0};
+  adjacentPan2DInto(plan,positionM.x,positionM.y,out);
+  return out;
+}
+
+/** Wie `adjacentPan2D`, schreibt aber in `out` (keine Allokation, Audio-Thread). */
+export function adjacentPan2DInto(plan: ClubPlan, x: number, y: number,
+  out: { first: number; second: number; gainFirst: number; gainSecond: number }): void {
   const speakers=plan.satellites;
-  const angle=azimuth(positionM,plan.listenerM);
+  const angle=(Math.atan2(x-plan.listenerM.x,y-plan.listenerM.y)*180/Math.PI+360)%360;
   for(let i=0;i<speakers.length;i++){
     const j=(i+1)%speakers.length;
     const start=speakers[i].azimuthDeg;
@@ -140,7 +148,10 @@ export function adjacentPan2D(plan: ClubPlan, positionM: SpatialVec2): {
     const delta=(angle-start+360)%360;
     if(width>1e-8&&delta<=width+1e-8){
       const t=Math.max(0,Math.min(1,delta/width));
-      return {first:i,second:j,gainFirst:Math.cos(t*Math.PI/2),gainSecond:Math.sin(t*Math.PI/2)};
+      // Exakt 0/1 an den Segmentenden: kein Restsignal (cos(π/2)≈6e-17) auf Nachbarkanälen.
+      out.first=i;out.second=j;
+      out.gainFirst=t>=1?0:Math.cos(t*Math.PI/2);out.gainSecond=t<=0?0:t>=1?1:Math.sin(t*Math.PI/2);
+      return;
     }
   }
   throw new Error('Invalid angular speaker coverage');

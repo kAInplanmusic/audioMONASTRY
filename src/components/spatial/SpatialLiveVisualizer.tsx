@@ -68,7 +68,9 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
     </div>
     {!collapsed&&<>
       <div role="status" style={{fontSize:11,margin:'8px 0',color:meters?'#86efac':'#fbbf24'}}>
-        {meters?'PCM-Meter · letzter empfangener Frame':'WARTET AUF PCM · keine Live-Audiodaten verbunden'}
+        {meters?(frame?.source==='post-router'
+          ?`POST-ROUTER-PCM · Verzug ${frame.latencyMs===null||frame.latencyMs===undefined?'–':Math.round(frame.latencyMs)+' ms'} · Underruns ${frame.underruns??0}`
+          :'PCM-Meter · letzter empfangener Frame'):'WARTET AUF PCM · keine Live-Audiodaten verbunden'}
       </div>
       {layout.warnings.length>0&&<ul role="alert" style={{fontSize:11,color:'#f87171',margin:'0 0 6px',paddingLeft:16}}>
         {layout.warnings.map((w,i)=><li key={i}>{w.message}</li>)}
@@ -80,12 +82,15 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
         <text x={20+geometry.w/2} y={14} fontSize="9" fill="#cbd5e1" textAnchor="middle">FRONT</text>
         {sats.map((s,i)=>{
           const m=meters?.[i];const active=m?.active??false;const bad=issues.has(s.id);
-          const fill=m?.clipped?'#f87171':active?'#4ade80':s.kind==='anchor'?'#edaa56':s.kind==='locked'?'#a3e635':s.kind==='edited'?'#facc15':'#64748b';
-          return <g key={s.id} data-testid={`vis-speaker-${s.id}`} data-kind={s.kind} data-invalid={bad?'true':'false'}>
+          const dead=m?.disconnected||m?.unassigned;
+          const fill=dead?'#1e293b':m?.clipped?'#f87171':active?'#4ade80':m?.muted?'#334155':s.kind==='anchor'?'#edaa56':s.kind==='locked'?'#a3e635':s.kind==='edited'?'#facc15':'#64748b';
+          return <g key={s.id} data-testid={`vis-speaker-${s.id}`} data-kind={s.kind} data-invalid={bad?'true':'false'}
+            data-led={active&&!dead?'on':'off'} data-clip={m?.clipped?'true':'false'}
+            data-status={!m?'no-pcm':m.unassigned?'unassigned':m.disconnected?'disconnected':m.muted?'muted':'ok'}>
             <circle cx={sx(s.positionM.x)} cy={sy(s.positionM.y)} r={s.kind==='anchor'?7:active?7:4.5}
-              fill={fill} stroke={bad?'#ef4444':'none'} strokeWidth={2}/>
+              fill={fill} stroke={bad?'#ef4444':dead?'#94a3b8':'none'} strokeDasharray={dead?'2 2':undefined} strokeWidth={2}/>
             <text x={sx(s.positionM.x)} y={sy(s.positionM.y)-8} fontSize="7" fill="#e2e8f0" textAnchor="middle">{s.id}</text>
-            <title>{`${s.id} (${s.kind}) · X ${s.positionM.x.toFixed(2)} m Y ${s.positionM.y.toFixed(2)} m · Ausgang ${s.outputChannel===null?'–':s.outputChannel+1} · ${m?Math.round(20*Math.log10(Math.max(m.rms,1e-9)))+' dBFS':'kein PCM'}${bad?' · UNGÜLTIGES ROUTING':''}`}</title>
+            <title>{`${s.id} (${s.kind}) · X ${s.positionM.x.toFixed(2)} m Y ${s.positionM.y.toFixed(2)} m · Ausgang ${s.outputChannel===null?'–':s.outputChannel+1} · ${m?(m.unassigned?'NICHT ZUGEORDNET':m.disconnected?'GETRENNT':Math.round(20*Math.log10(Math.max(m.rms,1e-9)))+' dBFS'+(m.muted?' · STUMM':'')+(m.clipped?' · CLIP':'')):'kein PCM'}${bad?' · UNGÜLTIGES ROUTING':''}`}</title>
           </g>;
         })}
         {subs.map(s=>{const bad=issues.has(s.id);return <g key={s.id} data-testid={`vis-speaker-${s.id}`} data-kind="sub" data-invalid={bad?'true':'false'}>

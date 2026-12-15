@@ -1,3 +1,4 @@
+import type {DemoMotionState,DemoRoom} from '../../spatial/v2/demoMotion';
 import { BackendMainSourceRing } from '../backendMainSourceTap';
 import { recordStageBudget } from '../live/stageBudgetStats';
 import type { WatchdogReason } from '../live/workletWatchdog';
@@ -484,6 +485,15 @@ export class V2LiveSink {
   setSpatialTrackPosition(channel:V2Channel,position:SpatialVec2):boolean{
     if(!this.node)return false;
     this.node.port.postMessage({type:'spatial-track-position',channel,position});
+    return true;
+  }
+  /**
+   * Demo-Bahn sample-genau im Worklet. `startAudioSec` = Demo-Start auf der
+   * AudioContext-Uhr (aus Serverzeit umgerechnet). `null` beendet die Demo.
+   */
+  setSpatialDemoMotion(channel:V2Channel,demo:DemoMotionState|null,room:DemoRoom|null,startAudioSec=0):boolean{
+    if(!this.node)return false;
+    this.node.port.postMessage({type:'spatial-demo',channel,demo,demoRoom:room,demoStartAudioSec:startAudioSec});
     return true;
   }
   detachSpatialPcmTransport():void{

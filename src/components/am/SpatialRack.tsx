@@ -32,6 +32,7 @@ import {
 import { localToServerMs } from '../../core/audio/live/sharedTransportClock';
 import { masterClock } from '../../core/clock/MonastryMasterClock';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
+import type { V2Channel } from '../../core/audio/V2StudioGraph';
 
 /** Kanäle in Mixer-Reihenfolge 1–8 (Quellen, die über die Kanalzüge Ton senden). */
 const CHANNELS: { id: TrackType; name: string }[] = [
@@ -211,6 +212,18 @@ export const SpatialRack = React.memo(function SpatialRack() {
     if (demo.kind === 'off' || !demo.sourceId) { setLivePositions({}); return; }
     const id = demo.sourceId as TrackType;
     let frame: number | null = null;
+    // Audio: Bahn sample-genau im Worklet (Start auf der AudioContext-Uhr); UI-Takt nur Anzeige/Legacy.
+    const sendDemo = (on: boolean) => {
+      if (!isPluginSettingsHolder('spatial') || !/^channel[1-8]$/.test(id)) return;
+      try {
+        const sink = audioEngine.v2LiveSink;
+        const ctx = sink.getAudioContext();
+        const r = roomRef.current;
+        sink.setSpatialDemoMotion(id as V2Channel, on ? demo : null, on ? { widthM: r.widthM, depthM: r.depthM } : null,
+          ctx ? ctx.currentTime - (serverNowMs() - demo.startedAtMs) / 1000 : 0);
+      } catch { /* Engine noch nicht bereit */ }
+    };
+    sendDemo(true);
     const step = () => {
       const r = roomRef.current;
       const p = demoPositionAt(demo, r, (serverNowMs() - demo.startedAtMs) / 1000,
@@ -225,6 +238,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
     return () => {
       if (frame !== null) cancelAnimationFrame(frame);
       setLivePositions({});
+      sendDemo(false);
       const r = roomRef.current;
       if (isPluginSettingsHolder('spatial'))
         applyToEngine(id, r, enabledRef.current[id] ? r.sources[id] ?? null : null);
