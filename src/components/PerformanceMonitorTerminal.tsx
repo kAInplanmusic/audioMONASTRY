@@ -5,6 +5,7 @@ import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
 import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
+import { backendMainGapStats, type BackendMainGapStat } from '../core/audio/backendMainGapStats';
 
 type SignalMode = 'OSCILLOSCOPE' | 'SPECTROGRAM';
 
@@ -54,6 +55,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
   const [tel, setTel] = useState(() => telemetry.snapshot());
   const [signalMode, setSignalMode] = useState<SignalMode>('OSCILLOSCOPE');
   const [clipStats, setClipStats] = useState<BackendMainClipStat[]>(() => backendMainClipStats());
+  const [gapStats, setGapStats] = useState<BackendMainGapStat[]>(() => backendMainGapStats());
   const signalCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -73,6 +75,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
       setLatencyBudget(audioEngine.getLatencyBudgetMs());
       // TODO 3.1: Clip-Zähler je Backend-Main-Quelle (dieses Geräts).
       setClipStats(backendMainClipStats());
+      // TODO 3.1: Lücken je Quelle laut Server (über den Main-Monitor empfangen).
+      setGapStats(backendMainGapStats());
     }, 1000);
     return () => { clearInterval(timer); performanceMonitor.stop(); };
   }, []);
@@ -164,6 +168,9 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
         <div className="am-kgroup"><span className="am-lbl"><Activity className="am-ico" /> Main-Quellen</span>
           {clipStats.length === 0 ? kpi('Clips', '–', true, 'Keine eigene Quelle am Backend-Main') : clipStats.map((s) => (
             <React.Fragment key={s.id}>{kpi(`${s.id} Clips`, s.clips, s.clips === 0, `${s.overs} Samples über 0 dBFS per Headroom (bis +12 dBFS) unbegrenzt zum Master; Clips = über +12 dBFS begrenzt`)}</React.Fragment>
+          ))}
+          {gapStats.length === 0 ? kpi('Lücken', '–', true, 'Keine Server-Lückendaten (Main-Monitor nicht verbunden oder keine Quelle)') : gapStats.map((g) => (
+            <React.Fragment key={`gap-${g.id}`}>{kpi(`${g.id} Lücken`, g.missingSamples, g.missingSamples === 0, `${g.blocksWithGap} Main-Blöcke mit fehlenden Samples dieser Quelle (Serverzählung, kumuliert seit Monitorstart)`)}</React.Fragment>
           ))}
         </div>
         <div className="am-kgroup am-kscope"><span className="am-lbl"><Waves className="am-ico" /> Signal

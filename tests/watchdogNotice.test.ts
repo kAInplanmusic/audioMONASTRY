@@ -19,7 +19,8 @@ describe('Watchdog-Kanal → Plugin (TODO K1)', () => {
     expect(watchdogPluginOf('channel8')).toBe('stem');
     expect(watchdogPluginOf('channel9')).toBeNull();
     expect(watchdogChannelOf('drop')).toBe('channel1');
-    expect(watchdogChannelOf('eq')).toBeNull();
+    expect(watchdogChannelOf('eq')).toBe('eq'); // K1: Master-Insert mit eigener Watchdog-ID
+    expect(watchdogChannelOf('biblio')).toBeNull();
   });
 
   it('Meldung nennt das Plugin', () => {

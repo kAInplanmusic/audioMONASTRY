@@ -69,7 +69,7 @@ import { V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
 import { SfzVoiceBankCore, type SfzSourceMap } from '../../core/instrument/sfzVoiceBankCore';
 import { V2RenderFaultGuard } from '../../core/audio/live/V2RenderFaultGuard';
-import { watchdogReasonName, type WatchdogReason } from '../../core/audio/live/workletWatchdog';
+import { watchdogReasonName, PROCESSOR_WATCHDOG_PLUGINS, type WatchdogReason } from '../../core/audio/live/workletWatchdog';
 import {
   CONTROL_FIELD,
   CONTROL_OP,
@@ -267,7 +267,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    */
   private readonly faults = new V2RenderFaultGuard(sampleRate);
   /** TODO K1: vorallokierte Watchdog-Meldung an den Main-Thread. */
-  private readonly watchdogMsg: { type: 'watchdog-trip'; channel: V2Channel; reason: WatchdogReason } = {
+  private readonly watchdogMsg: { type: 'watchdog-trip'; channel: string; reason: WatchdogReason } = {
     type: 'watchdog-trip', channel: 'channel1', reason: 'nan',
   };
   /** V2Meters for audio metering (RT-AUDIT-P0-005). */
@@ -887,6 +887,14 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       const msg = this.watchdogMsg;
       msg.channel = V2_CHANNELS[w];
       msg.reason = watchdogReasonName(this.engine.watchdog.reasonOf(w)) ?? 'nan';
+      this.port.postMessage(msg);
+    }
+    // TODO K1: Master-Inserts (EQ/DSP/FX/Mastering) über denselben Meldeweg.
+    const pwd = this.engine.studio.processorWatchdog;
+    for (let w = pwd.takeReport(); w >= 0; w = pwd.takeReport()) {
+      const msg = this.watchdogMsg;
+      msg.channel = PROCESSOR_WATCHDOG_PLUGINS[w];
+      msg.reason = watchdogReasonName(pwd.reasonOf(w)) ?? 'nan';
       this.port.postMessage(msg);
     }
     if (this.spatialTransport && length === 128) {

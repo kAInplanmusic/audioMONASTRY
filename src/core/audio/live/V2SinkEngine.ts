@@ -27,7 +27,7 @@ import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { V2MonitorGraph } from '../V2MonitorGraph';
 import { V2OutputGraph } from '../V2OutputGraph';
 import { V2Metronome } from './V2Metronome';
-import { WorkletWatchdog } from './workletWatchdog';
+import { WorkletWatchdog, PROCESSOR_WATCHDOG_PLUGINS, type ProcessorWatchdogPlugin } from './workletWatchdog';
 import { V2PreStereoSpatialBus } from '../../spatial/v2/v2PreStereoSpatialBus';
 import type {ClubPlan} from '../../spatial/v2/clubPlanner';
 import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
@@ -516,8 +516,12 @@ export class V2SinkEngine {
   readonly watchdog: WorkletWatchdog;
 
   /** TODO K1: Watchdog-Bypass eines Kanals aufheben (nur explizite Nutzeraktion). */
-  resetWatchdog(channel: V2Channel): void {
-    this.watchdog.reset(V2_CHANNELS.indexOf(channel));
+  resetWatchdog(channel: string): void {
+    if ((PROCESSOR_WATCHDOG_PLUGINS as readonly string[]).includes(channel)) {
+      this.studio.resetProcessorWatchdog(channel as ProcessorWatchdogPlugin);
+      return;
+    }
+    this.watchdog.reset(V2_CHANNELS.indexOf(channel as V2Channel));
   }
 
   constructor(sampleRate = 48000, blockSize = 128) {

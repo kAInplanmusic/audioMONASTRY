@@ -44,7 +44,16 @@ import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
-import type { IProcessingContext } from './types';
+import type { IAudioNode, IProcessingContext } from './types';
+import {
+  WorkletWatchdog,
+  guardProcessorBlock,
+  PROCESSOR_WATCHDOG_PLUGINS,
+  PROCESSOR_WATCHDOG_CLIP_LEVEL,
+  WATCHDOG_CLIP_HOLD_MS,
+  type ProcessorWatchdogPlugin,
+} from './live/workletWatchdog';
+import { PluginTimeBudget, resolveFineClock } from './live/pluginTimeBudget';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../shared/eqBands';
 
 /**
@@ -91,6 +100,19 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly masterMastering: MasteringNode;
   /** TODO J6: pegelgleicher A/B des masterMONK – nur lokaler Monitor. */
   readonly masterCompare: MasteringCompareNode;
+  /** TODO K1: Watchdog der Master-Inserts (Index = PROCESSOR_WATCHDOG_PLUGINS). */
+  readonly processorWatchdog: WorkletWatchdog;
+  private readonly processorNodes: IAudioNode[];
+  /** TODO K1 (a): Rechenzeit je Master-Insert; `available === false` ohne Feintimer. */
+  readonly processorTimeBudget: PluginTimeBudget;
+
+  /** TODO K1: Bypass eines Master-Inserts aufheben; Zustand (z. B. NaN im Filter) wird geleert. */
+  resetProcessorWatchdog(pluginId: ProcessorWatchdogPlugin): void {
+    const idx = PROCESSOR_WATCHDOG_PLUGINS.indexOf(pluginId);
+    if (idx < 0) return;
+    this.processorNodes[idx].reset();
+    this.processorWatchdog.reset(idx);
+  }
   /** RT-AUDIT-P0-004: PDC des Cue-Wegs (= Mastering-Lookahead) vor dem Monitor-Mischer. */
   readonly cuePdc: PdcDelayNode;
   /** Lokaler MAIN-Abhörpegel (0/1 für MAIN/MON-Umschaltung). */
@@ -187,6 +209,24 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     // TODO J6: A/B-Stufe nur im Abhörweg; `main` bleibt der MasteringNode-Ausgang.
     this.graph.connect(this.masterMastering.outputs[0], this.masterCompare.inputs[0]);
     this.graph.connect(this.masterDynamics.outputs[0], this.masterCompare.inputs[1]);
+    // TODO K1: Watchdog je Master-Insert (EQ/DSP/FX/Mastering): NaN/Inf oder
+    // Dauerübersteuerung über +12 dBFS → transparenter Bypass dieses Inserts.
+    this.processorWatchdog = new WorkletWatchdog(
+      PROCESSOR_WATCHDOG_PLUGINS.length, sampleRate, blockSize, WATCHDOG_CLIP_HOLD_MS, PROCESSOR_WATCHDOG_CLIP_LEVEL,
+    );
+    this.processorNodes = [this.masterEq, this.masterDsp, this.masterFx, this.masterMastering];
+    // TODO K1 (a): Zeitbudget je Master-Insert, nur mit echtem Feintimer.
+    this.processorTimeBudget = new PluginTimeBudget(this.processorNodes.length, resolveFineClock(), sampleRate, blockSize);
+    const tb = this.processorTimeBudget;
+    this.processorNodes.forEach((node, idx) => {
+      const out = node.outputs[0];
+      const inp = node.inputs[0];
+      if (tb.available) this.graph.setPreProcess(node, () => tb.begin(idx));
+      this.graph.setPostProcess(node, () => {
+        if (tb.available) tb.end(idx);
+        guardProcessorBlock(this.processorWatchdog, idx, inp.connections[0]?.buffer, out.buffer);
+      });
+    });
     this.graph.connect(this.masterCompare.outputs[0], this.mainMonitorGainNode.inputs[0]);
     this.graph.connect(this.cueBus.outputs[0], this.cuePdc.inputs[0]);
     this.graph.connect(this.cuePdc.outputs[0], this.cueMonitorGainNode.inputs[0]);

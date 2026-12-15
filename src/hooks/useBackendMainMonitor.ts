@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackendMainPlayback, connectBackendMain } from '../core/transport/backendMainClient';
+import { recordBackendMainGaps } from '../core/audio/backendMainGapStats';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { masterClock } from '../core/clock/MonastryMasterClock';
 
@@ -40,7 +41,7 @@ export function useBackendMainMonitor(enabled: boolean): { status: BackendMonito
             try { await playback.activate(format.sampleRate); if (!cancelled) setStatus('playing'); }
             catch (err) { if (!cancelled) { setError(err instanceof Error ? err.message : 'Main monitor failed'); setStatus('error'); } }
           },
-          chunk: async (metadata, payload) => { await playback.play(metadata, payload); },
+          chunk: async (metadata, payload) => { recordBackendMainGaps(metadata); await playback.play(metadata, payload); },
           error: (err) => { if (!cancelled) { setError(err.message); setStatus('error'); } },
         }, url => new WebSocket(url));
       } catch (err) {

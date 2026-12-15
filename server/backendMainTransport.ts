@@ -5,6 +5,7 @@ import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, backendMainInputShift, ty
 import { BackendMainWorkerClient, type WorkerBlock } from './backendMainWorkerClient';
 import { encodeMainFlacBlock } from './backendMainFlac';
 import { mainThreadCpu, mainCgroupCpu } from './backendMainCpu';
+import { encodeMissingByTrack } from '../src/core/audio/backendMainGapStats';
 import type { MainProcessorSnapshot, ProcessorPlugin } from './backendMainProcessors';
 
 type MaybePromise<T> = T | Promise<T>;
@@ -84,7 +85,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       }
       for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) throw new Error('Main source authority expired during encoding'); }
       const sequence = session.sequence++;
-      const meta = JSON.stringify({ type: 'chunk', delayedTicks, sequence, startFrame: result.startFrame, frames: result.frames, sampleRate: session.mixer.sampleRate, format: raw ? 's24le' : 'flac', ...(raw && session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}), ...(!raw || session.encodeMs !== undefined ? {encodeMs: !raw ? elapsed : session.encodeMs} : {}), clippedSamples: result.clippedSamples, missingSamples: result.missingSamples, renderedFrames: session.renderedFrames, sentFrames: result.startFrame + result.frames, lagMs: result.lagMs, ...(typeof result.serverMs === 'number' && Number.isFinite(result.serverMs) ? { serverMs: result.serverMs } : {}) });
+      const meta = JSON.stringify({ type: 'chunk', delayedTicks, sequence, startFrame: result.startFrame, frames: result.frames, sampleRate: session.mixer.sampleRate, format: raw ? 's24le' : 'flac', ...(raw && session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}), ...(!raw || session.encodeMs !== undefined ? {encodeMs: !raw ? elapsed : session.encodeMs} : {}), clippedSamples: result.clippedSamples, missingSamples: result.missingSamples, missingByTrack: encodeMissingByTrack(result.missingSamplesByTrack), renderedFrames: session.renderedFrames, sentFrames: result.startFrame + result.frames, lagMs: result.lagMs, ...(typeof result.serverMs === 'number' && Number.isFinite(result.serverMs) ? { serverMs: result.serverMs } : {}) });
       for (const client of receivers) {
         if (!await authorized(client.access)) { client.ws.close(1008, 'Main authorization expired'); continue; }
         if (closed || session.failed || client.ws.readyState !== WebSocket.OPEN) continue;

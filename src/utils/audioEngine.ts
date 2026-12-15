@@ -2461,16 +2461,16 @@ class AudioEngine {
     onWatchdogTrip: (info) => { this.v2WatchdogListeners.forEach((l) => { try { l(info); } catch { /* ignore */ } }); },
   });
 
-  private readonly v2WatchdogListeners = new Set<(info: { channel: V2Channel; reason: WatchdogReason }) => void>();
+  private readonly v2WatchdogListeners = new Set<(info: { channel: string; reason: WatchdogReason }) => void>();
 
   /** TODO K1: Watchdog-Auslösungen des V2-Live-Sinks abonnieren. */
-  public onV2WatchdogTrip(cb: (info: { channel: V2Channel; reason: WatchdogReason }) => void): () => void {
+  public onV2WatchdogTrip(cb: (info: { channel: string; reason: WatchdogReason }) => void): () => void {
     this.v2WatchdogListeners.add(cb);
     return () => { this.v2WatchdogListeners.delete(cb); };
   }
 
   /** TODO K1: Watchdog-Bypass eines Kanals aufheben (explizite Nutzeraktion). */
-  public resetV2Watchdog(channel: V2Channel): boolean {
+  public resetV2Watchdog(channel: string): boolean {
     return this.v2LiveSink.resetWatchdog(channel);
   }
 

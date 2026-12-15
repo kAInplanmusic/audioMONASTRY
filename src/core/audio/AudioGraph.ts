@@ -169,6 +169,23 @@ export class AudioGraph implements IAudioGraph {
   private nodes = new Map<string, IAudioNode>();
   private planCache: ProcessingPlan | null = null;
   private dirty = true;
+  /** TODO K1: Nachlauf je Knoten (z. B. Prozessor-Watchdog), parallel zum Plan. */
+  private readonly postHooks = new Map<IAudioNode, () => void>();
+  private planHooks: ((() => void) | null)[] = [];
+  private readonly preHooks = new Map<IAudioNode, () => void>();
+  private planPreHooks: ((() => void) | null)[] = [];
+
+  /** TODO K1: Funktion, die direkt vor `node.process()` läuft (null = entfernen). */
+  setPreProcess(node: IAudioNode, hook: (() => void) | null): void {
+    if (hook) this.preHooks.set(node, hook); else this.preHooks.delete(node);
+    this.dirty = true;
+  }
+
+  /** TODO K1: Funktion, die direkt nach `node.process()` läuft (null = entfernen). */
+  setPostProcess(node: IAudioNode, hook: (() => void) | null): void {
+    if (hook) this.postHooks.set(node, hook); else this.postHooks.delete(node);
+    this.dirty = true;
+  }
 
   /** Markiert den kompilierten Plan als veraltet (Topologie geändert). */
   invalidate(): void {
@@ -249,6 +266,8 @@ export class AudioGraph implements IAudioGraph {
 
     const plan: ProcessingPlan = { nodes, order, validated };
     this.planCache = plan;
+    this.planHooks = nodes.map((n) => this.postHooks.get(n) ?? null);
+    this.planPreHooks = nodes.map((n) => this.preHooks.get(n) ?? null);
     this.dirty = false;
     return plan;
   }
@@ -258,7 +277,15 @@ export class AudioGraph implements IAudioGraph {
     if (!plan.validated) throw new Error('AudioGraph enthält einen Zyklus');
     // RT-AUDIT-P0-002: Indexschleife statt for…of (kein Iterator pro Block).
     const nodes = plan.nodes;
-    for (let i = 0; i < nodes.length; i++) nodes[i].process(ctx);
+    const hooks = this.planHooks;
+    const pre = this.planPreHooks;
+    for (let i = 0; i < nodes.length; i++) {
+      const p = pre[i];
+      if (p) p();
+      nodes[i].process(ctx);
+      const h = hooks[i];
+      if (h) h();
+    }
   }
 
   getLastOutput(): Float32Array[] | null {
