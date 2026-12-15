@@ -3,12 +3,17 @@ import { BACKEND_MAIN_HEADROOM_MAX, BACKEND_MAIN_HEADROOM_SHIFT, BACKEND_MAIN_PA
 import type { MainTransportTicket } from '../transport/backendMainClient';
 import type { BackendMainPluginId } from './backendMainAdapter';
 import { BackendMainResampler } from './backendMainResampler';
+import { BACKEND_MAIN_RESAMPLER_LOOKAHEAD_FRAMES, reportBackendMainPublisherLatency } from './backendMainLatency';
 
 export interface BackendMainPublisherDependencies {
   requestTicket: (plugin: BackendMainPluginId) => Promise<MainTransportTicket>;
   createSocket: (url: string) => WebSocket;
   origin: string;
   onError?: (error: Error) => void;
+  /** TODO 3.5: gemeldete Verarbeitungslatenz der Kette bis zum Abgriff (Frames, Quellrate); Standard 0. */
+  pluginLatencyFrames?: () => number;
+  /** Uhr für die Versatzmessung (Tests); Standard `performance.now`. */
+  now?: () => number;
 }
 export interface BackendMainPublisher {
   send(block: PluginAudioBlock): void;
@@ -35,21 +40,23 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
     let resampler: BackendMainResampler | null = null, sourceRate = 0;
     let pending: number[][] = [[], []];
     const timeout = setTimeout(() => fail(new Error('Main contributor ready timeout')), 5000);
-    const close = () => { if (!closed) { closed = true; clearTimeout(timeout); socket.close(); } };
+    const close = () => { if (!closed) { closed = true; clearTimeout(timeout); socket.close(); reportBackendMainPublisherLatency(plugin, null); } };
+    const now = deps.now ?? (() => performance.now());
+    let readyFrame = 0, readyAt = 0;
     const fail = (error: Error) => {
       if (closed) return;
       close();
       if (!ready) reject(error); else deps.onError?.(error);
     };
     socket.onerror = () => fail(new Error('Main contributor socket error'));
-    socket.onclose = () => { if (!closed) { closed = true; clearTimeout(timeout); const error = new Error('Main contributor socket closed'); if (!ready) reject(error); else deps.onError?.(error); } };
+    socket.onclose = () => { if (!closed) { closed = true; clearTimeout(timeout); reportBackendMainPublisherLatency(plugin, null); const error = new Error('Main contributor socket closed'); if (!ready) reject(error); else deps.onError?.(error); } };
     socket.onmessage = event => {
       if (closed || ready) return;
       try {
         if (typeof event.data !== 'string') throw new Error('Invalid Main ready message');
         const value = JSON.parse(event.data) as BackendMainReady;
         if (value.type !== 'ready' || !BACKEND_MAIN_RATES.some(r => r === value.sampleRate) || value.channels !== 2 || value.format !== 's24le' || !Number.isSafeInteger(value.frame) || value.frame < 0) throw new Error('Invalid Main ready message');
-        clearTimeout(timeout); rate = value.sampleRate; frame = value.frame + rate; ready = true;
+        clearTimeout(timeout); rate = value.sampleRate; frame = value.frame + rate; ready = true; readyFrame = value.frame; readyAt = now();
         let clipCount = 0, overCount = 0;
         resolve({ close, getClipCount: () => clipCount, getOverCount: () => overCount, send(block) {
           if (closed) return;
@@ -59,6 +66,10 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
             sourceRate = block.sampleRate;
             if (!Number.isSafeInteger(block.frameCount) || block.frameCount <= 0 || block.frameCount > block.sampleRate / 10 || block.channels.length !== 2 || block.channels.some(channel => channel.length < block.frameCount)) throw new Error('Invalid Main audio block');
             if (sourceRate !== rate && !resampler) resampler = new BackendMainResampler(sourceRate, rate);
+            // TODO 3.5: Versatz erstes Sample dieses Blocks → Main-Frame (gemessen gegen die geschätzte Serverposition).
+            const resamplerDelayFrames = resampler ? BACKEND_MAIN_RESAMPLER_LOOKAHEAD_FRAMES * rate / sourceRate : 0;
+            const pdcSource = deps.pluginLatencyFrames?.() ?? 0;
+            reportBackendMainPublisherLatency(plugin, { sampleRate: rate, offsetFrames: frame + pending[0].length - (readyFrame + (now() - readyAt) * rate / 1000), resamplerDelayFrames, pluginLatencyFrames: Number.isFinite(pdcSource) && pdcSource > 0 ? pdcSource * rate / sourceRate : 0 });
             const channels = resampler ? resampler.process(block.channels, block.frameCount) : block.channels;
             const outputFrames = resampler ? channels[0].length : block.frameCount;
             // Aggregate 10ms packets so small worklet blocks cannot exhaust the server segment limit.

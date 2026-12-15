@@ -6,6 +6,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
 import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
 import { backendMainGapStats, type BackendMainGapStat } from '../core/audio/backendMainGapStats';
+import { backendMainLatencyRows, type BackendMainLatencyRow } from '../core/audio/backendMainLatency';
 
 type SignalMode = 'OSCILLOSCOPE' | 'SPECTROGRAM';
 
@@ -56,6 +57,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
   const [signalMode, setSignalMode] = useState<SignalMode>('OSCILLOSCOPE');
   const [clipStats, setClipStats] = useState<BackendMainClipStat[]>(() => backendMainClipStats());
   const [gapStats, setGapStats] = useState<BackendMainGapStat[]>(() => backendMainGapStats());
+  const [latencyRows, setLatencyRows] = useState<BackendMainLatencyRow[]>(() => backendMainLatencyRows());
   const signalCanvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -77,6 +79,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
       setClipStats(backendMainClipStats());
       // TODO 3.1: Lücken je Quelle laut Server (über den Main-Monitor empfangen).
       setGapStats(backendMainGapStats());
+      // TODO 3.5: Latenz Plugin → Backend-Main je Quelle.
+      setLatencyRows(backendMainLatencyRows());
     }, 1000);
     return () => { clearInterval(timer); performanceMonitor.stop(); };
   }, []);
@@ -171,6 +175,13 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
           ))}
           {gapStats.length === 0 ? kpi('Lücken', '–', true, 'Keine Server-Lückendaten (Main-Monitor nicht verbunden oder keine Quelle)') : gapStats.map((g) => (
             <React.Fragment key={`gap-${g.id}`}>{kpi(`${g.id} Lücken`, g.missingSamples, g.missingSamples === 0, `${g.blocksWithGap} Main-Blöcke mit fehlenden Samples dieser Quelle (Serverzählung, kumuliert seit Monitorstart)`)}</React.Fragment>
+          ))}
+        </div>
+        <div className="am-kgroup"><span className="am-lbl"><Gauge className="am-ico" /> Plugin → Backend-Main</span>
+          {latencyRows.length === 0 ? kpi('Latenz', '–', true, 'Keine Quelle am Backend-Main (weder eigener Sender noch Serverwerte über den Main-Monitor)') : latencyRows.map((r) => (
+            <React.Fragment key={`lat-${r.id}`}>{kpi(`${r.id} → Main`, r.totalMs === null ? 'nicht gemessen' : `${r.totalMs.toFixed(1)} ms / ${Math.round(r.totalFrames!)} Smp`, undefined,
+              r.parts.map((p) => `${p.label} (${p.kind}): ${p.frames === null ? 'nicht gemessen' : `${Math.round(p.frames)} Smp = ${p.ms!.toFixed(2)} ms`}`).join(' · ')
+              + ` · bei ${r.sampleRate} Hz; endet am Backend-Main-Render – Ausgabe zur PA/zum Monitor, Gerätepuffer und Schall sind nicht enthalten`)}</React.Fragment>
           ))}
         </div>
         <div className="am-kgroup am-kscope"><span className="am-lbl"><Waves className="am-ico" /> Signal

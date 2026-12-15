@@ -4,7 +4,7 @@ import type { BackendMainRate } from '../src/core/transport/backendMainProtocol'
 import type { MainMixResult } from './backendMainMixer';
 import { backendMainBlockFrames, parseBackendMainBlockMs, type BackendMainBlockMs } from './backendMainBlock';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
-export interface WorkerBlock extends Omit<MainMixResult, 'pcm'> { type: 'block'; pcm: ArrayBuffer; snapshot: MainProcessorSnapshot; sourceIds: string[]; streamIds: Record<string,string>; renderedFrames: number; lagMs: number; renderMs: number; /** I1: Server-Wanduhr von startFrame (optional für ältere Worker/Fixtures). */ serverMs?: number }
+export interface WorkerBlock extends Omit<MainMixResult, 'pcm'> { type: 'block'; pcm: ArrayBuffer; snapshot: MainProcessorSnapshot; sourceIds: string[]; streamIds: Record<string,string>; renderedFrames: number; lagMs: number; renderMs: number; /** I1: Server-Wanduhr von startFrame (optional für ältere Worker/Fixtures). */ serverMs?: number; /** TODO 3.5: kleinster Vorlauf-Rest je Spur bei Ankunft (Frames, Main-Rate). */ leadByTrack?: Record<string, number> }
 export class BackendMainWorkerClient {
   readonly worker: Worker;
   frame = 0;

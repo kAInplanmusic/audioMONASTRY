@@ -8,6 +8,8 @@ const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
 let snapshot: MainProcessorSnapshot = {};
 const streamIds = new Map<string,string>();
+/** TODO 3.5: kleinster Vorlauf-Rest (Frames) je Spur bei Ankunft im Mixer seit dem letzten Block. */
+const leadMin = new Map<string, number>();
 const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
 const blockMs = parseBackendMainBlockMs(workerData.blockMs);
 const frames = backendMainBlockFrames(mixer.sampleRate, blockMs);
@@ -37,7 +39,8 @@ function wake() {
       const pcm = new Uint8Array(result.pcm); // Copy into a dedicated transferable; the mixer reuses result.pcm next block.
       pendingBytes += pcm.byteLength;
       const lagMs = Math.max(0, elapsed() - mixer.frame / mixer.sampleRate * 1000);
-      port.postMessage({ type: 'block', ...result, pcm: pcm.buffer, snapshot, sourceIds: mixer.processors.lastReport.sourceIds, streamIds:Object.fromEntries(streamIds), renderedFrames: mixer.frame, lagMs, renderMs, serverMs: backendMainFrameServerMs(originWallMs, result.startFrame, mixer.sampleRate) }, [pcm.buffer]);
+      port.postMessage({ type: 'block', ...result, pcm: pcm.buffer, snapshot, sourceIds: mixer.processors.lastReport.sourceIds, streamIds:Object.fromEntries(streamIds), renderedFrames: mixer.frame, lagMs, renderMs, serverMs: backendMainFrameServerMs(originWallMs, result.startFrame, mixer.sampleRate), leadByTrack: Object.fromEntries(leadMin) }, [pcm.buffer]);
+      leadMin.clear();
       if (audit && ++blocks % 5 === 0) console.log('R13-PROCESS ' + JSON.stringify({ wall: Date.now(), snapshot, report: mixer.processors.lastReport, renderMs, renderedFrames: mixer.frame, lagMs }));
     }
     if (elapsed() - lastCpuWall >= 1000) {
@@ -57,7 +60,9 @@ port.on('message', message => {
       case 'ack': pendingBytes = Math.max(0, pendingBytes - message.bytes); break;
       case 'enqueue': {
         const bytes = new Uint8Array(message.pcm);
-        try { mixer.enqueue(message.plugin, message.sequence, message.frame, bytes, message.shift === 2 ? 2 : 0); streamIds.set(message.plugin,message.streamId); }
+        try { mixer.enqueue(message.plugin, message.sequence, message.frame, bytes, message.shift === 2 ? 2 : 0); streamIds.set(message.plugin,message.streamId);
+          const lead = message.frame - mixer.frame, prev = leadMin.get(message.plugin);
+          if (prev === undefined || lead < prev) leadMin.set(message.plugin, lead); }
         catch (error) {
           if (audit) console.log('R13-REJECT ' + JSON.stringify({plugin:message.plugin, sequence:message.sequence, inputFrame:message.frame, mixerFrame:mixer.frame, wall:Date.now(), error:String(error)}));
           throw error;
