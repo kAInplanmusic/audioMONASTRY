@@ -72,3 +72,12 @@ export function mergeCaptureDrumHits(
 export function drumHitsOfBar(hits: readonly CaptureDrumHit[], bar: number): CaptureDrumHit[] {
   return hits.filter((h) => h.bar === bar);
 }
+
+/**
+ * TODO 2.6 I3-Rest: Steps jenseits des 16-Step-Engine-Rasters (bei 5/4 die
+ * 16tel 17–20 je Takt). Sie werden nicht übernommen; die Anzahl wird sichtbar
+ * gemeldet statt still zu verschwinden.
+ */
+export function droppedCaptureSteps(hits: readonly { step: number }[]): number {
+  return hits.filter((h) => h.step > 15).length;
+}

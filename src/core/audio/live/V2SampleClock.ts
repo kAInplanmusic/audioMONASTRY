@@ -24,7 +24,12 @@ export interface V2ScheduledStep {
   swing: number;
   gate: number;
   secondsPerStep: number;
+  /** TODO 2.6 I4: absolute 16tel-Position seit Transport-Start (Takt 1 = 0). */
+  absStep?: number;
 }
+
+/** TODO 2.6 I4: Kapazität der Tempo-Tabelle (= MAX_TEMPO_CHANGES in meter.ts). */
+export const V2_TEMPO_TABLE_CAPACITY = 32;
 
 export interface V2SampleClockOptions {
   sampleRate?: number;
@@ -49,6 +54,15 @@ export class V2SampleClock {
   /** Phasen-Akkumulator (0..1) wie im clockProcessor. */
   private phase = 0;
 
+  // TODO 2.6 I4: Tempo-Map als vorallokierte Tabelle (nur Wechsel; davor gilt `bpm`).
+  private readonly tempoStart = new Float64Array(V2_TEMPO_TABLE_CAPACITY);
+  private readonly tempoBpm = new Float64Array(V2_TEMPO_TABLE_CAPACITY);
+  private tempoCount = 0;
+  /** Absolute Position des nächsten Steps (Takt 1 = 0). */
+  private absNext = 0;
+  /** Tempo des laufenden 16tel-Intervalls aus der Map; NaN = `bpm`. */
+  private mapBpm = NaN;
+
   constructor(options: V2SampleClockOptions = {}) {
     this.sampleRate = options.sampleRate ?? 48000;
     this.stepCount = options.stepCount ?? 16;
@@ -68,7 +82,42 @@ export class V2SampleClock {
     const remaining = next - position;
     this.stepIndex = ((next % this.stepCount) + this.stepCount) % this.stepCount;
     this.phase = Math.min(1, Math.max(0, 1 - remaining));
+    this.absNext = next;
+    this.updateMapBpm();
     return next;
+  }
+
+  /**
+   * TODO 2.6 I4: Tempo-Tabelle setzen (Message-Handler, nicht process()).
+   * `starts` = absolute 16tel-Positionen der Wechsel (aufsteigend), `bpms` das
+   * jeweilige Tempo. Kopiert in vorallokierte Arrays; `count` 0 = keine Map.
+   */
+  setTempoTable(starts: ArrayLike<number>, bpms: ArrayLike<number>, count: number): void {
+    const n = Math.max(0, Math.min(V2_TEMPO_TABLE_CAPACITY, Math.floor(count), starts.length, bpms.length));
+    for (let i = 0; i < n; i++) {
+      this.tempoStart[i] = starts[i];
+      this.tempoBpm[i] = Math.min(300, Math.max(30, bpms[i]));
+    }
+    this.tempoCount = n;
+    this.updateMapBpm();
+  }
+
+  get tempoTableSize(): number { return this.tempoCount; }
+
+  /** Tempo an einer absoluten 16tel-Position (Map, sonst `bpm`). */
+  bpmAtPosition(position: number): number {
+    let b = this.bpm;
+    for (let i = 0; i < this.tempoCount && this.tempoStart[i] <= position; i++) b = this.tempoBpm[i];
+    return b;
+  }
+
+  /** Das Intervall vor Step `absNext` beginnt bei `absNext − 1`. */
+  private updateMapBpm(): void {
+    if (this.tempoCount === 0) { this.mapBpm = NaN; return; }
+    const pos = this.absNext - 1 < 0 ? 0 : this.absNext - 1;
+    let b = NaN;
+    for (let i = 0; i < this.tempoCount && this.tempoStart[i] <= pos; i++) b = this.tempoBpm[i];
+    this.mapBpm = b;
   }
 
   /** Phase (0..1) bis zum nächsten Step – für Drift-Vergleich des Folgers. */
@@ -80,6 +129,8 @@ export class V2SampleClock {
   reset(): void {
     this.stepIndex = 0;
     this.phase = 0;
+    this.absNext = 0;
+    this.updateMapBpm();
   }
 
   /**
@@ -125,7 +176,9 @@ export class V2SampleClock {
     let count = 0;
 
     for (let i = 0; i < length; i++) {
-      const bpm = Math.min(300, Math.max(30, perSample ? bpmArr![i] : (typeof bpmParam === 'number' ? bpmParam : this.bpm)));
+      const baseBpm = perSample ? bpmArr![i] : (typeof bpmParam === 'number' ? bpmParam : this.bpm);
+      // TODO 2.6 I4: ab einem Map-Wechsel gilt dessen Tempo (vor dem ersten: `bpm`).
+      const bpm = Math.min(300, Math.max(30, this.mapBpm === this.mapBpm ? this.mapBpm : baseBpm));
       const samplesPerStep = (this.sampleRate * 60.0) / bpm / 4.0; // 16tel in Samples
       this.phase += 1.0 / samplesPerStep;
 
@@ -145,7 +198,7 @@ export class V2SampleClock {
 
         if (count >= out.length) {
           // Nur bei zu kleiner Kapazität (siehe Doku oben) – einmalig erweitern.
-          out.push({ step: 0, frame: 0, time: 0, swing: 0, gate: 0, secondsPerStep: 0 });
+          out.push({ step: 0, frame: 0, time: 0, swing: 0, gate: 0, secondsPerStep: 0, absStep: 0 });
         }
         const target = out[count];
         target.step = step;
@@ -154,8 +207,11 @@ export class V2SampleClock {
         target.swing = this.swing;
         target.gate = this.gate;
         target.secondsPerStep = secondsPerStep;
+        target.absStep = this.absNext;
         count++;
         this.stepIndex = (this.stepIndex + 1) % this.stepCount;
+        this.absNext++;
+        if (this.tempoCount > 0) this.updateMapBpm();
       }
     }
 

@@ -48,6 +48,8 @@ import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor
 import { CHANNEL_NAMES, DeckController, freshSide, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
+import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
+import { TempoMapEditor } from './TempoMapEditor';
 
 /* ------------------------------------------------------------------ */
 /* Stand                                                               */
@@ -65,6 +67,8 @@ interface DeskState {
   key: string;
   /** TODO 2.6 I3: Taktart des Projekts (gemeinsam, nur der Halter schreibt). */
   timeSig: TimeSignature;
+  /** TODO 2.6 I4: Tempo-Map (nur vorhanden, wenn nicht leer; nur der Halter schreibt). */
+  tempoMap?: TempoChange[];
   macros: { flt: number; fx: number; build: number };
   left: DeckSide; right: DeckSide;
 }
@@ -110,6 +114,12 @@ function restoreSide(base: DeckSide, saved: unknown): DeckSide {
   };
 }
 
+/** TODO 2.6 I4: leere Map wird nicht gespeichert (Stand wie vor der Tempo-Map). */
+function tempoMapField(raw: unknown): { tempoMap?: TempoChange[] } {
+  const map = sanitizeTempoMap(raw);
+  return map.length > 0 ? { tempoMap: map } : {};
+}
+
 /** Gespeicherten Stand prüfen: nur bekannte Felder, richtige Typen. */
 export function restoreState(saved: unknown): DeskState {
   const base = freshState();
@@ -127,6 +137,7 @@ export function restoreState(saved: unknown): DeskState {
     ...flat,
     key: KEYS.includes(flat.key) ? flat.key : base.key,
     timeSig: sanitizeTimeSignature(desk.timeSig),
+    ...tempoMapField(desk.tempoMap),
     curve: desk.curve === 'cut' ? 'cut' : 'smooth',
     bank: desk.bank === 'B' ? 'B' : 'A',
     macros: mergeKnown(base.macros, desk.macros),
@@ -459,6 +470,12 @@ export const MixerDesk = React.memo(function MixerDesk() {
           onChange={(e) => update((prev) => ({ ...prev, timeSig: sanitizeTimeSignature(e.target.value) }))}>
           {TIME_SIGNATURES.map((t) => <option key={t} value={t}>{t.replace('/', ' / ')}</option>)}
         </select>
+        <TempoMapEditor map={s.tempoMap ?? []} bpm={bpm} timeSig={s.timeSig} disabled={disabled}
+          onChange={(next) => update((prev) => {
+            const { tempoMap: _old, ...rest } = prev;
+            void _old;
+            return { ...rest, ...tempoMapField(next) };
+          })} />
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>

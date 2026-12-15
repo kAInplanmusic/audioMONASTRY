@@ -30,7 +30,7 @@ import {
   type LaneTake, type TakeLane, type TakeLaneState,
 } from '../core/capture/takeLanes';
 import { barLengthFrames } from '../core/audio/live/countIn';
-import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
+import { readProjectTempoMap, readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { timeSignatureParts } from '../core/audio/live/V2Metronome';
 import { buildStemExport, stemDownloadFiles } from '../core/capture/stemExport';
 import { downloadStemPackage, stemPackageZip, type StemPackage } from '../utils/stemPackage';
@@ -460,6 +460,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const result = data ? buildStemExport({
       data, format: exportFormat, isHolder, bpm: currentBpm(), events,
       timeSignature: [ts.numerator, ts.denominator], baseName: `Stems_${stamp}`,
+      // TODO 2.6 I4: Tempo-Map + Takt-1-Anker (exakter Transport-Start-Frame).
+      tempoMap: readProjectTempoMap(), transportStartSec: audioEngine.transportStartSeconds,
     }) : null;
     if (!result) {
       setStemInfo('Keine Stems aufgenommen (alle Kanäle still).');

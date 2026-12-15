@@ -4,6 +4,9 @@
  * Ton auf Main startet nur ▶ im mixerMONK. Abgefragt wird im UI-Takt, nie im
  * Audio-Thread; die Werte kommen aus der Engine, nicht aus lokalem UI-State.
  */
+import { positionAtSeconds, tempoSegments, type TempoChange } from '../core/audio/live/meter';
+import type { TimeSignature } from '../core/audio/live/V2Metronome';
+
 export interface TransportReadout {
   /** mm:ss */
   time: string;
@@ -29,3 +32,14 @@ export function lufsLabel(value: number): string {
   return Number.isFinite(value) && value > -70 && value !== 0 ? value.toFixed(1) : '—';
 }
 
+
+/**
+ * TODO 2.6 I4: Anzeige über die Tempo-Map (Takt/Schlag, gültiges Tempo und
+ * Taktart an der Position). Ohne Wechsel identisch mit `transportReadout`.
+ */
+export function tempoMapReadout(seconds: number, bpm: number, timeSig: unknown, map: readonly TempoChange[]): TransportReadout & { bpm: number; timeSig: TimeSignature } {
+  const base = transportReadout(seconds, bpm);
+  const segs = tempoSegments(map, Number.isFinite(bpm) && bpm > 0 ? bpm : 120, timeSig);
+  const p = positionAtSeconds(Number.isFinite(seconds) && seconds > 0 ? seconds : 0, segs);
+  return { time: base.time, position: `${p.bar}.${p.beat}`, bpm: p.bpm, timeSig: p.timeSig };
+}

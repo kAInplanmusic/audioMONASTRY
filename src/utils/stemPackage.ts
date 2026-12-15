@@ -33,6 +33,13 @@ export interface StemPackageInput {
   timeSignature?: readonly [number, number] | null;
   /** Dateinamen-Präfix. */
   baseName?: string;
+  /**
+   * TODO 2.6 I4: Tempo-/Taktartwechsel im Paketfenster (Sekunden ab Paketanfang,
+   * aus der Tempo-Map). Fehlt → ein Eintrag mit konstantem Projekttempo.
+   */
+  tempoChanges?: readonly { time: number; bpm: number; timeSignature: readonly [number, number] }[] | null;
+  /** TODO 2.6 I4: musikalische Tempo-Map des Projekts (Takt, BPM, Taktart). */
+  projectTempoMap?: readonly { bar: number; bpm: number; timeSig: string }[] | null;
 }
 
 export interface StemPackageManifest {
@@ -46,6 +53,8 @@ export interface StemPackageManifest {
   timeSignature: [number, number] | null;
   /** Tempo-Map (heute ein Eintrag: konstantes Projekttempo ab Frame 0 des Pakets). */
   tempoMap: { frame: number; bpm: number; timeSignature: [number, number] | null }[];
+  /** TODO 2.6 I4: nur vorhanden, wenn das Projekt Tempo-/Taktartwechsel hat. */
+  projectTempoMap?: { bar: number; bpm: number; timeSig: string }[];
   channels: { index: number; name: string; file: string }[];
 }
 
@@ -114,7 +123,16 @@ export function buildStemPackage(input: StemPackageInput): StemPackage {
     tempoMap: [],
     channels,
   };
-  if (bpm !== null) manifest.tempoMap.push({ frame: 0, bpm, timeSignature: manifest.timeSignature });
+  const changes = input.tempoChanges ?? [];
+  if (bpm !== null && changes.length > 0) {
+    for (const c of changes) {
+      if (!(c.time >= 0) || !(c.bpm > 0)) continue;
+      manifest.tempoMap.push({ frame: Math.round(c.time * input.sampleRate), bpm: c.bpm, timeSignature: [c.timeSignature[0], c.timeSignature[1]] });
+    }
+  } else if (bpm !== null) manifest.tempoMap.push({ frame: 0, bpm, timeSignature: manifest.timeSignature });
+  if (input.projectTempoMap && input.projectTempoMap.length > 0) {
+    manifest.projectTempoMap = input.projectTempoMap.map((c) => ({ bar: c.bar, bpm: c.bpm, timeSig: c.timeSig }));
+  }
   files.push({
     fileName: `${base}.json`,
     blob: new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json' }),

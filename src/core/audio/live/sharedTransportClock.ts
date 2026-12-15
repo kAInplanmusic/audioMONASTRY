@@ -10,6 +10,8 @@
  * keine Pattern aus, er treibt nur Metronom und Count-in im lokalen Monitor.
  */
 
+import { secondsToSixteenth, sixteenthToSeconds, tempoSegments, type TempoChange } from './meter';
+
 export interface SharedClockState {
   playing: boolean;
   bpm: number;
@@ -28,9 +30,25 @@ export function msPerStep(bpm: number): number {
   return 60000 / b / 4;
 }
 
-/** Absolute 16tel-Position zur Serverzeit `serverNowMs` (extrapoliert). */
-export function sharedClockPosition(state: SharedClockState, serverNowMs: number): number {
+/** TODO 2.6 I4: Tempo-Map der Session (leer/fehlend = konstantes Tempo). */
+export interface SharedClockMeter {
+  tempoMap?: readonly TempoChange[] | null;
+  timeSignature?: unknown;
+}
+
+/**
+ * Absolute 16tel-Position zur Serverzeit `serverNowMs` (extrapoliert). Mit
+ * Tempo-Map wird über die Segmente integriert (Takt 1 = Step 0, Segment 0 =
+ * `state.bpm`); ohne Map exakt die bisherige lineare Formel.
+ */
+export function sharedClockPosition(state: SharedClockState, serverNowMs: number, meter?: SharedClockMeter): number {
   if (!state.playing) return state.anchorStep;
+  if (meter?.tempoMap && meter.tempoMap.length > 0) {
+    const segs = tempoSegments(meter.tempoMap, state.bpm, meter.timeSignature);
+    if (segs.length > 1) {
+      return secondsToSixteenth(sixteenthToSeconds(state.anchorStep, segs) + (serverNowMs - state.anchorServerMs) / 1000, segs);
+    }
+  }
   return state.anchorStep + (serverNowMs - state.anchorServerMs) / msPerStep(state.bpm);
 }
 
@@ -60,13 +78,14 @@ export function parseSharedClock(raw: unknown): SharedClockState | null {
 export function reanchorSharedClock(
   prev: SharedClockState | null,
   next: { playing: boolean; bpm: number; stepCount: 16 | 32; serverNowMs: number; epoch: number; restart?: boolean },
+  meter?: SharedClockMeter,
 ): SharedClockState {
   const keep = prev && prev.playing && next.playing && !next.restart;
   return {
     playing: next.playing,
     bpm: next.bpm,
     anchorServerMs: next.serverNowMs,
-    anchorStep: keep ? sharedClockPosition(prev, next.serverNowMs) : 0,
+    anchorStep: keep ? sharedClockPosition(prev, next.serverNowMs, meter) : 0,
     stepCount: next.stepCount,
     epoch: next.epoch,
   };
@@ -84,13 +103,14 @@ export function buildFollowMessage(
   serverOffsetMs: number,
   contextFrame: number,
   clickDelayMs = 0,
+  meter?: SharedClockMeter,
 ): { type: 'follow-transport'; playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number } {
   return {
     type: 'follow-transport',
     playing: state.playing,
     bpm: state.bpm,
     stepCount: state.stepCount,
-    followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs) - (Number.isFinite(clickDelayMs) ? Math.max(0, clickDelayMs) : 0)),
+    followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs) - (Number.isFinite(clickDelayMs) ? Math.max(0, clickDelayMs) : 0), meter),
     followFrame: Math.round(contextFrame),
     transportEpoch: state.epoch,
   };

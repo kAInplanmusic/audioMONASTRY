@@ -135,7 +135,18 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
-import { buildFollowMessage, reanchorSharedClock, type SharedClockState } from '../core/audio/live/sharedTransportClock';
+import { buildFollowMessage, reanchorSharedClock, type SharedClockMeter, type SharedClockState } from '../core/audio/live/sharedTransportClock';
+
+/**
+ * TODO 2.6 I4: Tempo-Map + Taktart der Session für die gemeinsame Phase. Die
+ * UI (MetronomeControl) setzt den Leser; ohne ihn konstantes Tempo. Keine
+ * statische Abhängigkeit der Engine vom Session-Stand.
+ */
+let clockMeterReader: (() => SharedClockMeter) | null = null;
+export function setProjectClockMeterReader(reader: (() => SharedClockMeter) | null): void { clockMeterReader = reader; }
+function projectClockMeter(): SharedClockMeter | undefined {
+  return clockMeterReader?.() ?? undefined;
+}
 import { mainClickAlign, type ClickAlignment } from '../core/audio/live/followClickAlign';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
@@ -267,6 +278,8 @@ class AudioEngine {
    * `null`, solange der Transport steht oder der erste Step noch nicht kam.
    */
   private captureTransportStartSec: number | null = null;
+  /** TODO 2.6 I4: Takt 1 (hörbarer Frame des ersten Step 0) in Kontext-Sekunden, sonst null. */
+  public get transportStartSeconds(): number | null { return this.captureTransportStartSec; }
   /** Worklet-Frame des Transport-Starts (Anzeige/Tests), sonst null. */
   private captureTransportStartFrame: number | null = null;
 
@@ -306,7 +319,7 @@ class AudioEngine {
     this.sharedClock = reanchorSharedClock(this.sharedClock, {
       playing, bpm: Tone.Transport.bpm.value, stepCount: this.stepCount === 32 ? 32 : 16,
       serverNowMs, epoch: this.sharedClockEpoch, restart,
-    });
+    }, projectClockMeter());
     try { this.sharedClockBridge.publish(this.sharedClock); } catch { /* Session nicht verbunden */ }
   }
 
@@ -334,7 +347,7 @@ class AudioEngine {
       const now = performance.now();
       const align = mainClickAlign.current(now);
       this.followClickAlignment = align;
-      this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, now, this.sharedClockBridge?.serverOffsetMs() ?? 0, frame, align.delayMs));
+      this.v2LiveSink.followTransport(buildFollowMessage(this.followedClock, now, this.sharedClockBridge?.serverOffsetMs() ?? 0, frame, align.delayMs, projectClockMeter()));
     };
     if (this.v2LiveSink.isConnected) send();
     else void this.connectV2LiveOutput().then((ok) => { if (ok) send(); });

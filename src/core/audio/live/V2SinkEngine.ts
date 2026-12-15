@@ -69,7 +69,14 @@ export interface V2SinkMessage {
     /** TODO 2.6 I2: Count-in scharf schalten/abbrechen (Main → Worklet), Schlag/Start (Worklet → Main). */
     | 'count-in'
     /** TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter). */
-    | 'follow-transport';
+    | 'follow-transport'
+    /** TODO 2.6 I4: Tempo-Map (Wechsel als absolute 16tel-Positionen). */
+    | 'tempo-map';
+  tempoCount?: number;
+  tempoStarts?: number[];
+  tempoBpms?: number[];
+  tempoNums?: number[];
+  tempoDens?: number[];
   /** TODO 2.6 I1: Folger-Position (absolute 16tel) am Kontext-Frame `followFrame`. */
   followPosition?: number;
   followFrame?: number;

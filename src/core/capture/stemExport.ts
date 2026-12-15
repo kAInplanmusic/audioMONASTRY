@@ -40,6 +40,8 @@ export function stemChannelName(index: number): string {
 
 const isSilent = (ch: readonly Float32Array[]): boolean => ch.every((c) => c.every((v) => v === 0));
 
+import { sanitizeTempoMap, tempoChangesInWindow, tempoSegments, type TempoChange } from '../audio/live/meter';
+
 export interface StemExportInput {
   data: StemCaptureData & { sampleRate: number };
   format: StemRecordFormat;
@@ -52,6 +54,10 @@ export interface StemExportInput {
   skipSilent?: boolean;
   /** Aufgezeichnete Eingaben im Aufnahmefenster (AudioContext-Sekunden) → MIDI. */
   events?: readonly CaptureEvent[];
+  /** TODO 2.6 I4: Tempo-Map des Projekts (Session); leer = konstantes Tempo. */
+  tempoMap?: readonly TempoChange[] | null;
+  /** TODO 2.6 I4: Takt 1 (Transport-Start) in derselben Uhr wie `data.startFrame / sampleRate`. */
+  transportStartSec?: number | null;
 }
 
 export interface StemExportResult {
@@ -86,7 +92,16 @@ export function buildStemExport(input: StemExportInput): StemExportResult | null
   if (stems.length === 0) return null;
   const wav = stemWavFormat(input.format);
   const bpm = input.bpm ?? null;
+  // TODO 2.6 I4: Wechsel im Aufnahmefenster, nur mit bekanntem Takt-1-Anker.
+  const map = sanitizeTempoMap(input.tempoMap ?? []);
+  const startSecW = data.startFrame / data.sampleRate;
+  const ts = input.timeSignature;
+  const tempoChanges = map.length > 0 && typeof bpm === 'number' && bpm > 0 && typeof input.transportStartSec === 'number' && Number.isFinite(input.transportStartSec)
+    ? tempoChangesInWindow(tempoSegments(map, bpm, ts ? { numerator: ts[0], denominator: ts[1] } : '4/4'), input.transportStartSec, startSecW, startSecW + data.frames / data.sampleRate)
+    : null;
   const pkg = buildStemPackage({
+    tempoChanges,
+    projectTempoMap: map.length > 0 ? map : null,
     stems,
     sampleRate: data.sampleRate,
     format: wav.format,
@@ -102,7 +117,7 @@ export function buildStemExport(input: StemExportInput): StemExportResult | null
     midiNotes = midi.length;
     const json = pkg.files.findIndex((f) => f.fileName.endsWith('.json'));
     const base = json >= 0 ? pkg.files[json].fileName.replace(/\.json$/, '') : 'audioMONASTRY-stems';
-    const smf = buildSmf({ bpm: pkg.manifest.bpm, timeSignature: pkg.manifest.timeSignature, events: midi });
+    const smf = buildSmf({ bpm: pkg.manifest.bpm, timeSignature: pkg.manifest.timeSignature, events: midi, tempoChanges });
     pkg.files.push({ fileName: `${base}.mid`, blob: new Blob([smf], { type: 'audio/midi' }) });
   }
   return { pkg, flacOnDownload: wav.substituted, midiNotes };

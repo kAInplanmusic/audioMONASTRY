@@ -6,7 +6,7 @@
  * worklet-tauglich. Ungültige Werte → 4/4 (über `timeSignatureParts`).
  * Bei 4/4 liefern alle Helfer exakt die bisherigen 4/4-Werte.
  */
-import { clickGroupSize, timeSignatureParts } from './V2Metronome';
+import { clickGroupSize, sanitizeTimeSignature, timeSignatureParts, type TimeSignature } from './V2Metronome';
 
 /** Viertel je gezählter Einheit: x/4 → 1, x/8 → 0,5. */
 export function beatUnitQuarters(timeSignature: unknown): number {
@@ -57,4 +57,159 @@ export function smfClocksPerClick(timeSignature: unknown): number {
 export function timeSignatureTuple(timeSignature: unknown): [number, number] {
   const p = timeSignatureParts(timeSignature);
   return [p.numerator, p.denominator];
+}
+
+// ---------------------------------------------------------------------------
+// TODO 2.6 I4: Tempo-Map (Tempo- und Taktartwechsel an Taktpositionen).
+//
+// Gespeichert im mixerMONK-Stand (`desk.tempoMap`, nur der Halter schreibt).
+// Ein Eintrag gilt ab dem Anfang seines Takts (1-basiert, ≥ 2); Takt 1 hat
+// immer Projekt-BPM und `desk.timeSig`. Taktlängen sind ganze 16tel (16, 12,
+// 12, 20, 14), jeder Wechsel liegt damit exakt auf einer 16tel-Grenze des
+// Transports. Leere Map = bisheriges Verhalten (konstantes Tempo, eine Taktart).
+// ---------------------------------------------------------------------------
+
+export interface TempoChange {
+  /** 1-basierter Takt, ab dessen Anfang der Wechsel gilt (≥ 2). */
+  bar: number;
+  bpm: number;
+  timeSig: TimeSignature;
+}
+
+/** Feste Tabellengröße im Audio-Thread (vorallokiert). */
+export const MAX_TEMPO_CHANGES = 32;
+export const TEMPO_MAP_MAX_BAR = 9999;
+const clampBpm = (v: number): number => Math.min(300, Math.max(30, v));
+
+/** Ungültige Einträge fallen weg; sortiert, je Takt der letzte Eintrag, höchstens 32. */
+export function sanitizeTempoMap(raw: unknown): TempoChange[] {
+  if (!Array.isArray(raw)) return [];
+  const byBar = new Map<number, TempoChange>();
+  for (const e of raw) {
+    if (!e || typeof e !== 'object') continue;
+    const r = e as { bar?: unknown; bpm?: unknown; timeSig?: unknown };
+    if (typeof r.bar !== 'number' || !Number.isInteger(r.bar) || r.bar < 2 || r.bar > TEMPO_MAP_MAX_BAR) continue;
+    if (typeof r.bpm !== 'number' || !Number.isFinite(r.bpm)) continue;
+    byBar.set(r.bar, { bar: r.bar, bpm: clampBpm(r.bpm), timeSig: sanitizeTimeSignature(r.timeSig) });
+  }
+  return [...byBar.values()].sort((a, b) => a.bar - b.bar).slice(0, MAX_TEMPO_CHANGES);
+}
+
+export interface TempoSegment {
+  bar: number;
+  /** Absolute 16tel-Position des Segmentanfangs (Transport-Step 0 = Takt 1). */
+  startSixteenth: number;
+  /** Sekunden ab Takt 1 bis zum Segmentanfang. */
+  startSeconds: number;
+  bpm: number;
+  timeSig: TimeSignature;
+}
+
+const secondsPerSixteenth = (bpm: number): number => 15 / clampBpm(Number.isFinite(bpm) && bpm > 0 ? bpm : 120);
+
+/** Segmente ab Takt 1 (Segment 0 = Projekt-BPM/-Taktart). */
+export function tempoSegments(map: readonly TempoChange[] | null | undefined, baseBpm: number, baseTimeSig: unknown): TempoSegment[] {
+  const segs: TempoSegment[] = [{ bar: 1, startSixteenth: 0, startSeconds: 0, bpm: Number.isFinite(baseBpm) && baseBpm > 0 ? baseBpm : 120, timeSig: sanitizeTimeSignature(baseTimeSig) }];
+  for (const c of sanitizeTempoMap(map ?? [])) {
+    const prev = segs[segs.length - 1];
+    const len16 = (c.bar - prev.bar) * barLengthSixteenths(prev.timeSig);
+    segs.push({
+      bar: c.bar,
+      startSixteenth: prev.startSixteenth + len16,
+      startSeconds: prev.startSeconds + len16 * secondsPerSixteenth(prev.bpm),
+      bpm: c.bpm,
+      timeSig: c.timeSig,
+    });
+  }
+  return segs;
+}
+
+function segmentAtSixteenth(pos: number, segs: readonly TempoSegment[]): TempoSegment {
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].startSixteenth <= pos; i++) s = segs[i];
+  return s;
+}
+
+/** Absolute 16tel-Position des Anfangs von Takt `bar` (1-basiert). */
+export function barStartSixteenth(bar: number, segs: readonly TempoSegment[]): number {
+  const b = Math.max(1, Math.floor(bar));
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].bar <= b; i++) s = segs[i];
+  return s.startSixteenth + (b - s.bar) * barLengthSixteenths(s.timeSig);
+}
+
+export function sixteenthToSeconds(pos: number, segs: readonly TempoSegment[]): number {
+  const s = segmentAtSixteenth(pos, segs);
+  return s.startSeconds + (pos - s.startSixteenth) * secondsPerSixteenth(s.bpm);
+}
+
+export function secondsToSixteenth(sec: number, segs: readonly TempoSegment[]): number {
+  let s = segs[0];
+  for (let i = 1; i < segs.length && segs[i].startSeconds <= sec; i++) s = segs[i];
+  return s.startSixteenth + (sec - s.startSeconds) / secondsPerSixteenth(s.bpm);
+}
+
+/** Sekunden ab Takt 1 bis zum Anfang von Takt `bar`. */
+export function barStartSeconds(bar: number, segs: readonly TempoSegment[]): number {
+  return sixteenthToSeconds(barStartSixteenth(bar, segs), segs);
+}
+
+/** 16tel-Position → Takt/Zählzeit über die Map (ohne Wechsel = `stepToBarCount`). */
+export function sixteenthToBarCount(pos: number, segs: readonly TempoSegment[]): { bar: number; beat: number } {
+  const p = Math.max(0, pos);
+  const s = segmentAtSixteenth(p, segs);
+  const r = stepToBarCount(p - s.startSixteenth, s.timeSig);
+  return { bar: r.bar + s.bar - 1, beat: r.beat };
+}
+
+/** Sekunden ab Takt 1 → Takt/Zählzeit (ganzzahlig, 1-basiert) mit gültigem Tempo/Taktart. */
+export function positionAtSeconds(sec: number, segs: readonly TempoSegment[]): { bar: number; beat: number; bpm: number; timeSig: TimeSignature } {
+  const pos = secondsToSixteenth(Math.max(0, sec), segs);
+  const s = segmentAtSixteenth(pos + 1e-9, segs);
+  const r = sixteenthToBarCount(pos + 1e-9, segs);
+  return { bar: r.bar, beat: Math.floor(r.beat), bpm: s.bpm, timeSig: s.timeSig };
+}
+
+/** Takte → Millisekunden bei konstantem Tempo in der Taktart (Drop-Längen u. ä.). */
+export function barsToMsAt(bars: number, bpm: number, timeSignature: unknown = '4/4'): number {
+  return bars * barSecondsAt(bpm, timeSignature) * 1000;
+}
+
+/**
+ * Nachricht für den Audio-Thread (`tempo-map`): nur die Wechsel (Segment 0
+ * folgt live dem Transport-BPM). Der Prozessor kopiert sie im Message-Handler
+ * in vorallokierte Tabellen; `process()` allokiert nichts.
+ */
+export function tempoMapMessage(map: readonly TempoChange[] | null | undefined, baseTimeSig: unknown): {
+  type: 'tempo-map'; tempoCount: number; tempoStarts: number[]; tempoBpms: number[]; tempoNums: number[]; tempoDens: number[];
+} {
+  const segs = tempoSegments(map, 120, baseTimeSig).slice(1);
+  return {
+    type: 'tempo-map',
+    tempoCount: segs.length,
+    tempoStarts: segs.map((s) => s.startSixteenth),
+    tempoBpms: segs.map((s) => s.bpm),
+    tempoNums: segs.map((s) => timeSignatureParts(s.timeSig).numerator),
+    tempoDens: segs.map((s) => timeSignatureParts(s.timeSig).denominator),
+  };
+}
+
+/**
+ * Tempo-/Taktartwechsel in einem Exportfenster (Sekunden in derselben Uhr wie
+ * `transportStartSec` = Takt 1). Erster Eintrag: zum Fensteranfang gültiges
+ * Tempo bei Zeit 0; danach jeder Wechsel innerhalb des Fensters, Zeit relativ
+ * zum Fensteranfang.
+ */
+export function tempoChangesInWindow(
+  segs: readonly TempoSegment[], transportStartSec: number, windowStartSec: number, windowEndSec: number,
+): { time: number; bpm: number; timeSignature: [number, number] }[] {
+  const rel = windowStartSec - transportStartSec;
+  let first = segs[0];
+  for (let i = 1; i < segs.length && segs[i].startSeconds <= rel; i++) first = segs[i];
+  const out = [{ time: 0, bpm: first.bpm, timeSignature: timeSignatureTuple(first.timeSig) }];
+  for (const s of segs) {
+    const t = s.startSeconds - rel;
+    if (s.startSeconds > rel && t < windowEndSec - windowStartSec) out.push({ time: t, bpm: s.bpm, timeSignature: timeSignatureTuple(s.timeSig) });
+  }
+  return out;
 }
