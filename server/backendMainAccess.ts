@@ -54,7 +54,9 @@ export function attachBackendMainAccess(io: Server, options: {
       try {
         if (await options.authorizeMonitor(p.userId) !== true) return false;
       } catch { return false; }
-      return joined(p) && (!options.confirmAuthority || options.confirmAuthority(p) === true);
+      // confirmAuthority is the plugin-scoped (contributor) fence; a monitor ticket has
+      // no plugin, its authority is the mixer/master holder check right above.
+      return joined(p);
     }
     if (p.role !== 'contributor') return true;
     if (!p.plugin || resolveCanonicalPluginId(p.plugin) !== p.plugin) return false;

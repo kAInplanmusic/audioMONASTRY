@@ -41,6 +41,27 @@ describe('backend main monitor authorization', () => {
     access.close();
   });
 
+  it('admits the holder even with the production plugin-scoped confirmAuthority fence', async () => {
+    const runtime = createSessionRuntime();
+    const io = new EventEmitter();
+    const access = attachBackendMainAccess(io as unknown as Server, {
+      resolveLockOwner: id => runtime.resolveLockOwner(id),
+      authorizeMonitor: async userId => (await runtime.resolveLockOwner('mixer')) === userId
+        || (await runtime.resolveLockOwner('master')) === userId,
+      // Mirrors server.ts: without a plugin the contributor fence answers false.
+      confirmAuthority: principal => Boolean(principal.plugin) && runtime.session.lockOwner(principal.plugin!) === principal.userId,
+    });
+    const socket = new FakeSocket(); io.emit('connection', socket);
+    await runtime.acquirePluginLock('mixer', 'listener');
+    const ticket = await issue(socket, 'monitor');
+    expect(ticket.ok).toBe(true);
+    const principal = access.authenticate(request(ticket.ticket)) as MainTicketPrincipal;
+    expect(await access.authorize({ principal, session: 'studio-session', role: 'monitor' })).toBe(true);
+    await runtime.releasePluginLock('mixer', 'listener');
+    expect(await access.authorize({ principal, session: 'studio-session', role: 'monitor' })).toBe(false);
+    access.close();
+  });
+
   it('revalidates the monitor authority after a holder change', async () => {
     const runtime = createSessionRuntime();
     const io = new EventEmitter();
