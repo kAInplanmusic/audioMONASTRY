@@ -4,8 +4,8 @@ import { usePluginState } from '../hooks/usePluginState';
 import { useProject } from '../context/ProjectContext';
 import { useSamples } from '../context/SampleContext';
 import { audioEngine } from '../utils/audioEngine';
-import { storageGetJson, storageSetJson } from '../utils/storage';
-import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { flushPluginSettings, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { SpatialCluster, spatialAdapter } from '../audio/spatial/node';
 import { SpatialXYRoomController } from './spatial/SpatialXYRoomController';
 import { SpatialClubSetup } from './spatial/SpatialClubSetup';
@@ -38,7 +38,6 @@ import {
  * bestehende audioEngine (Legacy-Audio-Pfad, Adapter-Rollout).
  */
 
-const SNAPSHOT_KEY = 'spatialmonk-scene-snapshot';
 const SOURCE_COLORS = ['#f43f5e', '#f97316', '#fbbf24', '#34d399', '#22d3ee', '#3b82f6', '#a855f7', '#ec4899'];
 
 interface Metrics {
@@ -81,7 +80,6 @@ export const SpatialScene = React.memo(function SpatialScene() {
   const [stemPick, setStemPick] = useState('');
 
   const clusterRef = useRef<SpatialCluster | null>(null);
-  const lastSnapshotRef = useRef<SpatialSceneState>(cloneScene(scene));
   /** Master-Stream-Taps je Spatial-Quelle (from = Master-Bus, to = Worklet-Eingang). */
   const masterTapRef = useRef<Map<number, { from: AudioNode; to: AudioNode }>>(new Map());
   /** Monoton steigende Quell-IDs für Übernahmen (auch bei Stem-Batch). */
@@ -353,22 +351,36 @@ export const SpatialScene = React.memo(function SpatialScene() {
     setStatus(wasmOk ? 'WASM-FFT-HRTF aktiv (high)' : 'WASM nicht verfügbar – JS-FIR-Kernel aktiv');
   }, []);
 
-  const snapshot = useCallback(() => {
-    lastSnapshotRef.current = cloneScene(scene);
-    storageSetJson(SNAPSHOT_KEY, scene);
-    setStatus('Snapshot gespeichert');
-  }, [scene]);
+  // Paket H: Undo/Redo über den gemeinsamen Server-Verlauf (Halter oder
+  // gültige Delegation, Server prüft). Das Ergebnis kommt als normales
+  // Settings-Update zurück und wird unten live übernommen.
+  const undo = useCallback(() => { flushPluginSettings('spatial'); webRTCManager.sendPluginUndo('spatial'); }, []);
+  const redo = useCallback(() => { flushPluginSettings('spatial'); webRTCManager.sendPluginRedo('spatial'); }, []);
 
-  const undo = useCallback(() => {
-    const saved = lastSnapshotRef.current ?? storageGetJson<SpatialSceneState>(SNAPSHOT_KEY);
-    if (!saved?.sources) return;
-    masterTapRef.current.forEach((tap) => { try { tap.from.disconnect(tap.to); } catch { /* noop */ } });
-    masterTapRef.current.clear();
-    resetSpatialAssignments();
-    setScene(cloneScene(saved));
-    setSelectedId(null);
-    setStatus('Snapshot wiederhergestellt');
-  }, [resetSpatialAssignments]);
+  // Offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation, anderer
+  // Halter). Engine-Abgleich wie beim Preset-Laden; das Zurückschreiben des
+  // übernommenen Stands verwirft der Store als unverändert (kein Echo).
+  const applyRemoteScene = useCallback((next: SpatialSceneState) => {
+    if (next?.version !== 'spatialMONK-v1' || !Array.isArray(next.sources)) return;
+    const copy = cloneScene(next);
+    const keep = new Set(copy.sources.map((s) => s.id));
+    masterTapRef.current.forEach((tap, id) => {
+      if (keep.has(id)) return;
+      try { tap.from.disconnect(tap.to); } catch { /* noop */ }
+      masterTapRef.current.delete(id);
+    });
+    const cluster = clusterRef.current;
+    if (cluster) {
+      cluster.reset();
+      cluster.setGlobal(copy.global.quality, copy.global.listenerRot, copy.global.masterGain);
+      copy.sources.forEach((s) => cluster.addSource(s));
+    }
+    copy.sources.forEach((s) => syncLegacy(s));
+    setScene(copy);
+    setListenerRot(copy.global.listenerRot);
+    setSelectedId((id) => (id !== null && keep.has(id) ? id : copy.sources[0]?.id ?? null));
+  }, [syncLegacy]);
+  useLivePluginSettings<SpatialSceneState>('spatial', applyRemoteScene);
 
   const exportScene = useCallback(() => {
     const json = JSON.stringify(scene, null, 2);
@@ -439,8 +451,8 @@ export const SpatialScene = React.memo(function SpatialScene() {
           </select>
         </div>
         <div className="am-sptrow">
-          <button type="button" className="am-tg" onClick={snapshot} title="Snapshot speichern">SNAP</button>
-          <button type="button" className="am-tg" onClick={undo} title="Snapshot wiederherstellen">UNDO</button>
+          <button type="button" className="am-tg" onClick={undo} disabled={lockedByOther} title="Letzten Schritt rückgängig (gemeinsamer Verlauf)">UNDO</button>
+          <button type="button" className="am-tg" onClick={redo} disabled={lockedByOther} title="Schritt wiederholen (gemeinsamer Verlauf)">REDO</button>
           <button type="button" className="am-tg" onClick={exportScene} title="Scene-JSON in die Zwischenablage kopieren">JSON</button>
         </div>
         <div className="am-sptcpu" title={`CPU-Schätzung ${cpuPct}% · ${metrics.activeSources} Quellen`}>

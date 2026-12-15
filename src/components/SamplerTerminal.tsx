@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useSamples } from '../context/SampleContext';
 import { audioEngine } from '../utils/audioEngine';
@@ -12,6 +13,7 @@ import {
   firstFreePad,
   padTrack,
   padsFromSettings,
+  applyPadsTuning,
   padsToSettings,
   updateBankPad,
   type PadsByBank,
@@ -49,11 +51,36 @@ export const SamplerTerminal = React.memo(() => {
   const [quantize, setQuantize] = useState(typeof saved?.quantize === 'boolean' ? saved.quantize : true);
   const [seqCount, setSeqCount] = useState<16 | 32>(saved?.seqCount === 32 ? 32 : 16);
   const [bank, setBank] = useState<SamplerBank>(saved?.bank === 'B' ? 'B' : 'A');
+  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
+  // anderer Halter). Muster/Regler gehen in den Zustand, aus dem der
+  // Sequencer-Schritt die Pads auslöst (Engine-Abgleich beim nächsten Step);
+  // Pad-Klänge bleiben. Der übernommene Stand wird nicht zurückgeschrieben.
+  const appliedRef = useRef<string | null>(null);
+  useLivePluginSettings<{ pads?: unknown; seqs?: unknown; stepPitches?: unknown; quantize?: unknown; seqCount?: unknown; bank?: unknown }>('syntisampler', (s) => {
+    const nextPads = applyPadsTuning(padsByBankRef.current, s.pads);
+    const nextSeqs = s.seqs && typeof s.seqs === 'object' ? s.seqs as Record<string, boolean[]> : {};
+    const nextPitches = s.stepPitches && typeof s.stepPitches === 'object' ? s.stepPitches as Record<string, Record<number, number>> : {};
+    const nextQuantize = typeof s.quantize === 'boolean' ? s.quantize : true;
+    const nextCount: 16 | 32 = s.seqCount === 32 ? 32 : 16;
+    const nextBank: SamplerBank = s.bank === 'B' ? 'B' : 'A';
+    appliedRef.current = JSON.stringify({ pads: padsToSettings(nextPads), seqs: nextSeqs, stepPitches: nextPitches, quantize: nextQuantize, seqCount: nextCount, bank: nextBank });
+    setPadsByBank(nextPads);
+    setSeqs(nextSeqs);
+    setStepPitches(nextPitches);
+    setQuantize(nextQuantize);
+    setSeqCount(nextCount);
+    if (nextBank !== bankRef.current) setSel(null);
+    setBank(nextBank);
+  }, { section: 'sampler' });
+  const padsByBankRef = useRef(padsByBank);
+  padsByBankRef.current = padsByBank;
+  const bankRef = useRef(bank);
+  bankRef.current = bank;
   useEffect(() => {
-    writePluginSettings('syntisampler', {
-      pads: padsToSettings(padsByBank),
-      seqs, stepPitches, quantize, seqCount, bank,
-    }, { section: 'sampler' });
+    const settings = { pads: padsToSettings(padsByBank), seqs, stepPitches, quantize, seqCount, bank };
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('syntisampler', settings, { section: 'sampler' });
   }, [padsByBank, seqs, stepPitches, quantize, seqCount, bank]);
 
   const pads = padsByBank[bank];

@@ -149,6 +149,29 @@ export function padsFromSettings(saved: unknown): PadsByBank {
   return base;
 }
 
+/**
+ * H1: übernommenen Session-Stand (nur Regler) live auf die vorhandenen Pads
+ * legen. Pad-Klänge (`filled`, URL) bleiben unberührt – sie sind kein Teil des
+ * Session-Stands. Unveränderte Pads bleiben referenzgleich.
+ */
+export function applyPadsTuning(state: PadsByBank, saved: unknown): PadsByBank {
+  const lists: Partial<Record<SamplerBank, unknown>> = Array.isArray(saved) ? { A: saved } : isRecord(saved) ? { A: saved.A, B: saved.B } : {};
+  let changed = false;
+  const next = { ...state };
+  (['A', 'B'] as const).forEach((bank) => {
+    const list = lists[bank];
+    if (!Array.isArray(list)) return;
+    const pads = state[bank].map((p, i) => {
+      const t = mergeTuning(p, list[i]);
+      if (t.slice === p.slice && t.loop === p.loop && t.reverse === p.reverse && t.pitch === p.pitch) return p;
+      changed = true;
+      return { ...p, ...t };
+    });
+    next[bank] = pads;
+  });
+  return changed ? next : state;
+}
+
 /** Persistierbarer Stand: nur Regler je Bank (16 Einträge je Bank). */
 export function padsToSettings(state: PadsByBank): PadsTuning {
   const tuning = (pads: readonly SamplerPad[]): PadTuning[] =>

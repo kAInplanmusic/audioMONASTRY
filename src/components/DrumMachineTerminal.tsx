@@ -7,6 +7,7 @@ import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { isTrustedMediaUrl } from '../utils/mediaUrlGuard';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { SampleModuleWrapper } from './SampleModuleWrapper';
 import { DRUM_KITS } from '../data/drumKits';
 import { useMIDI } from '../hooks/useMIDI';
@@ -114,11 +115,35 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     audioEngine.setDrumKit(activeKit);
   }, [activeKit]);
 
+  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
+  // anderer Halter). Kit-Wechsel geht an die Engine; Muster und Step-Samples
+  // liest der Step-Loop aus dem Zustand. Kein Zurückschreiben (kein Echo).
+  const appliedRef = useRef<string | null>(null);
+  const activeKitRef = useRef(activeKit);
+  activeKitRef.current = activeKit;
+  useLivePluginSettings<{ kit?: unknown; patterns?: unknown; stepSamples?: unknown }>('drumsampler', (s) => {
+    const kit = typeof s.kit === 'string' && DRUM_KITS.some((k) => k.id === s.kit) ? s.kit : activeKitRef.current;
+    const nextPatterns = s.patterns && typeof s.patterns === 'object' && !Array.isArray(s.patterns) ? s.patterns as Record<string, boolean[]> : {};
+    const nextSamples = s.stepSamples && typeof s.stepSamples === 'object' && !Array.isArray(s.stepSamples) ? s.stepSamples as Record<string, Record<number, AudioSample>> : {};
+    appliedRef.current = JSON.stringify({ kit, patterns: nextPatterns, stepSamples: nextSamples });
+    if (kit !== activeKitRef.current) {
+      setActiveKit(kit);
+      audioEngine.setDrumKit(kit);
+      const def = DRUM_KITS.find((k) => k.id === kit);
+      setSelectedSoundId((cur) => (def?.sounds.some((x) => x.id === cur) ? cur : def?.sounds[0]?.id ?? ''));
+    }
+    setPatterns(nextPatterns);
+    setStepSamples(nextSamples);
+  });
+
   // Persistenz speichern.
   useEffect(() => {
     // NOSONAR: lokaler, JSON-serialisierter App-State; wird nicht als HTML gerendert
     // Beständige Plugins: Stand an die Session (der nächste Halter startet damit).
-    writePluginSettings('drumsampler', { kit: activeKit, patterns, stepSamples });
+    const settings = { kit: activeKit, patterns, stepSamples };
+    if (JSON.stringify(settings) === appliedRef.current) return;
+    appliedRef.current = null;
+    writePluginSettings('drumsampler', settings);
   }, [activeKit, patterns, stepSamples]);
 
   // MOA-Kommando: sichtbare Zufalls-Patterns für das aktive Kit.

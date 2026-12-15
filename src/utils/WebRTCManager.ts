@@ -1364,6 +1364,11 @@ class WebRTCManager {
     this.socket?.emit('plugin-undo', { pluginId, delegationGeneration: this.delegationExecution.get(pluginId)?.generationId });
   }
 
+  /** H4: Beginn/Ende einer Zieh-Geste – der Server fasst sie zu genau einem Undo-Schritt zusammen. */
+  public sendPluginUndoGesture(pluginId: string, phase: 'begin' | 'end'): void {
+    this.socket?.emit('plugin-undo-gesture', { pluginId, phase, delegationGeneration: this.delegationExecution.get(pluginId)?.generationId });
+  }
+
   /** Sendet Redo-Anfrage für ein Plugin an den Server. */
   public sendPluginRedo(pluginId: string): void {
     this.socket?.emit('plugin-redo', { pluginId, delegationGeneration: this.delegationExecution.get(pluginId)?.generationId });
