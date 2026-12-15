@@ -5,6 +5,8 @@ import { AUTOMATION_SECTION, mergeCapturedLane, numericParameterPaths, parameter
 import { AutomationReceiveRamp } from '../src/core/automation/receiveSmoothing';
 import type { SharedClockState } from '../src/core/audio/live/sharedTransportClock';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const channel = (fader: number) => ({ trim: 0, filter: 0, send: 0, pan: 0, fader, mute: false, xf: 'T' });
 const desk = (faders: number[]) => ({ desk: { channels: faders.map(channel), xfd: 0.5 } });
@@ -96,7 +98,7 @@ describe('J4 Backend-Main-Rampen', () => {
   };
 
   it('spatial pan/width und sendSpatial ohne Blocksprung', () => {
-    const p = new BackendMainProcessors(48000);
+    const p = withLimiterOff(new BackendMainProcessors(48000));
     const snap = (pan: number, send: number) => ({ mixer: on({ sources: { song: { sendSpatial: send } } }), spatial: on({ pan, width: 1 }) });
     const a = Float32Array.from(p.process(block(480), snap(0, 0)));
     const b = Float32Array.from(p.process(block(480), snap(1, 1)));
@@ -107,7 +109,7 @@ describe('J4 Backend-Main-Rampen', () => {
   });
 
   it('DSP-Cutoff gleitet log. statt Blockstufe', () => {
-    const p = new BackendMainProcessors(48000);
+    const p = withLimiterOff(new BackendMainProcessors(48000));
     const input = (off: number) => new Map([['song', Float32Array.from({ length: 960 }, (_, i) => Math.sin(2 * Math.PI * 3000 * (off + Math.floor(i / 2)) / 48000) * 0.3)]]);
     const snap = (cutoff: number) => ({ dsp: on({ depth: 0.01, cutoff, drive: 0 }) });
     p.process(input(0), snap(200));

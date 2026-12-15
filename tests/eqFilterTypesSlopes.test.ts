@@ -21,6 +21,8 @@ import { AudioPort } from '../src/core/audio/AudioGraph';
 import { ParametricEqNode } from '../src/core/audio/nodes/processingNodes';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { EqPluginAdapter, EQ_GAIN_PARAMS, EQ_SLOPE_PARAMS, EQ_TYPE_PARAMS } from '../src/plugins/adapters/EqPluginAdapter';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 
 const PROBE_GAINS = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 2.5, 5, -1];
@@ -63,7 +65,7 @@ function monitorHash(types?: unknown[], slopes?: number[], design?: string): str
 }
 
 function backendHash(extra: Record<string, unknown> = {}): string {
-  const proc = new BackendMainProcessors(96000);
+  const proc = withLimiterOff(new BackendMainProcessors(96000));
   const x = signal(9600);
   const parts: Float32Array[] = [];
   const snapshot = { eq: { active: true, parameters: { main: { bands: PROBE_GAINS, preampDb: PROBE_PREAMP, ...extra } }, epoch: 1 } };
@@ -305,7 +307,7 @@ function shapedMonitorDb(freq: number): number {
   return ratioDb(x, y, x.length / 2, x.length);
 }
 function shapedBackendDb(freq: number): number {
-  const proc = new BackendMainProcessors(BACKEND_SR);
+  const proc = withLimiterOff(new BackendMainProcessors(BACKEND_SR));
   const x = sine(freq, BACKEND_SR, BACKEND_SR);
   const out = new Float32Array(x.length * 2);
   const snapshot = { eq: { active: true, parameters: { main: { bands: SHAPED_GAINS, preampDb: 0, types: SHAPED_TYPES, slopes: SHAPED_SLOPES } }, epoch: 1 } };

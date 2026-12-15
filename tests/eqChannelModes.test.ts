@@ -14,6 +14,8 @@ import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
 import { EqPluginAdapter, EQ_CHANNEL_PARAMS, EQ_GAIN_PARAMS } from '../src/plugins/adapters/EqPluginAdapter';
 import { eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from '../src/components/eqCompare';
 import type { PluginState } from '../src/plugins/types';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const TOL_DB = 0.1;
 const BAND = 6;
@@ -50,7 +52,7 @@ function monitorRun(l: Float32Array, r: Float32Array, gains: number[], channels:
 }
 
 function backendRun(l: Float32Array, r: Float32Array, gains: number[], channels: EqChannelMode[] | undefined, sr = 96000): [Float32Array, Float32Array] {
-  const proc = new BackendMainProcessors(sr);
+  const proc = withLimiterOff(new BackendMainProcessors(sr));
   const packet = sr / 100;
   const main: Record<string, unknown> = { bands: gains };
   if (channels) main.channels = channels;
@@ -224,7 +226,7 @@ describe('C3 nur Halter schreibt Kanalmodi (Backend-Main aus eqMONK-Settings)', 
     expect(write('viewer', settings('right')).ok).toBe(false);
     expect((runtime.session.getPluginSettings('eq')?.settings.channels as string[])[BAND]).toBe('left');
     const sr = 48000;
-    const proc = new BackendMainProcessors(sr);
+    const proc = withLimiterOff(new BackendMainProcessors(sr));
     const [l, r] = stereoInput(sr, sr / 5);
     const oR = new Float32Array(l.length);
     const oL = new Float32Array(l.length);

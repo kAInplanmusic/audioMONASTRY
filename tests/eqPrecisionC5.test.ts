@@ -18,6 +18,8 @@ import { bandStageCoefficients, chainMagnitude, type EqBandParams } from '../sha
 import { ParametricEqNode } from '../src/core/audio/nodes/processingNodes';
 import { AudioPort } from '../src/core/audio/AudioGraph';
 import { BackendMainProcessors } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 type Port = { onmessage: ((e: { data: unknown }) => void) | null; postMessage: () => void };
 type Proc = { port: Port; process(i: Float32Array[][], o: Float32Array[][]): boolean };
@@ -103,7 +105,7 @@ function runNode(band: EqBandParams, sr: number, x: Float32Array): Float32Array 
 
 /** Backend-Main: eqMONK-Band 0 (40 Hz, SSOT-Frequenz) auf Glocke/Q 18 umgestellt. */
 function runBackend(band: EqBandParams, sr: number, x: Float32Array): Float32Array {
-  const proc = new BackendMainProcessors(sr);
+  const proc = withLimiterOff(new BackendMainProcessors(sr));
   const types = EQ_BANDS.map((b) => b.type); types[0] = band.type;
   const qs = EQ_BANDS.map((b) => b.q); qs[0] = band.q;
   const bandsDb = EQ_BANDS.map(() => 0); bandsDb[0] = band.gainDb;

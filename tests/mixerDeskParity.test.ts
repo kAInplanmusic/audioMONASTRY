@@ -7,7 +7,7 @@ import { V2_CHANNELS, V2StudioGraph } from '../src/core/audio/V2StudioGraph';
 import { MONITOR_MASTER_EQ_SPECS, V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { EQ_BANDS } from '../shared/eqBands';
 import { MasteringDynamics, masteringLookaheadSamples } from '../src/core/dsp/masteringDynamics';
-import { BACKEND_MAIN_LIMITER_DEFAULTS, BACKEND_MAIN_LIMITER_OFF } from '../src/core/dsp/backendMainLimiter';
+import { BACKEND_MAIN_LIMITER_DEFAULTS, BACKEND_MAIN_LIMITER_ON } from '../src/core/dsp/backendMainLimiter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
 
 // TODO 2.1: Jeder Kanalzug-Wert des Mixer-Halters erreicht Backend-Main und lokalen Monitor gleich.
@@ -137,8 +137,8 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     expect(LIMITER_DEFAULTS.releaseSec).toBe(BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec);
     expect(LIMITER_DEFAULTS.truePeak).toBe(true);
     const g = new V2MonitorGraph(SR, N);
-    // Default wie Backend: kein Limiter, kein Kompressor.
-    expect(g.masterMastering.backendLimiterSettings).toEqual({ ...BACKEND_MAIN_LIMITER_OFF });
+    // Default wie Backend (Betreiber 2026-12-15): Limiter an, −1 dBFS, kein Kompressor.
+    expect(g.masterMastering.backendLimiterSettings).toEqual({ ...BACKEND_MAIN_LIMITER_ON });
     g.setMasterLimiter(true, { limiter: { active: true } });
     expect(g.masterMastering.backendLimiterSettings).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
     // Frühere Monitor-Kompressor-Parameter ändern die Kette nicht mehr.
@@ -150,7 +150,9 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     const g = new V2MonitorGraph(SR, N);
     const from = (node: { inputs: Array<{ connections: Array<{ owner?: unknown }> }> }) => node.inputs[0].connections[0];
     expect(from(g.masterEq as never)).toBe(g.masterFx.outputs[0]);
-    expect(from(g.masterDynamics as never)).toBe(g.masterEq.outputs[0]);
+    // TODO 3.5 Lücke 4: Master-Gain sitzt wie im Backend zwischen EQ und Limiter.
+    expect(from(g.masterOutputGain as never)).toBe(g.masterEq.outputs[0]);
+    expect(from(g.masterDynamics as never)).toBe(g.masterOutputGain.outputs[0]);
     expect(from(g.masterMastering as never)).toBe(g.masterDynamics.outputs[0]);
     expect(from(g.masterDsp as never)).toBe(g.mainBus.outputs[0]);
   });
@@ -172,9 +174,19 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     expect(maxDiff(mon, be, 0)).toBe(0);
   });
 
-  it('Limiter aus, wenn `limiter.active` fehlt oder masterMONK inaktiv ist (Monitor nur um den festen Lookahead verzögert)', () => {
+  it('Default an: fehlendes `limiter.active` bzw. masterMONK OFF → Limiter aktiv, Monitor = Backend bitgleich', () => {
+    const ceiling = Math.pow(10, -1 / 20);
+    for (const [active, params] of [[true, {}], [false, { limiter: { active: false } }], [false, {}]] as const) {
+      const { mon, be } = renderBoth(LOUD, params, active);
+      expect(peakOf(be)).toBeLessThanOrEqual(ceiling + 1e-6);
+      expect(peakOf(mon)).toBeLessThanOrEqual(ceiling + 1e-6);
+      expect(maxDiff(mon, be, 0)).toBe(0);
+    }
+  });
+
+  it('Limiter nur bei ausdrücklich gespeichertem `active: false` aus (Monitor nur um den festen Lookahead verzögert)', () => {
     const L = masteringLookaheadSamples(SR);
-    for (const [active, params] of [[true, {}], [true, { limiter: { active: false } }], [false, { limiter: { active: true } }]] as const) {
+    for (const [active, params] of [[true, { limiter: { active: false } }]] as const) {
       const { mon, be } = renderBoth(LOUD, params, active);
       expect(peakOf(be)).toBeGreaterThan(1.5);
       expect(peakOf(mon)).toBeGreaterThan(1.5);

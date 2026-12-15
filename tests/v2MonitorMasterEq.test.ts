@@ -61,11 +61,13 @@ describe('TODO 2.4 A1 · 12-Band-Haupt-EQ im Monitor-Main-Weg', () => {
   });
 
   // TODO 3.5 (AGENTS.md #8): Reihenfolge wie Backend-Main – Makro 1/Build-up vor dem Haupt-EQ.
-  it('Kette folgt Backend-Main: mainBus → masterDsp …, masterFx → masterEq → masterDynamics', () => {
+  it('Kette folgt Backend-Main: mainBus → masterDsp …, masterFx → masterEq → Master-Gain → masterDynamics', () => {
     const graph = new V2MonitorGraph();
     expect(graph.mainBus.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDsp]);
     expect(graph.masterFx.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterEq]);
-    expect(graph.masterEq.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
+    // TODO 3.5 Lücke 4: Master-Gain wie Backend-Main zwischen EQ und Limiter-Stufe.
+    expect(graph.masterEq.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterOutputGain]);
+    expect(graph.masterOutputGain.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
   });
 
   it('bei 0 dB bitgleich zu einem nie gesetzten EQ und ohne Zusatzlatenz', () => {

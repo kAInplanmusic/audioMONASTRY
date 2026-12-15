@@ -264,6 +264,7 @@ export class V2LiveSink {
   /** mixerMONK: Sollzustand DJ-Kanal-EQ [low, mid, high] in dB (für frische Prozessoren). */
   private readonly channelEqs = new Map<V2Channel, [number, number, number]>();
   private sendMacro = 0;
+  private spatialReturn: { active: boolean; spatialPan: number; spatialWidth: number; sourceSends: number[] } | null = null;
   private sendEffect: { active: boolean; sourceSends?: number[]; [key: string]: unknown } | null = null;
   private readonly lastMuted = new Map<V2Channel, boolean>();
   private lastMasterGain: number | null = null;
@@ -447,6 +448,7 @@ export class V2LiveSink {
       }
       if (this.sendMacro !== 0) this.post({ type: 'send-macro', value: this.sendMacro });
       if (this.sendEffect) this.post({ type: 'send-effect', ...this.sendEffect });
+      if (this.spatialReturn) this.post({ type: 'spatial-return', ...this.spatialReturn });
       return true;
     } catch (e) {
       console.warn('[v2-sink] V2-Live-Sink nicht verfügbar – V2 bleibt offline.', e);
@@ -827,6 +829,12 @@ export class V2LiveSink {
     if (this.sendMacro === v && this.node) return true;
     this.sendMacro = v;
     return this.post({ type: 'send-macro', value: v });
+  }
+
+  /** TODO 3.5 Lücke 5: spatialMONK-Return wie Backend-Main (Stereo-Matrix pan/width). */
+  setSpatialReturn(active: boolean, pan: number, width: number, sourceSends: number[]): boolean {
+    this.spatialReturn = { active, spatialPan: pan, spatialWidth: width, sourceSends: [...sourceSends] };
+    return this.post({ type: 'spatial-return', ...this.spatialReturn });
   }
 
   /** TODO 2.1: effectMONK auf dem Send-Bus (gleiche Parameter wie Backend-Main). */

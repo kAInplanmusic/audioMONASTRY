@@ -39,6 +39,25 @@ export interface MonitorSendEffectState {
   sourceSends: number[];
 }
 
+export interface MonitorSpatialReturnState { active: boolean; pan: number; width: number; sourceSends: number[] }
+
+/**
+ * TODO 3.5 Lücke 5: Spatial-Return des Backend-Main im Monitor. Autorität wie
+ * `mainProcessorSnapshot` (spatialMONK-Halter PRO bzw. gültige Delegation), pan/width aus
+ * spatialMONK `backendMain`, Sends aus mixerMONK `backendMain.sources[id].sendSpatial`.
+ */
+export function monitorSpatialReturnState(input: { state: string | undefined; owner: string | null | undefined; delegation: { expiresAt: number } | null | undefined; spatialSettings: unknown; mixerSettings: unknown; now?: number }): MonitorSpatialReturnState {
+  const now = input.now ?? Date.now();
+  const delegated = input.state === 'AUTO_AI' && !input.owner && Boolean(input.delegation && input.delegation.expiresAt > now);
+  const active = mainProcessorActive('spatial', input.state, input.owner, delegated);
+  const p = rec(rec(input.spatialSettings).backendMain);
+  const num = (v: unknown, fb: number, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fb;
+  const sources = rec(rec(rec(input.mixerSettings).backendMain).sources);
+  const sourceSends = new Array<number>(8).fill(0);
+  for (const [id, ch] of Object.entries(SOURCE_CHANNEL_NUMBERS)) sourceSends[ch - 1] = num(rec(sources[id]).sendSpatial, 0, 0, 1);
+  return { active, pan: num(p.pan, 0, -1, 1), width: num(p.width, 1, 0, 2), sourceSends };
+}
+
 export function monitorSendEffectState(input: MonitorSendEffectInput): MonitorSendEffectState {
   const now = input.now ?? Date.now();
   const delegated = input.state === 'AUTO_AI' && !input.owner

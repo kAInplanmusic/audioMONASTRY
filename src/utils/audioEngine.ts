@@ -1,7 +1,7 @@
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { startRenderLoadProbe, type RenderLoadContext } from '../core/audio/renderLoadProbe';
 import type { StemCaptureData } from '../core/capture/stemCaptureRing';
-import { BUILD_UP_FX, BUILD_UP_RELEASE_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
+import { BUILD_UP_FX, BUILD_UP_REVERB, filterMacro, fxMacroWet, HIGHPASS_OPEN_HZ, LOWPASS_OPEN_HZ } from '../core/mixer/macroCurves';
 import { createSeededRandom} from './random';
 import { storageGet } from './storage';
 
@@ -737,12 +737,17 @@ class AudioEngine {
       return raw && typeof (raw as { createGain?: unknown }).createGain === 'function' ? (raw as BaseAudioContext) : null;
     },
     now: () => Tone.now(),
-    mirrorDynamics: (enabled, threshold, ratio, makeup) => this.v2LiveSink.setMasterDynamics(enabled, threshold, ratio, makeup),
+    // TODO 3.5 Lücke 2: der Dynamics-Insert hat kein Backend-Main-Gegenstück und ändert Main
+    // nicht hörbar (Backend = Wahrheit) – im Monitor daher nicht mehr gespiegelt (bleibt aus).
+    mirrorDynamics: () => undefined,
     // TODO 2.1: der Send-Bus folgt NICHT dem lokalen Worklet-Spiegel, sondern dem Session-Stand
     // (effectMONK-Modus/Halter/Delegation + backendMain-Settings) wie der Backend-Main:
     // `setMonitorSendEffect` aus `useMonitorSendEffect`.
     mirrorFx: () => undefined,
-    mirrorDsp: (cutoff, resonance, depth, drive) => this.v2LiveSink.setMasterDsp(cutoff, resonance, depth, drive),
+    // TODO 3.5 Lücke 1: dspMONK wirkt im Backend-Main je Quelle (`dsp.parameters.targets`,
+    // AGENTS.md #15 „Stimmen“), nicht auf der Summe. Der Monitor legt es daher NICHT mehr auf
+    // seine Summe; die Summen-DSP-Stufe trägt nur noch Makro 1 (`setMasterFilter`).
+    mirrorDsp: () => undefined,
     mirrorMastering: (threshold, ratio, makeup, ceiling) => this.v2LiveSink.setMasterMastering(threshold, ratio, makeup, ceiling),
   });
 
@@ -1370,16 +1375,15 @@ class AudioEngine {
 
   /** Modulations-Matrix (LFO → Master-Gain) im hörbaren V2-Pfad. */
   public setOptionalModMatrix(patch: { enabled?: boolean; rate?: number; depth?: number } = {}): void {
+    // TODO 3.5 Lücke 2: kein Backend-Main-Gegenstück → nur Zustand, kein Monitor-Insert (Main = Backend).
     this.optionalModMatrix = { ...this.optionalModMatrix, ...patch };
-    const { enabled, rate, depth } = this.optionalModMatrix;
-    this.v2LiveSink.setMasterModMatrix(enabled, rate, depth);
   }
 
   /** HQ-Reverb (4-Leitungs-FDN) auf dem Master im hörbaren V2-Pfad. */
   public setOptionalReverb(patch: { enabled?: boolean; mix?: number; decayS?: number; damping?: number; sizeScale?: number } = {}): void {
+    // TODO 3.5 Lücke 3: Master-Hall außerhalb Makro 3 hat kein Backend-Main-Gegenstück; effectMONK
+    // erreicht Main über den Send-Return (`setMonitorSendEffect`). Nur Zustand, kein Monitor-Insert.
     this.optionalReverb = { ...this.optionalReverb, ...patch };
-    const { enabled, mix, decayS, damping, sizeScale } = this.optionalReverb;
-    this.v2LiveSink.setMasterReverb(enabled, mix, decayS, damping, sizeScale);
   }
 
   /** Aktueller Zustand der optionalen Bausteine (UI/Diagnose). */
@@ -1640,6 +1644,11 @@ class AudioEngine {
     this.v2LiveSink.setSendEffect(state.active, state.params, state.sourceSends);
   }
 
+  /** TODO 3.5 Lücke 5: spatialMONK-Return aus der Session (`monitorSpatialReturnState`). */
+  public setMonitorSpatialReturn(state: { active: boolean; pan: number; width: number; sourceSends: number[] }): void {
+    this.v2LiveSink.setSpatialReturn(state.active, state.pan, state.width, state.sourceSends);
+  }
+
   /** TODO 3.5: Backend-Main-Limiter im lokalen Monitor nachbilden (masterMONK aktiv + `backendMain`). */
   public setMonitorMasterLimiter(pluginActive: boolean, parameters: unknown): void {
     this.v2LiveSink.setMasterLimiter(pluginActive, parameters);
@@ -1663,10 +1672,9 @@ class AudioEngine {
       this.v2LiveSink.setMasterReverb(true, r.mix, r.decayS, r.damping, r.sizeScale);
       this.v2LiveSink.setMasterFx(f.wet, f.feedback, f.rate, f.depth);
     } else {
-      // Reset
-      const f = BUILD_UP_RELEASE_FX;
+      // TODO 3.5 Lücke 3: aus = bitgleicher Bypass wie Backend-Main (vorher blieb Wet 0,2 stehen).
       this.v2LiveSink.setMasterReverb(false, 0, 0, 0, 1);
-      this.v2LiveSink.setMasterFx(f.wet, f.feedback, f.rate, f.depth);
+      this.v2LiveSink.setMasterFx(0, 0, 0, 0);
     }
   }
 
@@ -1839,9 +1847,8 @@ class AudioEngine {
     // Phase 9: Mastering-Parameter in die V2-Master-Kette spiegeln.
     const num = (v: unknown): number | undefined =>
       typeof v === 'number' && Number.isFinite(v) ? v : undefined;
-    if (num(params?.input_gain) !== undefined) {
-      this.v2LiveSink.setMasterGain(Math.pow(10, num(params!.input_gain)! / 20));
-    }
+    // TODO 3.5 Lücke 4: kein lokaler Master-Gain mehr aus `input_gain` – der Master-Gain kommt
+    // allein aus `backendMain` (gemeinsame Quelle `backendMainMasterGain`, nach dem EQ).
     this.v2LiveSink.setMasterMastering(
       num(params?.threshold) ?? -14,
       num(params?.ratio) ?? 3,

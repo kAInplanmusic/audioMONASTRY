@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BackendMainProcessors, MASTER_EQ_BANDS } from '../server/backendMainProcessors';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const SR = 48000;
 const tone = (hz: number, seconds = 0.25, amp = 0.25) => {
@@ -34,14 +36,14 @@ describe('R16 master 12-band EQ in the backend sum', () => {
   it('is a transparent bypass while eqMONK is off', () => {
     const input = tone(1000);
     const dry = [...input.get('song')!];
-    const out = new BackendMainProcessors(SR).process(input, { eq: { active: false, parameters: { main: { bands: Array(12).fill(18) } }, epoch: 1 } });
+    const out = withLimiterOff(new BackendMainProcessors(SR)).process(input, { eq: { active: false, parameters: { main: { bands: Array(12).fill(18) } }, epoch: 1 } });
     expect([...out]).toEqual(dry);
   });
 
   it('is neutral when every band gain is zero', () => {
     const input = tone(1000);
     const dry = [...input.get('song')!];
-    const out = new BackendMainProcessors(SR).process(input, masterOn({ gain: 1, bands: Array(12).fill(0) }));
+    const out = withLimiterOff(new BackendMainProcessors(SR)).process(input, masterOn({ gain: 1, bands: Array(12).fill(0) }));
     for (let i = 0; i < dry.length; i++) expect(out[i]).toBeCloseTo(dry[i], 6);
   });
 
@@ -51,10 +53,10 @@ describe('R16 master 12-band EQ in the backend sum', () => {
     const low = tone(20);
     const high = tone(8000);
     const bands = Array(12).fill(0); bands[0] = 12;
-    const lowOut = new BackendMainProcessors(SR).process(low, masterOn({ gain: 1, bands }));
-    const highOut = new BackendMainProcessors(SR).process(high, masterOn({ gain: 1, bands }));
-    const lowDry = new BackendMainProcessors(SR).process(tone(20), {});
-    const highDry = new BackendMainProcessors(SR).process(tone(8000), {});
+    const lowOut = withLimiterOff(new BackendMainProcessors(SR)).process(low, masterOn({ gain: 1, bands }));
+    const highOut = withLimiterOff(new BackendMainProcessors(SR)).process(high, masterOn({ gain: 1, bands }));
+    const lowDry = withLimiterOff(new BackendMainProcessors(SR)).process(tone(20), {});
+    const highDry = withLimiterOff(new BackendMainProcessors(SR)).process(tone(8000), {});
     // settle past the 5 ms activation ramp
     const tail = (a: Float32Array) => peak(a.subarray(a.length - 4096));
     expect(tail(lowOut)).toBeGreaterThan(tail(lowDry) * 2);
@@ -65,8 +67,8 @@ describe('R16 master 12-band EQ in the backend sum', () => {
     for (let band = 0; band < MASTER_EQ_BANDS.length; band++) {
       const spec = MASTER_EQ_BANDS[band];
       const bands = Array(12).fill(0); bands[band] = 12;
-      const wet = new BackendMainProcessors(SR).process(tone(spec.freq, 0.5), masterOn({ gain: 1, bands }));
-      const dry = new BackendMainProcessors(SR).process(tone(spec.freq, 0.5), {});
+      const wet = withLimiterOff(new BackendMainProcessors(SR)).process(tone(spec.freq, 0.5), masterOn({ gain: 1, bands }));
+      const dry = withLimiterOff(new BackendMainProcessors(SR)).process(tone(spec.freq, 0.5), {});
       const tail = (a: Float32Array) => peak(a.subarray(a.length - 4096));
       expect(tail(wet)).toBeGreaterThan(tail(dry) * 1.15);
     }
@@ -75,7 +77,7 @@ describe('R16 master 12-band EQ in the backend sum', () => {
   it('ramps activation over five milliseconds instead of jumping', () => {
     const input = tone(1000, 0.12);
     const bands = Array(12).fill(0); bands[5] = 18;
-    const processor = new BackendMainProcessors(SR);
+    const processor = withLimiterOff(new BackendMainProcessors(SR));
     processor.process(input, { eq: { active: false, parameters: {}, epoch: 1 } });
     const out = processor.process(input, masterOn({ gain: 1, bands }));
     const dry = input.get('song')!;
@@ -92,10 +94,10 @@ describe('R16 master 12-band EQ in the backend sum', () => {
 
   it('keeps the master gain behind the EQ and stays finite for extreme sends', () => {
     const input = tone(1000);
-    const loud = new BackendMainProcessors(SR).process(input, masterOn({ gain: 2, bands: Array(12).fill(24) }));
+    const loud = withLimiterOff(new BackendMainProcessors(SR)).process(input, masterOn({ gain: 2, bands: Array(12).fill(24) }));
     expect(loud.every((v) => Number.isFinite(v))).toBe(true);
-    const half = new BackendMainProcessors(SR).process(tone(1000), masterOn({ gain: 0.5, bands: Array(12).fill(0) }));
-    const unity = new BackendMainProcessors(SR).process(tone(1000), {});
+    const half = withLimiterOff(new BackendMainProcessors(SR)).process(tone(1000), masterOn({ gain: 0.5, bands: Array(12).fill(0) }));
+    const unity = withLimiterOff(new BackendMainProcessors(SR)).process(tone(1000), {});
     expect(peak(half.subarray(half.length - 4096))).toBeCloseTo(peak(unity.subarray(unity.length - 4096)) * 0.5, 2);
   });
 });

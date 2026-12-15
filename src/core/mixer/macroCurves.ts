@@ -58,8 +58,6 @@ export function buildMacroActive(value: number): boolean {
  */
 export const BUILD_UP_REVERB = Object.freeze({ mix: 0.6, decayS: 2.0, damping: 0.5, sizeScale: 1.5 });
 export const BUILD_UP_FX = Object.freeze({ wet: 0.8, feedback: 0.5, rate: 0.3, depth: 0.7 });
-/** Lokaler Monitor nach Build-up-Ende (Master-FX-Rest, wie bisher). */
-export const BUILD_UP_RELEASE_FX = Object.freeze({ wet: 0.2, feedback: 0, rate: 0, depth: 0 });
 
 /**
  * FX LOCK sperrt Makro 2 und 3 (nicht Makro 1). Gibt zurück, ob ein geänderter

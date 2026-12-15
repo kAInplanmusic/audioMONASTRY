@@ -1,6 +1,6 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
 import { CapabilityNotice } from './components/CapabilityNotice';
-import { useMonitorMasterLimiter, useMonitorSendEffect } from './hooks/useMonitorSendEffect';
+import { useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
 import { MonitorSinkWarning } from './components/AudioSinkWarning';
 import { claimPluginMode } from './utils/claimPluginMode';
 import { ownActiveMonitorTracks } from './core/audio/userMonitorPolicy';
@@ -142,6 +142,7 @@ function AppComponent() {
   useBackendMainAdapters(isStarted, moduleStates, pluginLocks);
   useMonitorSendEffect(isStarted, moduleStates, pluginLocks);
   useMonitorMasterLimiter(isStarted, moduleStates, pluginLocks);
+  useMonitorSpatialReturn(isStarted, moduleStates, pluginLocks);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [scratchOpen, setScratchOpen] = useState(false);
   const [visualOpen, setVisualOpen] = useState(false);

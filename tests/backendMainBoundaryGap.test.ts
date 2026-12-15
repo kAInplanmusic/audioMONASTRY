@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { BackendMainMixer } from '../server/backendMainMixer';
 import { BACKEND_MAIN_FADE_SAMPLES, backendMainBlockFrames, type BackendMainBlockMs } from '../server/backendMainBlock';
 
+import { limiterOffProvider } from './fixtures/limiterOff';
+
+// Betreiber 2026-12-15: Limiter standardmäßig an – diese Tests prüfen die Stufen davor (Limiter ausdrücklich aus).
+const LIMITER_OFF = limiterOffProvider();
+
 // TODO 3.1: Ausblenden vor einer Lücke, die genau an einer Blockgrenze beginnt (über den Main-Vorlauf).
 const rate = 96000, packet = 960, total = rate * 0.4, gapStart = 19200, gapEnd = 28800; // 200–300 ms: Grenze in 10/20/100 ms
 const value = (frame: number, ch: number) => Math.round(Math.sin(frame * 0.003 + ch) * 3e6) + 1e6;
@@ -12,7 +17,7 @@ const pcm = (start: number) => {
 };
 /** Mit vollem Vorlauf: alle Pakete liegen vor dem ersten Mix in der Warteschlange (≤ 2 s Fenster). */
 function render(blockMs: BackendMainBlockMs, withGap: boolean): Buffer {
-  const mixer = new BackendMainMixer(rate, undefined, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
+  const mixer = new BackendMainMixer(rate, LIMITER_OFF, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
   let seq = 0;
   for (let f = 0; f < total; f += packet) if (!withGap || f < gapStart || f >= gapEnd) mixer.enqueue('song', seq++, f, pcm(f));
   const out: Buffer[] = [], frames = backendMainBlockFrames(rate, blockMs);
@@ -43,7 +48,7 @@ describe('TODO 3.1 Lücke an der Blockgrenze', () => {
     });
   }
   it('ohne Folgedaten (Stromende/verspätet) unverändert wie bisher', () => {
-    const mixer = new BackendMainMixer(rate, undefined, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES });
+    const mixer = new BackendMainMixer(rate, LIMITER_OFF, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES });
     mixer.enqueue('song', 0, 0, pcm(0));
     const out = mixer.mix(packet).pcm;
     expect(at(out, packet - 1, 0)).toBe(value(packet - 1, 0));

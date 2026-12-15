@@ -9,6 +9,8 @@ import { planMonitorRouting } from '../src/core/audio/monitorRouting';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { MacroLatch } from '../src/core/mixer/macroCurves';
 import { mainProcessorActive, monitorSendEffectState } from '../src/core/audio/monitorSendState';
+import { withLimiterOff } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const SR = 48000;
 const BLOCK = 128;
@@ -38,7 +40,7 @@ function renderMonitor(setup: (g: V2MonitorGraph) => void, perBlock?: (g: V2Moni
 
 /** Backend-Main mit derselben Quelle (gleiches Pan-Gesetz, kein Ausgleich nötig). */
 function renderBackend(deskSend: number, macro: number | ((b: number) => { fxMacro: number; fxLock: boolean }), pan = 0, effect = true) {
-  const p = new BackendMainProcessors(SR);
+  const p = withLimiterOff(new BackendMainProcessors(SR));
   const out: number[] = [], outR: number[] = [];
   for (let b = 0; b < BLOCKS; b++) {
     const src = new Float32Array(BLOCK * 2);
@@ -124,7 +126,7 @@ describe('TODO 2.1 · Send-Zustand aus der Session (wie Backend-Main)', () => {
     const s = state('PRO', 'u1');
     expect(s.sourceSends[0]).toBe(0.5);
     const mon = renderMonitor((g) => g.setSendEffect(s.active, s.params, s.sourceSends));
-    const p = new BackendMainProcessors(SR);
+    const p = withLimiterOff(new BackendMainProcessors(SR));
     let maxDiff = 0;
     for (let b = 0; b < BLOCKS; b++) {
       const src = new Float32Array(BLOCK * 2);

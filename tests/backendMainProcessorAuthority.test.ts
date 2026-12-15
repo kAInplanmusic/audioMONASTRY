@@ -3,6 +3,8 @@ import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot, MAIN_PROCESSOR_IDS } from '../server/backendMainProcessorControl';
 import { BackendMainMixer } from '../server/backendMainMixer';
 import { preserveMainSettings } from '../src/core/audio/backendMainProcessorSettings';
+import { limiterOffProvider } from './fixtures/limiterOff';
+// Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 const pcm = (value: number, frames = 480) => { const b = Buffer.alloc(frames * 6); for (let i = 0; i < frames * 2; i++) b.writeIntLE(value, i * 3, 3); return b; };
 describe('Main processors consume existing authoritative state', () => {
@@ -16,7 +18,7 @@ describe('Main processors consume existing authoritative state', () => {
     expect(runtime.session.setPluginSettings(id, 'viewer', { backendMain: { gain: 2 } }).ok).toBe(false);
     const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations) as Record<string, NonNullable<ReturnType<typeof mainProcessorSnapshot>[keyof ReturnType<typeof mainProcessorSnapshot>]>>;
     const first = read()[id]; expect(first.active).toBe(true); expect(first.parameters.gain).toBe(0.5);
-    const mixer = new BackendMainMixer(48000, read);
+    const mixer = new BackendMainMixer(48000, limiterOffProvider(read));
     const block = () => { mixer.enqueue('drop', mixer.frame, mixer.frame, pcm(1000000)); return mixer.mix(480); };
     expect(block().pcm.some(Boolean)).toBe(true);
     mode('OFF'); await runtime.releasePluginLock(id, 'a');
@@ -34,7 +36,7 @@ describe('Main processors consume existing authoritative state', () => {
     runtime.session.setPluginSettings(id, 'a', { backendMain: { gain: 0.5 } });
     const grant = runtime.delegations.start(id, 'a');
     const read = () => mainProcessorSnapshot(runtime.session, runtime.delegations) as Record<string, NonNullable<ReturnType<typeof mainProcessorSnapshot>[keyof ReturnType<typeof mainProcessorSnapshot>]>>;
-    const mixer = new BackendMainMixer(48000, read);
+    const mixer = new BackendMainMixer(48000, limiterOffProvider(read));
     expect(read()[id].active).toBe(true);
     mixer.enqueue('song', 0, 0, pcm(1000000)); expect(mixer.mix(480).pcm.some(Boolean)).toBe(true);
     runtime.delegations.revoke(id);
@@ -51,7 +53,7 @@ describe('Main processors consume existing authoritative state', () => {
 
 it('clips only after the master, retaining pre-master headroom at gain0.5 and clipping at gain2', () => {
   for (const gain of [0.5, 2]) {
-    const mixer = new BackendMainMixer(48000, () => ({ master: { active: true, epoch: 1, parameters: { gain } } }));
+    const mixer = new BackendMainMixer(48000, limiterOffProvider(() => ({ master: { active: true, epoch: 1, parameters: { gain } } })));
     mixer.enqueue('song', 0, 0, pcm(6000000)); mixer.enqueue('drop', 0, 0, pcm(6000000));
     const out = mixer.mix(480);
     expect(out.pcm.readIntLE(0, 3)).toBe(gain === 0.5 ? 6000000 : 8388607);
@@ -62,7 +64,7 @@ it('clips only after the master, retaining pre-master headroom at gain0.5 and cl
 
 it('raises master gain from0.5 to2 on a running over-full-scale sum before final PCM24 clipping', () => {
   let gain = 0.5;
-  const mixer = new BackendMainMixer(48000, () => ({ master: { active: true, epoch: 1, parameters: { gain } } }));
+  const mixer = new BackendMainMixer(48000, limiterOffProvider(() => ({ master: { active: true, epoch: 1, parameters: { gain } } })));
   const render = (sequence: number) => { for (const id of ['song', 'drop']) mixer.enqueue(id, sequence, mixer.frame, pcm(6000000)); return mixer.mix(480); };
   const quiet = render(0); expect(quiet.pcm.readIntLE(0, 3)).toBe(6000000); expect(quiet.clippedSamples).toBe(0);
   gain = 2;
@@ -72,7 +74,7 @@ it('raises master gain from0.5 to2 on a running over-full-scale sum before final
 
 
 it('preserves a neutral PCM24 least-significant bit after large intermediate cancellation', () => {
-  const mixer = new BackendMainMixer(48000);
+  const mixer = new BackendMainMixer(48000, limiterOffProvider());
   [-8388608, -8388608, 1, 8388607, 8388607].forEach((value, i) => mixer.enqueue(`source-${i}`, 0, 0, pcm(value, 1)));
   const out = mixer.mix(1); expect(out.pcm.readIntLE(0, 3)).toBe(-1); expect(out.clippedSamples).toBe(0);
 });

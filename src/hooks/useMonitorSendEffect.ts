@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { mainProcessorActive, monitorSendEffectState } from '../core/audio/monitorSendState';
+import { mainProcessorActive, monitorSendEffectState, monitorSpatialReturnState } from '../core/audio/monitorSendState';
 import { readPluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -30,6 +30,32 @@ export function useMonitorSendEffect(enabled: boolean, modes: Record<string, str
     const offSession = webRTCManager.onSessionState(apply);
     return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
   }, [enabled, effectMode, owner, grant]);
+}
+
+/**
+ * TODO 3.5 Lücke 5: lokaler Monitor bildet den Spatial-Return des Backend-Main nach
+ * (spatialMONK-Modus/Halter/Delegation + `backendMain` von spatial und mixer). Nur lesend.
+ */
+export function useMonitorSpatialReturn(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
+  const grants = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
+  const mode = modes.spatial;
+  const owner = locks.spatial?.active ? locks.spatial.lockedBy ?? null : null;
+  const grant = grants.spatial ?? null;
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = () => {
+      if (timer) clearTimeout(timer);
+      const state = monitorSpatialReturnState({ state: mode, owner, delegation: grant,
+        spatialSettings: readPluginSettings('spatial'), mixerSettings: readPluginSettings('mixer') });
+      audioEngine.setMonitorSpatialReturn(state);
+      if (state.active && grant && !owner) timer = setTimeout(apply, Math.max(0, grant.expiresAt - Date.now()) + 1);
+    };
+    apply();
+    const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'spatial' || msg?.pluginId === 'mixer') apply(); });
+    const offSession = webRTCManager.onSessionState(apply);
+    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+  }, [enabled, mode, owner, grant]);
 }
 
 /**
