@@ -98,6 +98,23 @@ export function flushPluginSettings(pluginId: string): void {
   store.flush(pluginId);
 }
 
+/**
+ * H4: Zieh-Geste im Plugin-Fenster. Beginn meldet dem Server „ab jetzt ein
+ * Schritt“; beim Loslassen wird zuerst der zurückgehaltene letzte Stand
+ * gesendet (gleiche Socket-Reihenfolge) und dann das Ende gemeldet – so landet
+ * auch der letzte Wert im selben Undo-Schritt. Nur Halter/Delegation.
+ */
+export function beginPluginGesture(pluginId: string): void {
+  if (!holderCheck(pluginId)) return;
+  store.flush(pluginId);
+  webRTCManager.sendPluginUndoGesture(pluginId, 'begin');
+}
+
+export function endPluginGesture(pluginId: string): void {
+  store.flush(pluginId);
+  webRTCManager.sendPluginUndoGesture(pluginId, 'end');
+}
+
 /** Plugins mit bekanntem Session-Stand (Automations-Wiedergabe). */
 export function knownPluginSettingsIds(): string[] {
   return store.ids();

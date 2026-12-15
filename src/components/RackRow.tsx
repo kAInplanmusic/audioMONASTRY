@@ -8,6 +8,7 @@ import { PLUGIN_MODE_LABELS, type PluginMode } from '../core/session/pluginMode'
 import { PluginPresetFileControls } from './terminalShared';
 import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDragItem } from '../core/session/sessionScratchpad';
 import { UndoRedoControls } from './UndoRedoControls';
+import { beginPluginGesture, endPluginGesture } from '../utils/pluginSettings';
 import { CaptureAutomationControls } from './CaptureAutomationControls';
 
 interface RackRowProps {
@@ -114,6 +115,18 @@ export const RackRow = React.memo(function RackRow({
   // sie den importierten Session-Stand (readPluginSettings) als Einstieg liest.
   const [presetRev, setPresetRev] = useState(0);
   const onPresetImported = useCallback(() => setPresetRev((r) => r + 1), []);
+  // H4: jede Zieh-/Klickgeste im Plugin-Fenster wird genau ein Undo-Schritt.
+  const onGestureStart = useCallback(() => {
+    if (!ownedByMe || lockedByOther) return;
+    beginPluginGesture(id);
+    const end = (): void => {
+      window.removeEventListener('pointerup', end, true);
+      window.removeEventListener('pointercancel', end, true);
+      endPluginGesture(id);
+    };
+    window.addEventListener('pointerup', end, true);
+    window.addEventListener('pointercancel', end, true);
+  }, [id, ownedByMe, lockedByOther]);
   const showPanel = panelOpen && expanded;
   const playing = usePluginPlaying(id, playable);
   const active = mode !== 'OFF';
@@ -240,7 +253,7 @@ export const RackRow = React.memo(function RackRow({
       </div>
 
       {children && (showPanel || keepMounted) ? (
-        <div className="am-sb" hidden={!showPanel}><React.Fragment key={presetRev}>{children}</React.Fragment></div>
+        <div className="am-sb" hidden={!showPanel} onPointerDownCapture={onGestureStart}><React.Fragment key={presetRev}>{children}</React.Fragment></div>
       ) : null}
     </section>
   );

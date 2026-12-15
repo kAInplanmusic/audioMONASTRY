@@ -155,4 +155,56 @@ describe('Paket H — Undo/Redo je Plugin über Socket.IO', () => {
     a.emit('plugin-undo', { pluginId: 'effect' });
     await waitFor(() => JSON.stringify(settingsOf('effect')) === '{}');
   });
+
+  it('H4: eine Zieh-Geste mit Pause wird genau ein Schritt, getrennt vom vorherigen', async () => {
+    const a = await join('alice');
+    await holdAndWrite(a, 'alice', 'effect', [{ v: 1 }]);
+    a.emit('plugin-undo-gesture', { pluginId: 'effect', phase: 'begin' });
+    for (const v of [2, 3, 4]) {
+      a.emit('plugin-settings', { pluginId: 'effect', settings: { v } });
+      await waitFor(() => settingsOf('effect')?.v === v);
+      await sleep(v === 3 ? 700 : 20); // Pause länger als das Zeitfenster mitten im Ziehen
+    }
+    a.emit('plugin-undo-gesture', { pluginId: 'effect', phase: 'end' });
+    a.emit('plugin-settings', { pluginId: 'effect', settings: { v: 5 } });
+    await waitFor(() => settingsOf('effect')?.v === 5);
+    await waitFor(() => runtime.undoHistory.summary('effect').undoCount === 3);
+    a.emit('plugin-undo', { pluginId: 'effect' });
+    await waitFor(() => settingsOf('effect')?.v === 4);
+    a.emit('plugin-undo', { pluginId: 'effect' });
+    await waitFor(() => settingsOf('effect')?.v === 1);
+  }, 15_000);
+
+  it('H4: Gesten-Meldungen von Nicht-Haltern wirken nicht', async () => {
+    const a = await join('alice');
+    const b = await join('bob');
+    await holdAndWrite(a, 'alice', 'effect', [{ v: 1 }]);
+    // Würde der Server Bobs Meldung annehmen, versiegelte sie Alices Schritt.
+    a.emit('plugin-settings', { pluginId: 'effect', settings: { v: 2 } });
+    await waitFor(() => settingsOf('effect')?.v === 2);
+    b.emit('plugin-undo-gesture', { pluginId: 'effect', phase: 'begin' });
+    await sleep(50);
+    a.emit('plugin-settings', { pluginId: 'effect', settings: { v: 3 } });
+    await waitFor(() => settingsOf('effect')?.v === 3);
+    await sleep(50);
+    expect(runtime.undoHistory.summary('effect').undoCount).toBe(2);
+  }, 15_000);
+
+  it('H2: spatial nutzt den gemeinsamen Verlauf (Halter undo, Fremde abgewiesen)', async () => {
+    const a = await join('alice');
+    const b = await join('bob');
+    const sceneA = { version: 'spatialMONK-v1', sources: [{ id: 1, az: 0 }] };
+    const sceneB = { version: 'spatialMONK-v1', sources: [{ id: 1, az: 45 }] };
+    await holdAndWrite(a, 'alice', 'spatial', [sceneA, sceneB]);
+    let rejected: Record<string, unknown> | null = null;
+    b.on('plugin-undo-rejected', (m: Record<string, unknown>) => { rejected = m; });
+    b.emit('plugin-undo', { pluginId: 'spatial' });
+    await waitFor(() => rejected !== null);
+    expect(settingsOf('spatial')).toEqual(sceneB);
+    const seenByB: Array<Record<string, unknown>> = [];
+    b.on('plugin-settings', (m: Record<string, unknown>) => { if (m.pluginId === 'spatial') seenByB.push(m); });
+    a.emit('plugin-undo', { pluginId: 'spatial' });
+    await waitFor(() => JSON.stringify(settingsOf('spatial')) === JSON.stringify(sceneA));
+    await waitFor(() => seenByB.some((m) => JSON.stringify(m.settings) === JSON.stringify(sceneA)));
+  }, 15_000);
 });

@@ -1225,6 +1225,23 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         io.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
         io.to(`session:${roomId}`).emit('plugin-undo-state', sessionRuntime.undoHistory.summary(pluginId));
       };
+      // H4: Zieh-Geste = genau ein Undo-Schritt. Nur Halter oder gültige
+      // Delegation; sonst still ignoriert (Schreibrechte prüft plugin-settings).
+      socket.on('plugin-undo-gesture', (data: unknown) => {
+        markSocketActivity();
+        if (!canMutateSessionSocket(socket.data)) return;
+        const userId = String(socket.data?.sessionUserId ?? '');
+        const pluginId = String((data as { pluginId?: unknown })?.pluginId ?? '').trim().slice(0, 64);
+        const phase = (data as { phase?: unknown })?.phase;
+        if (!pluginId || (phase !== 'begin' && phase !== 'end')) return;
+        const now = Date.now();
+        const generationId = (data as any)?.delegationGeneration;
+        const allowed = sessionRuntime.session.lockOwner(pluginId, now) === userId
+          || Boolean(generationId && sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId));
+        if (!allowed) return;
+        if (phase === 'begin') sessionRuntime.undoHistory.beginGesture(pluginId, userId, now);
+        else sessionRuntime.undoHistory.endGesture(pluginId, userId);
+      });
       socket.on('plugin-undo', (data: unknown) => handleUndoRedo('undo', data));
       socket.on('plugin-redo', (data: unknown) => handleUndoRedo('redo', data));
 
