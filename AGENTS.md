@@ -114,9 +114,12 @@ You are tasked with maintaining, improving, or developing the following plugin e
 * *Status:* Finished. Maintain API stability and visual integration.
 * **Bandzahl (Betreiber 2026-12-02):** appweit genau 12 Bänder. Einzige Quelle: `shared/eqBands.ts` (Frequenz, Güte, Typ). Oberfläche, Worklet, Engine, Adapter und Backend-/PA-EQ lesen von dort; keine eigenen Bandlisten.
 * **Monitor (Betreiber 2026-12-02):** der lokale Monitor hat keinen eigenen EQ. Cue-Anteil ohne EQ; der Main-Anteil im Monitor bekommt den Haupt-EQ mit denselben 12 Bändern wie die PA. Eine Low/Mid/High-Projektion gibt es nicht mehr (2026-12-14 entfernt); alle Aufrufer nutzen die 12 Bänder (`master-eq-bands`, `sanitizeEqBandGains`), auch der Offline-Bounce (`EqPluginAdapter`).
+* **Ausnahme DJ-Kanal-EQ (Betreiber 2026-12-15):** jeder mixerMONK-Pultkanal hat einen eigenen Hi/Mid/Low-EQ wie ein DJ-Mischpult. Er sitzt im Kanalzug vor der Summe, also vor eqMONK, und wirkt immer (Monitor und Backend-Main gleich, eine gemeinsame Rechnung in `src/core/mixer/deskChannel.ts`). eqMONK mit seinen 12 Bändern arbeitet darüber auf der Summe. Kein weiterer eigener EQ.
+* **Presets (Betreiber 2026-12-15):** EQ-/Mastering-Presets nutzen ausschließlich die 12 Frequenzen aus `shared/eqBands.ts`; keine eigenen Preset-Frequenzen.
 
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.
+* **Maßgebliche Kette (Betreiber 2026-12-15):** das Mastering des Backend-Main ist die Wahrheit für Main/PA. Der Browser-Monitor bildet diese Kette nach und weicht nicht davon ab.
 
 ### #9 MIDI Controller Profiles
 * **Spec:** Visual and functional profiles for the industry's most common MIDI controllers.
