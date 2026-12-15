@@ -514,6 +514,7 @@ Quelle ist `model_manifest.json`; Runtime und Server lesen dieselben Felder (`sr
 | `CRITICAL_WEBHOOK` | `CRITICAL_WEBHOOK` | .env/Compose | nein | App-Route | URL | docker-compose.monitoring.yml (Alertmanager-Direktroute fuer `severity="critical"`) | **ja** |
 | `DISCORD_WEBHOOK` / `SLACK_WEBHOOK` | dito | .env | nein | – | URL | server.ts `/api/alerts/webhook` (Weiterleitung) | **ja** |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | dito | .env | nein | – | Token/ID | server.ts `/api/alerts/webhook` | **ja** |
+| `BACKEND_MAIN_BLOCK_MS` | `BACKEND_MAIN_BLOCK_MS` | .env | nein | `10` | genau 10/20/50/100, sonst Startfehler | server/backendMainBlock.ts (Blockraster Backend-Main, TODO 3.3) | nein |
 
 ### 1b. Idle-Auto-Shutdown-Timer (PROD-P3-F9 / F9)
 

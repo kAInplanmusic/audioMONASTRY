@@ -25,7 +25,13 @@ export class BackendMainMixer {
   frame = 0;
   private tracks = new Map<string, Track>();
   readonly processors: BackendMainProcessors;
-  constructor(sampleRate: BackendMainRate = 96000, private readonly processorSnapshot?: () => MainProcessorSnapshot) {
+  /** Reused output buffer (only with `reuseOutput`: the caller copies `pcm` before the next `mix`). */
+  private outputPcm: Buffer | undefined;
+  /**
+   * `fadeSamples`: fixed gap-ramp length; without it the legacy `min(192, 10 % of the block)` applies.
+   * `reuseOutput`: return the same `pcm` Buffer every block (worker copies it into a transferable).
+   */
+  constructor(sampleRate: BackendMainRate = 96000, private readonly processorSnapshot?: () => MainProcessorSnapshot, private readonly options: { fadeSamples?: number; reuseOutput?: boolean } = {}) {
     if (!BACKEND_MAIN_RATES.includes(sampleRate)) throw new Error('Unsupported sample rate');
     this.sampleRate = sampleRate;
     this.maxAheadFrames = sampleRate * 2;
@@ -66,7 +72,7 @@ export class BackendMainMixer {
     const missingSamplesByTrack = new Map<string, number>();
     let covered = 0;
     // 1–2 ms crossfade at gap boundaries to avoid clicks (192 samples @ 96 kHz = 2 ms)
-    const FADE_SAMPLES = Math.min(192, Math.floor(frames * 0.1));
+    const FADE_SAMPLES = this.options.fadeSamples ?? Math.min(192, Math.floor(frames * 0.1));
     for (const [id, track] of this.tracks) {
       if (!track.aligned || track.aligned.length !== frames * 2) { track.aligned = new Float32Array(frames * 2); track.mask = new Uint8Array(frames); }
       else { track.aligned.fill(0); track.mask!.fill(0); }
@@ -132,7 +138,7 @@ export class BackendMainMixer {
     }
     const sum = this.processors.process(sources, this.processorSnapshot?.() ?? {}, frames);
     let peakL = 0, peakR = 0, sumL = 0, sumR = 0;
-    const pcm = Buffer.allocUnsafe(frames * 6); let clippedSamples = 0;
+    const pcm = this.options.reuseOutput ? (this.outputPcm?.length === frames * 6 ? this.outputPcm : (this.outputPcm = Buffer.alloc(frames * 6))) : Buffer.allocUnsafe(frames * 6); let clippedSamples = 0;
     for (let i = 0; i < sum.length; i++) {
       const sample = sum[i] * 8388608;
       if (!Number.isFinite(sample)) throw new Error('Non-finite Main processor output');

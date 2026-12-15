@@ -3,12 +3,14 @@ import { BackendMainMixer } from './backendMainMixer';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { mainThreadCpu } from './backendMainCpu';
 import { backendMainFrameServerMs } from '../src/core/transport/backendMainProtocol';
+import { BACKEND_MAIN_FADE_SAMPLES, backendMainBlockFrames, parseBackendMainBlockMs } from './backendMainBlock';
 const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
 let snapshot: MainProcessorSnapshot = {};
 const streamIds = new Map<string,string>();
-const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot);
-const frames = mixer.sampleRate / 10;
+const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
+const blockMs = parseBackendMainBlockMs(workerData.blockMs);
+const frames = backendMainBlockFrames(mixer.sampleRate, blockMs);
 const origin = process.hrtime.bigint();
 // I1: Wanduhr-Anker zum selben Ursprung wie die Frame-Uhr (Frame 0 ↔ origin); Serverzeit = Date.now-Basis wie clock-pong.
 const originWallMs = Date.now();
@@ -25,14 +27,14 @@ function schedule() {
 function wake() {
   if (stopped) return;
   try {
-    const due = Math.floor(elapsed() / 100) * frames;
+    const due = Math.floor(elapsed() / blockMs) * frames;
     // One block per turn so incoming packets/control remain ordered while catching up.
     if (mixer.frame < due) {
       if (pendingBytes + frames * 6 > 2 * 1024 * 1024) throw new Error('Main output budget exhausted');
       const start = performance.now();
       const result = mixer.mix(frames);
       const renderMs = performance.now() - start;
-      const pcm = new Uint8Array(result.pcm); // Dedicated transferable backing, never a pooled Buffer slab.
+      const pcm = new Uint8Array(result.pcm); // Copy into a dedicated transferable; the mixer reuses result.pcm next block.
       pendingBytes += pcm.byteLength;
       const lagMs = Math.max(0, elapsed() - mixer.frame / mixer.sampleRate * 1000);
       port.postMessage({ type: 'block', ...result, pcm: pcm.buffer, snapshot, sourceIds: mixer.processors.lastReport.sourceIds, streamIds:Object.fromEntries(streamIds), renderedFrames: mixer.frame, lagMs, renderMs, serverMs: backendMainFrameServerMs(originWallMs, result.startFrame, mixer.sampleRate) }, [pcm.buffer]);

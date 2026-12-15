@@ -126,11 +126,20 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[A] Berechtigung ereignisgesteuert statt je Block.** Seit 2026-12-14 fragt `publish()` (`server/backendMainTransport.ts`) je Block genau einmal je Quelle/Empfänger (Widerruf greift spätestens im nächsten Block, Test in `tests/backendMainTransport.test.ts`). Ein Widerruf während eines laufenden Blocks wird erst im nächsten Block wirksam; Umstellung auf Lock-/Delegationsereignisse bleibt offen. Der ffmpeg-je-Block-Encoder ist durch einen prozesslosen FLAC-Encoder ersetzt (`server/backendMainFlac.ts`); ein langlebiger ffmpeg-Pipe-Prozess war gemessen ungeeignet (hält ein 1024-Sample-Paket zurück → +1 Block Latenz).
 
 ### 3.3 Latenz
-- [ ] **[A] Blockraster 100 ms im Main-Mixer** (`server/backendMainWorker.ts`, `frames = sampleRate / 10`), obwohl Beiträge in 10-ms-Paketen kommen. Blockgröße an die Paketgröße angleichen und messen.
+- Stand 2026-12-15: Blockraster konfigurierbar (`server/backendMainBlock.ts`, ENV `BACKEND_MAIN_BLOCK_MS` = 10/20/50/100, sonst Startfehler), **Standard 10 ms** = Paketgröße. Messung (96 kHz, 4 Quellen, 20 s Audio, ein Kern, Mix im Worker + FLAC im Hauptthread; CPU-ms je s Audio):
+
+  | Block | zus. Latenz (Block muss voll sein) | Mix ohne Prozessoren | Mix mit EQ/DSP/FX/Spatial/Limiter | FLAC | CPU gesamt (voll) | WS-Nachrichten/s je Empfänger | FLAC kbit/s |
+  |---|---|---|---|---|---|---|---|
+  | 100 ms | 100 ms | 25 | 144 (inkl. JIT-Anlauf) | 17 | 16,1 % | 30 | 2983 |
+  | 50 ms | 50 ms | 33 | 99 | 21 | 12,0 % | 60 | 2988 |
+  | 20 ms | 20 ms | 24 | 92 | 29 | 12,0 % | 150 | 3002 |
+  | 10 ms | 10 ms | 25 | 88 | 41 | 12,9 % | 300 | 3025 |
+
+  Grenze: ≤ 25 % eines Kerns je Session für Mix+FLAC – 10 ms liegt mit 12,9 % darunter (FLAC je Block +24 ms/s gegenüber 100 ms durch STREAMINFO/Frame-Header, +1,4 % Datenrate). Je Block 3 WS-Nachrichten (Chunk-Meta, Audio, Waveform) und eine Berechtigungsabfrage je Quelle/Empfänger (3.2): bei 10 ms 100 Abfragen/s statt 10. Encoder-Ausfallschwellen (`encoder-delayed` ≥ 1 Block, `encoder-slow` > 80 %) skalieren mit der Blockdauer. Main-Vorlauf (1 s), Lückenrampen (fest 192 Samples wie bisher), Limiter-Lookahead/PDC und Widerruf „spätestens nächster Block“ (jetzt ≤ 10 ms) unverändert; Empfänger (`BackendMainPlayback`, 0,5 s Vorpuffer) sind größenunabhängig. Bitgleich zu 100 ms ohne Prozessoren und mit EQ/FX/Spatial/Mixer/Limiter inkl. Lücke und Paketversatz (`tests/backendMainBlockSize.test.ts`). Legitime Blockgrenzen-Abhängigkeiten: (1) DspFilterNode berechnet seine Hüllkurven-Koeffizienten an jedem Blockbeginn neu → gemessen ≤ 128 LSB (≈ −96 dBFS) allein, ≤ 6842 LSB (≈ −62 dBFS) nach Drive/FX-Feedback/Limiter; (2) Ausblenden vor einer Lücke nur innerhalb eines Blocks – eine Lücke genau ab einer Blockgrenze wird nicht ausgeblendet (mit kleineren Blöcken häufiger, siehe 3.1); (3) Prozessor-Snapshots wirken ab Blockbeginn (feinere Wirkung). Die Snapshot-/Prüfschleife der Transportschicht läuft weiter im 100-ms-Takt. Bench-Skript nicht eingecheckt (Messaufbau wie Test, Zeiten via `performance.now()`).
 
 ### 3.4 Effizienz (Kopien im heißen Pfad)
 - [ ] **[A] Browser-Hauptthread:** `backendMainPublisher.ts` sammelt Samples in JS-Zahlenarrays (`pending[channel].push`) und kopiert per `slice()`. Vorbelegte `Float32Array`-Ringe nutzen.
-- [ ] **[A] Server-Mixer, Rest:** Puffer je Spur, Int32-Pfade und sortiertes Einfügen sind umgesetzt (Bitgleichheitstest `tests/backendMainMixerEquality.test.ts`). Offen: je Block neues Ausgabe-`Buffer` (wird asynchron versendet) und `segments.filter()` je Spur.
+- [ ] **[A] Server-Mixer, Rest:** Puffer je Spur, Int32-Pfade und sortiertes Einfügen sind umgesetzt (Bitgleichheitstest `tests/backendMainMixerEquality.test.ts`). Ausgabe-`Buffer` wird im Worker wiederverwendet (`reuseOutput`, Worker kopiert synchron in das transferierbare Array; Stand 2026-12-15). Offen: `segments.filter()` je Spur.
 
 ### 3.5 Architektur
 - [ ] **[A/B] Zwei Mastering-Wahrheiten.** Browser-Monitor (`V2MonitorGraph.ts`, Limiter-Lookahead + DSP-Latenz) und Backend-Main (`backendMainProcessors.ts`) haben eigene Master-/Limiter-Ketten. Laut R9/R10 ist Backend-Mastering Integrationsarbeit; eine Kette als maßgeblich festlegen.

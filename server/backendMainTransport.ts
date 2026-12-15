@@ -74,8 +74,10 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       const pcm = Buffer.from(result.pcm), raw = session.raw, started = performance.now();
       const payload = raw ? pcm : await (options.encodeFlac ?? encodeMainFlac)(pcm, session.mixer.sampleRate);
       const elapsed = performance.now() - started;
-      const delayedTicks = raw ? 0 : Math.floor(elapsed / 100);
-      if (!raw && options.encoding !== 'flac' && (delayedTicks > 0 || elapsed > 80)) {
+      // Encoder budget relative to the block duration (TODO 3.3): one block late = delayed, >80 % = slow.
+      const blockMs = result.frames / session.mixer.sampleRate * 1000;
+      const delayedTicks = raw ? 0 : Math.floor(elapsed / blockMs);
+      if (!raw && options.encoding !== 'flac' && (delayedTicks > 0 || elapsed > 0.8 * blockMs)) {
         session.raw = true; session.fallbackReason = delayedTicks ? 'encoder-delayed' : 'encoder-slow'; session.encodeMs = elapsed;
       }
       // Processor epochs and source generations are rechecked after encoding; source authority uses this block's verdict.

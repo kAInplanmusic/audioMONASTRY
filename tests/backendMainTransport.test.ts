@@ -45,8 +45,13 @@ it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks
   while (!output.some(chunk => chunk.meta.startFrame === start) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
   expect(output.length).toBeGreaterThan(1); expect(encodes).toBe(1);
   expect(output[0].meta.format).toBe('flac');
-  const raw = output.find(chunk => chunk.meta.startFrame === start)!;
-  expect(raw.meta.format).toBe('s24le'); expect(raw.meta.fallbackReason).toBe('encoder-delayed'); expect(raw.meta.encodeMs).toBeGreaterThan(80); expect(raw.data).toEqual(pcm);
+  const end = start + 9600;
+  while (!output.some(chunk => chunk.meta.startFrame + chunk.meta.frames >= end) && Date.now() < deadline + 2000) await new Promise(resolve => setTimeout(resolve, 20));
+  // Blockraster konfigurierbar (TODO 3.3): die 9600 Frames ab `start` können über mehrere Chunks verteilt sein.
+  const covering = output.filter(chunk => chunk.meta.startFrame >= start && chunk.meta.startFrame < end);
+  const raw = covering[0];
+  expect(raw.meta.format).toBe('s24le'); expect(raw.meta.fallbackReason).toBe('encoder-delayed'); expect(raw.meta.encodeMs).toBeGreaterThan(80);
+  expect(covering.every(chunk => chunk.meta.format === 's24le')).toBe(true); expect(Buffer.concat(covering.map(chunk => chunk.data))).toEqual(pcm);
   for (let i = 1; i < output.length; i++) { expect(output[i].meta.sequence).toBe(output[i - 1].meta.sequence + 1); expect(output[i].meta.startFrame).toBe(output[i - 1].meta.startFrame + output[i - 1].meta.frames); }
 });
 
@@ -82,7 +87,7 @@ it('serializes packets while authorization is asynchronous', async () => {
   const port = (server.address() as { port: number }).port;
   const ws = new WebSocket(`ws://127.0.0.1:${port}/api/main-audio?role=contributor&session=studio&plugin=eq`);
   ws.on('error', () => {}); closers.push(() => ws.terminate());
-  const [ready] = await once(ws, 'message'); const frame = JSON.parse(ready.toString()).frame + 1000;
+  const [ready] = await once(ws, 'message'); const frame = JSON.parse(ready.toString()).frame + 96000; // Main-Vorlauf 1 s wie der Publisher (Blockraster ist ≤ 100 ms)
   ws.send(encodeBackendMainInput(0, frame, new Uint8Array(6)));
   ws.send(encodeBackendMainInput(1, frame + 1, new Uint8Array(6)));
   await new Promise(resolve => setTimeout(resolve, 70));
