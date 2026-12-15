@@ -137,6 +137,8 @@ export const AiGenerateDropSchema = z
         bpm: z.number().finite().min(40).max(220).optional(),
         activePlugins: z.array(z.unknown()).max(20).optional(),
         currentEnergy: z.number().finite().min(0).max(1).optional(),
+        // TODO 2.6 I4-Rest: Projekt-Taktart für Drop-Längen (Server bereinigt).
+        timeSignature: z.string().max(8).optional(),
       })
       .optional(),
     style: z.enum(['subtle', 'moderate', 'extreme']).optional(),

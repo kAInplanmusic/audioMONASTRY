@@ -88,7 +88,6 @@ const METER_TABLE_CAPACITY = 32;
 const CI_IDLE = 0;
 const CI_ARMED = 1;
 const CI_RUNNING = 2;
-const CI_AWAIT_DOWNBEAT = 3;
 
 /** Ereignisse für den Prozessor (pollen nach `onStep`, keine Allokation). */
 export const COUNT_IN_EVENT_NONE = 0;
@@ -262,24 +261,31 @@ export class V2Metronome {
     if (this.meterCount > 0 && absStep >= 0) { if (!this.applyMeterAt(absStep)) return; }
     else if (step % this.stepsPerClick !== 0) return;
     const accent = this.beatInBar === 0;
+    const beatIdx = this.beatInBar;
     const level = accent ? CLICK_ACCENT : this.beatInBar % this.groupSize === 0 ? CLICK_BEAT : CLICK_SUB;
     this.beatInBar = (this.beatInBar + 1) % this.numerator;
     let forced = false;
+    // TODO 2.6 I4: Vorzähler zählt Takte (nicht Klicks), damit ein Taktart-
+    // wechsel der Tempo-Map im Vorzähler die Länge des jeweiligen Takts nutzt.
+    // `ciRemaining` = verbleibende Vorzähler-Takte inkl. des laufenden.
     if (this.ciState === CI_ARMED && accent) {
       this.ciState = CI_RUNNING;
-      this.ciRemaining = this.numerator * this.ciBars;
+      this.ciRemaining = this.ciBars;
+    } else if (this.ciState === CI_RUNNING && accent) {
+      this.ciRemaining--;
+      if (this.ciRemaining <= 0) {
+        this.ciState = CI_IDLE;
+        this.ciEvent = COUNT_IN_EVENT_DONE;
+        this.ciEventRemaining = 0;
+        this.ciEventFrame = frame;
+      }
     }
     if (this.ciState === CI_RUNNING) {
       forced = true;
       this.ciEvent = COUNT_IN_EVENT_BEAT;
-      this.ciEventRemaining = this.ciRemaining;
-      this.ciEventFrame = frame;
-      this.ciRemaining--;
-      if (this.ciRemaining <= 0) this.ciState = CI_AWAIT_DOWNBEAT;
-    } else if (this.ciState === CI_AWAIT_DOWNBEAT && accent) {
-      this.ciState = CI_IDLE;
-      this.ciEvent = COUNT_IN_EVENT_DONE;
-      this.ciEventRemaining = 0;
+      // Klicks inkl. diesem: Rest des laufenden Takts + Folgetakte (konstante
+      // Taktart: identisch zu Schläge/Takt × N − Klickindex).
+      this.ciEventRemaining = (this.numerator - beatIdx) + (this.ciRemaining - 1) * this.numerator;
       this.ciEventFrame = frame;
     }
     if (this.qCount >= QUEUE_CAPACITY) return;

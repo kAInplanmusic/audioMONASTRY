@@ -67,6 +67,7 @@ import { SESSION_IDENTITY_HEADER } from '../rateLimitKeys.ts';
 import { mosHarness } from '../../src/core/ai/orchestrator/mosHarness';
 import { resolveVoiceModel } from '../../src/core/ai/orchestrator/voiceModelGate';
 import { normalizeStyleRanking, suggestStyleFromRanking } from '../../src/core/ai/vision/visualFeedback';
+import { sanitizeTimeSignature } from '../../src/core/audio/live/V2Metronome';
 import { pipeUpstreamBody } from '../httpStream.ts';
 import { resolveR2Config } from '../r2Config.ts';
 import { presignUrl } from '../s3Presign.ts';
@@ -521,6 +522,8 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       currentEnergy: Number.isFinite(rawEnergy) ? Math.max(0, Math.min(1, rawEnergy)) : 0.5,
       style,
       duration: Number.isFinite(rawDuration) ? Math.max(100, Math.min(32000, rawDuration)) : undefined,
+      // TODO 2.6 I4-Rest: Taktart nur, wenn gesendet (sonst 4/4 wie bisher).
+      ...(body.context?.timeSignature !== undefined ? { timeSignature: sanitizeTimeSignature(body.context.timeSignature) } : {}),
     };
 
     const llmPrompt = buildDropPrompt(dropRequest);

@@ -136,6 +136,7 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
+import { barsDurationFrom, tempoAtSeconds, tempoSegments } from '../core/audio/live/meter';
 import { buildFollowMessage, reanchorSharedClock, type SharedClockMeter, type SharedClockState } from '../core/audio/live/sharedTransportClock';
 
 /**
@@ -981,6 +982,38 @@ class AudioEngine {
   /** Aktuelles Transport-Tempo (BPM). */
   public getBpm(): number {
     return Tone.Transport.bpm.value;
+  }
+
+  /**
+   * TODO 2.6 I4-Rest: Tempo/Taktart an der aktuellen Transportposition (Tempo-
+   * Map der Session, Takt 1 = exakter Transport-Start aus dem Worklet).
+   * `segmentSeconds` = Sekunden seit Beginn des gültigen Segments (immer eine
+   * Takt-Eins). Ohne Map, ohne Anker oder gestoppt: Projekt-BPM/-Taktart und
+   * `getTransportSeconds()` – unverändert wie bisher. `Tone.Transport.bpm`
+   * bleibt das Projekt-Tempo (Segment 0, Basis des Worklets und der Phase).
+   */
+  public getTransportTempoNow(): { bpm: number; timeSig: unknown; segmentSeconds: number; mapped: boolean } {
+    const meter = projectClockMeter();
+    const base = { bpm: Tone.Transport.bpm.value, timeSig: meter?.timeSignature, segmentSeconds: this.getTransportSeconds(), mapped: false };
+    const start = this.captureTransportStartSec;
+    if (!meter?.tempoMap || meter.tempoMap.length === 0 || !this.isPlaying || start === null || !this.ctx) return base;
+    const segs = tempoSegments(meter.tempoMap, Tone.Transport.bpm.value, meter.timeSignature);
+    if (segs.length < 2) return base;
+    const t = tempoAtSeconds(this.ctx.currentTime - start, segs);
+    return { bpm: t.bpm, timeSig: t.timeSig, segmentSeconds: t.segmentSeconds, mapped: true };
+  }
+
+  /**
+   * TODO 2.6 I4-Rest: Dauer von `bars` Takten ab der Kontextzeit `ctxSec`
+   * über die Tempo-Map; null ohne Map/Anker (Aufrufer nutzt dann Projektwerte).
+   */
+  public barsDurationAtContextTime(ctxSec: number, bars: number): number | null {
+    const meter = projectClockMeter();
+    const start = this.captureTransportStartSec;
+    if (!meter?.tempoMap || meter.tempoMap.length === 0 || start === null || !Number.isFinite(ctxSec)) return null;
+    const segs = tempoSegments(meter.tempoMap, Tone.Transport.bpm.value, meter.timeSignature);
+    if (segs.length < 2) return null;
+    return barsDurationFrom(ctxSec - start, bars, segs);
   }
 
   /** Läuft der Transport gerade? */
@@ -2625,6 +2658,7 @@ class AudioEngine {
       bpm: Tone.Transport.bpm.value,
       transportStartSec: this.captureTransportStartSec,
       timeSignature,
+      tempoMap: projectClockMeter()?.tempoMap ?? null,
     });
   }
 

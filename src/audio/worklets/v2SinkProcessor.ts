@@ -816,9 +816,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // TODO 2.6 I1: Folger an die gemeinsame Phase angleichen (nur bei Drift > 2 ms).
     if (this.followPending) {
       this.followPending = false;
-      // TODO 2.6 I4: Tempo an der Folgeposition (Map, sonst Transport-BPM).
-      const sps = (sampleRate * 60) / Math.min(300, Math.max(30, this.clock.bpmAtPosition(this.followPosition))) / 4;
-      const target = this.followPosition + (currentFrame - this.followFrame) / sps;
+      // TODO 2.6 I4: exakt über die Tempo-Map integriert (ohne Map linear wie bisher);
+      // Drift-Schwelle im Tempo an der Zielposition.
+      const target = this.clock.advancePosition(this.followPosition, currentFrame - this.followFrame);
+      const sps = (sampleRate * 60) / Math.min(300, Math.max(30, this.clock.bpmAtPosition(target))) / 4;
       const current = this.followNextAbs - 1 + this.clock.phaseValue;
       if (!this.clock.playing || Math.abs(target - current) * sps > sampleRate * 0.002) {
         this.stepQueue.clear();

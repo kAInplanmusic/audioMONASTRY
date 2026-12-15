@@ -45,7 +45,7 @@ import { SIGNAL_CHAIN } from '../../plugins/signalChain';
 import { personColor, personLabel, useSessionPeople } from '../../core/session/sessionPeople';
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
-import { CHANNEL_NAMES, DeckController, freshSide, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
+import { CHANNEL_NAMES, DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
@@ -236,6 +236,9 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [isHolder, setIsHolder] = useState(() => webRTCManager.isMainOutOwner);
   const [playing, setPlaying] = useState(() => audioEngine.getIsPlaying());
   const [bpm, setBpmState] = useState(() => audioEngine.getBpm());
+  // TODO 2.6 I4-Rest: Tempo an der Transportposition (Tempo-Map); ohne Map = `bpm`.
+  const [mapBpm, setMapBpm] = useState<number | null>(() => { const t = mapTempoNow(); return t?.mapped ? t.bpm : null; });
+  const curBpm = mapBpm ?? bpm;
   const main = useMainLevel();
   const tapTimes = useRef<number[]>([]);
   // ▶/■ der Plugin-Streifen (Session) – dieses Gerät setzt sie um, wenn es den Main-Ton hat.
@@ -313,6 +316,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
       setIsHolder(now);
       setPlaying(audioEngine.getIsPlaying());
       setBpmState(audioEngine.getBpm());
+      const tempoNow = mapTempoNow();
+      setMapBpm(tempoNow?.mapped ? tempoNow.bpm : null);
       const tr = CH_SRC.map((src) => readPluginTransport(src));
       const nextStopped = tr.map((x) => !x.playing);
       if (nextStopped.some((v, i) => v !== stoppedRef.current[i])) {
@@ -443,8 +448,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
   // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
-  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm, setBpm, playing, disabled });
-  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm, setBpm, playing, disabled });
+  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
+  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
 
   return (
     <div className="am-mixer" data-testid="mixer-desk">
@@ -453,7 +458,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         <span className="am-lbl">Tempo</span>
         <div className="am-bpm">
           <button type="button" aria-label="Tempo minus" disabled={disabled} onClick={() => setBpm(bpm - 1)}>−</button>
-          <output className="am-mono" aria-label="Tempo">{bpm.toFixed(1)}</output>
+          <output className="am-mono" aria-label="Tempo" title={curBpm !== bpm ? `Tempo-Map: ${curBpm.toFixed(1)} BPM an der Transportposition · Projekt ${bpm.toFixed(1)} BPM` : undefined}>{curBpm.toFixed(1)}</output>
           <button type="button" aria-label="Tempo plus" disabled={disabled} onClick={() => setBpm(bpm + 1)}>+</button>
         </div>
         <button type="button" className="am-btn" disabled={disabled} onClick={tap} title="Im Takt tippen">TAP</button>
@@ -537,7 +542,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" channelFilter={s.channels[s.left.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.left.ch, { filter: v })} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController side="L" channelFilter={s.channels[s.left.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.left.ch, { filter: v })} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -642,7 +647,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" channelFilter={s.channels[s.right.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.right.ch, { filter: v })} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController side="R" channelFilter={s.channels[s.right.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.right.ch, { filter: v })} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
       </div>
     </div>
   );

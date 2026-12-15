@@ -7,6 +7,7 @@
  */
 import { ALL_TRACKS, type TrackType } from '../../types';
 import { CAPTURE_BARS, type EventCaptureLog } from './eventCaptureLog';
+import type { TempoChange } from '../audio/live/meter';
 import { quantizeCapture, type CaptureBar, type CaptureDrumHit, type CaptureNote } from './quantizeCapture';
 import type { AudioCaptureHandle } from './audioCapture';
 
@@ -46,13 +47,15 @@ export interface CaptureInputs {
   bars?: number;
   /** TODO 2.6 I3: Projekt-Taktart (`desk.timeSig`); fehlt → 4/4. */
   timeSignature?: unknown;
+  /** TODO 2.6 I4-Rest: Tempo-Map (leer = konstantes Tempo). */
+  tempoMap?: readonly TempoChange[] | null;
 }
 
 export function buildCaptureResult(input: CaptureInputs): CaptureResult {
   const bpm = Number.isFinite(input.bpm) && input.bpm > 0 ? input.bpm : 120;
   const bars = input.bars ?? CAPTURE_BARS;
   const events = input.log.snapshot(input.nowSec, bpm, bars, input.timeSignature);
-  const q = quantizeCapture(events, bpm, { transportStartSec: input.transportStartSec, maxBars: bars, timeSignature: input.timeSignature });
+  const q = quantizeCapture(events, bpm, { transportStartSec: input.transportStartSec, maxBars: bars, timeSignature: input.timeSignature, tempoMap: input.tempoMap });
 
   let audio: CaptureAudio | null = null;
   let audioUnavailable: CaptureResult['audioUnavailable'];

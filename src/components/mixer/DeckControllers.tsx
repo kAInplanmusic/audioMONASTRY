@@ -19,7 +19,7 @@ import { readMainLevel } from '../../core/audio/mainLevel';
 import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
-import { cueButton, hotCueClear, hotCueClick, planSync, type CueOp } from '../../core/mixer/deckControls';
+import { cueButton, hotCueClear, hotCueClick, planSync, syncInputFromTempo, type CueOp } from '../../core/mixer/deckControls';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
@@ -367,12 +367,14 @@ export function useDeckHandlers(p: DeckControllerProps) {
   // SYNC (E3): Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
   const sync = () => {
     if (disabled) return;
-    const plan = planSync({
+    // TODO 2.6 I4-Rest: Ziel ist das Master-Tempo an der Transportposition
+    // (Tempo-Map); Phase relativ zur Eins des gültigen Segments.
+    const plan = planSync(syncInputFromTempo({
       trackBpm, masterBpm: p.bpm, grid,
       deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
       masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: p.playing,
       timeSignature: readProjectTimeSignature(),
-    });
+    }, mapTempoNow()));
     if (!plan) return;
     audioEngine.deckSetRate(p.side, plan.rate);
     if (plan.seekTo !== null) audioEngine.deckSeek(p.side, plan.seekTo);
@@ -413,6 +415,11 @@ function useDeckStatus(side: 'L' | 'R') {
  * ausgeblendetem Controller wirkt. Stellt außerdem Key Lock aus der Session
  * im Player her (auch nach Halterwechsel).
  */
+/** TODO 2.6 I4-Rest: Tempo an der Transportposition (fehlt in Test-Attrappen → null). */
+export function mapTempoNow(): { bpm: number; timeSig: unknown; segmentSeconds: number; mapped: boolean } | null {
+  return (audioEngine as { getTransportTempoNow?: () => { bpm: number; timeSig: unknown; segmentSeconds: number; mapped: boolean } }).getTransportTempoNow?.() ?? null;
+}
+
 export function useDeckActionEvents(p: DeckControllerProps): void {
   const { handlers } = useDeckHandlers(p);
   const ref = useRef<(a: ShortcutAction) => void>(() => {});
