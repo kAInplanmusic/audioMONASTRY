@@ -3,7 +3,7 @@
  * ============================================================
  * Konkrete, funktionale Referenzimplementierung von `IInstrumentBackend`.
  * Spricht die bestehende Audio-Engine ausschließlich über deren öffentliche
- * Instrument-Methoden an (load/instrumentNote/release/playSynthesisInstrument)
+ * Instrument-Methoden an (playSynthesisInstrument/instrumentRelease/instrumentExpression)
  * – niemals direkt den Web-Audio-Kontext. Damit bleibt die Audioengine hinter
  * dem Interface austauschbar (Phase-1-Prinzip).
  */
@@ -18,8 +18,6 @@ import { CC_SUSTAIN, MidiExpressionState, type InstrumentExpression } from './mi
 
 /** Lazy-Referenz auf die Audio-Engine (Vermeidung eines zirkulären Imports). */
 let engineRef: {
-  loadInstrument(id: number): Promise<void>;
-  instrumentNote(note: string | number): void;
   instrumentRelease(note?: string | number, time?: number, captureNote?: string | number): void;
   playSynthesisInstrument(def: InstrumentDefinition, note: NoteInput, velocity?: number): void;
   instrumentExpression(expr: InstrumentExpression): void;
@@ -89,15 +87,10 @@ export class InstrumentBackend implements IInstrumentBackend {
     if (!def) throw new Error(`Instrument nicht gefunden: ${id}`);
     this.loaded = def;
     this.preset = { ...this.preset, instrumentId: id };
-
-    await this.enqueue(async () => {
-      const eng = await getEngine();
-      if (def.kind === 'acoustic') {
-        // Akustische Patches laufen über die vorhandene additive Instrument-Engine.
-        await eng.loadInstrument(id);
-      }
-      // synth/fm/drum/fx werden bei Note-On über playSynthesisInstrument erzeugt.
-    });
+    // Alle Arten (auch die additiven Patches 1..50) werden bei Note-On über
+    // playSynthesisInstrument im V2-Worklet (itSynth) erzeugt. Alte Stimmen
+    // eines vorigen Instruments klingen dort mit ihrer eigenen Hülle aus.
+    await this.enqueue(async () => { await getEngine(); });
   }
 
   noteOn(note: NoteInput, velocity?: number): void {
@@ -114,13 +107,7 @@ export class InstrumentBackend implements IInstrumentBackend {
     const transposed = this.transpose(note);
     this.expression.noteOn(note);
     void this.enqueue(async () => {
-      const eng = await getEngine();
-      if (def.kind === 'acoustic' && def.id <= 50) {
-        // Bestehende additive Engine (getPatch-engine) unterstützt ids 1..50.
-        eng.instrumentNote(transposed);
-      } else {
-        eng.playSynthesisInstrument(def, transposed, v * gain);
-      }
+      (await getEngine()).playSynthesisInstrument(def, transposed, v * gain);
     });
   }
 

@@ -27,7 +27,22 @@ export function toPitchDef(def: InstrumentDefinition): InstrumentPitchDef {
     resonance: a.resonance ?? a.filterQ,
     osc: a.osc ?? a.wave,
   };
-  if (def.kind === 'acoustic') { common.partials = a.partials; common.sustain = (a.env as unknown[])?.[2]; common.decay = (a.env as unknown[])?.[1]; }
+  if (def.kind === 'acoustic') {
+    // Additive Patches (instrumentSynths): Hülle [A,D,S,R], Filter, Vibrato,
+    // Anblasrauschen – Klangmodell der früheren NativeAudioKit-Kette, jetzt im
+    // V2-Worklet (itSynth) gerendert.
+    const env = Array.isArray(a.env) ? (a.env as unknown[]) : [];
+    const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+    common.partials = a.partials;
+    common.attack = num(a.attack) ?? num(env[0]) ?? 0.01;
+    common.decay = num(env[1]);
+    common.sustain = num(env[2]);
+    common.release = num(a.release) ?? num(env[3]) ?? 0.3;
+    common.filterMode = a.filterType;
+    common.vibratoHz = num(a.vibratoHz) ?? 0;
+    common.vibratoCents = (num(a.vibratoAmt) ?? 0) * 80;
+    common.breath = Math.max(0, Math.min(1, num(a.noise) ?? 0));
+  }
   if (def.kind === 'fm') { common.modulatorOsc = a.modulator; common.modIndex = a.modIndex; common.ratio = 2; }
   if (def.kind === 'drum') { common.freqStart = a.freqStart; common.freqEnd = a.freqEnd; common.noise = a.noise; common.noiseFilter = a.filterFreq; common.multiBurst = a.multiBurst; common.click = a.click; common.decay = a.decay; }
   if (def.kind === 'fx') { common.lfoRate = a.lfoRate; common.freq = a.freq; common.freqStartHZ = a.freqStart; common.freqEndHZ = a.freqEnd; common.resonance = a.resonance; common.noiseType = a.noiseType; common.wobble = 0.15; }

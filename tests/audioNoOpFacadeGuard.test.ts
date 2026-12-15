@@ -73,7 +73,6 @@ const LIVE_PATH_EXCLUDES = ['src/core/audio/compat/'] as const;
  * V2-Graph (`syncV2FromV1`) bzw. über den Worklet-Pfad.
  */
 const ALLOWED_NOOP_USERS = [
-  'src/audio/instrumentSynth.ts',
   'src/utils/audioEngine.ts',
 ] as const;
 

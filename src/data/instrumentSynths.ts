@@ -5,7 +5,7 @@
 //   * `partials`  – Obertonspektrum (Teilwellen, rel. Amplituden)
 //   * `family`    – Grundcharakteristik (Anblas-/Anschlagverhalten)
 //   * Hüllkurven, Filter, Vibrato, Breath-Noise, Detune (Ensemble-Breite)
-// Wird von `audioEngine.loadInstrument(id)` in einen Tone.js-Synth umgesetzt.
+// Wird über `toPitchDef` als additive itSynth-Stimme im V2-Worklet gerendert.
 // ============================================================================
 
 type InstrumentFamily =

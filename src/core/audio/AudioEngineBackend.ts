@@ -134,7 +134,8 @@ class AudioEngineBackend implements IAudioBackend {
   }
 
   instrumentNote(note: string | number): void {
-    AE.instrumentNote?.(note);
+    // Geladenes instrumentMONK-Instrument (alle Arten über den V2-itSynth).
+    void import('../instrument/InstrumentBackend').then(({ instrumentBackend }) => instrumentBackend.noteOn(note));
   }
 
   noteOnWorklet(freq: number, velocity: number, type: string): void {

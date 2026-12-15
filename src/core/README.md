@@ -125,7 +125,7 @@ backends.transport.broadcast({ type: 'tempo', value: 126 });
 - [`instrument/IInstrumentBackend.ts`](./instrument/IInstrumentBackend.ts) – Interface
   mit `load`, `noteOn`, `noteOff`, `setParam`, `savePreset`/`loadPreset`, `assignChannel`.
 - [`instrument/InstrumentBackend.ts`](./instrument/InstrumentBackend.ts) – Referenz, delegiert
-  audio-agnostisch an die Engine (`loadInstrument`/`playSynthesisInstrument`).
+  audio-agnostisch an die Engine (`playSynthesisInstrument`, V2-itSynth).
 - **AudioWorklet (`it-synth-processor`):** `src/audio/worklets/itSynthProcessor.ts`
   rendert die Synthese sample-genau im Audio-Thread (additiv/subtraktiv/FM/Drum/FX,
   ADSR, resonanter Moog-Ladder, Noise pink/brown, LFO, Pitch-Sweep, multiBurst).

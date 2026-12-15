@@ -63,7 +63,6 @@ export function readStoredLocalMonitorGain(): number {
 
 
 import type { SpatialSetup } from './spatialMath';
-import { getPatch } from '../data/instrumentSynths';
 import { InstrumentNoteBridge, instrumentPatches, toPitchDef as toPitchDefImpl } from '../audio/instrumentNoteBridge';
 import { DRUM_KITS, getDrumKit, getDrumSound, DrumSoundPreset } from '../data/drumKits';
 import type { InstrumentDefinition } from '../core/instrument/types';
@@ -96,7 +95,6 @@ import { beatWorkerBridge } from '../audio/beat/beatWorkerBridge';
 import type { BeatGridInfo } from '../audio/beat/beatGridModel';
 import { MusicBufferCache } from '../audio/musicBufferCache';
 import { SamplePreview, type AudioPlayerLike } from '../audio/samplePreview';
-import { InstrumentSynth } from '../audio/instrumentSynth';
 import { SpatialBus } from '../audio/spatialBus';
 import { ChannelStripState } from '../audio/channelStripState';
 import { SequencerState } from '../audio/sequencerState';
@@ -2259,8 +2257,7 @@ class AudioEngine {
     this.setPrivateMainMonitorStream(null);
     this.stop();
 
-    // Fallback-Instrument + Preview-Player entsorgen (Leak-Schutz).
-    this.instrumentSynth.dispose();
+    // Preview-Player entsorgen (Leak-Schutz).
     this.samplePreview.reset();
 
     // Decks trennen (ihre Stimme hängt am V2-Sink, der hier abgebaut wird).
@@ -2331,41 +2328,15 @@ class AudioEngine {
     this.initialized = false;
   }
 
-  // #14: Physikalischer Instrument-Synthesizer (AUDIO-P1-002: eigene Fassade).
-  private readonly instrumentSynth = new InstrumentSynth({
-    ensureChannelNode: (track) => this.ensureChannelNode(track),
-    getChannelInput: (track) => (this.channelStrip.inputNode(track) as unknown as AudioNode | undefined) ?? null,
-    getMasterBus: () => (this.masterBuses['GLOBAL_MASTER'] as unknown as AudioNode | undefined) ?? null,
-    getCurrentTime: () => this.ctx?.currentTime ?? 0,
-  });
-
-  /** Lädt ein Instrument (Patch) und baut den additiven Synthesizer neu auf. */
-  public async loadInstrument(instrumentId: number) {
-    this.ensureInitialized();
-    const patch = getPatch(instrumentId);
-    this.instrumentSynth.dispose();
-    if (!patch) return;
-    await this.instrumentSynth.build(patch);
-  }
-
   public getInstrumentPatches() {
     return instrumentPatches();
-  }
-
-  /** Spielt eine Note am aktuellen Instrument-Synth (MIDI o. Name wie 'A4'). */
-  public instrumentNote(note: string | number) {
-    // Capture-Log: Note-On auf derselben Spur wie das Note-Off (`instrumentRelease`).
-    const freq = typeof note === 'number' ? Tone.Frequency(note, 'midi').toFrequency() : Tone.Frequency(note).toFrequency();
-    if (this.instrumentSynth.isReady) this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, 'channel5', freq, 1);
-    this.instrumentSynth.noteOn(note);
   }
 
   /**
    * MIDI-Ausdruck (Pitchbend/Modwheel/CC7×CC11) an die instrumentMONK-Pfade,
    * die ihn real umsetzen: itSynth im V2-Worklet (Rampen) und SFZ-Bank im
-   * V2-Worklet (geglättete Abspielrate/Gain; kein Modwheel-Ziel). Der additive
-   * `InstrumentSynth` läuft über die NativeAudioKit-Fassade (No-Op-Knoten,
-   * kein Live-Signalweg) und bekommt deshalb keinen Ausdruck.
+   * V2-Worklet (geglättete Abspielrate/Gain; kein Modwheel-Ziel). Die
+   * additiven akustischen Instrumente 1..50 laufen ebenfalls im itSynth.
    */
   public instrumentExpression(expr: { pitchBendSemis: number; modWheel: number; gain: number }): void {
     this.v2LiveSink.itAutomate('pitchBend', expr.pitchBendSemis, 0.005);
@@ -2394,10 +2365,10 @@ class AudioEngine {
     const cn = captureNote ?? note;
     const midi = cn === undefined ? -1 : typeof cn === 'number' ? cn : freqToMidi(Tone.Frequency(cn).toFrequency());
     this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, 'channel5', midi);
-    // Worklet-Pfad: Note freigeben (ADSR-Release im Audio-Thread).
-    this.instrumentSynth.release(time);
-    // itSynth-Stimmen kennen ihre Note – nur die angefragte Note lösen.
-    this.v2LiveSink.itNoteOff(note ?? undefined);
+    void time;
+    // itSynth-Stimmen kennen ihre (transponierte) Note – nur diese lösen;
+    // ADSR-Release im Audio-Thread.
+    this.v2LiveSink.itNoteOff(cn ?? undefined);
   }
 
   /** Harte Note-Aus (alle Stimmen) – für Umschalten/Stop. */
@@ -3040,7 +3011,7 @@ class AudioEngine {
    * Spielt ein Synthese-Instrument aus dem erweiterten Katalog (`instrumentMONK`):
    * Analog-Synth (subtraktiv), FM, Drum/Perc, FX. Nutzt dieselbe Dispose-Gruppe
    * wie die akustischen Patches, läuft aber über eigene Tone-JS-Ketten.
-   * `kind==='acoustic'` bleibt über `loadInstrument`/`instrumentNote` laufen.
+   * Auch die additiven akustischen Patches 1..50 laufen hier (itSynth-Stimme).
    * RT-AUDIT-P0-006: Jetzt über V2SinkEngine.itSynth (sample-genauer AudioWorklet-Ersatz).
    */
   public playSynthesisInstrument(def: InstrumentDefinition, note: string | number, velocity = 1) { // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen

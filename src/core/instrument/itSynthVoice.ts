@@ -42,6 +42,11 @@ export interface InstrumentPitchDef {
   noiseType?: 'white' | 'pink' | 'brown';
   gain?: number;
   transpose?: number;
+  // additive acoustic patches (instrumentSynths 1..50)
+  filterMode?: 'lowpass' | 'highpass' | 'bandpass' | string;
+  vibratoHz?: number;
+  vibratoCents?: number;
+  breath?: number;              // 0..1 Anblas-/Reibungsrauschen
 }
 
 // ---------------------------------------------------------------------------
@@ -127,6 +132,16 @@ class Voice {
   // additive partials
   partialPhases: number[] = [];
   partialAmp: number[] = [];
+  partialRatio: number[] = [];
+  // additive: state-variable filter (coefficients fixed per voice), vibrato
+  svfIc1 = 0;
+  svfIc2 = 0;
+  svfA1 = 0;
+  svfA2 = 0;
+  svfA3 = 0;
+  svfK = 1;
+  svfMode = 0;                  // 0 none, 1 lowpass, 2 highpass, 3 bandpass
+  vibPhase = 0;
 
   // filter / noise
   filter = new ResoFilter();
@@ -146,16 +161,35 @@ class Voice {
     const f = midiToFreq(noteMidi);
     this.baseFreq = f;
     // additive → partials pre-initialized
+    if (typeof def.sustain === 'number' && Number.isFinite(def.sustain)) {
+      this.sustainLevel = clamp(def.sustain, 0, 1);
+    }
     if (def.kind === 'acoustic') {
       const parts = def.partials && def.partials.length ? def.partials : [{ ratio: 1, amp: 1 }];
+      const norm = 1 / Math.max(1, parts.length);
       for (const p of parts) {
+        const ratio = Number.isFinite(p.ratio) && p.ratio > 0 ? p.ratio : 1;
         this.partialPhases.push(0);
-        this.partialAmp.push((p.amp || 0) / Math.max(1, parts.length));
+        this.partialRatio.push(ratio);
+        this.partialAmp.push((Number.isFinite(p.amp) ? p.amp : 0) * norm);
       }
       // If no partial ratio 1, add fundamental
       if (!parts.some(p => p.ratio === 1)) {
         this.partialPhases.push(0);
-        this.partialAmp.push(0.6 / Math.max(1, parts.length));
+        this.partialRatio.push(1);
+        this.partialAmp.push(0.6 * norm);
+      }
+      // TPT-SVF (Zavalishin, unbedingt stabil); Koeffizienten einmal pro Stimme.
+      const mode = def.filterMode;
+      this.svfMode = mode === 'lowpass' ? 1 : mode === 'highpass' ? 2 : mode === 'bandpass' ? 3 : 0;
+      if (this.svfMode !== 0) {
+        const sr = getSampleRate();
+        const fc = clamp(def.cutoff ?? 4000, 20, sr * 0.45);
+        const g = Math.tan(Math.PI * fc / sr);
+        this.svfK = 1 / clamp(def.resonance ?? 0.7, 0.5, 8);
+        this.svfA1 = 1 / (1 + g * (g + this.svfK));
+        this.svfA2 = g * this.svfA1;
+        this.svfA3 = g * this.svfA2;
       }
     }
   }
@@ -175,7 +209,15 @@ class Voice {
     const d = (this.def.decay ?? 0.2);
     switch (this.envStage) {
       case 'attack': this.env += dt / Math.max(0.0005, a); if (this.env >= 1) { this.env = 1; this.envStage = 'decay'; } break;
-      case 'decay': this.env -= dt / Math.max(0.001, d); if (this.env <= this.sustainLevel) { this.env = this.sustainLevel; this.envStage = 'sustain'; } break;
+      case 'decay':
+        this.env -= dt / Math.max(0.001, d);
+        if (this.env <= this.sustainLevel) {
+          this.env = this.sustainLevel;
+          // Ohne Haltepegel (Klavier, Zupfen, Schlag) klingt die Stimme selbst aus.
+          if (this.sustainLevel <= 0) { this.envStage = 'idle'; this.active = false; return 0; }
+          this.envStage = 'sustain';
+        }
+        break;
       case 'sustain': break;
       case 'release': this.env -= dt / Math.max(0.001, r); if (this.env <= 0) { this.env = 0; this.envStage = 'idle'; this.active = false; } break;
       case 'idle': return 0;
@@ -199,11 +241,33 @@ class Voice {
     let sample = 0;
 
     if (this.kind === 'acoustic') {
-      // additive partial-tone synthesis
-      const ratioToHz = effFreq;
+      // additive partial-tone synthesis (+ patch vibrato, breath noise, SVF)
+      let fHz = effFreq;
+      const vHz = this.def.vibratoHz ?? 0;
+      const vCents = this.def.vibratoCents ?? 0;
+      if (vHz > 0 && vCents > 0) {
+        this.vibPhase += vHz / sampleRate;
+        if (this.vibPhase >= 1) this.vibPhase -= 1;
+        fHz *= Math.pow(2, (vCents / 1200) * Math.sin(2 * Math.PI * this.vibPhase));
+      }
+      const nyq = sampleRate * 0.45;
+      const wave = this.def.osc || 'sine';
       for (let i = 0; i < this.partialPhases.length; i++) {
-        this.partialPhases[i] = (this.partialPhases[i] + (ratioToHz * (i === 0 ? 1 : (this.def.partials?.[i]?.ratio ?? (i + 1)))) / sampleRate) % 1;
-        sample += oscWave(this.def.osc || 'sine', this.partialPhases[i], 1 / sampleRate / effFreq) * this.partialAmp[i];
+        const pf = fHz * this.partialRatio[i];
+        if (pf >= nyq) continue; // kein Aliasing über Nyquist
+        const pdt = pf / sampleRate;
+        this.partialPhases[i] = (this.partialPhases[i] + pdt) % 1;
+        sample += oscWave(wave, this.partialPhases[i], pdt) * this.partialAmp[i];
+      }
+      const breath = this.def.breath ?? 0;
+      if (breath > 0) sample += whiteNoise() * breath * 0.15;
+      if (this.svfMode !== 0) {
+        const v3 = sample - this.svfIc2;
+        const v1 = this.svfA1 * this.svfIc1 + this.svfA2 * v3;
+        const v2 = this.svfIc2 + this.svfA2 * this.svfIc1 + this.svfA3 * v3;
+        this.svfIc1 = 2 * v1 - this.svfIc1;
+        this.svfIc2 = 2 * v2 - this.svfIc2;
+        sample = this.svfMode === 1 ? v2 : this.svfMode === 2 ? sample - this.svfK * v1 - v2 : v1;
       }
     } else if (this.kind === 'synth') {
       const dt = effFreq / sampleRate;
