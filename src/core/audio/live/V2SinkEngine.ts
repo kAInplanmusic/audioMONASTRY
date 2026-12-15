@@ -53,7 +53,7 @@ export interface V2SinkMessage {
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
-    | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'monitor-plan' | 'output-layout'
+    | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'sfz-control' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
     | 'master-eq-bands' | 'master-eq-compare' | 'master-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
@@ -151,6 +151,9 @@ export interface V2SinkMessage {
    */
   regions?: SfzRegion[];
   sources?: Record<string, Float32Array>;
+  /** `sfz-control`: MIDI-Pitchbend in Halbtönen und Lautstärkefaktor (CC7×CC11). */
+  bendSemis?: number;
+  exprGain?: number;
   note?: number | string;
   velocity?: number;
   plan?: MonitorRoutingPlan;

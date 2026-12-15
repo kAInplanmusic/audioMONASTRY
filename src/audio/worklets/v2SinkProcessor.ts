@@ -618,6 +618,11 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             this.sfzBanks.get(msg.channel)?.noteOff(msg.note);
           }
           break;
+        case 'sfz-control':
+          if (msg.channel) {
+            this.sfzBanks.get(msg.channel)?.setControl(msg.bendSemis ?? 0, msg.exprGain ?? 1);
+          }
+          break;
         case 'monitor-plan':
           if (msg.plan) {
             this.engine.applyMonitorRouting(msg.plan);

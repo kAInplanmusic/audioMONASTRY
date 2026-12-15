@@ -2354,7 +2354,34 @@ class AudioEngine {
 
   /** Spielt eine Note am aktuellen Instrument-Synth (MIDI o. Name wie 'A4'). */
   public instrumentNote(note: string | number) {
+    // Capture-Log: Note-On auf derselben Spur wie das Note-Off (`instrumentRelease`).
+    const freq = typeof note === 'number' ? Tone.Frequency(note, 'midi').toFrequency() : Tone.Frequency(note).toFrequency();
+    if (this.instrumentSynth.isReady) this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, 'channel5', freq, 1);
     this.instrumentSynth.noteOn(note);
+  }
+
+  /**
+   * MIDI-Ausdruck (Pitchbend/Modwheel/CC7×CC11) an die instrumentMONK-Pfade,
+   * die ihn real umsetzen: itSynth im V2-Worklet (Rampen) und SFZ-Bank im
+   * V2-Worklet (geglättete Abspielrate/Gain; kein Modwheel-Ziel). Der additive
+   * `InstrumentSynth` läuft über die NativeAudioKit-Fassade (No-Op-Knoten,
+   * kein Live-Signalweg) und bekommt deshalb keinen Ausdruck.
+   */
+  public instrumentExpression(expr: { pitchBendSemis: number; modWheel: number; gain: number }): void {
+    this.v2LiveSink.itAutomate('pitchBend', expr.pitchBendSemis, 0.005);
+    this.v2LiveSink.itAutomate('vibrato', expr.modWheel, 0.03);
+    this.v2LiveSink.itAutomate('expression', expr.gain, 0.02);
+    this.v2LiveSink.sfzControl(this.sfz.channel, expr.pitchBendSemis, expr.gain);
+  }
+
+  /** Capture-Log: Control Change des instrumentMONK (Spur wie dessen Noten). */
+  public recordInstrumentCc(controller: number, value: number): void {
+    this.captureLog.recordCc(this.ctx?.currentTime ?? 0, 'channel5', controller, value);
+  }
+
+  /** Capture-Log: Pitchbend des instrumentMONK (14 Bit). */
+  public recordInstrumentPitchBend(value14: number): void {
+    this.captureLog.recordPitchBend(this.ctx?.currentTime ?? 0, 'channel5', value14);
   }
 
   /**
@@ -2362,8 +2389,8 @@ class AudioEngine {
    * Zeitpunkt am Instrument-Synth. Ohne `note` werden alle Stimmen frei.
    */
   public instrumentRelease(note?: string | number, time?: number, captureNote?: string | number) {
-    // TODO J3/J5: Note-Off in den Capture-Log (Spur wie das Note-On in
-    // `playSynthesisInstrument`); ohne Note = alle gehaltenen Noten.
+    // Capture-Log: Note-Off auf der Spur der Note-Ons (`playSynthesisInstrument`,
+    // `instrumentNote`); ohne Note = alle gehaltenen Noten.
     const cn = captureNote ?? note;
     const midi = cn === undefined ? -1 : typeof cn === 'number' ? cn : freqToMidi(Tone.Frequency(cn).toFrequency());
     this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, 'channel5', midi);
