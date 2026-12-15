@@ -6,6 +6,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
 import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
 import { backendMainGapStats, type BackendMainGapStat } from '../core/audio/backendMainGapStats';
+import { stageBudgetSnapshot } from '../core/audio/live/stageBudgetStats';
 import { backendMainLatencyRows, type BackendMainLatencyRow } from '../core/audio/backendMainLatency';
 
 type SignalMode = 'OSCILLOSCOPE' | 'SPECTROGRAM';
@@ -57,6 +58,7 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
   const [signalMode, setSignalMode] = useState<SignalMode>('OSCILLOSCOPE');
   const [clipStats, setClipStats] = useState<BackendMainClipStat[]>(() => backendMainClipStats());
   const [gapStats, setGapStats] = useState<BackendMainGapStat[]>(() => backendMainGapStats());
+  const [stageBudget, setStageBudget] = useState(() => stageBudgetSnapshot());
   const [latencyRows, setLatencyRows] = useState<BackendMainLatencyRow[]>(() => backendMainLatencyRows());
   const signalCanvasRef = useRef<HTMLCanvasElement>(null);
 
@@ -79,6 +81,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
       setClipStats(backendMainClipStats());
       // TODO 3.1: Lücken je Quelle laut Server (über den Main-Monitor empfangen).
       setGapStats(backendMainGapStats());
+      // TODO K1 (a): Zeitbudget je Master-Insert (nur echte Messwerte aus dem Worklet).
+      setStageBudget(stageBudgetSnapshot());
       // TODO 3.5: Latenz Plugin → Backend-Main je Quelle.
       setLatencyRows(backendMainLatencyRows());
     }, 1000);
@@ -168,6 +172,13 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
           {kpi('OS-Sättiger', `${latencyBudget.saturatorOversamplingMs.toFixed(2)} ms`, undefined, 'DSP-Saettiger-Oversampling (DSP-P1-OVS-001), in der Cue-PDC ausgeglichen')}
           {kpi('Cue PDC', `${latencyBudget.cuePdcMs.toFixed(1)} ms`)}
           {kpi('Worklets', worklets.length ? `${Math.round(worst * 100)} %` : '–', worst < 1, budgets.map((b) => `${b.pipeline} ${b.lastMs}/${b.budgetMs} ms`).join(' · '))}
+        </div>
+        <div className="am-kgroup"><span className="am-lbl"><Gauge className="am-ico" /> Insert-Zeit</span>
+          {stageBudget.available !== true
+            ? kpi('Inserts', 'nicht gemessen', undefined, stageBudget.available === false ? 'Kein Feintimer (performance.now ≤ 0,1 ms) im Audio-Worklet – keine Schätzung' : 'Noch keine Meldung des Audio-Worklets')
+            : stageBudget.stages.map((st) => (
+              <React.Fragment key={`stage-${st.plugin}`}>{kpi(st.plugin, `${st.lastMs.toFixed(3)} ms`, st.overruns === 0, `max ${st.maxMs.toFixed(3)} ms · Budget ${stageBudget.budgetMs.toFixed(3)} ms · ${st.overruns} Überschreitungen (lokaler Monitor-Graph)`)}</React.Fragment>
+            ))}
         </div>
         <div className="am-kgroup"><span className="am-lbl"><Activity className="am-ico" /> Main-Quellen</span>
           {clipStats.length === 0 ? kpi('Clips', '–', true, 'Keine eigene Quelle am Backend-Main') : clipStats.map((s) => (

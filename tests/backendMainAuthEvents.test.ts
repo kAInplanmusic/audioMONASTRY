@@ -12,13 +12,17 @@ afterEach(() => { while (closers.length) closers.pop()!(); });
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function setup(opts: { backstopMs?: number; confirm?: (a: BackendMainAccess<string>) => boolean } = {}) {
-  const server = createServer(); const state = { allowed: true, calls: 0 };
+  const server = createServer(); const state = { allowed: true, calls: 0, revoked: false, grantsBefore: 0, grantsAfter: 0 };
+  // Server-side boundary: every block the receiver gets passed exactly one authorization
+  // decision (fresh authorize or cached fence). Count the grants before/after the revoke.
+  const grant = (access: BackendMainAccess<string>, ok: boolean) => { if (ok && access.role === 'pa') { if (state.revoked) state.grantsAfter++; else state.grantsBefore++; } return ok; };
+  const confirm = opts.confirm ?? (() => true);
   let invalidate: (event: BackendMainAuthEvent) => void = () => {};
   const transport = attachBackendMainTransport(server, {
     authenticate: () => 'user', encoding: 'pcm24',
-    authorize: access => { if (access.role === 'pa') state.calls++; return state.allowed; },
+    authorize: access => { if (access.role === 'pa') state.calls++; return grant(access, state.allowed); },
     authorizationEvents: fn => { invalidate = fn; return () => { invalidate = () => {}; }; },
-    ...(opts.confirm ? { confirmCached: opts.confirm } : {}),
+    confirmCached: access => grant(access, confirm(access)),
     ...(opts.backstopMs ? { authorizationBackstopMs: opts.backstopMs } : {}),
   });
   closers.push(() => { transport.close(); server.close(); });
@@ -32,6 +36,16 @@ async function setup(opts: { backstopMs?: number; confirm?: (a: BackendMainAcces
   return { state, receiver, chunks, invalidate: (e: BackendMainAuthEvent) => invalidate(e) };
 }
 
+// No block authorized after the revoke; every delivered chunk lies within the server-side
+// grants before it (buffered pre-revoke blocks may still arrive at the receiver).
+async function expectCutAtRevoke(state: { grantsBefore: number; grantsAfter: number }, receiver: WebSocket, chunks: number[]) {
+  const [code] = await once(receiver, 'close');
+  expect(code).toBe(1008);
+  expect(state.grantsAfter).toBe(0);
+  expect(chunks.length).toBeGreaterThan(0);
+  expect(Math.max(...chunks) - chunks[0]! + 1).toBeLessThanOrEqual(state.grantsBefore);
+}
+
 it('steady state publishes many blocks without extra authorize calls', async () => {
   const { state, chunks } = await setup();
   const calls = state.calls, seen = chunks.length;
@@ -43,22 +57,16 @@ it('steady state publishes many blocks without extra authorize calls', async () 
 for (const type of ['lock-acquire', 'lock-release', 'lock-transfer', 'lock-expiry', 'delegation-started', 'delegation-revoked', 'delegation-expired-or-revoked', 'mode', 'session-leave', 'session-switch', 'unknown-event']) {
   it(`a revoke signalled by "${type}" stops the next block`, async () => {
     const { state, receiver, chunks, invalidate } = await setup();
-    state.allowed = false; invalidate({ type }); const revokedAt = chunks.length;
-    const [code] = await once(receiver, 'close');
-    expect(code).toBe(1008);
-    // Client-side count: at most one chunk already on the wire before the revoke plus
-    // the one block whose publication was in progress; no block published afterwards.
-    expect(chunks.length).toBeLessThanOrEqual(revokedAt + 2);
+    state.allowed = false; state.revoked = true; invalidate({ type });
+    await expectCutAtRevoke(state, receiver, chunks);
   });
 }
 
 it('a failing synchronous fence (e.g. delegation expiry) stops the next block without an event', async () => {
   let fence = true;
   const { state, receiver, chunks } = await setup({ confirm: () => fence });
-  state.allowed = false; fence = false; const revokedAt = chunks.length;
-  const [code] = await once(receiver, 'close');
-  expect(code).toBe(1008);
-  expect(chunks.length).toBeLessThanOrEqual(revokedAt + 2);
+  state.allowed = false; fence = false; state.revoked = true;
+  await expectCutAtRevoke(state, receiver, chunks);
 });
 
 it('the backstop re-validates a revoke that arrived without any event', async () => {
