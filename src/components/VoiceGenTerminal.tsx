@@ -12,6 +12,7 @@ import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pl
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
 import { CountInControl, useCountIn } from './am/CountIn';
+import { markRecordingActive } from '../utils/analysisThrottle';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
@@ -42,6 +43,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const [isRecordingMidi, setIsRecordingMidi] = useState(false);
   const midiIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const { audioContext } = useAudio();
+  // G6: Stimmaufnahme meldet sich als Aufnahme – Hintergrundanalyse pausiert.
+  useEffect(() => (isRecordingMidi ? markRecordingActive() : undefined), [isRecordingMidi]);
 
   if (!enabled) {
     return (

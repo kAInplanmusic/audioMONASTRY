@@ -80,3 +80,13 @@ export async function throttleAnalysis<T>(gen: Generator<void, T, void>, opts: T
     await wait(pauseMs);
   }
 }
+
+/**
+ * Wartet, bis keine Wiedergabe/Aufnahme mehr läuft (G6) – vor dem Dekodieren,
+ * damit `decodeAudioData` nicht während einer Aufnahme anläuft.
+ */
+export async function waitUntilAnalysisAllowed(opts: Pick<ThrottleOptions, 'wait' | 'isBlocked' | 'busyPollMs'> = {}): Promise<void> {
+  const wait = opts.wait ?? defaultWait;
+  const blocked = opts.isBlocked ?? isAnalysisBlocked;
+  while (blocked()) await wait(opts.busyPollMs ?? 250);
+}

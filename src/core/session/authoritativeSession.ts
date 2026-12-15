@@ -24,6 +24,7 @@
  *
  * `now` wird überall als Parameter übergeben → deterministisch und testbar.
  */
+import { isTrackAnalysisKey, TRACK_ANALYSIS_MAX_CHARS, validateTrackAnalysisEntry } from '../../../shared/trackAnalysis';
 import { LockManager, type LeaseLock } from './locking';
 
 export interface SessionEventInput {
@@ -434,6 +435,11 @@ export class AuthoritativeSession {
       return { ok: false, reason: 'invalid' };
     }
     if (value.length > MAX_STORE_VALUE_CHARS) return { ok: false, reason: 'too-large' };
+    // G5: gespeicherte Musikanalyse – Form, Wertebereiche und Größe prüfen.
+    if (isTrackAnalysisKey(key)) {
+      if (value.length > TRACK_ANALYSIS_MAX_CHARS) return { ok: false, reason: 'too-large' };
+      if (!validateTrackAnalysisEntry(key, value)) return { ok: false, reason: 'invalid' };
+    }
     let total = value.length;
     for (const [k, e] of this.studioStore) if (k !== key) total += e.value.length;
     if (total > MAX_STORE_TOTAL_CHARS) return { ok: false, reason: 'full' };
