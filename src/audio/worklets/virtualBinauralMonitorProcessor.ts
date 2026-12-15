@@ -1,8 +1,14 @@
 /**
  * Local 12/16/24/32 mono-stem -> stereo headphone monitor worklet.
  * Input i is canonical spatial speaker channel i; never connect a stereo mix
- * to these inputs. This is an approximate ITD/ILD fallback, NOT measured HRTF.
+ * to these inputs. Bypass (Standard) = approximativer ITD/ILD-Stereo-Renderer,
+ * bitgleich zum bisherigen Verhalten. Binaural an = HRIR-Faltung (MIT KEMAR)
+ * der VirtualSpatialOutput-Satellitenframes je Lautsprecherrichtung, dann
+ * eigene Kopfhörerlautstärke und Limiter (TODO 5.2). Privat je Nutzer.
  */
+import {BinauralHrirConvolver,StereoPeakLimiter} from '../../core/spatial/v2/hrir/binauralHrirConvolver';
+import {speakerHeadDirection} from '../../core/spatial/v2/binauralGeometry';
+import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping';
 import {VirtualBinauralRenderer} from '../../core/spatial/v2/virtualBinauralRenderer';
 import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
@@ -25,6 +31,45 @@ export class VirtualBinauralMonitorProcessor extends Base {
   private meterEnabled=false;
   /** Interne VirtualSpatialOutput hinter dem Bus (Mute/Solo-Gate, deviceMap, Subs). */
   private vso:VirtualSpatialOutputWriter|null=null;
+  /** HRIR-Binauralzweig (im Nachrichten-Handler gebaut, nie in process()). */
+  private hrir:BinauralHrirConvolver|null=null;
+  private limiter:StereoPeakLimiter|null=null;
+  private planAz=new Float64Array(0);
+  private planGain=new Float64Array(0);
+  private yaw=0;
+  private binauralWanted=false;
+  /** Mischanteil binaural (0 = reiner Bypass, bitgleich). */
+  private mix=0;
+  private mixStep=1/(0.02*48000);
+  private volume=1;
+  private volumeTarget=1;
+  private volumeStep=1/(0.01*48000);
+  private readonly bl=new Float32Array(128);
+  private readonly br=new Float32Array(128);
+  /** Richtungen aus dem Raumplan (relativ zum Hörer) in den Faltungszweig. */
+  private loadPlanDirections(plan:ClubPlan,immediate:boolean):void{
+    const sr=typeof sampleRate==='number'?sampleRate:48000;
+    const mapped=assignSpatialOutputChannels(plan);
+    const n=mapped.satellites.length;
+    if(!this.hrir||this.hrir.channels!==n){
+      this.hrir=new BinauralHrirConvolver(n,sr,128);
+      this.limiter=new StereoPeakLimiter(sr);
+      this.mixStep=1/(0.02*sr);this.volumeStep=1/(0.01*sr);
+      immediate=true;
+    }
+    this.planAz=new Float64Array(n);this.planGain=new Float64Array(n);
+    for(const s of mapped.satellites){
+      const ch=s.outputChannel as number;
+      this.planAz[ch]=speakerHeadDirection(s.positionM,mapped.listenerM).azimuthDeg;
+      this.planGain[ch]=1/Math.sqrt(n);
+    }
+    this.pushDirections(immediate);
+  }
+  private pushDirections(immediate:boolean):void{
+    if(!this.hrir)return;
+    const az=this.planAz.map(a=>a-this.yaw);
+    this.hrir.setDirections(az,this.planGain,immediate);
+  }
   constructor(){
     super();
     this.port.onmessage=(e:MessageEvent)=>{
@@ -38,6 +83,7 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.channelCount=renderer.channelCount;
           this.inputs=Array.from({length:this.channelCount},()=>this.silent);
           this.meter=null;this.vso=null;
+          this.hrir=null;this.loadPlanDirections(plan,true);
           this.port.postMessage({type:'ready',channels:this.channelCount});
         }catch(err){
           this.renderer=null;this.channelCount=0;this.inputs=[];
@@ -50,7 +96,10 @@ export class VirtualBinauralMonitorProcessor extends Base {
         try{
           const plan=m.plan as ClubPlan;
           if(!this.renderer||plan.satellites.length!==this.channelCount)throw new RangeError('Plan channel mismatch');
-          this.renderer=new VirtualBinauralRenderer(plan,typeof sampleRate==='number'?sampleRate:48000,128);
+          const renderer=new VirtualBinauralRenderer(plan,typeof sampleRate==='number'?sampleRate:48000,128);
+          renderer.setHeadYaw(this.yaw);
+          this.renderer=renderer;
+          this.loadPlanDirections(plan,false);
           this.port.postMessage({type:'plan-ready',channels:this.channelCount});
         }catch(err){this.port.postMessage({type:'plan-error',reason:String(err)});}
       }else if(m?.type==='spatial-pcm-transport'){
@@ -68,7 +117,20 @@ export class VirtualBinauralMonitorProcessor extends Base {
       }else if(m?.type==='spatial-pcm-disable'){
         this.sharedPcm=null;
       }else if(m?.type==='head-yaw'){
-        try{this.renderer?.setHeadYaw(m.degrees);}catch{/* invalid orientation: retain prior */}
+        try{
+          this.renderer?.setHeadYaw(m.degrees);
+          this.yaw=((m.degrees+180)%360+360)%360-180;
+          this.pushDirections(false);
+        }catch{/* invalid orientation: retain prior */}
+      }else if(m?.type==='binaural'){
+        const on=m.enabled===true&&this.hrir!==null;
+        // Einschalten aus vollem Bypass: alte Historie verwerfen, dann einblenden.
+        if(on&&!this.binauralWanted&&this.mix===0){this.hrir?.reset();this.limiter?.reset();}
+        this.binauralWanted=on;
+        this.port.postMessage({type:'binaural-state',enabled:on});
+      }else if(m?.type==='headphone-volume'){
+        const g=Number(m.gain);
+        if(Number.isFinite(g))this.volumeTarget=Math.max(0,Math.min(1,g));
       }else if(m?.type==='meter-ring'){
         try{
           const ring=m.ring as SpatialMeterRingShared|null;
@@ -97,7 +159,7 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.port.postMessage({type:'vso-frames',...p},[p.data.buffer,p.frames.buffer] as any);
         }
       }else if(m?.type==='reset'){
-        this.renderer?.reset();this.vso?.reset();
+        this.renderer?.reset();this.vso?.reset();this.hrir?.reset();this.limiter?.reset();
       }
     };
   }
@@ -122,9 +184,34 @@ export class VirtualBinauralMonitorProcessor extends Base {
       // Messpunkt: Frames der VirtualSpatialOutput (nach Gate/Routing), sonst Busskanäle.
       meter.accumulate(vso?vso.logical:this.inputs,128,now+128);
     }
-    // Stereo-Monitor unverändert aus den Busskanälen.
+    const target=this.binauralWanted?1:0;
+    const hrir=this.hrir;
+    // Bypass: Stereo-Monitor unverändert aus den Busskanälen (bitgleich).
+    if(this.mix===0&&target===0||!hrir){
+      const stereo=this.renderer.process(this.inputs);
+      l.set(stereo[0]);r.set(stereo[1]);
+      return true;
+    }
+    // Binaural: Satellitenframes der VirtualSpatialOutput (nach Gate), sonst Busskanäle.
+    const bin=hrir.process(vso?vso.logical:this.inputs);
+    const bl=this.bl,br=this.br;
+    let v=this.volume;
+    for(let n=0;n<128;n++){
+      if(v<this.volumeTarget)v=Math.min(this.volumeTarget,v+this.volumeStep);
+      else if(v>this.volumeTarget)v=Math.max(this.volumeTarget,v-this.volumeStep);
+      bl[n]=bin[0][n]*v;br[n]=bin[1][n]*v;
+    }
+    this.volume=v;
+    this.limiter!.process(bl,br,128);
+    if(this.mix===1&&target===1){l.set(bl);r.set(br);return true;}
     const stereo=this.renderer.process(this.inputs);
-    l.set(stereo[0]);r.set(stereo[1]);
+    let w=this.mix;
+    for(let n=0;n<128;n++){
+      w=target>w?Math.min(1,w+this.mixStep):Math.max(0,w-this.mixStep);
+      l[n]=stereo[0][n]+(bl[n]-stereo[0][n])*w;
+      r[n]=stereo[1][n]+(br[n]-stereo[1][n])*w;
+    }
+    this.mix=w;
     return true;
   }
 }

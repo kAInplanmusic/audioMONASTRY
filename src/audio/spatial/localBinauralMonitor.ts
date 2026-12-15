@@ -268,6 +268,16 @@ export class LocalBinauralMonitor {
     if(this.meterTimer!==null)clearInterval(this.meterTimer);
     this.meterTimer=null;this.meterReader=null;
   }
+  /** HRIR-Binaural an/aus (aus = bitgleicher Stereo-Bypass); Überblendung im Worklet. */
+  setBinaural(enabled:boolean):void{
+    if(this.disposed)return;
+    this.node.port.postMessage({type:'binaural',enabled:enabled===true});
+  }
+  /** Eigene Kopfhörerlautstärke 0..1 (nur Binauralzweig, 10-ms-Rampe). */
+  setHeadphoneVolume(gain:number):void{
+    if(this.disposed||!Number.isFinite(gain))return;
+    this.node.port.postMessage({type:'headphone-volume',gain:Math.max(0,Math.min(1,gain))});
+  }
   setHeadYaw(degrees:number):void{
     if(this.disposed||!Number.isFinite(degrees))throw new RangeError('Invalid head yaw');
     this.node.port.postMessage({type:'head-yaw',degrees});

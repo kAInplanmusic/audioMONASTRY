@@ -223,9 +223,9 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 
 ### 5.2 Binaural-Monitor (Kopfhörer)
 - [ ] **[A] Quellenbewusster Spatial-Bus:** `V2SinkEngine` rendert einen Stereo-Monitor; für 32 Quellen braucht es einen eigenen Zweig vor der Summe mit der vom Nutzer gewählten Quellauswahl.
-- [ ] **[A] Binaural-AudioWorklet je Nutzer:** echte 32→2-HRIR-Faltung (heute generische FIR-Kerne in `SpatialProcessor`, `VirtualBinauralRenderer` nur als TS-Primitive), lizenzierter SOFA-Datensatz (Lizenz, Rate, Koordinaten, Interpolation, Normalisierung), ITD/ILD, Kopfdrehung, klickfreie Richtungswechsel, Limiter, eigene Kopfhörerlautstärke; Stereo-Bypass sicher.
-- [ ] **[A] Ausgabe an das echte Kopfhörergerät** des Nutzers, eigener Schalter; vier Nutzerströme bleiben getrennt, Main und Visuals unberührt.
-- [ ] **[A] Tests:** HRIR-Impulsantwort gegen bekannte Kerne, Richtungen vorn/rechts/hinten/links, keine NaN/Kanalvertauschung/Klicks; 48 kHz, 128–512 Samples, 12–32 Kanäle, vier Nutzer (Underruns, CPU, Latenz); WebAudio-Eingangsgrenzen (32 Eingänge) mit Fähigkeitsprüfung, Ausgangsbegrenzung auf 24 getrennt lösen.
+- [ ] **[A] Binaural-AudioWorklet je Nutzer – Rest:** Seit 2026-12-15 HRIR-Faltung der `VirtualSpatialOutput`-Satelliten (MIT KEMAR compact, Lizenz im Register, `src/core/spatial/v2/hrir/`), Interpolation 5°, Überblendung, Yaw-Parameter, Limiter, eigene Lautstärke, bitgleicher Stereo-Bypass, Schalter „🎧 3D“ in „Dein Monitor“ (Tests `tests/spatialHrirBinaural.test.ts`). Offen: nur Elevation 0°, keine individuelle/SOFA-Auswahl, keine Entfernungsdämpfung/Raumanteil; Kopfverfolgung liefert noch niemand (Yaw nur Parameter); CPU-Messung im echten Browser bei 32 Kanälen/96 kHz.
+- [ ] **[A] Ausgabe an das echte Kopfhörergerät – Rest:** Binaural folgt heute dem Monitor-Ausgang des AudioContext (Einstellungen). Eigenes Gerät per `startOnDevice` (`setSinkId` auf Audio-Element) ist vorhanden, aber nicht in der UI verdrahtet; vier Nutzerströme sind je Browser getrennt, Main/Visuals unberührt.
+- [ ] **[A] Tests – Rest:** HRIR-Kerne, Richtungen, NaN/Vertauschung/Klicks, 12–32 Kanäle, 128–512 Samples, Bypass seit 2026-12-15 abgedeckt. Offen: vier Nutzer (Underruns, CPU, Latenz) im Browser; WebAudio-Eingangsgrenzen (32 Eingänge) mit Fähigkeitsprüfung, Ausgangsbegrenzung auf 24 getrennt lösen.
 - [ ] **[B] Hörtest** auf Sony WF-1000XM4 (A2DP-Stereo, schwankende Bluetooth-Latenz, keine Kopfverfolgung unter Linux).
 
 ### 5.3 Meilenstein B – nativer PipeWire-Bridge (nur auf ausdrückliche Wahl)

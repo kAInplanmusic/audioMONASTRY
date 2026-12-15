@@ -952,6 +952,8 @@ Die Funktion ist ein algorithmischer **Baustein** und setzt korrekt vorab ausgew
 
 `SpatialNode` bleibt binauraler Kopfhörerpfad. Ziel: SOFA/AES69-kompatible HRIR-Datensätze, HRTF-Interpolation, echte ITD/ILD, Convolution, definierte Tail-Länge und gemeldete Latenz. Qualität `low/medium/high` bekommt hör- und messbare Unterschiede; kein „high“ allein aufgrund eines Qualitätslabels.
 
+Stand 2026-12-15 (Monitor, TODO 5.2): `virtualBinauralMonitorProcessor` faltet optional (Schalter „🎧 3D“ in „Dein Monitor“, privat, nur Arbeitsspeicher) die Satellitenframes der `VirtualSpatialOutput` mit gemessenen HRIRs (MIT KEMAR compact, Elevation 0°, `src/core/spatial/v2/hrir/`) je Lautsprecherrichtung relativ zum Hörer minus Kopf-Yaw: UPOLS-FFT (B = 128, 128 Taps @ 48 kHz / 256 @ 96 kHz, andere Raten per Kaiser-Sinc), lineare Interpolation zwischen 5°-Messrichtungen, 20-ms-Überblendung bei Richtungswechsel, eigene Lautstärke, Spitzenbegrenzer −1 dBFS; Faltung ohne Zusatzlatenz. Aus = bitgleicher bisheriger ITD/ILD-Stereo-Renderer. Subs gehen nicht in den Binauralzweig (Satelliten sind Vollbereich). Ausgabe folgt dem Monitor-Ausgang des AudioContext; eigenes Kopfhörergerät (`startOnDevice`/`setSinkId`) ist API, nicht in der UI.
+
 **Fix: Worklet-Modul-Laden pro AudioContext:**
 
 ```ts
