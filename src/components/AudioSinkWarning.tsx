@@ -15,6 +15,12 @@ export interface SinkWarningSink {
   getAudioContext(): AudioContext | null;
   readonly isConnected: boolean;
   getId?(): string;
+  /**
+   * Eigenes Ausgabegerät mit eigener Geräteuhr im selben AudioContext
+   * (z. B. Kopfhörer per `setSinkId` auf einem Audio-Element): driftet gegen
+   * Main, obwohl der Context identisch ist.
+   */
+  readonly separateDeviceClock?: boolean;
 }
 
 export type SinkWarningType = 'disconnected' | 'clockDrift' | 'contextMismatch';
@@ -59,6 +65,11 @@ export function sinkWarningType(
       const a = sinkIdOf(sink);
       const b = sinkIdOf(secondarySink);
       return a !== 'unknown' && b !== 'unknown' && a !== b ? 'clockDrift' : 'contextMismatch';
+    }
+    if (mainCtx && secondaryCtx && secondarySink.separateDeviceClock) {
+      const a = sinkIdOf(sink);
+      const b = sinkIdOf(secondarySink);
+      if (a !== 'unknown' && b !== 'unknown' && a !== b) return 'clockDrift';
     }
   }
   if (mainCtx && !sink.isConnected) return 'disconnected';
@@ -132,19 +143,32 @@ export const AudioSinkWarning: React.FC<AudioSinkWarningProps> = ({
   );
 };
 
-/**
- * G7: Warnung im Bereich „Dein Monitor“, verdrahtet mit den echten Werten:
- * Main = App-AudioContext mit dem gewählten Ausgabegerät (`audioDeviceManager`).
- * Cue läuft heute im selben Context/Sink (kein eigener sinkId) – daher wird
- * kein Zweit-Sink übergeben, solange keiner existiert; die Drift-Warnung
- * erscheint erst, wenn `cueSink` tatsächlich ein anderes Gerät nutzt.
- */
-export const MonitorSinkWarning: React.FC<{ cueSink?: SinkWarningSink }> = ({ cueSink }) => {
+/** G7: eigenes Kopfhörergerät (Binaural/Cue) als Zweit-Sink für die Warnung. */
+export function headphoneCueSink(ctx: AudioContext | null, deviceId: string): SinkWarningSink {
+  return {
+    getAudioContext: () => ctx,
+    get isConnected() { return !!ctx && ctx.state !== 'closed'; },
+    getId: () => deviceId,
+    separateDeviceClock: true,
+  };
+}
+
+/** Main-Sink des lokalen Monitors (App-AudioContext + gewähltes Ausgabegerät). */
+export function mainMonitorSink(): SinkWarningSink {
   const ctx = (Tone.context as unknown as { rawContext?: AudioContext } | undefined)?.rawContext ?? null;
-  const main: SinkWarningSink = {
+  return {
     getAudioContext: () => ctx,
     get isConnected() { return !!ctx && ctx.state !== 'closed'; },
     getId: () => audioDeviceManager.currentOutput || 'default',
   };
-  return <AudioSinkWarning sink={main} secondarySink={cueSink} />;
+}
+
+/**
+ * G7: Warnung im Bereich „Dein Monitor“, verdrahtet mit den echten Werten:
+ * Main = App-AudioContext mit dem gewählten Ausgabegerät (`audioDeviceManager`).
+ * Ist ein eigenes Kopfhörergerät aktiv (Binaural-Monitor per `setSinkId`),
+ * übergibt der Aufrufer es als `cueSink`; dann erscheint die Drift-Warnung.
+ */
+export const MonitorSinkWarning: React.FC<{ cueSink?: SinkWarningSink }> = ({ cueSink }) => {
+  return <AudioSinkWarning sink={mainMonitorSink()} secondarySink={cueSink} />;
 };

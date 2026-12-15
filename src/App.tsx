@@ -1,7 +1,7 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
 import { CapabilityNotice } from './components/CapabilityNotice';
 import { useMonitorMasterLimiter, useMonitorSendEffect } from './hooks/useMonitorSendEffect';
-import { MonitorSinkWarning } from './components/AudioSinkWarning';
+import { HeadphoneDeviceControl } from './components/am/HeadphoneDeviceControl';
 import { claimPluginMode } from './utils/claimPluginMode';
 import { ownActiveMonitorTracks } from './core/audio/userMonitorPolicy';
 import { usePrivateMonitor } from './hooks/usePrivateMonitor';
@@ -1085,7 +1085,7 @@ function AppComponent() {
             </select>}
             <MetronomeControl />
             <BinauralMonitorControl />
-            <MonitorSinkWarning />
+            <HeadphoneDeviceControl mainHolder={!!mainHolder} />
             {!mainHolder && monitorMix !== 'PLUGIN_ONLY' && privateMonitorStatus !== 'receiving' && backendMonitor.status !== 'playing'
               ? <span role="status" data-backend-monitor={backendMonitor.status} className="am-hint">
                   {backendMonitor.status === 'error' ? `Backend-Main-Monitor: ${backendMonitor.error}`

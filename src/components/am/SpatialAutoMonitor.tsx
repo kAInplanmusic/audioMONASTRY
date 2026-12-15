@@ -5,6 +5,7 @@ import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/ro
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
 import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {getBinauralMonitorSettings,subscribeBinauralMonitorSettings} from '../../audio/spatial/binauralMonitorSettings';
+import {failHeadphoneOutput,getHeadphoneSelection,setActiveHeadphoneOutput,subscribeHeadphoneSelection} from '../../audio/spatial/headphoneDeviceSelection';
 import {virtualSpatialOutputLabel} from '../../core/spatial/v2/virtualSpatialOutput';
 
 type SpatialObject={x:number;y:number;on:boolean};
@@ -18,7 +19,9 @@ export function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorP
 /**
  * Purely local monitor routing. The OS/browser owns the output device.
  * Spatial sources active => binaural stereo; otherwise existing dry stereo.
- * Never enumerates devices, changes sinkId or changes the shared MAIN.
+ * Optional (TODO 5.2/G7): the user's private headphone device (in-memory
+ * selection) receives only the binaural monitor via its own audio element;
+ * the shared AudioContext output, Main monitor and MAIN stay unchanged.
  */
 export function SpatialAutoMonitor({active,positions,room}:Props){
   const [mode,setMode]=useState<'stereo'|'binaural'|'starting'>('stereo');
@@ -38,6 +41,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     let planKey='';
     let statusKey='';
     let planCount=0;
+    let currentDevice:string|null=null;
     const controller=new LocalV2SpatialMonitorController(audioEngine.v2LiveSink,spatialMeterBridge);
     // TODO 5.2: privater HRIR-Binaural-Schalter (bleibt über Neuaufbau erhalten).
     controller.setBinaural(getBinauralMonitorSettings());
@@ -65,14 +69,16 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       if(!ready){
         // Cancel even a pending async start before it can install a wet path.
         if(starting||controller.isActive||currentContext){++attempt;controller.stop();}
+        setActiveHeadphoneOutput(null);
         currentContext=null;
         currentRevision=-1;
         if(!cancelled)setMode('stereo');
         return;
       }
       const wanted=monitorPlanForRoom(roomRef.current);
+      const wantedDevice=getHeadphoneSelection().selectedId;
       if(controller.isActive&&currentContext===ctx&&currentRevision===sink.getSpatialSinkRevision()&&
-        wanted.count===planCount){
+        wanted.count===planCount&&wantedDevice===currentDevice){
         if(wanted.key!==planKey){
           // Gleiche Kanalzahl: Plan per Nachricht tauschen (vorbelegte Puffer, kein Neuaufbau).
           if(controller.updatePlan(wanted.plan))planKey=wanted.key;
@@ -93,11 +99,16 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       const revision=sink.getSpatialSinkRevision();
       try{
         // Satellitenzahl geändert (oder erster Start): Transport/Ring sind kanalgebunden ⇒ Neuaufbau.
-        await controller.start(wanted.plan);
+        // Geräte-/Satellitenwechsel: vorherigen Aufbau (inkl. Audio-Element) restlos abbauen.
+        if(controller.isActive)controller.stop();
+        const started=await controller.startPreferred(wanted.plan,wantedDevice);
         if(cancelled||thisAttempt!==attempt||sink.getAudioContext()!==ctx||sink.getSpatialSinkRevision()!==revision){
-          if(thisAttempt===attempt)controller.stop();
+          if(thisAttempt===attempt){controller.stop();setActiveHeadphoneOutput(null);}
           return;
         }
+        if(started.fallbackError)failHeadphoneOutput(started.fallbackError);
+        currentDevice=started.fallbackError?null:wantedDevice;
+        setActiveHeadphoneOutput(controller.outputDeviceId);
         currentContext=ctx;
         currentRevision=revision;
         planKey=wanted.key;planCount=wanted.count;statusKey='';
@@ -112,6 +123,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         if(thisAttempt!==attempt)return;
         retryAfter=Date.now()+5000;
         controller.stop();
+        setActiveHeadphoneOutput(null);
         currentContext=null;
         currentRevision=-1;
         if(!cancelled)setMode('stereo');
@@ -121,9 +133,12 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     // AudioContext and sink lifecycle are owned by the engine, not the rack.
     // Polling is only a compatibility fallback until the sink exposes lifecycle events.
     const timer=window.setInterval(()=>{void reconcile();},1000);
+    const unsubscribeDevice=subscribeHeadphoneSelection(()=>{void reconcile();});
     return ()=>{
       cancelled=true;
       unsubscribeBinaural();
+      unsubscribeDevice();
+      setActiveHeadphoneOutput(null);
       window.clearInterval(timer);
       ++attempt;
       controller.stop();

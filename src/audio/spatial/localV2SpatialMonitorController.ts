@@ -17,6 +17,7 @@ export class LocalV2SpatialMonitorController {
   private generation=0;
   private active=false;
   private device:LocalHeadphoneDevice|null=null;
+  private deviceId:string|null=null;
   private binaural={enabled:false,volume:0.8,yaw:0};
   readonly meter:SpatialMeterBridge;
   /** `meter` ist pro Browser; die Visualisierung abonniert dieselbe Instanz. */
@@ -82,11 +83,35 @@ export class LocalV2SpatialMonitorController {
       if(this.generation!==expectedGeneration||this.sink.getAudioContext()!==ctx||!this.active)
         throw new Error('Spatial output device activation superseded');
       this.device=device;
+      this.deviceId=deviceId;
     }catch(error){
       device.dispose();
       throw error;
     }
   }
+
+  /**
+   * TODO 5.2/G7: Start auf dem gewählten Kopfhörergerät, sonst Standard.
+   * Scheitert das Gerät (kein setSinkId, abgelehnt, verschwunden), wird sauber
+   * auf den Standardausgang zurückgefallen; `fallbackError` nennt den Grund.
+   * Main-Monitor/Main/PA bleiben unberührt (eigenes Audio-Element nur für 🎧 3D).
+   */
+  async startPreferred(plan:ClubPlan,deviceId:string|null):Promise<{deviceId:string|null;fallbackError?:string}>{
+    if(!deviceId){await this.start(plan);return {deviceId:null};}
+    const before=this.generation;
+    try{
+      await this.startOnDevice(plan,deviceId);
+      return {deviceId};
+    }catch(error){
+      // Eine neuere Aktivierung hat übernommen: nicht zurückfallen.
+      if(this.generation>before+1)throw error;
+      const fallbackError=error instanceof Error?error.message:String(error);
+      await this.start(plan);
+      return {deviceId:null,fallbackError};
+    }
+  }
+  /** Aktives eigenes Kopfhörergerät oder `null` (Standardausgang). */
+  get outputDeviceId():string|null{return this.active?this.deviceId:null;}
 
   /** Privater HRIR-Binaural-Monitor (bleibt über Neuaufbau erhalten). */
   setBinaural(settings:{enabled?:boolean;volume?:number;yaw?:number}):void{
@@ -148,6 +173,7 @@ export class LocalV2SpatialMonitorController {
     this.monitor?.disconnectHeadphones();
     this.device?.dispose();
     this.device=null;
+    this.deviceId=null;
     this.monitor?.dispose();
     this.monitor=null;
     this.sink.detachSpatialPcmTransport();
