@@ -1028,7 +1028,7 @@ Bewegungsupdates über Netzwerk koaleszieren (z. B. 20–60 Hz); samplegenaue In
 4. **Bewegungen:** Kreis clockwise/counterclockwise, gerade links/rechts und vorne/hinten, Links-Rechts-Links-Rechts, Diagonale, quadratischer Umlauf, 2D-Acht und Mitte. Ein Kreis ist hier ausschliesslich eine **Trajektorie eines Audioobjekts im quadratischen Raum**, keine Kreis-UI und kein raeumlicher 3D-Aufbau. Vier frei belegbare Aktionsbuttons bekommen ihre Funktionen ueber Dropdown; Dauer/Radius/Loop einstellbar.
 5. **Effektbeschreibung:** Textfeld mit sicherer, begrenzter, deterministischer Erkennung vordefinierter Trajektorien. **Kein generatives KI-Versprechen** und keine natuerlichsprachliche Codeausfuehrung. Spaeter kann ein KI-Agent denselben validierten Motion-Command-Vertrag fuellen.
 6. **Audio-Proxies:** Ein oder mehrere aktuelle mixerMONK-Kanaele duerfen `post-fader` als eigene Signale parallel abgezweigt werden, ohne das normale Stereo fuer DJ/Stream/Record/Collaboration zu unterbrechen. Nur der exklusiv freigegebene `Spatial-Main`-Ausgang wird N-kanalig. Selektierte Dry-Signale werden in Spatial-Main aus dessen Stereo-Bed entfernt (sonst Double-Summing), nichtselektierte Tracks und FX-Returns bleiben Bed; reine Spatial-Injections werden separat gemischt. Kopie startet **stumm (Gain 0)** und wird erst nach geprueftem Return-/Device-/PDC-Vertrag freigegeben.
-7. **Implementierungsstatus:** `src/core/spatial/v2/{squareRoom,motion,model,vbap2d,routingPlan,nonDestructiveTap,physicalRouting}.ts`, `src/components/spatial/SpatialXYRoomController.tsx`, `src/components/SpatialScene.tsx`, `tests/spatialSquareMotion.test.ts` und `tests/spatialProxyRouting.test.ts` enthalten die vorbereiteten Grundbausteine. Bis zum LiveSink-/ChannelTap-/PDC-/Hardware-Nachweis ist der V2-Multichannel-Output nicht produktiv aktiv.
+7. **Implementierungsstatus:** `src/core/spatial/v2/{squareRoom,motion,model,vbap2d,routingPlan,nonDestructiveTap,physicalRouting}.ts`, `src/components/spatial/SpatialRoomEditor.tsx`, `src/components/SpatialScene.tsx`, `tests/spatialSquareMotion.test.ts` und `tests/spatialProxyRouting.test.ts` enthalten die vorbereiteten Grundbausteine. Bis zum LiveSink-/ChannelTap-/PDC-/Hardware-Nachweis ist der V2-Multichannel-Output nicht produktiv aktiv.
 
 **Offene Architektur-Gates:** alten Live-Sink pro Kanal zur neuen Proxy-Registry ueberfuehren (keine Tone-No-Op-Taps); Szenen-/Motion-State viernutzerfaehig persistieren, zeitstempeln und konfliktarm synchronisieren; UI-Preview in samplegenaue RT-Automation uebertragen; geometrische und physische LS-Profile getrennt validieren; reale N-Kanal-Output-Hardware messen.
 
@@ -1060,7 +1060,7 @@ For each speaker i and listener L:
 - `src/core/spatial/v2/clubPlanner.ts`: pure, deterministic rectangular planning, fixed stereo positions, 12/16/24/32 wall quotas, geometric metadata, adjacent-channel constant-power panning and safe channel probe schedule (no playback).
 - `tests/spatialClubPlanner.test.ts`: rectangular room configurations, fixed L/R, exact channel counts, pan power, angle coverage and validation.
 - Output setup registries must include 32.0/32.1/32.2; existing 12/16/24 layouts remain backward compatible.
-- The existing `SpatialXYRoomController` still uses the earlier square-room editor; migration to the new rectangular planner is a separate UI integration task, not claimed complete.
+- Unified 2026-12-15: `src/core/spatial/v2/roomSetup.ts` (one room state: X/Y, 12/16/24/32 satellites, 0–2 subs, measured L/R anchors, editable/locked corrections, source positions, device map; min-distance/outside/device-conflict warnings instead of silent moves; migration from the old club and square states, 18 → 16) and `src/components/spatial/SpatialRoomEditor.tsx`, stored in the spatial plugin session settings section `room` (holder/delegation writes only). The old square `SpatialXYRoomController` and `SpatialClubSetup` are removed.
 
 #### Measurement gate (future separate AudioWorklet/script)
 1. User explicitly selects the correct output interface; enumerate and validate discrete output channel capacity, sample rate, permissions, exclusive-use constraints, and channel map.
@@ -1080,8 +1080,7 @@ For each speaker i and listener L:
 #### Implementierungsinventar (aus spatialMONK_MASTER_TODO_V4 §7, 2026-11-09)
 
 - `src/core/spatial/v2/clubPlanner.ts`: rectangular 12/16/24/32 planner, fixed L/R, theoretical delays and adjacent panning.
-- `src/components/spatial/SpatialClubSetup.tsx`: collapsible rectangular setup UI and static preview, **not a live PCM visualizer**.
-- `src/components/spatial/SpatialXYRoomController.tsx`: legacy square-oriented XY controller and effect buttons; **not yet unified**.
+- `src/components/spatial/SpatialRoomEditor.tsx`: unified rectangular room editor and static preview, **not a live PCM visualizer**; planning in `src/core/spatial/v2/roomSetup.ts`.
 - `src/core/spatial/v2/virtualInterface.ts`: pure PCM block metering, not connected to worklet.
 - `src/core/spatial/v2/outputAdapter.ts`: adapter contract and virtual test prototype; USB and network implementations not present.
 - `scripts/spatial-virtual-32.sh`: safety-gated experimental script; **does not currently start 32-channel native PipeWire node**.

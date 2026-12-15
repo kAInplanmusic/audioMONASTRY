@@ -20,7 +20,7 @@ import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
 import { AmCard, AmKnob, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AM_MODULE } from './amUi';
 import type { TrackType } from '../../types';
-import { SpatialClubSetup } from '../spatial/SpatialClubSetup';
+import { SpatialRoomEditor, ROOM_SECTION } from '../spatial/SpatialRoomEditor';
 import {normalizeMotionPath,positionAt,type MotionPath,type MotionPoint} from '../../core/spatial/v2/motionPath';
 
 /** Kanäle in Mixer-Reihenfolge 1–8 (Quellen, die über die Kanalzüge Ton senden). */
@@ -68,7 +68,9 @@ function restore(): SpatialState {
   });
   const recordedPaths:Record<string,MotionPath>={};
   for(const c of CHANNELS){const p=normalizeMotionPath(raw?.recordedPaths?.[c.id]);if(p)recordedPaths[c.id]=p;}
-  return { ...DEFAULTS, ...raw, objects, recordedPaths,
+  // Der Raumzustand (Abschnitt `room`) gehört dem Raum-Editor und wird beim Schreiben frisch gelesen.
+  const { room: _room, ...rest } = (raw ?? {}) as Partial<SpatialState> & { room?: unknown };
+  return { ...DEFAULTS, ...rest, objects, recordedPaths,
     setup: typeof raw?.setup==='string'?raw.setup:DEFAULTS.setup,
     mode: raw?.mode==='SEPARATION'?'SEPARATION':'ON_TOP',
     pathOn: raw?.pathOn===true,
@@ -142,7 +144,8 @@ export const SpatialRack = React.memo(function SpatialRack() {
 
   // Persistieren (Session-Stand, nur der Halter schreibt)
   useEffect(() => {
-    writePluginSettings('spatial', state);
+    const room = readPluginSettings('spatial', { section: ROOM_SECTION });
+    writePluginSettings('spatial', room ? { ...state, [ROOM_SECTION]: room } : state);
   }, [state]);
 
   const activeSourceEnabled = state.objects[activeChannel]?.on;
@@ -371,7 +374,14 @@ export const SpatialRack = React.memo(function SpatialRack() {
               <p className="am-hint">
                 Konfiguration: <b>{state.setup}</b> · Ausgabe: <b>{state.mode === 'ON_TOP' ? 'ON TOP' : 'SEPARATION'}</b>.
               </p>
-              <SpatialClubSetup disabled={!holder} />
+              <SpatialRoomEditor disabled={!holder}
+                sources={CHANNELS.map((c) => ({ id: c.id, name: c.name }))}
+                onSourcePosition={(id, p) => {
+                  // Raum-Meter → normierte Rack-Position (±1 = Wand), gleiche Engine-Pfade.
+                  const room = readPluginSettings<{ widthM?: number; depthM?: number }>('spatial', { section: ROOM_SECTION });
+                  const hw = (room?.widthM ?? 8) / 2, hd = (room?.depthM ?? 8) / 2;
+                  patchObject(id as TrackType, { x: Math.max(-1, Math.min(1, p.x / hw)), y: Math.max(-1, Math.min(1, p.y / hd)) });
+                }} />
             </div>
           )}
           {activeTab === 'paths' && (

@@ -1,0 +1,263 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { spatialMeterBridge } from '../../core/spatial/v2/meterBridge';
+import type { VirtualFrame } from '../../core/spatial/v2/virtualInterface';
+import type { SpatialVec2 } from '../../core/spatial/v2/model';
+import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
+import {
+  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked,
+  ROOM_MAX_M, ROOM_MIN_M, type SpatialRoomSetup,
+} from '../../core/spatial/v2/roomSetup';
+import {
+  isPluginSettingsHolder, readPluginSettings, subscribeSpatialSettings, writePluginSettings,
+} from '../../utils/pluginSettings';
+import { storageGetJson } from '../../utils/storage';
+import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
+
+/** Abschnitt im Session-Stand des spatial-Plugins. */
+export const ROOM_SECTION = 'room';
+/** Alte Schlüssel der zusammengeführten Editoren – nur einmalige Migration. */
+const LEGACY_CLUB_KEY = 'spatialmonk-club-setup-v3';
+const LEGACY_XY_KEY = 'spatialmonk-v2-xy-room-ui';
+
+function loadRoom(): SpatialRoomSetup {
+  return migrateRoomSetup({
+    room: readPluginSettings('spatial', { section: ROOM_SECTION }),
+    club: storageGetJson(LEGACY_CLUB_KEY),
+    xy: storageGetJson(LEGACY_XY_KEY),
+  }).setup;
+}
+
+export interface RoomEditorSource { id: string; name: string; color?: string }
+
+/**
+ * spatialMONK Raum-Editor: ein Zustand für Raum (X/Y getrennt), Satelliten,
+ * Subs, L/R-Anker, Korrekturen, Quellpositionen und Gerätezuordnung.
+ * Planung in `core/spatial/v2/roomSetup.ts`; keine Hardwareausgabe.
+ */
+export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosition, onLayoutChange }: {
+  disabled?: boolean;
+  sources?: readonly RoomEditorSource[];
+  onSourcePosition?: (id: string, positionM: SpatialVec2) => void;
+  onLayoutChange?: (layoutId: string) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [room, setRoom] = useState<SpatialRoomSetup>(loadRoom);
+  const [editingId, setEditingId] = useState<string>('');
+  const [showTable, setShowTable] = useState(false);
+  const [visualizerOpen, setVisualizerOpen] = useState(false);
+  const [meterFrame, setMeterFrame] = useState<VirtualFrame | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const dragRef = useRef<string | null>(null);
+  const canWrite = !disabled;
+
+  useEffect(() => subscribeSpatialSettings(() => {
+    if (isPluginSettingsHolder('spatial')) return;
+    setRoom(loadRoom());
+  }), []);
+  useEffect(() => {
+    spatialMeterBridge.configure(room.satellites);
+    return spatialMeterBridge.subscribe(setMeterFrame);
+  }, [room.satellites]);
+
+  /** Nur Halter/Delegation schreiben; der Store verwirft alles andere zusätzlich. */
+  const commit = (next: (old: SpatialRoomSetup) => SpatialRoomSetup) => {
+    if (!canWrite || !isPluginSettingsHolder('spatial')) return;
+    setRoom((old) => {
+      const value = next(old);
+      writePluginSettings('spatial', value, { section: ROOM_SECTION });
+      return value;
+    });
+  };
+
+  const layout = useMemo(() => planRoomLayout(room), [room]);
+  const editing = layout.speakers.find((s) => s.id === editingId) ?? layout.speakers[0];
+  const warnIds = useMemo(() => new Set(layout.warnings.flatMap((w) => w.ids)), [layout.warnings]);
+
+  const setDim = (key: 'widthM' | 'depthM', value: string) => {
+    const n = Number(value);
+    if (value.trim() === '' || !Number.isFinite(n) || n < ROOM_MIN_M || n > ROOM_MAX_M) return;
+    commit((old) => ({ ...old, [key]: n }));
+  };
+  const setAnchor = (side: 'left' | 'right', axis: 'x' | 'y', value: string) => {
+    const n = Number(value);
+    if (value.trim() === '' || !Number.isFinite(n)) return;
+    commit((old) => ({ ...old, anchors: { ...old.anchors, [side]: { ...old.anchors[side], [axis]: n } } }));
+  };
+
+  const scale = Math.min(340 / room.widthM, 340 / room.depthM);
+  const toX = (x: number) => 200 + x * scale;
+  const toY = (y: number) => 200 - y * scale;
+  const fromPointer = (cx: number, cy: number): SpatialVec2 | null => {
+    const m = svgRef.current?.getScreenCTM?.();
+    if (!m) return null;
+    const p = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    const hw = room.widthM / 2, hd = room.depthM / 2;
+    return { x: Math.max(-hw, Math.min(hw, (p.x - 200) / scale)), y: Math.max(-hd, Math.min(hd, (200 - p.y) / scale)) };
+  };
+  const moveSource = (id: string, positionM: SpatialVec2) => {
+    commit((old) => ({ ...old, sources: { ...old.sources, [id]: positionM } }));
+    onSourcePosition?.(id, positionM);
+  };
+
+  return <div style={{ display: 'grid', gap: 8 }}>
+    <button type="button" className="am-tg" onClick={() => setExpanded((x) => !x)}
+      aria-expanded={expanded}>RAUM & LS SETUP {expanded ? '▴' : '▾'}</button>
+    {expanded && <>
+      <div className="am-hint">Ein Raumzustand · X/Y getrennt · Ohrhöhe · Session-Stand · keine Hardwareausgabe</div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+        <label className="am-lbl">X · Breite (m)
+          <input className="am-sel" type="number" min={ROOM_MIN_M} max={ROOM_MAX_M} step={0.1}
+            value={room.widthM} disabled={disabled} onChange={(e) => setDim('widthM', e.target.value)}
+            style={{ width: '100%', display: 'block' }}/>
+        </label>
+        <label className="am-lbl">Y · Tiefe (m)
+          <input className="am-sel" type="number" min={ROOM_MIN_M} max={ROOM_MAX_M} step={0.1}
+            value={room.depthM} disabled={disabled} onChange={(e) => setDim('depthM', e.target.value)}
+            style={{ width: '100%', display: 'block' }}/>
+        </label>
+        <label className="am-lbl">Satelliten
+          <select className="am-sel" value={room.satellites} disabled={disabled}
+            onChange={(e) => commit((old) => ({ ...old, satellites: Number(e.target.value) as SpatialClubCount }))}
+            style={{ width: '100%', display: 'block' }}>
+            {SPATIAL_CLUB_COUNTS.map((n) => <option key={n} value={n}>{n} Kanäle</option>)}
+          </select>
+        </label>
+        <label className="am-lbl">Separate Subwoofer
+          <select className="am-sel" value={room.subs} disabled={disabled}
+            onChange={(e) => commit((old) => ({ ...old, subs: Number(e.target.value) as 0 | 1 | 2 }))}
+            style={{ width: '100%', display: 'block' }}>
+            {[0, 1, 2].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+      </div>
+      <label className="am-lbl">
+        <input type="checkbox" checked={room.anchors.enabled} disabled={disabled}
+          onChange={(e) => commit((old) => ({ ...old, anchors: { ...old.anchors, enabled: e.target.checked } }))}/>
+        {' '}Vorhandene Stereo L/R als feste Anker (gemessen, verbrauchen zwei Plätze)
+      </label>
+      {room.anchors.enabled && <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        {([['left', 'x', 'Links X'], ['left', 'y', 'Links Y'], ['right', 'x', 'Rechts X'], ['right', 'y', 'Rechts Y']] as const)
+          .map(([side, axis, label]) => <label className="am-lbl" key={side + axis}>{label} (m)
+            <input className="am-sel" type="number" step={0.05} value={room.anchors[side][axis]}
+              style={{ display: 'block', width: '100%' }} disabled={disabled}
+              onChange={(e) => setAnchor(side, axis, e.target.value)}/>
+          </label>)}
+      </div>}
+      {layout.warnings.length > 0 && <ul role="alert" className="am-hint"
+        style={{ color: 'var(--warn)', margin: 0, paddingLeft: 16 }}>
+        {layout.warnings.map((w, i) => <li key={i}>{w.message}</li>)}
+      </ul>}
+      {layout.plan && <>
+        <svg ref={svgRef} viewBox="0 0 400 400" width="100%" role="img"
+          aria-label={`Rechteckiger Raum ${room.widthM} mal ${room.depthM} Meter, ${room.satellites} Satelliten`}
+          style={{ background: '#111d2b', borderRadius: 7, maxHeight: 360, touchAction: 'none' }}
+          onPointerMove={(e) => {
+            if (!dragRef.current || disabled) return;
+            const p = fromPointer(e.clientX, e.clientY);
+            if (p) moveSource(dragRef.current, p);
+          }}
+          onPointerUp={() => { dragRef.current = null; }}
+          onPointerCancel={() => { dragRef.current = null; }}>
+          <rect x={200 - room.widthM * scale / 2} y={200 - room.depthM * scale / 2}
+            width={room.widthM * scale} height={room.depthM * scale} stroke="#8ba2b8" strokeWidth="2" fill="none"/>
+          {layout.speakers.map((s) => <g key={s.id}>
+            <circle cx={toX(s.positionM.x)} cy={toY(s.positionM.y)}
+              r={s.kind === 'anchor' ? 7 : s.role === 'subwoofer' ? 6.5 : 4.5}
+              fill={s.kind === 'anchor' ? '#edaa56' : s.role === 'subwoofer' ? '#e879f9'
+                : s.kind === 'locked' ? '#a3e635' : s.kind === 'edited' ? '#facc15' : '#5fc4f2'}
+              stroke={warnIds.has(s.id) ? '#ef4444' : 'none'} strokeWidth={2}/>
+            <title>{s.id} ({s.kind}) · X={s.positionM.x.toFixed(3)}m Y={s.positionM.y.toFixed(3)}m</title>
+          </g>)}
+          <circle cx="200" cy="200" r="5" fill="#43d6a4"/>
+          {sources.map((src) => {
+            const p = room.sources[src.id] ?? { x: 0, y: 0 };
+            return <g key={src.id} style={{ cursor: disabled ? 'default' : 'grab' }}
+              onPointerDown={(e) => {
+                if (disabled) return;
+                dragRef.current = src.id;
+                svgRef.current?.setPointerCapture?.(e.pointerId);
+              }}>
+              <rect x={toX(p.x) - 5} y={toY(p.y) - 5} width={10} height={10} fill={src.color ?? '#fb923c'}/>
+              <title>{src.name}: X {p.x.toFixed(2)} m / Y {p.y.toFixed(2)} m</title>
+            </g>;
+          })}
+          <text x="200" y="18" fontSize="11" fill="#dce8f6" textAnchor="middle">FRONT</text>
+          <text x="200" y="393" fontSize="11" fill="#dce8f6" textAnchor="middle">REAR</text>
+        </svg>
+        <div className="am-hint">
+          {room.satellites} Satelliten · {layout.plan.totalRequiredOutputs} diskrete Ausgänge inkl. Subs ·
+          größter Winkelabstand {layout.plan.maxAngularGapDeg.toFixed(2)}° (Auto-Plan).
+          Geometrische Delays sind KEINE gemessene Einmessung.
+        </div>
+        {editing && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' }}>
+          <label className="am-lbl">Lautsprecher
+            <select className="am-sel" aria-label="Lautsprecher bearbeiten" value={editing.id}
+              onChange={(e) => setEditingId(e.target.value)}>
+              {layout.speakers.map((s) => <option key={s.id} value={s.id}>{s.id} · {s.kind}</option>)}
+            </select>
+          </label>
+          {(['x', 'y'] as const).map((axis) => <label className="am-lbl" key={axis}>{axis.toUpperCase()} (m)
+            <input className="am-sel" type="number" step={0.01} disabled={disabled} style={{ width: 75, display: 'block' }}
+              aria-label={`Lautsprecher ${axis.toUpperCase()} in Metern`}
+              value={Number(editing.positionM[axis].toFixed(3))}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (e.target.value.trim() === '' || !Number.isFinite(n)) return;
+                commit((old) => editSpeaker(old, editing.id, { ...editing.positionM, [axis]: n }));
+              }}/>
+          </label>)}
+          <label className="am-lbl">Ausgang
+            <input className="am-sel" type="number" min={1} max={256} step={1} disabled={disabled}
+              aria-label="Ausgangskanal" style={{ width: 60, display: 'block' }}
+              value={editing.outputChannel === null ? '' : editing.outputChannel + 1}
+              onChange={(e) => {
+                const v = e.target.value.trim();
+                const n = Number(v);
+                if (v !== '' && (!Number.isSafeInteger(n) || n < 1 || n > 256)) return;
+                commit((old) => ({ ...old, deviceMap: { ...old.deviceMap, [editing.id]: v === '' ? null : n - 1 } }));
+              }}/>
+          </label>
+          {editing.kind !== 'anchor' && <label className="am-lbl">
+            <input type="checkbox" disabled={disabled} aria-label="Korrektur sperren"
+              checked={editing.kind === 'locked'}
+              onChange={(e) => commit((old) => setSpeakerLocked(old, editing.id, e.target.checked, editing.positionM))}/> sperren
+          </label>}
+        </div>}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="am-tg" disabled={disabled}
+            title="Auto-Plan neu berechnen; gesperrte Korrekturen bleiben"
+            onClick={() => commit(recomputeRoom)}>NEU BERECHNEN</button>
+          <button type="button" className="am-tg" disabled={disabled}
+            title="Alle Korrekturen verwerfen (Anker und Ausgänge bleiben)"
+            onClick={() => commit(resetRoom)}>RESET</button>
+          <button type="button" className="am-tg" onClick={() => setShowTable((x) => !x)}>
+            LS KOORDINATEN {showTable ? '▴' : '▾'}
+          </button>
+        </div>
+        {showTable && <div style={{ maxHeight: 230, overflow: 'auto', fontSize: 11 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead><tr><th>LS</th><th>Art</th><th>X</th><th>Y</th><th>Ausgang</th></tr></thead>
+            <tbody>{layout.speakers.map((s) => <tr key={s.id}>
+              <td>{s.id}</td><td>{s.kind}</td><td>{s.positionM.x.toFixed(2)}</td><td>{s.positionM.y.toFixed(2)}</td>
+              <td>{s.outputChannel === null ? '–' : s.outputChannel + 1}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <button type="button" className="am-tg" onClick={() => setVisualizerOpen(true)}>
+          VISUALISIEREN · VIRTUELLER RAUM
+        </button>
+        {onLayoutChange && <button type="button" className="am-tg" disabled={disabled}
+          onClick={() => onLayoutChange(`${room.satellites}.${room.subs}`)}>
+          SPATIAL-SETUP ÜBERNEHMEN
+        </button>}
+        <button type="button" className="am-tg" disabled title="Messmikrofon, Ausgangsrouting und Mess-Engine noch nicht verifiziert">
+          EINMESSUNG STARTEN · NOCH NICHT VERFÜGBAR
+        </button>
+        <div className="am-hint">Sicherer Kanal-Testplan vorbereitet ({createChannelProbeSchedule(layout.plan).length} Kanäle).
+          Kein Testton und keine Änderung des DJ-Stereo-Masters.</div>
+      </>}
+    </>}
+    {visualizerOpen && layout.plan && <SpatialLiveVisualizer plan={layout.plan} frame={meterFrame}
+      onClose={() => setVisualizerOpen(false)}/>}
+  </div>;
+}

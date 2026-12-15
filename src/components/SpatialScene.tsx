@@ -7,8 +7,7 @@ import { audioEngine } from '../utils/audioEngine';
 import { flushPluginSettings, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { SpatialCluster, spatialAdapter } from '../audio/spatial/node';
-import { SpatialXYRoomController } from './spatial/SpatialXYRoomController';
-import { SpatialClubSetup } from './spatial/SpatialClubSetup';
+import { SpatialRoomEditor, ROOM_SECTION } from './spatial/SpatialRoomEditor';
 import { DEFAULT_SPATIAL_SCENE, SPATIAL_SCENE_PRESETS } from '../presets';
 import { SPATIAL_SETUPS } from '../utils/spatialMath';
 import type { SpatialQuality, SpatialSceneState, SpatialSource} from '../types';
@@ -97,7 +96,9 @@ export const SpatialScene = React.memo(function SpatialScene() {
   // Scene persistieren (Presets & State, WhitePaper Abschnitt 7).
   useEffect(() => {
     // Beständige Plugins: Szene an die Session (der nächste Halter startet damit).
-    writePluginSettings('spatial', scene);
+    // Raumzustand (Abschnitt `room`) gehört dem Raum-Editor – nicht überschreiben.
+    const room = readPluginSettings('spatial', { section: ROOM_SECTION });
+    writePluginSettings('spatial', room ? { ...scene, [ROOM_SECTION]: room } : scene);
   }, [scene]);
 
   const syncLegacy = useCallback((s: SpatialSource) => {
@@ -464,23 +465,13 @@ export const SpatialScene = React.memo(function SpatialScene() {
 
       {/* Metermaßstäbliche 2D-Square-Ansicht, Bewegungen und Performance-Buttons. */}
       <AmCard title="Raum X/Y · Ohrhöhe" style={{ width: 430 }} right={<span className="am-vb">{sources.length} OBJ</span>}>
-        <SpatialClubSetup disabled={lockedByOther}
+        <SpatialRoomEditor disabled={lockedByOther}
+          sources={sources.map((s) => ({ id: String(s.id), name: s.name, color: s.color }))}
+          onSourcePosition={(id, point) => moveSourceXY(Number(id), point)}
           onLayoutChange={(layoutId) => {
             applyGlobal({ layout: layoutId });
             try { audioEngine.setSpatialSetup(layoutId); } catch { /* hardware gated */ }
           }}/>
-        <SpatialXYRoomController
-          sources={sources}
-          selectedId={selectedId}
-          disabled={lockedByOther}
-          onSelect={setSelectedId}
-          onPosition={moveSourceXY}
-          outputLayoutId={global.layout ?? '10.0'}
-          onOutputLayoutChange={(layoutId) => {
-            applyGlobal({ layout: layoutId });
-            try { audioEngine.setSpatialSetup(layoutId); } catch { /* hardware still gated */ }
-          }}
-        />
       </AmCard>
 
       {/* Rechts: reine 2D-Objekt-Liste mit XY-Koordinaten und Gain. */}
