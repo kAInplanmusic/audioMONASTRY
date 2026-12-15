@@ -4,7 +4,7 @@ import type { VirtualFrame } from '../../core/spatial/v2/virtualInterface';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
 import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
 import {
-  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked,
+  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo,
   ROOM_MAX_M, ROOM_MIN_M, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
 import {
@@ -223,6 +223,16 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
                 commit((old) => ({ ...old, deviceMap: { ...old.deviceMap, [editing.id]: v === '' ? null : n - 1 } }));
               }}/>
           </label>
+          {editing.role === 'satellite' && <label className="am-lbl">
+            <input type="checkbox" disabled={disabled} aria-label="Lautsprecher stumm"
+              checked={room.muted?.[editing.id] === true}
+              onChange={(e) => commit((old) => setSpeakerMuted(old, editing.id, e.target.checked))}/> stumm
+          </label>}
+          {editing.role === 'satellite' && <label className="am-lbl">
+            <input type="checkbox" disabled={disabled} aria-label="Lautsprecher solo (max. −6 dB)"
+              checked={room.soloId === editing.id}
+              onChange={(e) => commit((old) => setSpeakerSolo(old, e.target.checked ? editing.id : null))}/> solo
+          </label>}
           {editing.kind !== 'anchor' && <label className="am-lbl">
             <input type="checkbox" disabled={disabled} aria-label="Korrektur sperren"
               checked={editing.kind === 'locked'}

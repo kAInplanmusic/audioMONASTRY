@@ -496,6 +496,18 @@ export class V2LiveSink {
     this.node.port.postMessage({type:'spatial-demo',channel,demo,demoRoom:room,demoStartAudioSec:startAudioSec});
     return true;
   }
+  /** Raumplan im Quell-Worklet tauschen (gleiche Satellitenzahl wie der Transport). */
+  setSpatialPlan(plan:ClubPlan):boolean{
+    if(!this.node)return false;
+    this.node.port.postMessage({type:'spatial-plan',spatialPlan:plan} satisfies V2SinkMessage);
+    return true;
+  }
+  /** Mute/Solo je Busskanal (0..1, Rampe im Worklet). */
+  setSpatialChannelGains(gains:readonly number[]):boolean{
+    if(!this.node)return false;
+    this.node.port.postMessage({type:'spatial-channel-gains',spatialGains:[...gains]} satisfies V2SinkMessage);
+    return true;
+  }
   detachSpatialPcmTransport():void{
     this.node?.port.postMessage({type:'spatial-pcm-disable'});
   }

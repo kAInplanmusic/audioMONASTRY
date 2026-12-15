@@ -1,6 +1,7 @@
 import type {VirtualFrame} from '../../core/spatial/v2/virtualInterface';
 import {mapVirtualMeters} from '../../core/spatial/v2/virtualInterface';
 import type {SpatialVec2} from '../../core/spatial/v2/model';
+import {roomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
 import {routingIssueIds, type RoomLayout, type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 
@@ -15,7 +16,7 @@ let rememberedPosition={x:20,y:80};
  * Seitenverhältnis. Live-Meter kommen ausschließlich aus geroutetem PCM.
  */
 export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
-  room:Pick<SpatialRoomSetup,'widthM'|'depthM'>;layout:RoomLayout;frame:VirtualFrame|null;
+  room:Pick<SpatialRoomSetup,'widthM'|'depthM'>&Partial<SpatialRoomSetup>;layout:RoomLayout;frame:VirtualFrame|null;
   sources?:readonly VisualizerSource[];onClose:()=>void
 }){
   const [position,setPositionState]=useState(rememberedPosition);
@@ -29,12 +30,16 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
   const sats=useMemo(()=>layout.speakers.filter(s=>s.role==='satellite'),[layout.speakers]);
   const subs=useMemo(()=>layout.speakers.filter(s=>s.role==='subwoofer'),[layout.speakers]);
   const issues=useMemo(()=>routingIssueIds(layout),[layout]);
+  const fullRoom=room.version!==undefined?room as SpatialRoomSetup:null;
   const meters=useMemo(()=>{
     if(!frame||frame.channels.length!==sats.length)return null;
+    // Busskanal aus demselben Raumplan wie Monitor/Bus (nicht deviceMap, nicht Listenindex).
+    const mp=fullRoom?roomMonitorPlan(fullRoom):null;
+    if(!mp)return null;
     try {
-      return mapVirtualMeters(frame,sats.map((s,i)=>({id:s.id,positionM:s.positionM,outputChannel:s.outputChannel??i})));
+      return mapVirtualMeters(frame,sats.map(s=>({id:s.id,positionM:s.positionM,outputChannel:mp.channelOf[s.id]??null})));
     }catch{return null;}
-  },[frame,sats]);
+  },[frame,sats,fullRoom]);
   useEffect(()=>{
     const move=(e:PointerEvent)=>{
       const d=drag.current;if(!d)return;

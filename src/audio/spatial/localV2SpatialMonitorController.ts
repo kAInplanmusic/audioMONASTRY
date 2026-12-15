@@ -80,6 +80,23 @@ export class LocalV2SpatialMonitorController {
     }
   }
 
+  get channelCount():number{return this.monitor?.channelCount??0;}
+  /**
+   * Raumplan ohne Neuaufbau tauschen (gleiche Satellitenzahl). `false` ⇒
+   * Aufrufer baut neu auf (`refresh`), weil Transport/Ring kanalgebunden sind.
+   */
+  updatePlan(plan:ClubPlan):boolean{
+    if(!this.active||!this.monitor||plan.satellites.length!==this.monitor.channelCount)return false;
+    this.monitor.updatePlan(plan);
+    return this.sink.setSpatialPlan(plan);
+  }
+  /** Mute/Solo an den Bus (Rampe im Worklet) und Status an die Messung. */
+  applyChannelStatus(status:{channelGains:readonly number[];muted:readonly boolean[];unassigned:readonly boolean[]}):void{
+    if(!this.active||!this.monitor)return;
+    this.sink.setSpatialChannelGains(status.channelGains);
+    this.monitor.setMeterChannelStatus(status.muted,status.unassigned);
+  }
+
   /** Stop wet monitor before restoring dry stereo output. */
   stop():void{
     ++this.generation;

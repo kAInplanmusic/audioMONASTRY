@@ -1,21 +1,29 @@
 import {useEffect,useRef,useState} from 'react';
 import {audioEngine} from '../../utils/audioEngine';
-import {planClubSpeakers} from '../../core/spatial/v2/clubPlanner';
+import {roomMonitorPlan,roomMonitorStatusKey,type RoomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
+import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
 import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 
 type SpatialObject={x:number;y:number;on:boolean};
-type Props={active:boolean;positions:Record<string,SpatialObject>};
+type Props={active:boolean;positions:Record<string,SpatialObject>;room?:SpatialRoomSetup};
+
+/** Monitor-Plan aus dem Session-Raum; ungültiger Raum ⇒ Standardraum (nie ein eigener Fixplan). */
+export function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorPlan{
+  return roomMonitorPlan(room??DEFAULT_ROOM_SETUP)??roomMonitorPlan(DEFAULT_ROOM_SETUP)!;
+}
 
 /**
  * Purely local monitor routing. The OS/browser owns the output device.
  * Spatial sources active => binaural stereo; otherwise existing dry stereo.
  * Never enumerates devices, changes sinkId or changes the shared MAIN.
  */
-export function SpatialAutoMonitor({active,positions}:Props){
+export function SpatialAutoMonitor({active,positions,room}:Props){
   const [mode,setMode]=useState<'stereo'|'binaural'|'starting'>('stereo');
   const positionsRef=useRef(positions);
   useEffect(()=>{positionsRef.current=positions;},[positions]);
+  const roomRef=useRef(room);
+  useEffect(()=>{roomRef.current=room;},[room]);
   useEffect(()=>{
     let cancelled=false;
     let starting=false;
@@ -24,7 +32,24 @@ export function SpatialAutoMonitor({active,positions}:Props){
     let currentContext:AudioContext|null=null;
     let currentRevision=-1;
     let retryAfter=0;
+    let planKey='';
+    let statusKey='';
+    let planCount=0;
     const controller=new LocalV2SpatialMonitorController(audioEngine.v2LiveSink,spatialMeterBridge);
+    const pushPositions=(sink:typeof audioEngine.v2LiveSink)=>{
+      const r=roomRef.current??DEFAULT_ROOM_SETUP;
+      const hw=r.widthM/2,hd=r.depthM/2;
+      for(const [track,pos] of Object.entries(positionsRef.current)){
+        if(/^channel[1-8]$/.test(track))
+          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:pos.on?pos.x*hw:0,y:pos.on?pos.y*hd:0});
+      }
+    };
+    const pushStatus=(p:RoomMonitorPlan)=>{
+      const k=roomMonitorStatusKey(p);
+      if(k===statusKey)return;
+      statusKey=k;
+      controller.applyChannelStatus(p);
+    };
     const supported=()=>typeof SharedArrayBuffer!=='undefined'&&
       typeof crossOriginIsolated!=='undefined'&&crossOriginIsolated;
     const reconcile=async()=>{
@@ -39,13 +64,19 @@ export function SpatialAutoMonitor({active,positions}:Props){
         if(!cancelled)setMode('stereo');
         return;
       }
-      if(controller.isActive&&currentContext===ctx&&currentRevision===sink.getSpatialSinkRevision()){
-        const positionsKey=JSON.stringify(positionsRef.current);
+      const wanted=monitorPlanForRoom(roomRef.current);
+      if(controller.isActive&&currentContext===ctx&&currentRevision===sink.getSpatialSinkRevision()&&
+        wanted.count===planCount){
+        if(wanted.key!==planKey){
+          // Gleiche Kanalzahl: Plan per Nachricht tauschen (vorbelegte Puffer, kein Neuaufbau).
+          if(controller.updatePlan(wanted.plan))planKey=wanted.key;
+          previousPositions='';
+        }
+        pushStatus(wanted);
+        const positionsKey=JSON.stringify([positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
         if(positionsKey!==previousPositions){
           previousPositions=positionsKey;
-          for(const [track,pos] of Object.entries(positionsRef.current)){
-            if(/^channel[1-8]$/.test(track))sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:pos.on?pos.x*3.5:0,y:pos.on?pos.y*3.5:0});
-          }
+          pushPositions(sink);
         }
         return;
       }
@@ -55,18 +86,18 @@ export function SpatialAutoMonitor({active,positions}:Props){
       if(!cancelled)setMode('starting');
       const revision=sink.getSpatialSinkRevision();
       try{
-        await controller.start(planClubSpeakers({widthM:8,depthM:8,satellites:16}));
+        // Satellitenzahl geändert (oder erster Start): Transport/Ring sind kanalgebunden ⇒ Neuaufbau.
+        await controller.start(wanted.plan);
         if(cancelled||thisAttempt!==attempt||sink.getAudioContext()!==ctx||sink.getSpatialSinkRevision()!==revision){
           if(thisAttempt===attempt)controller.stop();
           return;
         }
         currentContext=ctx;
         currentRevision=revision;
-        previousPositions=JSON.stringify(positionsRef.current);
-        for(const [track,pos] of Object.entries(positionsRef.current)){
-          if(/^channel[1-8]$/.test(track))
-            sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:pos.on?pos.x*3.5:0,y:pos.on?pos.y*3.5:0});
-        }
+        planKey=wanted.key;planCount=wanted.count;statusKey='';
+        pushStatus(wanted);
+        previousPositions=JSON.stringify([positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
+        pushPositions(sink);
         retryAfter=0;
         setMode('binaural');
       }catch{

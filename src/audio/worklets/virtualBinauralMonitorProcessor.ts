@@ -41,6 +41,15 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.meter=null;
           this.port.postMessage({type:'error',reason:String(err)});
         }
+      }else if(m?.type==='plan'){
+        // Raumplan tauschen ohne Transport/Ring zu verlieren (gleiche Kanalzahl).
+        // Neuer Renderer entsteht hier im Nachrichten-Handler, nie in process().
+        try{
+          const plan=m.plan as ClubPlan;
+          if(!this.renderer||plan.satellites.length!==this.channelCount)throw new RangeError('Plan channel mismatch');
+          this.renderer=new VirtualBinauralRenderer(plan,typeof sampleRate==='number'?sampleRate:48000,128);
+          this.port.postMessage({type:'plan-ready',channels:this.channelCount});
+        }catch(err){this.port.postMessage({type:'plan-error',reason:String(err)});}
       }else if(m?.type==='spatial-pcm-transport'){
         try{
           const shared=m.shared as SpatialPcmShared;

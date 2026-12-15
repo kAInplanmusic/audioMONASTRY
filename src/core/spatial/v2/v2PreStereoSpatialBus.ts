@@ -4,11 +4,14 @@ import type {ClubPlan} from './clubPlanner';
 import {assignSpatialOutputChannels} from './channelMapping';
 import {adjacentPan2DInto} from './clubPlanner';
 import type {SpatialVec2} from './model';
+import {SPATIAL_MAX_SATELLITES,SOLO_GAIN_CAP,CHANNEL_GAIN_RAMP_MS} from './roomMonitorPlan';
 import {fillDemoMotionBlock,normalizeDemoMotion,type DemoMotionState,type DemoRoom} from './demoMotion';
 
 /** Sample-genaue Demo-Bahn je Quelle (Zustand aus der Session, Zeit aus dem Audio-Thread). */
 interface DemoSlot {state:DemoMotionState;room:DemoRoom;elapsedFrames:number;sampleRate:number;fadeIn:boolean}
 const MAX_FRAMES=4096;
+/** Vorbelegung für den größten Plan (32 Satelliten); Subs laufen nicht über diesen Bus. */
+const MAX_CH=SPATIAL_MAX_SATELLITES;
 
 /**
  * Genuine source-aware spatial bus, built from the already-rendered V2 channel
@@ -17,11 +20,20 @@ const MAX_FRAMES=4096;
  * Master inserts are intentionally not represented in this pre-master bus.
  */
 export class V2PreStereoSpatialBus {
-  readonly channelCount:number;
-  private readonly plan:ClubPlan;
+  channelCount:number;
+  private plan:ClubPlan;
   private readonly positions=new Map<V2Channel,SpatialVec2>();
+  /** Vorbelegte Ausgänge (MAX_CH) und die Sicht auf die aktiven `channelCount`. */
+  private buffers:Float32Array[]=[];
   private output:Float32Array[]=[];
   private blockSize=0;
+  /** Mute/Solo je Busskanal: aktueller Wert, Ziel, Schritt je Sample (vorbelegt). */
+  private readonly chGain=new Float32Array(MAX_CH).fill(1);
+  private readonly chTarget=new Float32Array(MAX_CH).fill(1);
+  private chStep=1/480;
+  /** Quell-Pegelgrenze (Demo-Solo) je Quelle: aktuell/Ziel, blockweise Rampe. */
+  private readonly srcGain=new Float32Array(V2_CHANNELS.length).fill(1);
+  private readonly srcTarget=new Float32Array(V2_CHANNELS.length).fill(1);
   /**
    * Block-genaue Rampen: Gewichte des vorigen Blocks je Quelle (vorbelegt).
    * Eine Positionsänderung blendet innerhalb EINES Blocks linear vom alten zum
@@ -37,11 +49,36 @@ export class V2PreStereoSpatialBus {
   constructor(plan:ClubPlan){
     this.plan=assignSpatialOutputChannels(plan);
     this.channelCount=this.plan.satellites.length;
-    this.prevGains=V2_CHANNELS.map(()=>new Float32Array(this.channelCount));
-    this.targetGains=new Float32Array(this.channelCount);
+    this.prevGains=V2_CHANNELS.map(()=>new Float32Array(MAX_CH));
+    this.targetGains=new Float32Array(MAX_CH);
     this.primed=V2_CHANNELS.map(()=>false);
     this.demos=V2_CHANNELS.map(()=>null);
   }
+  /**
+   * Plan tauschen (Nachricht vom Haupt-Thread, nie im Render). Gleiche
+   * Satellitenzahl wie der Transport; sonst muss der Monitor neu aufgebaut
+   * werden (Transport/Ring sind kanalgebunden). Puffer bleiben vorbelegt;
+   * die Positionen blenden innerhalb eines Blocks vom alten Gewichtsvektor über.
+   */
+  setPlan(plan:ClubPlan):void{
+    const mapped=assignSpatialOutputChannels(plan);
+    if(mapped.satellites.length!==this.channelCount)throw new RangeError('Spatial plan channel count differs from transport');
+    this.plan=mapped;
+  }
+  /**
+   * Mute/Solo je Busskanal (Nachricht vom Haupt-Thread). Werte 0..1; alles
+   * über SOLO_GAIN_CAP bei Solo begrenzt der Aufrufer (roomMonitorPlan). Hier
+   * wird nie über 1 verstärkt. Lineare Rampe über CHANNEL_GAIN_RAMP_MS.
+   */
+  setChannelGains(gains:ArrayLike<number>,sampleRate:number):void{
+    if(!(sampleRate>0))throw new RangeError('Invalid sample rate');
+    for(let c=0;c<MAX_CH;c++){
+      const g=c<gains.length?Number(gains[c]):1;
+      this.chTarget[c]=Number.isFinite(g)?Math.max(0,Math.min(1,g)):0;
+    }
+    this.chStep=1/Math.max(1,Math.round(CHANNEL_GAIN_RAMP_MS/1000*sampleRate));
+  }
+  channelGain(channel:number):number{return this.chGain[channel]??0;}
   /**
    * Demo-Bahn sample-genau im Render. `elapsedSec` = Sekunden seit Demo-Start
    * zum Beginn des NÄCHSTEN Render-Blocks. `null` beendet die Demo; der
@@ -52,6 +89,8 @@ export class V2PreStereoSpatialBus {
     const t=V2_CHANNELS.indexOf(track);
     if(t<0)throw new RangeError('Invalid spatial track');
     state=state?normalizeDemoMotion(state):null;
+    // Solo legt die Quelle ganz auf einen Satelliten: Pegel auf SOLO_GAIN_CAP begrenzen.
+    this.srcTarget[t]=state?.kind==='solo'?SOLO_GAIN_CAP:1;
     if(!state||!room||state.kind==='off'||state.kind==='solo'){this.demos[t]=null;return;}
     if(!(sampleRate>0)||!(room.widthM>0)||!(room.depthM>0))throw new RangeError('Invalid demo timing');
     const prev=this.demos[t];
@@ -69,16 +108,20 @@ export class V2PreStereoSpatialBus {
   renderFromProcessedGraph(studio:V2MonitorGraph,frames:number):readonly Float32Array[]{
     if(!Number.isSafeInteger(frames)||frames<1||frames>4096)throw new RangeError('Invalid quantum');
     if(this.blockSize!==frames){
-      this.output=Array.from({length:this.channelCount},()=>new Float32Array(frames));
+      // Nur bei Änderung der Blockgröße (praktisch einmal); alle MAX_CH vorbelegt.
+      this.buffers=Array.from({length:MAX_CH},()=>new Float32Array(frames));
       this.blockSize=frames;
+      this.output=[];
     }
-    for(const out of this.output)out.fill(0);
+    if(this.output.length!==this.channelCount)this.output=this.buffers.slice(0,this.channelCount);
+    for(let c=0;c<this.channelCount;c++)this.output[c].fill(0);
     const policy=studio.monitorPlan;
     const mainGain=policy.mainMonitorGain;
     const cueGain=policy.cueGain;
     if(mainGain===0&&cueGain===0){
       // Bahnzeit läuft weiter, auch wenn gerade nichts hörbar ist.
       for(const d of this.demos)if(d)d.elapsedFrames+=frames;
+      this.chGain.set(this.chTarget);this.srcGain.set(this.srcTarget);
       return this.output;
     }
     const tgt=this.targetGains;
@@ -90,7 +133,9 @@ export class V2PreStereoSpatialBus {
       const cue=studio.cueGains.get(track)?.outputs[0].buffer?.[0];
       const prev=this.prevGains[t];
       const demo=this.demos[t];
-      if(demo&&this.renderDemo(demo,prev,main,cue,mainGain,cueGain,frames,t))continue;
+      const s0=this.srcGain[t],s1=this.srcTarget[t],ds=(s1-s0)*inv;
+      this.srcGain[t]=s1;
+      if(demo&&this.renderDemo(demo,prev,main,cue,mainGain,cueGain,frames,t,s0,ds))continue;
       const pos=this.positions.get(track)??this.plan.listenerM;
       const p=this.pan;
       adjacentPan2DInto(this.plan,pos.x,pos.y,p);
@@ -107,13 +152,32 @@ export class V2PreStereoSpatialBus {
         const dg=(g1-g0)*inv;
         for(let i=0;i<frames;i++){
           const x=(mainGain*(main?.[i]??0))+(cueGain*(cue?.[i]??0));
-          const safe=Number.isFinite(x)?x:0;
+          const safe=Number.isFinite(x)?x*(s0+ds*(i+1)):0;
           out[i]+=safe*(g0+dg*(i+1));
         }
       }
       prev.set(tgt);
     }
+    this.applyChannelGains(frames);
     return this.output;
+  }
+  /** Mute/Solo nach dem Mischen, lineare Rampe je Sample. Keine Allokation. */
+  private applyChannelGains(frames:number):void{
+    const step=this.chStep;
+    for(let c=0;c<this.channelCount;c++){
+      let g=this.chGain[c];
+      const tgt=this.chTarget[c];
+      if(g===tgt){
+        if(g===1)continue;
+        if(g===0){this.output[c].fill(0);continue;}
+      }
+      const out=this.output[c];
+      for(let i=0;i<frames;i++){
+        if(g<tgt){g+=step;if(g>tgt)g=tgt;}else if(g>tgt){g-=step;if(g<tgt)g=tgt;}
+        out[i]*=g;
+      }
+      this.chGain[c]=g;
+    }
   }
   /**
    * Bahn-Position je Sample → konstante-Leistung-Gewichte je Sample.
@@ -121,7 +185,7 @@ export class V2PreStereoSpatialBus {
    * am Ende steht das Gewicht des letzten Samples in `prev`. Keine Allokation.
    */
   private renderDemo(demo:DemoSlot,prev:Float32Array,main:Float32Array|undefined,cue:Float32Array|undefined,
-    mainGain:number,cueGain:number,frames:number,t:number):boolean{
+    mainGain:number,cueGain:number,frames:number,t:number,s0:number,ds:number):boolean{
     const startSec=demo.elapsedFrames/demo.sampleRate;
     if(!fillDemoMotionBlock(demo.state,demo.room,startSec,demo.sampleRate,this.demoX,this.demoY,frames))return false;
     demo.elapsedFrames+=frames;
@@ -130,7 +194,7 @@ export class V2PreStereoSpatialBus {
     const inv=1/frames;
     for(let i=0;i<frames;i++){
       const x=(mainGain*(main?.[i]??0))+(cueGain*(cue?.[i]??0));
-      const safe=Number.isFinite(x)?x:0;
+      const safe=Number.isFinite(x)?x*(s0+ds*(i+1)):0;
       adjacentPan2DInto(this.plan,this.demoX[i],this.demoY[i],p);
       const a=sats[p.first].outputChannel as number,b=sats[p.second].outputChannel as number;
       if(fade){

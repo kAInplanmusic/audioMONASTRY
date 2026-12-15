@@ -181,6 +181,12 @@ export class LocalBinauralMonitor {
     }else this.node.port.postMessage({type:'meter-ring',ring:null});
     this.node.port.postMessage({type:'meter-enabled',enabled});
   }
+  /** Raumplan tauschen (gleiche Kanalzahl); Transport und Messring bleiben. */
+  updatePlan(plan:ClubPlan):void{
+    if(this.disposed||!this.ready)throw new Error('Binaural monitor unavailable');
+    if(plan.satellites.length!==this.channelCount)throw new RangeError('Plan channel count differs');
+    this.node.port.postMessage({type:'plan',plan:assignSpatialOutputChannels(plan)});
+  }
   /** Status, den nur der Haupt-Thread kennt (Mute, nicht zugeordneter Ausgang). */
   setMeterChannelStatus(muted:readonly boolean[],unassigned:readonly boolean[]):void{
     if(this.disposed)return;
