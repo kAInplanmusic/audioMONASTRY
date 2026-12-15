@@ -2,6 +2,7 @@ import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping';
 import type {SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
+import {createSpatialMeterRing,PostRouterMeterReader,METER_SNAPSHOT_HZ,type PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
 import {addVerifiedModule} from '../../core/audio/workletIntegrity';
 /**
  * Per-user local spatial monitor branch. Connect actual mono spatial stems to
@@ -21,7 +22,10 @@ export class LocalBinauralMonitor {
   private spatialBus:{source:AudioNode;splitter:ChannelSplitterNode}|null=null;
   private sharedPcmActive=false;
   private pendingSharedPcm:{resolve:()=>void;reject:(error:Error)=>void;timeout:ReturnType<typeof setTimeout>}|null=null;
+  private meterReader:PostRouterMeterReader|null=null;
+  private meterTimer:ReturnType<typeof setInterval>|null=null;
   onMeter:((packet:SpatialMonitorMeterPacket)=>void)|null=null;
+  onSnapshot:((snapshot:PostRouterSnapshot)=>void)|null=null;
   private constructor(node:AudioWorkletNode,channels:number){
     this.node=node;this.channelCount=channels;
   }
@@ -155,16 +159,48 @@ export class LocalBinauralMonitor {
     try{this.node.disconnect(this.headphoneDestination);}catch{/* already detached */}
     this.headphoneDestination=null;
   }
-  /** Bind to an isolated meter bridge, never the shared singleton across users. */
+  /** Bind to an isolated meter bridge, never the shared singleton across users.
+   * Echte Post-Router-Messung: Worklet schreibt in einen vorbelegten Ring,
+   * hier wird mit METER_SNAPSHOT_HZ gelesen. Ohne SharedArrayBuffer keine Messung.
+   */
   attachMeterBridge(bridge:SpatialMeterBridge|null):void{
     if(this.disposed||!this.ready)throw new Error('Binaural monitor unavailable');
     if(bridge)bridge.configure(this.channelCount as 12|16|24|32,this.node.context.sampleRate);
     this.meterBridge=bridge;
-    this.setMeteringEnabled(bridge!==null||this.onMeter!==null);
+    this.setMeteringEnabled(bridge!==null||this.onMeter!==null||this.onSnapshot!==null);
   }
   setMeteringEnabled(enabled:boolean):void{
     if(this.disposed||!this.ready)throw new Error('Binaural monitor unavailable');
+    this.stopMeterPolling();
+    if(enabled&&typeof SharedArrayBuffer!=='undefined'){
+      const ring=createSpatialMeterRing(this.channelCount,this.node.context.sampleRate);
+      const reader=new PostRouterMeterReader(ring);
+      this.node.port.postMessage({type:'meter-ring',ring});
+      this.meterReader=reader;
+      this.meterTimer=setInterval(()=>this.pollMeter(),Math.round(1000/METER_SNAPSHOT_HZ));
+    }else this.node.port.postMessage({type:'meter-ring',ring:null});
     this.node.port.postMessage({type:'meter-enabled',enabled});
+  }
+  /** Status, den nur der Haupt-Thread kennt (Mute, nicht zugeordneter Ausgang). */
+  setMeterChannelStatus(muted:readonly boolean[],unassigned:readonly boolean[]):void{
+    if(this.disposed)return;
+    this.node.port.postMessage({type:'meter-channel-status',muted:[...muted],unassigned:[...unassigned]});
+  }
+  /** Ein Lesevorgang (auch für Tests); Audio-Thread wartet nie darauf. */
+  pollMeter():PostRouterSnapshot|null{
+    const reader=this.meterReader;if(!reader)return null;
+    const ctx=this.node.context;
+    const snap=reader.read(Number.isFinite(ctx.currentTime)?ctx.currentTime*ctx.sampleRate:null);
+    if(!snap)return null;
+    if(this.meterBridge){try{this.meterBridge.ingestSnapshot(snap);}catch{/* format mismatch */}}
+    this.onSnapshot?.(snap);
+    this.onMeter?.({type:'spatial-meter',channels:this.channelCount,frameLength:snap.frameLength,
+      peak:snap.channels.map(c=>c.peak),rms:snap.channels.map(c=>c.rms)});
+    return snap;
+  }
+  private stopMeterPolling():void{
+    if(this.meterTimer!==null)clearInterval(this.meterTimer);
+    this.meterTimer=null;this.meterReader=null;
   }
   setHeadYaw(degrees:number):void{
     if(this.disposed||!Number.isFinite(degrees))throw new RangeError('Invalid head yaw');
@@ -174,9 +210,11 @@ export class LocalBinauralMonitor {
     if(this.disposed)return;
     this.detachSharedSpatialPcm();
     this.disposed=true;
+    this.stopMeterPolling();
     this.meterBridge?.clear();
     this.meterBridge=null;
     this.onMeter=null;
+    this.onSnapshot=null;
     this.disconnectSpatialBus();
     for(const channel of [...this.attachedStems.keys()])this.disconnectStem(channel);
     this.disconnectHeadphones();

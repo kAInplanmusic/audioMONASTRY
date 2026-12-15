@@ -35,6 +35,15 @@ export interface SpatialBusDeps {
   canRouteLegacyOutput?(): boolean;
 }
 
+/** Legacy-Pan-Pfad: lineare Rampe je Positionsänderung (kein Sprung, feste Dauer). */
+export const SPATIAL_POSITION_RAMP_S = 0.02;
+export function rampSpatialGain(param: AudioParam, target: number, t: number, ramp = SPATIAL_POSITION_RAMP_S): void {
+  const from = Number.isFinite(param.value) ? param.value : 0;
+  param.cancelScheduledValues(t);
+  param.setValueAtTime(from, t);
+  param.linearRampToValueAtTime(target, t + ramp);
+}
+
 export class SpatialBus {
   private setupId: string = '10.0';
   private gains: (GainNode | null)[] = [];
@@ -108,13 +117,13 @@ export class SpatialBus {
       const t = ctx?.currentTime ?? 0;
       pan.channels.forEach((g, i) => {
         const node = this.gains[i];
-        if (node) node.gain.setTargetAtTime(g, t, 0.02);
+        if (node) rampSpatialGain(node.gain, g, t);
       });
       // LFE-Kanäle (nach den Hauptkanälen) anwenden.
       pan.lfe.forEach((lg, k) => {
         const idx = pan.channels.length + k;
         const node = this.gains[idx];
-        if (node) node.gain.setTargetAtTime(lg, t, 0.02);
+        if (node) rampSpatialGain(node.gain, lg, t);
       });
     }
   }

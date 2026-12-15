@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {audioEngine} from '../../utils/audioEngine';
 import {planClubSpeakers} from '../../core/spatial/v2/clubPlanner';
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
+import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 
 type SpatialObject={x:number;y:number;on:boolean};
 type Props={active:boolean;positions:Record<string,SpatialObject>};
@@ -23,7 +24,7 @@ export function SpatialAutoMonitor({active,positions}:Props){
     let currentContext:AudioContext|null=null;
     let currentRevision=-1;
     let retryAfter=0;
-    const controller=new LocalV2SpatialMonitorController(audioEngine.v2LiveSink);
+    const controller=new LocalV2SpatialMonitorController(audioEngine.v2LiveSink,spatialMeterBridge);
     const supported=()=>typeof SharedArrayBuffer!=='undefined'&&
       typeof crossOriginIsolated!=='undefined'&&crossOriginIsolated;
     const reconcile=async()=>{

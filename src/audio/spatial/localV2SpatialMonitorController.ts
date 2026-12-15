@@ -15,8 +15,9 @@ export class LocalV2SpatialMonitorController {
   private generation=0;
   private active=false;
   private device:LocalHeadphoneDevice|null=null;
-  readonly meter=new SpatialMeterBridge();
-  constructor(private readonly sink:V2LiveSink){}
+  readonly meter:SpatialMeterBridge;
+  /** `meter` ist pro Browser; die Visualisierung abonniert dieselbe Instanz. */
+  constructor(private readonly sink:V2LiveSink,meter:SpatialMeterBridge=new SpatialMeterBridge()){this.meter=meter;}
 
   get isActive():boolean{return this.active;}
   /** Activate only on an already-connected V2 sink. Use the same AudioContext. */

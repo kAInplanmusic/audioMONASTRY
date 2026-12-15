@@ -6,6 +6,7 @@
 import {VirtualBinauralRenderer} from '../../core/spatial/v2/virtualBinauralRenderer';
 import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
+import {PostRouterMeterWriter,type SpatialMeterRingShared} from '../../core/spatial/v2/postRouterMeter';
 
 const Base: typeof AudioWorkletProcessor =
   (typeof AudioWorkletProcessor === 'undefined'
@@ -18,11 +19,9 @@ export class VirtualBinauralMonitorProcessor extends Base {
   private channelCount=0;
   private readonly silent=new Float32Array(128);
   private inputs:Float32Array[]=[];
-  private meterPeak=new Float32Array(0);
-  private meterEnergy=new Float32Array(0);
-  private meterFrames=0;
+  /** Echte Post-Router-Messung in einen vorbelegten Ring (kein postMessage im Render). */
+  private meter:PostRouterMeterWriter|null=null;
   private meterEnabled=false;
-  private readonly meterIntervalFrames=2048;
   constructor(){
     super();
     this.port.onmessage=(e:MessageEvent)=>{
@@ -35,13 +34,11 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.renderer=renderer;
           this.channelCount=renderer.channelCount;
           this.inputs=Array.from({length:this.channelCount},()=>this.silent);
-          this.meterPeak=new Float32Array(this.channelCount);
-          this.meterEnergy=new Float32Array(this.channelCount);
-          this.meterFrames=0;
+          this.meter=null;
           this.port.postMessage({type:'ready',channels:this.channelCount});
         }catch(err){
           this.renderer=null;this.channelCount=0;this.inputs=[];
-          this.meterPeak=new Float32Array(0);this.meterEnergy=new Float32Array(0);this.meterFrames=0;
+          this.meter=null;
           this.port.postMessage({type:'error',reason:String(err)});
         }
       }else if(m?.type==='spatial-pcm-transport'){
@@ -60,10 +57,17 @@ export class VirtualBinauralMonitorProcessor extends Base {
         this.sharedPcm=null;
       }else if(m?.type==='head-yaw'){
         try{this.renderer?.setHeadYaw(m.degrees);}catch{/* invalid orientation: retain prior */}
+      }else if(m?.type==='meter-ring'){
+        try{
+          const ring=m.ring as SpatialMeterRingShared|null;
+          if(ring&&ring.channels!==this.channelCount)throw new RangeError('Meter ring channel mismatch');
+          this.meter=ring?new PostRouterMeterWriter(ring):null;
+        }catch{this.meter=null;}
+      }else if(m?.type==='meter-channel-status'){
+        const muted=Array.isArray(m.muted)?m.muted:[],unassigned=Array.isArray(m.unassigned)?m.unassigned:[];
+        for(let c=0;c<this.channelCount;c++)this.meter?.setChannelStatus(c,muted[c]===true,unassigned[c]===true);
       }else if(m?.type==='meter-enabled'){
         this.meterEnabled=m.enabled===true;
-        this.meterFrames=0;
-        this.meterPeak.fill(0);this.meterEnergy.fill(0);
       }else if(m?.type==='reset'){
         this.renderer?.reset();
       }
@@ -74,26 +78,18 @@ export class VirtualBinauralMonitorProcessor extends Base {
     if(!l||!r)return true;
     l.fill(0);r.fill(0);
     if(!this.renderer||l.length!==128||r.length!==128)return true;
-    const shared=this.sharedPcm?.consume();
-    for(let i=0;i<this.channelCount;i++)this.inputs[i]=shared?.[i]??(inputs[i]?.[0]?.length===128?inputs[i][0]:this.silent);
-    if(this.meterEnabled){
-      for(let c=0;c<this.channelCount;c++){
-        const pcm=this.inputs[c];let peak=this.meterPeak[c],energy=this.meterEnergy[c];
-        for(let j=0;j<pcm.length;j++){
-          const x=Number.isFinite(pcm[j])?pcm[j]:0;
-          const a=Math.abs(x);if(a>peak)peak=a;
-          energy+=x*x;
-        }
-        this.meterPeak[c]=peak;this.meterEnergy[c]=energy;
-      }
-      this.meterFrames+=128;
-      if(this.meterFrames>=this.meterIntervalFrames){
-        const peak=Array.from(this.meterPeak);
-        const rms=Array.from(this.meterEnergy,v=>Math.sqrt(v/this.meterFrames));
-        this.port.postMessage({type:'spatial-meter',channels:this.channelCount,
-          frameLength:this.meterFrames,peak,rms});
-        this.meterFrames=0;this.meterPeak.fill(0);this.meterEnergy.fill(0);
-      }
+    const transport=this.sharedPcm;
+    const shared=transport?.consume();
+    const meter=this.meterEnabled?this.meter:null;
+    for(let i=0;i<this.channelCount;i++){
+      const direct=inputs[i]?.[0]?.length===128?inputs[i][0]:null;
+      this.inputs[i]=shared?.[i]??direct??this.silent;
+      if(meter&&!shared&&!direct)meter.markDisconnected(i);
+    }
+    if(meter){
+      if(transport&&!transport.lastFresh)meter.markUnderrun();
+      const now=typeof currentFrame==='number'?currentFrame:0;
+      meter.accumulate(this.inputs,128,now+128);
     }
     const stereo=this.renderer.process(this.inputs);
     l.set(stereo[0]);r.set(stereo[1]);

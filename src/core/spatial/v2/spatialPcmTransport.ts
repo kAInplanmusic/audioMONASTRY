@@ -27,6 +27,8 @@ export class SpatialPcmTransport {
   private readonly pcm:Float32Array;
   private writeSequence=0;
   private readSequence=0;
+  /** Letzter consume() lieferte einen neuen Block (false = Underrun/Stille). */
+  lastFresh=false;
   private readonly zero=new Float32Array(FRAMES);
   private readonly view:Float32Array[];
   constructor(shared:SpatialPcmShared){
@@ -60,6 +62,7 @@ export class SpatialPcmTransport {
    */
   consume():readonly Float32Array[]{
     const seq=Atomics.load(this.state,0);
+    this.lastFresh=false;
     if(seq===0||seq===this.readSequence){this.clear();return this.view;}
     const slot=seq%SLOTS,guard=slot+1;
     if(Atomics.load(this.state,guard)!==seq*2){this.clear();return this.view;}
@@ -72,6 +75,7 @@ export class SpatialPcmTransport {
       this.clear();return this.view;
     }
     this.readSequence=seq;
+    this.lastFresh=true;
     return this.view;
   }
   private clear():void{for(const out of this.view)out.set(this.zero);}
