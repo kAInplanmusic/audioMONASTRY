@@ -13,7 +13,6 @@
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
-import { webRTCManager } from '../../utils/WebRTCManager';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
 import { readMainLevel } from '../../core/audio/mainLevel';
@@ -92,6 +91,10 @@ export interface DeckControllerProps {
   setBpm: (v: number) => void;
   playing: boolean;
   disabled: boolean;
+  /** Pad-Regler 1: DJ-Kanalfilter des Deck-Kanals (-1..1) aus dem Pult-Stand. */
+  channelFilter?: number;
+  /** Schreibt den Kanalfilter in den Pult-Stand (Session → Monitor und Backend-Main). */
+  setChannelFilter?: (value: number) => void;
 }
 
 /* ------------------------------------------------------------------ */
@@ -619,16 +622,9 @@ function PadsSkin(p: DeckControllerProps) {
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, rateFromPitch(s.pitch)) : 0;
   const loopSet = !!s.loop && s.loop.end > s.loop.start;
-  // Regler 1 (Level) = Kanal-Filter für Transitions.
-  const chFilterRef = useRef(s.knobs[0]);
-  const knobFilter = s.knobs[0];
-  useEffect(() => {
-    if (!webRTCManager?.isMainOutOwner || disabled) return;
-    if (knobFilter !== chFilterRef.current) {
-      audioEngine.setChannelFilter(tracks[s.ch], knobFilter * 2 - 1);
-      chFilterRef.current = knobFilter;
-    }
-  }, [knobFilter, s.ch, tracks, disabled]);
+  // Regler 1 (Level) = Kanal-Filter des Deck-Kanals: schreibt `desk.channels[ch].filter`
+  // (nur Halter, über das Pult) → lokaler Monitor und Backend-Main gleich (TODO 2.1).
+  const chFilter = p.channelFilter ?? 0;
   return (
     <>
       <div className="am-screen am-padscreen">
@@ -649,6 +645,9 @@ function PadsSkin(p: DeckControllerProps) {
             // E2: Pitch stellt nur die Deck-Rate (wie der Tempo-Fader), nie die globale BPM.
             ? <AmKnob key={n} size="xs" value={(s.pitch + 1) / 2} def={0.5} unit="pct" label={n} title="Pitch: Deck-Tempo ±8 %" disabled={disabled}
               onChange={(v) => handlers.tempo(Math.max(-1, Math.min(1, v * 2 - 1)))} />
+            : i === 0 && p.setChannelFilter
+            ? <AmKnob key={n} size="xs" value={(chFilter + 1) / 2} def={0.5} unit="pct" label={n} title="Kanal-Filter: links Tiefpass, rechts Hochpass" disabled={disabled}
+              onChange={(v) => p.setChannelFilter?.(Math.max(-1, Math.min(1, v * 2 - 1)))} />
             : <AmKnob key={n} size="xs" value={s.knobs[i]} def={0.5} unit="pct" label={n} title={`Pad-Regler ${n}`} disabled={disabled}
               onChange={(v) => set({ knobs: s.knobs.map((x, k) => (k === i ? v : x)) })} />
         ))}

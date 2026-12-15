@@ -21,6 +21,7 @@
  * - ▶/■ der Plugin-Streifen (Session, `pluginTransport.ts`) setzt dieses Gerät
  *   um: ■ = Kanal stumm, ▶ = Kanal offen und einmal anspielen.
  */
+import { deskChannelGain } from '../../core/mixer/deskChannel';
 import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { webRTCManager } from '../../utils/WebRTCManager';
@@ -139,19 +140,9 @@ export function restoreState(saved: unknown): DeskState {
 /* Engine                                                              */
 /* ------------------------------------------------------------------ */
 
-const db2g = (d: number) => Math.pow(10, d / 20);
-/** Crossfader-Anteil je Seite: weich = gleiche Leistung, hart = Schnitt. */
-function xfGain(side: Xf, x: number, curve: DeskState['curve']): number {
-  if (side === 'T') return 1;
-  const v = side === 'A' ? 1 - x : x;
-  if (curve === 'cut') return v > 0.02 ? 1 : 0;
-  return Math.sin((v * Math.PI) / 2);
-}
 function effectiveGain(s: DeskState, i: number, stopped: boolean[]): number {
-  const c = s.channels[i];
-  const soloOn = s.channels.some((x) => x.solo);
-  if (c.mute || stopped[i] || (soloOn && !c.solo)) return 0;
-  return Math.min(1.5, c.fader * db2g(c.trim) * xfGain(c.xf, s.xfd, s.curve));
+  // Dieselbe Rechnung wie der Backend-Main (`src/core/mixer/deskChannel.ts`).
+  return deskChannelGain(s, i, stopped[i]);
 }
 function pushChannel(s: DeskState, i: number, stopped: boolean[]): void {
   const c = s.channels[i];
@@ -529,7 +520,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController side="L" channelFilter={s.channels[s.left.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.left.ch, { filter: v })} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -634,7 +625,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController side="R" channelFilter={s.channels[s.right.ch]?.filter ?? 0} setChannelFilter={(v) => patchChannel(s.right.ch, { filter: v })} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={bpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
       </div>
     </div>
   );

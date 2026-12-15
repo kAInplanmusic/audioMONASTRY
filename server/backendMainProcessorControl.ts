@@ -3,6 +3,7 @@ import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceChannels';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
+import { deskChannelValues } from '../src/core/mixer/deskChannel';
 
 const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -25,23 +26,15 @@ export interface MixerDeskParameters {
 export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
   const d = rec(desk);
   if (!Array.isArray(d.channels)) return null;
-  const channels = d.channels.slice(0, 8).map(rec);
-  const soloOn = channels.some(c => c.solo === true);
-  const x = Math.max(0, Math.min(1, num(d.xfd, 0.5)));
-  const xf = (side: unknown): number => {
-    if (side !== 'A' && side !== 'B') return 1;
-    const v = side === 'A' ? 1 - x : x;
-    return d.curve === 'cut' ? (v > 0.02 ? 1 : 0) : Math.sin((v * Math.PI) / 2);
-  };
   const sources: Record<string, Record<string, unknown>> = {};
-  channels.forEach((c, i) => {
+  for (let i = 0; i < Math.min(8, d.channels.length); i++) {
     const id = CHANNEL_SOURCE[i + 1];
-    if (!id) return;
-    const muted = c.mute === true || (soloOn && c.solo !== true);
-    const gain = muted ? 0 : Math.min(1.5, Math.max(0, num(c.fader, 0.75)) * Math.pow(10, num(c.trim, 0) / 20) * xf(c.xf));
+    if (!id) continue;
+    // Gleiche Rechnung wie der lokale Monitor (`src/core/mixer/deskChannel.ts`).
     // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
-    sources[id] = { gain, pan: num(c.pan, 0), filter: num(c.filter, 0), deskSend: Math.max(0, Math.min(1, num(c.send, 0))) };
-  });
+    const v = deskChannelValues(d, i);
+    sources[id] = { gain: v.gain, pan: v.pan, filter: v.filter, deskSend: v.send };
+  }
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true };
 }
