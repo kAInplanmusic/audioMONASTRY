@@ -126,7 +126,7 @@ export class BackendMainProcessors {
     const limiterReleaseSec = typeof limiterCfg?.releaseSec === 'number' 
       ? limiterCfg.releaseSec as number 
       : LIMITER_DEFAULTS.releaseSec;
-    const limiterTruePeak = Boolean(limiterCfg?.truePeak) ?? LIMITER_DEFAULTS.truePeak;
+    const limiterTruePeak = typeof limiterCfg?.truePeak === 'boolean' ? limiterCfg.truePeak : LIMITER_DEFAULTS.truePeak;
 
     for (const plugin of ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const) {
       const config = snapshot[plugin];

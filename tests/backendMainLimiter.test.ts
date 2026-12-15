@@ -26,6 +26,15 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
     expect(LIMITER_DEFAULTS.truePeak).toBe(true); // R20: True-Peak default
   });
 
+  it('applies the True-Peak default when the session does not set truePeak', () => {
+    const processor = new BackendMainProcessors(SR);
+    processor.process(tone(1000, 0.1, 0.5), masterOn({ gain: 1.5, limiter: { active: true, ceilingDb: -1 }, bands: Array(12).fill(0) }));
+    expect(processor.lastReport.limiter?.truePeakDb).toBeDefined();
+    const off = new BackendMainProcessors(SR);
+    off.process(tone(1000, 0.1, 0.5), masterOn({ gain: 1.5, limiter: { active: true, ceilingDb: -1, truePeak: false }, bands: Array(12).fill(0) }));
+    expect(off.lastReport.limiter?.truePeakDb).toBeUndefined();
+  });
+
   it('reports truePeakDb when limiter is active', () => {
     const input = tone(1000, 0.1, 0.5);
     const processor = new BackendMainProcessors(SR);
