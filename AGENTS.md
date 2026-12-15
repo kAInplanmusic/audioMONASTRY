@@ -120,6 +120,7 @@ You are tasked with maintaining, improving, or developing the following plugin e
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.
 * **Maßgebliche Kette (Betreiber 2026-12-15):** das Mastering des Backend-Main ist die Wahrheit für Main/PA. Der Browser-Monitor bildet diese Kette nach und weicht nicht davon ab.
+* **Master-Limiter (Betreiber 2026-12-15):** standardmäßig an, Ceiling −1,0 dBFS (True-Peak), in Backend-Main und Monitor gleich; nur ein ausdrücklich gespeichertes „aus“ in masterMONK schaltet ihn ab.
 
 ### #9 MIDI Controller Profiles
 * **Spec:** Visual and functional profiles for the industry's most common MIDI controllers.
