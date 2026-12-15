@@ -44,6 +44,8 @@ export const CAPTURE_RING_CAPACITY = 4096;
 export const CAPTURE_MAX_PLUGINS = 32;
 export const CAPTURE_MAX_LEAVES_PER_WRITE = 64;
 export const CAPTURE_MAX_DEPTH = 4;
+/** Höchste per Index adressierbare Listenlänge (Pult-Kanalzüge: 8). */
+export const AUTOMATION_MAX_ARRAY_ITEMS = 16;
 export const CAPTURE_RDP_TOLERANCE = 0.005;
 /** 16tel je Viertel; Takt-/Zählzeitrechnung über die Projekt-Taktart in `meter.ts`. */
 export const STEPS_PER_BEAT = 4;
@@ -95,7 +97,14 @@ export function diffNumericLeaves(before: unknown, after: unknown): Array<{ path
       if (Number.isFinite(b) && a !== b && path) out.push({ path, value: b });
       return;
     }
-    if (!b || typeof b !== 'object' || Array.isArray(b) || depth >= CAPTURE_MAX_DEPTH) return;
+    if (!b || typeof b !== 'object' || depth >= CAPTURE_MAX_DEPTH) return;
+    if (Array.isArray(b)) {
+      // Kurze Listen (Pult-Kanalzüge) per Index adressieren: `desk.channels.3.fader`.
+      if (b.length > AUTOMATION_MAX_ARRAY_ITEMS) return;
+      const prevArr = Array.isArray(a) ? a : [];
+      for (let i = 0; i < b.length; i += 1) walk(prevArr[i], b[i], path ? `${path}.${i}` : String(i), depth + 1);
+      return;
+    }
     const prev = a && typeof a === 'object' && !Array.isArray(a) ? (a as Record<string, unknown>) : {};
     for (const key of Object.keys(b as Record<string, unknown>)) {
       if (key.includes('::') || key.includes('.')) continue;
