@@ -27,6 +27,7 @@ import {
   MasteringDynamics,
   type MasteringDynamicsOptions,
 } from '../../dsp/masteringDynamics';
+import { configureBackendMainLimiter, type BackendMainLimiterSettings } from '../../dsp/backendMainLimiter';
 import {
   DEFAULT_SATURATOR_OVERSAMPLING,
   Oversampler,
@@ -847,7 +848,13 @@ export class MasteringNode extends BaseNode implements AutomatableV2Node {
   readonly compAttack: AudioParameter;
   /** Kompressor-Release (Sekunden, Default 100 ms). */
   readonly compRelease: AudioParameter;
-  private readonly dynamics: MasteringDynamics;
+  private dynamics: MasteringDynamics;
+  /**
+   * TODO 3.5: Backend-Main-Nachbildung. Gesetzt → die Stufe ist exakt der
+   * Backend-Limiter (`configureBackendMainLimiter`), die Kompressor-Parameter
+   * oben wirken nicht. `null` → bisherige Mastering-Stufe (Bounce/C0-Kette).
+   */
+  private backendLimiter: BackendMainLimiterSettings | null = null;
 
   constructor(id: string, sampleRate = 48000, options: MasteringDynamicsOptions = {}) {
     super(id, 'mastering', 1, 1);
@@ -865,6 +872,29 @@ export class MasteringNode extends BaseNode implements AutomatableV2Node {
       this.release, this.compAttack, this.compRelease,
     );
     this.dynamics = new MasteringDynamics(sampleRate, 2, options);
+  }
+
+  /**
+   * TODO 3.5: Stufe auf den Backend-Main-Limiter festlegen. Nicht im
+   * Audio-Callback aufrufen: ein True-Peak-Wechsel legt eine neue Instanz an
+   * (Lookahead/Latenz bleiben gleich).
+   */
+  setBackendLimiter(settings: BackendMainLimiterSettings | null): void {
+    if (settings && settings.truePeak !== this.dynamics.truePeak) {
+      const sr = this.dynamics.sampleRate;
+      this.dynamics = new MasteringDynamics(sr, 2, { truePeak: settings.truePeak });
+    }
+    this.backendLimiter = settings ? { ...settings } : null;
+  }
+
+  /** TODO 3.5: aktuelle Backend-Nachbildung (null = klassische Mastering-Stufe). */
+  get backendLimiterSettings(): Readonly<BackendMainLimiterSettings> | null {
+    return this.backendLimiter;
+  }
+
+  /** True-Peak-Wert (linear) des letzten Frames. */
+  get truePeakValue(): number {
+    return this.dynamics.truePeakValue;
   }
 
   /** Lookahead = Latenz des Knotens in Samples (bei der zuletzt genutzten Sample-Rate). */
@@ -900,6 +930,12 @@ export class MasteringNode extends BaseNode implements AutomatableV2Node {
     const d = this.dynamics;
     // Allokiert nur beim ersten Block bzw. bei Sample-Rate-/Kanalwechsel.
     d.configure(sr, out.length);
+    if (this.backendLimiter) {
+      configureBackendMainLimiter(d, this.backendLimiter);
+      d.process(out, 0, len);
+      this.outputs[0].buffer = out;
+      return;
+    }
     d.threshold = this.threshold.getValueAtTime(t);
     d.ratio = this.ratio.getValueAtTime(t);
     d.knee = this.knee.getValueAtTime(t);

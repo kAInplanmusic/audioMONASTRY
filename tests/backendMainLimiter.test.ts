@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BackendMainProcessors, LIMITER_DEFAULTS } from '../server/backendMainProcessors';
+import { backendMainLimiterSettings } from '../src/core/dsp/backendMainLimiter';
 
 const SR = 48000;
 const tone = (hz: number, seconds = 0.25, amp = 0.25) => {
@@ -245,4 +246,19 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
     // Signal should be limited to ceiling
     expect(samplePeak).toBeLessThanOrEqual(Math.pow(10, -0.5 / 20) * 1.02);
   });
+
+  it('TODO 3.5: Ceiling-Änderung im laufenden Betrieb wirkt (gemeinsame Parametrierung pro Block)', () => {
+    const processor = new BackendMainProcessors(SR);
+    processor.process(tone(1000, 0.1, 0.9), masterOn({ gain: 1, limiter: { active: true, ceilingDb: -1 } }));
+    const out = processor.process(tone(1000, 0.2, 0.9), masterOn({ gain: 1, limiter: { active: true, ceilingDb: -6 } }));
+    expect(processor.lastReport.limiter?.ceilingDb).toBe(-6);
+    expect(peak(out.subarray(out.length / 2))).toBeLessThanOrEqual(Math.pow(10, -6 / 20) + 1e-6);
+  });
+
+  it('TODO 3.5: Limiter-Settings des Backends sind die gemeinsame Quelle des Monitors', () => {
+    expect(backendMainLimiterSettings(true, { limiter: { active: true } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(backendMainLimiterSettings(false, { limiter: { active: true } }).active).toBe(false);
+    expect(backendMainLimiterSettings(true, {}).active).toBe(false);
+  });
 });
+

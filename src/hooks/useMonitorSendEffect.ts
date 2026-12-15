@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { monitorSendEffectState } from '../core/audio/monitorSendState';
+import { mainProcessorActive, monitorSendEffectState } from '../core/audio/monitorSendState';
 import { readPluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -30,4 +30,33 @@ export function useMonitorSendEffect(enabled: boolean, modes: Record<string, str
     const offSession = webRTCManager.onSessionState(apply);
     return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
   }, [enabled, effectMode, owner, grant]);
+}
+
+/**
+ * TODO 3.5 / AGENTS.md #8: der lokale Monitor bildet den Backend-Main-Limiter nach.
+ * Gleiche Autorität wie `mainProcessorSnapshot` (masterMONK-Halter im Modus PRO oder
+ * gültige Delegation) und dieselben `backendMain`-Settings. Nur lesend.
+ */
+export function useMonitorMasterLimiter(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
+  const grants = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
+  const masterMode = modes.master;
+  const owner = locks.master?.active ? locks.master.lockedBy ?? null : null;
+  const grant = grants.master ?? null;
+  useEffect(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const apply = () => {
+      if (timer) clearTimeout(timer);
+      const now = Date.now();
+      const delegated = masterMode === 'AUTO_AI' && !owner && Boolean(grant && grant.expiresAt > now);
+      const active = mainProcessorActive('master', masterMode, owner, delegated);
+      const settings = readPluginSettings<Record<string, unknown>>('master');
+      audioEngine.setMonitorMasterLimiter(active, settings?.backendMain ?? {});
+      if (active && grant && !owner) timer = setTimeout(apply, Math.max(0, grant.expiresAt - now) + 1);
+    };
+    apply();
+    const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'master') apply(); });
+    const offSession = webRTCManager.onSessionState(apply);
+    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+  }, [enabled, masterMode, owner, grant]);
 }

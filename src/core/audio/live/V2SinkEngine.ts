@@ -57,6 +57,8 @@ export interface V2SinkMessage {
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
     | 'master-eq-bands' | 'master-eq-compare' | 'master-compare' | 'master-dsp' | 'master-dsp-oversampling' | 'master-fx' | 'master-dynamics' | 'master-mastering'
+    /** TODO 3.5: Backend-Main-Limiter im Monitor nachbilden. */
+    | 'master-limiter'
     /** TODO K1: Watchdog-Bypass eines Kanals per Nutzeraktion aufheben. */
     | 'watchdog-reset'
     | 'mute' | 'synth-trigger' | 'master-mod-matrix' | 'master-reverb' | 'control-ring'
@@ -207,6 +209,8 @@ export interface V2SinkMessage {
   ratio?: number;
   makeup?: number;
   ceiling?: number;
+  /** TODO 3.5: master-limiter – masterMONK `backendMain`-Settings (Backend-Main-Limiter). */
+  parameters?: unknown;
   // FEAT-P3-002: optionale DSP-Bausteine (Mod-Matrix + HQ-Reverb)
   modEnabled?: boolean;
   modRate?: number;
@@ -768,6 +772,11 @@ export class V2SinkEngine {
 
   setMasterMastering(threshold: number, ratio: number, makeup: number, ceiling: number): void {
     this.studio.setMasterMastering(threshold, ratio, makeup, ceiling);
+  }
+
+  /** TODO 3.5: Backend-Main-Limiter (masterMONK `backendMain`) im Monitor nachbilden. */
+  setMasterLimiter(pluginActive: boolean, parameters: unknown): void {
+    this.studio.setMasterLimiter(pluginActive, parameters);
   }
 
   /** Phase 4: Übernimmt einen MonitorRoutingPlan in den V2-Monitor-Graph. */

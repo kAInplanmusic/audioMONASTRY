@@ -1,7 +1,8 @@
 import { DspFilterNode, EffectNode, ParametricEqNode } from '../src/core/audio/nodes/processingNodes';
 import { AudioPort } from '../src/core/audio/AudioGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
-import { MasteringDynamics, type MasteringDynamicsOptions } from '../src/core/dsp/masteringDynamics';
+import { MasteringDynamics } from '../src/core/dsp/masteringDynamics';
+import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBackendMainLimiter } from '../src/core/dsp/backendMainLimiter';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
@@ -21,11 +22,11 @@ type Stereo = [Float32Array, Float32Array];
 export interface ProcessorStageReport { active: boolean; inputEnergy: number; outputEnergy: number; returnEnergy?: number }
 export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStageReport>; sourceIds: string[]; limiter?: { active: boolean; gainReductionDb: number; ceilingDb: number; truePeakDb?: number } }
 
-/** R20: True-Peak Lookahead Limiter parameters. */
+/** R20: True-Peak Lookahead Limiter parameters (TODO 3.5: eine Quelle, `src/core/dsp/backendMainLimiter.ts`). */
 export const LIMITER_DEFAULTS = Object.freeze({
-  ceilingDb: -1.0,
-  releaseSec: 0.05,
-  truePeak: true, // R20: Enabled by default for PA protection
+  ceilingDb: BACKEND_MAIN_LIMITER_DEFAULTS.ceilingDb,
+  releaseSec: BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec,
+  truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak,
 });
 const energy = (channels: [Float32Array | Float64Array, Float32Array | Float64Array]): number => { let sum = 0; for (let ch = 0; ch < 2; ch++) { const channel = channels[ch]; for (let i = 0; i < channel.length; i++) { const value = channel[i]; sum += value * value; } } return sum; };
 const blockEnergy = (samples: Float32Array): number => { let sum = 0; for (let i = 0; i < samples.length; i++) { const value = samples[i]; sum += value * value; } return sum; };
@@ -118,16 +119,10 @@ export class BackendMainProcessors {
   process(sources: Map<string, Float32Array>, snapshot: ProcessorSnapshot, frames = 0): Float32Array {
     // R18: Limiter config - reads from master plugin parameters
     const masterConfig = snapshot.master ?? this.lastConfigs.get('master');
-    const limiterParams = record(masterConfig?.parameters ?? {});
-    const limiterCfg = limiterParams.limiter as Record<string, unknown> | undefined;
-    const limiterActive = masterConfig?.active && Boolean(limiterCfg?.active);
-    const ceilingDb = typeof limiterCfg?.ceilingDb === 'number' 
-      ? limiterCfg.ceilingDb as number 
-      : LIMITER_DEFAULTS.ceilingDb;
-    const limiterReleaseSec = typeof limiterCfg?.releaseSec === 'number' 
-      ? limiterCfg.releaseSec as number 
-      : LIMITER_DEFAULTS.releaseSec;
-    const limiterTruePeak = typeof limiterCfg?.truePeak === 'boolean' ? limiterCfg.truePeak : LIMITER_DEFAULTS.truePeak;
+    // TODO 3.5: dieselbe Auswertung wie der Browser-Monitor (`backendMainLimiterSettings`).
+    const limiterSettings = backendMainLimiterSettings(masterConfig?.active, masterConfig?.parameters);
+    const limiterActive = limiterSettings.active;
+    const ceilingDb = limiterSettings.ceilingDb;
 
     for (const plugin of ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const) {
       const config = snapshot[plugin];
@@ -333,18 +328,16 @@ export class BackendMainProcessors {
     let limiterGrDb = 0;
     let truePeakDb: number | undefined;
     if (limiterActive) {
-      if (!this.limiter || this.limiter.lookaheadSamples === 0) {
-        const opts: MasteringDynamicsOptions = { truePeak: limiterTruePeak };
-        this.limiter = new MasteringDynamics(this.sampleRate, 2, opts);
-        this.limiter.setTimes(0.01, limiterReleaseSec, limiterReleaseSec);
-        this.limiter.ceiling = Math.pow(10, ceilingDb / 20);
-        // R18: Threshold derived from ceiling (ceilingDb - 0.5 dB)
-        this.limiter.threshold = ceilingDb - 0.5;
-        // R20: Resize scratch buffers in-place to avoid allocations
-        if (this.limiterScratch[0].length !== n) {
-          this.limiterScratch[0] = new Float32Array(n);
-          this.limiterScratch[1] = new Float32Array(n);
-        }
+      if (!this.limiter || this.limiter.truePeak !== limiterSettings.truePeak) {
+        this.limiter = new MasteringDynamics(this.sampleRate, 2, { truePeak: limiterSettings.truePeak });
+      }
+      // TODO 3.5: Parametrierung aus der gemeinsamen Quelle (Schwelle = Ceiling − 0,5 dB,
+      // Attack 10 ms, Release 50 ms); pro Block, damit Ceiling-Änderungen wirken.
+      configureBackendMainLimiter(this.limiter, limiterSettings);
+      // R20: Resize scratch buffers in-place to avoid allocations
+      if (this.limiterScratch[0].length !== n) {
+        this.limiterScratch[0] = new Float32Array(n);
+        this.limiterScratch[1] = new Float32Array(n);
       }
       // Split stereo result into left/right channels using pre-allocated scratch
       for (let i = 0; i < n; i++) {

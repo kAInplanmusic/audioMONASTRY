@@ -301,6 +301,7 @@ export class V2LiveSink {
   private lastMasterReverb: [boolean, number, number, number, number] | null = null;
   private lastMasterDynamics: [boolean, number, number, number] | null = null;
   private lastMasterMastering: [number, number, number, number] | null = null;
+  private lastMasterLimiter: [boolean, unknown] | null = null;
 
   constructor(options: V2LiveSinkOptions = {}) {
     this.onFault = options.onFault ?? null;
@@ -851,6 +852,12 @@ export class V2LiveSink {
     return this.post({ type: 'master-mastering', threshold, ratio, makeup, ceiling });
   }
 
+  /** TODO 3.5: Backend-Main-Limiter (masterMONK aktiv + `backendMain`-Settings) im Monitor. */
+  setMasterLimiter(pluginActive: boolean, parameters: unknown): boolean {
+    this.lastMasterLimiter = [pluginActive, parameters];
+    return this.post({ type: 'master-limiter', active: pluginActive, parameters });
+  }
+
   /**
    * RT-AUDIT-P0-007-F1: überträgt die komplette Master-Kette erneut an den
    * Prozessor. Nach `disconnect()` + `connect()` (Neuaufbau) gehen EQ/DSP/
@@ -866,6 +873,7 @@ export class V2LiveSink {
     if (this.lastMasterReverb) this.setMasterReverb(...this.lastMasterReverb);
     if (this.lastMasterDynamics) this.setMasterDynamics(...this.lastMasterDynamics);
     if (this.lastMasterMastering) this.setMasterMastering(...this.lastMasterMastering);
+    if (this.lastMasterLimiter) this.setMasterLimiter(...this.lastMasterLimiter);
   }
 
   /** Setzt den Master-Sync-Zustand zurück (neuer Prozessor, leerer Zustand). */
@@ -880,6 +888,7 @@ export class V2LiveSink {
     this.lastMasterReverb = null;
     this.lastMasterDynamics = null;
     this.lastMasterMastering = null;
+    this.lastMasterLimiter = null;
   }
 
   /**

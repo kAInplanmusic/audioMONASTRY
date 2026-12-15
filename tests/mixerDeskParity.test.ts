@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
-import { LIMITER_DEFAULTS, MASTER_EQ_BANDS } from '../server/backendMainProcessors';
+import { BackendMainProcessors, LIMITER_DEFAULTS, MASTER_EQ_BANDS } from '../server/backendMainProcessors';
 import { deskChannelValues } from '../src/core/mixer/deskChannel';
 import { V2_CHANNELS, V2StudioGraph } from '../src/core/audio/V2StudioGraph';
-import { MONITOR_MASTER_EQ_SPECS } from '../src/core/audio/V2MonitorGraph';
+import { MONITOR_MASTER_EQ_SPECS, V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { EQ_BANDS } from '../shared/eqBands';
-import { MASTERING_DEFAULTS, MasteringDynamics, masteringLookaheadSamples } from '../src/core/dsp/masteringDynamics';
+import { MasteringDynamics, masteringLookaheadSamples } from '../src/core/dsp/masteringDynamics';
+import { BACKEND_MAIN_LIMITER_DEFAULTS, BACKEND_MAIN_LIMITER_OFF } from '../src/core/dsp/backendMainLimiter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
 
 // TODO 2.1: Jeder Kanalzug-Wert des Mixer-Halters erreicht Backend-Main und lokalen Monitor gleich.
@@ -81,7 +82,44 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
   });
 });
 
-describe('TODO 3.5: Monitor- vs. Backend-Main-Masterkette (was heute identisch ist)', () => {
+// TODO 3.5: identischer Input durch Monitor-Kette (Kanal 1 = drop, 0 dB, Mitte) und Backend-Main.
+const SR = 48000;
+const N = 128;
+const BLOCKS = 200;
+const LOUD = (() => {
+  const sig = new Float32Array(N * BLOCKS);
+  for (let i = 0; i < sig.length; i++) sig[i] = 1.6 * Math.sin((2 * Math.PI * 997 * i) / SR) * (i > sig.length / 2 ? 0.3 : 1);
+  return sig;
+})();
+function renderBoth(sig: Float32Array, params: Record<string, unknown>, masterActive: boolean) {
+  const total = sig.length;
+  const g = new V2MonitorGraph(SR, N);
+  g.setMasterLimiter(masterActive, params);
+  const mon = new Float32Array(total);
+  const silence = new Float32Array(N);
+  const p = new BackendMainProcessors(SR);
+  const be = new Float32Array(total);
+  for (let b = 0; b < total / N; b++) {
+    g.setSourceBuffer('channel1', [sig.slice(b * N, (b + 1) * N)]);
+    for (const ch of V2_CHANNELS) if (ch !== 'channel1') g.setSourceBuffer(ch, [silence]);
+    const r = g.renderMain({ sampleRate: SR, bufferSize: N, quantum: N / SR, currentTime: (b * N) / SR })!;
+    mon.set(r[0], b * N);
+    const inter = new Float32Array(2 * N);
+    for (let i = 0; i < N; i++) inter[2 * i] = inter[2 * i + 1] = sig[b * N + i];
+    const out = p.process(new Map([['drop', inter]]), { master: { active: masterActive, parameters: params, epoch: 1 } }, N);
+    for (let i = 0; i < N; i++) be[b * N + i] = out[2 * i];
+  }
+  return { mon, be };
+}
+const peakOf = (x: Float32Array) => { let m = 0; for (const v of x) m = Math.max(m, Math.abs(v)); return m; };
+/** max |mon[i + shift] − be[i]| */
+const maxDiff = (mon: Float32Array, be: Float32Array, shift: number) => {
+  let m = 0;
+  for (let i = 0; i + shift < mon.length; i++) m = Math.max(m, Math.abs(mon[i + shift] - be[i]));
+  return m;
+};
+
+describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
   it('Haupt-EQ: beide Ketten lesen dieselben 12 Bänder aus shared/eqBands', () => {
     expect(MASTER_EQ_BANDS).toBe(EQ_BANDS);
     expect(MONITOR_MASTER_EQ_SPECS.map(b => [b.type, b.freq])).toEqual(EQ_BANDS.map(b => [b.type, b.freq]));
@@ -93,10 +131,56 @@ describe('TODO 3.5: Monitor- vs. Backend-Main-Masterkette (was heute identisch i
     }
   });
 
-  it('Unterschiede bleiben explizit (Betreiberentscheidung, nicht vereinheitlicht)', () => {
-    // Ceiling: Monitor 0,98 linear (≈ −0,18 dBFS), Backend −1,0 dBFS.
-    expect(MASTERING_DEFAULTS.ceiling).toBe(0.98);
+  it('Limiter-Parameter kommen aus EINER Quelle (Ceiling −1 dBFS, True-Peak an, Schwelle Ceiling − 0,5 dB)', () => {
+    expect(LIMITER_DEFAULTS.ceilingDb).toBe(BACKEND_MAIN_LIMITER_DEFAULTS.ceilingDb);
     expect(LIMITER_DEFAULTS.ceilingDb).toBe(-1);
-    expect(20 * Math.log10(MASTERING_DEFAULTS.ceiling)).not.toBeCloseTo(LIMITER_DEFAULTS.ceilingDb, 1);
+    expect(LIMITER_DEFAULTS.releaseSec).toBe(BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec);
+    expect(LIMITER_DEFAULTS.truePeak).toBe(true);
+    const g = new V2MonitorGraph(SR, N);
+    // Default wie Backend: kein Limiter, kein Kompressor.
+    expect(g.masterMastering.backendLimiterSettings).toEqual({ ...BACKEND_MAIN_LIMITER_OFF });
+    g.setMasterLimiter(true, { limiter: { active: true } });
+    expect(g.masterMastering.backendLimiterSettings).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    // Frühere Monitor-Kompressor-Parameter ändern die Kette nicht mehr.
+    g.setMasterMastering(-30, 20, 2, 0.3);
+    expect(g.masterMastering.backendLimiterSettings?.ceilingDb).toBe(-1);
+  });
+
+  it('Reihenfolge wie Backend: Hochpass/Build-up vor dem 12-Band-EQ, danach Limiter', () => {
+    const g = new V2MonitorGraph(SR, N);
+    const from = (node: { inputs: Array<{ connections: Array<{ owner?: unknown }> }> }) => node.inputs[0].connections[0];
+    expect(from(g.masterEq as never)).toBe(g.masterFx.outputs[0]);
+    expect(from(g.masterDynamics as never)).toBe(g.masterEq.outputs[0]);
+    expect(from(g.masterMastering as never)).toBe(g.masterDynamics.outputs[0]);
+    expect(from(g.masterDsp as never)).toBe(g.mainBus.outputs[0]);
+  });
+
+  it('Parität: identischer Input → Monitor-Kette und Backend-Main bitgleich (Limiter aktiv, −1 dBTP)', () => {
+    const params = { limiter: { active: true } };
+    const { mon, be } = renderBoth(LOUD, params, true);
+    const ceiling = Math.pow(10, -1 / 20);
+    expect(peakOf(be)).toBeGreaterThan(ceiling * 0.9);
+    expect(peakOf(mon)).toBeLessThanOrEqual(ceiling + 1e-6);
+    expect(peakOf(be)).toBeLessThanOrEqual(ceiling + 1e-6);
+    expect(maxDiff(mon, be, 0)).toBe(0);
+  });
+
+  it('Parität mit eigenem Ceiling (−3 dBFS) und ohne True-Peak', () => {
+    const params = { limiter: { active: true, ceilingDb: -3, truePeak: false } };
+    const { mon, be } = renderBoth(LOUD, params, true);
+    expect(peakOf(mon)).toBeLessThanOrEqual(Math.pow(10, -3 / 20) + 1e-6);
+    expect(maxDiff(mon, be, 0)).toBe(0);
+  });
+
+  it('Limiter aus, wenn `limiter.active` fehlt oder masterMONK inaktiv ist (Monitor nur um den festen Lookahead verzögert)', () => {
+    const L = masteringLookaheadSamples(SR);
+    for (const [active, params] of [[true, {}], [true, { limiter: { active: false } }], [false, { limiter: { active: true } }]] as const) {
+      const { mon, be } = renderBoth(LOUD, params, active);
+      expect(peakOf(be)).toBeGreaterThan(1.5);
+      expect(peakOf(mon)).toBeGreaterThan(1.5);
+      // Kein Eingriff: Monitor = Backend, nur um den PDC-Lookahead versetzt.
+      expect(maxDiff(mon, be, L)).toBe(0);
+    }
+    expect(new V2MonitorGraph(SR, N).mainLatencySamples).toBe(L);
   });
 });

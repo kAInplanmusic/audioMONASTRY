@@ -13,7 +13,7 @@
  *   Pan ─(× deskSend·Makro 2)→ FX-Send-Bus → EffectNode → Return (F(Bus)−Bus) → MainBus
  *   (TODO 2.1: dieselbe Send/Return-Struktur wie der Backend-Main; Cue ohne Send.)
  *
- *   MainBus → Master-Kette (… → Mastering, 5 ms Lookahead) → MainMonitorGain ─┐
+ *   MainBus → Master-Kette (… → EQ → Backend-Limiter, 5 ms Lookahead) → A/B → MainMonitorGain ─┐
  *   CueBus  → CuePdc (gleiche 5 ms)                       → CueMonitorGain  ─┴→ MonitorBus
  *
  * RT-AUDIT-P0-004: Der Mastering-Limiter verzögert MAIN um seinen echten
@@ -42,6 +42,7 @@ import { DeskChannelEqNode } from './nodes/deskChannelEqNode';
 import { MasterHighpassNode } from './nodes/masterHighpassNode';
 import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
+import { BACKEND_MAIN_LIMITER_OFF, backendMainLimiterSettings } from '../dsp/backendMainLimiter';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
@@ -88,7 +89,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly cueBus: StereoSumNode;
   /** TODO 2.1: Post-Fader-Send je Kanal → effectMONK-Return auf die Main-Summe (wie Backend-Main). */
   readonly fxSendReturn: FxSendReturnNode;
-  /** Master-Processing-Kette (AUDIO-P0-004): EQ → DSP → FX → Dynamics → Mastering. */
+  /** Master-Kette (TODO 3.5, wie Backend-Main): DSP → Hochpass → ModMatrix → Reverb → FX → EQ → Dynamics → Backend-Limiter. */
   readonly masterEq: ParametricEqNode;
   readonly masterDsp: DspFilterNode;
   /** Makro 1 (v > 0): Master-Hochpass nach dem DSP-Tiefpass; ≤ 20 Hz = Bypass. */
@@ -167,6 +168,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterDynamics = new DynamicsNode('master:dynamics');
     this.masterDynamics.setEnabled(false);
     this.masterMastering = new MasteringNode('master:mastering', sampleRate);
+    // TODO 3.5 / AGENTS.md #8: die Master-Stufe ist der Backend-Main-Limiter
+    // (gemeinsame Quelle `backendMainLimiter.ts`). Default wie Backend: aus,
+    // also kein Kompressor und kein Limiter – nur der feste Lookahead bleibt
+    // (PDC unverändert, keine zusätzliche Latenz).
+    this.masterMastering.setBackendLimiter(BACKEND_MAIN_LIMITER_OFF);
     // Kapazität: Lookahead bei 192 kHz plus großzügige Blocklänge (allokationsfrei).
     this.masterCompare = new MasteringCompareNode('monitor:master-compare', masteringLookaheadSamples(192000) + 8192);
     // DSP-P1-OVS-001: Kapazität für Lookahead + Saettiger-Oversampling (4x
@@ -199,13 +205,15 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.cueMonitorGainNode);
     this.graph.addNode(this.monitorBus);
     // MAIN: Summe → Processing-Kette → lokaler MAIN-Abhörpegel.
-    this.graph.connect(this.mainBus.outputs[0], this.masterEq.inputs[0]);
-    this.graph.connect(this.masterEq.outputs[0], this.masterDsp.inputs[0]);
+    // TODO 3.5: Reihenfolge wie Backend-Main – Makro 1 (Hochpass) und Build-up
+    // (Reverb/FX) VOR dem 12-Band-Haupt-EQ, danach die Limiter-Stufe.
+    this.graph.connect(this.mainBus.outputs[0], this.masterDsp.inputs[0]);
     this.graph.connect(this.masterDsp.outputs[0], this.masterHighpass.inputs[0]);
     this.graph.connect(this.masterHighpass.outputs[0], this.masterModMatrix.inputs[0]);
     this.graph.connect(this.masterModMatrix.outputs[0], this.masterReverb.inputs[0]);
     this.graph.connect(this.masterReverb.outputs[0], this.masterFx.inputs[0]);
-    this.graph.connect(this.masterFx.outputs[0], this.masterDynamics.inputs[0]);
+    this.graph.connect(this.masterFx.outputs[0], this.masterEq.inputs[0]);
+    this.graph.connect(this.masterEq.outputs[0], this.masterDynamics.inputs[0]);
     this.graph.connect(this.masterDynamics.outputs[0], this.masterMastering.inputs[0]);
     // TODO J6: A/B-Stufe nur im Abhörweg; `main` bleibt der MasteringNode-Ausgang.
     this.graph.connect(this.masterMastering.outputs[0], this.masterCompare.inputs[0]);
@@ -429,12 +437,23 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterCompare.setCompare(bypass, gainDb);
   }
 
-  /** Mastering (Kompression + Limiter). */
-  setMasterMastering(threshold: number, ratio: number, makeup: number, ceiling: number): void {
-    if (Number.isFinite(threshold)) this.masterMastering.threshold.setValue(threshold);
-    if (Number.isFinite(ratio)) this.masterMastering.ratio.setValue(ratio);
-    if (Number.isFinite(makeup)) this.masterMastering.makeup.setValue(makeup);
-    if (Number.isFinite(ceiling)) this.masterMastering.ceiling.setValue(ceiling);
+  /**
+   * Frühere Monitor-Mastering-Stufe (Kompressor + Limiter). TODO 3.5: Backend-Main
+   * hat keinen Master-Kompressor; die Stufe bildet nur noch den Backend-Limiter
+   * nach (`setMasterLimiter`). Aufrufe bleiben für die API-Stabilität erhalten,
+   * ändern den Monitor aber nicht mehr (sonst wiche er von Main/PA ab).
+   */
+  setMasterMastering(_threshold: number, _ratio: number, _makeup: number, _ceiling: number): void {
+    /* bewusst ohne Wirkung, siehe oben */
+  }
+
+  /**
+   * TODO 3.5: Backend-Main-Limiter nachbilden – masterMONK-Session-Settings
+   * `backendMain` und Plugin-aktiv wie `mainProcessorSnapshot`. Nur aktiv, wenn
+   * `limiter.active`; Ceiling/Release/True-Peak wie Backend.
+   */
+  setMasterLimiter(pluginActive: boolean, parameters: unknown): void {
+    this.masterMastering.setBackendLimiter(backendMainLimiterSettings(pluginActive, parameters));
   }
 
   /** Übernimmt einen MonitorRoutingPlan (MAIN/MON/PLUGIN/MIX) in den V2-Graph. */
