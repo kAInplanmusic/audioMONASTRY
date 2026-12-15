@@ -6,6 +6,7 @@ import { SHARED_CLOCK_SECTION, localToServerMs, parseSharedClock, sharedClockPos
 import {
   AUTOMATION_SECTION, captureRangeToSteps, playbackMeta, setLaneEnabled, timelineFromSettings, captureRejectionMessage, mergeCapturedLane, numericParameterPaths, type CaptureRange,
 } from '../core/automation/automationSession';
+import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
 /**
  * J4 „Automation übernehmen“ im Rack: nur für den Halter sichtbar. Sendet
@@ -65,7 +66,7 @@ export const CaptureAutomationControls: React.FC<{ pluginId: string; name: strin
       ? { kind: 'bars', fromBar, toBar }
       : { kind: 'last', bars: Number(rangeKind) as 1 | 2 | 4 | 8 };
     const now = sharedClockPosition(clock, localToServerMs(performance.now(), masterClock.getServerOffsetMs()));
-    const steps = captureRangeToSteps(range, now);
+    const steps = captureRangeToSteps(range, now, readProjectTimeSignature());
     if (!steps) { setMessage(captureRejectionMessage('invalid')); return; }
     setMessage(null);
     webRTCManager.sendCaptureAutomationCommit({ pluginId, path: chosen, ...steps, bpm: clock.bpm });

@@ -21,6 +21,7 @@
  * Reines Modul (keine Socket-/DOM-Zugriffe), testbar.
  */
 import { AutomationTimeline, type AutomationLane, type AutomationCurve } from '../audio/state/automationTimeline';
+import { barLengthSixteenths } from '../audio/live/meter';
 import { importCapturedLane, STEPS_PER_BAR, CAPTURE_MAX_DEPTH } from './captureAutomation';
 
 export const AUTOMATION_SECTION = 'automation';
@@ -178,16 +179,17 @@ export function numericParameterPaths(settings: unknown): string[] {
 
 export type CaptureRange = { kind: 'last'; bars: 1 | 2 | 4 | 8 } | { kind: 'bars'; fromBar: number; toBar: number };
 
-/** Bereich in absolute 16tel (inklusive); Takte 1-basiert, 4/4. */
-export function captureRangeToSteps(range: CaptureRange, currentStep: number): { fromStep: number; toStep: number } | null {
+/** Bereich in absolute 16tel (inklusive); Takte 1-basiert, Projekt-Taktart (fehlt → 4/4). */
+export function captureRangeToSteps(range: CaptureRange, currentStep: number, timeSignature?: unknown): { fromStep: number; toStep: number } | null {
+  const spb = barLengthSixteenths(timeSignature);
   if (range.kind === 'last') {
     if (!fin(currentStep)) return null;
     const to = Math.max(0, currentStep);
-    return { fromStep: Math.max(0, to - range.bars * STEPS_PER_BAR), toStep: to };
+    return { fromStep: Math.max(0, to - range.bars * spb), toStep: to };
   }
   const a = Math.floor(range.fromBar); const b = Math.floor(range.toBar);
   if (!fin(a) || !fin(b) || a < 1 || b < a) return null;
-  return { fromStep: (a - 1) * STEPS_PER_BAR, toStep: b * STEPS_PER_BAR };
+  return { fromStep: (a - 1) * spb, toStep: b * spb };
 }
 
 const REJECT_TEXT: Record<string, string> = {

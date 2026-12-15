@@ -13,6 +13,7 @@
  * Einstellungslogik (testbar ohne AudioWorklet).
  */
 import { timeSignatureParts } from './V2Metronome';
+import { barLengthBeats } from './meter';
 
 export const COUNT_IN_CHOICES = [0, 1, 2] as const;
 export type CountInBars = (typeof COUNT_IN_CHOICES)[number];
@@ -33,9 +34,7 @@ export function countInBarsFromSettings(settings: unknown): CountInBars {
 
 /** Takt in Samples: BPM zählt immer Viertel; x/8 → Achtel = halbe Viertel. */
 export function barLengthFrames(bpm: number, timeSignature: unknown, sampleRate: number): number {
-  const p = timeSignatureParts(timeSignature);
-  const beatFrames = (60 / bpm) * sampleRate * (p.denominator === 8 ? 0.5 : 1);
-  return p.numerator * beatFrames;
+  return barLengthBeats(timeSignature) * ((60 / bpm) * sampleRate);
 }
 
 export interface CountInPlan {

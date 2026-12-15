@@ -9,6 +9,7 @@
  * - Umkehrung: rate → Fader-Stellung (pitch)
  * - Phase: Zielposition, die das Deck auf den Takt des Masters legt
  */
+import { barLengthBeats } from '../audio/live/meter';
 
 export type PitchRange = 0.08 | 0.16 | 0.5;
 
@@ -76,8 +77,13 @@ export interface PhaseSyncInput {
   trackBpm: number;
   /** Erster Beat im Titel (s), aus dem Beatgrid. */
   firstBeatSec: number;
-  /** Schläge pro Takt (Beatgrid). */
+  /** Schläge pro Takt (Beatgrid); gilt nur ohne `timeSignature`. */
   beatsPerBar: number;
+  /**
+   * TODO 2.6 I3: Projekt-Taktart (`desk.timeSig`). Gesetzt bestimmt sie die
+   * Taktlänge in Vierteln (6/8 → 3, 7/8 → 3,5) für „nächster Takt“.
+   */
+  timeSignature?: unknown;
   /** Position des Master-Transports (s); Takt 1 beginnt bei 0. */
   masterSeconds: number;
   masterBpm: number;
@@ -89,7 +95,8 @@ export interface PhaseSyncInput {
  * ein halber Takt). `null` bei ungültigen Eingaben.
  */
 export function phaseSyncPosition(p: PhaseSyncInput): number | null {
-  const { deckPosition, trackBpm, firstBeatSec, beatsPerBar, masterSeconds, masterBpm } = p;
+  const { deckPosition, trackBpm, firstBeatSec, masterSeconds, masterBpm } = p;
+  const beatsPerBar = p.timeSignature !== undefined ? barLengthBeats(p.timeSignature) : p.beatsPerBar;
   if (![deckPosition, trackBpm, firstBeatSec, masterSeconds, masterBpm].every(Number.isFinite)) return null;
   if (!(trackBpm > 0) || !(masterBpm > 0) || !(beatsPerBar >= 1)) return null;
   const mod = (a: number, n: number) => ((a % n) + n) % n;

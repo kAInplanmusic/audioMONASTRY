@@ -44,13 +44,15 @@ export interface CaptureInputs {
   bpm: number;
   transportStartSec: number | null;
   bars?: number;
+  /** TODO 2.6 I3: Projekt-Taktart (`desk.timeSig`); fehlt → 4/4. */
+  timeSignature?: unknown;
 }
 
 export function buildCaptureResult(input: CaptureInputs): CaptureResult {
   const bpm = Number.isFinite(input.bpm) && input.bpm > 0 ? input.bpm : 120;
   const bars = input.bars ?? CAPTURE_BARS;
-  const events = input.log.snapshot(input.nowSec, bpm, bars);
-  const q = quantizeCapture(events, bpm, { transportStartSec: input.transportStartSec, maxBars: bars });
+  const events = input.log.snapshot(input.nowSec, bpm, bars, input.timeSignature);
+  const q = quantizeCapture(events, bpm, { transportStartSec: input.transportStartSec, maxBars: bars, timeSignature: input.timeSignature });
 
   let audio: CaptureAudio | null = null;
   let audioUnavailable: CaptureResult['audioUnavailable'];

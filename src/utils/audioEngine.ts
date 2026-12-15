@@ -2583,8 +2583,11 @@ class AudioEngine {
     return { channels: h.read(seconds), sampleRate: h.sampleRate };
   }
 
-  /** IDEA-2026-10-07-A: letzte 60 s Main-Audio + Pattern-Vorschlag aus den letzten 16 Takten. */
-  public async captureNow(): Promise<CaptureResult> {
+  /**
+   * IDEA-2026-10-07-A: letzte 60 s Main-Audio + Pattern-Vorschlag aus den letzten 16 Takten.
+   * TODO 2.6 I3: `timeSignature` = Projekt-Taktart vom Aufrufer (fehlt → 4/4).
+   */
+  public async captureNow(timeSignature?: unknown): Promise<CaptureResult> {
     return buildCaptureResult({
       log: this.captureLog,
       handle: this.captureTap.current,
@@ -2592,6 +2595,7 @@ class AudioEngine {
       nowSec: this.ctx?.currentTime ?? 0,
       bpm: Tone.Transport.bpm.value,
       transportStartSec: this.captureTransportStartSec,
+      timeSignature,
     });
   }
 

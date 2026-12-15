@@ -16,6 +16,7 @@ import {
   DEFAULT_SAMPLE_RATE,
 } from '../core/drop';
 import type { DropAudioAdapter, DropMixerChannelSnapshot, SpectrumFrame } from '../core/drop';
+import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
 /** dropMONK adressiert die 8 Mixer-Kanäle der Engine. */
 const CHANNELS: TrackType[] = [
@@ -253,6 +254,7 @@ export function attachDropBridges(): () => void {
 
     const bpm = audioEngine.getBpm();
     clockBridge.setBpm(bpm);
+    clockBridge.setTimeSignature(readProjectTimeSignature());
     const samplesPerStep = (sampleRate * 60) / bpm / 4; // 16tel
     clockBridge.updateClock(Math.round(stepCounter * samplesPerStep), audioEngine.getIsPlaying());
   });

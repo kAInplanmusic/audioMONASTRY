@@ -12,7 +12,8 @@
  *   5 min). Nichts auf dem Gerät, keine Persistenz (flüchtig wie Undo).
  * - Zeitbasis: Transportzeit in 16teln aus der gemeinsamen Transport-Phase
  *   (`mixer`-Settings, Bereich `clock`, `sharedTransportClock.ts`), d. h.
- *   Takt/Schlag = Step / 16 bzw. Step / 4 (4/4). Bewegungen bei stehendem
+ *   Takt/Zählzeit aus der Projekt-Taktart (`stepToBarCount`, 4/4: Step / 16
+ *   bzw. Step / 4). Bewegungen bei stehendem
  *   Transport haben keine Transportzeit und werden nicht erfasst.
  * - Ausdünnung: Ramer–Douglas–Peucker auf (Zeit, Wert) mit **vertikalem**
  *   Abstand (Zeit und Wert haben verschiedene Einheiten). Toleranz:
@@ -34,6 +35,7 @@
  * Reines Modul ohne Socket-/DOM-Zugriff; die Halterprüfung erfolgt im
  * Aufrufer (`server/realtime.ts`) über den vorhandenen Lock (`lockOwner`).
  */
+import { stepToBarCount } from '../audio/live/meter';
 import { AutomationTimeline, type AutomationLane } from '../audio/state/automationTimeline';
 import { SHARED_CLOCK_SECTION, sharedClockPosition, type SharedClockState } from '../audio/live/sharedTransportClock';
 
@@ -43,7 +45,9 @@ export const CAPTURE_MAX_PLUGINS = 32;
 export const CAPTURE_MAX_LEAVES_PER_WRITE = 64;
 export const CAPTURE_MAX_DEPTH = 4;
 export const CAPTURE_RDP_TOLERANCE = 0.005;
+/** 16tel je Viertel; Takt-/Zählzeitrechnung über die Projekt-Taktart in `meter.ts`. */
 export const STEPS_PER_BEAT = 4;
+/** 16tel je 4/4-Takt (nur Bezugsgröße; Takte rechnet `meter.ts`). */
 export const STEPS_PER_BAR = 16;
 
 export const CAPTURE_MAX_AUTOMATED_VALUES = 64;
@@ -78,9 +82,8 @@ export interface CapturedMove {
 }
 
 /** Bar/Beat (1-basiert, 4/4) einer 16tel-Position. */
-export function stepToBarBeat(step: number): { bar: number; beat: number } {
-  const s = Math.max(0, step);
-  return { bar: Math.floor(s / STEPS_PER_BAR) + 1, beat: (s % STEPS_PER_BAR) / STEPS_PER_BEAT + 1 };
+export function stepToBarBeat(step: number, timeSignature?: unknown): { bar: number; beat: number } {
+  return stepToBarCount(step, timeSignature);
 }
 
 /** Numerische Blätter, die sich zwischen `before` und `after` geändert haben. */
@@ -203,6 +206,8 @@ export interface CaptureCommitRequest {
   fromStep: number;
   toStep: number;
   bpm: number;
+  /** TODO 2.6 I3: Projekt-Taktart aus dem Session-Stand (Server), fehlt → 4/4. */
+  timeSignature?: unknown;
   min?: number;
   max?: number;
 }
@@ -241,7 +246,7 @@ export function movesToLane(moves: readonly CapturedMove[], req: CaptureCommitRe
   const id = timeline.createLane(req.pluginId, req.path, { min, max, defaultValue: thinned[0].value });
   timeline.addPoints(id, thinned);
   timeline.setLength(id, to - from);
-  return { lane: timeline.getLane(id)!, timeBase: 'step', bpm: req.bpm, startStep: from, start: stepToBarBeat(from), rawPoints: raw.length };
+  return { lane: timeline.getLane(id)!, timeBase: 'step', bpm: req.bpm, startStep: from, start: stepToBarBeat(from, req.timeSignature), rawPoints: raw.length };
 }
 
 /** Übernimmt eine erfasste Lane in eine bestehende Timeline (Client-Seite). */

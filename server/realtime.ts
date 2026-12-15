@@ -1188,6 +1188,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const outcome = commitCapturedAutomation(sessionRuntime.captureAutomation, {
           userId, lockOwner: sessionRuntime.session.lockOwner(pluginId, now), nowMs: now,
           request: { pluginId, path: String(d.path ?? '').slice(0, 200), fromStep: Number(d.fromStep), toStep: Number(d.toStep), bpm: Number(d.bpm),
+            timeSignature: ((sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { timeSig?: unknown } } | undefined)?.desk?.timeSig),
             min: d.min === undefined ? undefined : Number(d.min), max: d.max === undefined ? undefined : Number(d.max) },
         });
         if (!outcome.ok) { socket.emit('capture-automation-rejected', { pluginId, reason: outcome.reason }); return; }
