@@ -4,7 +4,7 @@ Commands: plan | preflight | capacity | up | status | stop | resume | down | wei
   up      fresh rental of all eight roles (image pull + weight download)
   stop    shutdown with snapshot: GPUs stopped, disks kept (disk still billed)
   resume  warm start from the snapshot (no image pull, cached weights reused)
-  down    delete everything (0 EUR/h)
+  down    delete everything (0 EUR/h); `down --yes --role R` deletes only role R
 With VAST_APP_ENV set, up/resume wire the ready pod URLs into the app env.
 """
 import json
@@ -48,6 +48,10 @@ def main():
                  '--plan', str(plan), '--state-dir', str(state)]
     if '--yes' in args:
         forwarded += ['--yes']
+    if command == 'down':  # per-role delete (lifecycle worker): --role <rolle>, repeatable
+        for i, arg in enumerate(args[:-1]):
+            if arg == '--role':
+                forwarded += ['--role', args[i + 1]]
     if command in ('up', 'resume'):
         forwarded += ['--images', os.environ.get('VAST_IMAGES_FILE', str(ROOT / 'deploy/vast/images.json'))]
     code = subprocess.call(forwarded)
