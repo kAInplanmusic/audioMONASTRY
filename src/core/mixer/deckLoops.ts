@@ -60,7 +60,7 @@ export function reloopExit(loop: SessionLoop | null): ReloopResult {
 }
 
 /** Länge eines Beats in Sekunden oder null. */
-export function beatSeconds(bpm: number | undefined): number | null {
+function beatSeconds(bpm: number | undefined): number | null {
   return bpm && fin(bpm) && bpm > 0 ? 60 / bpm : null;
 }
 
@@ -99,7 +99,7 @@ export function sameLoop(a: SessionLoop | null, b: SessionLoop | null): boolean 
 }
 
 /** Kleinste Loop-Länge beim Halbieren: 1/32 Beat. */
-export const MIN_LOOP_BEATS = 1 / 32;
+const MIN_LOOP_BEATS = 1 / 32;
 /** Ohne Tempo: kleinste Loop-Länge in Sekunden. */
 const MIN_LOOP_SEC_NO_BPM = 0.001;
 

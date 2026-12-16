@@ -21,8 +21,8 @@ const SHORT_TERM_HOPS = 30;
 const HIST_MIN_LUFS = -70;
 const HIST_BINS = 800;
 /** Make-up-Gain: Grenzen, Rampengeschwindigkeit (dB/s), Zielbereich. */
-export const MASTER_MAKEUP_LIMIT_DB = 12;
-export const MASTER_MAKEUP_SLEW_DB_PER_SEC = 2;
+const MASTER_MAKEUP_LIMIT_DB = 12;
+const MASTER_MAKEUP_SLEW_DB_PER_SEC = 2;
 const TARGET_MIN_LUFS = -30;
 const TARGET_MAX_LUFS = -5;
 

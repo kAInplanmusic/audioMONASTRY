@@ -20,13 +20,13 @@
 
 /** R10: 1 s Main-Vorlauf im Backend (nur für den Backend-Main-Pfad). */
 export const CONFIGURED_MAIN_LEAD_MS = 1000;
-export const MAX_PLAYOUT_DELAY_MS = 5000;
-export const PLAYOUT_SMOOTHING = 0.1;
+const MAX_PLAYOUT_DELAY_MS = 5000;
+const PLAYOUT_SMOOTHING = 0.1;
 export const MAX_STEP_PER_SAMPLE_MS = 20;
 export const MEASUREMENT_STALE_MS = 5000;
 
 export type MainListenPath = 'backend' | 'webrtc' | 'none';
-export type ClickAlignSource = 'gemessen' | 'konfiguriert' | 'nicht angeglichen';
+type ClickAlignSource = 'gemessen' | 'konfiguriert' | 'nicht angeglichen';
 export interface ClickAlignment { delayMs: number; source: ClickAlignSource }
 
 /** Geglättete Messung eines Pfads; `configuredMs === null` → kein Ersatzwert. */

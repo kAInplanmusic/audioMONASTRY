@@ -1,4 +1,3 @@
-/* eslint-disable */
 /**
  * GENERIERT von scripts/spatial/build-kemar-hrir.py – nicht von Hand aendern.
  * MIT KEMAR compact HRTF (Gardner & Martin, MIT Media Lab 1994), Elevation 0,

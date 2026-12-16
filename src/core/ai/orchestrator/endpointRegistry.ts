@@ -40,7 +40,7 @@ export const GPU_ROLE_POD_AI_ROLES: Readonly<Record<GpuRoleId, readonly string[]
 interface FleetPodSpec { aiRole?: string; models?: readonly string[] }
 
 /** Modelle der Pods mit den angegebenen `aiRole`s (Reihenfolge der Tabelle, ohne Dubletten). */
-export function preloadFromPodFleet(
+function preloadFromPodFleet(
   aiRoles: readonly string[],
   pods: readonly FleetPodSpec[] = (podFleet as { pods: FleetPodSpec[] }).pods,
 ): string[] {

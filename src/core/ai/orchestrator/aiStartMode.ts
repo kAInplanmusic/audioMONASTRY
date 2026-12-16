@@ -21,7 +21,7 @@ export type AiStartMode = 'ai-simulation' | 'ai-on';
 export type FleetHealth = 'ok' | 'degraded' | 'blocked' | 'off';
 
 /** Ergebnis einer Guthabenabfrage (Vast: balance + credit in USD). */
-export interface VastAccountCheck {
+interface VastAccountCheck {
   creditUsd: number;
 }
 

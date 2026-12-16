@@ -10,15 +10,15 @@
  * Der Audio-Thread schreibt nur; er wartet nie auf den Leser. Ein überholter
  * Slot wird vom Leser über den Seqlock-Wächter erkannt und verworfen.
  */
-export const METER_RING_SLOTS = 8;
+const METER_RING_SLOTS = 8;
 export const METER_SNAPSHOT_HZ = 25;
-export const METER_ACTIVE_THRESHOLD_DBFS = -72;
+const METER_ACTIVE_THRESHOLD_DBFS = -72;
 const ACTIVE = Math.pow(10, METER_ACTIVE_THRESHOLD_DBFS / 20);
 const SLOT_HEADER = 4; // sequence, endFrame, frameLength, underruns
 const PER_CHANNEL = 3; // peak, rms, flags
 
 /** Statusbits je Satellit (Anzeige ohne falsche LEDs). */
-export const METER_FLAG = {
+const METER_FLAG = {
   clip: 1,
   muted: 2,
   disconnected: 4,
@@ -34,7 +34,7 @@ export interface SpatialMeterRingShared {
 }
 
 /** Schnappschuss-Takt auf 128er-Quanten gerundet, innerhalb 20–30 Hz. */
-export function meterIntervalFrames(sampleRate: number, hz = METER_SNAPSHOT_HZ): number {
+function meterIntervalFrames(sampleRate: number, hz = METER_SNAPSHOT_HZ): number {
   if (!(sampleRate >= 8000 && sampleRate <= 192000)) throw new RangeError('Invalid sample rate');
   if (!(hz >= 20 && hz <= 30)) throw new RangeError('Meter rate must be 20–30 Hz');
   return Math.max(128, Math.round(sampleRate / hz / 128) * 128);
@@ -139,7 +139,7 @@ export class PostRouterMeterWriter {
   }
 }
 
-export interface PostRouterChannelMeter {
+interface PostRouterChannelMeter {
   channel: number; peak: number; rms: number;
   /** LED: nur aus gemessenem Pegel; nie für getrennte/nicht zugeordnete Kanäle. */
   active: boolean; clipped: boolean; muted: boolean; disconnected: boolean; unassigned: boolean;

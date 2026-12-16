@@ -8,7 +8,7 @@ import {createVirtualSpatialOutputRing,VirtualSpatialOutputReader,VSO_BLOCK,
   type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
 
 /** Abholtakt des virtuellen Ausgangs (Ring fasst 64 Blöcke; 50 Hz reicht bis 192 kHz). */
-export const VSO_DRAIN_HZ=50;
+const VSO_DRAIN_HZ=50;
 interface VirtualOutputState{
   reader:VirtualSpatialOutputReader;timer:ReturnType<typeof setInterval>;
   consumers:Set<VirtualSpatialOutputConsumer>;subs:number;shared:boolean;

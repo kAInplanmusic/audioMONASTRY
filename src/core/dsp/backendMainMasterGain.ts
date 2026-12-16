@@ -30,7 +30,7 @@ export function mainOutputGain(masterGain: number, deskLevel: number): number {
 }
 
 /** Rampendauer (5 ms) wie die übrigen Backend-Main-Umschaltungen. */
-export const BACKEND_MAIN_GAIN_RAMP_SEC = 0.005;
+const BACKEND_MAIN_GAIN_RAMP_SEC = 0.005;
 
 /**
  * Lineare Gain-Rampe des Backend-Main. Startwert = erstes Ziel (kein Einblenden),

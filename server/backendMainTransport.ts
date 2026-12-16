@@ -36,7 +36,7 @@ export interface BackendMainTransportOptions<P> {
   authorizationBackstopMs?: number;
 }
 export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
-export const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
+const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
 interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 

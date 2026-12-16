@@ -4,10 +4,8 @@
  * - SpatialNode: ein spatial-processor AudioWorkletNode (maxSources Eingänge)
  * - SpatialCluster: mehrere Instanzen, Round-Robin-Verteilung, Auto-Split
  *   bei CPU-Schwellwert, manueller Split, Metriken-Aggregation
- * - spatialAdapter: übersetzt alte spatial-Message-/API-Formate auf das neue
- *   Kommando-Protokoll (schrittweises Rollout, alte UIs/Automationen laufen weiter)
  */
-import type { SpatialSource, TrackType } from '../../types';
+import type { SpatialSource } from '../../types';
 import { compileHrtfConvWasm } from './wasmHrtf';
 import { addVerifiedModule } from '../../core/audio/workletIntegrity';
 
@@ -371,35 +369,3 @@ export class SpatialCluster {
     this.sourceInstance.clear();
   }
 }
-
-/**
- * spatialAdapter – hält den Übergang von der alten audioEngine-API
- * (`setSpatialPosition(track, x, y)`) zum neuen Cluster am Leben.
- * Solange das Audio-Graph-Routing noch nicht auf die Worklet-Eingänge
- * umgestellt ist, wird zusätzlich die bestehende Engine-Position gesetzt
- * (Fallback-Pfad, schrittweises Rollout laut WhitePaper Abschnitt 10).
- */
-export const spatialAdapter = {
-  cluster: null as SpatialCluster | null,
-  trackSourceIds: {} as Record<TrackType, number>,
-
-  attach(cluster: SpatialCluster): void {
-    this.cluster = cluster;
-  },
-
-  ensureTrackSource(track: TrackType, name: string): number {
-    if (this.trackSourceIds[track]) return this.trackSourceIds[track];
-    const id = Number(track.replace('channel', '')) || 1;
-    this.trackSourceIds[track] = id;
-    this.cluster?.addSource({ id, name, az: 0, el: 0, dist: 1.2, gain: 0.9, muted: false, track });
-    return id;
-  },
-
-  applyLegacyPosition(track: TrackType, x: number, y: number, name = track): void {
-    if (!this.cluster) return;
-    const id = this.ensureTrackSource(track, name);
-    const az = Math.max(-180, Math.min(180, x * 90));
-    const dist = Math.max(0.2, Math.min(4, 1.2 - y * 0.6));
-    this.cluster.setSourcePos(id, { az, dist }, 40);
-  },
-};

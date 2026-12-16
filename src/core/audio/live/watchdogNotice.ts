@@ -43,7 +43,7 @@ export function watchdogChannelOf(pluginId: string): WatchdogChannel | null {
   return a?.tapSource && isWatchdogChannel(a.tapSource) ? a.tapSource : null;
 }
 
-export function watchdogPluginLabel(channel: string): string {
+function watchdogPluginLabel(channel: string): string {
   const id = watchdogPluginOf(channel);
   return id ? `${id}MONK` : channel;
 }
@@ -54,7 +54,7 @@ export function watchdogPluginNotice(channel: string, reason: WatchdogReason): s
   return `${watchdogPluginLabel(channel)}: ${why} – stummgeschaltet`;
 }
 
-export interface WatchdogTripState { reason: WatchdogReason; senderUserId: string; ts: number }
+interface WatchdogTripState { reason: WatchdogReason; senderUserId: string; ts: number }
 export type WatchdogStateMap = Readonly<Partial<Record<WatchdogChannel, WatchdogTripState>>>;
 
 /** Wendet ein Server-Ereignis (`worklet-watchdog` / `worklet-watchdog-reset`) an. */

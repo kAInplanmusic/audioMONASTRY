@@ -31,7 +31,7 @@
 /** Unterstützte Taktarten (TODO 2.6 I3). */
 export const TIME_SIGNATURES = ['4/4', '3/4', '6/8', '5/4', '7/8'] as const;
 export type TimeSignature = (typeof TIME_SIGNATURES)[number];
-export const DEFAULT_TIME_SIGNATURE: TimeSignature = '4/4';
+const DEFAULT_TIME_SIGNATURE: TimeSignature = '4/4';
 
 export interface TimeSignatureParts {
   numerator: number;

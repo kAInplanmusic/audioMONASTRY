@@ -21,14 +21,14 @@ import {
 import { validateSpatialSceneV2, type SpatialSceneV2, type SpatialSpeakerV2 } from './model';
 import { migrateLegacySpatialPreset, type SpatialSceneState } from '../../../types';
 
-export const SPATIAL_ROOM_PRESET_FORMAT = 'audiomonastry.spatial-room-preset';
-export const SPATIAL_ROOM_PRESET_VERSION = 1;
+const SPATIAL_ROOM_PRESET_FORMAT = 'audiomonastry.spatial-room-preset';
+const SPATIAL_ROOM_PRESET_VERSION = 1;
 /** Obergrenze der Datei vor dem JSON-Parse. */
 export const MAX_SPATIAL_PRESET_FILE_CHARS = 256 * 1024;
 /** Höchstzahl Einträge je Tabelle (Quellen, Korrekturen, Geräte …). */
-export const MAX_ROOM_ENTRIES = 256;
+const MAX_ROOM_ENTRIES = 256;
 /** Betragsgrenze jeder Koordinate in Metern. */
-export const MAX_ROOM_COORD_M = 1000;
+const MAX_ROOM_COORD_M = 1000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const finite = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n);
@@ -189,7 +189,7 @@ const ROOM_KEYS = new Set(['format', 'version', 'revision', 'widthM', 'depthM', 
   'importedSpeakers', 'sceneAlgorithm', 'presetGlobal']);
 
 /** Prüft einen Live-Raumstand streng; Ergebnis normalisiert, unbekannte Felder verworfen. */
-export function validateRoomStrict(raw: unknown):
+function validateRoomStrict(raw: unknown):
   { ok: true; room: SpatialRoomSetup; ignored: string[] } | { ok: false; errors: string[] } {
   if (!isObj(raw)) return { ok: false, errors: ['Raumstand fehlt'] };
   const errors: string[] = [];
@@ -243,7 +243,7 @@ export function validateRoomStrict(raw: unknown):
 // Preset-Datei (Export/Import per Nutzeraktion)
 // --------------------------------------------------------------------------- //
 
-export interface SpatialRoomPresetFile {
+interface SpatialRoomPresetFile {
   format: typeof SPATIAL_ROOM_PRESET_FORMAT;
   formatVersion: typeof SPATIAL_ROOM_PRESET_VERSION;
   name?: string;

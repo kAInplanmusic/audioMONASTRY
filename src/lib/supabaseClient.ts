@@ -100,7 +100,8 @@ export const isCloudAvailable = (): boolean => true;
 
 /**
  * Nur Diagnose: sind im Build ueberhaupt Supabase-Werte gesetzt? Das Lesen
- * haengt nicht mehr daran (siehe isCloudAvailable).
+ * haengt nicht mehr daran (siehe isCloudAvailable). Bewusst exportiert: haelt
+ * `cloudConfig.ts` (Build-Arg-Vertrag, tests/deployBuildArgs.test.ts) im Bundle.
  */
 export const cloudValuesPresent = cloudEnabled;
 
@@ -166,27 +167,6 @@ export async function pushMusicToCloud(
   try {
     const data = await postJson<CloudActionResult>('/api/cloud/music', track);
     return { ok: !!data.ok, error: data.error };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-}
-
-/** Einen Audio-Blob (binär, ohne Base64-Overhead) in Cloudflare R2 hochladen. */
-export async function uploadSampleBlobToCloud(
-  key: string,
-  blob: Blob,
-  contentType = blob.type || 'audio/wav',
-): Promise<CloudActionResult & { key?: string; url?: string }> {
-  try {
-    const arrayBuffer = await blob.arrayBuffer();
-    const qs = `key=${encodeURIComponent(key)}&contentType=${encodeURIComponent(contentType)}`;
-    const resp = await fetch(`/api/cloud/upload?${qs}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/octet-stream' },
-      body: arrayBuffer,
-    });
-    const data = (await resp.json().catch(() => ({}))) as CloudActionResult & { key?: string; url?: string };
-    return { ok: data.ok ?? resp.ok, error: data.error, key: data.key, url: data.url };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

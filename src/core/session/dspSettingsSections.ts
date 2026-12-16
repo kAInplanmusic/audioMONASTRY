@@ -16,14 +16,14 @@ export const DSP_TERMINAL_SECTION = 'terminal';
 export const DSP_RACK_SECTION = 'rack';
 
 /** Schlüssel des früheren flachen DspRack-Stands. */
-export const DSP_RACK_KEYS = [
+const DSP_RACK_KEYS = [
   'filterOn', 'cutoff', 'resonance', 'satOn', 'drive',
   'compOn', 'compThreshold', 'compRatio', 'compMakeup',
   'limOn', 'limThreshold', 'limRatio', 'limCeiling',
 ] as const;
 
 /** Schlüssel des früheren DSPTerminal-Stands. */
-export const DSP_TERMINAL_KEYS = ['power', 'autoParams', 'dynamics', 'engine'] as const;
+const DSP_TERMINAL_KEYS = ['power', 'autoParams', 'dynamics', 'engine'] as const;
 
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => Boolean(v) && typeof v === 'object' && !Array.isArray(v);

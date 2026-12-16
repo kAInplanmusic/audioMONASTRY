@@ -7,14 +7,12 @@
  * Ohne Importe, damit Server und Client dieselbe Datei nutzen.
  */
 
-export type DeskXf = 'A' | 'T' | 'B';
-
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const num = (v: unknown, fallback: number): number => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 /** Crossfader-Anteil je Seite: weich = gleiche Leistung, hart = Schnitt; THRU = 1. */
-export function deskXfGain(side: unknown, xfd: unknown, curve: unknown): number {
+function deskXfGain(side: unknown, xfd: unknown, curve: unknown): number {
   if (side !== 'A' && side !== 'B') return 1;
   const x = clamp(num(xfd, 0.5), 0, 1);
   const v = side === 'A' ? 1 - x : x;
@@ -83,14 +81,14 @@ export const DESK_EQ_LOW_HZ = 70;
 export const DESK_EQ_MID_HZ = 1000;
 export const DESK_EQ_HIGH_HZ = 13000;
 /** Güte der Mid-Glocke (breit wie am DJ-Pult). */
-export const DESK_EQ_MID_Q = 0.7;
+const DESK_EQ_MID_Q = 0.7;
 /** Shelf-Steilheit S (RBJ), 1 = steilste Form ohne Überschwinger. */
-export const DESK_EQ_SHELF_S = 1;
+const DESK_EQ_SHELF_S = 1;
 /** Werte darunter (Betrag, dB) gelten als neutral. */
-export const DESK_EQ_NEUTRAL_DB = 0.01;
+const DESK_EQ_NEUTRAL_DB = 0.01;
 
 export type DeskEqBand = 'low' | 'mid' | 'high';
-export const DESK_EQ_BANDS: readonly DeskEqBand[] = ['low', 'mid', 'high'];
+const DESK_EQ_BANDS: readonly DeskEqBand[] = ['low', 'mid', 'high'];
 
 /** Sollwert eines Bandes klemmen; nicht endlich → neutral. */
 export function deskEqDb(v: unknown): number {

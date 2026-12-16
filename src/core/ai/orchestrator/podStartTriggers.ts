@@ -136,7 +136,7 @@ export function setPodWakeKillSwitch(guard: () => boolean): void {
 }
 
 /** env-Variable mit dem Stundenpreis eines Pods (Vast). */
-export function podPriceEnv(pod: PodRoleId): string {
+function podPriceEnv(pod: PodRoleId): string {
   return `VAST_POD_EUR_PER_HOUR_${pod.toUpperCase().replace(/-/g, '_')}`;
 }
 

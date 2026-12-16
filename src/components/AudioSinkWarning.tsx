@@ -154,7 +154,7 @@ export function headphoneCueSink(ctx: AudioContext | null, deviceId: string): Si
 }
 
 /** Main-Sink des lokalen Monitors (App-AudioContext + gewähltes Ausgabegerät). */
-export function mainMonitorSink(): SinkWarningSink {
+function mainMonitorSink(): SinkWarningSink {
   const ctx = (Tone.context as unknown as { rawContext?: AudioContext } | undefined)?.rawContext ?? null;
   return {
     getAudioContext: () => ctx,

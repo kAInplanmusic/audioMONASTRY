@@ -353,48 +353,6 @@ export const AmHFader = React.memo(function AmHFader({ value, onChange, label, d
   );
 });
 
-/** Balkenregler (Effekt-Tabelle, 0..1). */
-export const AmBar = React.memo(function AmBar({ value, onChange, label, color, disabled }: {
-  value: number; onChange: (v: number) => void; label: string; color: string; disabled?: boolean;
-}) {
-  const active = useRef(false);
-  const n = clamp(value, 0, 1);
-  const at = (el: HTMLElement, x: number) => {
-    const r = el.getBoundingClientRect();
-    onChange(clamp((x - r.left) / r.width, 0, 1));
-  };
-  return (
-    <div
-      className="am-bar"
-      role="slider"
-      tabIndex={disabled ? -1 : 0}
-      aria-label={label}
-      title={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(n * 100)}
-      style={{ ['--n' as string]: n, ['--bc' as string]: color }}
-      onPointerDown={(e) => {
-        if (disabled) return;
-        e.preventDefault();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        active.current = true;
-        at(e.currentTarget, e.clientX);
-      }}
-      onPointerMove={(e) => { if (active.current) at(e.currentTarget, e.clientX); }}
-      onPointerUp={() => { active.current = false; }}
-      onKeyDown={(e) => {
-        const s = keyStep(e);
-        if (!s || disabled) return;
-        e.preventDefault();
-        onChange(clamp(n + s, 0, 1));
-      }}
-    >
-      <i className="am-fdt" />
-    </div>
-  );
-});
-
 /* ------------------------------------------------------------------ */
 /* Taster, Umschalter, Pegel                                           */
 /* ------------------------------------------------------------------ */

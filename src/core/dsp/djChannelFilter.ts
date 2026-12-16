@@ -16,7 +16,7 @@ export const DJ_FILTER_LP_MIN_HZ = 60;
 /** Hochpass: Grenzfrequenz am Totzonenrand bzw. am rechten Anschlag. */
 export const DJ_FILTER_HP_MIN_HZ = 20;
 export const DJ_FILTER_HP_MAX_HZ = 8000;
-export const DJ_FILTER_Q = Math.SQRT1_2;
+const DJ_FILTER_Q = Math.SQRT1_2;
 
 export type DjFilterKind = 'bypass' | 'lowpass' | 'highpass';
 

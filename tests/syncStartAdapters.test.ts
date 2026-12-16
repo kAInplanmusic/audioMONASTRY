@@ -31,7 +31,6 @@ function makeContext(triggerEvent: (track: string, velocity: number) => void): P
       setMasterVolume: () => undefined,
       onStepUpdate: () => () => undefined,
       setChannelPfl: () => undefined,
-      setMasterVolumeDb: () => undefined,
       updateMasterMe: () => undefined,
       updateToneShiftEQ: () => undefined,
       setMasterDynamics: () => undefined,

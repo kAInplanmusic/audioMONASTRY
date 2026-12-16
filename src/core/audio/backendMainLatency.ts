@@ -26,13 +26,11 @@
  * Gesamt = PDC + Resampler + Versatz + Mixer-Block. Endet am Backend-Main-Render;
  * Ausgabe zur PA/zum Monitor, Gerätepuffer und Schall sind NICHT enthalten.
  */
-export const BACKEND_MAIN_LEAD_MS = 1000;
-export const BACKEND_MAIN_PACKET_MS = 10;
 export const BACKEND_MAIN_RESAMPLER_LOOKAHEAD_FRAMES = 32;
 
 export interface PublisherLatency { sampleRate: number; offsetFrames: number; resamplerDelayFrames: number; pluginLatencyFrames: number }
-export type LatencyKind = 'gemeldet' | 'konfiguriert' | 'gemessen' | 'abgeleitet';
-export interface LatencyPart { label: string; kind: LatencyKind; frames: number | null; ms: number | null; inTotal: boolean }
+type LatencyKind = 'gemeldet' | 'konfiguriert' | 'gemessen' | 'abgeleitet';
+interface LatencyPart { label: string; kind: LatencyKind; frames: number | null; ms: number | null; inTotal: boolean }
 export interface BackendMainLatencyRow { id: string; sampleRate: number; totalFrames: number | null; totalMs: number | null; parts: LatencyPart[] }
 
 const publishers = new Map<string, PublisherLatency>();

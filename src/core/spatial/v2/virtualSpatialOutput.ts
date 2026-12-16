@@ -21,8 +21,8 @@ import { CHANNEL_GAIN_RAMP_MS, SPATIAL_MAX_SATELLITES, SPATIAL_MAX_SUBS } from '
 import type { RoomOutputRouting } from './outputAdapter';
 
 export const VSO_BLOCK = 128;
-export const VSO_RING_SLOTS = 64;
-export const VSO_SUB_CUTOFF_HZ = 120;
+const VSO_RING_SLOTS = 64;
+const VSO_SUB_CUTOFF_HZ = 120;
 const CONTROL_LEN = 2; // [0] geschriebene Blöcke, [1] Generation
 const VALID_SATS = [12, 16, 24, 32];
 

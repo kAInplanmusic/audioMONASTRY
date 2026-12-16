@@ -28,9 +28,9 @@ export interface PluginUndoSummary {
   redoLabel: string | null;
 }
 
-export const PLUGIN_UNDO_MAX_DEPTH = 100;
+const PLUGIN_UNDO_MAX_DEPTH = 100;
 /** Schreibvorgänge desselben Nutzers innerhalb dieses Fensters = ein Schritt. */
-export const PLUGIN_UNDO_COALESCE_MS = 600;
+const PLUGIN_UNDO_COALESCE_MS = 600;
 /** H4: eine Geste ohne Ende (Abbruch, Verbindungsverlust) verfällt nach dieser Zeit ohne Schreibvorgang. */
 export const PLUGIN_UNDO_GESTURE_IDLE_MS = 30_000;
 

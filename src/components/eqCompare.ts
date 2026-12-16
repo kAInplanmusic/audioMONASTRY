@@ -10,9 +10,9 @@
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, isEqBandType, resolveEqDesign, type EqDesign, sanitizeEqChannelMode, sanitizeEqSlope, type EqBandType, type EqChannelMode } from '../../shared/eqBands';
 
 /** Grenze des Lautheitsausgleichs (dB). */
-export const EQ_COMPARE_MAX_DB = 12;
+const EQ_COMPARE_MAX_DB = 12;
 /** Unterhalb gilt die Messung als Stille (V2Meters liefert −70 bei Stille). */
-export const EQ_COMPARE_SILENCE_LUFS = -69;
+const EQ_COMPARE_SILENCE_LUFS = -69;
 
 const valid = (v: number | null | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > EQ_COMPARE_SILENCE_LUFS;
@@ -32,7 +32,7 @@ export function eqCompareGainDb(refLufs: number | null | undefined, lufs: number
  * Gemessene Lautheit ohne den gerade aktiven Ausgleich (der Messpunkt liegt
  * hinter dem Vergleichs-Pegel).
  */
-export function eqUncompensatedLufs(meteredLufs: number, appliedGainDb: number): number | null {
+function eqUncompensatedLufs(meteredLufs: number, appliedGainDb: number): number | null {
   if (!valid(meteredLufs)) return null;
   return meteredLufs - (Number.isFinite(appliedGainDb) ? appliedGainDb : 0);
 }

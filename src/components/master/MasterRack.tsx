@@ -30,7 +30,7 @@ function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')
 }
 
 /** Limiter-Parameter des Rack-Stands an den kanonischen Adapter (nur Halter). */
-export function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength' | 'target_loudness' | 'loudness_follow', unknown>>): void {
+function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength' | 'target_loudness' | 'loudness_follow', unknown>>): void {
   for (const name of ['limiter_threshold', 'strength', 'target_loudness'] as const) {
     const value = me[name];
     if (typeof value === 'number' && Number.isFinite(value)) setCanonicalPluginParameter('master', { name, value });

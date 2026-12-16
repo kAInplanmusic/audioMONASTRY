@@ -17,7 +17,7 @@
 import { readPath, writePath } from './automationPlayback';
 import { automatedParameterPaths } from './automationSession';
 
-export const AUTOMATION_RECEIVE_RAMP_MS = 100;
+const AUTOMATION_RECEIVE_RAMP_MS = 100;
 export const AUTOMATION_RECEIVE_FRAME_MS = 20;
 
 type Settings = Record<string, unknown>;

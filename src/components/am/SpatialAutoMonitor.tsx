@@ -12,7 +12,7 @@ type SpatialObject={x:number;y:number;on:boolean};
 type Props={active:boolean;positions:Record<string,SpatialObject>;room?:SpatialRoomSetup};
 
 /** Monitor-Plan aus dem Session-Raum; ungültiger Raum ⇒ Standardraum (nie ein eigener Fixplan). */
-export function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorPlan{
+function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorPlan{
   return roomMonitorPlan(room??DEFAULT_ROOM_SETUP)??roomMonitorPlan(DEFAULT_ROOM_SETUP)!;
 }
 

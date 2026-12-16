@@ -41,7 +41,7 @@ export function applyServerMusic(rows: readonly CloudMusicRow[]): boolean {
 }
 
 /** Lädt die Serverliste (einmal; erneut mit `force`, z. B. nach einem Import). */
-export function refreshMusicCatalog(force = false): Promise<void> {
+function refreshMusicCatalog(force = false): Promise<void> {
   if (inflight && !force) return inflight;
   inflight = fetchCloudMusic()
     .then((res) => {

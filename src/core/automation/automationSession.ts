@@ -25,8 +25,8 @@ import { barLengthSixteenths } from '../audio/live/meter';
 import { importCapturedLane, STEPS_PER_BAR, CAPTURE_MAX_DEPTH, AUTOMATION_MAX_ARRAY_ITEMS } from './captureAutomation';
 
 export const AUTOMATION_SECTION = 'automation';
-export const MAX_SESSION_LANES = 32;
-export const MAX_LANE_POINTS = 512;
+const MAX_SESSION_LANES = 32;
+const MAX_LANE_POINTS = 512;
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
@@ -50,7 +50,7 @@ export function timelineFromSettings(settings: unknown): AutomationTimeline {
   return timeline;
 }
 
-export type LaneTimeBase = 'step' | 'sec';
+type LaneTimeBase = 'step' | 'sec';
 
 /** Wiedergabe-Angaben je Lane: an/aus, absolute 16tel-Position von Lane-Zeit 0, Zeitbasis. */
 export interface LanePlaybackMeta { enabled: boolean; startStep: number; timeBase?: LaneTimeBase; bpm?: number }
@@ -106,7 +106,7 @@ export function migrateAutomation(settings: unknown): { timeline: AutomationTime
 }
 
 /** Bereichsinhalt für `writePluginSettings(id, …, { section: 'automation' })`. */
-export function automationSection(timeline: AutomationTimeline, meta: Record<string, LanePlaybackMeta> = {}): AutomationSectionValue {
+function automationSection(timeline: AutomationTimeline, meta: Record<string, LanePlaybackMeta> = {}): AutomationSectionValue {
   const lanes = timeline.listLanes().slice(0, MAX_SESSION_LANES).map((l) => ({ ...l, points: l.points.slice(0, MAX_LANE_POINTS) }));
   const playback: Record<string, LanePlaybackMeta> = {};
   for (const l of lanes) playback[l.id] = meta[l.id] ?? { enabled: true, startStep: 0 };

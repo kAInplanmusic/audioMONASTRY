@@ -33,7 +33,7 @@ const MAP_BYTES = MAX_RING_CHANNELS * 4;
 const DATA_OFFSET = HEADER_BYTES + START_BYTES + MAP_BYTES;
 
 /** Bytes, die ein Ring mit `channels` Stereo-Kanälen und `capacity` Frames braucht. */
-export function stemCaptureBytes(channels: number, capacity: number): number {
+function stemCaptureBytes(channels: number, capacity: number): number {
   return DATA_OFFSET + channels * 2 * capacity * 4;
 }
 

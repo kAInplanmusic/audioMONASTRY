@@ -15,7 +15,7 @@ import { planClubSpeakers, SPATIAL_CLUB_COUNTS, type ClubPlan, type SpatialClubC
  * Korrekturen werden nie still verschoben oder geklemmt: Konflikte erscheinen
  * als Warnung.
  */
-export const ROOM_SETUP_VERSION = 2 as const;
+const ROOM_SETUP_VERSION = 2 as const;
 /** Explizite Formatkennung des Live-Raumstands (SP-P1-01). */
 export const ROOM_SETUP_FORMAT = 'spatialMONK-room' as const;
 /** Ältere, noch lesbare Live-Versionen (v1 ohne Revision/Format). */
@@ -23,13 +23,13 @@ export const ROOM_SETUP_READABLE_VERSIONS = [1, 2] as const;
 export const ROOM_MIN_M = 1;
 export const ROOM_MAX_M = 100;
 /** Mindestabstand zweier Lautsprecher (Mittelpunkt zu Mittelpunkt). */
-export const DEFAULT_MIN_SPEAKER_DISTANCE_M = 0.3;
+const DEFAULT_MIN_SPEAKER_DISTANCE_M = 0.3;
 
-export interface RoomSpeakerOverride { x: number; y: number; locked: boolean }
-export interface RoomAnchors { enabled: boolean; left: SpatialVec2; right: SpatialVec2 }
-export type SpatialSourceKind = 'mono' | 'stereo-pair' | 'bed';
+interface RoomSpeakerOverride { x: number; y: number; locked: boolean }
+interface RoomAnchors { enabled: boolean; left: SpatialVec2; right: SpatialVec2 }
+type SpatialSourceKind = 'mono' | 'stereo-pair' | 'bed';
 /** Ursprüngliche Polarangaben eines `spatialMONK-v1`-Presets (verlustfreie Rückprojektion). */
-export interface SpatialLegacyPolar { id: number; az: number; el: number; dist: number; gain: number }
+interface SpatialLegacyPolar { id: number; az: number; el: number; dist: number; gain: number }
 /** Zusätzliche Quelleigenschaften (aus SceneV2/v1-Presets übernommen; alle optional). */
 export interface SpatialSourceProps {
   order?: number; name?: string; color?: string; track?: string;
@@ -49,9 +49,9 @@ export interface SpatialImportedSpeaker {
   positionM: SpatialVec2; outputChannel: number | null;
   trimDb: number; delayMs: number; polarity: 1 | -1; locked: boolean;
 }
-export type SpatialSceneAlgorithm = 'vbap2d' | 'dbap2d' | 'hoa2d';
+type SpatialSceneAlgorithm = 'vbap2d' | 'dbap2d' | 'hoa2d';
 /** Globale Werte eines `spatialMONK-v1`-Presets (aufbewahrt für Rückprojektion). */
-export interface SpatialPresetGlobal { quality: string; listenerRot: number; masterGain: number; hrtf: string; layout?: string }
+interface SpatialPresetGlobal { quality: string; listenerRot: number; masterGain: number; hrtf: string; layout?: string }
 export interface SpatialRoomSetup {
   format: typeof ROOM_SETUP_FORMAT;
   version: typeof ROOM_SETUP_VERSION;
@@ -97,16 +97,16 @@ export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
 
 /** Verbotene Schlüssel (Prototyp-Verschmutzung) – nie als ID übernehmen. */
 const FORBIDDEN_IDS = new Set(['__proto__', 'prototype', 'constructor']);
-export const ROOM_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
+const ROOM_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 export const isRoomId = (id: unknown): id is string =>
   typeof id === 'string' && ROOM_ID_PATTERN.test(id) && !FORBIDDEN_IDS.has(id);
 
-export type RoomWarningCode =
+type RoomWarningCode =
   | 'min-distance' | 'outside-room' | 'device-conflict' | 'anchor-invalid' | 'plan-invalid';
-export interface RoomWarning { code: RoomWarningCode; ids: string[]; message: string }
+interface RoomWarning { code: RoomWarningCode; ids: string[]; message: string }
 
-export type RoomSpeakerKind = 'anchor' | 'auto' | 'edited' | 'locked' | 'sub';
-export interface RoomSpeaker {
+type RoomSpeakerKind = 'anchor' | 'auto' | 'edited' | 'locked' | 'sub';
+interface RoomSpeaker {
   id: string;
   kind: RoomSpeakerKind;
   role: 'satellite' | 'subwoofer';
@@ -240,7 +240,7 @@ function normalizeImportedSpeaker(raw: unknown): SpatialImportedSpeaker | null {
 }
 
 /** Inhaltsvergleich ohne Revision (stabile Reihenfolge durch normalizeRoomSetup). */
-export function sameRoomContent(a: SpatialRoomSetup, b: SpatialRoomSetup): boolean {
+function sameRoomContent(a: SpatialRoomSetup, b: SpatialRoomSetup): boolean {
   const strip = (r: SpatialRoomSetup) => JSON.stringify({ ...normalizeRoomSetup(r), revision: 0 });
   return strip(a) === strip(b);
 }
@@ -401,7 +401,7 @@ export function resetRoom(setup: SpatialRoomSetup): SpatialRoomSetup {
 }
 
 /** Alter Rack-Stand: normierte Objekte (±1 = Wand) je Kanal. */
-export interface LegacyRackObject { x?: unknown; y?: unknown; on?: unknown }
+interface LegacyRackObject { x?: unknown; y?: unknown; on?: unknown }
 
 /**
  * Einzige Quelle der Quellpositionen ist `room.sources` (Meter). Alte normierte

@@ -9,7 +9,7 @@ import { EQ_BANDS, EQ_GAIN_MAX_DB, EQ_GAIN_MIN_DB, EQ_PREAMP_MIN_DB, isEqBandTyp
 import { chainResponseDb, eqSafeStartDb, recommendPreamp, type EqBandParams } from '../../shared/eqMath';
 
 /** Abtastrate der Anzeige (Kurvenform; Engine-Rate kann abweichen). */
-export const EQ_CURVE_SAMPLE_RATE = 48000;
+const EQ_CURVE_SAMPLE_RATE = 48000;
 /** Kleine Reserve über der größten Anhebung (dB). */
 export const EQ_PREAMP_RESERVE_DB = 0.5;
 

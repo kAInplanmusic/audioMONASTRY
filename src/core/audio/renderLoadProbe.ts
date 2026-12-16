@@ -14,7 +14,7 @@
  * 3. Keine der beiden: „nicht verfügbar“ – nie eine geschätzte Zahl.
  */
 
-export type RenderLoadSource = 'renderCapacity' | 'outputTimestamp' | 'none';
+type RenderLoadSource = 'renderCapacity' | 'outputTimestamp' | 'none';
 export interface RenderLoadStatus {
   source: RenderLoadSource;
   /** Mittlere/Spitzen-Last 0..1 (nur `renderCapacity`). */

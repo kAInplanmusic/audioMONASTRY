@@ -5,7 +5,7 @@
  * einmal `available: false` – dann zeigt perforMONK „nicht gemessen“, nie eine
  * Schätzung. Reiner Anzeigezustand im Speicher dieses Geräts.
  */
-export interface StageBudgetRow { plugin: string; lastMs: number; maxMs: number; overruns: number }
+interface StageBudgetRow { plugin: string; lastMs: number; maxMs: number; overruns: number }
 export interface StageBudgetSnapshot {
   /** null = noch keine Meldung; false = kein Feintimer im Worklet (nicht gemessen). */
   available: boolean | null;

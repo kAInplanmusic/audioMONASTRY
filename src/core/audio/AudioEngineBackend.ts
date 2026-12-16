@@ -65,10 +65,6 @@ class AudioEngineBackend implements IAudioBackend {
     AE.setMasterVolume?.(gain01);
   }
 
-  setMasterVolumeDb(db: number, rampSec: number): void {
-    AE.setMasterVolumeDb?.(db, rampSec);
-  }
-
   updateMasterMe(params: Record<string, number>): void {
     AE.updateMasterMe?.(params);
   }

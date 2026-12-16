@@ -19,11 +19,9 @@ export const SOURCE_CHANNEL_NUMBERS = Object.freeze({
 } as const);
 
 export type SourcePluginId = keyof typeof SOURCE_CHANNEL_NUMBERS;
-export type SourceChannelNumber = (typeof SOURCE_CHANNEL_NUMBERS)[SourcePluginId];
-export type SourceChannel = `channel${SourceChannelNumber}`;
 
 /** Engine-Track (`channelN`) eines Quell-Plugins. */
-export function sourceChannelOf<P extends SourcePluginId>(id: P): `channel${(typeof SOURCE_CHANNEL_NUMBERS)[P]}` {
+function sourceChannelOf<P extends SourcePluginId>(id: P): `channel${(typeof SOURCE_CHANNEL_NUMBERS)[P]}` {
   return `channel${SOURCE_CHANNEL_NUMBERS[id]}` as `channel${(typeof SOURCE_CHANNEL_NUMBERS)[P]}`;
 }
 

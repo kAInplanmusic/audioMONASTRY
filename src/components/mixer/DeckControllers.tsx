@@ -259,7 +259,7 @@ function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 
  * (`hasVoice`), damit sie auch außerhalb des CDJ-Skins stimmen; jeder Handler
  * wirkt nur für den Mixer-Halter (`disabled === false`).
  */
-export function useDeckHandlers(p: DeckControllerProps) {
+function useDeckHandlers(p: DeckControllerProps) {
   const { s, set, tracks, titles, disabled } = p;
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const ready = () => deckPlayer.hasVoice();

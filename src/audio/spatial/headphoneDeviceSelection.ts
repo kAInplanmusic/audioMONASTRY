@@ -11,7 +11,7 @@
  */
 
 import { enumerateMediaDevices, hasMediaDeviceList, onMediaDeviceChange } from '../../utils/mediaDevices';
-export interface HeadphoneOutputDevice { deviceId: string; label: string }
+interface HeadphoneOutputDevice { deviceId: string; label: string }
 
 export interface HeadphoneSelectionState {
   supported: boolean;
@@ -43,7 +43,7 @@ export function supportsAudioOutputSelection(): boolean {
 
 
 /** Liest die Ausgabegeräte (ohne Standard/Kommunikations-Pseudogeräte). */
-export async function listHeadphoneOutputs(): Promise<HeadphoneOutputDevice[]> {
+async function listHeadphoneOutputs(): Promise<HeadphoneOutputDevice[]> {
   if (!hasMediaDeviceList()) return [];
   const all = await enumerateMediaDevices();
   let n = 0;
