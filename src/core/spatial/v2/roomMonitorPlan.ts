@@ -1,5 +1,6 @@
 import type { SpatialVec2, SpatialSpeakerV2 } from './model';
 import type { ClubPlan, SpatialClubCount } from './clubPlanner';
+import { normalizePanLaw } from './panLaw';
 import { planRoomLayout, type SpatialRoomSetup } from './roomSetup';
 
 /**
@@ -85,6 +86,7 @@ export function roomMonitorPlan(setup: SpatialRoomSetup): RoomMonitorPlan | null
     room: { widthM: setup.widthM, depthM: setup.depthM }, listenerM: { ...listener },
     satellites, subwoofers, angularGapsDeg: gaps, maxAngularGapDeg: Math.max(...gaps),
     totalRequiredOutputs: n + subwoofers.length, measurementRequired: true,
+    panLaw: normalizePanLaw(setup.panLaw),
   } as ClubPlan;
   const speakerIds = satellites.map((s) => s.id);
   const channelOf: Record<string, number> = {};
@@ -94,7 +96,7 @@ export function roomMonitorPlan(setup: SpatialRoomSetup): RoomMonitorPlan | null
     setup.muted[id] === true ? 0 : solo ? (id === solo ? SOLO_GAIN_CAP : 0) : 1);
   const anyMapped = Object.values(setup.deviceMap).some((v) => v !== null && v !== undefined);
   const deviceChannels = speakerIds.map((id) => setup.deviceMap[id] ?? null);
-  const key = JSON.stringify([setup.widthM, setup.depthM, n,
+  const key = JSON.stringify([setup.widthM, setup.depthM, n, plan.panLaw,
     satellites.map((s) => [s.id, s.positionM.x, s.positionM.y]),
     subwoofers.map((s) => [s.id, s.positionM.x, s.positionM.y])]);
   return {

@@ -1,100 +1,158 @@
 /**
- * spatialMONK 2D VBAP geometry reference (SP-P1-02).
+ * spatialMONK · exakter 2D-VBAP (SP-P1-02) für echte Satellitenpositionen.
  *
- * Pure control-plane algorithm: no physical I/O, no LFE, no filters and no
- * allocations guarantee. Compute/update gains off the audio callback, then
- * feed them into a future real-time renderer with parameter smoothing.
+ * Eine Rechnung für Monitor-Bus (`V2PreStereoSpatialBus`), Offline-Referenz
+ * (`objectRenderer`) und Bewertung (`panQuality`):
+ *  - Richtung je Lautsprecher und Quelle relativ zur Hörerposition,
+ *  - Paarwahl über den Azimut (Wrap über 360°),
+ *  - Gains per Inversion der 2×2-Lautsprechermatrix (Pulkki 1997),
+ *  - Energienormierung g1² + g2² = 1.
+ * Grenzfälle ohne NaN: Quelle exakt auf einem Lautsprecher → genau dieser
+ * Kanal; kollineare Paare (gleicher Azimut) werden übersprungen; Lücken
+ * ≥ 180° (Matrix nicht sinnvoll invertierbar) → Equal-Power-Interpolation
+ * innerhalb dieses Paars (stetig, energieerhaltend); Quelle exakt am Hörplatz
+ * → 0° (vorne), wie die Equal-Power-Interpolation.
+ *
+ * Die Matrix-Inversen werden beim Aufbau (Planwechsel, Nachricht vom
+ * Haupt-Thread) vorberechnet; `panInto` allokiert nicht und ist für den
+ * Audio-Thread geeignet.
  */
 import type { SpatialSpeakerV2, SpatialVec2 } from './model';
 
 export interface VbapGain2D { speakerId: string; gain: number }
-interface UnitSpeaker {
-  id: string;
-  index: number;
-  angle: number;
-  x: number;
-  y: number;
-}
+/** Ergebnis eines Paar-Panners (gleiche Form wie `adjacentPan2DInto`). */
+export interface PanPairOut { first: number; second: number; gainFirst: number; gainSecond: number }
+
 const TAU = Math.PI * 2;
 const EPS = 1e-9;
+/** Restgain unter −240 dB (Gleitkommarest von sin/cos) wird exakt 0. */
+const LEAK = 1e-12;
 
-function angleOf(x: number, y: number): number {
-  const value = Math.atan2(x, y);
-  return value < 0 ? value + TAU : value;
-}
+const angleOf = (x: number, y: number): number => {
+  const v = Math.atan2(x, y);
+  return v < 0 ? v + TAU : v;
+};
 
-function validPoint(p: SpatialVec2): boolean {
-  return Number.isFinite(p?.x) && Number.isFinite(p?.y);
+/**
+ * Vorberechnete VBAP-Tabelle für einen Ring. `points` in Eingabereihenfolge;
+ * `first`/`second` im Ergebnis sind Indizes in `points`. Punkte am Hörplatz
+ * (Abstand ≤ 1e-9) haben keine Richtung und werden ausgelassen.
+ */
+export class Vbap2dTable {
+  readonly listenerX: number;
+  readonly listenerY: number;
+  /** Anzahl Lautsprecher mit Richtung. */
+  readonly size: number;
+  /** Sortiert nach Azimut: Eingabeindex, Winkel (rad), Lücke zum Nachfolger (rad). */
+  private readonly index: Int32Array;
+  private readonly angle: Float64Array;
+  private readonly gap: Float64Array;
+  /** Inverse je Paar (i, i+1): g1 = vx·m11 + vy·m21, g2 = vx·m12 + vy·m22. */
+  private readonly m11: Float64Array;
+  private readonly m12: Float64Array;
+  private readonly m21: Float64Array;
+  private readonly m22: Float64Array;
+  /** 1 = Matrix gültig, 0 = Lücke ≥ 180° oder singulär → Equal-Power im Paar. */
+  private readonly invertible: Uint8Array;
+
+  constructor(listener: SpatialVec2, points: readonly (SpatialVec2 | null)[]) {
+    if (!Number.isFinite(listener?.x) || !Number.isFinite(listener?.y)) throw new Error('Invalid spatial point');
+    this.listenerX = listener.x;
+    this.listenerY = listener.y;
+    const list: { i: number; a: number; x: number; y: number }[] = [];
+    points.forEach((p, i) => {
+      if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
+      const dx = p.x - listener.x, dy = p.y - listener.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= EPS) return;
+      list.push({ i, a: angleOf(dx, dy), x: dx / d, y: dy / d });
+    });
+    list.sort((a, b) => a.a - b.a || a.i - b.i);
+    const n = list.length;
+    this.size = n;
+    this.index = new Int32Array(n);
+    this.angle = new Float64Array(n);
+    this.gap = new Float64Array(n);
+    this.m11 = new Float64Array(n); this.m12 = new Float64Array(n);
+    this.m21 = new Float64Array(n); this.m22 = new Float64Array(n);
+    this.invertible = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      const a = list[k], b = list[(k + 1) % n];
+      this.index[k] = a.i;
+      this.angle[k] = a.a;
+      this.gap[k] = n === 1 ? TAU : (b.a - a.a + TAU) % TAU;
+      const det = a.x * b.y - a.y * b.x;
+      if (n > 1 && this.gap[k] > EPS && this.gap[k] < Math.PI - EPS && Math.abs(det) > EPS) {
+        this.m11[k] = b.y / det; this.m12[k] = -a.y / det;
+        this.m21[k] = -b.x / det; this.m22[k] = a.x / det;
+        this.invertible[k] = 1;
+      }
+    }
+  }
+
+  /**
+   * Paar und energienormierte Gains für die Quellposition (x, y) in Metern.
+   * Keine Allokation. Ohne Lautsprecher: first = second = −1, Gains 0.
+   */
+  panInto(x: number, y: number, out: PanPairOut): void {
+    const n = this.size;
+    if (n === 0) { out.first = -1; out.second = -1; out.gainFirst = 0; out.gainSecond = 0; return; }
+    let sx = x - this.listenerX, sy = y - this.listenerY;
+    if (!Number.isFinite(sx) || !Number.isFinite(sy)) { sx = 0; sy = 0; }
+    const d = Math.hypot(sx, sy);
+    // Quelle am Hörplatz: deterministisch vorne (0°), wie adjacentPan2DInto.
+    const az = d <= EPS ? 0 : angleOf(sx, sy);
+    const vx = d <= EPS ? 0 : sx / d, vy = d <= EPS ? 1 : sy / d;
+    if (n === 1) { out.first = this.index[0]; out.second = this.index[0]; out.gainFirst = 1; out.gainSecond = 0; return; }
+    for (let k = 0; k < n; k++) {
+      const width = this.gap[k];
+      if (width <= EPS) continue; // kollinear (gleicher Azimut): nächstes Paar
+      const delta = (az - this.angle[k] + TAU) % TAU;
+      if (delta > width + EPS) continue;
+      const j = (k + 1) % n;
+      out.first = this.index[k];
+      out.second = this.index[j];
+      let g1: number, g2: number;
+      if (this.invertible[k] === 1) {
+        g1 = vx * this.m11[k] + vy * this.m21[k];
+        g2 = vx * this.m12[k] + vy * this.m22[k];
+        if (!(g1 > 0)) g1 = 0;
+        if (!(g2 > 0)) g2 = 0;
+        const norm = Math.sqrt(g1 * g1 + g2 * g2);
+        if (norm > EPS) { g1 /= norm; g2 /= norm; } else { g1 = 1; g2 = 0; }
+      } else {
+        const t = Math.max(0, Math.min(1, delta / width));
+        g1 = Math.cos(t * Math.PI / 2); g2 = Math.sin(t * Math.PI / 2);
+      }
+      if (g1 < LEAK) { g1 = 0; g2 = 1; } else if (g2 < LEAK) { g1 = 1; g2 = 0; }
+      out.gainFirst = g1;
+      out.gainSecond = g2;
+      return;
+    }
+    // Nur kollineare Paare (alle Lautsprecher auf einem Azimut): erster Kanal.
+    out.first = this.index[0]; out.second = this.index[0]; out.gainFirst = 1; out.gainSecond = 0;
+  }
 }
 
 /**
- * Return constant-power gains for a point-source direction over a horizontal
- * ring with arbitrary satellite positions. Gains are in input-speaker order.
- * Any subwoofers are always 0; route bass separately through bass management.
- *
- * For unsupported/degenerate gaps (>=180 degrees) we choose a single nearest
- * speaker, never a negative or NaN gain.
+ * Gains je Lautsprecher (Eingabereihenfolge) für eine Punktquelle. Subwoofer
+ * sind immer 0 (Bass separat über Bassmanagement). Nicht im Audio-Thread
+ * aufrufen (baut die Tabelle neu auf); dort `Vbap2dTable.panInto` nutzen.
  */
 export function calculateVbap2dGains(
   sourceM: SpatialVec2,
   listenerM: SpatialVec2,
   speakers: readonly SpatialSpeakerV2[],
 ): VbapGain2D[] {
-  if (!validPoint(sourceM) || !validPoint(listenerM)) throw new Error('Invalid spatial point');
+  if (!Number.isFinite(sourceM?.x) || !Number.isFinite(sourceM?.y)) throw new Error('Invalid spatial point');
+  const table = new Vbap2dTable(listenerM,
+    speakers.map((s) => (s.role === 'satellite' ? s.positionM : null)));
   const gains = speakers.map((s) => ({ speakerId: s.id, gain: 0 }));
-  const active: UnitSpeaker[] = [];
-  for (let i = 0; i < speakers.length; i++) {
-    const sp = speakers[i];
-    if (sp.role !== 'satellite' || !validPoint(sp.positionM)) continue;
-    const dx = sp.positionM.x - listenerM.x;
-    const dy = sp.positionM.y - listenerM.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist <= EPS) continue; // coincident with listener is not a direction
-    active.push({ id: sp.id, index: i, angle: angleOf(dx, dy), x: dx / dist, y: dy / dist });
-  }
-  if (!active.length) return gains;
-  active.sort((a, b) => a.angle - b.angle || a.index - b.index);
-
-  const sx = sourceM.x - listenerM.x;
-  const sy = sourceM.y - listenerM.y;
-  // At the exact listener position, pick front (0°) deterministically.
-  const az = Math.hypot(sx, sy) <= EPS ? 0 : angleOf(sx, sy);
-  const vx = Math.sin(az), vy = Math.cos(az);
-  const nearest = () => {
-    let best = active[0];
-    let score = -Infinity;
-    for (const sp of active) {
-      const dot = vx * sp.x + vy * sp.y;
-      if (dot > score) { score = dot; best = sp; }
-    }
-    gains[best.index].gain = 1;
-    return gains;
-  };
-  if (active.length === 1) return nearest();
-
-  for (let i = 0; i < active.length; i++) {
-    const a = active[i], b = active[(i + 1) % active.length];
-    const start = a.angle;
-    const end = i === active.length - 1 ? b.angle + TAU : b.angle;
-    const target = az < start ? az + TAU : az;
-    if (target < start - EPS || target > end + EPS) continue;
-    if (end - start >= Math.PI - EPS) return nearest();
-
-    const det = a.x * b.y - b.x * a.y;
-    if (Math.abs(det) <= EPS) return nearest();
-    const gA = Math.max(0, (vx * b.y - b.x * vy) / det);
-    const gB = Math.max(0, (a.x * vy - vx * a.y) / det);
-    const norm = Math.hypot(gA, gB);
-    if (norm <= EPS) return nearest();
-    // Exact-on-speaker angles can produce 1e-16 residual gains from
-    // floating-point trig. Gate numerical leakage (below -240 dB).
-    const normalizedA = gA / norm;
-    const normalizedB = gB / norm;
-    gains[a.index].gain = normalizedA < 1e-12 ? 0 : normalizedA;
-    gains[b.index].gain = normalizedB < 1e-12 ? 0 : normalizedB;
-    return gains;
-  }
-  return nearest();
+  const out: PanPairOut = { first: -1, second: -1, gainFirst: 0, gainSecond: 0 };
+  table.panInto(sourceM.x, sourceM.y, out);
+  if (out.first >= 0) gains[out.first].gain += out.gainFirst;
+  if (out.second >= 0 && out.second !== out.first) gains[out.second].gain += out.gainSecond;
+  return gains;
 }
 
 /** Basic dry-source gain application for OFFLINE tests only (not AudioWorklet). */

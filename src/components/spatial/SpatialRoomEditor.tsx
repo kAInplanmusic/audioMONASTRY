@@ -4,14 +4,20 @@ import type { VirtualFrame } from '../../core/spatial/v2/virtualInterface';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
 import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
 import {
-  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo,
+  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw,
   ROOM_MAX_M, ROOM_MIN_M, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
+import { SPATIAL_PAN_LAWS, type SpatialPanLaw } from '../../core/spatial/v2/panLaw';
 import {
   isPluginSettingsHolder, readPluginSettings, subscribeSpatialSettings, writePluginSettings,
 } from '../../utils/pluginSettings';
 import { storageGetJson } from '../../utils/storage';
 import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
+
+const PAN_LAW_LABEL: Record<SpatialPanLaw, string> = {
+  'equal-power': 'Equal-Power (Azimut)',
+  vbap2d: '2D-VBAP (exakt)',
+};
 
 /** Abschnitt im Session-Stand des spatial-Plugins. */
 export const ROOM_SECTION = 'room';
@@ -133,6 +139,13 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
             onChange={(e) => commit((old) => ({ ...old, subs: Number(e.target.value) as 0 | 1 | 2 }))}
             style={{ width: '100%', display: 'block' }}>
             {[0, 1, 2].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </label>
+        <label className="am-lbl">Panning
+          <select className="am-sel" aria-label="Panning-Gesetz" value={room.panLaw} disabled={disabled}
+            onChange={(e) => commit((old) => setRoomPanLaw(old, e.target.value as SpatialPanLaw))}
+            style={{ width: '100%', display: 'block' }}>
+            {SPATIAL_PAN_LAWS.map((law) => <option key={law} value={law}>{PAN_LAW_LABEL[law]}</option>)}
           </select>
         </label>
       </div>

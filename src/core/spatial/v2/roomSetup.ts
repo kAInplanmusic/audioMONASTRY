@@ -1,4 +1,5 @@
 import type { SpatialVec2 } from './model';
+import { normalizePanLaw, DEFAULT_SPATIAL_PAN_LAW, type SpatialPanLaw } from './panLaw';
 import { planClubSpeakers, SPATIAL_CLUB_COUNTS, type ClubPlan, type SpatialClubCount } from './clubPlanner';
 
 /**
@@ -39,6 +40,8 @@ export interface SpatialRoomSetup {
   muted: Record<string, boolean>;
   /** Solo eines Satelliten (alle anderen stumm, Pegel begrenzt; siehe roomMonitorPlan). */
   soloId: string | null;
+  /** Panning-Gesetz des Monitor-Busses (`panLaw.ts`); fehlt in alten Ständen → Default. */
+  panLaw: SpatialPanLaw;
 }
 
 export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
@@ -46,6 +49,7 @@ export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
   widthM: 8, depthM: 8, satellites: 16, subs: 0,
   anchors: { enabled: false, left: { x: -2, y: 4 }, right: { x: 2, y: 4 } },
   overrides: {}, sources: {}, deviceMap: {}, muted: {}, soloId: null,
+  panLaw: DEFAULT_SPATIAL_PAN_LAW,
 }) as SpatialRoomSetup;
 
 export type RoomWarningCode =
@@ -117,6 +121,7 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
       right: vec(a.right) ?? { ...DEFAULT_ROOM_SETUP.anchors.right },
     },
     overrides, sources, deviceMap, muted, soloId,
+    panLaw: normalizePanLaw(v.panLaw),
   };
 }
 
@@ -321,4 +326,9 @@ export function setSpeakerMuted(setup: SpatialRoomSetup, id: string, muted: bool
 /** Solo setzen (`null` = aus). */
 export function setSpeakerSolo(setup: SpatialRoomSetup, id: string | null): SpatialRoomSetup {
   return { ...setup, soloId: id || null };
+}
+
+/** Panning-Gesetz wählen (nur Halter/Delegation; Store prüft zusätzlich). */
+export function setRoomPanLaw(setup: SpatialRoomSetup, law: SpatialPanLaw): SpatialRoomSetup {
+  return { ...setup, panLaw: normalizePanLaw(law) };
 }

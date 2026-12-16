@@ -1,4 +1,5 @@
 import type { SpatialVec2, SpatialSpeakerV2 } from './model';
+import type { SpatialPanLaw } from './panLaw';
 
 /** Spatial-Main only: 12/16/24/32 ear-height satellites; subs separate. */
 export type SpatialClubCount = 12 | 16 | 24 | 32;
@@ -30,6 +31,8 @@ export interface ClubPlan {
   totalRequiredOutputs: number;
   /** Theoretical propagation only; never applied without measurement. */
   measurementRequired: true;
+  /** Panning-Gesetz des Monitor-Busses (fehlt = `DEFAULT_SPATIAL_PAN_LAW`). */
+  panLaw?: SpatialPanLaw;
 }
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
 const finite = (n: number) => Number.isFinite(n);
