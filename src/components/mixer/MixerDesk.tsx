@@ -45,6 +45,7 @@ import { SIGNAL_CHAIN } from '../../plugins/signalChain';
 import { personColor, personLabel, useSessionPeople } from '../../core/session/sessionPeople';
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
+import { sanitizeMasterDeck } from '../../core/mixer/deckControls';
 import { CHANNEL_NAMES, DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
@@ -71,6 +72,8 @@ interface DeskState {
   tempoMap?: TempoChange[];
   macros: { flt: number; fx: number; build: number };
   left: DeckSide; right: DeckSide;
+  /** E3: Tempo-Master-Deck (nur der Halter schreibt). */
+  deckMaster: 'L' | 'R' | null;
 }
 
 const CH_MAP = channelMapFromContract();
@@ -89,6 +92,7 @@ const freshState = (): DeskState => ({
   xfd: 0.5, curve: 'smooth', master: 0.8, bank: 'A', fxLock: false, keyLock: false, key: 'A-Moll', timeSig: '4/4',
   macros: { flt: 0, fx: 0, build: 0 },
   left: freshSide('cdj', 0), right: freshSide('pads', 2),
+  deckMaster: null,
 });
 
 function restoreSide(base: DeckSide, saved: unknown): DeckSide {
@@ -143,6 +147,7 @@ export function restoreState(saved: unknown): DeskState {
     macros: mergeKnown(base.macros, desk.macros),
     left: restoreSide(base.left, desk.left),
     right: restoreSide(base.right, desk.right),
+    deckMaster: sanitizeMasterDeck(desk.deckMaster),
     channels,
   };
 }
@@ -270,6 +275,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
     update((prev) => ({ ...prev, channels: prev.channels.map((c, k) => (k === i ? { ...c, ...p } : c)) }), p.solo !== undefined ? 'all' : i);
   };
   const patchSide = (side: 'left' | 'right', p: Partial<DeckSide>) => update((prev) => ({ ...prev, [side]: { ...prev[side], ...p } }));
+  // E3: Master-Deck in der Session; nur der Halter (Deck-Handler prüfen `disabled`).
+  const setMasterDeck = (m: 'L' | 'R' | null) => { if (!disabled) update((prev) => (prev.deckMaster === m ? prev : { ...prev, deckMaster: m })); };
 
   useEffect(() => {
     writePluginSettings('mixer', { desk: s });
@@ -446,8 +453,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
   // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
-  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
-  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
+  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), masterDeck: s.deckMaster, setMasterDeck, otherCh: s.right.ch, sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
+  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), masterDeck: s.deckMaster, setMasterDeck, otherCh: s.left.ch, sources: CH_SRC, tracks: TRACKS, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
 
   return (
     <div className="am-mixer" data-testid="mixer-desk">
@@ -540,7 +547,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" channelStrip={s.channels[s.left.ch]} patchChannelStrip={(v) => patchChannel(s.left.ch, v)} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController side="L" channelStrip={s.channels[s.left.ch]} patchChannelStrip={(v) => patchChannel(s.left.ch, v)} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} masterDeck={s.deckMaster} setMasterDeck={setMasterDeck} otherCh={s.right.ch} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -645,7 +652,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" channelStrip={s.channels[s.right.ch]} patchChannelStrip={(v) => patchChannel(s.right.ch, v)} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController side="R" channelStrip={s.channels[s.right.ch]} patchChannelStrip={(v) => patchChannel(s.right.ch, v)} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} masterDeck={s.deckMaster} setMasterDeck={setMasterDeck} otherCh={s.left.ch} sources={CH_SRC} tracks={TRACKS} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
       </div>
     </div>
   );

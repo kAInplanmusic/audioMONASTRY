@@ -103,3 +103,56 @@ export function hotCueClick(cues: readonly number[], index: number, deck: { load
 export function hotCueClear(cues: readonly number[], index: number): number[] {
   return cues.map((c, k) => (k === index ? -1 : c));
 }
+
+/* ------------------------------------------------------------------ */
+/* E3: Master-Deck (wie „MASTER“ am CDJ)                               */
+/* ------------------------------------------------------------------ */
+
+export type DeckId = 'L' | 'R';
+
+/** Gespeicherten Wert prüfen: nur 'L', 'R' oder null. */
+export function sanitizeMasterDeck(v: unknown): DeckId | null {
+  return v === 'L' || v === 'R' ? v : null;
+}
+
+/** MASTER-Taste: dieses Deck wird Tempo-Master; erneutes Drücken am Master hebt es auf. */
+export function pressMaster(current: DeckId | null, side: DeckId): DeckId | null {
+  return current === side ? null : side;
+}
+
+/**
+ * Automatische Übergabe wie bei Pioneer: stoppt das Master-Deck und läuft das
+ * andere, wird das andere Master. Sonst bleibt es, wie es ist.
+ */
+export function masterAfterStop(current: DeckId | null, playing: Record<DeckId, boolean>): DeckId | null {
+  if (!current || playing[current]) return current;
+  const other: DeckId = current === 'L' ? 'R' : 'L';
+  return playing[other] ? other : current;
+}
+
+/** Uhr eines laufenden Decks für SYNC: effektive BPM und Zeit ab seinem ersten Beat. */
+export interface DeckClockInput {
+  trackBpm: number | undefined;
+  rate: number;
+  position: number;
+  firstBeatSec: number;
+  playing: boolean;
+}
+
+/**
+ * SYNC-Ziel: ist das andere Deck Master (und hat Tempo), folgt das Deck dessen
+ * effektiver BPM; die Master-Zeit läuft ab dessen erstem Beat (Takt 1),
+ * umgerechnet auf die effektive BPM. Sonst `null` → Transport wie bisher.
+ */
+export function masterDeckSyncInput(
+  side: DeckId,
+  master: DeckId | null,
+  masterDeck: DeckClockInput | null,
+): { masterBpm: number; masterSeconds: number; masterPlaying: boolean } | null {
+  if (!master || master === side || !masterDeck) return null;
+  const { trackBpm, rate } = masterDeck;
+  if (!trackBpm || !(trackBpm > 0) || !(rate > 0)) return null;
+  const masterBpm = trackBpm * rate;
+  const masterSeconds = Math.max(0, masterDeck.position - masterDeck.firstBeatSec) / rate;
+  return { masterBpm, masterSeconds, masterPlaying: masterDeck.playing };
+}

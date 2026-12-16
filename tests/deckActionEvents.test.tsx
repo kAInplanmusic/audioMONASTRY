@@ -13,8 +13,10 @@ const deck = {
   restoreLoop: vi.fn(), setCuePoint: vi.fn(), setRate: vi.fn(), setHotCue: vi.fn(), setPositionChangeCallback: vi.fn(),
   hotCueHold: vi.fn(), hotCueRelease: vi.fn(), scratchStart: vi.fn(), scratchEnd: vi.fn(), scratchRate: vi.fn(), nudge: vi.fn(),
 };
+const stateR = { playing: false, keyLock: false, duration: 60 };
+const deckR = { ...deck, getState: () => stateR, setPositionChangeCallback: vi.fn() };
 const engine = {
-  getDeckPlayer: () => deck, getBeatGrid: () => null,
+  getDeckPlayer: (side?: string) => (side === 'R' ? deckR : deck), getBeatGrid: () => null,
   deckPlay: vi.fn(), deckPause: vi.fn(), deckSetKeyLock: vi.fn((_s: string, on: boolean) => { state.keyLock = on; }),
   deckSetSlipMode: vi.fn(),
   deckSeek: vi.fn(), deckBeatJump: vi.fn(), deckSetRate: vi.fn(), deckStopToCue: vi.fn(),
@@ -26,17 +28,17 @@ const { useDeckActionEvents, freshSide } = await import('../src/components/mixer
 const { applyMappedParameter } = await import('../src/hooks/useMappingApply');
 const { DECK_NOTICE_EVENT } = await import('../src/core/input/shortcuts');
 
-function setup(disabled: boolean, keyLock = false, extra: Record<string, unknown> = {}) {
+function setup(disabled: boolean, keyLock = false, extra: Record<string, unknown> = {}, props: Record<string, unknown> = {}) {
   const set = vi.fn();
   const s = { ...freshSide('pads', 0), keyLock, ...extra };
   renderHook(() => useDeckActionEvents({
     side: 'L', s, set, sources: [], tracks: ['channel1'] as never, titles: [{ name: 'T', bpm: 120 }] as never,
-    info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {}, playing: false, disabled,
+    info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {}, playing: false, disabled, ...props,
   }));
   return set;
 }
 
-beforeEach(() => { vi.clearAllMocks(); state.keyLock = false; state.playing = false; });
+beforeEach(() => { vi.clearAllMocks(); state.keyLock = false; state.playing = false; stateR.playing = false; });
 afterEach(cleanup);
 
 describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
@@ -116,5 +118,48 @@ describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
     window.removeEventListener(DECK_NOTICE_EVENT, seen);
     expect(seen).toHaveBeenCalledTimes(2);
     expect(deck.scratchStart).not.toHaveBeenCalled();
+  });
+});
+
+describe('E3 MASTER-Deck (MIDI deck.L.master, Übergabe)', () => {
+  it('Halter: MIDI MASTER setzt Deck L als Master in der Session', () => {
+    const setMasterDeck = vi.fn();
+    setup(false, false, {}, { masterDeck: null, setMasterDeck });
+    act(() => { applyMappedParameter('deck.L.master', 1); applyMappedParameter('deck.L.master', 0); });
+    expect(setMasterDeck).toHaveBeenCalledTimes(1);
+    expect(setMasterDeck).toHaveBeenCalledWith('L');
+  });
+
+  it('Nicht-Halter: MIDI MASTER schreibt nichts und meldet die Sperre', () => {
+    const setMasterDeck = vi.fn();
+    const notice = vi.fn();
+    window.addEventListener(DECK_NOTICE_EVENT, notice);
+    setup(true, false, {}, { masterDeck: null, setMasterDeck });
+    act(() => { applyMappedParameter('deck.L.master', 1); });
+    window.removeEventListener(DECK_NOTICE_EVENT, notice);
+    expect(setMasterDeck).not.toHaveBeenCalled();
+    expect(notice).toHaveBeenCalled();
+  });
+
+  it('Master-Deck stoppt, anderes läuft → automatische Übergabe (nur Halter)', () => {
+    for (const disabled of [false, true]) {
+      vi.clearAllMocks();
+      const setMasterDeck = vi.fn();
+      setup(disabled, false, {}, { masterDeck: 'L', setMasterDeck });
+      const cb = deck.setPositionChangeCallback.mock.calls.at(-1)![0] as () => void;
+      state.playing = false; stateR.playing = true;
+      act(() => { cb(); });
+      if (disabled) expect(setMasterDeck).not.toHaveBeenCalled();
+      else expect(setMasterDeck).toHaveBeenCalledWith('R');
+    }
+  });
+
+  it('kein Wechsel, solange das Master-Deck läuft', () => {
+    const setMasterDeck = vi.fn();
+    setup(false, false, {}, { masterDeck: 'L', setMasterDeck });
+    const cb = deck.setPositionChangeCallback.mock.calls.at(-1)![0] as () => void;
+    state.playing = true; stateR.playing = true;
+    act(() => { cb(); });
+    expect(setMasterDeck).not.toHaveBeenCalled();
   });
 });
