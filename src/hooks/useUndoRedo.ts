@@ -37,6 +37,11 @@ webRTCManager.onPluginUndoState((msg: Partial<UndoSummary> | null) => {
   listeners.forEach((l) => l(summary));
 });
 
+/** K3: aktuelle Server-Zusammenfassung (nur Arbeitsspeicher) für das globale Kürzel. */
+export function getUndoSummary(pluginId: string): UndoSummary {
+  return summaries.get(pluginId) ?? EMPTY(pluginId);
+}
+
 export function useUndoRedo(pluginId: string) {
   const [state, setState] = useState<UndoSummary>(() => summaries.get(pluginId) ?? EMPTY(pluginId));
   const summary = state.pluginId === pluginId ? state : (summaries.get(pluginId) ?? EMPTY(pluginId));

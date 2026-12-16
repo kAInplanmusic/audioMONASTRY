@@ -7,7 +7,7 @@ const k = (code: string, key = '', m: Partial<KeyLike> = {}): KeyLike =>
   ({ code, key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...m });
 const deps = (holder: boolean): ShortcutDeps => ({
   isMixerHolder: () => holder, isPlaying: () => false, play: vi.fn(), stop: vi.fn(),
-  toggleMetronome: vi.fn(), deckAction: vi.fn(), setHelp: vi.fn(),
+  toggleMetronome: vi.fn(), deckAction: vi.fn(), setHelp: vi.fn(), undoRedo: vi.fn(() => 'done' as const),
 });
 
 describe('K3 Tastaturkürzel', () => {
@@ -46,7 +46,8 @@ describe('K3 Tastaturkürzel', () => {
     expect(h.play).toHaveBeenCalledOnce();
     runShortcut({ kind: 'loopIn', side: 'L' }, h);
     expect(h.deckAction).toHaveBeenCalledOnce();
-    expect(runShortcut({ kind: 'undo' }, h)).toBe('delegated');
+    expect(runShortcut({ kind: 'undo' }, h)).toBe('done');
+    expect(h.undoRedo).toHaveBeenCalledWith('undo');
   });
 
   it('belegt keine reservierten Browser-Kürzel', () => {

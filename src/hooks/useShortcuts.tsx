@@ -6,9 +6,12 @@
 import React, { useEffect, useState } from 'react';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { flushPluginSettings, isPluginSettingsHolder } from '../utils/pluginSettings';
+import { CANONICAL_PLUGIN_IDS } from '../plugins/adapters';
+import { getUndoSummary } from './useUndoRedo';
 import {
   DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, METRONOME_TOGGLE_EVENT, SHORTCUTS,
-  isActivatableTarget, isTextInputTarget, resolveShortcut, runShortcut,
+  isActivatableTarget, isTextInputTarget, rackPluginIdOf, resolveShortcut, runPluginUndo, runShortcut,
 } from '../core/input/shortcuts';
 
 export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; notice: string | null } {
@@ -31,6 +34,10 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; noti
     // vorzeitigem Lösen der Umschalttaste das richtige Deck trifft.
     const heldCues = new Map<string, 'L' | 'R'>();
     const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
+    // K3: zuletzt selbst bediente Rack-Zeile (nur Arbeitsspeicher).
+    let lastUsed: string | null = null;
+    const onUse = (e: Event) => { const id = rackPluginIdOf(e.target); if (id) lastUsed = id; };
+    const notify = (msg: string) => window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: msg }));
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing) return;
       if (isTextInputTarget(e.target)) return;
@@ -49,8 +56,17 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; noti
           window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: a.kind === 'hotCue' ? { ...a, event: 'down' } : a }));
         },
         setHelp: (v) => setHelpOpen((p) => (v === 'toggle' ? !p : v)),
+        undoRedo: (kind) => runPluginUndo(kind, {
+          lastUsed: () => lastUsed,
+          plugins: CANONICAL_PLUGIN_IDS,
+          isController: isPluginSettingsHolder,
+          hasStep: (id, k) => { const s = getUndoSummary(id); return (k === 'undo' ? s.undoCount : s.redoCount) > 0; },
+          flush: flushPluginSettings,
+          send: (id, k) => { if (k === 'undo') webRTCManager.sendPluginUndo(id); else webRTCManager.sendPluginRedo(id); },
+          notify,
+        }),
       });
-      // Nur behandelte Tasten blockieren; Undo/Redo erledigt UndoRedoControls.
+      // Nur behandelte Tasten blockieren.
       if (res === 'done' || res === 'denied') e.preventDefault();
       if (res === 'denied') window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
     };
@@ -61,9 +77,16 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; noti
       const index = Number(/^Digit([1-8])$/.exec(e.code)?.[1] ?? 1) - 1;
       window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: { kind: 'hotCue', side, index, event: 'up' } }));
     };
+    window.addEventListener('pointerdown', onUse, true);
+    window.addEventListener('keydown', onUse, true);
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKeyUp);
-    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKeyUp); };
+    return () => {
+      window.removeEventListener('pointerdown', onUse, true);
+      window.removeEventListener('keydown', onUse, true);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+    };
   }, []);
   return { helpOpen, closeHelp: () => setHelpOpen(false), notice };
 }
@@ -83,7 +106,7 @@ export function ShortcutOverlay({ open, onClose }: { open: boolean; onClose: () 
           <tr key={s.combo}><td style={{ paddingRight: 12, whiteSpace: 'nowrap' }}><kbd>{s.keys}</kbd></td><td>{s.label}</td></tr>
         ))}
       </tbody></table>
-      <div style={{ opacity: 0.7, marginTop: 6 }}>Transport und Decks nur als mixerMONK-Halter. In Textfeldern inaktiv.</div>
+      <div style={{ opacity: 0.7, marginTop: 6 }}>Transport und Decks nur als mixerMONK-Halter; Rückgängig/Wiederholen nur für eigene gehaltene Plugins. In Textfeldern gilt das Rückgängig des Browsers.</div>
     </div>
   );
 }

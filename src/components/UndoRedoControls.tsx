@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { useUndoRedo } from '../hooks/useUndoRedo';
 import { AmSvg, AM_PATH } from './am/amUi';
 import './UndoRedoControls.css';
@@ -6,10 +6,9 @@ import './UndoRedoControls.css';
 /**
  * UndoRedoControls – Bedienelemente für Undo/Redo im Plugin-Kopf.
  *
- * Tastenkürzel:
+ * Tastenkürzel (global, `src/hooks/useShortcuts.tsx`):
  *   • Strg/Cmd + Z          → Undo
- *   • Shift + Cmd + Z
- *   • Strg/Cmd + Y          → Redo
+ *   • Strg/Cmd + Umschalt + Z, Strg/Cmd + Y → Redo
  *
  * Die Buttons zeigen das Label des jeweils nächsten Schritts an
  * (via `peekUndo` / `peekRedo`). Nur der Lock-Halter darf
@@ -25,39 +24,9 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
     canRedo,
     undo,
     redo,
-    isHolder,
   } = useUndoRedo(pluginId);
 
-  const locked = !isHolder;
-
-  // Tastenkürzel: nur wenn der Fokus in DIESER Rack-Zeile (#rack-<id>) liegt
-  // und nicht in einem Textfeld. Vorher registrierte jede der 16 Zeilen einen
-  // globalen Handler mit preventDefault() – das schaltete das native
-  // Rückgängigmachen in allen Eingabefeldern ab und hätte ein Strg+Z auf alle
-  // gehaltenen Plugins gleichzeitig angewandt (widerspricht TODO H4).
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      const isMac = navigator.platform.includes('Mac');
-      const mod = isMac ? e.metaKey : e.ctrlKey;
-      if (!mod) return;
-      const target = e.target instanceof Element ? e.target : null;
-      if (!target || !target.closest(`#rack-${CSS.escape(pluginId)}`)) return;
-      if (target.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"]')) return;
-      const key = e.key.toLowerCase();
-      const wantsUndo = key === 'z' && !e.shiftKey;
-      const wantsRedo = (key === 'z' && e.shiftKey) || key === 'y';
-      if (wantsUndo && !locked && canUndo()) {
-        e.preventDefault();
-        void undo();
-      } else if (wantsRedo && !locked && canRedo()) {
-        e.preventDefault();
-        void redo();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [pluginId, locked, canUndo, canRedo, undo, redo]);
+  // Tastenkürzel: global über useShortcuts (K3, zuletzt bedientes eigenes Plugin).
 
   // Peek-Labels für Tooltip / Button-Text
   const undoEntry = peekUndo();
