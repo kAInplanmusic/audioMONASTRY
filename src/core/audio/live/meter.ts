@@ -257,3 +257,26 @@ export function tempoScheduleFrom(segs: readonly TempoSegment[], transportStartS
   }
   return out;
 }
+
+/**
+ * TODO J5: Zeitachse aus Tempowechseln in Sekunden (z. B. `tempoChangesInWindow`,
+ * erster Eintrag bei 0) als Segmente für `secondsToSixteenth`. Exportfenster
+ * beginnen nicht zwingend auf einer Takt-Eins; `bar` ist hier nur die laufende
+ * Abschnittsnummer. Einzige Rechnung Sekunden → 16tel für SMF und Manifest.
+ */
+export function tempoSegmentsFromTimes(
+  changes: readonly { time: number; bpm: number; timeSignature: readonly [number, number] }[],
+): TempoSegment[] {
+  const segs: TempoSegment[] = [];
+  for (const c of changes) {
+    const timeSig = sanitizeTimeSignature(`${c.timeSignature[0]}/${c.timeSignature[1]}`);
+    const startSixteenth = segs.length === 0 ? 0 : secondsToSixteenth(c.time, segs);
+    segs.push({ bar: segs.length + 1, startSixteenth, startSeconds: segs.length === 0 ? 0 : c.time, bpm: c.bpm, timeSig });
+  }
+  return segs;
+}
+
+/** SMF-Ticks (PPQ `ppq`) zur Zeit `sec` über die Segmente – dieselbe Rechnung wie der Transport. */
+export function secondsToTicks(sec: number, segs: readonly TempoSegment[], ppq: number): number {
+  return Math.round(secondsToSixteenth(sec, segs) * (ppq / 4));
+}
