@@ -12,6 +12,8 @@ import { VISUAL_PRESETS, presetById } from '../../core/visual/visualPresets';
 import { createRendererState, renderFrame } from '../../core/visual/canvasRenderer';
 import { createWebGLVisualRenderer, type VisualRendererKind, type WebGLVisualRenderer } from '../../core/visual/webglRenderer';
 import { IDLE_AUDIO_FEATURES, type AudioFeatures, type VisualParams } from '../../core/visual/types';
+import { drawTextLayer } from '../../core/visual/textLayerCanvas';
+import { getNowPlaying, subscribeNowPlaying } from '../../core/visual/nowPlaying';
 import { composeLayers } from '../../visuals/layerCompositor';
 import { useVisualShow } from '../../hooks/useVisualShow';
 import { ALL_BANK_SCENES } from '../../visuals/visualBank';
@@ -84,6 +86,9 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   // Pod-Sitzung starten; nicht verdrahtet/nicht bereit = Browser-Renderer bleibt
   // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
   const podRef = useRef(createVisPodClient());
+  // V8.6: Text-/Logo-Textur (nur bei Inhaltswechsel neu gezeichnet).
+  const textCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textRevRef = useRef(-1);
   const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
   // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine
   // Effekt-/Phasen-/Look-Bedienung im UI. Nur der Mixer-Halter startet den Pod.
@@ -93,9 +98,12 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
     void pod.status().then((st) => {
       if (!alive || !st) return;
       if (!st.isHolder) return; // Fremdnutzer starten nichts (Server antwortet sonst 403).
-      void pod.start({ presetId: presetRef.current }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+      const np = getNowPlaying();
+      void pod.start({ presetId: presetRef.current, ...(np ? { track: { artist: np.artist, title: np.title, key: np.key } } : {}) }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
     });
-    return () => { alive = false; void pod.stop(); };
+    // V8: Trackwechsel im Mixer → Pod (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
+    const unsubscribe = subscribeNowPlaying((np) => { void pod.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null); });
+    return () => { alive = false; unsubscribe(); void pod.stop(); };
   }, []);
 
 
@@ -245,6 +253,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
     if (!ctx && !glRendererRef.current) return;
 
     let disposed = false;
+    textRevRef.current = -1;
     let lastTapAttempt = 0;
 
     const frame = (now: number) => {
@@ -277,7 +286,10 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       const phases = audioEngine.getIsPlaying() ? transportPhases(audioEngine.getTransportTempoNow()) : null;
       podRef.current.pushFeatures(features, phases ?? undefined);
 
-      const preset = presetById(presetRef.current);
+      // V8: Palette (Tonart/Cover) und Modulation vom automatischen Regisseur (Stand des letzten Show-Ticks).
+      const ap = showRef.current.autopilot();
+      const basePreset = presetById(presetRef.current);
+      const preset = ap ? ap.withPalette(basePreset) : basePreset;
       // UI-P1-002: Reduced-Motion friert die Feldbewegung (kein Flackern/Drift).
       const animTimeS = reducedMotionRef.current ? 0 : now / 1000;
       const animDt = reducedMotionRef.current ? 0 : dt;
@@ -292,6 +304,9 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       paramsRef.current = reducedMotionRef.current
         ? smoothed
         : composeLayers(features, smoothed);
+
+      // V8.1: Hüllkurve/LFO auf die Preset-Parameter (nicht bei Reduced-Motion: dort stehen die Parameter still).
+      const drawParams = ap && !reducedMotionRef.current ? ap.modulateParams(paramsRef.current, features) : paramsRef.current;
 
       // Zeichenfläche = Stream-Auflösung (nicht Bildschirm des Senders);
       // captureStream folgt der Canvas-Größe auch während eines laufenden Streams.
@@ -336,7 +351,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         gpu.resize(canvas.width, canvas.height);
         // Show-Szenen gibt es nur im WebGL-Pfad; das wird gemeldet, nicht verschwiegen.
         const scene = showApi.playing ? showApi.frame() : null;
-        const result = gpu.render(preset, paramsRef.current, animTimeS, scene);
+        const result = gpu.render(preset, drawParams, animTimeS, scene);
         if (result.sceneIgnored !== sceneIgnoredRef.current) {
           sceneIgnoredRef.current = result.sceneIgnored;
           setSceneIgnored(result.sceneIgnored);
@@ -345,14 +360,40 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         gl.resize(canvas.width, canvas.height);
         // VISUAL-P1-008: Show-Szenen auch im GL-Pfad als Textur (kein drawImage).
         const scene = showApi.playing ? showApi.frame() : null;
-        gl.render(preset, paramsRef.current, animTimeS, scene);
+        // V8.6: Text-/Logo-Textur nur bei Inhaltswechsel neu zeichnen, Deckkraft je Frame.
+        const text = ap?.frame.text ?? null;
+        if (text && text.revision !== textRevRef.current) {
+          textRevRef.current = text.revision;
+          const tc = (textCanvasRef.current ??= document.createElement('canvas'));
+          tc.width = canvas.width;
+          tc.height = canvas.height;
+          const tctx = tc.getContext('2d');
+          if (tctx) { drawTextLayer(tctx, tc.width, tc.height, text, null, ap?.frame.palette[0] ?? [1, 1, 1]); gl.setOverlay(tc); }
+        }
+        gl.render(preset, drawParams, animTimeS, scene, { overlayOpacity: text?.opacity ?? 0 });
         // MEDIA-2026-11-04-005: erst wenn die Szene dekodiert ist, gilt sie als gezeigt.
         if (scene?.current) markCurrentShown();
       } else if (ctx) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        renderFrame(ctx, cssW, cssH, preset, paramsRef.current, stateRef.current, animDt, !reducedMotionRef.current);
+        renderFrame(ctx, cssW, cssH, preset, drawParams, stateRef.current, animDt, !reducedMotionRef.current);
         // Canvas2D: Szene per drawImage über die Visualisierung (Crossfade).
         if (showApi.playing && showApi.draw(ctx, cssW, cssH)) markCurrentShown();
+        // V8.6: Text-/Logo-Ebene als letztes Bild (Deckkraft vom Regisseur, kein Blinken).
+        const text2d = ap?.frame.text;
+        if (text2d && text2d.opacity > 0.002) {
+          ctx.save();
+          ctx.globalAlpha = text2d.opacity;
+          const tc = (textCanvasRef.current ??= document.createElement('canvas'));
+          if (text2d.revision !== textRevRef.current || tc.width !== cssW || tc.height !== cssH) {
+            textRevRef.current = text2d.revision;
+            tc.width = cssW;
+            tc.height = cssH;
+            const tctx = tc.getContext('2d');
+            if (tctx) drawTextLayer(tctx, cssW, cssH, text2d, null, ap?.frame.palette[0] ?? [1, 1, 1]);
+          }
+          ctx.drawImage(tc, 0, 0, cssW, cssH);
+          ctx.restore();
+        }
       }
 
       rafRef.current = requestAnimationFrame(frame);

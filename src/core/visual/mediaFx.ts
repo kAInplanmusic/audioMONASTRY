@@ -16,6 +16,7 @@
  *  - Überblendung zweier Medien, jeweils mit denselben Effekten.
  */
 import { clamp01 } from './audioReactive';
+import { createOverlayPass } from './overlayPass';
 import { createEffectChain, type EffectChain } from './effects/chain';
 import { type EffectPick } from './effects/registry';
 import { mediaSize, sceneCoverSpan, type VisualSceneFrame } from './webglRenderer';
@@ -154,15 +155,6 @@ void main() {
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-const OVERLAY_FRAGMENT = `precision mediump float;
-varying vec2 v_uv;
-uniform sampler2D u_tex;
-uniform float u_opacity;
-void main() {
-  vec4 t = texture2D(u_tex, v_uv);
-  gl_FragColor = vec4(t.rgb, t.a * u_opacity);
-}`;
-
 const UNIFORMS = ['u_a', 'u_b', 'u_topOp', 'u_blend', 'u_tint', 'u_tintAmt', 'u_hasA', 'u_fadeIn', 'u_spanA', 'u_spanB', 'u_res', 'u_time', 'u_zoom',
   'u_rot', 'u_hue', 'u_bright', 'u_contrast', 'u_glow', 'u_split', 'u_glitch', 'u_warp', 'u_sym', 'u_kaleido'] as const;
 
@@ -247,27 +239,7 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
   let height = canvas.height;
   const chain: EffectChain | null = createEffectChain(ctx, width, height);
 
-  // V8.6: kleines Programm für die Text-/Logo-Ebene (eine Textur, Alpha-Blending).
-  let overlayReady = false;
-  const overlayTex = makeTexture();
-  const ovVs = compile(ctx.VERTEX_SHADER, VERTEX);
-  const ovFs = compile(ctx.FRAGMENT_SHADER, OVERLAY_FRAGMENT);
-  let overlay: WebGLProgram | null = ctx.createProgram();
-  const overlayLoc: { tex: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null } = { tex: null, opacity: null };
-  if (overlay && ovVs && ovFs) {
-    ctx.attachShader(overlay, ovVs);
-    ctx.attachShader(overlay, ovFs);
-    ctx.bindAttribLocation(overlay, 0, 'a_pos');
-    ctx.linkProgram(overlay);
-    if (ctx.getProgramParameter(overlay, ctx.LINK_STATUS)) {
-      overlayLoc.tex = ctx.getUniformLocation(overlay, 'u_tex');
-      overlayLoc.opacity = ctx.getUniformLocation(overlay, 'u_opacity');
-    } else {
-      overlay = null;
-    }
-  } else {
-    overlay = null;
-  }
+  const overlayPass = createOverlayPass(ctx);
   ctx.useProgram(program);
 
   const isVideo = (s: TexImageSource): boolean => typeof HTMLVideoElement !== 'undefined' && s instanceof HTMLVideoElement;
@@ -299,18 +271,7 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
       return chain ? chain.compiled() : [];
     },
     setOverlay(source) {
-      overlayReady = false;
-      if (!source || !overlay || !overlayTex) return;
-      try {
-        ctx.activeTexture(ctx.TEXTURE2);
-        ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
-        ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL, true);
-        ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA, ctx.RGBA, ctx.UNSIGNED_BYTE, source);
-        overlayReady = true;
-      } catch {
-        overlayReady = false;
-      }
+      overlayPass?.set(source);
     },
     render(preset, params, features, timeS, scene, picks = [], seed = 0, extras) {
       const v = mediaFxValues(preset, params, features, timeS);
@@ -385,29 +346,14 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
         chain!.run(picks, { timeS, width, height, features, palette: colors.length > 4 ? colors.slice(0, 4) : colors, seed });
       }
       // V8.6: Text-/Logo-Ebene zuletzt, über alles, mit Alpha-Blending (kein Eingang in den Effekt-Verlauf).
-      const ov = extras?.overlayOpacity ?? 0;
-      if (ov > 0.002 && overlayReady && overlay) {
-        ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
-        ctx.viewport(0, 0, width, height);
-        ctx.useProgram(overlay);
-        ctx.activeTexture(ctx.TEXTURE2);
-        ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
-        ctx.uniform1i(overlayLoc.tex, 2);
-        ctx.uniform1f(overlayLoc.opacity, Math.min(1, ov));
-        ctx.enable(ctx.BLEND);
-        ctx.blendFunc(ctx.SRC_ALPHA, ctx.ONE_MINUS_SRC_ALPHA);
-        ctx.drawArrays(ctx.TRIANGLES, 0, 3);
-        ctx.disable(ctx.BLEND);
-        ctx.useProgram(program);
-      }
+      overlayPass?.draw(extras?.overlayOpacity ?? 0, width, height, program);
     },
     dispose() {
       chain?.dispose();
       try {
         ctx.deleteTexture(textureA);
         ctx.deleteTexture(textureB);
-        ctx.deleteTexture(overlayTex);
-        if (overlay) ctx.deleteProgram(overlay);
+        overlayPass?.dispose();
         ctx.deleteBuffer(buffer);
         ctx.deleteProgram(program);
         ctx.deleteShader(vs);

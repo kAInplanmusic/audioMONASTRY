@@ -1212,6 +1212,9 @@
       this.sceneKey = "0";
       this.layer = createLayerFrame();
       this.clip = createClipAction();
+      this.scratch = { zoom: 1, rotation: 0, warp: 0, hue: 0, flow: 0, brightness: 0, contrast: 0, displacement: 0, glow: 0, symmetry: 1 };
+      this.paletteBase = null;
+      this.paletteOut = null;
       this.bank = new ModulatorBank(seed);
       this.clipRepeat = new ClipRepeat(seed);
       this.textLayer = new TextLayerController(seed);
@@ -1231,6 +1234,7 @@
       this.palette = derivePalette({ seed: this.seed, key: track?.key, cover });
       this.paletteKey = `${track?.key ?? ""}|${cover ? cover.join(",") : ""}`;
       this.derivedPreset = null;
+      this.paletteOut = null;
       this.textLayer.setTrack(track, timeS);
     }
     /** Der Phasenmakro-Eintrag der aktuell erkannten Phase. */
@@ -1273,6 +1277,35 @@
         this.clip.pause = false;
       }
       this.textLayer.step(timeS);
+      return out;
+    }
+    /** Preset mit der Track-Palette (für Renderer ohne Medien-Kette); je Basis-Preset und Track einmal berechnet. */
+    withPalette(base) {
+      if (this.paletteBase !== base || !this.paletteOut) {
+        this.paletteBase = base;
+        this.paletteOut = applyPalette(base, this.palette);
+      }
+      return this.paletteOut;
+    }
+    /**
+     * Modulation auf Preset-Parameter (V8.1 für das generative Feld ohne Effektkette): Hüllkurve/LFO verändern
+     * Verzerrung, Glow, Displacement, Fluss und Farbton leicht um den Wert der Abbildung. Schreibt in ein
+     * wiederverwendetes Objekt (Ergebnis nur bis zum nächsten Aufruf gültig).
+     */
+    modulateParams(p, f) {
+      const out = this.scratch;
+      Object.assign(out, p);
+      const phase = this.phase.id;
+      const key = this.sceneKey;
+      const m = (name) => {
+        this.bank.plan("param:" + name, phase, key);
+        return this.bank.amount("param:" + name, f, this.dt);
+      };
+      out.warp = clamp013(p.warp * (0.6 + 0.8 * m("warp")));
+      out.glow = clamp013(p.glow * (0.6 + 0.8 * m("glow")));
+      out.displacement = clamp013(p.displacement * (0.6 + 0.8 * m("displacement")));
+      out.flow = Math.max(0, p.flow * (0.75 + 0.5 * m("flow")));
+      out.hue = ((p.hue + (m("hue") - 0.5) * 36) % 360 + 360) % 360;
       return out;
     }
     /** Stärken der gewählten Effekte nach Hüllkurve/LFO modulieren (in-place; die Picks gehören dem Aufrufer). */
@@ -1515,8 +1548,91 @@ void main() {
     }, issue, fetch, readSync, dispose: dispose2 };
   }
 
-  // src/core/visual/effects/shaders.ts
+  // src/core/visual/overlayPass.ts
   var VERTEX2 = `attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}`;
+  var FRAGMENT2 = `precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform float u_opacity;
+void main() {
+  vec4 t = texture2D(u_tex, v_uv);
+  gl_FragColor = vec4(t.rgb, t.a * u_opacity);
+}`;
+  function createOverlayPass(gl) {
+    const compile2 = (type, source) => {
+      const s = gl.createShader(type);
+      if (!s) return null;
+      gl.shaderSource(s, source);
+      gl.compileShader(s);
+      return gl.getShaderParameter(s, gl.COMPILE_STATUS) ? s : null;
+    };
+    const vs = compile2(gl.VERTEX_SHADER, VERTEX2);
+    const fs = compile2(gl.FRAGMENT_SHADER, FRAGMENT2);
+    const program = gl.createProgram();
+    const tex = gl.createTexture();
+    if (!vs || !fs || !program || !tex) return null;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.bindAttribLocation(program, 0, "a_pos");
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    const uTex = gl.getUniformLocation(program, "u_tex");
+    const uOpacity = gl.getUniformLocation(program, "u_opacity");
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    let ready = false;
+    return {
+      set(source) {
+        ready = false;
+        if (!source) return;
+        try {
+          gl.activeTexture(gl.TEXTURE2);
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+          gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+          ready = true;
+        } catch {
+          ready = false;
+        }
+      },
+      draw(opacity, width, height, restore) {
+        if (!(opacity > 2e-3) || !ready) return;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, width, height);
+        gl.useProgram(program);
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.uniform1i(uTex, 2);
+        gl.uniform1f(uOpacity, Math.min(1, opacity));
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.disable(gl.BLEND);
+        gl.useProgram(restore);
+      },
+      dispose() {
+        try {
+          gl.deleteTexture(tex);
+          gl.deleteProgram(program);
+          gl.deleteShader(vs);
+          gl.deleteShader(fs);
+        } catch {
+        }
+      }
+    };
+  }
+
+  // src/core/visual/effects/shaders.ts
+  var VERTEX3 = `attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() {
   v_uv = a_pos * 0.5 + 0.5;
@@ -1966,7 +2082,7 @@ vec3 effect(vec2 uv, vec3 src) {
       }
       return shader;
     };
-    const vertex = compile2(gl.VERTEX_SHADER, VERTEX2, "vertex");
+    const vertex = compile2(gl.VERTEX_SHADER, VERTEX3, "vertex");
     if (!vertex) return null;
     const link = (fragmentSource, label) => {
       const fragment = compile2(gl.FRAGMENT_SHADER, fragmentSource, label);
@@ -2159,6 +2275,8 @@ ${colorDecls}
 uniform sampler2D u_sceneA;
 uniform sampler2D u_sceneB;
 uniform float u_sceneMix;
+uniform float u_sceneTop;
+uniform float u_sceneBlend;
 uniform float u_sceneAmount;
 uniform vec2 u_sceneSpanA;
 uniform vec2 u_sceneSpanB;
@@ -2187,6 +2305,16 @@ vec3 hueRotate(vec3 color, float angle) {
     0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s
   );
   return clamp(color * m, 0.0, 1.0);
+}
+
+// V8.2 Mischmodi (Basis b, obere Ebene a); gleiche Formeln wie blendChannel in layerBlend.ts und mediaFx.
+vec3 blendMode(vec3 b, vec3 a, float mode) {
+  if (mode < 0.5) return a;
+  if (mode < 1.5) return min(b + a, 1.0);
+  if (mode < 2.5) return 1.0 - (1.0 - b) * (1.0 - a);
+  if (mode < 3.5) return b * a;
+  if (mode < 4.5) return abs(b - a);
+  return mix(2.0 * b * a, 1.0 - 2.0 * (1.0 - b) * (1.0 - a), step(0.5, b));
 }
 
 void main() {
@@ -2249,7 +2377,7 @@ ${colorArray}
     vec2 uvB = (v_uv - 0.5) * u_sceneSpanB + 0.5;
     vec3 scenePrev = texture2D(u_sceneA, clamp(uvA, 0.001, 0.999)).rgb;
     vec3 sceneCur = texture2D(u_sceneB, clamp(uvB, 0.001, 0.999)).rgb;
-    vec3 scene = mix(scenePrev, sceneCur, clamp(u_sceneMix, 0.0, 1.0));
+    vec3 scene = mix(sceneCur, blendMode(sceneCur, scenePrev, u_sceneBlend), clamp(u_sceneTop, 0.0, 1.0));
     color = mix(color, scene, clamp(u_sceneAmount, 0.0, 1.0));
   }
 
@@ -2339,6 +2467,7 @@ ${colorArray}
     }
     gl.attachShader(program, vs);
     gl.attachShader(program, fs);
+    gl.bindAttribLocation(program, 0, "a_pos");
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       console.warn("[visual:webgl] Programm-Link fehlgeschlagen:", String(gl.getProgramInfoLog(program)).slice(0, 200));
@@ -2370,6 +2499,8 @@ ${colorArray}
       sceneA: uniformOf("u_sceneA"),
       sceneB: uniformOf("u_sceneB"),
       sceneMix: uniformOf("u_sceneMix"),
+      sceneTop: uniformOf("u_sceneTop"),
+      sceneBlend: uniformOf("u_sceneBlend"),
       sceneAmount: uniformOf("u_sceneAmount"),
       sceneSpanA: uniformOf("u_sceneSpanA"),
       sceneSpanB: uniformOf("u_sceneSpanB")
@@ -2387,6 +2518,8 @@ ${colorArray}
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
       return tex;
     };
+    const overlayPass = createOverlayPass(gl);
+    gl.useProgram(program);
     const sceneTextureA = makeTexture();
     const sceneTextureB = makeTexture();
     let uploadedA = null;
@@ -2417,7 +2550,10 @@ ${colorArray}
         canvas2.height = h;
         gl.viewport(0, 0, w, h);
       },
-      render(preset, params2, timeS, scene = null) {
+      setOverlay(source) {
+        overlayPass?.set(source);
+      },
+      render(preset, params2, timeS, scene = null, extras) {
         const values = packUniforms(preset, params2, { timeS, width, height });
         gl.viewport(0, 0, width, height);
         gl.uniform2f(u.resolution, values.resolution[0], values.resolution[1]);
@@ -2439,6 +2575,8 @@ ${colorArray}
         }
         let sceneAmount = 0;
         let mix = 1;
+        let topOp = 0;
+        let blend = 0;
         let spanA = [1, 1];
         let spanB = [1, 1];
         if (scene?.current) {
@@ -2458,6 +2596,8 @@ ${colorArray}
                 const [pw, ph] = mediaSize(previous);
                 spanA = sceneCoverSpan(width, height, pw, ph);
                 mix = typeof scene.mix === "number" && Number.isFinite(scene.mix) ? Math.max(0, Math.min(1, scene.mix)) : 1;
+                topOp = typeof scene.topOpacity === "number" && Number.isFinite(scene.topOpacity) ? Math.max(0, Math.min(1, scene.topOpacity)) : 1 - mix;
+                blend = typeof scene.blend === "number" && Number.isFinite(scene.blend) ? Math.max(0, Math.min(5, Math.round(scene.blend))) : 0;
               }
             }
           }
@@ -2469,12 +2609,16 @@ ${colorArray}
         gl.uniform1i(u.sceneA, 0);
         gl.uniform1i(u.sceneB, 1);
         gl.uniform1f(u.sceneMix, mix);
+        gl.uniform1f(u.sceneTop, topOp);
+        gl.uniform1f(u.sceneBlend, blend);
         gl.uniform1f(u.sceneAmount, sceneAmount);
         gl.uniform2f(u.sceneSpanA, spanA[0], spanA[1]);
         gl.uniform2f(u.sceneSpanB, spanB[0], spanB[1]);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
+        overlayPass?.draw(extras?.overlayOpacity ?? 0, width, height, program);
       },
       dispose() {
+        overlayPass?.dispose();
         try {
           gl.deleteTexture(sceneTextureA);
           gl.deleteTexture(sceneTextureB);
@@ -2489,13 +2633,13 @@ ${colorArray}
   }
 
   // src/core/visual/mediaFx.ts
-  var VERTEX3 = `attribute vec2 a_pos;
+  var VERTEX4 = `attribute vec2 a_pos;
 varying vec2 v_uv;
 void main() {
   v_uv = a_pos * 0.5 + 0.5;
   gl_Position = vec4(a_pos, 0.0, 1.0);
 }`;
-  var FRAGMENT2 = `precision highp float;
+  var FRAGMENT3 = `precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_a;
 uniform sampler2D u_b;
@@ -2599,14 +2743,6 @@ void main() {
   col *= mix(0.7, 1.0, smoothstep(1.2, 0.2, length(v_uv - 0.5) * 1.6));
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
-  var OVERLAY_FRAGMENT = `precision mediump float;
-varying vec2 v_uv;
-uniform sampler2D u_tex;
-uniform float u_opacity;
-void main() {
-  vec4 t = texture2D(u_tex, v_uv);
-  gl_FragColor = vec4(t.rgb, t.a * u_opacity);
-}`;
   var UNIFORMS2 = [
     "u_a",
     "u_b",
@@ -2670,8 +2806,8 @@ void main() {
       }
       return shader;
     };
-    const vs = compile2(ctx.VERTEX_SHADER, VERTEX3);
-    const fs = compile2(ctx.FRAGMENT_SHADER, FRAGMENT2);
+    const vs = compile2(ctx.VERTEX_SHADER, VERTEX4);
+    const fs = compile2(ctx.FRAGMENT_SHADER, FRAGMENT3);
     const program = ctx.createProgram();
     if (!vs || !fs || !program) return null;
     ctx.attachShader(program, vs);
@@ -2705,26 +2841,7 @@ void main() {
     let width = canvas2.width;
     let height = canvas2.height;
     const chain = createEffectChain(ctx, width, height);
-    let overlayReady = false;
-    const overlayTex = makeTexture();
-    const ovVs = compile2(ctx.VERTEX_SHADER, VERTEX3);
-    const ovFs = compile2(ctx.FRAGMENT_SHADER, OVERLAY_FRAGMENT);
-    let overlay = ctx.createProgram();
-    const overlayLoc = { tex: null, opacity: null };
-    if (overlay && ovVs && ovFs) {
-      ctx.attachShader(overlay, ovVs);
-      ctx.attachShader(overlay, ovFs);
-      ctx.bindAttribLocation(overlay, 0, "a_pos");
-      ctx.linkProgram(overlay);
-      if (ctx.getProgramParameter(overlay, ctx.LINK_STATUS)) {
-        overlayLoc.tex = ctx.getUniformLocation(overlay, "u_tex");
-        overlayLoc.opacity = ctx.getUniformLocation(overlay, "u_opacity");
-      } else {
-        overlay = null;
-      }
-    } else {
-      overlay = null;
-    }
+    const overlayPass = createOverlayPass(ctx);
     ctx.useProgram(program);
     const isVideo = (s) => typeof HTMLVideoElement !== "undefined" && s instanceof HTMLVideoElement;
     const upload = (tex, unit, source) => {
@@ -2754,18 +2871,7 @@ void main() {
         return chain ? chain.compiled() : [];
       },
       setOverlay(source) {
-        overlayReady = false;
-        if (!source || !overlay || !overlayTex) return;
-        try {
-          ctx.activeTexture(ctx.TEXTURE2);
-          ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
-          ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL, true);
-          ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-          ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA, ctx.RGBA, ctx.UNSIGNED_BYTE, source);
-          overlayReady = true;
-        } catch {
-          overlayReady = false;
-        }
+        overlayPass?.set(source);
       },
       render(preset, params2, features, timeS, scene, picks = [], seed = 0, extras) {
         const v = mediaFxValues(preset, params2, features, timeS);
@@ -2836,29 +2942,14 @@ void main() {
           const colors = preset.palette.colors;
           chain.run(picks, { timeS, width, height, features, palette: colors.length > 4 ? colors.slice(0, 4) : colors, seed });
         }
-        const ov = extras?.overlayOpacity ?? 0;
-        if (ov > 2e-3 && overlayReady && overlay) {
-          ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
-          ctx.viewport(0, 0, width, height);
-          ctx.useProgram(overlay);
-          ctx.activeTexture(ctx.TEXTURE2);
-          ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
-          ctx.uniform1i(overlayLoc.tex, 2);
-          ctx.uniform1f(overlayLoc.opacity, Math.min(1, ov));
-          ctx.enable(ctx.BLEND);
-          ctx.blendFunc(ctx.SRC_ALPHA, ctx.ONE_MINUS_SRC_ALPHA);
-          ctx.drawArrays(ctx.TRIANGLES, 0, 3);
-          ctx.disable(ctx.BLEND);
-          ctx.useProgram(program);
-        }
+        overlayPass?.draw(extras?.overlayOpacity ?? 0, width, height, program);
       },
       dispose() {
         chain?.dispose();
         try {
           ctx.deleteTexture(textureA);
           ctx.deleteTexture(textureB);
-          ctx.deleteTexture(overlayTex);
-          if (overlay) ctx.deleteProgram(overlay);
+          overlayPass?.dispose();
           ctx.deleteBuffer(buffer);
           ctx.deleteProgram(program);
           ctx.deleteShader(vs);
@@ -2926,6 +3017,7 @@ void main() {
   var overlayCanvas = null;
   var overlayRevision = -1;
   var logoImage = null;
+  var lastTimeS = 0;
   var showCache = null;
   var MAX_INFLIGHT = 2;
   var STATS_EVERY_MS = 250;
@@ -3008,6 +3100,19 @@ void main() {
     }
     return out;
   }
+  async function setTrack(track) {
+    if (!autopilot || !cfg) return;
+    logoImage = null;
+    if (track?.logoSrc) {
+      try {
+        logoImage = await loadImage(track.logoSrc);
+      } catch {
+        logoImage = null;
+      }
+    }
+    autopilot.setTrack(track ? buildTrack(track, logoImage !== null) : null, lastTimeS);
+    overlayRevision = -1;
+  }
   function setLook(look) {
     if (!cfg) return;
     if (look.presetId !== void 0) cfg.presetId = look.presetId ?? void 0;
@@ -3022,6 +3127,7 @@ void main() {
     if (!cfg || !canvas || !(renderer || fx) || !state) throw new Error("not initialised");
     const nowMs = index * 1e3 / cfg.fps;
     const timeS = nowMs / 1e3;
+    lastTimeS = timeS;
     const features = normalizeFeatures(raw);
     const auto = autopilot;
     let showOpts = cfg.show;
@@ -3071,7 +3177,8 @@ void main() {
         tint = af.palette[0];
         tintAmount = 0.2;
       }
-      if (fx && af.text.revision !== overlayRevision) {
+      const overlayTarget = fx ?? renderer;
+      if (overlayTarget && af.text.revision !== overlayRevision) {
         overlayRevision = af.text.revision;
         if (!overlayCanvas) overlayCanvas = document.createElement("canvas");
         overlayCanvas.width = cfg.width;
@@ -3079,7 +3186,7 @@ void main() {
         const g = overlayCanvas.getContext("2d");
         if (g) {
           drawTextLayer(g, cfg.width, cfg.height, af.text, logoImage ? { img: logoImage, width: logoImage.naturalWidth, height: logoImage.naturalHeight } : null, af.palette[0] ?? [1, 1, 1]);
-          fx.setOverlay(overlayCanvas);
+          overlayTarget.setOverlay(overlayCanvas);
         }
       }
       overlayOpacity = af.text.opacity;
@@ -3088,6 +3195,7 @@ void main() {
     const role = cfg.layerRoles === false ? features : applyLayerRole(features, scenes[tick.sceneIndex]?.kind);
     const target = mapAudioToParams(role, preset, timeS);
     params = params ? blendParams(params, target, SMOOTHING) : target;
+    const drawParams = auto ? auto.modulateParams(params, features) : params;
     let picks = [];
     if (effectMode === "off" || !fx) {
       picks = [];
@@ -3099,8 +3207,8 @@ void main() {
       picks = auto ? auto.modulate(directed.picks, features) : directed.picks;
     }
     const t0 = profile ? performance.now() : 0;
-    if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : void 0);
-    else renderer?.render(preset, params, timeS, sceneFrame);
+    if (fx) fx.render(preset, drawParams, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : void 0);
+    else renderer?.render(preset, drawParams, timeS, sceneFrame, { overlayOpacity });
     let renderMs = 0;
     if (profile) {
       (canvas.getContext("webgl2") ?? canvas.getContext("webgl"))?.finish();
@@ -3360,5 +3468,5 @@ void main() {
     logoImage = null;
     showCache = null;
   }
-  window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setLook, compiledEffects: () => fx ? fx.compiledEffects() : [], dispose };
+  window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setTrack, setLook, compiledEffects: () => fx ? fx.compiledEffects() : [], dispose };
 })();

@@ -27,6 +27,7 @@ import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } fro
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
+import { setNowPlaying } from '../../core/visual/nowPlaying';
 import { KEY_COMPAT_LABEL, camelotFromAnalysis, effectiveDeckKey, formatDeckKey, keyCompatibility } from '../../core/mixer/deckKey';
 import { rateFromPitch } from '../../core/mixer/deckTempo';
 import { ALL_TRACKS, type TrackType } from '../../types';
@@ -446,6 +447,15 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const deckKeyR = effectiveDeckKey(camelots[s.right.ch], rateFromPitch(s.right.pitch), s.right.keyLock);
   const compat = s.left.on && s.right.on ? keyCompatibility(deckKeyL?.camelot, deckKeyR?.camelot) : null;
   const keyMatch = compat ? KEY_COMPAT_LABEL[compat] : undefined;
+
+  // V8.6: führender Titel (Master-Deck, sonst erstes aktives Deck) für den automatischen Visual-Regisseur
+  // (Text-Ebene, Palette aus Tonart). Nur Datenabgabe im Speicher, kein Bedienelement.
+  const onAirCh = (s.deckMaster === 'R' && s.right.on ? s.right : s.deckMaster === 'L' && s.left.on ? s.left : s.left.on ? s.left : s.right.on ? s.right : null)?.ch ?? -1;
+  const onAirTrack = onAirCh >= 0 ? titles[onAirCh] ?? null : null;
+  const onAirKey = onAirCh >= 0 ? camelots[onAirCh] ?? '' : '';
+  useEffect(() => {
+    setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey } : null);
+  }, [onAirTrack, onAirKey]);
 
   const ownerOf = (src: string) => pluginOwnerOf(pluginLocks[src]);
   const modeOfSrc = (src: string) => pluginModeOf(src, moduleStates[src], pluginLocks[src]);

@@ -1109,6 +1109,9 @@ class SceneBrowser:
     def set_effects(self, mode: Any, max_effects: Optional[int] = None) -> None:
         self._page.evaluate('([m, n]) => window.__vis.setEffects(m, n)', [validate_effects(mode), max_effects])
 
+    def set_track(self, track: Optional[Dict[str, str]]) -> None:
+        self._page.evaluate('track => window.__vis.setTrack(track)', track)
+
     def set_look(self, look: Dict[str, Any]) -> None:
         self._page.evaluate('look => window.__vis.setLook(look)', validate_look(look))
 
@@ -1205,6 +1208,7 @@ class VisualSession:
         self._factory = browser_factory
         self._features: Dict[str, float] = normalize_features({})
         self._pending_effects: Optional[Tuple[Any, Optional[int]]] = None
+        self._pending_track: Optional[Tuple[Optional[Dict[str, str]]]] = None   # (Daten,) – None = nichts anstehend
         self._pending_look: Optional[Dict[str, Any]] = None
         self.effects: List[str] = []
         self._lock = threading.Lock()
@@ -1238,6 +1242,13 @@ class VisualSession:
         checked = validate_effects(mode)
         with self._lock:
             self._pending_effects = (checked, max_effects)
+
+    def set_track(self, raw: Any) -> None:
+        """V8: Trackwechsel (Kuenstler, Titel, Tonart, Logo) fuer Palette und Text-Ebene; nur Daten, im Render-Thread angewendet."""
+        checked = validate_track(raw)
+        with self._lock:
+            self.cfg['track'] = checked
+            self._pending_track = (checked,)
 
     def set_look(self, look: Dict[str, Any]) -> None:
         """Preset und Show-Optionen live umschalten (im Render-Thread vor dem naechsten Frame)."""
@@ -1330,10 +1341,13 @@ class VisualSession:
                 features = dict(self._features)
                 pending, self._pending_effects = self._pending_effects, None
                 pending_look, self._pending_look = self._pending_look, None
+                pending_track, self._pending_track = self._pending_track, None
             if pending is not None:
                 self._browser.set_effects(*pending)
             if pending_look is not None:
                 self._browser.set_look(pending_look)
+            if pending_track is not None:
+                self._browser.set_track(pending_track[0])
             if features != last_sent and self._sink.send_json({'type': 'features', **features}):
                 last_sent = features
             if self._stream_error:
@@ -1407,10 +1421,13 @@ class VisualSession:
                     features = dict(self._features)
                     pending, self._pending_effects = self._pending_effects, None
                     pending_look, self._pending_look = self._pending_look, None
+                    pending_track, self._pending_track = self._pending_track, None
                 if pending is not None:
                     self._browser.set_effects(*pending)
                 if pending_look is not None:
                     self._browser.set_look(pending_look)
+                if pending_track is not None:
+                    self._browser.set_track(pending_track[0])
                 info, jpeg = self._browser.frame(features, index)
                 process.stdin.write(jpeg)
                 process.stdin.flush()

@@ -192,6 +192,16 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(vr.ConfigError):
                 vr.validate_config(bad)
 
+    def test_set_track_queues_validated_data_only(self):
+        session = vr.VisualSession(vr.validate_config({}), encoder='libx264')
+        session.set_track({'artist': 'A', 'title': 'T', 'key': '8A', 'ignored': 1})
+        self.assertEqual(({'artist': 'A', 'title': 'T', 'key': '8A'},), session._pending_track)
+        session.set_track({})                                   # Trackende: Daten loeschen
+        self.assertEqual((None,), session._pending_track)
+        self.assertIsNone(session.cfg['track'])
+        with self.assertRaises(vr.ConfigError):
+            session.set_track('x')
+
     def test_phase_macros_come_from_the_shared_table_and_validate(self):
         self.assertEqual(['build', 'trance', 'peak', 'release'], list(vr.PHASES))
         for phase in vr.PHASES.values():

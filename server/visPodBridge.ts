@@ -21,7 +21,7 @@ import type { VisualFrameHub } from './visualStream.ts';
 
 export const VIS_FEATURE_KEYS = ['bass', 'mid', 'treble', 'rms', 'onset', 'energy', 'melodyStrength', 'melodyOnset'] as const;
 const VIS_PHASE_KEYS = ['beatPhase', 'barPhase'] as const;
-export const VIS_CONTROL_KINDS = ['effects', 'look', 'phase'] as const;
+export const VIS_CONTROL_KINDS = ['effects', 'look', 'phase', 'track'] as const;
 export type VisControlKind = (typeof VIS_CONTROL_KINDS)[number];
 
 const DEFAULT_TIMEOUT_MS = 4_000;
