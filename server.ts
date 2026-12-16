@@ -86,7 +86,7 @@ import { isAppActivityRequest } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
-import { registerVisPodRoutes } from './server/routes/visPodRoutes.ts';
+import { DEFAULT_VIS_POD_CONTROLS, VIS_POD_CONTROLS_STORE_KEY, registerVisPodRoutes, type VisPodControls } from './server/routes/visPodRoutes.ts';
 import { VisPodBridge } from './server/visPodBridge.ts';
 import { podBaseUrl, podToken } from './src/core/ai/orchestrator/podRouting';
 import { catalogFromMcpTools, createMcpAgentExecutor } from './server/mcpAgentExecutor.ts';
@@ -891,6 +891,16 @@ registerVisualRoutes(app, {
 });
 registerVisPodRoutes(app, {
   bridge: visPodBridge,
+  mixerHolder: () => sessionRuntime.session.lockOwner('mixer'),
+  loadControls: () => {
+    try {
+      const raw = sessionRuntime.session.storeAll()[VIS_POD_CONTROLS_STORE_KEY];
+      return raw ? { ...DEFAULT_VIS_POD_CONTROLS, ...(JSON.parse(raw) as Partial<VisPodControls>) } : DEFAULT_VIS_POD_CONTROLS;
+    } catch {
+      return DEFAULT_VIS_POD_CONTROLS;
+    }
+  },
+  saveControls: (controls, userId) => { sessionRuntime.session.storeSet(VIS_POD_CONTROLS_STORE_KEY, JSON.stringify(controls), userId); },
   tokenFromRequest: studioTokenFromRequest,
   safeTokenEqual,
   studioAccessToken: STUDIO_ACCESS_TOKEN,

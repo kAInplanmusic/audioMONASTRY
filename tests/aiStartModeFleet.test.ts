@@ -205,3 +205,33 @@ describe('7 Tiering-Regel (nur Logik)', () => {
     }
   });
 });
+
+describe('3.4 vis blockiert den gemeinsamen Start nie (Tier 2)', () => {
+  const priceAll = (except: string[] = []) => {
+    for (const r of POD_ROLE_IDS) if (!except.includes(r)) process.env[envKey('VAST_POD_EUR_PER_HOUR_', r)] = '0.3';
+  };
+
+  it('vis ohne Preis und ohne URL: übrige Rollen starten, nur vis ist gesperrt', async () => {
+    setAiOperatingMode('on-no-visuals', { source: 'test' });
+    priceAll(['vis']);
+    delete process.env.VAST_POD_URL_VIS;
+    const report = await onSessionStartPods();
+    expect(report.blocked).toBeNull();
+    const vis = report.pods.find((p) => p.pod === 'vis');
+    expect(vis?.state).toBe('blocked');
+    expect(report.pods.filter((p) => p.pod !== 'vis').every((p) => p.state === 'ready')).toBe(true);
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes('vispod1'))).toBe(false);
+  });
+
+  it('ein hängender vis-Pod wird nicht abgewartet', async () => {
+    setAiOperatingMode('on-no-visuals', { source: 'test' });
+    priceAll();
+    fetchMock.mockImplementation(async (url: string) => (String(url).includes('vispod1')
+      ? new Promise<Response>(() => {})
+      : new Response('{}', { status: 200 })));
+    const report = await onSessionStartPods();
+    expect(report.blocked).toBeNull();
+    expect(report.pods.find((p) => p.pod === 'brain')?.state).toBe('ready');
+    expect(report.pods.find((p) => p.pod === 'vis')?.state).toBe('starting');
+  });
+});

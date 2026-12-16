@@ -362,7 +362,12 @@ async function triggerPodStart(
   if (notAllowed.length > 0) {
     blockAll(notAllowed, 'ai-off', 'Rolle im aktuellen AI-Modus gesperrt.', trigger, reason);
   }
-  const allowed = pending.filter((pod) => podAllowed(pod));
+  const allowedAll = pending.filter((pod) => podAllowed(pod));
+  // TODO 3.4 (Betreiber 2026-12-16): vis ist Tier 2. Ein nicht verdrahteter, nicht
+  // bepreister oder nicht bereiter vis-Pod darf den gemeinsamen Start nie blockieren:
+  // er geht nicht in das gemeinsame Budget-Gate und wird nicht abgewartet.
+  const tier2 = options.only ? [] : allowedAll.filter((pod) => TIER2_PODS.includes(pod));
+  const allowed = allowedAll.filter((pod) => !tier2.includes(pod));
 
   // Budget (AI_MAX_AI_EUR_PER_HOUR) VOR dem ersten Netzwerkaufruf.
   const afterStart = new Set<PodRoleId>([...activePods(), ...allowed]);
@@ -379,6 +384,7 @@ async function triggerPodStart(
     return remember(blockAll(allowed, 'budget', message, trigger, reason));
   }
 
+  startTier2(tier2, trigger, reason, eurPerHour, limit, options.signal);
   const results = await Promise.all(allowed.map((pod) => wakePod(pod, trigger, reason, options.signal)));
   const byPod = new Map(results.map((res) => [res.pod, res]));
   const report: PodTriggerReport = {
@@ -395,6 +401,24 @@ async function triggerPodStart(
     pods: report.pods.map((p) => `${p.pod}:${p.state}`),
   });
   return remember(report);
+}
+
+/** Tier-2-Rollen: nie Teil des gemeinsamen Starts (TODO 3.4). */
+export const TIER2_PODS: readonly PodRoleId[] = ['vis'];
+
+/** Weckt Tier-2-Pods im Hintergrund, jeden einzeln geprüft (Adresse, Preis, Budget). */
+function startTier2(pods: readonly PodRoleId[], trigger: PodStartTrigger, reason: string, coreEurPerHour: number, limit: number, signal?: AbortSignal): void {
+  for (const pod of pods) {
+    if (!podBaseUrl(pod)) {
+      blockAll([pod], 'disabled', `Rolle ${pod} nicht verdrahtet (keine Pod-URL) – gemeinsamer Start läuft ohne sie.`, trigger, reason);
+      continue;
+    }
+    if (missingPodPrices([pod]).length > 0 || coreEurPerHour + podFleetEurPerHour([pod]) > limit) {
+      blockAll([pod], 'budget', `Rolle ${pod}: Preis fehlt oder Budget überschritten – gemeinsamer Start läuft ohne sie.`, trigger, reason);
+      continue;
+    }
+    void wakePod(pod, trigger, reason, signal);
+  }
 }
 
 /** Session-Start: alle sieben KI-Pods mit startTrigger=always. */

@@ -208,6 +208,8 @@ export class VisPodBridge {
     }
     this.lastError = '';
     this.state = 'running';
+    const fps = typeof config.fps === 'number' ? config.fps : 30;
+    this.deps.hub.setSourceFps(fps);
     void this.pumpStream();
     return result;
   }
@@ -249,6 +251,7 @@ export class VisPodBridge {
   }
 
   private stopStream(): void {
+    if (this.streamAbort || this.transcoder) this.deps.hub.setSourceFps(null);
     this.streamAbort?.abort();
     this.streamAbort = null;
     this.transcoder?.stop();

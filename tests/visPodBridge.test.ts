@@ -123,7 +123,7 @@ describe('visPod routes', () => {
     const app = express();
     registerVisPodRoutes(app, {
       bridge, tokenFromRequest: (r) => String(r.headers['x-studio-token'] ?? ''), safeTokenEqual: (a, b) => a === b,
-      studioAccessToken: 'studio', studioAuthOpen: false,
+      studioAccessToken: 'studio', studioAuthOpen: false, mixerHolder: () => 'dj',
     });
     const server = app.listen(0);
     const port = (server.address() as { port: number }).port;
@@ -136,11 +136,71 @@ describe('visPod routes', () => {
       expect(text).not.toContain(TOKEN);
       expect(text).not.toContain('vis.example');
       const bad = await fetch(`http://127.0.0.1:${port}/api/visual/pod/control/shell`, {
-        method: 'POST', headers: { 'x-studio-token': 'studio', 'content-type': 'application/json' }, body: '{}',
+        method: 'POST', headers: { 'x-studio-token': 'studio', 'x-session-id': 'dj', 'content-type': 'application/json' }, body: '{}',
       });
       expect(bad.status).toBe(400);
     } finally {
       server.close();
     }
+  });
+});
+
+describe('visPod routes: nur der mixerMONK-Halter', () => {
+  async function withApp(fn: (base: string, saved: unknown[]) => Promise<void>) {
+    const { bridge } = makeBridge();
+    const saved: unknown[] = [];
+    let store = { effects: 'auto' as const, phase: null as string | null };
+    const app = express();
+    registerVisPodRoutes(app, {
+      bridge, tokenFromRequest: () => 'studio', safeTokenEqual: (a, b) => a === b, studioAccessToken: 'studio', studioAuthOpen: false,
+      mixerHolder: () => 'dj',
+      loadControls: () => store,
+      saveControls: (c) => { saved.push(c); store = c as typeof store; },
+    });
+    const server = app.listen(0);
+    try { await fn(`http://127.0.0.1:${(server.address() as { port: number }).port}`, saved); } finally { server.close(); }
+  }
+  const post = (url: string, user: string, body: unknown = {}) => fetch(url, {
+    method: 'POST', headers: { 'x-session-id': user, 'content-type': 'application/json' }, body: JSON.stringify(body),
+  });
+
+  it('Fremdnutzer und Anfragen ohne Kennung bekommen 403 auf allen mutierenden Routen', async () => {
+    await withApp(async (base, saved) => {
+      for (const path of ['start', 'stop', 'features', 'control/phase', 'control/effects']) {
+        expect((await post(`${base}/api/visual/pod/${path}`, 'guest', { bass: 1, phase: 'peak', effects: 'off' })).status).toBe(403);
+        expect((await post(`${base}/api/visual/pod/${path}`, '', { bass: 1 })).status).toBe(403);
+      }
+      expect(saved).toEqual([]);
+      const st = await (await fetch(`${base}/api/visual/pod/status`, { headers: { 'x-session-id': 'guest' } })).json();
+      expect(st.isHolder).toBe(false);
+    });
+  });
+
+  it('Halter speichert Effekt/Phase als Session-State, auch wenn der Pod nicht läuft; ungültige Phase 400', async () => {
+    await withApp(async (base, saved) => {
+      const res = await post(`${base}/api/visual/pod/control/phase`, 'dj', { phase: 'peak' });
+      expect(res.status).toBe(200);
+      expect((await res.json()).controls).toEqual({ effects: 'auto', phase: 'peak' });
+      expect((await post(`${base}/api/visual/pod/control/effects`, 'dj', { effects: 'off' })).status).toBe(200);
+      expect(saved.at(-1)).toEqual({ effects: 'off', phase: 'peak' });
+      expect((await post(`${base}/api/visual/pod/control/phase`, 'dj', { phase: 'nope' })).status).toBe(400);
+      const st = await (await fetch(`${base}/api/visual/pod/status`, { headers: { 'x-session-id': 'dj' } })).json();
+      expect(st.isHolder).toBe(true);
+      expect(st.controls).toEqual({ effects: 'off', phase: 'peak' });
+    });
+  });
+});
+
+describe('Bildrate des Pods', () => {
+  it('Hub übernimmt die Pod-fps (Grenze 30) und stellt nach Stop die Vorgabe wieder her', async () => {
+    const { bridge, hub } = makeBridge();
+    const before = hub.status().maxFps;
+    await bridge.start({ fps: 60 });
+    expect(hub.status().maxFps).toBe(30);
+    await bridge.stop();
+    expect(hub.status().maxFps).toBe(before);
+    await bridge.start({ fps: 24 });
+    expect(hub.status().maxFps).toBe(24);
+    await bridge.stop();
   });
 });
