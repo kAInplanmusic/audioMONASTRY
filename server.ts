@@ -86,6 +86,9 @@ import { isAppActivityRequest } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
+import { registerVisPodRoutes } from './server/routes/visPodRoutes.ts';
+import { VisPodBridge } from './server/visPodBridge.ts';
+import { podBaseUrl, podToken } from './src/core/ai/orchestrator/podRouting';
 import { catalogFromMcpTools, createMcpAgentExecutor } from './server/mcpAgentExecutor.ts';
 
 // DCT-101: Stem-Queue-Backpressure – harte Grenze für parallele Demucs-Jobs.
@@ -875,8 +878,19 @@ registerRecordExportRoutes(app);
 // mehreren App-Knoten liefert der Knoten, der die Frames bekommt (Beamer-URL
 // also auf denselben Knoten zeigen lassen wie die Studio-Session).
 const visualFrameHub = new VisualFrameHub();
+// V3 (Betreiber 2026-12-16): Renderer im vis-Pod. Die App kennt nur die gegebene
+// Pod-URL; der Token bleibt hier. Nicht verdrahtet = Browser-Renderer bleibt Fallback.
+const visPodBridge = new VisPodBridge({ hub: visualFrameHub, baseUrl: () => podBaseUrl('vis'), token: podToken });
 registerVisualRoutes(app, {
   hub: visualFrameHub,
+  tokenFromRequest: studioTokenFromRequest,
+  safeTokenEqual,
+  studioAccessToken: STUDIO_ACCESS_TOKEN,
+  studioAuthOpen,
+  podActive: () => visPodBridge.isActive(),
+});
+registerVisPodRoutes(app, {
+  bridge: visPodBridge,
   tokenFromRequest: studioTokenFromRequest,
   safeTokenEqual,
   studioAccessToken: STUDIO_ACCESS_TOKEN,

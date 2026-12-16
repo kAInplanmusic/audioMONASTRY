@@ -18,6 +18,7 @@ import { ALL_BANK_SCENES } from '../../visuals/visualBank';
 import { sessionCredits } from '../../visuals/bankCredits';
 import { CreditsPanel } from './CreditsPanel';
 import { TEXTZEILEN_TRIGGER } from '../../visuals/prompts';
+import { createVisPodClient } from '../../visuals/visPodClient';
 
 interface VisualMonkOverlayProps {
   onClose: () => void;
@@ -78,6 +79,21 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   const [audioLinked, setAudioLinked] = useState(false);
   const presetRef = useRef(presetId);
   useEffect(() => { presetRef.current = presetId; }, [presetId]);
+
+  // V3 (Betreiber 2026-12-16): Renderer im vis-Pod. Visuals an = Overlay offen =
+  // Pod-Sitzung starten; nicht verdrahtet/nicht bereit = Browser-Renderer bleibt
+  // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
+  const podRef = useRef(createVisPodClient());
+  const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
+  useEffect(() => {
+    const pod = podRef.current;
+    let alive = true;
+    void pod.start({ presetId: presetRef.current }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+    return () => { alive = false; void pod.stop(); };
+  }, []);
+  useEffect(() => {
+    if (podMode === 'pod') void podRef.current.control('look', { presetId });
+  }, [podMode, presetId]);
   const { status: streamStatus, start: startStream, stop: stopStream } = useVisualStream();
   // Stream-Auflösung (Betreiber 2026-10-06): eigene Auflösung des Streams,
   // unabhängig vom Gerät, auf dem gesendet wird. Die Zeichenfläche hat genau
@@ -252,6 +268,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       } catch {
         features = IDLE_AUDIO_FEATURES;
       }
+      // V3: dieselben Analyser-Werte an den Pod (30 Hz, ohne Stau, nicht im Audio-Thread).
+      podRef.current.pushFeatures(features);
 
       const preset = presetById(presetRef.current);
       // UI-P1-002: Reduced-Motion friert die Feldbewegung (kein Flackern/Drift).
@@ -385,6 +403,13 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
             : sceneIgnored ? 'Renderer: webgpu (Show-Szenen nur im WebGL-Pfad)' : `Renderer: ${rendererKind}`}
         >
           {rendererKind.toUpperCase()}
+        </span>
+        <span
+          data-testid="vis-pod-mode"
+          className={`text-[9px] px-1.5 py-0.5 rounded-full border ${podMode === 'pod' ? 'border-emerald-400/50 text-emerald-300' : 'border-neutral-700 text-neutral-400'}`}
+          title={podMode === 'pod' ? '/visual-out kommt vom GPU-Renderer (vis-Pod)' : 'vis-Pod nicht bereit – Browser-Renderer als Fallback'}
+        >
+          {podMode === 'pod' ? 'POD' : 'BROWSER'}
         </span>
         {/* L4 · Textzeile der Szene — aus dem Katalog, wechselt mit dem Szenenwechsel. */}
         <span
