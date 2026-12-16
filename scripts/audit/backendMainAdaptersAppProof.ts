@@ -52,7 +52,7 @@ server.stdout.on('data', chunk => {
   }
 });
 const contexts: BrowserContext[] = [], pages: Page[] = [];
-const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
+const browser = await chromium.launch({ headless: true, ...(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required'] });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function waitFor(predicate: () => Promise<boolean>, timeout = 30000) {
   const until = Date.now() + timeout;
