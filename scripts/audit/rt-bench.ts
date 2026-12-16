@@ -19,6 +19,8 @@
  * Node startet mit `--expose-gc` nicht automatisch; die GC-Zahlen kommen aus
  * dem PerformanceObserver ('gc') und sind ohne Flag verfügbar.
  */
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { PerformanceObserver, performance } from 'node:perf_hooks';
 import { V2SinkEngine, type V2StepRenderEvent } from '../../src/core/audio/live/V2SinkEngine';
 import { V2SampleClock, type V2ScheduledStep } from '../../src/core/audio/live/V2SampleClock';
@@ -141,6 +143,13 @@ function swingSteps(): void {
 // ---------------------------------------------------------------------------
 // [3] Echtzeit-Budget + Allokationen + GC im Dauerbetrieb (60 s Audio).
 // ---------------------------------------------------------------------------
+/** Erzwingt zwei vollständige GCs (nur Audit; die App nutzt das nie). */
+function collectGarbage(): void {
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc') as () => void;
+  gc(); gc();
+}
+
 async function budgetAndGc(): Promise<void> {
   // RT-AUDIT-2026-11-05-001: Das Gate maß Wanduhr-Zeiten. In `npm run verify`
   // laeuft es direkt hinter `test:python`; fremde CPU-Konkurrenz erzeugte
@@ -167,6 +176,10 @@ async function budgetAndGc(): Promise<void> {
       const ev: V2StepRenderEvent[] = b % 23 === 0 ? tracks.map((track) => ({ track, startSample: 5, velocity: 0.8, freq: 60 })) : [];
       engine.render(ctx(b), ev);
     }
+    // Der Warmlauf hinterlässt Müll (JIT, Inline-Caches, Setup-Objekte). Der wird VOR dem
+    // Messfenster eingesammelt, sonst landet seine Sammlung als „GC-Pause im Dauerbetrieb“
+    // im Fenster. Gemessen wird so nur, was der eingeschwungene Render-Pfad selbst auslöst.
+    collectGarbage();
     let gcCount = 0;
     let gcMax = 0;
     const obs = new PerformanceObserver((list) => {
