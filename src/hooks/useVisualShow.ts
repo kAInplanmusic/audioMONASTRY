@@ -9,7 +9,9 @@ import {
 } from '../core/visual/showOrchestrator';
 import type { AudioFeatures } from '../core/visual/types';
 import { VisualAutopilot } from '../core/visual/autopilot';
+import { getNowPlaying, subscribeNowPlaying, type NowPlaying } from '../core/visual/nowPlaying';
 import { applyClipAction } from '../core/visual/clipRepeat';
+import { blendIndex } from '../core/visual/layerBlend';
 import { deriveSessionSeed } from '../visuals/visualDirector';
 import { poolEntryBySrc } from '../visuals/poolManifest';
 
@@ -53,6 +55,8 @@ export interface VisualShowApi {
    */
   setFrozen: (frozen: boolean) => void;
   tick: (nowMs: number, features: AudioFeatures) => void;
+  /** V8: automatischer Regisseur (Palette, Modulation, Text-Ebene); läuft in `tick` auch ohne laufende Show. Kein Bedienelement. */
+  autopilot: () => VisualAutopilot | null;
   /** Zeichnet die Show auf den Canvas. true = es wurde etwas gezeichnet. */
   draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => boolean;
   /**
@@ -60,7 +64,7 @@ export interface VisualShowApi {
    * statt `drawImage`, inklusive Crossfade (`fade` 0..1). `current = null`,
    * solange die Show steht oder das Video noch nicht dekodiert ist.
    */
-  frame: () => { current: ShowMedia | null; previous: ShowMedia | null; fade: number };
+  frame: () => { current: ShowMedia | null; previous: ShowMedia | null; fade: number; blend?: number; topOpacity?: number };
   mergeShow: () => Promise<void>;
 }
 
@@ -127,6 +131,22 @@ export function useVisualShow(): VisualShowApi {
   const seedRef = useRef<number | null>(null);
   // V8: automatischer Regisseur (Phasen-Makros, Clip-Tempo/Beat-Repeat); gleicher Kern wie auf dem vis-Pod.
   const autopilotRef = useRef<VisualAutopilot | null>(null);
+  const clockSRef = useRef(0);
+  const trackRef = useRef<NowPlaying | null>(getNowPlaying());
+  // Trackwechsel im Mixer → Regisseur (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
+  useEffect(() => subscribeNowPlaying((np) => {
+    trackRef.current = np;
+    autopilotRef.current?.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null, clockSRef.current);
+  }), []);
+  const ensureAutopilot = useCallback((seed: number): VisualAutopilot => {
+    if (!autopilotRef.current) {
+      const ap = new VisualAutopilot(seed);
+      const np = trackRef.current;
+      ap.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null, clockSRef.current);
+      autopilotRef.current = ap;
+    }
+    return autopilotRef.current;
+  }, []);
   const sessionSeed = useCallback((): number => {
     if (seedRef.current === null) seedRef.current = deriveSessionSeed(sessionKey());
     return seedRef.current;
@@ -285,13 +305,18 @@ export function useVisualShow(): VisualShowApi {
 
   const tick = useCallback((nowMs: number, features: AudioFeatures) => {
     featuresRef.current = features;
-    if (!playingRef.current) return;
+    clockSRef.current = nowMs / 1000;
+    if (!playingRef.current) {
+      // Ohne laufende Show: Regisseur läuft für Palette/Modulation/Text des generativen Felds weiter.
+      ensureAutopilot(stateRef.current.seed ?? sessionSeed()).step(features, nowMs / 1000, { index: -1, kind: undefined, fade: 1, elapsedS: 0, fadeS: 0.8, clipPosS: 0 }, null);
+      return;
+    }
     const list = scenesRef.current;
     // MEDIA-2026-11-04-006: Auswahl über den visualDirector (Mood/Energie aus
     // den Features, Wiederholungssperre) statt sequenziell. Den Seed trägt der
     // Show-Zustand, damit er über STOP/START innerhalb der Show stabil bleibt.
     const seed = stateRef.current.seed ?? sessionSeed();
-    const autopilot = (autopilotRef.current ??= new VisualAutopilot(seed));
+    const autopilot = ensureAutopilot(seed);
     // V8.3: Phasen-Makro der erkannten Musikphase steuert Standzeit, Überblendung und Taktbindung.
     const showOpts = { ...autopilot.currentPhase.show, seed };
     const result = tickShow(stateRef.current, list, features, nowMs, showOpts);
@@ -340,7 +365,7 @@ export function useVisualShow(): VisualShowApi {
         }
       }
     }
-  }, [mediaFor, sessionSeed]);
+  }, [mediaFor, sessionSeed, ensureAutopilot]);
 
   const draw = useCallback((ctx: CanvasRenderingContext2D, width: number, height: number): boolean => {
     if (!playingRef.current) return false;
@@ -371,7 +396,7 @@ export function useVisualShow(): VisualShowApi {
    * Die Medien werden als Textur hochgeladen statt per `drawImage` gezeichnet;
    * `fade` steuert den Crossfade von der vorherigen zur aktuellen Szene.
    */
-  const frame = useCallback((): { current: ShowMedia | null; previous: ShowMedia | null; fade: number } => {
+  const frame = useCallback((): { current: ShowMedia | null; previous: ShowMedia | null; fade: number; blend?: number; topOpacity?: number } => {
     if (!playingRef.current) return { current: null, previous: null, fade: 1 };
     const list = scenesRef.current;
     const index = stateRef.current.index;
@@ -379,17 +404,22 @@ export function useVisualShow(): VisualShowApi {
     if (!scene) return { current: null, previous: null, fade: 1 };
 
     const elapsedS = Math.max(0, (clockNow() - stateRef.current.startedAtMs) / 1000);
-    const fadeS = 0.8;
+    const ap = autopilotRef.current;
+    const fadeS = ap?.currentPhase.show.fadeS ?? 0.8;
     // Angehalten (Reduced-Motion): die Szene steht voll deckend (kein Crossfade).
-    const fade = frozenRef.current ? 1 : Math.min(1, elapsedS / fadeS);
+    const fade = frozenRef.current ? 1 : fadeS <= 0 ? 1 : Math.min(1, elapsedS / fadeS);
     const prevSrc = prevSrcRef.current;
-    const previous = prevSrc && fade < 1 ? mediaRef.current.get(prevSrc) ?? null : null;
+    // V8.2: nach dem Crossfade bleibt die vorherige Szene nur dann als Geisterebene, wenn der Regisseur es plant.
+    const layer = ap && !frozenRef.current ? ap.frame.layer : null;
+    const ghost = fade >= 1 && !!layer && layer.needsPrevious && layer.topOpacity > 0;
+    const previous = prevSrc && (fade < 1 || ghost) ? mediaRef.current.get(prevSrc) ?? null : null;
+    const mixing = fade < 1 ? { blend: 0, topOpacity: 1 - fade } : ghost && layer ? { blend: blendIndex(layer.mode), topOpacity: layer.topOpacity } : {};
     const media = mediaFor(scene, true);
     // Video erst zeigen, wenn ein Bild dekodiert ist (sonst schwarzer Blitz).
     if (!media || (media instanceof HTMLVideoElement && media.readyState < 2)) {
-      return { current: null, previous, fade };
+      return { current: null, previous, fade, ...mixing };
     }
-    return { current: media, previous, fade };
+    return { current: media, previous, fade, ...mixing };
   }, [clockNow, mediaFor]);
 
   /** Clips der Show zu einem mp4 zusammenführen (ffmpeg, serverseitig). */
@@ -454,6 +484,7 @@ export function useVisualShow(): VisualShowApi {
     stopShow,
     setFrozen,
     tick,
+    autopilot: () => autopilotRef.current,
     draw,
     frame,
     mergeShow,

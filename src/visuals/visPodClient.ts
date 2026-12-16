@@ -47,6 +47,8 @@ export interface VisPodClient {
   /** Server-Zustand inkl. gespeicherter Bedienung; null bei Fehler. */
   status(): Promise<VisPodStatus | null>;
 
+  /** V8: Trackwechsel (Künstler, Titel, Tonart) an den Pod – nur Daten; ohne aktiven Pod ein No-op. */
+  setTrack(track: { artist?: string; title?: string; key?: string } | null): Promise<void>;
   /** Aus der Render-Schleife aufrufen; sendet höchstens mit `featureHz`. */
   pushFeatures(features: AudioFeatures, extra?: { beatPhase?: number; barPhase?: number }): boolean;
   readonly active: boolean;
@@ -91,6 +93,10 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       const wasActive = active;
       active = false;
       if (wasActive) await post('/api/visual/pod/stop');
+    },
+    async setTrack(track) {
+      if (!active) return;
+      await post('/api/visual/pod/control/track', track ?? {});
     },
     async status() {
       if (!fetchImpl) return null;

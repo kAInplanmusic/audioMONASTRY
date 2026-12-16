@@ -495,3 +495,74 @@ describe('V8 automatischer Regisseur (Zusammenspiel)', () => {
     expect(bundle).toContain('u_topOp');
   });
 });
+
+describe('V8 Folgeauftrag: Trackdaten, Preset-Modulation, Server-Brücke', () => {
+  it('nowPlaying store: dedupes, notifies, unsubscribes; key stays Camelot from the analysis', async () => {
+    const np = await import('../src/core/visual/nowPlaying');
+    const seen: Array<unknown> = [];
+    const off = np.subscribeNowPlaying((v) => seen.push(v));
+    np.setNowPlaying({ artist: 'A', title: 'T', key: '8A' });
+    np.setNowPlaying({ artist: 'A', title: 'T', key: '8A' });
+    np.setNowPlaying({ artist: 'A', title: 'T2', key: '9A' });
+    off();
+    np.setNowPlaying(null);
+    expect(seen).toEqual([{ artist: 'A', title: 'T', key: '8A' }, { artist: 'A', title: 'T2', key: '9A' }]);
+    expect(np.getNowPlaying()).toBeNull();
+  });
+
+  it('track change re-colours the preset and (re)starts the title; palette changes with the key', () => {
+    const ap = new VisualAutopilot(5);
+    const base = VISUAL_PRESETS[0];
+    expect(ap.withPalette(base)).toBe(base);
+    ap.setTrack({ artist: 'A', title: 'T', key: '3B' }, 0);
+    const a = ap.withPalette(base);
+    expect(a.palette.hueBase).toBe(keyHue({ num: 3, minor: false }));
+    ap.setTrack({ artist: 'B', title: 'U', key: '9A' }, 10);
+    expect(ap.withPalette(base).palette.hueBase).toBe(keyHue({ num: 9, minor: true }));
+    let max = 0;
+    for (let i = 0; i < 60 * 12; i++) {
+      const t = 10 + i / 60;
+      ap.step(feat(t), t, { index: -1, kind: undefined, fade: 1, elapsedS: 0, fadeS: 0.8, clipPosS: 0 }, null);
+      max = Math.max(max, ap.frame.text.opacity);
+    }
+    expect(max).toBeGreaterThan(0.8);
+    expect(ap.frame.text.title).toBe('U');
+  });
+
+  it('modulates preset parameters deterministically and within limits (field without media)', () => {
+    const run = (seed: number) => {
+      const ap = new VisualAutopilot(seed);
+      const out: number[] = [];
+      for (let i = 0; i < 300; i++) {
+        const t = i / 60;
+        const f = feat(t, { bass: i % 40 < 8 ? 1 : 0.1 });
+        ap.step(f, t, { index: -1, kind: undefined, fade: 1, elapsedS: 0, fadeS: 0.8, clipPosS: 0 }, null);
+        const p = ap.modulateParams({ zoom: 1, rotation: 0, warp: 0.5, hue: 350, flow: 1, brightness: 0.5, contrast: 0.5, displacement: 0.5, glow: 0.5, symmetry: 2 }, f);
+        for (const v of [p.warp, p.glow, p.displacement]) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(1); }
+        expect(p.hue).toBeGreaterThanOrEqual(0);
+        expect(p.hue).toBeLessThan(360);
+        expect(p.symmetry).toBe(2);
+        out.push(p.warp + p.glow + p.hue);
+      }
+      return out;
+    };
+    expect(run(4)).toEqual(run(4));
+    expect(run(4)).not.toEqual(run(5));
+    expect(new Set(run(4).map((v) => v.toFixed(3))).size).toBeGreaterThan(20);
+  });
+
+  it('shared overlay pass and scene shader carry blend modes (browser and pod use the same renderer code)', () => {
+    const gl = readFileSync('src/core/visual/webglRenderer.ts', 'utf8');
+    for (const f of ['u_sceneTop', 'u_sceneBlend', 'abs(b - a)', 'overlayPass']) expect(gl).toContain(f);
+    expect(readFileSync('src/core/visual/mediaFx.ts', 'utf8')).toContain('createOverlayPass');
+  });
+
+  it('server route sanitises track data (text only, https/data logo, empty = none)', async () => {
+    const { sanitizeVisTrack } = await import('../server/routes/visPodRoutes');
+    expect(sanitizeVisTrack({ artist: ' A\u0000B ', title: 'T'.repeat(300), key: '8A', logoSrc: 'https://x.test/l.png', evil: 1 }))
+      .toEqual({ artist: 'A B', title: 'T'.repeat(120), key: '8A', logoSrc: 'https://x.test/l.png' });
+    expect(sanitizeVisTrack({ logoSrc: 'http://x.test/l.png', artist: '  ' })).toBeNull();
+    expect(sanitizeVisTrack(null)).toBeNull();
+    expect(sanitizeVisTrack({ artist: 5 })).toBeNull();
+  });
+});

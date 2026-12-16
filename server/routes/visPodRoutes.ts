@@ -5,7 +5,7 @@
  * `POST /api/visual/pod/start`         – Pod-Sitzung starten, Strom nach /visual-out übernehmen
  * `POST /api/visual/pod/stop`          – Pod-Sitzung beenden
  * `POST /api/visual/pod/features`      – Feature-Set aus dem Main-Mix (30–60 Hz, ohne Stau)
- * `POST /api/visual/pod/control/:kind` – effects | look | phase
+ * `POST /api/visual/pod/control/:kind` – effects | look | phase | track (nur Trackdaten: Künstler, Titel, Tonart, Logo)
  *
  * Auth wie die übrigen Visual-Routen (Studio-Token per Header/Cookie). Der Pod-Token
  * verlässt den Server nie. Ein nicht verdrahteter Pod antwortet mit `ok:false`
@@ -26,6 +26,22 @@ export interface VisPodRoutesDeps {
   /** Session-State der Pod-Bedienung (serverseitig, nicht auf dem Gerät). */
   loadControls?: () => VisPodControls;
   saveControls?: (controls: VisPodControls, userId: string) => void;
+}
+
+/** Nur Text und Logo-URL; alles andere wird verworfen. Der Pod prüft nochmals (`validate_track`). */
+export function sanitizeVisTrack(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const [key, limit] of [['artist', 120], ['title', 120], ['key', 12]] as const) {
+    const v = src[key];
+    if (typeof v !== 'string') continue;
+    const cleaned = v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, limit);
+    if (cleaned) out[key] = cleaned;
+  }
+  const logo = src.logoSrc;
+  if (typeof logo === 'string' && (logo.startsWith('https://') || logo.startsWith('data:image/'))) out.logoSrc = logo;
+  return Object.keys(out).length ? out : null;
 }
 
 export interface VisPodControls {
@@ -80,7 +96,8 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     // Gespeicherte Bedienung (Session-State) beim Start mitgeben.
     const saved = controls();
-    const result = await bridge.start({ effects: saved.effects, ...body });
+    const track = sanitizeVisTrack(body.track);
+    const result = await bridge.start({ effects: saved.effects, ...body, track });
     if (result.ok && saved.phase) await bridge.control('phase', { phase: saved.phase });
     res.status(result.ok ? 200 : 503).json(result);
   });
@@ -104,7 +121,9 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     const raw = (req.body ?? {}) as Record<string, unknown>;
     if (kind === 'phase' && !PHASE_IDS.includes(String(raw.phase))) return res.status(400).json({ ok: false, reason: 'VIS_PHASE_UNKNOWN' });
     if (kind === 'effects' && raw.effects !== 'auto' && raw.effects !== 'off') return res.status(400).json({ ok: false, reason: 'VIS_EFFECTS_MODE' });
-    const result = await bridge.control(kind, req.body);
+    // Trackdaten: nur Text; der Pod bekommt eine bereinigte Fassung (leer = Track beendet).
+    const payload = kind === 'track' ? (sanitizeVisTrack(raw) ?? {}) : req.body;
+    const result = await bridge.control(kind, payload);
     if ((result.ok || (!result.ok && result.reason === 'VIS_POD_NOT_RUNNING')) && deps.saveControls) {
       const body = req.body as Record<string, unknown>;
       const next = { ...controls() };

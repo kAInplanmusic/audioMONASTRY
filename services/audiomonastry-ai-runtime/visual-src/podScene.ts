@@ -91,6 +91,8 @@ export interface PodSceneApi {
   stopStream(): void;
   /** Prueft den Packer gegen eine CPU-Referenz (Hoechstabweichung je Ebene in Stufen). Nur fuer Tests/Messung. */
   rawSelfTest(features: Partial<AudioFeatures>, index: number): { maxDiffY: number; maxDiffU: number; maxDiffV: number; bytes: number } | null;
+  /** V8.5/V8.6: neuer Track (Künstler, Titel, Tonart, Logo) – nur Daten, kein Bedienelement. */
+  setTrack(track: PodSceneConfig['track'] | null): Promise<void>;
   /** Preset und Show-Optionen (Überblendung, Standzeit) live ändern. */
   setLook(look: { presetId?: string | null; show?: ShowOptions }): void;
   /** Effekt-IDs, die auf dieser GPU kompilieren. */
@@ -157,6 +159,7 @@ let prevSceneIdx = -1;
 let overlayCanvas: HTMLCanvasElement | null = null;
 let overlayRevision = -1;
 let logoImage: HTMLImageElement | null = null;
+let lastTimeS = 0;
 let showCache: { phase: string; base: ShowOptions | undefined; merged: ShowOptions } | null = null;
 const MAX_INFLIGHT = 2;
 const STATS_EVERY_MS = 250;
@@ -247,6 +250,14 @@ function buildTrack(track: PodSceneConfig['track'], hasLogo: boolean): Autopilot
   return out;
 }
 
+async function setTrack(track: PodSceneConfig['track'] | null) {
+  if (!autopilot || !cfg) return;
+  logoImage = null;
+  if (track?.logoSrc) { try { logoImage = await loadImage(track.logoSrc); } catch { logoImage = null; } }
+  autopilot.setTrack(track ? buildTrack(track, logoImage !== null) : null, lastTimeS);
+  overlayRevision = -1;
+}
+
 function setLook(look: { presetId?: string | null; show?: ShowOptions }) {
   if (!cfg) return;
   if (look.presetId !== undefined) cfg.presetId = look.presetId ?? undefined;
@@ -263,6 +274,7 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
   if (!cfg || !canvas || !(renderer || fx) || !state) throw new Error('not initialised');
   const nowMs = (index * 1000) / cfg.fps;
   const timeS = nowMs / 1000;
+  lastTimeS = timeS;
   const features = normalizeFeatures(raw);
 
   const auto = autopilot;
@@ -315,7 +327,8 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
     }
     if (auto.paletteSource) { tint = af.palette[0]; tintAmount = 0.2; }
     // V8.6: Text-/Logo-Textur nur bei Inhaltswechsel neu zeichnen.
-    if (fx && af.text.revision !== overlayRevision) {
+    const overlayTarget = fx ?? renderer;
+    if (overlayTarget && af.text.revision !== overlayRevision) {
       overlayRevision = af.text.revision;
       if (!overlayCanvas) overlayCanvas = document.createElement('canvas');
       overlayCanvas.width = cfg.width;
@@ -323,7 +336,7 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
       const g = overlayCanvas.getContext('2d');
       if (g) {
         drawTextLayer(g, cfg.width, cfg.height, af.text, logoImage ? { img: logoImage, width: logoImage.naturalWidth, height: logoImage.naturalHeight } : null, af.palette[0] ?? [1, 1, 1]);
-        fx.setOverlay(overlayCanvas);
+        overlayTarget.setOverlay(overlayCanvas);
       }
     }
     overlayOpacity = af.text.opacity;
@@ -334,6 +347,8 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
   const role = cfg.layerRoles === false ? features : applyLayerRole(features, scenes[tick.sceneIndex]?.kind);
   const target = mapAudioToParams(role, preset, timeS);
   params = params ? blendParams(params, target, SMOOTHING) : target;
+  // V8.1: Hüllkurve/LFO auch auf die Preset-Parameter (generatives Feld und Grundstufe); `params` bleibt der geglättete Zustand.
+  const drawParams = auto ? auto.modulateParams(params, features) : params;
 
   let picks: EffectPick[] = [];
   if (effectMode === 'off' || !fx) {
@@ -347,8 +362,8 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
     picks = auto ? auto.modulate(directed.picks, features) : directed.picks;
   }
   const t0 = profile ? performance.now() : 0;
-  if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : undefined);
-  else renderer?.render(preset, params, timeS, sceneFrame);
+  if (fx) fx.render(preset, drawParams, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : undefined);
+  else renderer?.render(preset, drawParams, timeS, sceneFrame, { overlayOpacity });
   let renderMs = 0;
   if (profile) {
     // Nur im Messpfad: gl.finish() erzwingt das Ende der GPU-Arbeit, damit Render- und Lesezeit getrennt sind.
@@ -577,4 +592,4 @@ function dispose() {
   showCache = null;
 }
 
-window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setLook, compiledEffects: () => (fx ? fx.compiledEffects() : []), dispose };
+window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setTrack, setLook, compiledEffects: () => (fx ? fx.compiledEffects() : []), dispose };

@@ -19,6 +19,7 @@
  *     `createWebGLVisualRenderer` wird im Gate im echten Browser geprüft.
  */
 
+import { createOverlayPass } from './overlayPass';
 import type { VisualParams, VisualPreset } from './types';
 
 /** Renderpfade: Canvas2D (Referenz), WebGL(2) und WebGPU/WGSL (VISUAL-P1-009). */
@@ -48,6 +49,8 @@ export const SHADER_UNIFORMS = [
   'u_sceneA',
   'u_sceneB',
   'u_sceneMix',
+  'u_sceneTop',
+  'u_sceneBlend',
   'u_sceneAmount',
   'u_sceneSpanA',
   'u_sceneSpanB',
@@ -88,6 +91,8 @@ ${colorDecls}
 uniform sampler2D u_sceneA;
 uniform sampler2D u_sceneB;
 uniform float u_sceneMix;
+uniform float u_sceneTop;
+uniform float u_sceneBlend;
 uniform float u_sceneAmount;
 uniform vec2 u_sceneSpanA;
 uniform vec2 u_sceneSpanB;
@@ -116,6 +121,16 @@ vec3 hueRotate(vec3 color, float angle) {
     0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s
   );
   return clamp(color * m, 0.0, 1.0);
+}
+
+// V8.2 Mischmodi (Basis b, obere Ebene a); gleiche Formeln wie blendChannel in layerBlend.ts und mediaFx.
+vec3 blendMode(vec3 b, vec3 a, float mode) {
+  if (mode < 0.5) return a;
+  if (mode < 1.5) return min(b + a, 1.0);
+  if (mode < 2.5) return 1.0 - (1.0 - b) * (1.0 - a);
+  if (mode < 3.5) return b * a;
+  if (mode < 4.5) return abs(b - a);
+  return mix(2.0 * b * a, 1.0 - 2.0 * (1.0 - b) * (1.0 - a), step(0.5, b));
 }
 
 void main() {
@@ -178,7 +193,7 @@ ${colorArray}
     vec2 uvB = (v_uv - 0.5) * u_sceneSpanB + 0.5;
     vec3 scenePrev = texture2D(u_sceneA, clamp(uvA, 0.001, 0.999)).rgb;
     vec3 sceneCur = texture2D(u_sceneB, clamp(uvB, 0.001, 0.999)).rgb;
-    vec3 scene = mix(scenePrev, sceneCur, clamp(u_sceneMix, 0.0, 1.0));
+    vec3 scene = mix(sceneCur, blendMode(sceneCur, scenePrev, u_sceneBlend), clamp(u_sceneTop, 0.0, 1.0));
     color = mix(color, scene, clamp(u_sceneAmount, 0.0, 1.0));
   }
 
@@ -299,7 +314,9 @@ export interface WebGLVisualRenderer {
    * Zeichnet einen Frame (Preset + Parameter + optionale Show-Szene).
    * Ohne Szene (`null`) zeichnet der Shader nur das generative Feld.
    */
-  render(preset: VisualPreset, params: VisualParams, timeS: number, scene?: VisualSceneFrame | null): void;
+  render(preset: VisualPreset, params: VisualParams, timeS: number, scene?: VisualSceneFrame | null, extras?: { overlayOpacity?: number }): void;
+  /** V8.6: Text-/Logo-Textur setzen oder entfernen (nur bei Inhaltswechsel). */
+  setOverlay(source: TexImageSource | null): void;
   /** Puffergröße angleichen (CSS-Größe * dpr). */
   resize(width: number, height: number): void;
   dispose(): void;
@@ -351,6 +368,7 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
   }
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
+  gl.bindAttribLocation(program, 0, 'a_pos');
   gl.linkProgram(program);
   if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
     console.warn('[visual:webgl] Programm-Link fehlgeschlagen:', String(gl.getProgramInfoLog(program)).slice(0, 200));
@@ -384,6 +402,8 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
     sceneA: uniformOf('u_sceneA'),
     sceneB: uniformOf('u_sceneB'),
     sceneMix: uniformOf('u_sceneMix'),
+    sceneTop: uniformOf('u_sceneTop'),
+    sceneBlend: uniformOf('u_sceneBlend'),
     sceneAmount: uniformOf('u_sceneAmount'),
     sceneSpanA: uniformOf('u_sceneSpanA'),
     sceneSpanB: uniformOf('u_sceneSpanB'),
@@ -407,6 +427,8 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
     gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, 1, 1, 0, gl!.RGBA, gl!.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
     return tex;
   };
+  const overlayPass = createOverlayPass(gl);
+  gl.useProgram(program);
   const sceneTextureA = makeTexture();
   const sceneTextureB = makeTexture();
   let uploadedA: TexImageSource | null = null;
@@ -443,7 +465,10 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
       canvas.height = h;
       gl!.viewport(0, 0, w, h);
     },
-    render(preset: Preset, params: VisualParams, timeS: number, scene: VisualSceneFrame | null = null): void {
+    setOverlay(source: TexImageSource | null): void {
+      overlayPass?.set(source);
+    },
+    render(preset: Preset, params: VisualParams, timeS: number, scene: VisualSceneFrame | null = null, extras?: { overlayOpacity?: number }): void {
       const values = packUniforms(preset, params, { timeS, width, height });
       gl!.viewport(0, 0, width, height);
       gl!.uniform2f(u.resolution, values.resolution[0], values.resolution[1]);
@@ -468,6 +493,8 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
       // `sceneAmount = 0` lässt den Shader das generative Feld allein zeichnen.
       let sceneAmount = 0;
       let mix = 1;
+      let topOp = 0;
+      let blend = 0;
       let spanA: [number, number] = [1, 1];
       let spanB: [number, number] = [1, 1];
       if (scene?.current) {
@@ -489,6 +516,9 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
               mix = typeof scene.mix === 'number' && Number.isFinite(scene.mix)
                 ? Math.max(0, Math.min(1, scene.mix))
                 : 1;
+              // V8.2: ohne Vorgabe normaler Crossfade (obere Ebene = 1 − Überblendfortschritt).
+              topOp = typeof scene.topOpacity === 'number' && Number.isFinite(scene.topOpacity) ? Math.max(0, Math.min(1, scene.topOpacity)) : 1 - mix;
+              blend = typeof scene.blend === 'number' && Number.isFinite(scene.blend) ? Math.max(0, Math.min(5, Math.round(scene.blend))) : 0;
             }
           }
         }
@@ -501,13 +531,17 @@ export function createWebGLVisualRenderer(canvas: HTMLCanvasElement): WebGLVisua
       gl!.uniform1i(u.sceneA, 0);
       gl!.uniform1i(u.sceneB, 1);
       gl!.uniform1f(u.sceneMix, mix);
+      gl!.uniform1f(u.sceneTop, topOp);
+      gl!.uniform1f(u.sceneBlend, blend);
       gl!.uniform1f(u.sceneAmount, sceneAmount);
       gl!.uniform2f(u.sceneSpanA, spanA[0], spanA[1]);
       gl!.uniform2f(u.sceneSpanB, spanB[0], spanB[1]);
 
       gl!.drawArrays(gl!.TRIANGLES, 0, 3);
+      overlayPass?.draw(extras?.overlayOpacity ?? 0, width, height, program);
     },
     dispose(): void {
+      overlayPass?.dispose();
       try {
         gl!.deleteTexture(sceneTextureA);
         gl!.deleteTexture(sceneTextureB);

@@ -21,7 +21,7 @@ import { ModulatorBank } from './visModulation';
 import { TextLayerController, type TextFrame, type TrackMeta } from './textLayer';
 import { phaseById, PHASES, type VisPhase } from './visPhases';
 import { presetById } from './visualPresets';
-import type { AudioFeatures, VisualPreset } from './types';
+import type { AudioFeatures, VisualParams, VisualPreset } from './types';
 import { clamp01 } from './visRng';
 
 export interface AutopilotTrack extends TrackMeta {
@@ -72,6 +72,9 @@ export class VisualAutopilot {
   private sceneKey = '0';
   private readonly layer = createLayerFrame();
   private readonly clip = createClipAction();
+  private readonly scratch: VisualParams = { zoom: 1, rotation: 0, warp: 0, hue: 0, flow: 0, brightness: 0, contrast: 0, displacement: 0, glow: 0, symmetry: 1 };
+  private paletteBase: VisualPreset | null = null;
+  private paletteOut: VisualPreset | null = null;
   readonly frame: AutoFrame;
 
   constructor(readonly seed: number) {
@@ -95,6 +98,7 @@ export class VisualAutopilot {
     this.palette = derivePalette({ seed: this.seed, key: track?.key, cover });
     this.paletteKey = `${track?.key ?? ''}|${cover ? cover.join(',') : ''}`;
     this.derivedPreset = null;
+    this.paletteOut = null;
     this.textLayer.setTrack(track, timeS);
   }
 
@@ -148,6 +152,37 @@ export class VisualAutopilot {
     }
 
     this.textLayer.step(timeS);
+    return out;
+  }
+
+  /** Preset mit der Track-Palette (für Renderer ohne Medien-Kette); je Basis-Preset und Track einmal berechnet. */
+  withPalette(base: VisualPreset): VisualPreset {
+    if (this.paletteBase !== base || !this.paletteOut) {
+      this.paletteBase = base;
+      this.paletteOut = applyPalette(base, this.palette);
+    }
+    return this.paletteOut;
+  }
+
+  /**
+   * Modulation auf Preset-Parameter (V8.1 für das generative Feld ohne Effektkette): Hüllkurve/LFO verändern
+   * Verzerrung, Glow, Displacement, Fluss und Farbton leicht um den Wert der Abbildung. Schreibt in ein
+   * wiederverwendetes Objekt (Ergebnis nur bis zum nächsten Aufruf gültig).
+   */
+  modulateParams(p: VisualParams, f: AudioFeatures): VisualParams {
+    const out = this.scratch;
+    Object.assign(out, p);
+    const phase = this.phase.id;
+    const key = this.sceneKey;
+    const m = (name: string) => {
+      this.bank.plan('param:' + name, phase, key);
+      return this.bank.amount('param:' + name, f, this.dt);
+    };
+    out.warp = clamp01(p.warp * (0.6 + 0.8 * m('warp')));
+    out.glow = clamp01(p.glow * (0.6 + 0.8 * m('glow')));
+    out.displacement = clamp01(p.displacement * (0.6 + 0.8 * m('displacement')));
+    out.flow = Math.max(0, p.flow * (0.75 + 0.5 * m('flow')));
+    out.hue = (((p.hue + (m('hue') - 0.5) * 36) % 360) + 360) % 360;
     return out;
   }
 
