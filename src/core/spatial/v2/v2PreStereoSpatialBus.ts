@@ -2,7 +2,7 @@ import {V2_CHANNELS,type V2Channel} from '../../audio/V2StudioGraph';
 import type {V2MonitorGraph} from '../../audio/V2MonitorGraph';
 import type {ClubPlan} from './clubPlanner';
 import {assignSpatialOutputChannels} from './channelMapping';
-import {adjacentPan2DInto} from './clubPlanner';
+import {PlanPanner} from './panLaw';
 import type {SpatialVec2} from './model';
 import {SPATIAL_MAX_SATELLITES,SOLO_GAIN_CAP,CHANNEL_GAIN_RAMP_MS} from './roomMonitorPlan';
 import {fillDemoMotionBlock,normalizeDemoMotion,type DemoMotionState,type DemoRoom} from './demoMotion';
@@ -22,6 +22,8 @@ const MAX_CH=SPATIAL_MAX_SATELLITES;
 export class V2PreStereoSpatialBus {
   channelCount:number;
   private plan:ClubPlan;
+  /** Panner des aktuellen Plans (Gesetz aus `plan.panLaw`, Tabelle beim Planwechsel vorberechnet). */
+  private panner:PlanPanner;
   private readonly positions=new Map<V2Channel,SpatialVec2>();
   /** Vorbelegte Ausgänge (MAX_CH) und die Sicht auf die aktiven `channelCount`. */
   private buffers:Float32Array[]=[];
@@ -49,6 +51,7 @@ export class V2PreStereoSpatialBus {
   constructor(plan:ClubPlan){
     this.plan=assignSpatialOutputChannels(plan);
     this.channelCount=this.plan.satellites.length;
+    this.panner=new PlanPanner(this.plan);
     this.prevGains=V2_CHANNELS.map(()=>new Float32Array(MAX_CH));
     this.targetGains=new Float32Array(MAX_CH);
     this.primed=V2_CHANNELS.map(()=>false);
@@ -64,7 +67,14 @@ export class V2PreStereoSpatialBus {
     const mapped=assignSpatialOutputChannels(plan);
     if(mapped.satellites.length!==this.channelCount)throw new RangeError('Spatial plan channel count differs from transport');
     this.plan=mapped;
+    // Tabelle hier (Nachricht), nie im Render. Statischer Pfad blendet über
+    // prevGains innerhalb eines Blocks; laufende Demo-Bahnen blenden ebenso
+    // vom letzten Gewichtsvektor über (Gesetz-/Positionswechsel klickfrei).
+    this.panner=new PlanPanner(mapped);
+    for(const d of this.demos)if(d)d.fadeIn=true;
   }
+  /** Aktives Panning-Gesetz (Diagnose/Tests). */
+  get panLaw(){return this.panner.law;}
   /**
    * Mute/Solo je Busskanal (Nachricht vom Haupt-Thread). Werte 0..1; alles
    * über SOLO_GAIN_CAP bei Solo begrenzt der Aufrufer (roomMonitorPlan). Hier
@@ -138,7 +148,7 @@ export class V2PreStereoSpatialBus {
       if(demo&&this.renderDemo(demo,prev,main,cue,mainGain,cueGain,frames,t,s0,ds))continue;
       const pos=this.positions.get(track)??this.plan.listenerM;
       const p=this.pan;
-      adjacentPan2DInto(this.plan,pos.x,pos.y,p);
+      this.panner.panInto(pos.x,pos.y,p);
       const first=this.plan.satellites[p.first].outputChannel as number;
       const second=this.plan.satellites[p.second].outputChannel as number;
       tgt.fill(0);
@@ -195,7 +205,7 @@ export class V2PreStereoSpatialBus {
     for(let i=0;i<frames;i++){
       const x=(mainGain*(main?.[i]??0))+(cueGain*(cue?.[i]??0));
       const safe=Number.isFinite(x)?x*(s0+ds*(i+1)):0;
-      adjacentPan2DInto(this.plan,this.demoX[i],this.demoY[i],p);
+      this.panner.panInto(this.demoX[i],this.demoY[i],p);
       const a=sats[p.first].outputChannel as number,b=sats[p.second].outputChannel as number;
       if(fade){
         const w=(i+1)*inv;
