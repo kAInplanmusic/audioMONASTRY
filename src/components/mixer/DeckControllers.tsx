@@ -20,7 +20,7 @@ import { AmKnob, AmSeg, amColor } from '../am/amUi';
 import type { TrackType } from '../../types';
 import { DESK_PAD_KNOBS, deskPadPatch, type DeskPadField } from '../../core/mixer/deskChannel';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
-import { cueButton, hotCueClear, hotCueClick, planSync, syncInputFromTempo, type CueOp } from '../../core/mixer/deckControls';
+import { cueButton, hotCueClear, hotCueClick, masterAfterStop, masterDeckSyncInput, planSync, pressMaster, syncInputFromTempo, type CueOp, type DeckId } from '../../core/mixer/deckControls';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
@@ -96,6 +96,33 @@ export interface DeckControllerProps {
   channelStrip?: Partial<Record<DeskPadField, number>>;
   /** Schreibt in den Pult-Stand `desk.channels[ch]` (nur Halter; Session → Monitor und Backend-Main). */
   patchChannelStrip?: (patch: Partial<Record<DeskPadField, number>>) => void;
+  /** E3: Tempo-Master-Deck aus der Mixer-Session (`desk.deckMaster`, nur Halter schreibt). */
+  masterDeck?: DeckId | null;
+  /** E3: setzt das Master-Deck (nur Halter; über das Pult in die Session). */
+  setMasterDeck?: (m: DeckId | null) => void;
+  /** E3: Kanal des anderen Decks (für dessen effektive BPM beim SYNC). */
+  otherCh?: number;
+}
+
+const otherSide = (side: DeckId): DeckId => (side === 'L' ? 'R' : 'L');
+const syncTitle = (p: DeckControllerProps) => (p.masterDeck && p.masterDeck !== p.side
+  ? `SYNC: Deck folgt dem Master-Deck ${p.masterDeck}`
+  : `SYNC: Deck auf ${p.bpm.toFixed(1)} BPM`);
+
+/** E3: Uhr des anderen Decks (effektive BPM, Zeit ab erstem Beat) oder null. */
+function deckClockOf(side: DeckId, ch: number | undefined, tracks: TrackType[], titles: (MusicTrack | null)[]) {
+  if (ch === undefined || !titles[ch]?.name) return null;
+  const player = audioEngine.getDeckPlayer(side);
+  if (!player.hasVoice()) return null;
+  const grid = audioEngine.getBeatGrid(tracks[ch]);
+  const st = player.getState();
+  return {
+    trackBpm: grid && grid.bpm > 0 ? grid.bpm : titles[ch]?.bpm,
+    rate: st.rate,
+    position: player.getPosition(),
+    firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0,
+    playing: st.playing,
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -337,6 +364,11 @@ function useDeckHandlers(p: DeckControllerProps) {
     } else if (deckPlayer.getState().playing) audioEngine.deckPause(p.side);
     else audioEngine.deckPlay(p.side);
   };
+  // E3: MASTER-Taste – nur der Halter; Zustand in der Mixer-Session.
+  const master = () => {
+    if (disabled || !p.setMasterDeck) return;
+    p.setMasterDeck(pressMaster(p.masterDeck ?? null, p.side));
+  };
   const handlers: DeckActionHandlers = {
     hotCue: (i, event) => hotCue(i, event),
     loopIn: () => putLoop(loopIn(s.loop, deckPlayer.getPosition())),
@@ -363,6 +395,7 @@ function useDeckHandlers(p: DeckControllerProps) {
       if ('scratchRate' in r) deckPlayer.scratchRate(r.scratchRate);
       else deckPlayer.nudge(r.nudge);
     },
+    master,
   };
   const toggleScratch = () => { if (!disabled) set({ scratch: !s.scratch }); };
   // SYNC (E3): Rate auf Master-BPM (geklemmt auf ±8 %), Phase auf den nächsten Takt.
@@ -370,12 +403,16 @@ function useDeckHandlers(p: DeckControllerProps) {
     if (disabled) return;
     // TODO 2.6 I4-Rest: Ziel ist das Master-Tempo an der Transportposition
     // (Tempo-Map); Phase relativ zur Eins des gültigen Segments.
-    const plan = planSync(syncInputFromTempo({
+    // E3: ist das andere Deck Master, folgt SYNC dessen effektiver BPM und Phase.
+    const fromDeck = masterDeckSyncInput(p.side, p.masterDeck ?? null,
+      deckClockOf(otherSide(p.side), p.otherCh, tracks, titles));
+    const base = {
       trackBpm, masterBpm: p.bpm, grid,
       deckPosition: deckPlayer.getPosition(), deckPlaying: deckPlayer.getState().playing,
       masterSeconds: audioEngine.getTransportSeconds(), masterPlaying: p.playing,
       timeSignature: readProjectTimeSignature(),
-    }, mapTempoNow()));
+    };
+    const plan = planSync(fromDeck ? { ...base, ...fromDeck } : syncInputFromTempo(base, mapTempoNow()));
     if (!plan) return;
     audioEngine.deckSetRate(p.side, plan.rate);
     if (plan.seekTo !== null) audioEngine.deckSeek(p.side, plan.seekTo);
@@ -384,7 +421,7 @@ function useDeckHandlers(p: DeckControllerProps) {
   const autoLoopBeats = (n: number) => {
     if (clock) putLoop(autoLoop(deckPlayer.getPosition(), n, clock, deckPlayer.getState().duration) ?? s.loop);
   };
-  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, toggleScratch, trackBpm, clock, grid };
+  return { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, master, autoLoopBeats, handlers, toggleScratch, trackBpm, clock, grid };
 }
 
 /* Deck-Status (gebunden/läuft/Sekunde) für die Anzeige: der Player hat nur
@@ -447,12 +484,24 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
   const loadedTitle = titles[s.ch]?.name;
   const deckTrack = tracks[s.ch];
   const [deckReady, setDeckReady] = useState(() => deckPlayer.hasVoice());
+  // E3: stoppt das Master-Deck und läuft das andere, wird das andere Master
+  // (wie Pioneer). Nur der Halter schreibt; Prüfung bei jeder Deck-Meldung.
+  const masterCheck = useRef<() => void>(() => {});
+  useEffect(() => {
+    masterCheck.current = () => {
+      if (p.disabled || !p.setMasterDeck || p.masterDeck !== p.side) return;
+      const isPlaying = (d: DeckId) => { const pl = audioEngine.getDeckPlayer(d); return pl.hasVoice() && pl.getState().playing; };
+      const next = masterAfterStop(p.masterDeck, { L: isPlaying('L'), R: isPlaying('R') });
+      if (next !== p.masterDeck) p.setMasterDeck(next);
+    };
+  });
   useEffect(() => {
     // Zuerst abonnieren, dann binden: Binden/Trennen meldet sich hierüber.
     const side = p.side;
     deckPlayer.setPositionChangeCallback(() => {
       setDeckReady(deckPlayer.hasVoice());
       deckListeners[side].forEach((fn) => fn());
+      masterCheck.current();
     });
     return () => deckPlayer.setPositionChangeCallback(() => {});
   }, [deckPlayer, p.side]);
@@ -542,7 +591,8 @@ function CdjSkin(p: DeckControllerProps) {
   const secs = deckReady ? deckSec : audioEngine.getTransportSeconds();
 
   // Tasten, Tastatur und MIDI teilen dieselben halter-geprüften Handler.
-  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, autoLoopBeats, handlers, toggleScratch, trackBpm, clock } = useDeckHandlers(p);
+  const { putLoop, runCue, hotCue, reloop, halve, double, recall, playPause, sync, master, autoLoopBeats, handlers, toggleScratch, trackBpm, clock } = useDeckHandlers(p);
+  const isMaster = p.masterDeck === p.side;
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, deckState.rate) : 0;
 
 
@@ -550,7 +600,7 @@ function CdjSkin(p: DeckControllerProps) {
     <>
       {/* Bildschirm und Info */}
       <div className="am-screen am-cdjscreen">
-        <div className="am-ttl"><span>{s.ch + 1} · {title}</span><span>{shownPlaying ? '▶' : '■'}</span></div>
+        <div className="am-ttl"><span>{s.ch + 1} · {title}</span><span>{isMaster ? <b data-testid={`deck-master-${p.side}`} style={{ color: '#fb923c', marginRight: 6 }}>MASTER</b> : null}{shownPlaying ? '▶' : '■'}</span></div>
         <ScopeStrip color={color} playing={shownPlaying} height={54} />
         <div className="am-cdjinfo">
           <div><span>PLAYER</span><b>{s.ch + 1}</b></div>
@@ -623,8 +673,10 @@ function CdjSkin(p: DeckControllerProps) {
             // E2: Tempo-Fader stellt nur die Deck-Rate, nie die globale BPM
             onChange={(e) => handlers.tempo(Number(e.target.value))} />
         </div>
-        <button type="button" className="am-cdjround am-sync" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`}
+        <button type="button" className="am-cdjround am-sync" disabled={disabled} title={syncTitle(p)}
           onClick={sync}>SYNC</button>
+        <button type="button" className={`am-cdjround am-sync${isMaster ? ' am-on' : ''}`} disabled={disabled} aria-pressed={isMaster}
+          data-testid={`deck-master-btn-${p.side}`} title="MASTER: dieses Deck ist Tempo-Master (SYNC des anderen Decks folgt ihm)" onClick={master}>MASTER</button>
       </div>
       
       {/* Track-Auswahl */}
@@ -648,7 +700,8 @@ function PadsSkin(p: DeckControllerProps) {
     window.setTimeout(() => setHit(-1), 120);
   };
   // Deck-Steuerung über dieselben halter-geprüften Handler wie der CDJ-Skin.
-  const { putLoop, hotCue, reloop, halve, double, recall, sync, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const { putLoop, hotCue, reloop, halve, double, recall, sync, master, autoLoopBeats, handlers, trackBpm, clock } = useDeckHandlers(p);
+  const isMaster = p.masterDeck === p.side;
   const { ready: deckReady } = useDeckStatus(p.side);
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const shownDeckBpm = trackBpm ? deckBpm(trackBpm, rateFromPitch(s.pitch)) : 0;
@@ -660,7 +713,7 @@ function PadsSkin(p: DeckControllerProps) {
   return (
     <>
       <div className="am-screen am-padscreen">
-        <div className="am-ttl"><span>PAD · {page.name} → Kanal {page.ch + 1}</span><span>{CHANNEL_NAMES[page.ch]}</span></div>
+        <div className="am-ttl"><span>PAD · {page.name} → Kanal {page.ch + 1}</span><span>{isMaster ? <b data-testid={`pad-master-${p.side}`} style={{ color: '#fb923c', marginRight: 6 }}>MASTER</b> : null}{CHANNEL_NAMES[page.ch]}</span></div>
         <div className="am-padgrid">
           {page.labels.map((l, k) => <span key={k} style={{ color: PADCOL[k] }}>{l}</span>)}
         </div>
@@ -704,7 +757,9 @@ function PadsSkin(p: DeckControllerProps) {
         ))}
         <button type="button" disabled={disabled || !deckReady || !loopSet} title="Loop halbieren (min. 1/32 Beat)" onClick={halve}>½</button>
         <button type="button" disabled={disabled || !deckReady || !loopSet} title="Loop verdoppeln (bis Titelende)" onClick={double}>×2</button>
-        <button type="button" disabled={disabled} title={`SYNC: Deck auf ${bpm.toFixed(1)} BPM`} onClick={sync}>SYNC</button>
+        <button type="button" disabled={disabled} title={syncTitle(p)} onClick={sync}>SYNC</button>
+        <button type="button" disabled={disabled} className={isMaster ? 'am-on' : ''} aria-pressed={isMaster}
+          data-testid={`pad-master-btn-${p.side}`} title="MASTER: dieses Deck ist Tempo-Master" onClick={master}>MST</button>
       </div>
       {/* Gespeicherte Loops (G1) wie im CDJ-Skin: Session-Liste, nur Mixer-Halter */}
       <div className="am-hotcues am-loops" aria-label="Gespeicherte Loops (Pads)">

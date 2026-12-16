@@ -11,7 +11,7 @@ function deck(position: number) {
   const session: { loop: SessionLoop | null; quant: boolean } = { loop: null, quant: false };
   const set = vi.fn((patch: Partial<typeof session>) => Object.assign(session, patch));
   const h: DeckActionHandlers = {
-    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(), playPause: vi.fn(), keyLock: vi.fn(), slip: vi.fn(), jogTouch: vi.fn(), jog: vi.fn(),
+    hotCue: vi.fn(), reloop: vi.fn(), loopHalve: vi.fn(), loopDouble: vi.fn(), cue: vi.fn(), beatJump: vi.fn(), tempo: vi.fn(), playPause: vi.fn(), keyLock: vi.fn(), slip: vi.fn(), master: vi.fn(), jogTouch: vi.fn(), jog: vi.fn(),
     loopIn: () => set({ loop: loopIn(session.loop, position) }),
     loopOut: () => { if (session.loop) set({ loop: loopOut(session.loop, position) }); },
     toggleQuantize: () => set({ quant: !session.quant }),

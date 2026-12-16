@@ -27,6 +27,8 @@ export interface DeckActionHandlers {
   keyLock: (on: boolean) => void;
   /** G3: Slip-Mode des Decks (Session-Feld `slip`). */
   slip: (on: boolean) => void;
+  /** E3: MASTER-Taste (Session-Feld `deckMaster`). */
+  master: () => void;
   /** E4/G3: Jog oben berührt/losgelassen (Scratch nur im Scratch-Modus). */
   jogTouch: (on: boolean) => void;
   /** E4: Jog-Bewegung 0..1 (Mitte 0,5). */
@@ -60,6 +62,7 @@ export function runDeckAction(a: ShortcutAction, side: DeckSide, disabled: boole
     case 'play': h.playPause(); return true;
     case 'keyLock': h.keyLock(a.on); return true;
     case 'slip': h.slip(a.on); return true;
+    case 'master': h.master(); return true;
     case 'jogTouch': h.jogTouch(a.on); return true;
     case 'jog':
       if (!Number.isFinite(a.value)) return false;

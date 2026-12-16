@@ -34,6 +34,8 @@ export type ShortcutAction =
   | { kind: 'play'; side: DeckSide }
   | { kind: 'keyLock'; side: DeckSide; on: boolean }
   | { kind: 'slip'; side: DeckSide; on: boolean }
+  /** E3: MASTER-Taste (Tempo-Master-Deck, Mixer-Session). */
+  | { kind: 'master'; side: DeckSide }
   /** E4/G3: Jog-Teller oben berührt (Scratch, wenn Scratch-Modus an). */
   | { kind: 'jogTouch'; side: DeckSide; on: boolean }
   /** E4: Jog-Bewegung 0..1 (Mitte 0,5): Scratch-Rate bei Berührung, sonst Nudge. */

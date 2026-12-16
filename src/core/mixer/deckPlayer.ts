@@ -626,43 +626,6 @@ export class DeckPlayer {
     this.state.trackNote = note;
   }
 
-  /** Speichert den aktuellen Zustand für Session-Persistenz. */
-  serialize(): Omit<DeckState, 'buffer'> & { bufferBase64?: string } {
-    return {
-      trackType: this.state.trackType,
-      position: this.state.position,
-      duration: this.state.duration,
-      rate: this.state.rate,
-      playing: this.state.playing,
-      cuePoint: this.state.cuePoint,
-      hotCues: this.state.hotCues,
-      loops: this.state.loops,
-      currentLoop: this.state.currentLoop,
-      slipMode: this.state.slipMode,
-      keyLock: this.state.keyLock,
-      trackKey: this.state.trackKey,
-      trackNote: this.state.trackNote,
-      trackBpm: this.state.trackBpm,
-    };
-  }
-
-  /** Lädt Zustand aus Session. */
-  deserialize(data: ReturnType<DeckPlayer['serialize']>): void {
-    this.state.position = data.position ?? 0;
-    this.state.duration = data.duration ?? 0;
-    this.state.rate = clampRate(data.rate ?? 1);
-    this.state.cuePoint = data.cuePoint ?? 0;
-    this.state.hotCues = data.hotCues ?? [];
-    this.state.loops = data.loops ?? [];
-    this.state.currentLoop = data.currentLoop ?? null;
-    this.state.slipMode = data.slipMode ?? false;
-    this.state.keyLock = data.keyLock ?? false;
-    this.voice?.setKeyLock(this.state.keyLock);
-    this.state.trackKey = data.trackKey;
-    this.state.trackNote = data.trackNote;
-    this.state.trackBpm = data.trackBpm;
-  }
-
   /** Callbacks für UI-Updates. */
   setPositionChangeCallback(callback: (pos: number) => void): void {
     this.onPositionChangeCb = callback;
