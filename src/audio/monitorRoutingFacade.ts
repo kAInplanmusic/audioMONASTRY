@@ -65,6 +65,8 @@ export class MonitorRoutingState {
    */
   private localGain = 1;
   private privateMain = false;
+  /** TODO G7: DJ-Cue auf eigenem Kopfhörergerät (nur Arbeitsspeicher, nur Mixer-Halter wirksam). */
+  private cueDevice: { mix: number; gain: number } | null = null;
 
   constructor(private readonly deps: MonitorRoutingDeps) {}
 
@@ -166,6 +168,17 @@ export class MonitorRoutingState {
     if (!active) this.pfl.clear();
     this.applyPlan();
   }
+  /**
+   * TODO G7: DJ-Cue getrennt auf das Kopfhörergerät (Pioneer-Logik). `null` =
+   * Cue wie bisher im Monitor-Mix. `mix` 0 = nur Cue, 1 = nur Main; `gain` =
+   * Kopfhörerpegel. Wirkt nur für den Mixer-Halter; privat, kein Weg ins Main.
+   */
+  setCueDevice(cfg: { mix: number; gain: number } | null): void {
+    if (cfg && (!Number.isFinite(cfg.mix) || !Number.isFinite(cfg.gain))) return;
+    this.cueDevice = cfg ? { mix: Math.max(0, Math.min(1, cfg.mix)), gain: Math.max(0, Math.min(1, cfg.gain)) } : null;
+    this.applyPlan();
+  }
+  getCueDevice(): { mix: number; gain: number } | null { return this.cueDevice ? { ...this.cueDevice } : null; }
   /** Remote private Main is local monitoring only; never reconnect it to Main. */
   setPrivateMainPresent(present: boolean): void { this.privateMain = present; this.applyPlan(); }
   isMainHolderActive(): boolean { return this.mainHolderActive; }
@@ -192,14 +205,19 @@ export class MonitorRoutingState {
     const pflMix: Partial<Record<TrackType, number>> = Object.fromEntries(CUE_TRACKS.map(t => [t, 0]));
     if (this.pfl.size > 0) this.pfl.forEach((t) => { pflMix[t] = 1; });
 
-    this.policy = planMonitorRouting({
+    const separateCue = this.cueDevice !== null && this.mainHolderActive;
+    this.policy = separateCue
+      // TODO G7: Booth/Monitor hört nur Main; der Cue-Bus (nur PFL-Kanäle) geht
+      // ausschließlich auf den Kopfhörerausgang.
+      ? { ...planMonitorRouting({ source: 'MAIN', mon: req.mon, baseMix: pflMix, cueLevel: 1 }), headphoneCue: { ...this.cueDevice! } }
+      : planMonitorRouting({
       source: this.pfl.size > 0 && this.mainHolderActive ? 'MIX' : req.source,
       mon: req.mon,
       track: this.pfl.size > 0 ? undefined : req.track,
       tracks: this.pfl.size > 0 ? undefined : req.tracks,
       baseMix: this.pfl.size > 0 ? pflMix : (this.trackGain[req.mon] ?? {}),
       cueLevel: this.pfl.size > 0 ? 1 : (this.levels[req.mon] ?? 1),
-    });
+      });
     // UI-2026-11-06-003: lokaler Hörpegel gehört in JEDEN publizierten Plan –
     // sonst würde die nächste Routing-Änderung (Quelle/PFL) den Regler
     // zurücksetzen. Der wirksame MAIN-Abhörpegel ist Policy × Regler; der
@@ -244,5 +262,6 @@ export class MonitorRoutingState {
     };
     this.pfl.clear();
     this.privateMain = false;
+    this.cueDevice = null;
   }
 }

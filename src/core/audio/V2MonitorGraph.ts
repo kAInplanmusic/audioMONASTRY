@@ -26,6 +26,7 @@
  * zu verändern. Die Klasse enthält keine WebAudio-/AudioWorklet-API.
  */
 import { AudioGraph } from './AudioGraph';
+import { HeadphoneCueMixer } from './headphoneCueMix';
 import { BaseNode, GainNode, MasterSumNode, SourceNode, StereoPanNode, StereoSumNode } from './nodes/basicNodes';
 import {
   DspFilterNode,
@@ -83,6 +84,8 @@ export interface V2MonitorRenderResult {
   cue: Float32Array[] | null;
   /** Lokaler Monitor-Ausgang (MAIN, Cue/MON oder MIX). */
   monitor: Float32Array[] | null;
+  /** TODO G7: privater DJ-Kopfhörerausgang (Cue/Mix), still ohne `headphoneCue`. */
+  headphone: Float32Array[] | null;
 }
 
 const SILENCE = (len: number): Float32Array => new Float32Array(len);
@@ -200,11 +203,14 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
    * RT-AUDIT-P0-002: EIN Ergebnisobjekt für alle `render()`-Aufrufe (vorher ein
    * neues Objekt pro Block). Der Aufrufer liest es bis zum nächsten Render.
    */
-  private readonly renderResult: V2MonitorRenderResult = { main: null, cue: null, monitor: null };
+  private readonly renderResult: V2MonitorRenderResult = { main: null, cue: null, monitor: null, headphone: null };
+  /** TODO G7: zweiter Ausgang (DJ-Kopfhörer) – liest nur fertige Puffer, ändert MAIN/Monitor nicht. */
+  readonly headphoneMixer: HeadphoneCueMixer;
 
   constructor(sampleRate = 48000, blockSize = 128) {
     super();
     this.routingPlan = defaultMonitorPlan('MON1');
+    this.headphoneMixer = new HeadphoneCueMixer(blockSize);
     // Vorletzter Eingang der Summe = FX-Return, letzter = Spatial-Return (beide `null`, solange aus).
     this.mainBus = new MasterSumNode('main:sum', V2_CHANNELS.length + 2);
     this.spatialSendReturn = new SpatialSendReturnNode('main:spatial-send-return', V2_CHANNELS.length);
@@ -581,7 +587,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
       const v = plan.cueTracks?.[track];
       if (v !== undefined && !Number.isFinite(v)) return;
     }
+    if (plan.headphoneCue && (!Number.isFinite(plan.headphoneCue.mix) || !Number.isFinite(plan.headphoneCue.gain))) return;
     this.routingPlan = plan;
+    this.headphoneMixer.setTarget(plan.headphoneCue);
     // `GainNode.gain` ist ein AudioParameter mit 10-ms-Glättung (One-Pole in
     // `AudioParameter.nextSmoothed`) – der Regler springt nicht, er rampt.
     this.mainMonitorGainNode.gain.setValue(plan.mainMonitorGain);
@@ -605,6 +613,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     result.main = this.masterMastering.outputs[0].buffer ?? this.mainBus.outputs[0].buffer;
     result.cue = this.cueBus.outputs[0].buffer;
     result.monitor = this.monitorBus.outputs[0].buffer;
+    // TODO G7: Kopfhörer = Cue nach PDC (phasengleich zu Main) × Main nach A/B-Stufe.
+    const length = result.monitor?.[0]?.length ?? ctx.bufferSize;
+    result.headphone = this.headphoneMixer.render(this.cuePdc.outputs[0].buffer, this.masterCompare.outputs[0].buffer, length);
     return result;
   }
 
@@ -626,6 +637,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   private syncCuePdc(sampleRate: number, time = 0): void {
     this.masterCompare.setDelayFrames(masteringLookaheadSamples(sampleRate));
     this.cuePdc.setDelayFrames(masteringLookaheadSamples(sampleRate) + this.masterDsp.latencySamplesAt(time));
+  }
+
+  /** TODO G7: Kopfhörerblock des letzten `render()` (`null` vor dem ersten Render). */
+  get headphoneOutput(): Float32Array[] | null {
+    return this.renderResult.headphone;
   }
 
   /** Kompatibler Ein-Ausgangs-Render für V2SinkEngine: lokaler Monitor-Ausgang. */
@@ -662,6 +678,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterFx.wet.setValue(0);
     this.masterDynamics.setEnabled(false);
     this.routingPlan = defaultMonitorPlan('MON1');
+    this.headphoneMixer.setTarget(null);
     this.mainMonitorGainNode.gain.setValue(this.routingPlan.mainMonitorGain);
     this.cueMonitorGainNode.gain.setValue(this.routingPlan.cueGain);
     for (const track of V2_CHANNELS) {

@@ -2162,6 +2162,11 @@ class AudioEngine {
     this.monitor.setChannelPfl(track, active);
   }
 
+  /** TODO G7: DJ-Cue getrennt auf Kopfhörerausgang (nur Mixer-Halter wirksam, nur Arbeitsspeicher). */
+  public setCueDevice(cfg: { mix: number; gain: number } | null): void {
+    this.monitor.setCueDevice(cfg);
+  }
+
   /** Liefert die aktuell vorgehörten Kanäle (leer = kein PFL aktiv). */
   public getPflTracks(): TrackType[] {
     return this.monitor.getPflTracks();

@@ -59,6 +59,13 @@ export interface MonitorRoutingPlan {
   localMonitorGain?: number;
   /** Effektive Cue-Matrix (0..2 je Kanal) für den lokalen Cue-Bus. */
   cueTracks: Record<TrackType, number>;
+  /**
+   * TODO G7: getrennter DJ-Kopfhörerausgang (nur Mixer-Halter, privat).
+   * Gesetzt = der Cue-Bus geht als eigener Ausgang auf das Kopfhörergerät:
+   * `mix` 0 = nur Cue, 1 = nur Main (Pioneer-Cue/Mix), `gain` = Kopfhörerpegel.
+   * Fehlt das Feld, gibt es keinen Kopfhörerausgang (Ausgang 2 still).
+   */
+  headphoneCue?: { mix: number; gain: number };
 }
 
 const clampMix = (value: unknown): number =>

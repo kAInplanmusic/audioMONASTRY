@@ -100,7 +100,8 @@ const TEMPO_MAP_DEFAULT_KEY = '[]|';
 function monitorPlanKey(plan: MonitorRoutingPlan): string {
   const cue = plan.cueTracks as unknown as Record<string, number> | undefined;
   const cueKey = cue ? Object.keys(cue).sort().map((k) => `${k}=${cue[k]}`).join(',') : '';
-  return `${plan.source}|${plan.mon}|${plan.soloTrack ?? ''}|${plan.mainMonitorGain}|${plan.cueGain}|${cueKey}`;
+  const hp = plan.headphoneCue ? `${plan.headphoneCue.mix}/${plan.headphoneCue.gain}` : '-';
+  return `${plan.source}|${plan.mon}|${plan.soloTrack ?? ''}|${plan.mainMonitorGain}|${plan.cueGain}|${cueKey}|${hp}`;
 }
 
 const V2_SINK_PROCESSOR_NAME = 'v2-sink-processor';
@@ -204,6 +205,8 @@ export class V2LiveSink {
   private outputLayoutId = 'stereo';
   /** Optional LOCAL monitor post-insert entry, never a shared master or remote stream. */
   private localMonitorInsert: AudioNode | null = null;
+  /** TODO G7: Ziel des privaten DJ-Kopfhörerausgangs (Worklet-Ausgang 1). */
+  private cueOutputTarget: AudioNode | null = null;
   /** RT-AUDIT-P0-007: Fehler-Callback; kann jederzeit gesetzt werden. */
   onFault: ((info: V2SinkFaultInfo) => void) | null;
   /** IDEA-2026-10-07-A-F1: Transport-Start-Callback; kann jederzeit gesetzt werden. */
@@ -360,6 +363,30 @@ export class V2LiveSink {
     return true;
   }
 
+  /**
+   * TODO G7: privaten DJ-Kopfhörerausgang (Worklet-Ausgang 1) an ein Ziel im
+   * selben AudioContext legen (z. B. MediaStreamDestination des gewählten
+   * Geräts). `null` trennt. Ausgang 0 (Monitor/Main) wird nicht berührt.
+   */
+  setCueOutput(target: AudioNode | null): boolean {
+    if (target && this.context && target.context !== this.context) return false;
+    if (this.node && this.cueOutputTarget) {
+      try { this.node.disconnect(this.cueOutputTarget, 1); } catch { /* bereits getrennt */ }
+    }
+    this.cueOutputTarget = null;
+    if (!target) return true;
+    if (!this.node) return false;
+    try {
+      this.node.connect(target, 1);
+    } catch {
+      return false;
+    }
+    this.cueOutputTarget = target;
+    return true;
+  }
+
+  get hasCueOutput(): boolean { return this.cueOutputTarget !== null; }
+
   /** AUDIO-P0-002: Zusätzlichen Abgriff (z. B. MediaStreamDestination) am V2-Ausgang anbinden. */
   connectExtra(dest: AudioNode): boolean {
     if (!this.node || !dest || typeof dest.connect !== 'function') return false;
@@ -401,14 +428,19 @@ export class V2LiveSink {
     try {
       const node = new AudioWorkletNode(ctx, V2_SINK_PROCESSOR_NAME, {
         numberOfInputs: 0,
-        numberOfOutputs: 1,
-        outputChannelCount: [Math.max(2, Math.min(24, v2OutputChannelCount(this.outputLayoutId)))],
+        // TODO G7: Ausgang 1 = privater DJ-Kopfhörer (Stereo). Unverbunden
+        // bleibt er still; Ausgang 0 (Monitor) ist davon unberührt.
+        numberOfOutputs: 2,
+        outputChannelCount: [Math.max(2, Math.min(24, v2OutputChannelCount(this.outputLayoutId))), 2],
       });
       this.attachFaultListeners(node);
       // A stale insert from another AudioContext is never reattached.
       if (this.localMonitorInsert && this.localMonitorInsert.context !== ctx)
         this.localMonitorInsert = null;
       node.connect(this.localMonitorInsert ?? ctx.destination);
+      if (this.cueOutputTarget && this.cueOutputTarget.context === ctx) {
+        try { node.connect(this.cueOutputTarget, 1); } catch { this.cueOutputTarget = null; }
+      } else this.cueOutputTarget = null;
       this.context = ctx;
       this.node = node;
       // TODO J5: ein neuer Prozessor kennt den alten Stem-Ring nicht – Aufnahme endet.

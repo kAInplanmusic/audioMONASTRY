@@ -816,6 +816,11 @@ export class V2SinkEngine {
     this.studio.applyMonitorPlan(plan);
   }
 
+  /** TODO G7: privater DJ-Kopfhörerblock des letzten Renders (zweiter Worklet-Ausgang). */
+  getHeadphoneOutput(): Float32Array[] | null {
+    return this.studio.headphoneOutput;
+  }
+
   /** Aktueller Monitor-Plan des V2-Graphs (für Sync/Diagnose). */
   getMonitorRouting(): MonitorRoutingPlan {
     return this.studio.monitorPlan;

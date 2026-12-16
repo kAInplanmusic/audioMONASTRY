@@ -1022,6 +1022,20 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     for (let ch = channels; ch < output.length; ch++) {
       output[ch].fill(0);
     }
+    // TODO G7: zweiter Ausgang = privater DJ-Kopfhörer (Cue/Mix). Ausgang 0
+    // bleibt unverändert; ohne Freigabe liefert der Mixer Stille.
+    const hpOut = outputs[1];
+    if (hpOut && hpOut.length > 0) {
+      const hp = this.engine.getHeadphoneOutput();
+      for (let ch = 0; ch < hpOut.length; ch++) {
+        const dst = hpOut[ch];
+        const src = hp ? (hp[ch] ?? hp[0]) : null;
+        if (!src) { dst.fill(0); continue; }
+        const n = dst.length < src.length ? dst.length : src.length;
+        for (let i = 0; i < n; i++) dst[i] = src[i];
+        if (n < dst.length) dst.fill(0, n);
+      }
+    }
     this.recordCpu(startedAt, gapQuanta);
     // RT-AUDIT-P0-005: Metering auf den hörbaren MAIN-Ausgang. SAB einmal per
     // `meter-sab` übergeben (nicht im Konstruktor, s. Hinweis dort).
