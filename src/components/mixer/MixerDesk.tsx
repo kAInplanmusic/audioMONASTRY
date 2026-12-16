@@ -281,7 +281,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = restoreState({ desk });
     sRef.current = next;
     setS(next);
-    if (webRTCManager.isMainOutOwner) { pushAll(next, stoppedRef.current); audioEngine.setMasterVolume(next.master); }
+    if (webRTCManager.isMainOutOwner) pushAll(next, stoppedRef.current);
   }, { section: 'desk' });
 
   // Halterwechsel, Transport, Tempo und ▶/■ der Plugins im UI-Takt nachziehen.
@@ -294,7 +294,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
         sRef.current = restored;
         setS(restored);
         pushAll(restored, stoppedRef.current);
-        audioEngine.setMasterVolume(restored.master);
       }
       // COLLAB-P1-005: verlorenes main-out-update nachziehen. Das Event ist
       // einmalig und kein Snapshot traegt masterVolume (server/realtime.ts:
@@ -430,8 +429,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
     });
   };
   const applyMaster = (v: number) => {
+    // TODO 3.5: nur Session-Pult; Monitor folgt über useMonitorDeskMaster.
     update((prev) => ({ ...prev, master: v }));
-    audioEngine.setMasterVolume(v);
     webRTCManager.sendMainOutUpdate('masterVolume', v);
   };
 

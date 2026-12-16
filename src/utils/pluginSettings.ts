@@ -3,7 +3,8 @@ import { preserveAutomationSettings } from '../core/automation/automationSession
 import { webRTCManager } from './WebRTCManager';
 import { storageGetJson } from './storage';
 import { PluginSettingsStore, type PluginSettings } from '../core/session/pluginSettingsSync';
-import { emitPluginSettings, subscribedPluginIds } from './pluginSettingsEvents';
+import { emitLocalPluginWrite, emitPluginSettings, subscribedPluginIds } from './pluginSettingsEvents';
+import { setMasterLevelWriter } from '../core/session/masterLevelSession';
 import {
   buildPluginPresetFile,
   importPluginPresetText,
@@ -92,7 +93,24 @@ export function writePluginSettings(pluginId: string, settings: object, opts: Pl
   const previous = store.read<PluginSettings>(pluginId);
   const next = opts.section ? settings : preserveAutomationSettings(preserveMainSettings(pluginId, settings, previous), previous);
   store.write(pluginId, next as PluginSettings, opts.section);
+  emitLocalPluginWrite(pluginId);
 }
+
+/**
+ * TODO 3.5: Master-Lautstärke aus einer Quelle – Pult-Master (`mixer.desk.master`) und
+ * masterMONK-Gain (`master.backendMain.gain`) landen nur im Session-Stand (Store prüft
+ * Halter/Delegation). `masterVolumeDb` wird dabei durch `gain` ersetzt (eine Einstellung).
+ */
+setMasterLevelWriter({
+  deskMaster(level) {
+    const desk = store.read<PluginSettings>('mixer', 'desk') ?? {};
+    writePluginSettings('mixer', { ...desk, master: level }, { section: 'desk' });
+  },
+  masterGain(gain) {
+    const { masterVolumeDb: _legacy, ...rest } = store.read<PluginSettings>('master', 'backendMain') ?? {};
+    writePluginSettings('master', { ...rest, gain }, { section: 'backendMain' });
+  },
+});
 
 export function flushPluginSettings(pluginId: string): void {
   store.flush(pluginId);

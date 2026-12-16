@@ -17,6 +17,7 @@ import { performanceMonitor, PerformanceSnapshot } from '../utils/PerformanceMon
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
+import { DSP_TERMINAL_SECTION, dspTerminalSettings } from '../core/session/dspSettingsSections';
 import { AmCard, AmKnob, AmToggle } from './am/amUi';
 
 const DEFAULT_AUTO_PARAMS = { cutoff: 1200, resonance: 0.4, modIndex: 5, gain: 0.8, lfoRate: 0, lfoDepth: 0 };
@@ -78,7 +79,8 @@ export const DSPTerminal = React.memo(function DSPTerminal() {
   const { lockStatus } = usePluginState('dsp', 'PRO');
   const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   // Beständige Plugins: Einstiegsstand = letzter Stand in der Session.
-  const [saved] = useState(() => readPluginSettings<DspSettings>('dsp'));
+  // H1–H4: eigener Abschnitt `dsp.terminal` (alter Top-Level-Stand wird übernommen).
+  const [saved] = useState(() => dspTerminalSettings(readPluginSettings('dsp')) as DspSettings | null);
   const [power, setPower] = useState(typeof saved?.power === 'boolean' ? saved.power : true);
   // Worklet-Automation (Task 1/3): sichtbare Regler + aktive Stimmen.
   const [autoParams, setAutoParams] = useState(() => mergeKnown(DEFAULT_AUTO_PARAMS, saved?.autoParams));
@@ -153,7 +155,8 @@ export const DSPTerminal = React.memo(function DSPTerminal() {
   const appliedRef = useRef<string | null>(null);
   const liveRef = useRef({ power, autoParams, dynamics, engine });
   liveRef.current = { power, autoParams, dynamics, engine };
-  useLivePluginSettings<DspSettings>('dsp', (raw) => {
+  useLivePluginSettings<Record<string, unknown>>('dsp', (full) => {
+    const raw = (dspTerminalSettings(full) ?? {}) as DspSettings;
     const cur = liveRef.current;
     const next = {
       power: typeof raw.power === 'boolean' ? raw.power : true,
@@ -161,7 +164,9 @@ export const DSPTerminal = React.memo(function DSPTerminal() {
       dynamics: mergeKnown(DEFAULT_DYNAMICS, raw.dynamics),
       engine: mergeKnown(DEFAULT_ENGINE, raw.engine),
     };
-    appliedRef.current = JSON.stringify(next);
+    const json = JSON.stringify(next);
+    if (json === appliedRef.current) return;
+    appliedRef.current = json;
     try {
       (Object.keys(next.autoParams) as AutoParam[]).forEach((k) => {
         if (next.autoParams[k] !== cur.autoParams[k]) audioEngine.automateItSynthParam(k, next.autoParams[k], 0.02);
@@ -180,7 +185,7 @@ export const DSPTerminal = React.memo(function DSPTerminal() {
     const settings = { power, autoParams, dynamics, engine };
     if (JSON.stringify(settings) === appliedRef.current) return;
     appliedRef.current = null;
-    writePluginSettings('dsp', settings);
+    writePluginSettings('dsp', settings, { section: DSP_TERMINAL_SECTION });
   }, [power, autoParams, dynamics, engine]);
 
   const handleAutomate = (param: AutoParam, value: number, rampTime = 0.02) => {

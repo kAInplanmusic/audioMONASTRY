@@ -23,10 +23,11 @@
  *   Gate (kein Gate-Knoten im Master-Pfad) · Tilt-EQ (liegt im masterMONK als
  *   12-Band-Klangbild) · Attack/Release/Knee des Kompressors.
  */
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
+import { DSP_RACK_SECTION, dspRackSettings } from '../../core/session/dspSettingsSections';
 import { AmCard, AmKnob, AmToggle, AmTabs, AmLed } from './amUi';
 
 type ModuleId = 'filter' | 'sat' | 'comp' | 'lim';
@@ -77,7 +78,9 @@ const DEFAULTS: DspState = {
   limCeiling: DEFAULT_LIMITER_CEILING_DB,
 };
 
-function restore(raw: Partial<DspState> | null = readPluginSettings<Partial<DspState>>('dsp')): DspState {
+// H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen), damit
+// DSPTerminal (`dsp.terminal`) und DspRack sich nicht gegenseitig überschreiben.
+function restore(raw: Partial<DspState> | null = dspRackSettings(readPluginSettings('dsp')) as Partial<DspState> | null): DspState {
   const ceiling = raw?.limCeiling;
   // The old 0.98 default was linear. A saved value in the dB control's
   // actual range remains valid, including 0 dB.
@@ -120,14 +123,21 @@ export const DspRack = React.memo(function DspRack() {
   }, []);
 
   // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
-  useLivePluginSettings<Partial<DspState>>('dsp', (raw) => {
-    const next = restore(raw);
+  const appliedRef = useRef<string | null>(null);
+  useLivePluginSettings<Record<string, unknown>>('dsp', (full) => {
+    const next = restore(dspRackSettings(full) as Partial<DspState> | null);
+    const json = JSON.stringify(next);
+    if (json === appliedRef.current) return;
+    appliedRef.current = json;
     applyToEngine(next);
     setState(next);
   });
 
   useEffect(() => {
-    writePluginSettings('dsp', state);
+    const json = JSON.stringify(state);
+    if (json === appliedRef.current) return;
+    appliedRef.current = json;
+    writePluginSettings('dsp', state, { section: DSP_RACK_SECTION });
   }, [state]);
 
   const patch = (p: Partial<DspState>) => {

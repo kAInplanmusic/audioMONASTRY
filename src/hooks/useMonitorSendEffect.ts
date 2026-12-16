@@ -3,6 +3,8 @@ import { mainProcessorActive, monitorSendEffectState, monitorSourceDspState, mon
 import { readPluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { subscribeLocalPluginWrite } from '../utils/pluginSettingsEvents';
+import { deskMasterLevel } from '../core/mixer/deskChannel';
 
 /**
  * TODO 2.1: lokaler V2-Monitor-Send folgt demselben Session-Stand wie der Backend-Main
@@ -82,9 +84,34 @@ export function useMonitorMasterLimiter(enabled: boolean, modes: Record<string, 
     };
     apply();
     const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'master') apply(); });
+    // Eigene Schreibvorgänge (Halter) kommen nicht als Server-Echo zurück.
+    const offLocal = subscribeLocalPluginWrite('master', apply);
     const offSession = webRTCManager.onSessionState(apply);
-    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offSession(); };
   }, [enabled, masterMode, owner, grant]);
+}
+
+/**
+ * TODO 3.5: Pult-Master-Fader (`mixer.desk.master`) im Monitor aus dem Session-Stand, wie
+ * Backend-Main (`mixerDeskParameters().masterLevel`, nur mit Mixer-Halter, sonst 1).
+ * Einzige Stelle, die die Monitor-Stufe setzt; nur lesend.
+ */
+export function useMonitorDeskMaster(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
+  const mode = modes.mixer;
+  const owner = locks.mixer?.active ? locks.mixer.lockedBy ?? null : null;
+  useEffect(() => {
+    if (!enabled) return;
+    const apply = () => {
+      const active = mainProcessorActive('mixer', mode, owner, false);
+      const desk = readPluginSettings<Record<string, unknown>>('mixer', { section: 'desk' });
+      audioEngine.setMasterVolume(active ? deskMasterLevel(desk?.master) : 1);
+    };
+    apply();
+    const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'mixer') apply(); });
+    const offLocal = subscribeLocalPluginWrite('mixer', apply);
+    const offSession = webRTCManager.onSessionState(apply);
+    return () => { offSettings(); offLocal(); offSession(); };
+  }, [enabled, mode, owner]);
 }
 
 /**

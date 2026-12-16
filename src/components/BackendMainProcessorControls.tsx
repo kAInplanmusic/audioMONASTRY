@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { readPluginSettings, writePluginSettings, flushPluginSettings } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
-import { subscribePluginSettings } from '../utils/pluginSettingsEvents';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { isMainProcessor, MAIN_SOURCE_IDS } from '../core/audio/backendMainProcessorSettings';
 
 type Values = Record<string, unknown>;
@@ -17,13 +17,13 @@ function saved(id: string): Values { return readPluginSettings<Values>(id, { sec
 export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId: string; disabled: boolean }) {
   const [values, setValues] = useState<Values>(() => saved(pluginId));
   const [selected, setSelected] = useState<string>('drop');
+  // H1–H4: live aus der Session (andere Halter, Automation, Undo/Redo) wie die übrigen
+  // Plugins; eigene Schreibvorgänge kommen nicht zurück (kein Echo).
+  useLivePluginSettings<Values>(pluginId, (next) => setValues(next), { section: 'backendMain' });
   useEffect(() => {
+    // Snapshot/Reset ohne `backendMain`-Abschnitt: auf den gespeicherten (leeren) Stand.
     const refresh = () => setValues(saved(pluginId));
-    const offSettings = webRTCManager.onPluginSettings(msg => { if (msg.pluginId === pluginId) refresh(); });
-    // J4: auch eigene Automations-Wiedergabe (lokal angewendet) anzeigen.
-    const offLocal = subscribePluginSettings(pluginId, refresh);
-    const offSession = webRTCManager.onSessionState(refresh);
-    return () => { offSettings(); offLocal(); offSession(); };
+    return webRTCManager.onSessionState(refresh);
   }, [pluginId]);
   // eqMONK hat keinen eigenen Main-Abschnitt: sein 12-Band-Terminal ist der Haupt-EQ (AGENTS.md #7).
   if (!isMainProcessor(pluginId) || pluginId === 'eq') return null;

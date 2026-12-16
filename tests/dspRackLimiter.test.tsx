@@ -39,9 +39,16 @@ describe('dspMONK limiter ceiling', () => {
       ceiling: 10 ** (expectedDb / 20),
       ratio: 20,
     }));
+    // H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen).
     expect(writePluginSettings).toHaveBeenLastCalledWith('dsp', expect.objectContaining({
       limCeiling: expectedDb,
       limOn: true,
-    }));
+    }), { section: 'rack' });
+  });
+
+  it('liest den neuen Abschnitt `rack` vor alten flachen Schlüsseln', () => {
+    readPluginSettings.mockReturnValue({ limOn: true, limCeiling: -3, rack: { limOn: true, limCeiling: -6 } });
+    render(<DspRack />);
+    expect(setMasteringParams).toHaveBeenLastCalledWith(expect.objectContaining({ ceiling: 10 ** (-6 / 20) }));
   });
 });
