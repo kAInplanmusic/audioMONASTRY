@@ -13,7 +13,7 @@
  * Ohne `AI_START_MODE` bleibt das bisherige Verhalten (Modus aus `AI_MODE`),
  * der Status meldet dann `startMode: null`.
  */
-import { getAiOperatingMode, setAiOperatingMode } from '../aiGate';
+import { getAiOperatingMode, setAiOperatingMode, type AiOperatingMode } from '../aiGate';
 import { gpuControlKey } from './gpuControl';
 import { aiLogger } from './aiLogger';
 
@@ -104,26 +104,64 @@ export async function applyAiStartMode(mode: AiStartMode, deps: AiStartDeps = {}
     return status;
   };
 
+  const check = await checkKeyAndCredit(deps);
+  if (!check.ok) return fail(check.message, check.creditUsd);
+
+  setAiOperatingMode('on-no-visuals', { source: 'start-mode' });
+  status = verifiedStatus(check.creditUsd);
+  return status;
+}
+
+type CreditCheck = { ok: true; creditUsd: number } | { ok: false; message: string; creditUsd: number | null };
+
+/** Gemeinsame Prüfung für Serverstart und spätere Umschaltung: Schlüssel + Mindestguthaben, fail-closed. */
+async function checkKeyAndCredit(deps: AiStartDeps): Promise<CreditCheck> {
   const key = (deps.apiKey ?? gpuControlKey)();
-  if (!key) return fail('AI on gesperrt: Vast-Schlüssel fehlt (VAST_API_KEY).');
+  if (!key) return { ok: false, creditUsd: null, message: 'AI on gesperrt: Vast-Schlüssel fehlt (VAST_API_KEY).' };
   const minCredit = deps.minCreditUsd ?? defaultMinCreditUsd();
   let account: VastAccountCheck;
   try {
     account = await (deps.checkAccount ?? fetchVastAccount)(key, deps.signal);
   } catch (error) {
-    return fail(`AI on gesperrt: Guthabenprüfung fehlgeschlagen (${(error as Error).message}).`);
+    return { ok: false, creditUsd: null, message: `AI on gesperrt: Guthabenprüfung fehlgeschlagen (${(error as Error).message}).` };
   }
   const credit = Number(account?.creditUsd);
-  if (!Number.isFinite(credit)) return fail('AI on gesperrt: Guthaben nicht lesbar.');
-  if (credit < minCredit) return fail(`AI on gesperrt: Guthaben ${credit.toFixed(2)} $ unter Mindestguthaben ${minCredit.toFixed(2)} $.`, credit);
+  if (!Number.isFinite(credit)) return { ok: false, creditUsd: null, message: 'AI on gesperrt: Guthaben nicht lesbar.' };
+  if (credit < minCredit) {
+    return { ok: false, creditUsd: credit, message: `AI on gesperrt: Guthaben ${credit.toFixed(2)} $ unter Mindestguthaben ${minCredit.toFixed(2)} $.` };
+  }
+  return { ok: true, creditUsd: credit };
+}
 
-  setAiOperatingMode('on-no-visuals', { source: 'start-mode' });
-  status = {
-    startMode: mode, aiOnVerified: true, countsAsGpuReady: false, health: 'ok',
+function verifiedStatus(credit: number): AiStartStatus {
+  return {
+    startMode: 'ai-on', aiOnVerified: true, countsAsGpuReady: false, health: 'ok',
     checkedAt: Date.now(), creditUsd: credit,
     message: `AI on: Schlüssel und Guthaben (${credit.toFixed(2)} $) geprüft; GPU-Bereitschaft meldet jede Rolle einzeln.`,
   };
-  return status;
+}
+
+const AI_ON_MODES: ReadonlySet<AiOperatingMode> = new Set(['on-no-visuals', 'on-with-visuals']);
+
+export type AiOnSwitchCheck = { allowed: true; checked: boolean } | { allowed: false; message: string };
+
+/**
+ * Spätere Umschaltung auf „AI on“ (`POST /api/ai/mode`): dieselbe Prüfung wie
+ * beim Start, sobald ein Startmodus aktiv ist (`AI_START_MODE` gesetzt oder
+ * angewandt). Geprüft wird nur der Übergang aus einem Nicht-AI-on-Modus (aus
+ * oder CPU-Fallback). Bei Ablehnung bleibt der bisherige Modus unverändert.
+ */
+export async function verifyAiOnSwitch(target: AiOperatingMode, deps: AiStartDeps = {}): Promise<AiOnSwitchCheck> {
+  if (!AI_ON_MODES.has(target) || AI_ON_MODES.has(getAiOperatingMode())) return { allowed: true, checked: false };
+  if (status.startMode === null && parseAiStartMode(env('AI_START_MODE')) === null) return { allowed: true, checked: false };
+  const check = await checkKeyAndCredit(deps);
+  if (!check.ok) {
+    status = { ...status, aiOnVerified: false, checkedAt: Date.now(), creditUsd: check.creditUsd, message: check.message };
+    aiLogger.warn('ai on switch refused', { message: check.message });
+    return { allowed: false, message: check.message };
+  }
+  status = verifiedStatus(check.creditUsd);
+  return { allowed: true, checked: true };
 }
 
 /** Serverstart: liest `AI_START_MODE`; ohne Angabe bleibt alles wie bisher. */

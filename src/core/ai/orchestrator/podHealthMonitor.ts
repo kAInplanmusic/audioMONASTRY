@@ -1,0 +1,193 @@
+/**
+ * audioMONASTRY · Health-Check der Pod-Rollen (TODO.md Abschnitt 4, 2.3)
+ * =======================================================================
+ * Prüft alle konfigurierten Pod-Rollen periodisch (`AI_POD_HEALTH_INTERVAL_S`,
+ * erlaubt 30–60 s, Standard 45 s) über `GET /ready` und `GET /models`.
+ *
+ *   * Ausfall: nach `AI_POD_HEALTH_FAILURES` (1–5, Standard 2) Fehlschlägen in
+ *     Folge wird die Rolle aus dem Router genommen (`isPodInRotation` → false;
+ *     VastProvider meldet sich dann für diese Rolle nicht verfügbar).
+ *   * Ersatz: der App-Server mietet NIE selbst (Key-Konzept 0.5: Miete nur im
+ *     Lifecycle-Weg `scripts/gpu-pods.py`/`vast-pods.py`). Er fordert den Ersatz
+ *     einmal je Ausfall über den Hook `requestReplacement` an (server.ts →
+ *     bestehende Alarmzustellung).
+ *   * Wiederaufnahme: erst wenn `/ready` = 200 UND `/models` die erwarteten
+ *     Modelle geladen meldet (ohne Erwartungsliste: mindestens ein geladenes
+ *     Modell). Ein einzelnes erfolgreiches `/ready` reicht nicht.
+ *
+ * Kein Audio-Pfad: läuft im Hintergrund-Timer (unref), Token nur im Header,
+ * Fehlermeldungen ohne URL/Token.
+ */
+import { aiLogger } from './aiLogger';
+import { fleetMode, podBaseUrl, podToken, POD_ROLE_IDS, type PodRoleId } from './podRouting';
+
+export interface PodHealthDeps {
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+  baseUrl?: (pod: PodRoleId) => string;
+  token?: () => string;
+  /** Erwartete geladene Modell-IDs je Rolle (null = mindestens ein geladenes Modell). */
+  expectedModels?: (pod: PodRoleId) => readonly string[] | null;
+  /** Ersatz anfordern (einmal je Ausfall). Mietet nicht selbst. */
+  requestReplacement?: (pod: PodRoleId, info: { reason: string; failures: number }) => void | Promise<void>;
+}
+
+interface PodHealthEntry {
+  inRotation: boolean;
+  consecutiveFailures: number;
+  lastCheckAt: number | null;
+  lastOkAt: number | null;
+  lastError: string | null;
+  removedAt: number | null;
+  replacementRequestedAt: number | null;
+}
+
+const entries = new Map<PodRoleId, PodHealthEntry>();
+let hooks: Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels'> = {};
+
+function env(name: string): string {
+  if (typeof process === 'undefined' || !process.env) return '';
+  return (process.env[name] ?? '').trim();
+}
+
+function entry(pod: PodRoleId): PodHealthEntry {
+  let e = entries.get(pod);
+  if (!e) {
+    e = { inRotation: true, consecutiveFailures: 0, lastCheckAt: null, lastOkAt: null, lastError: null, removedAt: null, replacementRequestedAt: null };
+    entries.set(pod, e);
+  }
+  return e;
+}
+
+/** Intervall in ms: `AI_POD_HEALTH_INTERVAL_S` auf 30–60 s begrenzt, Standard 45 s. */
+export function podHealthIntervalMs(): number {
+  const raw = Number(env('AI_POD_HEALTH_INTERVAL_S'));
+  if (!env('AI_POD_HEALTH_INTERVAL_S') || !Number.isFinite(raw)) return 45_000;
+  return Math.min(60, Math.max(30, raw)) * 1000;
+}
+
+/** Fehlschläge in Folge bis zur Herausnahme (1–5, Standard 2). */
+export function podHealthFailureThreshold(): number {
+  const raw = Number(env('AI_POD_HEALTH_FAILURES'));
+  if (!env('AI_POD_HEALTH_FAILURES') || !Number.isInteger(raw)) return 2;
+  return Math.min(5, Math.max(1, raw));
+}
+
+/** Darf der Router diese Rolle nutzen? Unbekannt/nie geprüft = ja. */
+export function isPodInRotation(pod: PodRoleId): boolean {
+  return entries.get(pod)?.inRotation ?? true;
+}
+
+export function setPodHealthHooks(next: Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels'>): void {
+  hooks = { ...next };
+}
+
+/** Eine Rolle prüfen: `/ready` 200 und `/models` mit den erwarteten geladenen Modellen. */
+export async function checkPodHealth(pod: PodRoleId, deps: PodHealthDeps = {}): Promise<{ ok: boolean; error: string | null }> {
+  const base = (deps.baseUrl ?? podBaseUrl)(pod);
+  const token = (deps.token ?? podToken)();
+  if (!base || !token) return { ok: false, error: 'nicht konfiguriert' };
+  const doFetch = deps.fetchImpl ?? fetch;
+  const headers = { Authorization: `Bearer ${token}` };
+  try {
+    const ready = await doFetch(`${base}/ready`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (ready.status !== 200) return { ok: false, error: `/ready HTTP ${ready.status}` };
+    const modelsResp = await doFetch(`${base}/models`, { headers, signal: AbortSignal.timeout(10_000) });
+    if (!modelsResp.ok) return { ok: false, error: `/models HTTP ${modelsResp.status}` };
+    const body = (await modelsResp.json()) as { models?: Array<{ id?: unknown; loaded?: unknown }> };
+    const loaded = new Set((Array.isArray(body?.models) ? body.models : []).filter((m) => m?.loaded === true).map((m) => String(m.id)));
+    const expected = (deps.expectedModels ?? hooks.expectedModels)?.(pod) ?? null;
+    if (expected ? expected.some((id) => !loaded.has(id)) : loaded.size === 0) {
+      return { ok: false, error: '/models: erwartete Modelle nicht geladen' };
+    }
+    return { ok: true, error: null };
+  } catch (error) {
+    const name = (error as Error)?.name === 'TimeoutError' ? 'Zeitüberschreitung' : 'nicht erreichbar';
+    return { ok: false, error: name };
+  }
+}
+
+export interface PodHealthTickReport {
+  checked: PodRoleId[];
+  removed: PodRoleId[];
+  readmitted: PodRoleId[];
+  replacementRequested: PodRoleId[];
+}
+
+/** Ein Prüfdurchlauf über alle konfigurierten Rollen. */
+export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHealthTickReport> {
+  const now = deps.now ?? Date.now;
+  const report: PodHealthTickReport = { checked: [], removed: [], readmitted: [], replacementRequested: [] };
+  const threshold = podHealthFailureThreshold();
+  const base = deps.baseUrl ?? podBaseUrl;
+  await Promise.all(POD_ROLE_IDS.filter((pod) => Boolean(base(pod))).map(async (pod) => {
+    report.checked.push(pod);
+    const result = await checkPodHealth(pod, deps);
+    const e = entry(pod);
+    e.lastCheckAt = now();
+    if (result.ok) {
+      e.consecutiveFailures = 0;
+      e.lastOkAt = e.lastCheckAt;
+      e.lastError = null;
+      if (!e.inRotation) {
+        Object.assign(e, { inRotation: true, removedAt: null, replacementRequestedAt: null });
+        report.readmitted.push(pod);
+        aiLogger.info('pod health: role readmitted after /ready + /models', { pod });
+      }
+      return;
+    }
+    e.consecutiveFailures += 1;
+    e.lastError = result.error;
+    if (e.inRotation && e.consecutiveFailures >= threshold) {
+      Object.assign(e, { inRotation: false, removedAt: e.lastCheckAt });
+      report.removed.push(pod);
+      aiLogger.warn('pod health: role removed from router', { pod, failures: e.consecutiveFailures, error: result.error });
+    }
+    if (!e.inRotation && e.replacementRequestedAt === null) {
+      e.replacementRequestedAt = e.lastCheckAt;
+      report.replacementRequested.push(pod);
+      const request = deps.requestReplacement ?? hooks.requestReplacement;
+      try {
+        await request?.(pod, { reason: result.error ?? 'unbekannt', failures: e.consecutiveFailures });
+      } catch (error) {
+        aiLogger.warn('pod health: replacement request failed', { pod, error: (error as Error).message });
+      }
+    }
+  }));
+  return report;
+}
+
+let timer: ReturnType<typeof setInterval> | null = null;
+let running = false;
+
+/** Startet den periodischen Check (nur im Pod-Modus); liefert eine Stopp-Funktion. */
+export function startPodHealthMonitor(deps: PodHealthDeps = {}): () => void {
+  if (timer || fleetMode() !== 'pods') return () => undefined;
+  timer = setInterval(() => {
+    if (running) return;
+    running = true;
+    void runPodHealthTick(deps).finally(() => { running = false; });
+  }, podHealthIntervalMs());
+  (timer as { unref?: () => void }).unref?.();
+  return () => {
+    if (timer) clearInterval(timer);
+    timer = null;
+  };
+}
+
+export function podHealthStatus(): Record<string, unknown> {
+  return {
+    intervalMs: podHealthIntervalMs(),
+    failureThreshold: podHealthFailureThreshold(),
+    roles: Object.fromEntries([...entries].map(([pod, e]) => [pod, { ...e }])),
+  };
+}
+
+/** Nur für Tests. */
+export function __resetPodHealth(): void {
+  entries.clear();
+  hooks = {};
+  if (timer) clearInterval(timer);
+  timer = null;
+  running = false;
+}
