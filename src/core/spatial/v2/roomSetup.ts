@@ -15,7 +15,11 @@ import { planClubSpeakers, SPATIAL_CLUB_COUNTS, type ClubPlan, type SpatialClubC
  * Korrekturen werden nie still verschoben oder geklemmt: Konflikte erscheinen
  * als Warnung.
  */
-export const ROOM_SETUP_VERSION = 1 as const;
+export const ROOM_SETUP_VERSION = 2 as const;
+/** Explizite Formatkennung des Live-Raumstands (SP-P1-01). */
+export const ROOM_SETUP_FORMAT = 'spatialMONK-room' as const;
+/** Ältere, noch lesbare Live-Versionen (v1 ohne Revision/Format). */
+export const ROOM_SETUP_READABLE_VERSIONS = [1, 2] as const;
 export const ROOM_MIN_M = 1;
 export const ROOM_MAX_M = 100;
 /** Mindestabstand zweier Lautsprecher (Mittelpunkt zu Mittelpunkt). */
@@ -23,8 +27,36 @@ export const DEFAULT_MIN_SPEAKER_DISTANCE_M = 0.3;
 
 export interface RoomSpeakerOverride { x: number; y: number; locked: boolean }
 export interface RoomAnchors { enabled: boolean; left: SpatialVec2; right: SpatialVec2 }
+export type SpatialSourceKind = 'mono' | 'stereo-pair' | 'bed';
+/** Ursprüngliche Polarangaben eines `spatialMONK-v1`-Presets (verlustfreie Rückprojektion). */
+export interface SpatialLegacyPolar { id: number; az: number; el: number; dist: number; gain: number }
+/** Zusätzliche Quelleigenschaften (aus SceneV2/v1-Presets übernommen; alle optional). */
+export interface SpatialSourceProps {
+  order?: number; name?: string; color?: string; track?: string;
+  kind?: SpatialSourceKind; pluginId?: string; channelId?: string;
+  gainDb?: number; spread?: number; width?: number;
+  enabled?: boolean; muted?: boolean; revision?: number;
+  legacyPolar?: SpatialLegacyPolar;
+}
+/**
+ * Lautsprecher aus fremden Layouts (alter Quadrat-Stand `speakerOverrides`,
+ * SceneV2-Lautsprecher), deren IDs nicht zum Wandplan passen. Sie werden
+ * unverändert aufbewahrt (verlustfrei), aber nicht in den Wandplan gemischt.
+ */
+export interface SpatialImportedSpeaker {
+  id: string; origin: 'xy' | 'scene-v2';
+  role: 'satellite' | 'subwoofer';
+  positionM: SpatialVec2; outputChannel: number | null;
+  trimDb: number; delayMs: number; polarity: 1 | -1; locked: boolean;
+}
+export type SpatialSceneAlgorithm = 'vbap2d' | 'dbap2d' | 'hoa2d';
+/** Globale Werte eines `spatialMONK-v1`-Presets (aufbewahrt für Rückprojektion). */
+export interface SpatialPresetGlobal { quality: string; listenerRot: number; masterGain: number; hrtf: string; layout?: string }
 export interface SpatialRoomSetup {
+  format: typeof ROOM_SETUP_FORMAT;
   version: typeof ROOM_SETUP_VERSION;
+  /** Steigt bei jeder inhaltlichen Änderung um 1 (`withRoomRevision`). */
+  revision: number;
   widthM: number;
   depthM: number;
   satellites: SpatialClubCount;
@@ -42,15 +74,32 @@ export interface SpatialRoomSetup {
   soloId: string | null;
   /** Panning-Gesetz des Monitor-Busses (`panLaw.ts`); fehlt in alten Ständen → Default. */
   panLaw: SpatialPanLaw;
+  /** Hörposition (SceneV2); Standard Mitte. */
+  listenerM: SpatialVec2;
+  sourceProps: Record<string, SpatialSourceProps>;
+  importedSpeakers: SpatialImportedSpeaker[];
+  /** Nur vorhanden, wenn aus SceneV2 übernommen. */
+  sceneAlgorithm?: SpatialSceneAlgorithm;
+  /** Nur vorhanden, wenn aus einem `spatialMONK-v1`-Preset übernommen. */
+  presetGlobal?: SpatialPresetGlobal;
 }
 
 export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
+  format: ROOM_SETUP_FORMAT,
   version: ROOM_SETUP_VERSION,
+  revision: 0,
   widthM: 8, depthM: 8, satellites: 16, subs: 0,
   anchors: { enabled: false, left: { x: -2, y: 4 }, right: { x: 2, y: 4 } },
   overrides: {}, sources: {}, deviceMap: {}, muted: {}, soloId: null,
   panLaw: DEFAULT_SPATIAL_PAN_LAW,
+  listenerM: { x: 0, y: 0 }, sourceProps: {}, importedSpeakers: [],
 }) as SpatialRoomSetup;
+
+/** Verbotene Schlüssel (Prototyp-Verschmutzung) – nie als ID übernehmen. */
+const FORBIDDEN_IDS = new Set(['__proto__', 'prototype', 'constructor']);
+export const ROOM_ID_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
+export const isRoomId = (id: unknown): id is string =>
+  typeof id === 'string' && ROOM_ID_PATTERN.test(id) && !FORBIDDEN_IDS.has(id);
 
 export type RoomWarningCode =
   | 'min-distance' | 'outside-room' | 'device-conflict' | 'anchor-invalid' | 'plan-invalid';
@@ -95,22 +144,35 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
   const overrides: Record<string, RoomSpeakerOverride> = {};
   if (isObj(v.overrides)) for (const [id, o] of Object.entries(v.overrides)) {
     const p = vec(o);
-    if (p && id) overrides[id] = { ...p, locked: isObj(o) && o.locked === true };
+    if (p && isRoomId(id)) overrides[id] = { ...p, locked: isObj(o) && o.locked === true };
   }
   const sources: Record<string, SpatialVec2> = {};
   if (isObj(v.sources)) for (const [id, s] of Object.entries(v.sources)) {
-    const p = vec(s); if (p && id) sources[id] = p;
+    const p = vec(s); if (p && isRoomId(id)) sources[id] = p;
   }
   const deviceMap: Record<string, number | null> = {};
   if (isObj(v.deviceMap)) for (const [id, ch] of Object.entries(v.deviceMap)) {
+    if (!isRoomId(id)) continue;
     if (ch === null) deviceMap[id] = null;
     else if (Number.isSafeInteger(ch) && (ch as number) >= 0 && (ch as number) < 256) deviceMap[id] = ch as number;
   }
   const muted: Record<string, boolean> = {};
-  if (isObj(v.muted)) for (const [id, m] of Object.entries(v.muted)) if (id && m === true) muted[id] = true;
+  if (isObj(v.muted)) for (const [id, m] of Object.entries(v.muted)) if (isRoomId(id) && m === true) muted[id] = true;
   const soloId = typeof v.soloId === 'string' && v.soloId ? v.soloId : null;
-  return {
+  const sourceProps: Record<string, SpatialSourceProps> = {};
+  if (isObj(v.sourceProps)) for (const [id, p] of Object.entries(v.sourceProps)) {
+    if (isRoomId(id) && isObj(p)) sourceProps[id] = normalizeSourceProps(p);
+  }
+  const importedSpeakers: SpatialImportedSpeaker[] = [];
+  const seen = new Set<string>();
+  if (Array.isArray(v.importedSpeakers)) for (const sp of v.importedSpeakers) {
+    const n = normalizeImportedSpeaker(sp);
+    if (n && !seen.has(n.origin + '/' + n.id)) { seen.add(n.origin + '/' + n.id); importedSpeakers.push(n); }
+  }
+  const out: SpatialRoomSetup = {
+    format: ROOM_SETUP_FORMAT,
     version: ROOM_SETUP_VERSION,
+    revision: Number.isSafeInteger(v.revision) && (v.revision as number) >= 0 ? v.revision as number : 0,
     widthM: dim(v.widthM, DEFAULT_ROOM_SETUP.widthM),
     depthM: dim(v.depthM, DEFAULT_ROOM_SETUP.depthM),
     satellites: normalizeSatelliteCount(v.satellites),
@@ -122,7 +184,74 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
     },
     overrides, sources, deviceMap, muted, soloId,
     panLaw: normalizePanLaw(v.panLaw),
+    listenerM: vec(v.listenerM) ?? { x: 0, y: 0 },
+    sourceProps, importedSpeakers,
   };
+  if ((['vbap2d', 'dbap2d', 'hoa2d'] as const).includes(v.sceneAlgorithm as 'vbap2d'))
+    out.sceneAlgorithm = v.sceneAlgorithm as SpatialSceneAlgorithm;
+  if (isObj(v.presetGlobal)) {
+    const g = v.presetGlobal;
+    out.presetGlobal = {
+      quality: typeof g.quality === 'string' ? g.quality.slice(0, 32) : 'medium',
+      listenerRot: finite(g.listenerRot) ? g.listenerRot : 0,
+      masterGain: finite(g.masterGain) ? g.masterGain : 1,
+      hrtf: typeof g.hrtf === 'string' ? g.hrtf.slice(0, 64) : 'default',
+      ...(typeof g.layout === 'string' ? { layout: g.layout.slice(0, 32) } : {}),
+    };
+  }
+  return out;
+}
+
+const str = (v: unknown, max: number) => typeof v === 'string' ? v.slice(0, max) : undefined;
+function normalizeSourceProps(p: Record<string, unknown>): SpatialSourceProps {
+  const o: SpatialSourceProps = {};
+  if (Number.isSafeInteger(p.order) && (p.order as number) >= 0) o.order = p.order as number;
+  const name = str(p.name, 120); if (name !== undefined) o.name = name;
+  const color = str(p.color, 32); if (color !== undefined) o.color = color;
+  const track = str(p.track, 64); if (track !== undefined) o.track = track;
+  if ((['mono', 'stereo-pair', 'bed'] as const).includes(p.kind as 'mono')) o.kind = p.kind as SpatialSourceKind;
+  const pid = str(p.pluginId, 64); if (pid !== undefined) o.pluginId = pid;
+  const cid = str(p.channelId, 64); if (cid !== undefined) o.channelId = cid;
+  if (finite(p.gainDb)) o.gainDb = p.gainDb;
+  if (finite(p.spread) && p.spread >= 0 && p.spread <= 1) o.spread = p.spread;
+  if (finite(p.width) && p.width >= 0 && p.width <= 2) o.width = p.width;
+  if (typeof p.enabled === 'boolean') o.enabled = p.enabled;
+  if (typeof p.muted === 'boolean') o.muted = p.muted;
+  if (Number.isSafeInteger(p.revision) && (p.revision as number) >= 0) o.revision = p.revision as number;
+  const lp = p.legacyPolar;
+  if (isObj(lp) && finite(lp.id) && finite(lp.az) && finite(lp.el) && finite(lp.dist) && finite(lp.gain))
+    o.legacyPolar = { id: lp.id, az: lp.az, el: lp.el, dist: lp.dist, gain: lp.gain };
+  return o;
+}
+function normalizeImportedSpeaker(raw: unknown): SpatialImportedSpeaker | null {
+  if (!isObj(raw) || !isRoomId(raw.id) || (raw.origin !== 'xy' && raw.origin !== 'scene-v2')) return null;
+  const p = vec(raw.positionM); if (!p) return null;
+  const ch = raw.outputChannel;
+  return {
+    id: raw.id, origin: raw.origin,
+    role: raw.role === 'subwoofer' ? 'subwoofer' : 'satellite',
+    positionM: p,
+    outputChannel: Number.isSafeInteger(ch) && (ch as number) >= 0 && (ch as number) < 256 ? ch as number : null,
+    trimDb: finite(raw.trimDb) ? raw.trimDb : 0,
+    delayMs: finite(raw.delayMs) && raw.delayMs >= 0 ? raw.delayMs : 0,
+    polarity: raw.polarity === -1 ? -1 : 1,
+    locked: raw.locked === true,
+  };
+}
+
+/** Inhaltsvergleich ohne Revision (stabile Reihenfolge durch normalizeRoomSetup). */
+export function sameRoomContent(a: SpatialRoomSetup, b: SpatialRoomSetup): boolean {
+  const strip = (r: SpatialRoomSetup) => JSON.stringify({ ...normalizeRoomSetup(r), revision: 0 });
+  return strip(a) === strip(b);
+}
+
+/**
+ * Revision fortschreiben: inhaltliche Änderung → `prev.revision + 1`, sonst
+ * unverändert. Jeder Schreibpfad des Halters läuft hierüber.
+ */
+export function withRoomRevision(prev: SpatialRoomSetup, next: SpatialRoomSetup): SpatialRoomSetup {
+  if (sameRoomContent(prev, next)) return { ...next, revision: prev.revision };
+  return { ...next, revision: prev.revision + 1 };
 }
 
 /** Alter Club-Setup-Stand (`spatialmonk-club-setup-v3`). */
@@ -134,20 +263,21 @@ interface LegacyClubPrefs {
 interface LegacyXyPrefs { sideM?: unknown; satellites?: unknown; subs?: unknown }
 
 /**
- * Migration: vorhandener Session-Abschnitt hat Vorrang; sonst alter Club-Stand,
- * sonst alter Quadrat-Stand. Alte Quadrat-Korrekturen (`sat-NN`) passen zu keiner
- * Wandposition und werden nicht übernommen; ihre Anzahl wird gemeldet.
+ * Migration: vorhandener Session-Abschnitt (v1 oder v2) hat Vorrang; sonst alter
+ * Club-Stand, sonst alter Quadrat-Stand. Alte Quadrat-Korrekturen (`sat-NN`)
+ * passen zu keiner Wandposition: sie werden verlustfrei als
+ * `importedSpeakers` (Herkunft `xy`) aufbewahrt, nicht in den Wandplan gemischt.
  */
 export function migrateRoomSetup(input: {
   room?: unknown; club?: unknown; xy?: unknown;
-}): { setup: SpatialRoomSetup; migratedFrom: 'room' | 'club' | 'xy' | 'default'; droppedOverrides: number } {
-  if (isObj(input.room) && input.room.version === ROOM_SETUP_VERSION)
-    return { setup: normalizeRoomSetup(input.room), migratedFrom: 'room', droppedOverrides: 0 };
+}): { setup: SpatialRoomSetup; migratedFrom: 'room' | 'club' | 'xy' | 'default'; preservedOverrides: number } {
+  if (isObj(input.room) && (ROOM_SETUP_READABLE_VERSIONS as readonly unknown[]).includes(input.room.version))
+    return { setup: normalizeRoomSetup(input.room), migratedFrom: 'room', preservedOverrides: 0 };
   if (isObj(input.club)) {
     const c = input.club as LegacyClubPrefs;
     const d = DEFAULT_ROOM_SETUP.anchors;
     const n = (v: unknown, f: number) => finite(v) ? v : f;
-    return { migratedFrom: 'club', droppedOverrides: 0, setup: normalizeRoomSetup({
+    return { migratedFrom: 'club', preservedOverrides: 0, setup: normalizeRoomSetup({
       widthM: c.widthM, depthM: c.depthM, satellites: c.satellites, subs: c.subs,
       anchors: { enabled: c.lockStereo === true,
         left: { x: n(c.leftX, d.left.x), y: n(c.leftY, d.left.y) },
@@ -157,11 +287,17 @@ export function migrateRoomSetup(input: {
   if (isObj(input.xy)) {
     const x = input.xy as LegacyXyPrefs & { speakerOverrides?: unknown };
     const side = dim(x.sideM, DEFAULT_ROOM_SETUP.widthM);
-    return { migratedFrom: 'xy',
-      droppedOverrides: isObj(x.speakerOverrides) ? Object.keys(x.speakerOverrides).length : 0,
-      setup: normalizeRoomSetup({ widthM: side, depthM: side, satellites: x.satellites, subs: x.subs }) };
+    const importedSpeakers: SpatialImportedSpeaker[] = [];
+    if (isObj(x.speakerOverrides)) for (const [id, o] of Object.entries(x.speakerOverrides)) {
+      const p = vec(o);
+      if (!p || !isRoomId(id)) continue;
+      importedSpeakers.push({ id, origin: 'xy', role: 'satellite', positionM: p, outputChannel: null,
+        trimDb: 0, delayMs: 0, polarity: 1, locked: isObj(o) && o.locked === true });
+    }
+    return { migratedFrom: 'xy', preservedOverrides: importedSpeakers.length,
+      setup: normalizeRoomSetup({ widthM: side, depthM: side, satellites: x.satellites, subs: x.subs, importedSpeakers }) };
   }
-  return { setup: normalizeRoomSetup(null), migratedFrom: 'default', droppedOverrides: 0 };
+  return { setup: normalizeRoomSetup(null), migratedFrom: 'default', preservedOverrides: 0 };
 }
 
 /**

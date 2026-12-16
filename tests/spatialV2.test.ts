@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applySpatialMoveV2, createPerimeterSpeakers, createSpatialSceneV2,
-  projectLegacySourcesV2, validateSpatialSceneV2,
+  validateSpatialSceneV2,
 } from '../src/core/spatial/v2/model';
 import { calculateVbap2dGains, renderMonoVbap2dBlock } from '../src/core/spatial/v2/vbap2d';
 import { resolveSpatialOutput } from '../src/core/spatial/v2/outputPolicy';
@@ -48,14 +48,6 @@ describe('spatialMONK V2 passive scene schema', () => {
     expect(result.scene.objects[0].revision).toBe(1);
     expect(original.objects[0].positionM).toEqual({ x: 0, y: 1 });
     expect(applySpatialMoveV2(result.scene, command)).toMatchObject({ ok: false, reason: 'STALE_REVISION' });
-  });
-
-  it('projects existing v1 source metadata without touching old presets', () => {
-    const scene = projectLegacySourcesV2([{ id: 7, name: 'Vox', az: 90, dist: 1, gain: 1, muted: false }]);
-    expect(scene.objects[0].id).toBe('legacy-7');
-    expect(scene.objects[0].positionM.x).toBeCloseTo(1);
-    expect(scene.objects[0].positionM.y).toBeCloseTo(0);
-    expect(validateSpatialSceneV2(scene)).toEqual([]);
   });
 });
 

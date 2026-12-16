@@ -5,11 +5,15 @@ import type { SpatialVec2 } from '../../core/spatial/v2/model';
 import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
 import {
   editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw,
-  ROOM_MAX_M, ROOM_MIN_M, type SpatialRoomSetup,
+  ROOM_MAX_M, ROOM_MIN_M, withRoomRevision, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
+import {
+  importSpatialRoomPresetText, serializeSpatialRoomPreset, spatialRoomPresetFileName,
+} from '../../core/spatial/v2/roomFormat';
+import { PRESET_FILE_TYPE, pickUserTextFile, saveTextToUserFile } from '../../utils/userExport';
 import { SPATIAL_PAN_LAWS, type SpatialPanLaw } from '../../core/spatial/v2/panLaw';
 import {
-  isPluginSettingsHolder, readPluginSettings, subscribeSpatialSettings, writePluginSettings,
+  flushPluginSettings, isPluginSettingsHolder, readPluginSettings, subscribeSpatialSettings, writePluginSettings,
 } from '../../utils/pluginSettings';
 import { storageGetJson } from '../../utils/storage';
 import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
@@ -76,9 +80,35 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   /** Nur Halter/Delegation schreiben; der Store verwirft alles andere zusätzlich. */
   const commit = (next: (old: SpatialRoomSetup) => SpatialRoomSetup) => {
     if (!canWrite || !isPluginSettingsHolder('spatial')) return;
-    const value = next(room);
+    const value = withRoomRevision(room, next(room));
     writePluginSettings('spatial', value, { section: ROOM_SECTION });
     if (onRoomChange) onRoomChange(value); else setOwnRoom(value);
+  };
+
+  /** Eigenes Raum-Preset als Datei (Nutzeraktion, AGENTS.md §2.2); Server bleibt Wahrheit. */
+  const [fileNotice, setFileNotice] = useState<string | null>(null);
+  const exportPreset = async () => {
+    const name = spatialRoomPresetFileName();
+    try {
+      const r = await saveTextToUserFile(serializeSpatialRoomPreset(room), name, PRESET_FILE_TYPE);
+      setFileNotice(r === 'cancelled' ? 'Export abgebrochen.' : `Raum-Preset exportiert: ${name}`);
+    } catch (e) { setFileNotice(`Export fehlgeschlagen: ${(e as Error).message}`); }
+  };
+  const importPreset = async () => {
+    if (!canWrite || !isPluginSettingsHolder('spatial')) { setFileNotice('Import nur für den Halter des Plugins.'); return; }
+    try {
+      const picked = await pickUserTextFile(PRESET_FILE_TYPE);
+      if (!picked) { setFileNotice('Import abgebrochen.'); return; }
+      const r = importSpatialRoomPresetText(picked.text, {
+        isHolder: () => canWrite && isPluginSettingsHolder('spatial'),
+        current: () => room,
+        write: (value) => writePluginSettings('spatial', value, { section: ROOM_SECTION }),
+        flush: () => flushPluginSettings('spatial'),
+      });
+      if (!r.ok) { setFileNotice(`Import abgelehnt: ${r.message}`); return; }
+      if (onRoomChange) onRoomChange(r.room); else setOwnRoom(r.room);
+      setFileNotice(`Raum-Preset geladen: ${picked.name}${r.ignored.length ? ` (ignoriert: ${r.ignored.join(', ')})` : ''}`);
+    } catch (e) { setFileNotice(`Import fehlgeschlagen: ${(e as Error).message}`); }
   };
 
   const layout = useMemo(() => planRoomLayout(room), [room]);
@@ -115,7 +145,13 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
     <button type="button" className="am-tg" onClick={() => setExpanded((x) => !x)}
       aria-expanded={expanded}>RAUM & LS SETUP {expanded ? '▴' : '▾'}</button>
     {expanded && <>
-      <div className="am-hint">Ein Raumzustand · X/Y getrennt · Ohrhöhe · Session-Stand · keine Hardwareausgabe</div>
+      <div className="am-hint">Ein Raumzustand · X/Y getrennt · Ohrhöhe · Session-Stand · keine Hardwareausgabe · Rev. {room.revision}</div>
+      <div role="group" aria-label="Raum-Preset-Datei" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" className="am-tg" onClick={() => { void exportPreset(); }}>RAUM EXPORT</button>
+        {canWrite && <button type="button" className="am-tg" onClick={() => { void importPreset(); }}>RAUM IMPORT</button>}
+        {room.importedSpeakers.length > 0 && <span className="am-hint">{room.importedSpeakers.length} übernommene Alt-Lautsprecher aufbewahrt (nicht im Wandplan)</span>}
+        {fileNotice && <span role="status" className="am-hint">{fileNotice}</span>}
+      </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <label className="am-lbl">X · Breite (m)
           <input className="am-sel" type="number" min={ROOM_MIN_M} max={ROOM_MAX_M} step={0.1}
