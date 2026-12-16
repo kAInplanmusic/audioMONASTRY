@@ -47,15 +47,7 @@ export class MixerPluginAdapter extends BasePluginAdapter {
     // Pan zuerst, damit der Kanal-Gain das fertige Panorama skaliert.
     if (pan !== 0) {
       if (count >= 2) {
-        const angle = ((pan + 1) * Math.PI) / 4;
-        const gLeft = Math.cos(angle);
-        const gRight = Math.sin(angle);
-        const left = channels[0];
-        const right = channels[1];
-        for (let i = 0; i < left.length; i++) {
-          left[i] *= gLeft;
-          right[i] *= gRight;
-        }
+        this.constantPowerPan(channels[0], channels[1], pan);
       } else if (count === 1) {
         channels[0].fill(0);
       }

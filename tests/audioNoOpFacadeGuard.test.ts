@@ -39,9 +39,9 @@ const existsRel = (rel: string): boolean => {
 // MembraneSynth, MetalSynth, NoiseSynth und MonoSynth waren unbenutzt und sind
 // am 2026-12-13 aus der Facade gelöscht (knip/ESLint); ohne Klasse gibt es
 // auch keinen No-Op-Knoten mehr, den dieser Wächter finden müsste.
+// Oscillator, Noise und AmplitudeEnvelope folgten am 2026-12-16 (ohne Nutzer).
 const NOOP_NODE_CLASSES = [
-  'NodeBase', 'Volume', 'Gain', 'Panner', 'Filter', 'Oscillator', 'Noise',
-  'AmplitudeEnvelope', 'Synth', 'Player', 'ToneAudioBuffer',
+  'NodeBase', 'Volume', 'Gain', 'Panner', 'Filter', 'Synth', 'Player', 'ToneAudioBuffer',
 ] as const;
 
 /** Die Facade selbst – Definitionsort der No-Op-Klassen, kein Nutzer. */

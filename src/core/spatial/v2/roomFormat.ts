@@ -189,7 +189,7 @@ const ROOM_KEYS = new Set(['format', 'version', 'revision', 'widthM', 'depthM', 
   'importedSpeakers', 'sceneAlgorithm', 'presetGlobal']);
 
 /** Prüft einen Live-Raumstand streng; Ergebnis normalisiert, unbekannte Felder verworfen. */
-function validateRoomStrict(raw: unknown):
+export function validateRoomStrict(raw: unknown):
   { ok: true; room: SpatialRoomSetup; ignored: string[] } | { ok: false; errors: string[] } {
   if (!isObj(raw)) return { ok: false, errors: ['Raumstand fehlt'] };
   const errors: string[] = [];

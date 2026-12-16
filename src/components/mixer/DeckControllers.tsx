@@ -488,6 +488,46 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
 /* Skins                                                               */
 /* ------------------------------------------------------------------ */
 
+type DeckButtonProps = Pick<DeckControllerProps, 's' | 'set' | 'disabled'>;
+
+/**
+ * Hot Cues A–H (CDJ- und Pad-Skin). Im Slip-Modus halten Pointer-Down/-Up den
+ * Cue; Doppelklick löscht (deaktivierte Tasten feuern ohnehin keinen Klick).
+ */
+function HotCueButtons({ s, set, disabled, hotCue }: DeckButtonProps & { hotCue: (i: number, event?: 'down' | 'up') => void }) {
+  return (
+    <>
+        {'ABCDEFGH'.split('').map((l, i) => (
+          <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
+            title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
+            onClick={s.slip ? undefined : () => hotCue(i)}
+            onPointerDown={s.slip ? (e) => { e.currentTarget.setPointerCapture?.(e.pointerId); hotCue(i, 'down'); } : undefined}
+            onPointerUp={s.slip ? () => hotCue(i, 'up') : undefined}
+            onPointerCancel={s.slip ? () => hotCue(i, 'up') : undefined}
+            onDoubleClick={() => { if (!disabled) set({ cues: hotCueClear(s.cues, i) }); }}>{l}</button>
+        ))}
+    </>
+  );
+}
+
+/** Gespeicherte Loops (G1): SAVE plus Abruf-/Löschtasten, nur Mixer-Halter. */
+function SavedLoopButtons({ s, set, disabled, deckReady, recall }: DeckButtonProps & { deckReady: boolean; recall: (i: number) => void }) {
+  const loopSet = !!s.loop && s.loop.end > s.loop.start;
+  return (
+    <>
+        <button type="button" disabled={disabled || !loopSet || s.saved.length >= MAX_SAVED_LOOPS}
+          title="Aktuellen Loop speichern" onClick={() => { if (!disabled) { const n = saveLoop(s.saved, s.loop); if (n !== s.saved) set({ saved: n }); } }}>SAVE</button>
+        {s.saved.map((l, i) => (
+          <button key={`sl${i}`} type="button" disabled={disabled || !deckReady}
+            className={s.loop && sameLoop(s.loop, { ...l, on: s.loop.on }) ? 'am-on' : ''}
+            title={`Loop ${i + 1} abrufen (${l.start.toFixed(2)}–${l.end.toFixed(2)} s; Doppelklick: löschen)`}
+            onClick={() => recall(i)}
+            onDoubleClick={() => { if (!disabled) set({ saved: deleteSavedLoop(s.saved, i) }); }}>L{i + 1}</button>
+        ))}
+    </>
+  );
+}
+
 function CdjSkin(p: DeckControllerProps) {
   const catalog = useMusicCatalog();
   const { s, set, sources, titles, info, bpm, playing, disabled } = p;
@@ -527,15 +567,7 @@ function CdjSkin(p: DeckControllerProps) {
       
       {/* Hot Cues */}
       <div className="am-hotcues" aria-label="Hot Cues">
-        {'ABCDEFGH'.split('').map((l, i) => (
-          <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
-            title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
-            onClick={s.slip ? undefined : () => hotCue(i)}
-            onPointerDown={s.slip ? (e) => { e.currentTarget.setPointerCapture?.(e.pointerId); hotCue(i, 'down'); } : undefined}
-            onPointerUp={s.slip ? () => hotCue(i, 'up') : undefined}
-            onPointerCancel={s.slip ? () => hotCue(i, 'up') : undefined}
-            onDoubleClick={() => set({ cues: hotCueClear(s.cues, i) })}>{l}</button>
-        ))}
+        <HotCueButtons s={s} set={set} disabled={disabled} hotCue={hotCue} />
       </div>
       
       {/* Loops, Beat Jump, Quantisieren */}
@@ -569,15 +601,7 @@ function CdjSkin(p: DeckControllerProps) {
 
       {/* Gespeicherte Loops (G1): Session-Liste, nur Mixer-Halter */}
       <div className="am-hotcues am-loops" aria-label="Gespeicherte Loops">
-        <button type="button" disabled={disabled || !s.loop || !(s.loop.end > s.loop.start) || s.saved.length >= MAX_SAVED_LOOPS}
-          title="Aktuellen Loop speichern" onClick={() => { if (!disabled) { const n = saveLoop(s.saved, s.loop); if (n !== s.saved) set({ saved: n }); } }}>SAVE</button>
-        {s.saved.map((l, i) => (
-          <button key={`sl${i}`} type="button" disabled={disabled || !deckReady}
-            className={s.loop && sameLoop(s.loop, { ...l, on: s.loop.on }) ? 'am-on' : ''}
-            title={`Loop ${i + 1} abrufen (${l.start.toFixed(2)}–${l.end.toFixed(2)} s; Doppelklick: löschen)`}
-            onClick={() => recall(i)}
-            onDoubleClick={() => { if (!disabled) set({ saved: deleteSavedLoop(s.saved, i) }); }}>L{i + 1}</button>
-        ))}
+        <SavedLoopButtons s={s} set={set} disabled={disabled} deckReady={deckReady} recall={recall} />
       </div>
 
       {/* Body mit CUE/PLAY, Jogwheel, Tempo */}
@@ -661,15 +685,7 @@ function PadsSkin(p: DeckControllerProps) {
           onChange={(e) => handlers.tempo(Number(e.target.value))} />
       </div>
       <div className="am-hotcues" aria-label="Hot Cues (Pads)">
-        {'ABCDEFGH'.split('').map((l, i) => (
-          <button key={l} type="button" disabled={disabled} className={s.cues[i] >= 0 ? 'am-on' : ''} style={{ ['--hc' as string]: PADCOL[i * 2] }}
-            title={s.cues[i] >= 0 ? `Hot Cue ${l} anspielen (Doppelklick: löschen)` : `Hot Cue ${l} setzen`}
-            onClick={s.slip ? undefined : () => hotCue(i)}
-            onPointerDown={s.slip ? (e) => { e.currentTarget.setPointerCapture?.(e.pointerId); hotCue(i, 'down'); } : undefined}
-            onPointerUp={s.slip ? () => hotCue(i, 'up') : undefined}
-            onPointerCancel={s.slip ? () => hotCue(i, 'up') : undefined}
-            onDoubleClick={() => { if (!disabled) set({ cues: hotCueClear(s.cues, i) }); }}>{l}</button>
-        ))}
+        <HotCueButtons s={s} set={set} disabled={disabled} hotCue={hotCue} />
       </div>
       <div className="am-hotcues am-loops" aria-label="Loops, Beat Jump und SYNC (Pads)">
         <button type="button" disabled={disabled || !deckReady} className={s.loop && !s.loop.on ? 'am-on' : ''} title="Loop In"
@@ -692,15 +708,7 @@ function PadsSkin(p: DeckControllerProps) {
       </div>
       {/* Gespeicherte Loops (G1) wie im CDJ-Skin: Session-Liste, nur Mixer-Halter */}
       <div className="am-hotcues am-loops" aria-label="Gespeicherte Loops (Pads)">
-        <button type="button" disabled={disabled || !loopSet || s.saved.length >= MAX_SAVED_LOOPS}
-          title="Aktuellen Loop speichern" onClick={() => { if (!disabled) { const n = saveLoop(s.saved, s.loop); if (n !== s.saved) set({ saved: n }); } }}>SAVE</button>
-        {s.saved.map((l, i) => (
-          <button key={`sl${i}`} type="button" disabled={disabled || !deckReady}
-            className={s.loop && sameLoop(s.loop, { ...l, on: s.loop.on }) ? 'am-on' : ''}
-            title={`Loop ${i + 1} abrufen (${l.start.toFixed(2)}–${l.end.toFixed(2)} s; Doppelklick: löschen)`}
-            onClick={() => recall(i)}
-            onDoubleClick={() => { if (!disabled) set({ saved: deleteSavedLoop(s.saved, i) }); }}>L{i + 1}</button>
-        ))}
+        <SavedLoopButtons s={s} set={set} disabled={disabled} deckReady={deckReady} recall={recall} />
       </div>
       <div className="am-padmodes">
         {(Object.keys(PAD_PAGES) as PadPage[]).map((k) => (

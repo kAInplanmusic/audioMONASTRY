@@ -177,5 +177,6 @@ export function importPluginPreset(pluginId: string, text: string): PresetParseR
     isHolder: (id) => holderCheck(id),
     write: (id, settings) => writePluginSettings(id, settings),
     flush: (id) => store.flush(id),
+    read: (id) => store.read<PluginSettings>(id),
   });
 }

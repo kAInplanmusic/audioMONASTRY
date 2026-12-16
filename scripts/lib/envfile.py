@@ -44,6 +44,25 @@ def read_env_file(path: Optional[pathlib.Path]) -> Dict[str, str]:
     return out
 
 
+def read_env_files(base: pathlib.Path, *names: str) -> Dict[str, str]:
+    """Mehrere .env-Dateien relativ zu `base`; die ERSTE Datei mit einem
+    Schluessel gewinnt (z. B. `.env` vor `.env.deploy`). Fehlende Dateien
+    werden uebersprungen, unlesbare Bytes ignoriert. Ohne Prozess-Env.
+    """
+    env: Dict[str, str] = {}
+    for name in names:
+        p = base / name
+        if not p.exists():
+            continue
+        for line in p.read_text(errors="ignore").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, _, v = s.partition("=")
+            env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+    return env
+
+
 def read_required_env_file(path: pathlib.Path) -> Dict[str, str]:
     """Wie `read_env_file`, aber eine fehlende Datei ist ein Fehler.
 

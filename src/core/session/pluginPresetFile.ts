@@ -14,6 +14,8 @@ import { z } from 'zod';
 import { MAX_PLUGIN_SETTINGS_CHARS } from './authoritativeSession';
 import { resolveCanonicalPluginId } from '../../plugins/legacyAliases';
 import type { PluginSettings } from './pluginSettingsSync';
+import { validateRoomStrict } from '../spatial/v2/roomFormat';
+import { normalizeRoomSetup, withRoomRevision } from '../spatial/v2/roomSetup';
 
 export const PLUGIN_PRESET_FORMAT = 'audiomonastry.plugin-preset';
 export const PLUGIN_PRESET_SCHEMA_VERSION = 1;
@@ -44,6 +46,40 @@ type PresetImportError =
 export type PresetParseResult =
   | { ok: true; preset: PluginPresetFile; message: string }
   | { ok: false; error: PresetImportError; message: string };
+
+/** Schlüssel, die beim Kopieren in ein Objekt den Prototyp verändern können. */
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+/** Tiefste erlaubte Verschachtelung im Plugin-Stand (echte Stände liegen weit darunter). */
+const MAX_SETTINGS_DEPTH = 32;
+
+/** Erster unzulässiger Pfad (Prototyp-Schlüssel oder zu tief), sonst `null`. */
+function unsafeSettingsPath(value: unknown, path: string, depth: number): string | null {
+  if (value === null || typeof value !== 'object') return null;
+  if (depth > MAX_SETTINGS_DEPTH) return `${path} (zu tief verschachtelt)`;
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_KEYS.has(key)) return `${path}.${key}`;
+    const hit = unsafeSettingsPath((value as Record<string, unknown>)[key], `${path}.${key}`, depth + 1);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+/** Abschnitt im spatial-Stand mit dem Live-Raum (wie `ROOM_SECTION` im Editor). */
+const SPATIAL_ROOM_SECTION = 'room';
+
+/**
+ * Plugin-spezifische Strengprüfung. spatial: der Raumstand durchläuft dieselbe
+ * Prüfung wie das eigene Raum-Preset-Format (`validateRoomStrict`); ungültig
+ * wird abgelehnt, nicht still normalisiert. Gültig wird der geprüfte Stand
+ * übernommen (unbekannte Raumfelder verworfen, wie beim Raum-Preset-Import).
+ */
+function checkPluginSpecific(pluginId: string, settings: PluginSettings):
+  { ok: true; settings: PluginSettings } | { ok: false; message: string } {
+  if (resolveCanonicalPluginId(pluginId) !== 'spatial' || settings[SPATIAL_ROOM_SECTION] === undefined) return { ok: true, settings };
+  const v = validateRoomStrict(settings[SPATIAL_ROOM_SECTION]);
+  if (!v.ok) return { ok: false, message: `Raumstand ungültig: ${v.errors.slice(0, 5).join('; ')}` };
+  return { ok: true, settings: { ...settings, [SPATIAL_ROOM_SECTION]: v.room } };
+}
 
 /** Gleiche Plugin-Identität, auch über Legacy-Aliase (z. B. recording → record). */
 function samePluginId(a: string, b: string): boolean {
@@ -85,6 +121,12 @@ export function parsePluginPresetFile(text: string, expectedPluginId: string): P
   } catch {
     return { ok: false, error: 'INVALID_JSON', message: 'Keine gültige JSON-Datei.' };
   }
+  // Vor dem Schema: zod kopiert Datensätze per Zuweisung, ein `__proto__`
+  // würde dabei den Prototyp des Ergebnisobjekts setzen.
+  const unsafe = unsafeSettingsPath(raw, 'preset', 0);
+  if (unsafe) {
+    return { ok: false, error: 'INVALID_SCHEMA', message: `Unzulässiger Eintrag in der Preset-Datei: ${unsafe}.` };
+  }
   const parsed = pluginPresetFileSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, error: 'INVALID_SCHEMA', message: 'Keine audioMONASTRY-Preset-Datei (Schema stimmt nicht).' };
@@ -99,7 +141,9 @@ export function parsePluginPresetFile(text: string, expectedPluginId: string): P
   if (JSON.stringify(preset.settings).length > MAX_PLUGIN_SETTINGS_CHARS) {
     return { ok: false, error: 'TOO_LARGE', message: 'Plugin-Stand im Preset ist zu groß.' };
   }
-  return { ok: true, preset, message: 'Preset gültig.' };
+  const specific = checkPluginSpecific(preset.pluginId, preset.settings);
+  if (!specific.ok) return { ok: false, error: 'INVALID_SCHEMA', message: specific.message };
+  return { ok: true, preset: { ...preset, settings: specific.settings }, message: 'Preset gültig.' };
 }
 
 export interface PresetImportTarget {
@@ -109,6 +153,8 @@ export interface PresetImportTarget {
   write(pluginId: string, settings: PluginSettings): void;
   /** Sofort an den Server senden (ausdrückliche Nutzeraktion). */
   flush(pluginId: string): void;
+  /** Aktueller Session-Stand (für die Raum-Revision von spatial). */
+  read?(pluginId: string): PluginSettings | null;
 }
 
 /**
@@ -122,7 +168,14 @@ export function importPluginPresetText(text: string, pluginId: string, target: P
   }
   const result = parsePluginPresetFile(text, pluginId);
   if (!result.ok) return result;
-  target.write(pluginId, result.preset.settings);
+  let settings = result.preset.settings;
+  const room = settings[SPATIAL_ROOM_SECTION];
+  if (resolveCanonicalPluginId(pluginId) === 'spatial' && room !== undefined) {
+    // Revision wie beim Raum-Preset-Import: aktueller Stand +1 (gleich = gleich).
+    const current = target.read?.(pluginId)?.[SPATIAL_ROOM_SECTION];
+    settings = { ...settings, [SPATIAL_ROOM_SECTION]: withRoomRevision(normalizeRoomSetup(current), room as ReturnType<typeof normalizeRoomSetup>) };
+  }
+  target.write(pluginId, settings);
   target.flush(pluginId);
   return result;
 }

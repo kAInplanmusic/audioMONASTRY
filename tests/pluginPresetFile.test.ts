@@ -10,6 +10,7 @@ import {
   serializePluginPresetFile,
 } from '../src/core/session/pluginPresetFile';
 import { PluginSettingsStore, type PluginSettingsTransport } from '../src/core/session/pluginSettingsSync';
+import { normalizeRoomSetup } from '../src/core/spatial/v2/roomSetup';
 
 // ---------------------------------------------------------------------------
 // STORE-P1-001: eigene Presets als Datei (Ausnahme AGENTS.md §2.2). Import nur
@@ -127,5 +128,47 @@ describe('Preset-Import über den Plugin-Settings-Pfad', () => {
     expect(r).toMatchObject({ ok: false, error: 'INVALID_SCHEMA' });
     expect(store.read('eq')).toEqual({ q: 5 });
     expect(sent).toEqual([]);
+  });
+});
+
+describe('Preset-Datei – strenge Prüfung (spatial-Raum, Prototyp-Schlüssel)', () => {
+  const file = (pluginId: string, settings: unknown) => JSON.stringify({
+    format: PLUGIN_PRESET_FORMAT, schemaVersion: PLUGIN_PRESET_SCHEMA_VERSION, pluginId, settings,
+  });
+  const room = { ...normalizeRoomSetup(null), widthM: 6.5, depthM: 11 };
+
+  it('spatial: ungültiger Raumstand wird abgelehnt statt still normalisiert', () => {
+    const { store, sent, target } = storeWith(true);
+    const r = importPluginPresetText(file('spatial', { room: { ...room, widthM: 9999, satellites: 7 } }), 'spatial', target);
+    expect(r).toMatchObject({ ok: false, error: 'INVALID_SCHEMA' });
+    if (!r.ok) expect(r.message).toMatch(/Raumstand ungültig/);
+    expect(store.read('spatial')).toBeNull();
+    expect(sent).toEqual([]);
+  });
+
+  it('spatial: gültiger Raum wird geprüft übernommen, unbekannte Raumfelder verworfen, Revision +1', () => {
+    const { store, target } = storeWith(true);
+    store.write('spatial', { room: { ...normalizeRoomSetup(null), revision: 4 } });
+    const r = importPluginPresetText(file('spatial', { room: { ...room, extra: 1 }, other: { a: 1 } }), 'spatial',
+      { ...target, read: (id: string) => store.read(id) });
+    expect(r.ok).toBe(true);
+    const saved = store.read<{ room: Record<string, unknown>; other: unknown }>('spatial');
+    expect(saved?.room.widthM).toBe(6.5);
+    expect(saved?.room.revision).toBe(5);
+    expect('extra' in (saved?.room ?? {})).toBe(false);
+    expect(saved?.other).toEqual({ a: 1 });
+  });
+
+  it('lehnt __proto__/constructor-Schlüssel in jedem Plugin ab', () => {
+    for (const bad of ['{"__proto__":{"x":1}}', '{"a":{"constructor":{"prototype":{}}}}']) {
+      const text = `{"format":"${PLUGIN_PRESET_FORMAT}","schemaVersion":${PLUGIN_PRESET_SCHEMA_VERSION},"pluginId":"eq","settings":${bad}}`;
+      expect(parsePluginPresetFile(text, 'eq')).toMatchObject({ ok: false, error: 'INVALID_SCHEMA' });
+    }
+  });
+
+  it('lehnt zu tief verschachtelte Stände ab', () => {
+    let deep: unknown = 1;
+    for (let i = 0; i < 40; i++) deep = { d: deep };
+    expect(parsePluginPresetFile(file('eq', deep), 'eq')).toMatchObject({ ok: false, error: 'INVALID_SCHEMA' });
   });
 });

@@ -22,10 +22,9 @@
  * (`.eq('id', …).eq('url', alt)`); hat ein paralleler Lauf die Zeile schon
  * geaendert, trifft das Update 0 Zeilen und wird als Abweichung gemeldet.
  */
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
 import { supabaseServerKey } from '../src/config/supabaseKeys';
+import { ladeEnvDatei } from './lib/dotenv';
 
 const APPLY = process.argv.includes('--apply');
 const TABELLEN = ['samples', 'music_tracks'] as const;
@@ -33,23 +32,6 @@ const TABELLEN = ['samples', 'music_tracks'] as const;
 const PUB_HOST = /^pub-[a-z0-9]+\.r2\.dev$/i;
 
 interface Zeile { id: string; url: string }
-
-function ladeEnvDatei(): void {
-  let inhalt: string;
-  try {
-    inhalt = readFileSync(path.join(process.cwd(), '.env'), 'utf8');
-  } catch {
-    return;
-  }
-  for (const zeile of inhalt.split('\n')) {
-    const m = /^([A-Z0-9_]+)=(.*)$/.exec(zeile.trim());
-    if (!m) continue;
-    const [, name, roh] = m;
-    if (process.env[name] !== undefined) continue;
-    const wert = roh.trim().replace(/^["']|["']$/g, '');
-    if (wert !== '') process.env[name] = wert;
-  }
-}
 
 /** `https://pub-x.r2.dev/uploads/a b.wav` -> `/api/media/r2/uploads/a%20b.wav` */
 export function sameOriginUrl(url: string): string | null {

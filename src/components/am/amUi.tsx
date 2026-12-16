@@ -261,14 +261,47 @@ export interface AmFaderProps {
   disabled?: boolean;
 }
 
+/**
+ * Gemeinsame Zeiger-/Tastatur-Bedienung der Fader (senkrecht und waagerecht).
+ * `pos` liefert die rohe Stellung 0..1 aus der Zeigerkoordinate; der senkrechte
+ * Fader holt sich zusätzlich den Fokus (wie bisher), der waagerechte nicht.
+ */
+function useFaderHandlers(
+  n: number, onChange: (v: number) => void, def: number | undefined, disabled: boolean | undefined,
+  axis: 'x' | 'y', pos: (el: HTMLElement, coord: number) => number,
+) {
+  const active = useRef(false);
+  const at = (el: HTMLElement, e: React.PointerEvent) => onChange(clamp(pos(el, axis === 'y' ? e.clientY : e.clientX), 0, 1));
+  return {
+    onPointerDown: (e: React.PointerEvent<HTMLDivElement>) => {
+      if (disabled) return;
+      e.preventDefault();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      if (axis === 'y') e.currentTarget.focus({ preventScroll: true });
+      active.current = true;
+      at(e.currentTarget, e);
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLDivElement>) => { if (active.current) at(e.currentTarget, e); },
+    onPointerUp: () => { active.current = false; },
+    onPointerCancel: () => { active.current = false; },
+    onDoubleClick: () => { if (!disabled && def !== undefined) onChange(def); },
+    onKeyDown: (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (disabled) return;
+      const s = keyStep(e);
+      if (!s) return;
+      e.preventDefault();
+      onChange(clamp(n + s, 0, 1));
+    },
+  };
+}
+
 /** Senkrechter Fader (0..1). */
 export const AmFader = React.memo(function AmFader({ value, onChange, label, def, big, disabled }: AmFaderProps) {
-  const active = useRef(false);
   const n = clamp(value, 0, 1);
-  const at = (el: HTMLElement, y: number) => {
+  const handlers = useFaderHandlers(n, onChange, def, disabled, 'y', (el, y) => {
     const r = el.getBoundingClientRect();
-    onChange(clamp(1 - (y - r.top - 8) / (r.height - 16), 0, 1));
-  };
+    return 1 - (y - r.top - 8) / (r.height - 16);
+  });
   return (
     <div
       className={`am-fd ${big ? 'am-big' : ''}`}
@@ -282,25 +315,7 @@ export const AmFader = React.memo(function AmFader({ value, onChange, label, def
       aria-valuenow={Math.round(n * 100)}
       aria-valuetext={`${Math.round(n * 100)} %`}
       style={{ ['--n' as string]: n, ...(disabled ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }}
-      onPointerDown={(e) => {
-        if (disabled) return;
-        e.preventDefault();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        e.currentTarget.focus({ preventScroll: true });
-        active.current = true;
-        at(e.currentTarget, e.clientY);
-      }}
-      onPointerMove={(e) => { if (active.current) at(e.currentTarget, e.clientY); }}
-      onPointerUp={() => { active.current = false; }}
-      onPointerCancel={() => { active.current = false; }}
-      onDoubleClick={() => { if (!disabled && def !== undefined) onChange(def); }}
-      onKeyDown={(e) => {
-        if (disabled) return;
-        const s = keyStep(e);
-        if (!s) return;
-        e.preventDefault();
-        onChange(clamp(n + s, 0, 1));
-      }}
+      {...handlers}
     >
       <i className="am-fdt" />
       <b className="am-fdk" />
@@ -310,12 +325,11 @@ export const AmFader = React.memo(function AmFader({ value, onChange, label, def
 
 /** Waagerechter Fader (Crossfader, 0..1). */
 export const AmHFader = React.memo(function AmHFader({ value, onChange, label, def, disabled }: AmFaderProps) {
-  const active = useRef(false);
   const n = clamp(value, 0, 1);
-  const at = (el: HTMLElement, x: number) => {
+  const handlers = useFaderHandlers(n, onChange, def, disabled, 'x', (el, x) => {
     const r = el.getBoundingClientRect();
-    onChange(clamp((x - r.left - 10) / (r.width - 20), 0, 1));
-  };
+    return (x - r.left - 10) / (r.width - 20);
+  });
   return (
     <div
       className="am-fh"
@@ -328,24 +342,7 @@ export const AmHFader = React.memo(function AmHFader({ value, onChange, label, d
       aria-valuenow={Math.round(n * 100)}
       aria-valuetext={`A ${Math.round((1 - n) * 100)} % / B ${Math.round(n * 100)} %`}
       style={{ ['--n' as string]: n }}
-      onPointerDown={(e) => {
-        if (disabled) return;
-        e.preventDefault();
-        e.currentTarget.setPointerCapture?.(e.pointerId);
-        active.current = true;
-        at(e.currentTarget, e.clientX);
-      }}
-      onPointerMove={(e) => { if (active.current) at(e.currentTarget, e.clientX); }}
-      onPointerUp={() => { active.current = false; }}
-      onPointerCancel={() => { active.current = false; }}
-      onDoubleClick={() => { if (!disabled && def !== undefined) onChange(def); }}
-      onKeyDown={(e) => {
-        if (disabled) return;
-        const s = keyStep(e);
-        if (!s) return;
-        e.preventDefault();
-        onChange(clamp(n + s, 0, 1));
-      }}
+      {...handlers}
     >
       <i className="am-fdt" />
       <b className="am-fdk" />
