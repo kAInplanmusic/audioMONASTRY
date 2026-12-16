@@ -52,6 +52,8 @@ export interface VisualRoutesDeps {
   firstFrameTimeoutMs?: number;
   /** Ticket-Speicher (Tests injizieren Uhr/TTL; Vorgabe: prozesslokal). */
   tickets?: MjpegTicketStore;
+  /** V3: liefert der vis-Pod gerade /visual-out, werden Browser-Frames abgewiesen (eine Quelle). */
+  podActive?: () => boolean;
 }
 
 /** Session-Kennzeichen, das der Client bei der Ticket-Ausstellung mitschickt. */
@@ -88,6 +90,7 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
           return res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
         }
       }
+      if (deps.podActive?.()) return res.status(409).json({ ok: false, reason: 'pod-active' });
       const body = req.body as Buffer | undefined;
       // express.raw parst nur die erlaubten Typen; bei fremdem Content-Type bleibt
       // `{}` uebrig. Das ist ein TYPfehler (415) und kein Serverfehler.
@@ -114,7 +117,7 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
       }
     }
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, ...hub.status() });
+    res.json({ ok: true, ...hub.status(), podActive: deps.podActive?.() === true });
   });
 
   // --- Ticket-Ausstellung fuer den `<img>`-Strom (AUDIT-2026-10-30-P1-006).

@@ -144,11 +144,12 @@ export function createFallbackPublisher(options: FallbackPublisherOptions): Fall
         headers: options.token ? { 'x-studio-token': options.token } : {},
       });
       if (!statusRes.ok) return { viewers: 0, sent: false };
-      const status = (await statusRes.json()) as { viewers?: number };
+      const status = (await statusRes.json()) as { viewers?: number; podActive?: boolean };
       const viewers = Number(status?.viewers ?? 0);
       const canvas = options.getCanvas();
-      // Ohne Zuschauer oder ohne Canvas wird NICHTS enkodiert.
-      if (viewers <= 0 || !canvas) return { viewers, sent: false };
+      // Ohne Zuschauer oder ohne Canvas wird NICHTS enkodiert. V3: liefert der
+      // vis-Pod /visual-out, ist der Browser nur Fallback und enkodiert auch nicht.
+      if (viewers <= 0 || !canvas || status?.podActive === true) return { viewers, sent: false };
       if (!shouldPublishFrame(lastSentAt, now(), maxFps)) return { viewers, sent: false };
 
       const blob = await encodeFrame(canvas, quality);
