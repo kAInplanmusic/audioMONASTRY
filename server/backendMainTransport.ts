@@ -38,7 +38,7 @@ export interface BackendMainTransportOptions<P> {
 export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
 const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
-interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
+interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; withheldBlocks: number; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
 /** Produces one complete, independently decodable FLAC stream with 24-bit samples (in-process, no ffmpeg spawn). */
 export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate): Promise<Buffer> {
@@ -77,13 +77,34 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
   function sessionFor(id: string): Session<P> {
     const existing = sessions.get(id); if (existing) return existing;
     if (sessions.size >= 32) throw new Error('Main session limit');
-    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, playback: new Map(), sources: new Map() };
+    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, withheldBlocks: 0, playback: new Map(), sources: new Map() };
     const fail = (error: Error) => {
       if (session.failed || closed) return; session.failed = true;
       if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-FATAL '+JSON.stringify({wall:Date.now(),error:String(error)}));
       clearInterval(session.timer); session.mixer.close();
       for (const client of session.clients) client.ws.close(1011, 'Main audio worker/output failed');
       // Keep the failed epoch as a tombstone: reconnect cannot silently create frame zero.
+    };
+    /** Active processor in the rendered snapshot whose current authority (active + epoch) differs. */
+    const staleProcessor = (rendered: MainProcessorSnapshot): string | null => {
+      const current = options.processorSnapshot?.(id) ?? {};
+      for (const [plugin, config] of Object.entries(rendered)) {
+        const now = current[plugin as ProcessorPlugin];
+        if (config?.active && (!now?.active || now.epoch !== config.epoch)) return plugin;
+      }
+      return null;
+    };
+    const withhold = (reason: string): void => {
+      session.withheldBlocks++;
+      if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-WITHHELD '+JSON.stringify({wall:Date.now(),reason}));
+      // The worker renders with the snapshot it last received; hand it the current one now
+      // instead of waiting for the 100 ms timer, so at most the blocks already in flight are lost.
+      session.mixer.snapshot(options.processorSnapshot?.(id) ?? {});
+    };
+    /** Expired source: close its stream and drop its queued audio, so only blocks already in flight are withheld. */
+    const revokeSource = (plugin: string, source: Client<P> | undefined): void => {
+      if (source) evict(session, source);
+      session.mixer.removeTrack(plugin);
     };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
@@ -96,18 +117,21 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         if (!verdict) { verdict = cachedAuthorize(access); verdicts.set(access, verdict); }
         return verdict;
       };
-      for (const plugin of result.sourceIds) if (session.sources.get(plugin)?.streamId!==result.streamIds[plugin]) throw new Error('Main source generation changed before publication');
-      for(const plugin of result.sourceIds) { const source=session.sources.get(plugin); if(!source||!await authorized(source.access)) throw new Error('Main source authority expired before publication'); }
-      const current = options.processorSnapshot?.(id) ?? {};
-      for (const [plugin, config] of Object.entries(result.snapshot)) {
-        if (config?.active && (!current[plugin as ProcessorPlugin]?.active || current[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority changed before publication');
-      }
+      // A block rendered under a source generation or processor authority that is no longer
+      // current is withheld (never published). The Main epoch itself stays alive: a legitimate
+      // handover, mode re-send or reconnect must not end Main for every listener (R10 proof).
+      for (const plugin of result.sourceIds) if (session.sources.get(plugin)?.streamId!==result.streamIds[plugin]) return withhold(`source generation changed: ${plugin}`);
+      for(const plugin of result.sourceIds) { const source=session.sources.get(plugin); if(!source||!await authorized(source.access)) { revokeSource(plugin, source); return withhold(`source authority expired: ${plugin}`); } }
+      const stale = staleProcessor(result.snapshot);
+      if (stale) return withhold(`processor authority changed: ${stale}`);
+      let contributorExpired: string | null = null;
       for (const client of [...session.clients]) {
         if (client.access.role === 'contributor' && !await authorized(client.access)) {
           evict(session, client);
-          if (result.sourceIds.includes(client.access.plugin!)) throw new Error('Main contributor authority changed before publication');
+          if (result.sourceIds.includes(client.access.plugin!)) contributorExpired = client.access.plugin!;
         }
       }
+      if (contributorExpired) return withhold(`contributor authority changed: ${contributorExpired}`);
       const receivers = [...session.clients].filter(c => c.access.role !== 'contributor' && c.ws.readyState === WebSocket.OPEN);
       if (!receivers.length) return;
       const pcm = Buffer.from(result.pcm), raw = session.raw, started = performance.now();
@@ -120,11 +144,9 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         session.raw = true; session.fallbackReason = delayedTicks ? 'encoder-delayed' : 'encoder-slow'; session.encodeMs = elapsed;
       }
       // Processor epochs and source generations are rechecked after encoding; source authority uses this block's verdict.
-      const latest = options.processorSnapshot?.(id) ?? {};
-      for (const [plugin, config] of Object.entries(result.snapshot)) {
-        if (config?.active && (!latest[plugin as ProcessorPlugin]?.active || latest[plugin as ProcessorPlugin]?.epoch !== config.epoch)) throw new Error('Main processor authority expired during encoding');
-      }
-      for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) throw new Error('Main source authority expired during encoding'); }
+      const staleAfter = staleProcessor(result.snapshot);
+      if (staleAfter) return withhold(`processor authority changed during encoding: ${staleAfter}`);
+      for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) { if (source && source.streamId===result.streamIds[plugin]) revokeSource(plugin, source); return withhold(`source authority expired during encoding: ${plugin}`); } }
       const sequence = session.sequence++;
       const meta = JSON.stringify({ type: 'chunk', delayedTicks, sequence, startFrame: result.startFrame, frames: result.frames, sampleRate: session.mixer.sampleRate, format: raw ? 's24le' : 'flac', ...(raw && session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}), ...(!raw || session.encodeMs !== undefined ? {encodeMs: !raw ? elapsed : session.encodeMs} : {}), clippedSamples: result.clippedSamples, missingSamples: result.missingSamples, missingByTrack: encodeMissingByTrack(result.missingSamplesByTrack), ...(result.leadByTrack ? { leadByTrack: encodeLeadByTrack(new Map(Object.entries(result.leadByTrack))) } : {}), renderedFrames: session.renderedFrames, sentFrames: result.startFrame + result.frames, lagMs: result.lagMs, ...(typeof result.serverMs === 'number' && Number.isFinite(result.serverMs) ? { serverMs: result.serverMs } : {}) });
       for (const client of receivers) {
@@ -146,7 +168,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       },
       error: fail,
       metrics: worker => {
-        const value = {type:'main-metrics',wall:Date.now(),worker,mainCpu:mainThreadCpu(),cgroupCpu:mainCgroupCpu(),renderedFrames:session.renderedFrames,sentFrames:session.sentFrames,played:[...session.playback.values()]};
+        const value = {type:'main-metrics',wall:Date.now(),worker,mainCpu:mainThreadCpu(),cgroupCpu:mainCgroupCpu(),renderedFrames:session.renderedFrames,sentFrames:session.sentFrames,withheldBlocks:session.withheldBlocks,played:[...session.playback.values()]};
         options.onMetrics?.(value);
         if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-METRICS '+JSON.stringify(value));
       },
