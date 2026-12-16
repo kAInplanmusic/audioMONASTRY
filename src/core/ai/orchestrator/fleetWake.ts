@@ -338,7 +338,7 @@ async function doWake(options: WakeOptions): Promise<FleetReport> {
 
 let visualSleepTimers = new Map<GpuRoleId, ReturnType<typeof setTimeout>>();
 
-/** Flotte schlafen legen: Pod-Modus = Auto-Stop (Checkpoint → Abbauwunsch an Worker/Teardown). */
+/** Flotte schlafen legen: Pod-Modus = Auto-Stop (Checkpoint → Checkpoint; Abbau über fleet-idle-teardown.py). */
 export async function sleepFleet(_signal?: AbortSignal): Promise<FleetReport> {
   const startedAt = Date.now();
   const resolved = resolveGpuRoles();
@@ -355,10 +355,9 @@ export async function sleepFleet(_signal?: AbortSignal): Promise<FleetReport> {
   }
 
   if (fleetMode() === 'pods') {
-    // FLEET-P1-012: Im Pod-Modus heißt Schlafenlegen „Snapshot → Abbauwunsch
-    // an Worker/Teardown“ (fleetAutostop.ts) – aber nur bei leerer Session (die
-    // Sequenz prüft Presence und laufende Jobs selbst). Ohne Auto-Stop
-    // bleibt nur `scripts/fleet-idle-teardown.py`.
+    // FLEET-P1-012: Im Pod-Modus heißt Schlafenlegen nur Session-Checkpoint
+    // (fleetAutostop.ts, prüft Presence und laufende Jobs selbst). Gelöscht wird
+    // ausschließlich über `scripts/fleet-idle-teardown.py`.
     if (!autostopEnabled()) {
       return {
         action: 'sleep',
@@ -378,7 +377,7 @@ export async function sleepFleet(_signal?: AbortSignal): Promise<FleetReport> {
       ok: autostop.ok,
       blocked: null,
       reason: autostop.aborted ? `Auto-Stop abgebrochen (${autostop.aborted})` : autostop.error,
-      roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus: Auto-Stop (Snapshot → Abbauwunsch an Worker/Teardown)'), skipped: true })),
+      roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus: Auto-Stop (Snapshot → Checkpoint; Abbau über fleet-idle-teardown.py)'), skipped: true })),
       autostop,
     };
   }
@@ -621,7 +620,6 @@ export function onStudioPresence(memberCount: number): Promise<FleetReport | Pod
           aiLogger.info('brain keep-warm: grace elapsed, pod autostop finished', {
             ok: report.ok,
             aborted: report.aborted,
-            teardownSignalled: report.teardownSignalled,
             costLine: report.costLine,
             graceMs,
           });

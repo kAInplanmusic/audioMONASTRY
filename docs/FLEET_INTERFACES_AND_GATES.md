@@ -25,7 +25,7 @@ Verwandte Dokumente: `docs/FLEET_EVIDENCE.md` (Herstellerdoku), `TODO.md` (Messl
 | I8 | Messserver → Pod | TLS + Bearer, Zertifikats-Pinning | `/models` (geladene Modelle), `/ready` | Zielliste in Cloud-Init | `pod_reach_probe.py` | Läufe 18:54 und 19:08: Erreichbarkeit **belegt** |
 | I9 | Restore App-Server | Hetzner-API, Cloud-Init | Pod-Werte in `.env` einfügen, CA ablegen, `docker compose up -d --force-recreate audiomonastry` | Snapshot-ID | `scripts/hetzner/app-from-snapshot.py` | offline getestet; **live offen** |
 | I10 | App → vis-Pod (`/visual/*`) | – | – | – | **kein Aufruf im App-Code** (`server/`, `src/`) | **offen / nicht verdrahtet:** Die App nutzt ihre eigene Pipeline (VisualMONK, `server/visualStream.ts`, `/api/visual/status`); der vis-Pod wird gemietet und bereit, aber von der App nicht angesprochen |
-| I11 | Pod → Autostop/Wake durch die App | Vast-API | Instanz beenden/starten | `VAST_API_KEY` auf dem App-Server | `fleetAutostop.ts`, `fleetWake.ts` | Schlüssel liegt nicht auf dem Server (Proxy-Header): Autostop/Wake **nicht funktionsfähig** |
+| I11 | App → Lifecycle-Worker (Signale), Worker → Vast-API | HTTPS: Worker liest `GET /api/ai/fleet/status` (`podStartTriggers.pods[].lastActivityAt`/`wakeWanted`, `autoStop`, `podQueues`) und `/api/idle-signal`, meldet Guthaben per `POST /api/ai/fleet/worker-report` | Worker: `gpu-pods.py stop/resume --role` (nur on-demand-Rollen bei App `active`), Ersatzmiete; Löschen nach der Nutzung nur `fleet-idle-teardown.py` | `VAST_API_KEY` nur beim Worker/Teardown, **nie auf dem App-Server** (Betreiber 2026-12-16); `AI_FLEET_WORKER_SECRET` (Worker ↔ App, Header `x-fleet-worker-secret`, fail-closed) | `scripts/vast-lifecycle-worker.py`, `scripts/fleet-idle-teardown.py`; App: `podStartTriggers.ts`, `fleetAutostop.ts` (nur Checkpoint), `aiStartMode.ts` | App ruft Vast nicht mehr auf (Wächtertest `tests/vastRouting.test.ts`); Worker-Betrieb auf eigenem Knoten und Live-Nachweis offen |
 
 ## 3. Prüf-Gates: was fängt was (in Ablaufreihenfolge)
 | Gate | Fängt | Beleg |
@@ -65,6 +65,6 @@ Aufgeräumt: Vast 0 Instanzen, Hetzner 0 Server/0 IPs, Snapshot 457927664 unver�
 ## 5. Offene Punkte für „komplette App"
 1. DNS: neue IP nach dem Restore; Cloudflare-Tokens dieser Umgebung sind ungültig → Betreiber stellt um.
 2. I10: vis-Pod ist nicht mit der App verdrahtet (siehe Matrix).
-3. I11: Autostop/Wake ohne `VAST_API_KEY` auf dem Server; Pods laufen bis zum manuellen Ende oder zum Timer.
+3. I11: Die App hält keinen `VAST_API_KEY` und steuert Vast nicht; Starten/Fortsetzen/Stoppen macht der Lifecycle-Worker, Löschen `fleet-idle-teardown.py`. Offen: Worker-Betrieb mit Key auf eigenem Knoten, Live-Nachweis.
 4. Live-Beleg der Fixes für ears und voice steht aus; brain/song nach Lauf #18.
 5. Browser-Betrieb der App (4 Nutzer, Main-Out) ist hier nicht geprüft.

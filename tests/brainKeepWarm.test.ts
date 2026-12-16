@@ -4,7 +4,7 @@
  * Ablauf, wie ihn der Realtime-Hub meldet (onPresenceChange):
  *   erster Join → Brain wecken (workersMin=1 + Warmup) →
  *   AI-Idle-Timer will schlafen legen → UNTERDRÜCKT (Log) →
- *   letzter Leave → Karenz 30 min → Auto-Stop (Checkpoint → Abbauwunsch an Worker) → Log.
+ *   letzter Leave → Karenz 30 min → Auto-Stop (Checkpoint; Abbau über fleet-idle-teardown.py) → Log.
  * Rejoin innerhalb der Karenz: kein neuer Wake, kein Sleep (Brain bleibt warm).
  */
 import { beforeEach as beforeCompatibilityProvider, afterEach as afterCompatibilityProvider } from 'vitest';
@@ -161,10 +161,10 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
     await vi.advanceTimersByTimeAsync(1_800_000 - 1);
     expect(patches(0)).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    // Betreiber 2026-12-16: kein Vast-Aufruf der App – nur der Abbauwunsch für Worker/Teardown.
+    // Betreiber 2026-12-16: kein Vast-Aufruf der App – nur Checkpoint; gelöscht wird über fleet-idle-teardown.py.
     expect(patches(0)).toHaveLength(0);
     expect(calls.filter((c) => c.url.includes('vast.ai'))).toHaveLength(0);
-    expect((fleetStatus().autostop as { teardownWanted: unknown }).teardownWanted).toMatchObject({ reason: 'presence-grace' });
+    expect((fleetStatus().autostop as { lastReport: { steps: string[] } | null }).lastReport?.steps).toEqual(['checkpoint']);
     expect(brainKeepWarmStatus().warm).toBe(false);
     expect(keepWarmLogs()).toEqual([
       'brain keep-warm: first member joined, starting always-on pods',
@@ -177,9 +177,8 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
       'brain keep-warm: grace elapsed, pod autostop finished',
     ]);
 
-    // Nach dem Sleep: der nächste erste Join hebt den Abbauwunsch auf (Pods noch bereit).
+    // Nach dem Sleep: der nächste erste Join hält wieder warm (Pods noch bereit).
     await onStudioPresence(1);
-    expect((fleetStatus().autostop as { teardownWanted: unknown }).teardownWanted).toBeNull();
     expect(brainKeepWarmStatus().warm).toBe(true);
   });
 

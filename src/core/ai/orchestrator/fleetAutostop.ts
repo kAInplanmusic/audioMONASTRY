@@ -9,13 +9,13 @@
  *   1. checkpoint  Session-/Studio-Zustand serverseitig schreiben UND prüfen
  *                  (server/sessionRuntime.ts `checkpoint()`: Persistenz-Save +
  *                  Snapshot mit Prüfsumme, Rücklesen des Snapshots).
- *   2. signal      Abbauwunsch (`teardownWanted`) im Flottenstatus vermerken.
- *                  Betreiber 2026-12-16: Die App spricht NIE mit Vast und hält
- *                  keinen Vast-Schlüssel. Gelöscht wird nach der Nutzung allein
- *                  von `scripts/fleet-idle-teardown.py` (0 EUR), während der
- *                  Nutzung stoppt nur `scripts/vast-lifecycle-worker.py`
- *                  on-demand-Rollen. Die App erfährt das Ende über `/ready`
- *                  (podStartTriggers `reconcileIdlePods`).
+ *   Danach nichts weiter: Betreiber 2026-12-16 – die App spricht NIE mit Vast
+ *   und hält keinen Vast-Schlüssel. Gelöscht wird nach der Nutzung allein von
+ *   `scripts/fleet-idle-teardown.py` (eigene Leerlaufentscheidung über
+ *   `/api/idle-signal`, 30 min), während der Nutzung stoppt nur
+ *   `scripts/vast-lifecycle-worker.py` on-demand-Rollen. Ein eigener
+ *   Abbauwunsch der App entfällt bewusst (keine zweite Zuständigkeit). Die App
+ *   erfährt das Ende über `/ready` (podStartTriggers `reconcileIdlePods`).
  *
  * AUSLÖSER:
  *   * Presence: letzter Nutzer verlässt das Studio → nach der Karenz
@@ -29,7 +29,7 @@
  * ABSICHERUNGEN:
  *   * `AI_FLEET_AUTOSTOP=0` schaltet den Auto-Stop ab (Default an, nur im
  *     Pod-Modus `AI_FLEET_MODE=pods`).
- *   * `AI_FLEET_AUTOSTOP_DRYRUN=1`: Checkpoint läuft, kein Abbauwunsch.
+ *   * `AI_FLEET_AUTOSTOP_DRYRUN=1`: wird nur im Bericht vermerkt.
  *   * AI-Schalter, Kill-Switch und Budget sperren nur das STARTEN. Stoppen
  *     senkt Kosten und ist deshalb nie gesperrt (wie `sleepFleet`).
  *   * Idempotent: ein laufender Lauf wird geteilt.
@@ -56,7 +56,7 @@ export const POD_NAME_PREFIX = 'audiomonastry-pod-';
 
 export type AutostopReason = 'presence-grace' | 'idle-no-jobs' | 'sleep-fleet' | 'manual';
 type AutostopAbort = 'disabled' | 'serverless' | 'rejoined' | 'jobs-running';
-type AutostopStep = 'checkpoint' | 'signal';
+type AutostopStep = 'checkpoint';
 
 /** Nachweis, dass der Session-Zustand vor dem Stop geschrieben wurde. */
 export interface CheckpointProof {
@@ -82,8 +82,6 @@ export interface AutostopReport {
   /** Tatsächlich ausgeführte Schritte, in Reihenfolge (Nachweis Snapshot → Stop). */
   steps: AutostopStep[];
   checkpoint: CheckpointProof | null;
-  /** Abbauwunsch an Worker/Teardown vermerkt (nicht im Trockenlauf). */
-  teardownSignalled: boolean;
   eurPerHourAfter: number;
   costLine: string;
   /** Wurde ein Alarm ausgelöst? */
@@ -161,8 +159,7 @@ let lastReport: AutostopReport | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let lastActivityAt: number | null = null;
 let runs = 0;
-/** Offener Abbauwunsch (Betreiber 2026-12-16: umgesetzt von Worker/Teardown, nie von der App). */
-let teardownWanted: { reason: AutostopReason; at: number } | null = null;
+
 
 /** Server-Verdrahtung: Checkpoint und Alarm. */
 export function setFleetAutostopHooks(next: FleetAutostopHooks): void {
@@ -231,7 +228,6 @@ function emptyReport(reason: AutostopReason, startedAt: number): AutostopReport 
     aborted: null,
     steps: [],
     checkpoint: null,
-    teardownSignalled: false,
     eurPerHourAfter: podCostMeter.status().eurPerHour,
     costLine: podCostMeter.status().costLine,
     alarm: false,
@@ -247,7 +243,6 @@ function finish(report: AutostopReport): AutostopReport {
     aborted: report.aborted,
     dryRun: report.dryRun,
     steps: report.steps,
-    teardownSignalled: report.teardownSignalled,
     checkpoint: report.checkpoint ? { ok: report.checkpoint.ok, snapshotId: report.checkpoint.snapshotId, revision: report.checkpoint.revision, verified: report.checkpoint.verified } : null,
     costLine: report.costLine,
     durationMs: report.durationMs,
@@ -277,7 +272,7 @@ async function runCheckpoint(report: AutostopReport): Promise<void> {
   } catch (error) {
     report.checkpoint = { ok: false, error: (error as Error).message };
     // Die Pods halten KEINEN Session-Zustand (der liegt auf dem App-Server);
-    // der Abbauwunsch verliert deshalb nichts, spart aber Geld. Der fehlende
+    // ihr Abbau (fleet-idle-teardown.py) verliert deshalb nichts. Der fehlende
     // Snapshot wird laut gemeldet – der Intervall-Snapshot läuft weiter.
     await raiseAlarm(report, `Session-Checkpoint vor dem Pod-Stop fehlgeschlagen: ${(error as Error).message}`);
   }
@@ -327,15 +322,7 @@ async function doAutostop(reason: AutostopReason, force: boolean): Promise<Autos
     return finish(report);
   }
 
-  // 2. Abbauwunsch vermerken – ausgeführt von Worker/Teardown, nie von der App.
-  report.steps.push('signal');
-  if (report.dryRun) {
-    report.ok = true;
-    aiLogger.info('fleet autostop DRY-RUN: no teardown signal', { reason });
-    return finish(report);
-  }
-  teardownWanted = { reason, at: Date.now() };
-  report.teardownSignalled = true;
+  // Kein weiterer Schritt: Abbau macht allein fleet-idle-teardown.py (siehe Kopf).
   lastActivityAt = null;
   report.ok = true;
   const status = podCostMeter.status();
@@ -345,7 +332,7 @@ async function doAutostop(reason: AutostopReason, force: boolean): Promise<Autos
 }
 
 /**
- * Startet die Abschaltsequenz (Checkpoint → Abbauwunsch).
+ * Startet die Abschaltsequenz (Checkpoint; Abbau macht fleet-idle-teardown.py).
  * Parallele Aufrufe teilen sich denselben Lauf (idempotent). `force` (nur
  * manuell) überspringt die Presence-/Job-Prüfung.
  */
@@ -421,7 +408,6 @@ setPodActivityListener(noteFleetActivity);
 export function onAutostopPresence(memberCount: number): void {
   if (memberCount > 0) {
     cancelIdleTimer();
-    teardownWanted = null; // wieder jemand im Studio: Abbauwunsch hinfällig
   }
 }
 
@@ -439,7 +425,6 @@ export function fleetAutostopStatus(): Record<string, unknown> {
     idleTimerArmed: idleTimer !== null,
     lastActivityAt,
     runs,
-    teardownWanted,
     runningPods: active.length,
     eurPerHour: Number(podFleetEurPerHour(active).toFixed(3)),
     costLine: formatEurPerHour(podFleetEurPerHour(active)),
@@ -455,6 +440,5 @@ export function __resetFleetAutostop(): void {
   lastReport = null;
   lastActivityAt = null;
   runs = 0;
-  teardownWanted = null;
   hooks = {};
 }
