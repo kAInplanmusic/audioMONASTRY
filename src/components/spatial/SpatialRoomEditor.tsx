@@ -17,6 +17,7 @@ import {
 } from '../../utils/pluginSettings';
 import { storageGetJson } from '../../utils/storage';
 import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
+import { buildSpeakerReport, speakerReportFileName, speakerReportToCsv } from '../../core/spatial/v2/speakerReport';
 
 const PAN_LAW_LABEL: Record<SpatialPanLaw, string> = {
   'equal-power': 'Equal-Power (Azimut)',
@@ -94,6 +95,15 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
       setFileNotice(r === 'cancelled' ? 'Export abgebrochen.' : `Raum-Preset exportiert: ${name}`);
     } catch (e) { setFileNotice(`Export fehlgeschlagen: ${(e as Error).message}`); }
   };
+  /** Lautsprecher-Bericht (gerechnet, nicht gemessen) als CSV – nur auf Nutzeraktion. */
+  const exportReport = async () => {
+    const name = speakerReportFileName();
+    try {
+      const r = await saveTextToUserFile(speakerReportToCsv(buildSpeakerReport(planRoomLayout(room), room.listenerM)),
+        name, { description: 'CSV-Bericht', accept: { 'text/csv': ['.csv'] } });
+      setFileNotice(r === 'cancelled' ? 'Export abgebrochen.' : `Lautsprecher-Bericht exportiert: ${name}`);
+    } catch (e) { setFileNotice(`Export fehlgeschlagen: ${(e as Error).message}`); }
+  };
   const importPreset = async () => {
     if (!canWrite || !isPluginSettingsHolder('spatial')) { setFileNotice('Import nur für den Halter des Plugins.'); return; }
     try {
@@ -112,6 +122,7 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   };
 
   const layout = useMemo(() => planRoomLayout(room), [room]);
+  const report = useMemo(() => buildSpeakerReport(layout, room.listenerM), [layout, room.listenerM]);
   const editing = layout.speakers.find((s) => s.id === editingId) ?? layout.speakers[0];
   const warnIds = useMemo(() => new Set(layout.warnings.flatMap((w) => w.ids)), [layout.warnings]);
 
@@ -148,6 +159,7 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
       <div className="am-hint">Ein Raumzustand · X/Y getrennt · Ohrhöhe · Session-Stand · keine Hardwareausgabe · Rev. {room.revision}</div>
       <div role="group" aria-label="Raum-Preset-Datei" style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
         <button type="button" className="am-tg" onClick={() => { void exportPreset(); }}>RAUM EXPORT</button>
+        <button type="button" className="am-tg" onClick={() => { void exportReport(); }}>BERICHT CSV</button>
         {canWrite && <button type="button" className="am-tg" onClick={() => { void importPreset(); }}>RAUM IMPORT</button>}
         {room.importedSpeakers.length > 0 && <span className="am-hint">{room.importedSpeakers.length} übernommene Alt-Lautsprecher aufbewahrt (nicht im Wandplan)</span>}
         {fileNotice && <span role="status" className="am-hint">{fileNotice}</span>}
@@ -244,6 +256,20 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
           größter Winkelabstand {layout.plan.maxAngularGapDeg.toFixed(2)}° (Auto-Plan).
           Geometrische Delays sind KEINE gemessene Einmessung.
         </div>
+        <details>
+          <summary className="am-hint">Bericht je Lautsprecher (gerechnet/geschätzt, nicht gemessen)</summary>
+          <table className="am-hint" aria-label="Lautsprecher-Bericht (gerechnet)" style={{ fontSize: 11, borderCollapse: 'collapse' }}>
+            <thead><tr><th>ID</th><th>X m</th><th>Y m</th><th>Azimut° ber.</th><th>Abstand m ber.</th>
+              <th>Kanal</th><th>größte Lücke° ber.</th><th>Laufzeit ms theor.</th></tr></thead>
+            <tbody>{report.rows.map((r) => <tr key={r.id}>
+              <td>{r.id}</td><td>{r.xM.toFixed(2)}</td><td>{r.yM.toFixed(2)}</td><td>{r.azimuthDeg.toFixed(1)}</td>
+              <td>{r.distanceM.toFixed(2)}</td><td>{r.outputChannel === null ? '–' : r.outputChannel + 1}</td>
+              <td>{r.largestAdjacentGapDeg === null ? '–' : r.largestAdjacentGapDeg.toFixed(1)}</td>
+              <td>{r.theoreticalDelayMs.toFixed(2)}</td>
+            </tr>)}</tbody>
+          </table>
+          <div className="am-hint">Laufzeit = Abstand / {report.soundSpeedMps} m/s (Freifeld), ohne Geräte-/Netzlatenz. Keine Messung im Raum.</div>
+        </details>
         {editing && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' }}>
           <label className="am-lbl">Lautsprecher
             <select className="am-sel" aria-label="Lautsprecher bearbeiten" value={editing.id}
