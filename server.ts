@@ -41,6 +41,7 @@ import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
 import { adoptRunningPods, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, setPodWakeKillSwitch, stopIdlePods } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
+import { setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
 import { registerMediaRoutes } from './server/routes/mediaRoutes.ts';
 import { registerRecordExportRoutes } from './server/routes/recordExportRoutes.ts';
@@ -795,6 +796,15 @@ void initAiStartModeFromEnv().then((started) => {
 // FLEET-P1-012: Auto-Stop der Pods – erst Session-Checkpoint (Persistenz +
 // geprüfter Snapshot), dann Terminate; Fehler gehen über die bestehende
 // Alarmzustellung (kritisch → auch im Ruhe-Modus sofort).
+// TODO 2.3: Health-Check der Pod-Rollen (Standard 45 s). Ausfall → Rolle aus dem
+// Router; der App-Server mietet nie selbst, er fordert den Ersatz über die
+// bestehende Alarmzustellung beim Lifecycle-Weg an (scripts/gpu-pods.py).
+setPodHealthHooks({
+  requestReplacement: async (pod, info) => {
+    await forwardAlertTexts([`[FIRING] critical: audioMONASTRY Pod ${pod} aus dem Router genommen (${info.reason}, ${info.failures}x) – Ersatz über den Lifecycle-Weg mieten (scripts/gpu-pods.py)`]);
+  },
+});
+startPodHealthMonitor();
 setFleetAutostopHooks({
   checkpoint: () => sessionRuntime.checkpoint(),
   alarm: async (message) => {

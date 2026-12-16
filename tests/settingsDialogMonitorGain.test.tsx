@@ -52,6 +52,7 @@ vi.mock('../src/utils/midiAccess', () => ({
   requestWebMidiAccess: vi.fn(async () => ({ inputs: 0, outputs: 0 })),
 }));
 vi.mock('../src/components/CloudStatusBadge', () => ({ CloudStatusBadge: () => null }));
+vi.mock('../src/components/AiStartModeBadge', () => ({ AiStartModeBadge: () => null }));
 vi.mock('../src/components/MIDIControllerTerminal', () => ({ MIDIControllerTerminal: () => null }));
 
 import { SettingsDialog } from '../src/components/SettingsDialog';

@@ -181,8 +181,7 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
-- [ ] **[A] 2.2 Retry:** bei Timeout/`/ready`-Fehler destroy + Neumiete, max. 2–3 Versuche, Backoff, Fehlerdiagnose ohne Geheimnisse in Logs.
-- [ ] **[A] 2.3 Health-Check alle 30–60 s:** Rolle bei Ausfall aus dem Router nehmen, Ersatz mieten, erst nach Verifikation wieder aufnehmen.
+- [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Health-Check, Router-Abnahme/-Wiederaufnahme und Ersatz-Anforderung per Alarm stehen (`podHealthMonitor.ts`); die Anforderung muss der Lifecycle-Worker (3.1) tatsächlich in eine Neumiete umsetzen (App-Server mietet nie selbst). Retry beim Start (2.2) live auf Vast bestätigen.
 - [ ] **[B] 2.4 Hedge-Hosts** (`VAST_HEDGE_ROLES`) nach Phase-1-Daten entscheiden.
 - [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf** (Test-Gate): alle `/ready` + `/models` ok, echte Inferenz je Modell, Audio endlich und nicht leer, Zeiten und Kosten protokolliert, `down` bestätigt 0 Instanzen. Höchstens 28 min ab erster Buchung, unabhängiger Cleanup-Wächter.
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
@@ -194,7 +193,6 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
 - [ ] **[A] 3.5 UI-Zustände je Rolle** und „Offline“-Buttons je Funktion.
 - [ ] **[A] 3.6 Routing-Schalter je Rolle** statt globalem Override.
-- [ ] **[A] S2-U Rest:** Startmodus (`AI_START_MODE=simulation|on`, `aiStartMode.ts`) wirkt beim Serverstart; eine spätere Umschaltung über `POST /api/ai/mode` auf „AI on“ prüft Schlüssel/Guthaben noch nicht, und die UI zeigt `startMode` noch nicht an.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
 - [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – nur für Rollen mit Bereitzeit unter 30 s (in Phase 1 messen), alle anderen always-on. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.

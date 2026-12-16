@@ -47,7 +47,8 @@ import {
 } from '../visionArtifacts.ts';
 import { fetchVisualStyleRanking, insertVisualFeedback } from '../cloudAutomation.ts';
 import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrator/fleetWake';
-import { aiStartModeStatus } from '../../src/core/ai/orchestrator/aiStartMode';
+import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
+import { aiStartModeStatus, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
 import { aiLogger } from '../../src/core/ai/orchestrator/aiLogger';
@@ -841,7 +842,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // Warmup-Job, der die Preload-Modelle in VRAM lädt); beim Session-Ende bzw.
   // Idle-Timeout wird sie wieder schlafen gelegt. Statusabfrage ohne Netzwerk.
   app.get('/api/ai/fleet/status', (_req, res) => {
-    return res.json(fleetStatus());
+    return res.json({ ...fleetStatus(), podHealth: podHealthStatus() });
   });
 
   app.post('/api/ai/fleet/wake', async (req, res) => {
@@ -885,10 +886,18 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), startMode: aiStartModeStatus(), budget: budgetSnapshot() });
   });
 
-  app.post('/api/ai/mode', (req, res) => {
+  app.post('/api/ai/mode', async (req, res) => {
     const parsed = AiModeRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(422).json({ error: parsed.error.issues[0]?.message ?? 'invalid mode payload' });
+    }
+    // S2-U: „AI on“ nur nach derselben Schlüssel-/Guthabenprüfung wie beim Start.
+    const switchCheck = await verifyAiOnSwitch(parsed.data.mode as AiOperatingMode);
+    if (!switchCheck.allowed) {
+      return res.status(409).json({
+        error: switchCheck.message, code: 'AI_ON_BLOCKED',
+        ...aiGateStatus(GPU_ENDPOINT_ROLES), startMode: aiStartModeStatus(), budget: budgetSnapshot(),
+      });
     }
     const previous = getAiOperatingMode();
     const mode = setAiOperatingMode(parsed.data.mode as AiOperatingMode, {
