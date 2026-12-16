@@ -957,8 +957,89 @@ def down_roles(state_dir, state_path, roles):
         raise RuntimeError('Vast deletion not confirmed')
     for kind, role, _ in items:
         state[kind].pop(role, None)
+    for role in roles:
+        state.get('stoppedRoles', {}).pop(role, None)
     private_write(state_path, json.dumps(state))
     print(json.dumps({'roleDown': sorted(roles), 'deleted': len(items)}), flush=True)
+    return 0
+
+
+def _owned_role_items(state, roles, live, verb):
+    """Recorded primary instances of `roles`; hedges must be gone (use down) and labels must match."""
+    if any(role in state.get('hedges', {}) for role in roles):
+        raise RuntimeError('Hedge instance present; use down --role')
+    items = {role: state['instances'][role] for role in sorted(roles) if role in state.get('instances', {})}
+    for role, item in items.items():
+        current = live.get(str(item['id']))
+        if not current:
+            raise RuntimeError('Instance gone for ' + role + '; use down --role + up')
+        if current.get('label') != item['label'] or not item['label'].startswith(PREFIX):
+            raise RuntimeError('Instance ownership mismatch; refusing ' + verb)
+    return items
+
+
+def stop_roles(state_dir, state_path, roles):
+    """Warm stop of single roles (lifecycle worker, on-demand idle): GPU billing ends, disk kept and billed.
+
+    Same as `stop` per instance; other roles, `promoted` and runtime.env stay untouched.
+    """
+    state = json.loads(state_path.read_text()) if state_path.exists() else {'instances': {}}
+    items = _owned_role_items(state, roles, {str(x['id']): x for x in instances()}, 'stop')
+    for item in items.values():
+        set_instance_state(item['id'], 'stopped')
+    deadline = time.monotonic() + SNAPSHOT_STOP_SECONDS
+    while True:
+        live = {str(x['id']): x for x in instances()}
+        pending = [r for r, i in items.items() if not is_stopped(live.get(str(i['id']), {}))]
+        if not pending or time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    if pending:
+        raise RuntimeError('Vast stop not confirmed: ' + ','.join(pending))
+    for role in items:
+        state.setdefault('stoppedRoles', {})[role] = {'stoppedAt': time.time()}
+    private_write(state_path, json.dumps(state))
+    print(json.dumps({'roleStopped': sorted(items), 'gpuBillingStopped': True, 'diskStillBilled': True}), flush=True)
+    return 0
+
+
+def resume_roles(state_dir, state_path, roles):
+    """Warm start of roles stopped by `stop --role`; readiness is judged by the app's pod health.
+
+    Blocks without positive Vast credit and on a changed model manifest (same gates
+    as the full resume). A GPU not regained in time is stopped again.
+    """
+    state = json.loads(state_path.read_text()) if state_path.exists() else {'instances': {}}
+    stopped = state.get('stoppedRoles', {})
+    if any(role not in stopped for role in roles):
+        raise RuntimeError('Role not stopped by stop --role; use up')
+    if state.get('manifestSha256') != hashlib.sha256(shared.MANIFEST_PATH.read_bytes()).hexdigest():
+        raise RuntimeError('Model identity manifest changed since stop; use down --role + up')
+    account = api('GET', '/api/v0/users/current/')
+    credit = float(account.get('balance') or 0) + float(account.get('credit') or 0)
+    if not math.isfinite(credit) or credit <= 0:
+        raise RuntimeError('Vast account balance is zero; resume blocked')
+    items = _owned_role_items(state, roles, {str(x['id']): x for x in instances()}, 'resume')
+    for item in items.values():
+        set_instance_state(item['id'], 'running')
+    deadline = time.monotonic() + RESUME_SCHEDULING_SECONDS
+    while True:
+        live = {str(x['id']): x for x in instances()}
+        waiting = [r for r, i in items.items() if live.get(str(i['id']), {}).get('actual_status') != 'running']
+        if not waiting or time.monotonic() >= deadline:
+            break
+        time.sleep(5)
+    if waiting:
+        for role in waiting:
+            try:
+                set_instance_state(items[role]['id'], 'stopped')
+            except Exception:
+                pass
+        raise RuntimeError('GPU not regained after resume: ' + ','.join(waiting))
+    for role in items:
+        stopped.pop(role, None)
+    private_write(state_path, json.dumps(state))
+    print(json.dumps({'roleResumed': sorted(items)}), flush=True)
     return 0
 
 
@@ -1011,6 +1092,10 @@ def run(args):
         private_write(state_path, json.dumps(state))
         (state_dir / 'runtime.env').unlink(missing_ok=True)
         return 0
+    if args.command in ('stop', 'resume') and getattr(args, 'role', None):
+        if not args.yes:
+            raise RuntimeError('--yes required')
+        return (stop_roles if args.command == 'stop' else resume_roles)(state_dir, state_path, set(args.role))
     if args.command == 'stop':
         return snapshot_stop(args, state_dir, state_path)
     if args.command == 'resume':
@@ -1290,7 +1375,7 @@ def main():
     p.add_argument('--images', type=Path)
     p.add_argument('--state-dir', type=Path, default=Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')))
     p.add_argument('--yes', action='store_true')
-    p.add_argument('--role', action='append', help='down only: delete just this role (repeatable)')
+    p.add_argument('--role', action='append', help='down/stop/resume: only this role (repeatable)')
     args = p.parse_args()
     try:
         return run(args)

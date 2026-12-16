@@ -29,7 +29,7 @@ class WorkerTests(unittest.TestCase):
 
     def test_dry_run_never_rents_and_apply_rents_one(self):
         calls = []
-        fetch = lambda *_: {'brain': DOWN, 'ears': DOWN}
+        fetch = lambda *_: {'podHealth': {'roles': {'brain': DOWN, 'ears': DOWN}}}
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'
             self.assertEqual(w.tick('u', 't', sp, False, 1000, fetch, calls.append), ['brain'])
@@ -44,7 +44,17 @@ ON_DEMAND = {'startMode': 'on-demand', 'measuredReadySeconds': 40}
 TIERING = {'brain': {'startMode': 'always-on', 'measuredReadySeconds': None}, 'voice': ON_DEMAND,
            'music': {'startMode': 'on-demand', 'measuredReadySeconds': 61},
            'ears': {'startMode': 'on-demand', 'measuredReadySeconds': None}}
-IDLE = {'verdict': 'idle', 'idle': True, 'idleForSec': 1800}
+ACTIVE = {'verdict': 'active', 'idle': False}
+APP_IDLE = {'verdict': 'idle', 'idle': True, 'idleForSec': 9999}
+
+
+def fleet(last=None, busy=(), queued=(), starting=(), idle_ms=900000, health=None):
+    last = last or {}
+    return {'podHealth': {'roles': health or {}},
+            'podStartTriggers': {'autoStop': {'idleMs': idle_ms, 'busy': list(busy)},
+                                 'pods': [{'pod': r, 'state': 'starting' if r in starting else 'ready',
+                                           'lastActivityAt': last.get(r)} for r in TIERING]},
+            'podQueues': [{'pod': r, 'running': [{'cls': 'x'}] if r in queued else [], 'waiting': []} for r in TIERING]}
 
 
 class CleanupDecisionTests(unittest.TestCase):
@@ -60,13 +70,28 @@ class CleanupDecisionTests(unittest.TestCase):
         for t in TIERING['music'], TIERING['ears'], TIERING['brain'], {'startMode': 'on-demand', 'measuredReadySeconds': -1}:
             self.assertEqual(w.effective_start_mode(t), 'always-on')
 
-    def test_idle_only_on_demand_roles_after_deadline(self):
-        self.assertEqual(w.decide_idle(TIERING, IDLE), ['voice'])
-        self.assertEqual(w.decide_idle(TIERING, {**IDLE, 'idleForSec': 1799}), [])
-        self.assertEqual(w.decide_idle(TIERING, {'verdict': 'unknown', 'idle': False, 'idleForSec': 9999}), [])
-        self.assertEqual(w.decide_idle(TIERING, {}), [])
-        # heutige Konfiguration: alle always-on -> nie Leerlauf-Löschung
-        self.assertEqual(w.decide_idle(w.load_tiering(), IDLE), [])
+    def test_role_stop_only_while_app_active_on_demand_and_untouched(self):
+        now = 1_800_000_000
+        old = {r: (now - 900) * 1000 for r in TIERING}  # ms wie Date.now, genau idleMs untätig
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet(old), now), ['voice'])
+        # App-Leerlauf/unklar: Worker nicht zuständig (fleet-idle-teardown löscht alles)
+        self.assertEqual(w.decide_role_stops(TIERING, APP_IDLE, fleet(old), now), [])
+        self.assertEqual(w.decide_role_stops(TIERING, {'verdict': 'unknown'}, fleet(old), now), [])
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet({**old, 'voice': (now - 899) * 1000}), now), [])
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet(old, busy=['voice']), now), [])
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet(old, queued=['voice']), now), [])
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet({}), now), [])  # Aktivität unbekannt
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, {}, now), [])          # Signal fehlt
+        self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet(old), now, stopped={'voice': 1}), [])
+        # heutige Konfiguration: alle always-on -> nie Stopp
+        self.assertEqual(w.decide_role_stops(w.load_tiering(), ACTIVE, fleet(old), now), [])
+
+    def test_resume_only_on_role_demand_while_app_active(self):
+        st = {'idleStops': {'voice': 1}}
+        self.assertEqual(w.decide_resume(st, ACTIVE, fleet()), [])
+        self.assertEqual(w.decide_resume(st, ACTIVE, fleet(queued=['voice'])), ['voice'])
+        self.assertEqual(w.decide_resume(st, ACTIVE, fleet(starting=['voice'])), ['voice'])
+        self.assertEqual(w.decide_resume(st, APP_IDLE, fleet(queued=['voice'])), [])
 
     def test_timeout_only_unready_worker_rentals_once(self):
         st = {'rents': {'brain': [1000], 'ears': [1000]}}
@@ -87,20 +112,25 @@ class CleanupDecisionTests(unittest.TestCase):
 
 
 class CleanupExecutionTests(unittest.TestCase):
-    def run_cleanup(self, sp, apply, credit=5.0, idle=IDLE, roles=None, now=10000):
-        downs = []
-        res = w.cleanup('u', 't', sp, apply, now, roles or {}, credit_fn=lambda: credit,
+    def run_cleanup(self, sp, apply, credit=5.0, idle=ACTIVE, fl=None, now=10000, code=0):
+        downs, calls = [], []
+        fl = fl if fl is not None else fleet({r: 0 for r in TIERING})
+        res = w.cleanup('u', 't', sp, apply, now, fl, credit_fn=lambda: credit,
                         idle_fn=lambda *_: idle, tiering=TIERING, timeout_s=1800,
-                        downer=lambda r: downs.append(r) or 0)
+                        downer=lambda r: downs.append(r) or 0, pods=lambda c, r: calls.append((c, r)) or code)
+        self.calls = calls
         return res, downs
 
-    def test_dry_run_never_deletes(self):
+    def test_dry_run_never_deletes_stops_or_resumes(self):
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'
-            w.write_state(sp, {'rents': {'brain': [1000]}})
+            w.write_state(sp, {'rents': {'brain': [1000]}, 'idleStops': {'ears': 1}})
             self.assertEqual(self.run_cleanup(sp, False, credit=0), ({'all': True, 'roles': []}, []))
-            self.assertEqual(self.run_cleanup(sp, False), ({'all': False, 'roles': ['brain', 'voice']}, []))
-            self.assertNotIn('timeoutDowns', w.read_state(sp))
+            self.assertEqual(self.run_cleanup(sp, False), ({'all': False, 'roles': ['brain', 'ears']}, []))
+            self.assertEqual(self.calls, [])
+            self.run_cleanup(sp, False, fl=fleet(queued=['ears']))
+            self.assertEqual(self.calls, [])
+            self.assertEqual(w.read_state(sp), {'rents': {'brain': [1000]}, 'idleStops': {'ears': 1}})
 
     def test_apply_zero_balance_deletes_all_and_blocks_rent(self):
         with tempfile.TemporaryDirectory() as d:
@@ -110,21 +140,38 @@ class CleanupExecutionTests(unittest.TestCase):
             rents = []
             cleaner = lambda *a: w.cleanup(*a, credit_fn=lambda: 0, idle_fn=lambda *_: {}, tiering=TIERING,
                                             timeout_s=1800, downer=lambda r: 0)
-            self.assertEqual(w.tick('u', 't', sp, True, 1000, lambda *_: {'brain': DOWN}, rents.append, cleaner), [])
+            self.assertEqual(w.tick('u', 't', sp, True, 1000, lambda *_: {'podHealth': {'roles': {'brain': DOWN}}}, rents.append, cleaner), [])
             self.assertEqual(rents, [])
 
-    def test_apply_role_downs_and_idle_role_not_rerented_until_active(self):
+    def test_apply_timeout_deletes_role_idle_stops_then_resumes_on_demand(self):
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'
             w.write_state(sp, {'rents': {'brain': [1000]}})
             res, downs = self.run_cleanup(sp, True)
-            self.assertEqual(downs, ['brain', 'voice'])
+            self.assertEqual(downs, ['brain'])               # Zeitüberschreitung: löschen
+            self.assertEqual(self.calls, [('stop', 'voice')])  # Rollen-Leerlauf: nur stoppen
             st = w.read_state(sp)
             self.assertEqual(st['timeoutDowns'], {'brain': 1000})
-            self.assertIn('voice', st['idleDowns'])
-            self.assertEqual(w.decide({'voice': DOWN}, st, 99999), [])
-            self.run_cleanup(sp, True, idle={'verdict': 'active', 'idle': False})
-            self.assertEqual(w.decide({'voice': DOWN}, w.read_state(sp), 99999), ['voice'])
+            self.assertEqual(st['idleStops'], {'voice': 10000})
+            self.assertEqual(w.decide({'voice': DOWN}, st, 99999), [])  # gestoppt: keine Neumiete
+            self.run_cleanup(sp, True, now=10100)               # kein zweiter Stopp
+            self.assertEqual(self.calls, [])
+            self.run_cleanup(sp, True, idle=APP_IDLE, fl=fleet(queued=['voice']), now=15000)
+            self.assertEqual(self.calls, [])                    # App-Leerlauf: Worker hält still
+            res, _ = self.run_cleanup(sp, True, fl=fleet(queued=['voice']), now=20000)
+            self.assertEqual(self.calls, [('resume', 'voice')])
+            self.assertIn('voice', res['roles'])
+            st = w.read_state(sp)
+            self.assertEqual(st.get('idleStops'), {})
+            self.assertEqual(st['rents']['voice'], [20000])
+            self.assertEqual(w.decide({'voice': DOWN}, st, 20001), [])
+
+    def test_failed_stop_is_not_recorded(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 's.json'
+            self.run_cleanup(sp, True, code=4)
+            self.assertEqual(self.calls, [('stop', 'voice')])
+            self.assertNotIn('voice', w.read_state(sp).get('idleStops', {}))
 
     def test_unreadable_balance_or_idle_is_fail_safe(self):
         with tempfile.TemporaryDirectory() as d:
@@ -132,16 +179,35 @@ class CleanupExecutionTests(unittest.TestCase):
             def boom(*_):
                 raise OSError('weg')
             downs = []
-            res = w.cleanup('u', 't', sp, True, 10000, {}, credit_fn=lambda: None, idle_fn=boom,
+            res = w.cleanup('u', 't', sp, True, 10000, fleet({r: 0 for r in TIERING}), credit_fn=lambda: None, idle_fn=boom,
                             tiering=TIERING, timeout_s=1800, downer=lambda r: downs.append(r) or 0)
             self.assertEqual((res, downs), ({'all': False, 'roles': []}, []))
 
-    def test_teardown_command_uses_gpu_pods_role_down(self):
+    def test_gpu_pods_commands_are_role_scoped(self):
         with unittest.mock.patch.object(w.subprocess, 'call', return_value=0) as call:
             w.teardown('voice')
             w.teardown()
-        self.assertEqual(call.call_args_list[0].args[0][1:], [str(ROOT / 'scripts/gpu-pods.py'), 'down', '--yes', '--role', 'voice'])
-        self.assertEqual(call.call_args_list[1].args[0][1:], [str(ROOT / 'scripts/gpu-pods.py'), 'down', '--yes'])
+            w.gpu_pods('stop', 'voice')
+            w.gpu_pods('resume', 'voice')
+        gp = str(ROOT / 'scripts/gpu-pods.py')
+        self.assertEqual([c.args[0][1:] for c in call.call_args_list], [
+            [gp, 'down', '--yes', '--role', 'voice'], [gp, 'down', '--yes'],
+            [gp, 'stop', '--yes', '--role', 'voice'], [gp, 'resume', '--yes', '--role', 'voice']])
+
+    def test_gpu_pods_forwards_role_without_plan_or_promotion(self):
+        spec3 = importlib.util.spec_from_file_location('gp', ROOT / 'scripts/gpu-pods.py')
+        gp = importlib.util.module_from_spec(spec3)
+        spec3.loader.exec_module(gp)
+        for cmd in ('stop', 'resume', 'down'):
+            with unittest.mock.patch.object(gp.sys, 'argv', ['gpu-pods.py', cmd, '--yes', '--role', 'voice']), \
+                    unittest.mock.patch.object(gp.subprocess, 'call', return_value=0) as call, \
+                    unittest.mock.patch.object(gp, 'wire_app') as wire:
+                self.assertEqual(gp.main(), 0)
+            fwd = call.call_args_list[-1].args[0]
+            self.assertEqual(fwd[2], cmd)
+            self.assertEqual(fwd[-2:], ['--role', 'voice'])
+            self.assertNotIn('--images', fwd)
+            wire.assert_not_called()
 
 
 class RoleDownTests(unittest.TestCase):
@@ -166,6 +232,68 @@ class RoleDownTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'ownership'):
                     sp.write_text(json.dumps({'instances': {'brain': {'id': 1, 'label': 'fremd'}}}))
                     vp.run(SimpleNamespace(command='down', yes=True, state_dir=Path(d), role=['brain']))
+
+
+class RoleStopResumeTests(unittest.TestCase):
+    def setUp(self):
+        spec4 = importlib.util.spec_from_file_location('vp2', ROOT / 'scripts/vast-pods.py')
+        self.vp = importlib.util.module_from_spec(spec4)
+        spec4.loader.exec_module(self.vp)
+        self.b = {'id': 1, 'label': 'audiomonastry-vast-brain-1'}
+        self.v = {'id': 2, 'label': 'audiomonastry-vast-voice-2'}
+
+    def ns(self, cmd, d):
+        from types import SimpleNamespace
+        return SimpleNamespace(command=cmd, yes=True, state_dir=Path(d), role=['voice'])
+
+    def test_stop_role_only_and_resume_role(self):
+        vp, b, v = self.vp, self.b, self.v
+        stopped = {**v, 'intended_status': 'stopped', 'actual_status': 'exited'}
+        sha = vp.hashlib.sha256(vp.shared.MANIFEST_PATH.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 'state.json'
+            (Path(d) / 'runtime.env').write_text('x')
+            sp.write_text(json.dumps({'instances': {'brain': b, 'voice': v}, 'promoted': True, 'manifestSha256': sha}))
+            with unittest.mock.patch.object(vp, 'instances', side_effect=[[b, v], [b, stopped]]), \
+                    unittest.mock.patch.object(vp, 'set_instance_state') as st:
+                self.assertEqual(0, vp.run(self.ns('stop', d)))
+            st.assert_called_once_with(2, 'stopped')
+            state = json.loads(sp.read_text())
+            self.assertIn('voice', state['stoppedRoles'])
+            self.assertEqual((state['instances'], state['promoted']), ({'brain': b, 'voice': v}, True))
+            self.assertTrue((Path(d) / 'runtime.env').exists())
+            running = {**v, 'actual_status': 'running'}
+            with unittest.mock.patch.object(vp, 'instances', side_effect=[[b, stopped], [b, running]]), \
+                    unittest.mock.patch.object(vp, 'api', return_value={'balance': 3}), \
+                    unittest.mock.patch.object(vp, 'set_instance_state') as st:
+                self.assertEqual(0, vp.run(self.ns('resume', d)))
+            st.assert_called_once_with(2, 'running')
+            self.assertEqual(json.loads(sp.read_text())['stoppedRoles'], {})
+
+    def test_resume_blocked_without_credit_or_stop_record(self):
+        vp, b, v = self.vp, self.b, self.v
+        sha = vp.hashlib.sha256(vp.shared.MANIFEST_PATH.read_bytes()).hexdigest()
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 'state.json'
+            sp.write_text(json.dumps({'instances': {'voice': v}, 'manifestSha256': sha}))
+            with self.assertRaisesRegex(RuntimeError, 'not stopped'):
+                vp.run(self.ns('resume', d))
+            sp.write_text(json.dumps({'instances': {'voice': v}, 'manifestSha256': sha, 'stoppedRoles': {'voice': {}}}))
+            with unittest.mock.patch.object(vp, 'api', return_value={'balance': 0, 'credit': 0}), \
+                    unittest.mock.patch.object(vp, 'set_instance_state') as st:
+                with self.assertRaisesRegex(RuntimeError, 'balance is zero'):
+                    vp.run(self.ns('resume', d))
+            st.assert_not_called()
+
+    def test_stop_refuses_foreign_label(self):
+        vp, v = self.vp, self.v
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'state.json').write_text(json.dumps({'instances': {'voice': v}}))
+            with unittest.mock.patch.object(vp, 'instances', return_value=[{'id': 2, 'label': 'fremd'}]), \
+                    unittest.mock.patch.object(vp, 'set_instance_state') as st:
+                with self.assertRaisesRegex(RuntimeError, 'ownership'):
+                    vp.run(self.ns('stop', d))
+            st.assert_not_called()
 
 
 if __name__ == '__main__':

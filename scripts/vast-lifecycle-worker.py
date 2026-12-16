@@ -16,14 +16,18 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
   * Zeitüberschreitung: eine vom Worker gemietete Rolle meldet nach der harten
     Kaltstartgrenze (`coldStartTargetMinutes + coldStartGraceMinutes`,
     `deploy/gpu-provider.json`) kein `lastOkAt` -> `gpu-pods.py down --yes --role R`.
-  * Leerlauf je Rolle: nur Rollen, die nach `pod-fleet.json` `tiering` effektiv
-    `on-demand` sind (gemessene Bereitzeit <= ON_DEMAND_MAX_READY_SECONDS aus
-    `fleetTiering.ts`), werden gelöscht, wenn `/api/idle-signal` `idle` meldet und
-    `idleForSec` die Frist (DEFAULT_IDLE_SHUTDOWN_MINUTES aus `server/idleSignal.ts`)
-    erreicht. always-on-Rollen fasst der Worker nie an (Gesamt-Teardown bleibt
-    `fleet-idle-teardown.py`).
-
-  VAST_APP_URL (z. B. https://audiomonastry.de)  VAST_APP_TOKEN (x-studio-token)
+  * Rollen-Leerlauf WÄHREND der Nutzung (Betreiber 2026-12-16): nur bei App
+    `active` (`/api/idle-signal`) und nur Rollen, die nach `pod-fleet.json` `tiering`
+    effektiv `on-demand` sind (Bereitzeit <= ON_DEMAND_MAX_READY_SECONDS aus
+    `fleetTiering.ts`). Rollensignal aus `/api/ai/fleet/status`:
+    `podStartTriggers.pods[].lastActivityAt`, `podStartTriggers.autoStop.busy/idleMs`
+    und `podQueues[]`. Untätig länger als `idleMs`, nicht busy, keine Warteschlange
+    -> `gpu-pods.py stop --yes --role R` (gestoppt, nicht gelöscht). Bedarf
+    (Auftrag läuft/wartet oder Pod-Zustand `starting`) -> `resume --yes --role R`.
+    Unbekannte Aktivität = kein Stopp; always-on-Rollen bleiben provisioniert.
+  * App-Leerlauf (`idle`/`unknown`): der Worker stoppt und startet nichts. Das
+    Gesamt-Löschen auf 0 EUR macht allein `fleet-idle-teardown.py` (`down` der
+    ganzen Flotte, einschließlich gestoppter Rollen) - eine Zuständigkeit.
 """
 import argparse
 import json
@@ -106,14 +110,48 @@ def decide_timeouts(roles: dict, state: dict, now: float, timeout_s: float) -> l
     return out
 
 
-def decide_idle(tiering: dict, idle: dict, deadline_s: float = IDLE_DEADLINE_S) -> list:
-    """On-demand-Rollen, deren Leerlauffrist laut `/api/idle-signal` abgelaufen ist."""
-    if not idle or idle.get('verdict') != 'idle' or idle.get('idle') is not True:
+def role_activity(fleet: dict) -> dict:
+    """Rolle -> {'lastActivityAt' (s|None), 'busy', 'demand'} aus `/api/ai/fleet/status`."""
+    triggers = fleet.get('podStartTriggers') or {}
+    busy = set((triggers.get('autoStop') or {}).get('busy') or [])
+    queued = {q.get('pod') for q in fleet.get('podQueues') or [] if q.get('running') or q.get('waiting')}
+    out = {}
+    for pod in triggers.get('pods') or []:
+        role = pod.get('pod')
+        out[role] = {'lastActivityAt': _sec(pod.get('lastActivityAt')), 'busy': role in busy or role in queued,
+                     'demand': role in queued or pod.get('state') == 'starting'}
+    return out
+
+
+def role_idle_s(fleet: dict):
+    ms = ((fleet.get('podStartTriggers') or {}).get('autoStop') or {}).get('idleMs')
+    return ms / 1000.0 if isinstance(ms, (int, float)) and ms > 0 else None
+
+
+def decide_role_stops(tiering: dict, idle: dict, fleet: dict, now: float, stopped=()) -> list:
+    """Während der Nutzung: on-demand-Rollen ohne Aktivität seit `idleMs` stoppen."""
+    if not idle or idle.get('verdict') != 'active':
+        return []  # App-Leerlauf/unklar: nicht zuständig (fleet-idle-teardown löscht alles)
+    limit = role_idle_s(fleet)
+    if limit is None:
         return []
-    idle_for = idle.get('idleForSec')
-    if not isinstance(idle_for, (int, float)) or idle_for < deadline_s:
+    act = role_activity(fleet)
+    out = []
+    for role, t in sorted(tiering.items()):
+        a = act.get(role)
+        if role in stopped or effective_start_mode(t) != 'on-demand' or not a or a['busy']:
+            continue
+        if a['lastActivityAt'] is not None and now - a['lastActivityAt'] >= limit:
+            out.append(role)
+    return out
+
+
+def decide_resume(state: dict, idle: dict, fleet: dict) -> list:
+    """Gestoppte Rollen mit Bedarf (Auftrag läuft/wartet oder Wecken), nur bei App `active`."""
+    if not idle or idle.get('verdict') != 'active':
         return []
-    return sorted(r for r, t in tiering.items() if effective_start_mode(t) == 'on-demand')
+    act = role_activity(fleet)
+    return sorted(r for r in state.get('idleStops', {}) if (act.get(r) or {}).get('demand'))
 
 
 def decide(roles: dict, state: dict, now: float, cooldown_s=COOLDOWN_S, max_day=MAX_RENTS_PER_ROLE_DAY) -> list:
@@ -124,7 +162,7 @@ def decide(roles: dict, state: dict, now: float, cooldown_s=COOLDOWN_S, max_day=
         e = roles[role] or {}
         if e.get('inRotation', True) or not e.get('replacementRequestedAt'):
             continue
-        if role in state.get('idleDowns', {}):  # absichtlich im Leerlauf gelöscht: nicht neu mieten
+        if role in state.get('idleStops', {}):  # absichtlich gestoppt: Wiederaufnahme statt Neumiete
             continue
         times = [t for t in history.get(role, []) if now - t < 86400]
         if times and now - max(times) < cooldown_s:
@@ -136,10 +174,11 @@ def decide(roles: dict, state: dict, now: float, cooldown_s=COOLDOWN_S, max_day=
 
 
 def fetch_status(app_url: str, token: str, timeout=15) -> dict:
+    """Ganze Antwort von `/api/ai/fleet/status` (podHealth, podStartTriggers, podQueues)."""
     req = urllib.request.Request(app_url.rstrip('/') + '/api/ai/fleet/status',
                                  headers={'x-studio-token': token} if token else {})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.load(r).get('podHealth', {}).get('roles', {})
+        return json.load(r)
 
 
 def fetch_idle(app_url: str, token: str, timeout=15) -> dict:
@@ -184,15 +223,22 @@ def rent(role: str) -> int:
     return subprocess.call([sys.executable, str(ROOT / 'scripts/gpu-pods.py'), 'up', '--yes'], env=env)
 
 
-def teardown(role=None) -> int:
-    """`gpu-pods.py down --yes` (ganze Flotte) bzw. `--role R` (nur diese Rolle)."""
-    cmd = [sys.executable, str(ROOT / 'scripts/gpu-pods.py'), 'down', '--yes']
+def gpu_pods(command: str, role=None) -> int:
+    """`gpu-pods.py <down|stop|resume> --yes` (ganze Flotte) bzw. `--role R` (nur diese Rolle)."""
+    cmd = [sys.executable, str(ROOT / 'scripts/gpu-pods.py'), command, '--yes']
     return subprocess.call(cmd + (['--role', role] if role else []))
 
 
-def cleanup(app_url, token, state_path: Path, apply: bool, now: float, roles: dict,
-            credit_fn=fetch_credit, idle_fn=fetch_idle, tiering=None, timeout_s=None, downer=teardown) -> dict:
-    """Guthaben-, Zeitüberschreitungs- und Leerlauf-Aufräumen. Liefert {'all': bool, 'roles': [...]}."""
+def teardown(role=None) -> int:
+    return gpu_pods('down', role)
+
+
+def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: dict,
+            credit_fn=fetch_credit, idle_fn=fetch_idle, tiering=None, timeout_s=None, downer=teardown,
+            pods=gpu_pods) -> dict:
+    """Guthaben 0 / Zeitüberschreitung: löschen; Rollen-Leerlauf bei laufender App: stoppen, bei Bedarf fortsetzen.
+    Liefert {'all': bool, 'roles': [vom Mieten ausgenommen]}."""
+    roles = (fleet.get('podHealth') or {}).get('roles') or {}
     state = read_state(state_path)
     note = '' if apply else ' (Trockenlauf, --apply fehlt)'
     if decide_balance(credit_fn()):
@@ -207,31 +253,55 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, roles: di
     except Exception as exc:  # App-Signal unlesbar: kein Leerlauf-Löschen
         print(f'[worker] Idle-Signal nicht lesbar: {exc}', file=sys.stderr, flush=True)
         idle = {}
-    idle_roles = decide_idle(load_tiering() if tiering is None else tiering, idle)
-    if apply and idle.get('verdict') == 'active' and state.get('idleDowns'):
-        state['idleDowns'] = {}  # Nutzung zurück: Ersatzmiete wieder erlaubt
-        write_state(state_path, state)
-    targets = sorted(set(timed_out) | set(idle_roles))
-    for role in targets:
-        why = 'nicht bereit nach Zeitgrenze' if role in timed_out else 'Leerlauffrist abgelaufen'
-        print(f'[worker] {role}: löschen ({why}){note}', flush=True)
+    stops = state.get('idleStops', {})
+    idle_roles = [r for r in decide_role_stops(load_tiering() if tiering is None else tiering, idle, fleet, now,
+                                               stopped=stops) if r not in timed_out]
+    for role in timed_out:
+        print(f'[worker] {role}: löschen (nicht bereit nach Zeitgrenze){note}', flush=True)
         if not apply:
             continue
-        if role in timed_out:
-            state.setdefault('timeoutDowns', {})[role] = max(state['rents'][role])
-        else:
-            state.setdefault('idleDowns', {})[role] = now
+        state.setdefault('timeoutDowns', {})[role] = max(state['rents'][role])
+        stops.pop(role, None)
+        state['idleStops'] = stops
         write_state(state_path, state)
         print(f'[worker] {role}: gpu-pods down --role -> Exit {downer(role)}', flush=True)
+    for role in idle_roles:
+        print(f'[worker] {role}: stoppen (Rolle untätig bei laufender App){note}', flush=True)
+        if not apply:
+            continue
+        code = pods('stop', role)
+        print(f'[worker] {role}: gpu-pods stop --role -> Exit {code}', flush=True)
+        if code == 0:  # nur bestätigt gestoppte Rollen gelten als gestoppt
+            stops[role] = now
+            state['idleStops'] = stops
+            write_state(state_path, state)
+    resumed = []
+    for role in decide_resume(state, idle, fleet):
+        print(f'[worker] {role}: fortsetzen (Bedarf){note}', flush=True)
+        if not apply:
+            continue
+        # zählt wie eine Miete: Abkühlzeit gegen Doppelmiete, Tageslimit, Zeitgrenze bis bereit
+        state.setdefault('rents', {}).setdefault(role, []).append(now)
+        write_state(state_path, state)
+        resumed.append(role)
+        code = pods('resume', role)
+        print(f'[worker] {role}: gpu-pods resume --role -> Exit {code}', flush=True)
+        # Erfolg oder Fehlschlag: Rolle verlässt den Stopp-Zustand; bei Fehlschlag übernimmt die
+        # normale Ersatzmiete (mit Abkühlzeit/Tageslimit), sobald die App sie als ausgefallen meldet.
+        stops.pop(role, None)
+        state['idleStops'] = stops
+        write_state(state_path, state)
+    targets = sorted(set(timed_out) | set(stops) | set(resumed))
     return {'all': False, 'roles': targets}
 
 
 def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_status, renter=rent,
          cleaner=None) -> list:
     now = time.time() if now is None else now
-    roles = fetch(app_url, token)
+    fleet = fetch(app_url, token)
+    roles = (fleet.get('podHealth') or {}).get('roles') or {}
     if cleaner is not None:
-        cleaned = cleaner(app_url, token, state_path, apply, now, roles)
+        cleaned = cleaner(app_url, token, state_path, apply, now, fleet)
         if cleaned['all']:
             return []  # kein Guthaben: nie mieten
         roles = {r: e for r, e in roles.items() if r not in cleaned['roles']}
