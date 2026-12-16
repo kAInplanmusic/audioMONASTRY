@@ -96,14 +96,16 @@ describe('Migration alter Stände', () => {
     const m = migrateRoomSetup({ club: { widthM: 4, depthM: 12, satellites: 32, subs: 2,
       lockStereo: true, leftX: -1, leftY: 5, rightX: 1, rightY: 5 } });
     expect(m.migratedFrom).toBe('club');
-    expect(m.setup).toMatchObject({ version: 1, widthM: 4, depthM: 12, satellites: 32, subs: 2,
+    expect(m.setup).toMatchObject({ format: 'spatialMONK-room', version: 2, widthM: 4, depthM: 12, satellites: 32, subs: 2,
       anchors: { enabled: true, left: { x: -1, y: 5 }, right: { x: 1, y: 5 } } });
   });
-  it('quadratischer XY-Stand: 18 → 16, Seite → X und Y, alte Korrekturen gemeldet', () => {
+  it('quadratischer XY-Stand: 18 → 16, Seite → X und Y, alte Korrekturen verlustfrei aufbewahrt', () => {
     const m = migrateRoomSetup({ xy: { sideM: 6, satellites: 18, subs: 1, speakerOverrides: { 'sat-01': { x: 1, y: 1 } } } });
     expect(m.migratedFrom).toBe('xy');
     expect(m.setup).toMatchObject({ widthM: 6, depthM: 6, satellites: 16, subs: 1, overrides: {} });
-    expect(m.droppedOverrides).toBe(1);
+    expect(m.preservedOverrides).toBe(1);
+    expect(m.setup.importedSpeakers).toEqual([{ id: 'sat-01', origin: 'xy', role: 'satellite',
+      positionM: { x: 1, y: 1 }, outputChannel: null, trimDb: 0, delayMs: 0, polarity: 1, locked: false }]);
   });
   it('Session-Stand hat Vorrang und ist idempotent', () => {
     const room = setup({ widthM: 5, depthM: 9, satellites: 24 });

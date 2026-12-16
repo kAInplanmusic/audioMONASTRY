@@ -34,7 +34,7 @@ it('Halter plant 4×12 m mit 32 Satelliten und schreibt in den Session-Abschnitt
   const last = mocks.write.mock.calls.at(-1)!;
   expect(last[0]).toBe('spatial');
   expect(last[2]).toEqual({ section: 'room' });
-  expect(last[1]).toMatchObject({ version: 1, widthM: 4, depthM: 12, satellites: 32, subs: 2 });
+  expect(last[1]).toMatchObject({ version: 2, widthM: 4, depthM: 12, satellites: 32, subs: 2 });
 });
 
 it('Mindestabstand wird sichtbar gewarnt', () => {

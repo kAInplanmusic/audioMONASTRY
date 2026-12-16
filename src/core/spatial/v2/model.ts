@@ -1,7 +1,10 @@
 /**
  * spatialMONK Scene V2 — pure, versioned control state (SP-P1-01).
  *
- * Intentionally not connected to the active AudioGraph. Coordinates are
+ * Offline/render projection only: the live state is `SpatialRoomSetup`
+ * (`roomSetup.ts`, format `spatialMONK-room` v2). Scenes are derived with
+ * `roomToSceneV2` and imported with `migrateSceneV2` (`roomFormat.ts`).
+ * Not connected to the active AudioGraph. Coordinates are
  * metres, +X right, +Y front, listener-relative azimuth 0° = front.
  * Rendering, hardware routing and permissions are separate responsibilities.
  */
@@ -190,29 +193,4 @@ export function applySpatialMoveV2(
     revision: original.revision + 1,
   };
   return { ok: true, scene: { ...scene, revision: scene.revision + 1, objects } };
-}
-
-/** Read-only bridge for existing spatialMONK-v1 presets (not persisted automatically). */
-export function projectLegacySourcesV2(
-  sources: readonly { id: number; name: string; az: number; dist: number; gain: number; muted: boolean }[],
-  room: SpatialRoomV2 = { widthM: 4, depthM: 4 },
-): SpatialSceneV2 {
-  const scene = createSpatialSceneV2(room);
-  scene.objects = sources.map((s) => {
-    const az = finite(s.az) ? s.az * Math.PI / 180 : 0;
-    const distance = finite(s.dist) ? Math.max(0, s.dist) : 0;
-    return {
-      id: 'legacy-' + s.id,
-      pluginId: 'spatial',
-      channelId: 'legacy-' + s.id,
-      kind: 'mono',
-      positionM: {
-        x: Math.max(-room.widthM / 2, Math.min(room.widthM / 2, Math.sin(az) * distance)),
-        y: Math.max(-room.depthM / 2, Math.min(room.depthM / 2, Math.cos(az) * distance)),
-      },
-      gainDb: 20 * Math.log10(Math.max(1e-6, finite(s.gain) ? Math.max(0, s.gain) : 1)),
-      spread: 0, width: 1, enabled: true, muted: s.muted, revision: 0,
-    };
-  });
-  return scene;
 }

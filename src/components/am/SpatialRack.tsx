@@ -23,7 +23,7 @@ import type { TrackType } from '../../types';
 import { SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom } from '../spatial/SpatialRoomEditor';
 import { normalizeMotionPath, positionAt, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
 import {
-  migrateRackObjects, planRoomLayout, setSourceFromNormalized, sourceNormalized, type SpatialRoomSetup,
+  migrateRackObjects, planRoomLayout, setSourceFromNormalized, sourceNormalized, withRoomRevision, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
 import {
   DEMO_MOTION_OPTIONS, DEMO_SECTION, DEMO_MAX_PERIOD_S, DEMO_MIN_PERIOD_S, demoPositionAt, isMovingDemo,
@@ -126,8 +126,9 @@ export const SpatialRack = React.memo(function SpatialRack() {
   /** Nur Halter/Delegation schreibt den Raum (Store prüft zusätzlich). */
   const commitRoom = (next: SpatialRoomSetup) => {
     if (!isPluginSettingsHolder('spatial')) return;
-    writePluginSettings('spatial', next, { section: ROOM_SECTION });
-    setRoom(next);
+    const value = withRoomRevision(roomRef.current, next);
+    writePluginSettings('spatial', value, { section: ROOM_SECTION });
+    setRoom(value);
   };
   const commitDemo = (next: DemoMotionState) => {
     if (!holder || !isPluginSettingsHolder('spatial')) return;
@@ -143,7 +144,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
     } catch { /* Engine noch nicht bereit */ }
     CHANNELS.forEach((c) => applyToEngine(c.id, room, state.enabled[c.id] ? room.sources[c.id] ?? null : null));
     if (initial.migrated && isPluginSettingsHolder('spatial'))
-      writePluginSettings('spatial', initial.room, { section: ROOM_SECTION });
+      writePluginSettings('spatial', withRoomRevision(loadSpatialRoom(), initial.room), { section: ROOM_SECTION });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
 
