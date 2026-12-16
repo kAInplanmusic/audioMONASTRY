@@ -4,7 +4,7 @@ import type { SpatialPanLaw } from './panLaw';
 /** Spatial-Main only: 12/16/24/32 ear-height satellites; subs separate. */
 export type SpatialClubCount = 12 | 16 | 24 | 32;
 export const SPATIAL_CLUB_COUNTS = [12, 16, 24, 32] as const;
-const SOUND_SPEED_MPS = 343.2;
+export const SOUND_SPEED_MPS = 343.2;
 type Wall = 'front' | 'right' | 'rear' | 'left' | 'corner' | 'fixed';
 interface LockedSpeaker { id: string; positionM: SpatialVec2; outputChannel?: number | null }
 export interface ClubLayoutInput {
