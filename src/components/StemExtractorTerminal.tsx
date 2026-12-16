@@ -24,6 +24,7 @@ import { routeStemToMixer, resolveStemChannel } from '../utils/StemRouter';
 import { audioEngine } from '../utils/audioEngine';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { AmCard, AmMeter } from './am/amUi';
+import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import type { TrackType } from '../types';
 import { splitStemsLocally, LocalStemUrls } from '../utils/stemSplitter';
 import { separateStemsWithDemucs } from '../ai/localDemucs';
@@ -92,6 +93,7 @@ const StemMeters = React.memo(function StemMeters() {
 });
 
 export const StemExtractorTerminal = React.memo(function StemExtractorTerminal() {
+  const aiAvailRaw = useAiFunctionAvailability('stem');
   const { addSample } = useSamples();
   const { streamStems } = useAudioAI();
   const { lockStatus } = usePluginState('stem', 'PRO');
@@ -108,6 +110,10 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
     if (v === 'api') return 'rp5';
     return v === 'local' || v === 'rp5' || v === '4stem' ? v : 'auto';
   });
+  // TODO 3.5: nur die Server-Trennwege (RP5/4-Stem) brauchen die studio-Rolle;
+  // 'auto' darf auf den lokalen Weg ausweichen, 'local' braucht keine KI-Rolle.
+  const aiAvail = providerChoice === 'rp5' || providerChoice === '4stem'
+    ? aiAvailRaw : { ...aiAvailRaw, disabled: false, reason: null };
   const [warpOn, setWarpOn] = useState<boolean>(() => saved.warp !== false);
   const [targetKey, setTargetKey] = useState<string>(() => (typeof saved.targetKey === 'string' && TARGET_KEYS.includes(saved.targetKey) ? saved.targetKey : ''));
   useEffect(() => {
@@ -394,11 +400,13 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
       <AmCard title="Trennen" style={{ width: 210 }}>
         <button type="button"
           className={`am-btn ${isExtracting ? '' : 'am-pri'}`}
-          disabled={!file && !isExtracting}
+          disabled={(!file && !isExtracting) || (!isExtracting && aiAvail.disabled)}
+          title={aiAvail.reason ?? undefined}
           onClick={isExtracting ? cancelExtraction : startExtraction}
         >
           {isExtracting ? `Extracting ${progress}%... (Click to Cancel)` : 'Run Extraction'}
         </button>
+        <AiRoleBadge availability={aiAvail} />
         <button type="button" className="am-btn" disabled={!result || isExtracting} onClick={playAll} title="Alle gerouteten Stems im Mixer anspielen">
           ▶ PLAY ALL
         </button>

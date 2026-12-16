@@ -11,6 +11,7 @@ import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
 import { AmCard, AmSeg } from './am/amUi';
+import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 
 type GeneratorKind = 'beat' | 'bass' | 'atmosphere' | 'oneshot';
 
@@ -57,6 +58,7 @@ function wavePath(p: AudioSample['parameters'], w = 120, h = 32): string {
  * Ergebnisse landen als AudioSample in der Session-Bibliothek (biblioMONK).
  */
 export const SoundTerminal = React.memo(function SoundTerminal() {
+  const aiAvail = useAiFunctionAvailability('sound');
   const { lockStatus } = usePluginState('sound', 'PRO');
   const { samples, addSample } = useSamples();
   // Beständige Plugins: Einstiegsstand = letzte Beschreibung/Kategorie.
@@ -200,9 +202,11 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
         />
         <div className="am-a-inline">
           <AmSeg<GeneratorKind> label="Kategorie" value={kind} options={KIND_OPTIONS} onChange={setKind} disabled={busy !== null} />
-          <button type="button" className="am-btn am-pri" onClick={() => void generate(kind)} disabled={busy !== null}>
+          <button type="button" className="am-btn am-pri" onClick={() => void generate(kind)} disabled={busy !== null || aiAvail.disabled}
+            title={aiAvail.reason ?? undefined}>
             {busy ? 'Erzeuge …' : 'Erzeugen'}
           </button>
+          <AiRoleBadge availability={aiAvail} />
           <span className="am-hint">{kind === 'beat' ? '→ Sequencer' : '→ biblioMONK'}</span>
         </div>
         <div className={`am-a-ell am-mono ${last?.startsWith('✗') ? 'am-a-err' : last ? 'am-a-ok' : 'am-hint'}`} aria-live="polite" title={last}>

@@ -12,6 +12,7 @@ import { GPU_ROLE_LIST, auditRoleEndpointIds } from './endpointRegistry';
 import { isPreemptionError } from './podJobQueue';
 import { VastProvider } from './vastProvider';
 import { isPseudoGpuFallback } from '../aiGate';
+import { anyPodRoutedToSim, taskRoutedToSim } from './podRoleRouting';
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 
 // ---------------------------------------------------------------------------
@@ -84,7 +85,8 @@ class PseudoGpuProvider implements IAiProvider {
     // Song-/TTS-/Analyse-Auftraege mit "unavailable"-Platzhaltern, ohne dass ein
     // Pod je gefragt wurde. Im Simulationsmodus dagegen war er abgeschaltet.
     // Spiegelbild zu VastProvider.available (dort: pseudo-gpu -> nicht verfuegbar).
-    return isPseudoGpuFallback();
+    // TODO 3.6: zusätzlich, wenn eine Rolle per Routing-Schalter auf `sim` steht.
+    return isPseudoGpuFallback() || anyPodRoutedToSim();
   }
 
   canRun(task: AiTask): boolean {
@@ -92,7 +94,9 @@ class PseudoGpuProvider implements IAiProvider {
     // Whisper und Demucs sind ausgeschlossen
     const visualTasks: AiTask[] = ['image.generate', 'video.generate', 'video.abstract'];
     const unavailableTasks: AiTask[] = ['stem.separate', 'audio.transcribe']; // Kein Whisper/Demucs
-    return !visualTasks.includes(task) && !unavailableTasks.includes(task);
+    if (visualTasks.includes(task) || unavailableTasks.includes(task)) return false;
+    // Global simuliert: alle Tasks; sonst nur Tasks einer per Schalter simulierten Rolle.
+    return isPseudoGpuFallback() || taskRoutedToSim(task);
   }
 
   estimateCostUsd(_task: AiTask, _model?: string): number {

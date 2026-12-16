@@ -15,6 +15,7 @@ import type { DropMode } from '../context/DropContext';
 import { DROP_PROFILES } from '../core/drop';
 import type { CurveType, DropProfile } from '../core/drop';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
+import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import { DropGeneratorPanel } from './drop/DropGeneratorPanel';
 import { DJTransitionPanel } from './drop/DJTransitionPanel';
 import { SamplerTopPanel } from './drop/SamplerTopPanel';
@@ -90,6 +91,7 @@ function envelopePaths(p: DropProfile, w: number, h: number): string[] {
 }
 
 const DropTerminalContent = React.memo(function DropTerminalContent() {
+  const aiAvail = useAiFunctionAvailability('dropAudio');
   const {
     mode, setMode,
     selectedProfile, selectProfile,
@@ -291,11 +293,12 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
             type="button"
             className="am-btn"
             onClick={() => void generateAudioDrop(input)}
-            disabled={!input.trim() || audioDropBusy}
-            title="Hörbarer Drop/Loop mit ACE-Step XL Turbo (8 Schritte, RP3) im Tempo und in der Tonart des Projekts; landet still in der Bibliothek"
+            disabled={!input.trim() || audioDropBusy || aiAvail.disabled}
+            title={aiAvail.reason ?? "Hörbarer Drop/Loop mit ACE-Step XL Turbo (8 Schritte, RP3) im Tempo und in der Tonart des Projekts; landet still in der Bibliothek"}
           >
             {audioDropBusy ? 'Audio …' : 'KI-Audio'}
           </button>
+          <AiRoleBadge availability={aiAvail} />
           <span className="am-hint am-a-ell" aria-live="polite">
             {audioDropStatus || (lastAi ? lastAi.text : 'Erzeugte Drops landen unter „KI & Presets".')}
           </span>

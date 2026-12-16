@@ -8,6 +8,7 @@ import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback } fr
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
 import { isPodInRotation } from './podHealthMonitor';
+import { effectivePodRoute } from './podRoleRouting';
 import { ensurePodForJob, markPodStale, notePodActivity, PodWakeBlockedError } from './podStartTriggers';
 import { classifyPodJob, isPreemptionError, podQueue } from './podJobQueue';
 import { podTaskDeadlineMs, sonicmasterInputViolation } from './manifestLimits';
@@ -55,7 +56,8 @@ export class VastProvider implements IAiProvider {
     if (!isRoleAllowed(this.roleId)) return false;
     const pod = podRoleFor(this.roleId);
     // TODO 2.3: eine vom Health-Check herausgenommene Rolle bekommt keine Aufträge.
-    return Boolean(pod && podBaseUrl(pod) && podToken() && isPodInRotation(pod));
+    // TODO 3.6: Rollenschalter (off/sim) nimmt die Rolle aus der Vast-Auswahl.
+    return Boolean(pod && effectivePodRoute(pod) === 'vast' && podBaseUrl(pod) && podToken() && isPodInRotation(pod));
   }
 
   canRun(task: AiTask, _model?: string): boolean {
@@ -203,6 +205,13 @@ export class VastProvider implements IAiProvider {
     const pod = podRoleFor(this.roleId, task, model, input);
     if (!pod) {
       throw new AiProviderError(this.id, 'NO_POD_FOR_ROLE', `Für ${this.roleId} gibt es keinen Pod`, false);
+    }
+    const route = effectivePodRoute(pod);
+    if (route === 'off') {
+      throw new AiProviderError(this.id, 'ROLE_ROUTE_OFF', `Rolle ${pod} ist per Routing-Schalter aus`, false);
+    }
+    if (route === 'sim') {
+      throw new AiProviderError(this.id, 'ROLE_ROUTE_SIM', `Rolle ${pod} läuft per Routing-Schalter in der Simulation`, false);
     }
     if (!podBaseUrl(pod)) {
       throw new AiProviderError(this.id, 'POD_NOT_CONFIGURED', `Pod ${pod} fehlt`, false);

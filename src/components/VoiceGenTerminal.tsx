@@ -11,12 +11,14 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
+import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import { CountInControl, useCountIn } from './am/CountIn';
 import { markRecordingActive } from '../utils/analysisThrottle';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
 export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled = true }: { enabled?: boolean }) {
+  const aiAvail = useAiFunctionAvailability('voice');
   const { addSample } = useSamples();
   const { generateVoice } = useAudioAI();
   const { lockStatus } = usePluginState('voice', 'PRO');
@@ -165,9 +167,11 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
             {isRecordingMidi || countIn.counting ? 'STOP REC' : 'VOICE→MIDI'}
           </AmToggle>
           <CountInControl bars={countIn.bars} onChange={countIn.setBars} count={countIn.count} counting={countIn.counting} hint={countIn.hint} disabled={locked || isRecordingMidi} />
-          <button type="button" className="am-btn am-pri" onClick={generate} disabled={isGenerating}>
+          <button type="button" className="am-btn am-pri" onClick={generate} disabled={isGenerating || aiAvail.disabled}
+            title={aiAvail.reason ?? undefined}>
             {isGenerating ? 'SYNTHESIZING …' : 'GENERATE VOCAL'}
           </button>
+          <AiRoleBadge availability={aiAvail} />
         </div>
       </AmCard>
 
