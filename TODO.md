@@ -204,7 +204,18 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] V4 Feature-Schnittstelle:** ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears in `/visual/features` ankommen, ist nicht belegt.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
 - [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.
-- [ ] **[B] vis-Effektliste mit dem Betreiber abstimmen** (Liste und Verarbeitungsweg am 2026-12-16 an den Betreiber geschickt; Rückmeldung offen).
+- [x] vis-Effektliste: Betreiber 2026-12-16 – **alle 25 Effekte bleiben**.
+- [ ] **[A] V7 Melodie-Signal** (Betreiber 2026-12-16): eigenes Melodie-Feature statt Mitten/Höhen-Ersatz (`layerRoles.ts`). Aus dem Main-Mix außerhalb des Audio-Threads: Chroma (12 Tonklassen), dominante Tonhöhe/Tonklasse, Notenanschlag (Melodie-Onset), Tonhöhenverlauf; wenn vorhanden bevorzugt aus dem Melody-Stem (stemMONK). Bilder folgen der Melodie, Tonklasse → Farbton; in `AudioFeatures`, `VisualFeatureBus`, Pod-Features (`FEATURE_KEYS`) und Browser-Szene gleich.
+- [ ] **[A] V8 Funktionen nach Vorbild der Live-Visual-Programme** (Resolume, Synesthesia, TouchDesigner, VDMX, Notch; Auswahl Agent 2026-12-16):
+  1. Parameter-Modulation je Effekt: Audio-Hüllkurve (Quelle Bass/Mitten/Höhen/Melodie/Onset, Attack/Release, Bereich) und BPM-synchrone LFOs (1/4…4 Takte) wie Resolume „Envelope/BPM-Sync“.
+  2. Mischmodi der Ebenen (Add, Screen, Multiply, Difference, Overlay) und Deckkraft je Ebene.
+  3. Automatischer Phasenwechsel aus der Musik (Aufbau/Drop/Breakdown erkennen wie Synesthesia), Drop ⇒ Höhepunkt, quantisiert auf den Takt; manuell übersteuerbar.
+  4. Beat-Repeat/Freeze/Stutter für Clips (Clip-Position auf Schlag springen, 1/4–1/16 wiederholen) und Clip-Tempo an BPM koppeln.
+  5. Farbpalette aus Tonart (Camelot → Farbkreis) bzw. aus dem Cover/Bild; Palette für alle Effekte.
+  6. Text-/Logo-Ebene (Künstler, Tracktitel aus mixerMONK, Logo) mit Ein-/Ausblendung.
+  7. Strobe/Flash auf starke Schläge mit festem Sicherheitslimit (höchstens 3 Blitze/s, Photosensitivität).
+  8. Cue-Liste/Szenen-Presets (Look + Effekte + Medien gespeichert in der Session, auf Taste/MIDI abrufbar).
+  9. Später: mehrere Ausgänge/Projection-Mapping (Flächen verzerren) – erst nach V1-Messung.
 
 ### Phase 5 – Produktionstest und Freigabe
 - [ ] **[A] Belastungstest** mit parallelen Anfragen, Ausfalltest (GPU fällt aus), Wiederanlauf nach vollständigem Löschen, Kosten des Testzyklus, 30-min-Idle-Löschung live (`scripts/hetzner/check-idle-shutdown.sh`). Erst danach `PRODUCTION_READY`; Schlüsseltausch erst, wenn das System vollständig steht.
