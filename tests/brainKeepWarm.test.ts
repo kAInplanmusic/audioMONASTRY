@@ -107,7 +107,8 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
   it('erster Join prueft alle acht ausgewaehlten Pods; weitere Joins wecken nicht erneut', async () => {
     const report = await onStudioPresence(1);
     expect(report?.blocked).toBeNull();
-    expect(patches(1).map(c => c.url)).toEqual(POD_ROLE_IDS.map(role => `https://${role}.example/ready`));
+    // vis ist Tier 2 (TODO 3.4): wird im Hintergrund geweckt, nie abgewartet – die Reihenfolge ist daher nicht festgelegt, alle acht werden geprüft.
+    expect(patches(1).map(c => c.url).sort()).toEqual(POD_ROLE_IDS.map(role => `https://${role}.example/ready`).sort());
     expect(calls.some(c => c.url === 'https://ears.example/ready')).toBe(true);
     expect(brainKeepWarmStatus()).toMatchObject({ members: 1, warm: true, sleepScheduled: false });
 
