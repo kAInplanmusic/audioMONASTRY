@@ -53,8 +53,6 @@ export interface IAudioBackend {
 
   /** Master-Lautstärke (linear 0..~1.5). */
   setMasterVolume(gain01: number): void;
-  /** Master-Lautstärke in dB mit Rampe. */
-  setMasterVolumeDb(db: number, rampSec: number): void;
   /** Mastering-Parameter (input_gain, highpass_freq, tilt_gain, target_loudness, strength, attack, release, limiter_threshold). */
   updateMasterMe(params: Record<string, number>): void;
   /** Master-EQ-Bänder (12 Bänder mit freq/gain/q/type). */
@@ -156,10 +154,10 @@ export interface IAIRuntime {
 // ---------------------------------------------------------------------------
 // 1.1.3 · IComputeBackend
 // ---------------------------------------------------------------------------
-export type ComputeMode = 'live' | 'offline';
+type ComputeMode = 'live' | 'offline';
 
 /** Abstrahiert rechenintensive, NICHT-echtzeitkritische Operationen. */
-export interface IComputeJob<T = unknown> {
+interface IComputeJob<T = unknown> {
   mode: ComputeMode;
   task: string;
   input: T;

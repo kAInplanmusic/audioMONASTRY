@@ -136,7 +136,7 @@ export function* toMonoChunked(buffer: ChannelSource, maxSec = 180): Generator<v
 }
 
 /** Kompakte Wellenform: Spitzenwerte (0..255) über das ganze Mono-Signal, in Stücken. */
-export function* computePeaks(ch: Float32Array, count = TRACK_ANALYSIS_PEAKS): Generator<void, number[], void> {
+function* computePeaks(ch: Float32Array, count = TRACK_ANALYSIS_PEAKS): Generator<void, number[], void> {
   const out: number[] = [];
   if (ch.length === 0) return out;
   const bins = Math.min(count, ch.length);

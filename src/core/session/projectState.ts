@@ -79,9 +79,6 @@ export type TrackAssignmentMap = Partial<Record<TrackType, TrackAssignment>>;
 export type SpatialAssignmentMap = Partial<Record<number, SpatialChannelAssignment>>;
 
 const SPATIAL_CHANNEL_COUNT = 8;
-export const SPATIAL_CHANNEL_IDS: readonly number[] = Object.freeze(
-  Array.from({ length: SPATIAL_CHANNEL_COUNT }, (_, i) => i + 1),
-);
 
 export function spatialChannelTrack(channelId: number): TrackType {
   return `channel${Math.max(1, Math.min(SPATIAL_CHANNEL_COUNT, Math.trunc(channelId)))}` as TrackType;

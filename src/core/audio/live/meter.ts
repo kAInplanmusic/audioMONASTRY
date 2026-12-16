@@ -24,7 +24,7 @@ export function barLengthSixteenths(timeSignature: unknown): number {
 }
 
 /** 16tel je gezählter Einheit: x/4 → 4, x/8 → 2. */
-export function sixteenthsPerCount(timeSignature: unknown): number {
+function sixteenthsPerCount(timeSignature: unknown): number {
   return beatUnitQuarters(timeSignature) * 4;
 }
 
@@ -168,11 +168,6 @@ export function positionAtSeconds(sec: number, segs: readonly TempoSegment[]): {
   const s = segmentAtSixteenth(pos + 1e-9, segs);
   const r = sixteenthToBarCount(pos + 1e-9, segs);
   return { bar: r.bar, beat: Math.floor(r.beat), bpm: s.bpm, timeSig: s.timeSig };
-}
-
-/** Takte → Millisekunden bei konstantem Tempo in der Taktart (Drop-Längen u. ä.). */
-export function barsToMsAt(bars: number, bpm: number, timeSignature: unknown = '4/4'): number {
-  return bars * barSecondsAt(bpm, timeSignature) * 1000;
 }
 
 /**

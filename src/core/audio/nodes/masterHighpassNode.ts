@@ -13,7 +13,7 @@ import { BaseNode } from './basicNodes';
 import type { IProcessingContext } from '../types';
 import { writeBiquadCoefficients } from '../../../../shared/eqMath';
 
-export const MASTER_HP_OFF_HZ = 20;
+const MASTER_HP_OFF_HZ = 20;
 const MAX_CHANNELS = 8;
 const COEFF_STEP = 16;
 const SMOOTH_SECONDS = 0.02;

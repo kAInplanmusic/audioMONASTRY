@@ -64,6 +64,24 @@ export function registerAgentRoutes(app: Express, deps: AgentRoutesDeps): void {
     return null;
   };
 
+  /**
+   * Lauf des angemeldeten Nutzers laden. Antwortet selbst mit 401 (ohne
+   * Nutzer) bzw. 404 (unbekannt oder fremd) und liefert dann `null`.
+   */
+  const ownRunOrReply = async (req: import('express').Request, res: import('express').Response, runId: string) => {
+    const userId = getUserId(req);
+    if (userId === null) {
+      res.status(401).json({ status: 'error', code: 'UNAUTHENTICATED', message: 'Unauthenticated' });
+      return null;
+    }
+    const record = await runner.get(runId);
+    if (!record || record.userId !== userId) {
+      res.status(404).json({ status: 'error', code: 'UNKNOWN_RUN', message: 'unbekannter Lauf' });
+      return null;
+    }
+    return record;
+  };
+
   app.post('/api/ai/agent/runs', async (req, res) => {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const task = String(body.task ?? '').trim().slice(0, MAX_TASK_LENGTH);
@@ -107,14 +125,8 @@ export function registerAgentRoutes(app: Express, deps: AgentRoutesDeps): void {
 
   app.get('/api/ai/agent/runs/:runId', async (req, res) => {
     try {
-      const userId = getUserId(req);
-      if (userId === null) {
-        return res.status(401).json({ status: 'error', code: 'UNAUTHENTICATED', message: 'Unauthenticated' });
-      }
-      const record = await runner.get(String(req.params.runId));
-      if (!record || record.userId !== userId) {
-        return res.status(404).json({ status: 'error', code: 'UNKNOWN_RUN', message: 'unbekannter Lauf' });
-      }
+      const record = await ownRunOrReply(req, res, String(req.params.runId));
+      if (!record) return undefined;
       return res.json({ status: 'ok', run: agentRunSummary(record) });
     } catch (error) {
       return fail(res, error, 'AGENT_GET_FAILED');
@@ -123,14 +135,8 @@ export function registerAgentRoutes(app: Express, deps: AgentRoutesDeps): void {
 
   app.post('/api/ai/agent/runs/:runId/cancel', async (req, res) => {
     try {
-      const userId = getUserId(req);
-      if (userId === null) {
-        return res.status(401).json({ status: 'error', code: 'UNAUTHENTICATED', message: 'Unauthenticated' });
-      }
-      const record = await runner.get(String(req.params.runId));
-      if (!record || record.userId !== userId) {
-        return res.status(404).json({ status: 'error', code: 'UNKNOWN_RUN', message: 'unbekannter Lauf' });
-      }
+      const record = await ownRunOrReply(req, res, String(req.params.runId));
+      if (!record) return undefined;
       const updated = await runner.cancel(String(req.params.runId));
       return res.json({ status: 'ok', run: agentRunSummary(updated) });
     } catch (error) {
@@ -141,14 +147,8 @@ export function registerAgentRoutes(app: Express, deps: AgentRoutesDeps): void {
   app.post('/api/ai/agent/runs/:runId/resume', async (req, res) => {
     const runId = String(req.params.runId);
     try {
-      const userId = getUserId(req);
-      if (userId === null) {
-        return res.status(401).json({ status: 'error', code: 'UNAUTHENTICATED', message: 'Unauthenticated' });
-      }
-      const record = await runner.get(runId);
-      if (!record || record.userId !== userId) {
-        return res.status(404).json({ status: 'error', code: 'UNKNOWN_RUN', message: 'unbekannter Lauf' });
-      }
+      const record = await ownRunOrReply(req, res, runId);
+      if (!record) return undefined;
       const updated = await runner.beginResume(runId);
       return res.status(202).json({ status: 'ok', run: agentRunSummary(updated) });
     } catch (error) {

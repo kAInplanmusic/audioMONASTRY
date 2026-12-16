@@ -19,7 +19,7 @@ const num = (v: unknown, fallback: number, min: number, max: number): number =>
   typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
 
 /** Rampendauer der Wet-Umschaltung und des Cutoff-Gleitens (5 ms). */
-export const SOURCE_DSP_RAMP_SEC = 0.005;
+const SOURCE_DSP_RAMP_SEC = 0.005;
 
 /** Wirkt dspMONK auf diese Quelle? Ohne/leere `targets` = alle Quellen. */
 export function sourceDspTargeted(parameters: unknown, sourceId: string): boolean {

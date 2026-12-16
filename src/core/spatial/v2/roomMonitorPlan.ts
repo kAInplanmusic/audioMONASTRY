@@ -23,7 +23,7 @@ export const SPATIAL_MAX_SUBS = 2;
  * auf einen Lautsprecher; die Grenze verhindert einen unerwarteten Pegelsprung
  * auf einem einzelnen Kanal (Lautsprecher-/Gehörschutz). Nie Verstärkung > 1.
  */
-export const SOLO_GAIN_CAP_DB = -6;
+const SOLO_GAIN_CAP_DB = -6;
 export const SOLO_GAIN_CAP = Math.pow(10, SOLO_GAIN_CAP_DB / 20);
 /** Rampe für Mute/Solo-Wechsel (linear, klickfrei). */
 export const CHANNEL_GAIN_RAMP_MS = 10;

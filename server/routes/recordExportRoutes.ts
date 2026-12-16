@@ -17,7 +17,7 @@ import express, { type Express } from 'express';
 
 export const RECORD_FLAC_ROUTE = '/api/record/export-flac';
 /** Standardgrenze: ca. 25 min Stereo 96 kHz/24 Bit. */
-export const RECORD_FLAC_MAX_BYTES = 512 * 1024 * 1024;
+const RECORD_FLAC_MAX_BYTES = 512 * 1024 * 1024;
 const FFMPEG_TIMEOUT_MS = 300_000;
 
 export type SpawnFn = typeof nodeSpawn;
@@ -63,14 +63,14 @@ export function buildFlacArgs(info: WavInfo): string[] {
   ];
 }
 
-export class FlacExportError extends Error {
+class FlacExportError extends Error {
   constructor(public readonly code: 'NO_FFMPEG' | 'ENCODE_FAILED', message: string) {
     super(message);
     this.name = 'FlacExportError';
   }
 }
 
-export function wavToFlac(wav: Buffer, info: WavInfo, opts: { spawn?: SpawnFn; ffmpegPath?: string } = {}): Promise<Buffer> {
+function wavToFlac(wav: Buffer, info: WavInfo, opts: { spawn?: SpawnFn; ffmpegPath?: string } = {}): Promise<Buffer> {
   const spawn = opts.spawn ?? nodeSpawn;
   const bin = opts.ffmpegPath || (process.env.FFMPEG_PATH || '').trim() || 'ffmpeg';
   return new Promise((resolve, reject) => {
@@ -98,7 +98,7 @@ export function wavToFlac(wav: Buffer, info: WavInfo, opts: { spawn?: SpawnFn; f
 }
 
 /** Dateiname für Content-Disposition (nur sichere Zeichen). */
-export function flacFileName(raw: unknown): string {
+function flacFileName(raw: unknown): string {
   const base = String(raw ?? '').replace(/\.[A-Za-z0-9]{1,5}$/, '').replace(/[^A-Za-z0-9._-]/g, '-').replace(/^[.-]+/, '').slice(0, 100);
   return `${base || 'recordMONK-take'}.flac`;
 }

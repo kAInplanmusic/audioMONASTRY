@@ -17,9 +17,9 @@
  * Überschreitungen und der Höchstwert; alles vorallokiert.
  */
 
-export const MAX_CLOCK_RESOLUTION_MS = 0.1;
+const MAX_CLOCK_RESOLUTION_MS = 0.1;
 /** Standardanteil eines Knotens an der Blockdauer. */
-export const DEFAULT_NODE_BUDGET_SHARE = 0.25;
+const DEFAULT_NODE_BUDGET_SHARE = 0.25;
 
 export type Clock = () => number;
 

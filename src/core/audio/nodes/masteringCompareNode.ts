@@ -16,7 +16,7 @@ import { BaseNode } from './basicNodes';
 import type { IProcessingContext } from '../types';
 
 /** Grenze des Vergleichs-Pegels (dB). */
-export const MASTER_COMPARE_MAX_DB = 12;
+const MASTER_COMPARE_MAX_DB = 12;
 const RING_CHANNELS = 2;
 
 export class MasteringCompareNode extends BaseNode {

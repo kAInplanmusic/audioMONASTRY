@@ -13,12 +13,12 @@
  *     beim Loslassen (Wert < 64) nachgeholt
  */
 
-export const PITCH_BEND_CENTER = 8192;
-export const DEFAULT_PITCH_BEND_RANGE = 2;
+const PITCH_BEND_CENTER = 8192;
+const DEFAULT_PITCH_BEND_RANGE = 2;
 
-export const CC_MOD_WHEEL = 1;
-export const CC_VOLUME = 7;
-export const CC_EXPRESSION = 11;
+const CC_MOD_WHEEL = 1;
+const CC_VOLUME = 7;
+const CC_EXPRESSION = 11;
 export const CC_SUSTAIN = 64;
 
 /** 14-Bit-Pitchbend → Halbtöne. Mitte 8192 = 0, 0 = −range, 16383 = +range. */

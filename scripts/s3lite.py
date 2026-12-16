@@ -274,6 +274,35 @@ class S3Target:
             raise
 
 
+def list_keys(target: "S3Target", prefix: str) -> set:
+    """Alle Schluessel unter `prefix` (ListObjectsV2, seitenweise je 1000).
+
+    HTTP-Fehler beenden das aufrufende Skript (`SystemExit`), wie bisher in
+    den Upload-Skripten.
+    """
+    keys: set = set()
+    token = ""
+    while True:
+        q = {"list-type": "2", "prefix": prefix, "max-keys": "1000"}
+        if token:
+            q["continuation-token"] = token
+        status, _, body = target._request("GET", "", query=q)
+        if status >= 300:
+            raise SystemExit(f"LIST {prefix}: HTTP {status}")
+        root = ET.fromstring(body)
+        ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
+        for el in root.findall(".//s3:Contents/s3:Key", ns) or root.findall(".//Contents/Key"):
+            keys.add(el.text or "")
+        truncated = (root.findtext(".//s3:IsTruncated", "", ns) or root.findtext(".//IsTruncated", "") or "").lower()
+        if truncated != "true":
+            break
+        token = (root.findtext(".//s3:NextContinuationToken", "", ns)
+                 or root.findtext(".//NextContinuationToken", "") or "")
+        if not token:
+            break
+    return keys
+
+
 def _xml_text(body: bytes, tag: str) -> str:
     root = ET.fromstring(body)
     for el in root.iter():

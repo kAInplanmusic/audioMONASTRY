@@ -28,7 +28,7 @@ export const EFFECT_SEND_PARAMS = [
 export type EffectSendParamName = typeof EFFECT_SEND_PARAMS[number][0];
 
 /** Rampe wie `BackendMainProcessors.ramp`: linear über 5 ms zum neuen Ziel. */
-export const SEND_RAMP_SECONDS = 0.005;
+const SEND_RAMP_SECONDS = 0.005;
 
 const clampNum = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;

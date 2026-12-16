@@ -19,7 +19,6 @@ function makeContext(overrides: Partial<PluginRuntimeContext> = {}): PluginRunti
       setMasterVolume: () => undefined,
       onStepUpdate: () => () => undefined,
       setChannelPfl: () => undefined,
-      setMasterVolumeDb: () => undefined,
       updateMasterMe: () => undefined,
       updateToneShiftEQ: () => undefined,
       setMasterDynamics: () => undefined,

@@ -52,7 +52,7 @@ export interface SmfInput {
   endTime?: number | null;
 }
 
-export interface SmfTempoChange {
+interface SmfTempoChange {
   time: number;
   bpm: number;
   timeSignature: readonly [number, number];

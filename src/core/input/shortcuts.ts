@@ -115,15 +115,6 @@ export function isActivatableTarget(target: unknown): boolean {
   return tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SUMMARY';
 }
 
-export function comboOf(e: KeyLike, isMac: boolean): string {
-  const parts: string[] = [];
-  if (isMac ? e.metaKey : e.ctrlKey) parts.push('mod');
-  if (e.altKey) parts.push('alt');
-  if (e.shiftKey) parts.push('shift');
-  parts.push(e.code.toLowerCase());
-  return parts.join('+');
-}
-
 /** Taste → Aktion; null = nicht belegt (kein preventDefault). */
 export function resolveShortcut(e: KeyLike, isMac = false): ShortcutAction | null {
   const mod = isMac ? e.metaKey : e.ctrlKey;

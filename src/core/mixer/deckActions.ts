@@ -10,8 +10,6 @@
  */
 import type { ShortcutAction, DeckSide } from '../input/shortcuts';
 
-export type DeckAction = Extract<ShortcutAction, { side: DeckSide }>;
-
 export interface DeckActionHandlers {
   /** G3: `event` down/up für Halten (Slip); ohne = Antippen. */
   hotCue: (index: number, event?: 'down' | 'up') => void;

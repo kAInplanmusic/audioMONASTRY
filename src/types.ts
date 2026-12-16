@@ -100,7 +100,7 @@ export const MUSIC_SCALES = {
 
 // --- spatialMONK (WhitePaper: Abschnitt 7 Presets & State) ---
 
-export type SpatialQuality = 'low' | 'medium' | 'high';
+type SpatialQuality = 'low' | 'medium' | 'high';
 
 /** Eine räumlich platzierbare Quelle im spatialMONK-Scene-Modell. */
 export interface SpatialSource {

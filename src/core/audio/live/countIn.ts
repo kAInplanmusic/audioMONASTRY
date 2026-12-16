@@ -15,12 +15,8 @@
 import { timeSignatureParts } from './V2Metronome';
 import { barLengthBeats } from './meter';
 
-export const COUNT_IN_CHOICES = [0, 1, 2] as const;
-export type CountInBars = (typeof COUNT_IN_CHOICES)[number];
-export const DEFAULT_COUNT_IN_BARS: CountInBars = 0;
-
-/** Plugins mit Aufnahme-Vorzähler. */
-export const COUNT_IN_PLUGINS = ['record', 'voice', 'instru'] as const;
+export type CountInBars = 0 | 1 | 2;
+const DEFAULT_COUNT_IN_BARS: CountInBars = 0;
 
 export function sanitizeCountInBars(value: unknown): CountInBars {
   return value === 1 || value === 2 ? value : 0;

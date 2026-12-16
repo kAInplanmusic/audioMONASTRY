@@ -249,6 +249,35 @@ export abstract class BasePluginAdapter implements PluginInterface {
   }
 
   /**
+   * Stereo-Panorama mit konstantem Leistungsanteil (-3 dB in der Mitte):
+   * Winkel (pan + 1)·π/4, links cos, rechts sin. In-place, keine Allokation.
+   */
+  protected constantPowerPan(left: Float32Array, right: Float32Array, pan: number): void {
+    const angle = ((pan + 1) * Math.PI) / 4;
+    const gLeft = Math.cos(angle);
+    const gRight = Math.sin(angle);
+    for (let i = 0; i < left.length; i++) {
+      left[i] *= gLeft;
+      right[i] *= gRight;
+    }
+  }
+
+  /**
+   * Pegel-Steuerung der Sampler-Quellen: Gain (0..2, Vorgabe 1) × Velocity
+   * (0..1, Vorgabe 1), in-place, keine Allokation. Faktor 1 = unverändert.
+   */
+  protected applyGainVelocity(block: PluginAudioBlock): PluginAudioBlock {
+    const gain = this.clampValue(this.numberFromParameters('gain', 1), 0, 2);
+    const velocity = this.clampValue(this.numberFromParameters('velocity', 1), 0, 1);
+    const factor = gain * velocity;
+    if (factor === 1) return block;
+    for (const channel of block.channels) {
+      for (let i = 0; i < channel.length; i++) channel[i] *= factor;
+    }
+    return block;
+  }
+
+  /**
    * Plant einen Start taktgenau.
    *
    * `syncEnabled === false` → sofort.

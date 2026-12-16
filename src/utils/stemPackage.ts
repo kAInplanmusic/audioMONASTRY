@@ -42,7 +42,7 @@ export interface StemPackageInput {
   projectTempoMap?: readonly { bar: number; bpm: number; timeSig: string }[] | null;
 }
 
-export interface StemPackageManifest {
+interface StemPackageManifest {
   format: 'audioMONASTRY-stem-package';
   version: 1;
   sampleRate: number;

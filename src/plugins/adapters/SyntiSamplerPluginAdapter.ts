@@ -28,17 +28,7 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
    * In-place, keine Allokation.
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
-    const gain = this.clampValue(this.numberFromParameters('gain', 1), 0, 2);
-    const velocity = this.clampValue(this.numberFromParameters('velocity', 1), 0, 1);
-    const factor = gain * velocity;
-    if (factor === 1) return block;
-
-    for (const channel of block.channels) {
-      for (let i = 0; i < channel.length; i++) {
-        channel[i] *= factor;
-      }
-    }
-    return block;
+    return this.applyGainVelocity(block);
   }
 
   protected override onParameter(parameter: PluginParameterValue): void {

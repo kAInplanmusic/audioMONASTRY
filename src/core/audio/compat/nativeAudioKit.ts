@@ -265,28 +265,6 @@ class Filter extends NodeBase {
 // Synths / Quellen (V2-Fallback-Pfade, im V2-Betrieb nicht im Live-Signalweg)
 // ---------------------------------------------------------------------------
 
-class Oscillator extends NodeBase {
-  constructor(freq?: number | OscillatorType, type: OscillatorType = 'sine') {
-    super();
-    if (typeof freq === 'number') this.frequency.value = freq;
-    else if (typeof freq === 'string') this.type = freq;
-    this.type = type;
-  }
-}
-class Noise extends NodeBase {
-  constructor(type = 'white') {
-    super();
-    this.type = type;
-  }
-}
-class AmplitudeEnvelope extends NodeBase {
-  constructor(attack = 0.01, _decay = 0.1, sustain = 0.5, release = 0.1) {
-    super();
-    this.attack.value = attack;
-    this.release.value = release;
-    this.gain.value = sustain;
-  }
-}
 class SynthBase extends NodeBase {
   constructor(opts?: unknown) {
     super();
@@ -545,25 +523,11 @@ function Time(value: string): { toSeconds(): number } {
 
 export {
   // Klassen
-  
-  
   Volume,
   Gain,
   Panner,
   Filter,
-  
-  
-  
-  
-  
-  Oscillator,
-  Noise,
-  AmplitudeEnvelope,
   Synth,
-  
-  
-  
-  
   Player,
   ToneAudioBuffer,
   Frequency,

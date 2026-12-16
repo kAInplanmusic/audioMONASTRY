@@ -43,13 +43,6 @@ export const BACKEND_MAIN_LIMITER_ON: Readonly<BackendMainLimiterSettings> = Obj
   truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak,
 });
 
-export const BACKEND_MAIN_LIMITER_OFF: Readonly<BackendMainLimiterSettings> = Object.freeze({
-  active: false,
-  ceilingDb: BACKEND_MAIN_LIMITER_DEFAULTS.ceilingDb,
-  releaseSec: BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec,
-  truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak,
-});
-
 const rec = (v: unknown): Record<string, unknown> =>
   v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 
@@ -70,7 +63,7 @@ export function backendMainLimiterSettings(pluginActive: boolean | undefined, pa
 }
 
 /** Schwelle des Gain-Computers in dBFS (Ceiling − 0,5 dB). */
-export function backendMainLimiterThresholdDb(ceilingDb: number): number {
+function backendMainLimiterThresholdDb(ceilingDb: number): number {
   return ceilingDb + BACKEND_MAIN_LIMITER_DEFAULTS.thresholdOffsetDb;
 }
 

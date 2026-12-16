@@ -41,6 +41,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@supabase/supabase-js';
+import { ladeEnvDatei } from './lib/dotenv';
 import {
   RLS_CONTRACT,
   checkAnonProbe,
@@ -52,30 +53,6 @@ import {
 } from '../server/rlsContract';
 
 const GATE = process.argv.includes('--gate');
-
-/**
- * `.env` selbst einlesen.
- *
- * Ohne das misst das Skript im Gate nichts: `npm run` reicht keine .env durch,
- * und `process.env` ist auf dem Entwicklungsrechner leer. Gelesen wird nur, was
- * noch nicht gesetzt ist - eine echte Umgebungsvariable hat Vorrang.
- */
-function ladeEnvDatei(): void {
-  let inhalt: string;
-  try {
-    inhalt = readFileSync(path.join(process.cwd(), '.env'), 'utf8');
-  } catch {
-    return;
-  }
-  for (const zeile of inhalt.split('\n')) {
-    const m = /^([A-Z0-9_]+)=(.*)$/.exec(zeile.trim());
-    if (!m) continue;
-    const [, name, roh] = m;
-    if (process.env[name] !== undefined) continue;
-    const wert = roh.trim().replace(/^["']|["']$/g, '');
-    if (wert !== '') process.env[name] = wert;
-  }
-}
 
 /**
  * Die ANGEWENDETE Migrationsmenge. `database/` bleibt bewusst draussen: das ist

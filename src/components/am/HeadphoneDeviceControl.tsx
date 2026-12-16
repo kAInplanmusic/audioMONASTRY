@@ -16,7 +16,7 @@ import {
 } from '../../audio/spatial/headphoneDeviceSelection';
 import { MonitorSinkWarning, headphoneCueSink } from '../AudioSinkWarning';
 
-export function useHeadphoneSelection(): HeadphoneSelectionState {
+function useHeadphoneSelection(): HeadphoneSelectionState {
   const [s, setS] = useState(getHeadphoneSelection);
   useEffect(() => {
     const unsubscribe = subscribeHeadphoneSelection(setS);

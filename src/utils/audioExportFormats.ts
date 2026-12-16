@@ -10,7 +10,7 @@
  * möglich - der ADTS-Muxer kennt keine Tags.
  */
 
-export type AudioExportFormat = 'wav' | 'mp3' | 'flac' | 'aac' | 'ogg';
+type AudioExportFormat = 'wav' | 'mp3' | 'flac' | 'aac' | 'ogg';
 
 export interface ExportFormatInfo {
   /** Kanonischer Name in der API (`?format=`). */

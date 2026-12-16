@@ -39,20 +39,18 @@ import { sixteenthToBarCount, stepToBarCount, tempoSegments, type TempoChange } 
 import { AutomationTimeline, type AutomationLane } from '../audio/state/automationTimeline';
 import { SHARED_CLOCK_SECTION, sharedClockPosition, type SharedClockMeter, type SharedClockState } from '../audio/live/sharedTransportClock';
 
-export const CAPTURE_WINDOW_MS = 5 * 60_000;
-export const CAPTURE_RING_CAPACITY = 4096;
-export const CAPTURE_MAX_PLUGINS = 32;
-export const CAPTURE_MAX_LEAVES_PER_WRITE = 64;
+const CAPTURE_WINDOW_MS = 5 * 60_000;
+const CAPTURE_RING_CAPACITY = 4096;
+const CAPTURE_MAX_PLUGINS = 32;
+const CAPTURE_MAX_LEAVES_PER_WRITE = 64;
 export const CAPTURE_MAX_DEPTH = 4;
 /** Höchste per Index adressierbare Listenlänge (Pult-Kanalzüge: 8). */
 export const AUTOMATION_MAX_ARRAY_ITEMS = 16;
 export const CAPTURE_RDP_TOLERANCE = 0.005;
-/** 16tel je Viertel; Takt-/Zählzeitrechnung über die Projekt-Taktart in `meter.ts`. */
-export const STEPS_PER_BEAT = 4;
 /** 16tel je 4/4-Takt (nur Bezugsgröße; Takte rechnet `meter.ts`). */
 export const STEPS_PER_BAR = 16;
 
-export const CAPTURE_MAX_AUTOMATED_VALUES = 64;
+const CAPTURE_MAX_AUTOMATED_VALUES = 64;
 
 /** Wiedergabe-Werte eines Schreibvorgangs (Pfad → Wert); nur Capture-Ausschluss. */
 export type AutomatedValues = Readonly<Record<string, number>>;

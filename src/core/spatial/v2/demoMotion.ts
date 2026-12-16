@@ -13,11 +13,11 @@ import type { SpatialVec2 } from './model';
  * +X rechts, +Y vorne. Die Auslenkung bleibt innerhalb des Raums
  * (`radius` ≤ DEMO_MAX_RADIUS der halben Seitenlänge).
  */
-export const DEMO_MOTION_VERSION = 1 as const;
+const DEMO_MOTION_VERSION = 1 as const;
 export const DEMO_SECTION = 'demo';
 export const DEMO_MIN_PERIOD_S = 2;
 export const DEMO_MAX_PERIOD_S = 120;
-export const DEMO_MIN_RADIUS = 0.1;
+const DEMO_MIN_RADIUS = 0.1;
 export const DEMO_MAX_RADIUS = 0.95;
 
 export type DemoMotionKind =
@@ -51,7 +51,7 @@ export interface DemoMotionState {
   soloSpeakerId: string | null;
 }
 
-export const DEMO_OFF: DemoMotionState = Object.freeze({
+const DEMO_OFF: DemoMotionState = Object.freeze({
   version: DEMO_MOTION_VERSION, kind: 'off', sourceId: '', periodSec: 8, radius: 0.8,
   startedAtMs: 0, soloSpeakerId: null,
 }) as DemoMotionState;
@@ -96,7 +96,7 @@ export function soloTarget(state: DemoMotionState, room: DemoRoom,
 }
 
 /** Phase in [0,1) aus Sekunden seit Start; negative Zeit zählt als 0. */
-export function demoPhase(state: DemoMotionState, seconds: number): number {
+function demoPhase(state: DemoMotionState, seconds: number): number {
   const t = finite(seconds) && seconds > 0 ? seconds : 0;
   const p = (t / state.periodSec) % 1;
   return p < 0 ? 0 : p;

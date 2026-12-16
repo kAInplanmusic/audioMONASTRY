@@ -31,9 +31,9 @@ export function setMasterLevelWriter(next: MasterLevelWriter | null): void {
 }
 
 /** masterMONK-Gain-Obergrenze wie `backendMainMasterGain` (linear 2 ≈ +6 dB). */
-export const MASTER_GAIN_MAX = 2;
+const MASTER_GAIN_MAX = 2;
 
-export function clampDeskMaster(value: number): number | null {
+function clampDeskMaster(value: number): number | null {
   return Number.isFinite(value) ? Math.max(0, Math.min(DESK_MASTER_MAX, value)) : null;
 }
 

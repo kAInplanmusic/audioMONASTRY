@@ -57,7 +57,6 @@ def main() -> None:
     root = Path(sys.argv[1])
     raw = [read_pair(root, az) for az in AZIMUTHS]
     lines = [
-        '/* eslint-disable */',
         '/**',
         ' * GENERIERT von scripts/spatial/build-kemar-hrir.py – nicht von Hand aendern.',
         ' * MIT KEMAR compact HRTF (Gardner & Martin, MIT Media Lab 1994), Elevation 0,',

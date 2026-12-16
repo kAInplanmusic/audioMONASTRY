@@ -29,7 +29,7 @@ export interface V2ScheduledStep {
 }
 
 /** TODO 2.6 I4: Kapazität der Tempo-Tabelle (= MAX_TEMPO_CHANGES in meter.ts). */
-export const V2_TEMPO_TABLE_CAPACITY = 32;
+const V2_TEMPO_TABLE_CAPACITY = 32;
 
 export interface V2SampleClockOptions {
   sampleRate?: number;

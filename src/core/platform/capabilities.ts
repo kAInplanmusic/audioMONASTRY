@@ -6,7 +6,7 @@
  * mit konkreter Folge. Reine Abfrage der Globals – nichts wird gespeichert.
  */
 
-export type CapabilityId =
+type CapabilityId =
   | 'audioWorklet'
   | 'sharedArrayBuffer'
   | 'webMidi'

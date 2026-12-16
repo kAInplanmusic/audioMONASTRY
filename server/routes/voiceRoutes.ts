@@ -75,7 +75,7 @@ const RUNTIME_MODEL_DEFAULT: Record<VoiceModelTask, string> = {
   song: 'yue2-3b',
 };
 
-export { MANIFEST_MODEL_IDS };
+;
 
 /**
  * Serverseitige Allowlist je Task: nur Modell-IDs aus `model_manifest.json`.

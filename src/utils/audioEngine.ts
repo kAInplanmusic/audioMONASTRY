@@ -1449,15 +1449,6 @@ class AudioEngine {
     try { g.volume.setTargetAtTime(v, Tone.now(), Math.max(0.05, rampSec)); return true; } catch { return false; }
   }
 
-  /** Master-Lautstärke in dB (Voice-/Routing-Befehle). */
-  public setMasterVolumeDb(db: number, rampSec = 0.05): void {
-    this.ensureInitialized();
-    if (!this.masterVolume) return;
-    const v = Number.isFinite(db) ? Math.max(-80, Math.min(12, db)) : -Infinity;
-    this.lastMasterVolumeDb = v;
-    this.masterVolume.volume.rampTo(v, rampSec);
-  }
-
   /**
    * Stellt den per-Kanal-Gain/Pan für einen Track bereit (zwischenspeichert
    * die Tone-Nodes und verdrahtet sie auf den GLOBAL_MASTER-Bus).
@@ -1510,7 +1501,7 @@ class AudioEngine {
     this.v2LiveSink.setDeskMasterLevel(v);
   }
 
-  /** Lokaler Summenpegel (dB) für Idle-Stille/`setMasterVolumeDb`; neutral 0 dB (Pult-Master separat). */
+  /** Lokaler Summenpegel (dB) für Idle-Stille/`setMasterVolume`; neutral 0 dB (Pult-Master separat). */
   private lastMasterVolumeDb = 0;
 
   /** P0-4: Silence-Gate – bei 0 aktiven Plugins wird der Master weich stummgeschaltet. */

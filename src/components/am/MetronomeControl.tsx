@@ -13,7 +13,7 @@ import { readProjectTempoMap, readProjectTimeSignature } from '../../core/sessio
 import { METRONOME_TOGGLE_EVENT } from '../../core/input/shortcuts';
 import { formatClickAlignment, type ClickAlignment } from '../../core/audio/live/followClickAlign';
 
-export const METRONOME_KEY = 'audiomonastry_metronome';
+const METRONOME_KEY = 'audiomonastry_metronome';
 
 interface MetronomeSettings { on: boolean; volume: number }
 

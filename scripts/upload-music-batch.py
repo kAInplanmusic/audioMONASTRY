@@ -39,6 +39,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Dict, List, Optional, Tuple
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+from envfile import read_env_files  # noqa: E402
 sys.path.insert(0, str(REPO / "scripts"))
 import s3lite  # noqa: E402
 
@@ -53,18 +55,7 @@ BUCKET_PREFIX = "music/"
 
 
 def read_env(*files: str) -> Dict[str, str]:
-    env: Dict[str, str] = {}
-    for name in files:
-        p = REPO / name
-        if not p.exists():
-            continue
-        for line in p.read_text(errors="ignore").splitlines():
-            s = line.strip()
-            if not s or s.startswith("#") or "=" not in s:
-                continue
-            k, _, v = s.partition("=")
-            env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-    return env
+    return read_env_files(REPO, *files)
 
 
 def safe_name(stem: str) -> str:
@@ -168,32 +159,7 @@ def collect(roots: List[str], min_mb: float, max_mb: float, genre_re: Optional[r
 
 def list_existing_keys(target: s3lite.S3Target) -> set:
     """Alle Schluessel unter music/ (ListObjectsV2, seitenweise)."""
-    keys: set = set()
-    token = ""
-    while True:
-        q = {"list-type": "2", "prefix": BUCKET_PREFIX, "max-keys": "1000"}
-        if token:
-            q["continuation-token"] = token
-        status, _, body = target._request("GET", "", query=q)
-        if status >= 300:
-            raise SystemExit(f"LIST {BUCKET_PREFIX}: HTTP {status}")
-        import xml.etree.ElementTree as ET
-
-        root = ET.fromstring(body)
-        ns = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
-        for el in root.findall(".//s3:Contents/s3:Key", ns) or root.findall(".//Contents/Key"):
-            keys.add(el.text or "")
-        truncated = (root.findtext(".//s3:IsTruncated", "", ns) or root.findtext(".//IsTruncated", "") or "").lower()
-        if truncated != "true":
-            break
-        token = (
-            root.findtext(".//s3:NextContinuationToken", "", ns)
-            or root.findtext(".//NextContinuationToken", "")
-            or ""
-        )
-        if not token:
-            break
-    return keys
+    return s3lite.list_keys(target, BUCKET_PREFIX)
 
 
 def main() -> int:

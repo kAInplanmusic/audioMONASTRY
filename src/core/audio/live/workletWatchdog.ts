@@ -19,7 +19,7 @@
  * Nutzeraktion). Alles vorallokiert, keine Allokation in `check()`.
  */
 
-export const WATCHDOG_REASON_NONE = 0;
+const WATCHDOG_REASON_NONE = 0;
 export const WATCHDOG_REASON_NAN = 1;
 export const WATCHDOG_REASON_CLIP = 2;
 export type WatchdogReason = 'nan' | 'clip';

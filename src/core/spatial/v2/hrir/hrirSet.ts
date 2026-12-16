@@ -55,7 +55,7 @@ function besselI0(x: number): number {
 }
 
 /** Bandbegrenzte Umrechnung eines Kerns (Kaiser-Sinc, β = 8.6, ±32 Quellsamples). */
-export function resampleKernel(src: Float32Array, srcRate: number, dstRate: number, taps: number): Float32Array {
+function resampleKernel(src: Float32Array, srcRate: number, dstRate: number, taps: number): Float32Array {
   const ratio = dstRate / srcRate, cutoff = Math.min(1, ratio), half = 32, beta = 8.6, i0b = besselI0(beta);
   const out = new Float32Array(taps);
   for (let n = 0; n < taps; n++) {

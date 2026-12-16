@@ -70,9 +70,7 @@ import { mosHarness } from '../../src/core/ai/orchestrator/mosHarness';
 import { resolveVoiceModel } from '../../src/core/ai/orchestrator/voiceModelGate';
 import { normalizeStyleRanking, suggestStyleFromRanking } from '../../src/core/ai/vision/visualFeedback';
 import { sanitizeTimeSignature } from '../../src/core/audio/live/V2Metronome';
-import { pipeUpstreamBody } from '../httpStream.ts';
-import { resolveR2Config } from '../r2Config.ts';
-import { presignUrl } from '../s3Presign.ts';
+import { pipeUpstreamBody, startR2Fetch } from '../httpStream.ts';
 import type { Express } from 'express';
 
 export interface AiRouteDeps {
@@ -185,32 +183,12 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       ? 'image/jpeg'
       : lower.endsWith('.png') ? 'image/png' : 'video/mp4';
 
-    const cfg = resolveR2Config(process.env);
-    if (!cfg.configured || !cfg.hasCredentials) {
+    const r2 = startR2Fetch(key, req, res);
+    if (!r2) {
       return res.status(503).json({ error: 'R2 nicht konfiguriert', code: 'R2_MISSING' });
     }
-    const signed = presignUrl(
-      {
-        endpoint: cfg.endpoint,
-        bucket: cfg.bucket,
-        accessKeyId: cfg.accessKeyId,
-        secretAccessKey: cfg.secretAccessKey,
-        region: cfg.region,
-      },
-      'GET',
-      key,
-      300,
-    );
-
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 20_000);
-    res.on('close', () => abort.abort());
     try {
-      const range = String(req.headers?.range ?? '');
-      const upstream = await fetch(signed, {
-        signal: abort.signal,
-        headers: range ? { Range: range } : undefined,
-      });
+      const upstream = await r2.upstream;
       if (upstream.status === 404) return res.status(404).json({ error: 'Clip fehlt', code: 'BANK_NOT_FOUND' });
       if (upstream.status === 429) {
         res.setHeader('Retry-After', '2');
@@ -238,7 +216,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       if (!res.headersSent) return res.status(502).json({ error: 'Clip nicht ladbar', code: 'BANK_FETCH_FAILED' });
       return res.end();
     } finally {
-      clearTimeout(timer);
+      r2.clear();
     }
   });
 

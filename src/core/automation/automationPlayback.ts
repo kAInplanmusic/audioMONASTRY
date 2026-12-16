@@ -29,10 +29,10 @@ import { sharedClockPosition, type SharedClockMeter, type SharedClockState } fro
 import { AUTOMATION_MAX_ARRAY_ITEMS } from './captureAutomation';
 import { AUTOMATION_SECTION, laneTimeAt, playbackMeta, timelineFromSettings } from './automationSession';
 
-export { AUTOMATION_MAX_ARRAY_ITEMS };
+;
 export const AUTOMATION_TICK_MS = 20;
-export const AUTOMATION_SEND_INTERVAL_MS = 100;
-export const AUTOMATION_SMOOTHING_MS = 30;
+const AUTOMATION_SEND_INTERVAL_MS = 100;
+const AUTOMATION_SMOOTHING_MS = 30;
 
 type Settings = Record<string, unknown>;
 

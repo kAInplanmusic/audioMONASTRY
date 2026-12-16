@@ -21,7 +21,7 @@ export function normalizePanLaw(v: unknown): SpatialPanLaw {
 }
 
 /** VBAP-Tabelle für die Satelliten eines Plans (Indizes = Plan-Reihenfolge). Nicht im Render bauen. */
-export function vbapTableForPlan(plan: ClubPlan): Vbap2dTable {
+function vbapTableForPlan(plan: ClubPlan): Vbap2dTable {
   return new Vbap2dTable(plan.listenerM, plan.satellites.map((s) => s.positionM));
 }
 

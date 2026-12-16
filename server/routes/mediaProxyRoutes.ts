@@ -15,9 +15,7 @@
  *  - Presigned URL (300 s) nur serverseitig: die Schlüssel bleiben im Prozess.
  */
 import type { Express, Request, Response } from 'express';
-import { resolveR2Config } from '../r2Config.ts';
-import { pipeUpstreamBody } from '../httpStream.ts';
-import { presignUrl } from '../s3Presign.ts';
+import { pipeUpstreamBody, startR2Fetch } from '../httpStream.ts';
 
 /** Nur diese Präfixe dürfen über die Route gelesen werden. */
 const ALLOWED_PREFIXES = ['samples/', 'uploads/', 'vision/', 'visuals/', 'stems/', 'music/'] as const;
@@ -70,33 +68,12 @@ export function registerMediaProxyRoutes(app: Express): void {
     if (!isAllowedR2Key(key)) {
       return res.status(404).json({ error: 'unbekannter Pfad', code: 'MEDIA_KEY_NOT_ALLOWED' });
     }
-    const cfg = resolveR2Config(process.env);
-    if (!cfg.configured || !cfg.hasCredentials) {
+    const r2 = startR2Fetch(key, req, res);
+    if (!r2) {
       return res.status(503).json({ error: 'R2 nicht konfiguriert', code: 'R2_MISSING' });
     }
-
-    const signed = presignUrl(
-      {
-        endpoint: cfg.endpoint,
-        bucket: cfg.bucket,
-        accessKeyId: cfg.accessKeyId,
-        secretAccessKey: cfg.secretAccessKey,
-        region: cfg.region,
-      },
-      'GET',
-      key,
-      300,
-    );
-
-    const abort = new AbortController();
-    const timer = setTimeout(() => abort.abort(), 20_000);
-    res.on('close', () => abort.abort());
     try {
-      const range = String(req.headers?.range ?? '');
-      const upstream = await fetch(signed, {
-        signal: abort.signal,
-        headers: range ? { Range: range } : undefined,
-      });
+      const upstream = await r2.upstream;
       if (upstream.status === 404) return res.status(404).end();
       if (upstream.status === 429) {
         res.setHeader('Retry-After', '2');
@@ -130,7 +107,7 @@ export function registerMediaProxyRoutes(app: Express): void {
       }
       return res.end();
     } finally {
-      clearTimeout(timer);
+      r2.clear();
     }
   });
 }

@@ -31,7 +31,7 @@ export function parseCamelot(value: string | null | undefined): CamelotKey | nul
   return { num, minor: m[2].toUpperCase() === 'A' };
 }
 
-export const formatCamelot = (k: CamelotKey): string => `${k.num}${k.minor ? 'A' : 'B'}`;
+const formatCamelot = (k: CamelotKey): string => `${k.num}${k.minor ? 'A' : 'B'}`;
 
 const FLAT_TO_SHARP: Record<string, string> = { Db: 'C#', Eb: 'D#', Gb: 'F#', Ab: 'G#', Bb: 'A#' };
 

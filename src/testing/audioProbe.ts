@@ -34,7 +34,7 @@ export interface ProbeBlock {
 
 /** Methoden, deren Aufruf als „erreicht die Engine" gilt. */
 const TRACKED = [
-  'setChannelGain', 'setChannelEQ', 'setChannelPan', 'setMasterVolume', 'setMasterVolumeDb',
+  'setChannelGain', 'setChannelEQ', 'setChannelPan', 'setMasterVolume',
   'setEqBand', 'setDspParam', 'setEffectParam', 'setEffectParams', 'setOptionalReverb',
   'automateEffect', 'setSpatialPosition', 'setSpatialSetup', 'setSpatialMode', 'setSpatialWidth',
   'setBpm', 'play', 'stop', 'triggerEvent', 'readMeterValues',

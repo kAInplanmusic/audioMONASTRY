@@ -11,7 +11,7 @@
 // ---------------------------------------------------------------------------
 // Synthese-Paradigma Je Instrument
 // ---------------------------------------------------------------------------
-export type SynthKind =
+type SynthKind =
   | 'acoustic'   // additive Teilton-Synthese (bestehende 50 akustischen Patches)
   | 'synth'      // subtraktiv: Oszillator → Filter → ADSR (Analog)
   | 'fm'         // FM: Carrier + Modulator
@@ -124,19 +124,6 @@ export interface InstrumentChannel {
   channelId: string;      // z.B. 'inst1'..'inst8'
   preset: InstrumentPreset;
   routeTo: string;        // Ziel-Bus, z.B. 'GLOBAL_MASTER' / 'A' / 'B'
-}
-
-// ---------------------------------------------------------------------------
-// Katalog-Helfer
-// ---------------------------------------------------------------------------
-export function categoryOf(kind: SynthKind): InstrumentCategory {
-  switch (kind) {
-    case 'acoustic': return 'acoustic';
-    case 'synth': return 'analog-synth';
-    case 'fm': return 'fm-synth';
-    case 'drum': return 'drums-percussion';
-    case 'fx': return 'fx-experimental';
-  }
 }
 
 /** Note-Eingabe: MIDI-Nummer (60=C4) oder Namen ('C4', 'A#2'). */

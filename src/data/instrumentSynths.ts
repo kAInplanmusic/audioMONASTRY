@@ -105,7 +105,3 @@ export const INSTRUMENT_PATCHES: InstrumentPatch[] = [
   { id:49, key:'timpani', name:'Timpani', family:'perc', osc:'sine', partials:[{ratio:1,amp:1},{ratio:1.5,amp:0.6},{ratio:2,amp:0.4},{ratio:2.5,amp:0.3}], env:[0.002,0.6,0,0.3], filterType:'lowpass', filterFreq:2500, filterQ:0.6, vibratoHz:0, vibratoAmt:0, detune:4, noise:0.2, harmonicity:1 },
   { id:50, key:'tubular-bells', name:'Tubular Bells', family:'perc', osc:'sine', partials:[{ratio:1,amp:1},{ratio:2.76,amp:0.4},{ratio:5.4,amp:0.25}], env:[0.001,0.8,0,0.4], filterType:'highpass', filterFreq:1500, filterQ:0.6, vibratoHz:0, vibratoAmt:0, detune:2, noise:0.03, harmonicity:2.76 },
 ];
-
-export function getPatch(instrumentId: number): InstrumentPatch | undefined {
-  return INSTRUMENT_PATCHES.find((p) => p.id === instrumentId);
-}

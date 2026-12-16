@@ -11,7 +11,7 @@
 export const JOG_REV_PER_SEC = 100 / 3 / 60;
 
 /** Anteil des Radius, innerhalb dessen der Teller „oben" berührt wird. */
-export const JOG_TOP_RADIUS = 0.78;
+const JOG_TOP_RADIUS = 0.78;
 
 /** Winkel (rad) eines Punktes relativ zur Tellermitte. */
 export function jogAngle(x: number, y: number, cx: number, cy: number): number {

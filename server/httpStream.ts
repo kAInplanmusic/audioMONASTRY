@@ -1,5 +1,7 @@
 import { Readable } from 'node:stream';
-import type { ServerResponse } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { resolveR2Config } from './r2Config.ts';
+import { presignUrl } from './s3Presign.ts';
 
 /**
  * Upstream-Body (R2) an die Antwort streamen — ohne den Prozess zu riskieren.
@@ -41,4 +43,43 @@ export function pipeUpstreamBody(
   // `pipe` schliesst `res` am Ende; ein Fehler kommt ueber den Handler oben.
   stream.pipe(res);
   return true;
+}
+
+/** Laufende, abbrechbare R2-GET-Anfrage (Range wird durchgereicht). */
+export interface R2UpstreamFetch {
+  upstream: Promise<Response>;
+  /** Zeitüberschreitungs-Timer räumen (im `finally` der Route aufrufen). */
+  clear: () => void;
+}
+
+/**
+ * Gemeinsamer Anfang der R2-Proxy-Routen (`/api/media/r2/*`, Vision-Bank):
+ * 5-Minuten-Presign für GET, 20-s-Zeitlimit, Abbruch beim Schließen der
+ * Antwort, Range-Header des Clients durchreichen. `null`, wenn R2 nicht
+ * vollständig konfiguriert ist (die Route antwortet dann selbst mit 503).
+ */
+export function startR2Fetch(key: string, req: IncomingMessage, res: ServerResponse): R2UpstreamFetch | null {
+  const cfg = resolveR2Config(process.env);
+  if (!cfg.configured || !cfg.hasCredentials) return null;
+  const signed = presignUrl(
+    {
+      endpoint: cfg.endpoint,
+      bucket: cfg.bucket,
+      accessKeyId: cfg.accessKeyId,
+      secretAccessKey: cfg.secretAccessKey,
+      region: cfg.region,
+    },
+    'GET',
+    key,
+    300,
+  );
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 20_000);
+  res.on('close', () => abort.abort());
+  const range = String(req.headers?.range ?? '');
+  const upstream = fetch(signed, {
+    signal: abort.signal,
+    headers: range ? { Range: range } : undefined,
+  });
+  return { upstream, clear: () => clearTimeout(timer) };
 }

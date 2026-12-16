@@ -18,7 +18,7 @@ import type { SpatialVec2 } from './model';
  */
 export type PanQualityLaw = SpatialPanLaw | 'dbap';
 
-export interface PanQualityAtPosition {
+interface PanQualityAtPosition {
   position: SpatialVec2;
   meanErrorDeg: number;
   maxErrorDeg: number;
@@ -38,7 +38,7 @@ export interface PanQualityResult {
 }
 
 /** DBAP (Lossius 2009): g_i ∝ 1/d_i^a, a = 1 (6 dB/Abstandsverdopplung), Unschärfe rs, Σg² = 1. */
-export function dbapGainsInto(plan: ClubPlan, x: number, y: number, out: Float64Array, blurM = 0.2): void {
+function dbapGainsInto(plan: ClubPlan, x: number, y: number, out: Float64Array, blurM = 0.2): void {
   const sats = plan.satellites;
   let sum = 0;
   for (let i = 0; i < sats.length; i++) {
@@ -66,7 +66,7 @@ function boundaryPoint(plan: ClubPlan, az: number): SpatialVec2 {
 const wrapDeg = (d: number) => Math.abs(((d + 540) % 360) - 180);
 
 /** Gains je Satellit (Plan-Reihenfolge) für eine Quellposition. */
-export function lawGainsInto(law: PanQualityLaw, plan: ClubPlan, panner: PlanPanner | null,
+function lawGainsInto(law: PanQualityLaw, plan: ClubPlan, panner: PlanPanner | null,
   x: number, y: number, out: Float64Array): void {
   if (law === 'dbap') { dbapGainsInto(plan, x, y, out); return; }
   out.fill(0);

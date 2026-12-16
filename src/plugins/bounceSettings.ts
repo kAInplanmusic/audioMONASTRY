@@ -99,7 +99,7 @@ type SettingsReader = (pluginId: string) => unknown;
  * Session-Modulzustand (zentraler Plugin-Modus, `ModuleStateContext`) → Adapter-Zustand.
  * Aus → OFF (transparenter Bypass), An/KI → PRO; fehlend = An (bisheriges Verhalten).
  */
-export function bounceStateFromModuleState(moduleState: string | undefined): PluginState {
+function bounceStateFromModuleState(moduleState: string | undefined): PluginState {
   return moduleState === 'OFF' ? 'OFF' : 'PRO';
 }
 

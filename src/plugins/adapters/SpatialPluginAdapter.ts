@@ -64,15 +64,7 @@ export class SpatialPluginAdapter extends BasePluginAdapter {
     // Pan: Stereo-Panorama (konstanter Leistungsanteil, -3 dB in der Mitte).
     if (pan !== 0) {
       if (count >= 2) {
-        const angle = ((pan + 1) * Math.PI) / 4; // -1 -> 0, 0 -> π/4, +1 -> π/2
-        const gLeft = Math.cos(angle);
-        const gRight = Math.sin(angle);
-        const left = channels[0];
-        const right = channels[1];
-        for (let i = 0; i < left.length; i++) {
-          left[i] *= gLeft;
-          right[i] *= gRight;
-        }
+        this.constantPowerPan(channels[0], channels[1], pan);
       } else if (count === 1) {
         // Mono kann innerhalb eines einkanaligen AudioBlocks keine Links/Rechts-
         // Richtung abbilden. Das Quellsignal MUSS bis zu einem expliziten

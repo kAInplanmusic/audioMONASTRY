@@ -20,10 +20,10 @@
 import { barStartSeconds, tempoSegments, type TempoChange } from '../audio/live/meter';
 import { runToEnd } from '../../utils/analysisThrottle';
 
-export const MAX_PUNCH_BARS = 64;
-export const MAX_TAKES_PER_LANE = 32;
-export const MAX_LANES = 16;
-export const COMP_CROSSFADE_MS = 5;
+const MAX_PUNCH_BARS = 64;
+const MAX_TAKES_PER_LANE = 32;
+const MAX_LANES = 16;
+const COMP_CROSSFADE_MS = 5;
 
 export interface PunchRange {
   /** Erster aufgenommener Takt (1-basiert, Projektraster). */
@@ -72,7 +72,7 @@ export function sanitizePunchRange(raw: unknown): PunchRange | null {
   return { inBar, outBar };
 }
 
-export const laneIdOf = (r: PunchRange): string => `bars-${r.inBar}-${r.outBar}`;
+const laneIdOf = (r: PunchRange): string => `bars-${r.inBar}-${r.outBar}`;
 
 function sanitizeTake(raw: unknown): LaneTake | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -167,7 +167,7 @@ export function cutFrames(channels: readonly Float32Array[], start: number, end:
 }
 
 /** Nur der aktuelle Halter darf Lanes/Comp ändern. */
-export const canEditLanes = (userId: string | null | undefined, holderId: string | null | undefined): boolean =>
+const canEditLanes = (userId: string | null | undefined, holderId: string | null | undefined): boolean =>
   !!userId && userId === holderId;
 
 /** Neuen Take in seine Lane einhängen (Lane wird bei Bedarf angelegt). Nicht-Halter: null. */

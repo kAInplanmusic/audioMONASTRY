@@ -38,6 +38,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Dict, List, Optional
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "scripts" / "lib"))
+from envfile import read_env_files  # noqa: E402
 AUDIO_EXT = {".wav", ".flac", ".mp3", ".aif", ".aiff", ".ogg", ".m4a"}
 sys.path.insert(0, str(REPO / "scripts"))
 from audio_meta import analyze  # noqa: E402
@@ -75,18 +77,7 @@ STYLE_RULES = [
 
 
 def read_env(*files: str) -> Dict[str, str]:
-    env: Dict[str, str] = {}
-    for name in files:
-        p = REPO / name
-        if not p.exists():
-            continue
-        for line in p.read_text(errors="ignore").splitlines():
-            s = line.strip()
-            if not s or s.startswith("#") or "=" not in s:
-                continue
-            k, _, v = s.partition("=")
-            env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
-    return env
+    return read_env_files(REPO, *files)
 
 
 def slug(text: str) -> str:

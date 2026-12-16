@@ -26,7 +26,7 @@ export const MASTER_PROFILES: Readonly<Record<MasterProfileKey, { name: string; 
   custom: { name: 'Eigenes', target_loudness: null, limiter_threshold: null },
 };
 
-export function isMasterProfileKey(v: unknown): v is MasterProfileKey {
+function isMasterProfileKey(v: unknown): v is MasterProfileKey {
   return v === 'streaming' || v === 'club' || v === 'custom';
 }
 
@@ -46,9 +46,9 @@ export function applyMasterProfile<T extends { target_loudness: number; limiter_
 }
 
 /** Unterhalb gilt eine Messung als Stille. */
-export const MASTER_SILENCE_LUFS = -69;
+const MASTER_SILENCE_LUFS = -69;
 /** Grenze des A/B-Ausgleichs (dB). */
-export const MASTER_COMPARE_MAX_DB = 12;
+const MASTER_COMPARE_MAX_DB = 12;
 
 const valid = (v: number | null | undefined): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v > MASTER_SILENCE_LUFS;
