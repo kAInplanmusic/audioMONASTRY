@@ -17,6 +17,8 @@ import { captureRangeToSteps } from '../src/core/automation/automationSession';
 import { buildSmf } from '../src/utils/smfWriter';
 import { ClockBridge, quantizationBeats } from '../src/core/drop/ClockBridge';
 import { DropContextAnalyzer } from '../src/core/drop/DropContextAnalyzer';
+import { barsToMs, buildDropPrompt, generateDeterministicDrop } from '../src/core/drop/DropTemplateGenerator';
+import { dropDurationSeconds } from '../server/dropAudio';
 
 const METERS = ['3/4', '6/8', '7/8'] as const;
 
@@ -131,5 +133,27 @@ describe('drop quantize (ClockBridge) and DropContextAnalyzer', () => {
   });
   it('analyzer normalizes invalid to 4/4', () => {
     expect(new DropContextAnalyzer().analyzeCurrentMix(120, [], [], 0.5, undefined, '9/16').timeSignature).toBe('4/4');
+  });
+});
+
+describe('drop lengths in project meter (DropTemplateGenerator, drop-audio)', () => {
+  it('4/4 bitgleich zur alten Formel', () => {
+    for (const bpm of [97, 128, 174]) {
+      expect(barsToMs(4, bpm)).toBe((4 * 240000) / bpm);
+      expect(barsToMs(4, bpm, '4/4')).toBe((4 * 240000) / bpm);
+      expect(dropDurationSeconds(bpm, 8, undefined, '4/4')).toBe(dropDurationSeconds(bpm, 8));
+      expect(dropDurationSeconds(bpm, 8)).toBe(Number(Math.min(60, Math.max(10, (8 * 4 * 60) / bpm)).toFixed(2)));
+    }
+    const req = { userPrompt: 'x', bpm: 128 };
+    expect(generateDeterministicDrop({ ...req, timeSignature: '4/4' })).toEqual(generateDeterministicDrop(req));
+    expect(buildDropPrompt({ ...req, timeSignature: '4/4' })).toBe(buildDropPrompt(req));
+  });
+  it.each(METERS)('%s: Taktlänge aus meter.ts', (ts) => {
+    expect(barsToMs(1, 120, ts)).toBeCloseTo(barSecondsAt(120, ts) * 1000, 9);
+    const d = generateDeterministicDrop({ userPrompt: 'x', bpm: 120, timeSignature: ts });
+    expect(d.dropDuration).toBe(Math.round(barsToMs(2, 120, ts)));
+    expect(buildDropPrompt({ userPrompt: 'x', bpm: 120, timeSignature: ts })).toContain(`(${Math.round(barsToMs(4, 120, ts))} ms)`);
+    // 16 Takte bei 60 BPM: 3/4 → 48 s, 6/8 → 48 s, 7/8 → 56 s (4/4 wäre 64 → 60 begrenzt).
+    expect(dropDurationSeconds(60, 16, undefined, ts)).toBe(Number((16 * barLengthBeats(ts)).toFixed(2)));
   });
 });

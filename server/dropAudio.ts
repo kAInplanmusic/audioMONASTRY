@@ -35,6 +35,7 @@ import {
 } from '../src/core/ai/orchestrator/musicContextTools';
 import type { AiTask } from '../src/core/ai/orchestrator/types';
 import { createDropCache, type DropCache } from './dropCache.ts';
+import { barLengthBeats } from '../src/core/audio/live/meter';
 
 /** dropMONK-Drops laufen auf ACE-Step XL Turbo (RP3 music). */
 export const DROP_AUDIO_MODEL = ACE_STEP_TURBO_MODEL;
@@ -62,9 +63,12 @@ const DropAudioRequestSchema = z
   })
   .strict();
 
-/** Dauer aus Takten (4/4) und BPM, auf ACE-Steps Bereich begrenzt. */
-export function dropDurationSeconds(bpm: number, bars = 8, explicit?: number): number {
-  const raw = explicit ?? (bars * 4 * 60) / bpm;
+/**
+ * Dauer aus Takten und BPM, auf ACE-Steps Bereich begrenzt. TODO 2.6 I3:
+ * Taktlänge aus der Projekt-Taktart (`meter.ts`); ohne Taktart 4/4 (bitgleich).
+ */
+export function dropDurationSeconds(bpm: number, bars = 8, explicit?: number, timeSignature: unknown = '4/4'): number {
+  const raw = explicit ?? (bars * barLengthBeats(timeSignature) * 60) / bpm;
   const clamped = Math.min(DROP_AUDIO_MAX_SECONDS, Math.max(DROP_AUDIO_MIN_SECONDS, raw));
   return Number(clamped.toFixed(2));
 }
@@ -113,6 +117,8 @@ export interface DropAudioDeps {
   costs: Pick<CostTracker, 'estimateJobCostUsd' | 'record' | 'summary'>;
   /** Halter eines Plugins laut serverautoritativem Lock (null = frei). */
   lockOwner: (pluginId: string) => string | null;
+  /** TODO 2.6 I3: Projekt-Taktart (`desk.timeSig` im mixerMONK-Stand); fehlt → 4/4. */
+  projectTimeSignature?: () => unknown;
   getSessionId: () => string;
   cache?: DropCache;
   now?: () => number;
@@ -164,7 +170,7 @@ export async function generateDropAudio(rawBody: unknown, requesterId: string, d
 
   const bpm = req.bpm ?? 128;
   const keyscale = req.key ? normalizeKeyscale(req.key) : null;
-  const durationSeconds = dropDurationSeconds(bpm, req.bars ?? 8, req.durationSeconds);
+  const durationSeconds = dropDurationSeconds(bpm, req.bars ?? 8, req.durationSeconds, deps.projectTimeSignature?.() ?? '4/4');
   const seed = req.seed ?? null;
   const cache = deps.cache ?? dropAudioCache;
   const cacheKey = dropAudioCacheKey({ prompt: req.prompt, bpm, keyscale, durationSeconds, seed, model: DROP_AUDIO_MODEL });

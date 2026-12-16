@@ -82,6 +82,8 @@ export interface AiRouteDeps {
   dropCache?: DropCache;
   /** Halter eines Plugins laut serverautoritativem Lock (server.ts: sessionRuntime). */
   lockOwner?: (pluginId: string) => string | null;
+  /** TODO 2.6 I3: Projekt-Taktart (`desk.timeSig` im mixerMONK-Stand, server.ts: sessionRuntime). */
+  projectTimeSignature?: () => unknown;
   /** DROP-P1-001: Test-Naehte der Drop-Audio-Route (Standard: aiOrchestrator). */
   dropAudio?: Partial<Pick<DropAudioDeps, 'runTask' | 'getLibrary' | 'costs' | 'cache' | 'getSessionId'>>;
 }
@@ -514,6 +516,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     const rawEnergy = Number(body.context?.currentEnergy);
     const rawDuration = Number(body.duration);
     const style: DropStyle = body.style ?? 'moderate';
+    const projectTs = deps.projectTimeSignature?.() ?? body.context?.timeSignature;
 
     const dropRequest: DropGenerationRequest = {
       userPrompt,
@@ -524,8 +527,9 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       currentEnergy: Number.isFinite(rawEnergy) ? Math.max(0, Math.min(1, rawEnergy)) : 0.5,
       style,
       duration: Number.isFinite(rawDuration) ? Math.max(100, Math.min(32000, rawDuration)) : undefined,
-      // TODO 2.6 I4-Rest: Taktart nur, wenn gesendet (sonst 4/4 wie bisher).
-      ...(body.context?.timeSignature !== undefined ? { timeSignature: sanitizeTimeSignature(body.context.timeSignature) } : {}),
+      // TODO 2.6 I3: Projekt-Taktart aus dem Serverstand (`desk.timeSig`), sonst
+      // die gesendete; ohne beide 4/4 wie bisher (Feld bleibt weg).
+      ...(projectTs !== undefined ? { timeSignature: sanitizeTimeSignature(projectTs) } : {}),
     };
 
     const llmPrompt = buildDropPrompt(dropRequest);
@@ -581,6 +585,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       costs: over.costs ?? aiOrchestrator.costs,
       getSessionId: over.getSessionId ?? (() => aiOrchestrator.sessions.get().sessionId),
       lockOwner: deps.lockOwner ?? (() => null),
+      projectTimeSignature: deps.projectTimeSignature,
       cache: over.cache,
       onCache: (hit) => {
         if (hit) metrics.aiCacheHits += 1;
