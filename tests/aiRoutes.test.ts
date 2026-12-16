@@ -342,6 +342,32 @@ describe('AI-Betriebsmodus + Budget (INFRA-FEAT-001..003, HTTP)', () => {
     expect(res.status).toBe(422);
   });
 
+  it('TODO 3.6: Routing-Schalter je Rolle über /api/ai/fleet/routing, globaler Modus bleibt Rückfall', async () => {
+    const post = (body: unknown) => fetch(`${baseUrl}/api/ai/fleet/routing`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    await fetch(`${baseUrl}/api/ai/mode`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'on-no-visuals', source: 'test' }),
+    });
+    expect((await post({ role: 'voice', route: 'teilweise' })).status).toBe(422);
+    expect((await post({ role: 'gpu-x', route: 'off' })).status).toBe(422);
+    const off = await post({ role: 'voice', route: 'off', source: 'test' });
+    expect(off.status).toBe(200);
+    const status = await (await fetch(`${baseUrl}/api/ai/fleet/status`)).json() as {
+      roleRouting: Record<string, { setting: string; effective: string }>;
+    };
+    expect(status.roleRouting.voice).toMatchObject({ setting: 'off', effective: 'off' });
+    expect(status.roleRouting.music).toMatchObject({ setting: 'auto', effective: 'vast' });
+    expect((await post({ role: 'music', route: 'sim' })).status).toBe(200);
+    const routing = await (await fetch(`${baseUrl}/api/ai/fleet/routing`)).json() as {
+      roles: Record<string, { effective: string }>;
+    };
+    expect(routing.roles.music.effective).toBe('sim');
+    await post({ role: 'voice', route: 'auto' });
+    await post({ role: 'music', route: 'auto' });
+  });
+
   it('POST /api/ai/fleet/wake verweigert bei „AI aus“ ohne Netzwerkaufruf (409)', async () => {
     await fetch(`${baseUrl}/api/ai/mode`, {
       method: 'POST',

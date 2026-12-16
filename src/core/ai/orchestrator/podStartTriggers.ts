@@ -7,6 +7,7 @@ import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { usesVast, gpuControlKey, gpuControlUrl, gpuAction } from './gpuControl';
 import { isAiDisabled, isPseudoGpuFallback, isRoleAllowed } from '../aiGate';
 import { aiLogger } from './aiLogger';
+import { podRouteAllowsGpu } from './podRoleRouting';
 import { podQueue, setJobFinishedHook } from './podJobQueue';
 import { formatEurPerHour, podCostMeter } from './costTracker';
 import {
@@ -203,7 +204,8 @@ export function markPodsTerminated(why: string): void {
 }
 
 function podAllowed(pod: PodRoleId): boolean {
-  return POD_GPU_ROLES[pod].some((role) => isRoleAllowed(role));
+  // TODO 3.6: Routing-Schalter off/sim verhindert jeden Pod-Start dieser Rolle.
+  return podRouteAllowsGpu(pod) && POD_GPU_ROLES[pod].some((role) => isRoleAllowed(role));
 }
 
 async function probeReady(pod: PodRoleId, signal?: AbortSignal): Promise<{ ok: boolean; message?: string }> {

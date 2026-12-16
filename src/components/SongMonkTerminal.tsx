@@ -7,6 +7,7 @@ import { useSamples } from '../context/SampleContext';
 import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
 import { AmCard, AmKnob } from './am/amUi';
+import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 
 const STYLE_PRESETS = ['dark techno', 'minimal techno', 'melodic techno', 'tech house', 'ambient', 'breaks', 'acid'];
 const DURATIONS = [4, 6, 8, 12, 16, 20, 30];
@@ -19,6 +20,7 @@ const DURATIONS = [4, 6, 8, 12, 16, 20, 30];
  * Server-Endpoint `POST /api/song/generate` (Runtime-first, HF-Fallback).
  */
 export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
+  const aiAvail = useAiFunctionAvailability('song');
   const { lockStatus } = usePluginState('song', 'PRO');
   const { samples, addSample } = useSamples();
 
@@ -184,9 +186,11 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
               {DURATIONS.map(sec => <option key={sec} value={sec}>{sec} s</option>)}
             </select>
           </label>
-          <button type="button" className="am-btn am-pri" onClick={()=>void generate()} disabled={busy}>
+          <button type="button" className="am-btn am-pri" onClick={()=>void generate()} disabled={busy || aiAvail.disabled}
+            title={aiAvail.reason ?? undefined}>
             {busy ? 'Generiere Song …' : 'Song generieren'}
           </button>
+          <AiRoleBadge availability={aiAvail} />
         </div>
         <div className="am-a-lane" aria-label={playing ? `Vorschau ${playing.name}` : `Struktur ${bars} Takte`}>
           {Array.from({ length: Math.min(bars, 64) }, (_, i) => (

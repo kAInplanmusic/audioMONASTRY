@@ -128,6 +128,13 @@ export const AiModeRequestSchema = z.object({
   source: z.string().trim().max(40).optional(),
 });
 
+/** TODO 3.6: Routing-Schalter je Pod-Rolle (auto folgt dem globalen Modus). */
+export const AiRoleRoutingRequestSchema = z.object({
+  role: z.enum(['brain', 'ears', 'voice', 'music', 'studio', 'audio-brain', 'song', 'vis']),
+  route: z.enum(['auto', 'off', 'sim', 'vast']),
+  source: z.string().trim().max(40).optional(),
+});
+
 export const AiGenerateDropSchema = z
   .object({
     userPrompt: z.string().trim().max(2000).optional(),

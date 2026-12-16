@@ -23,6 +23,7 @@ import {
   AiExecutorSchema,
   AiOrchestrateSchema,
   AiModeRequestSchema,
+  AiRoleRoutingRequestSchema,
 } from "../../shared/schemas";
 import { AiTask, AiProviderError } from '../../src/core/ai/orchestrator/types';
 import { attachServerMetadata, parseLlmJsonObject } from '../../src/core/ai/llmJson';
@@ -48,6 +49,7 @@ import {
 import { fetchVisualStyleRanking, insertVisualFeedback } from '../cloudAutomation.ts';
 import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrator/fleetWake';
 import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
+import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
 import { aiStartModeStatus, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
@@ -842,7 +844,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // Warmup-Job, der die Preload-Modelle in VRAM lädt); beim Session-Ende bzw.
   // Idle-Timeout wird sie wieder schlafen gelegt. Statusabfrage ohne Netzwerk.
   app.get('/api/ai/fleet/status', (_req, res) => {
-    return res.json({ ...fleetStatus(), podHealth: podHealthStatus() });
+    return res.json({ ...fleetStatus(), podHealth: podHealthStatus(), roleRouting: podRoleRoutingStatus() });
   });
 
   app.post('/api/ai/fleet/wake', async (req, res) => {
@@ -907,6 +909,33 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       console.log(`[ai-mode] ${previous} -> ${mode} (Quelle: ${parsed.data.source ?? 'api'})`);
     }
     return res.json({ ...aiGateStatus(GPU_ENDPOINT_ROLES), startMode: aiStartModeStatus(), budget: budgetSnapshot() });
+  });
+
+  // --- TODO 3.6: Routing-Schalter je Rolle ---------------------------------
+  // Gleiche Autoritätsprüfung wie der globale Override (`POST /api/ai/mode`):
+  // Schema-Validierung und – bei `vast` – dieselbe Schlüssel-/Guthabenprüfung.
+  // Der globale Modus bleibt Rückfall (`auto`) und Kill-Schalter (`off`).
+  app.get('/api/ai/fleet/routing', (_req, res) => {
+    return res.json({ mode: getAiOperatingMode(), roles: podRoleRoutingStatus() });
+  });
+
+  app.post('/api/ai/fleet/routing', async (req, res) => {
+    const parsed = AiRoleRoutingRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return res.status(422).json({ error: parsed.error.issues[0]?.message ?? 'invalid routing payload' });
+    }
+    const { role, route } = parsed.data;
+    if (route === 'vast') {
+      const switchCheck = await verifyAiOnSwitch('on-no-visuals');
+      if (!switchCheck.allowed) {
+        return res.status(409).json({
+          error: switchCheck.message, code: 'AI_ON_BLOCKED', mode: getAiOperatingMode(), roles: podRoleRoutingStatus(),
+        });
+      }
+    }
+    setPodRouteSetting(role, route, parsed.data.source ?? 'api');
+    console.log(`[ai-routing] ${role} -> ${route} (Quelle: ${parsed.data.source ?? 'api'})`);
+    return res.json({ mode: getAiOperatingMode(), roles: podRoleRoutingStatus() });
   });
 
   // --- Budget-Prüfung (INFRA-FEAT-003) --------------------------------------

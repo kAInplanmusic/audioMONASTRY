@@ -191,8 +191,6 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] 3.2 Dynamische Endpunkte** statt fester `VAST_POD_URL_*`; Wiederverbindung nach Neustart; `vast-promote-runtime.py` und CA-Übernahme nutzen.
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
 - [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
-- [ ] **[A] 3.5 UI-Zustände je Rolle** und „Offline“-Buttons je Funktion.
-- [ ] **[A] 3.6 Routing-Schalter je Rolle** statt globalem Override.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
 - [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – nur für Rollen mit Bereitzeit unter 30 s (in Phase 1 messen), alle anderen always-on. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.

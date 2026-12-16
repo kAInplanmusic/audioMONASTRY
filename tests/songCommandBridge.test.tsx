@@ -9,6 +9,8 @@ vi.mock('../src/context/SampleContext',()=>({useSamples:()=>({samples:[],addSamp
 vi.mock('../src/utils/WebRTCManager',()=>({webRTCManager:{userId:'test-user'}}));
 vi.mock('../src/utils/pluginSettings',()=>({isPluginSettingsHolder:state.holder,
   mergeKnown:(value:unknown)=>value,readPluginSettings:()=>null,writePluginSettings:()=>{}}));
+// TODO 3.5: Rollenzustand-Store isoliert (eigener Test in aiRoleStatus.test.tsx), sonst zählt sein Status-Abruf als fetch.
+vi.mock('../src/hooks/useAiRoleStatus',()=>({useAiFunctionAvailability:()=>({disabled:false,reason:null,roles:[]}),AiRoleBadge:()=>null}));
 vi.mock('../src/components/am/amUi',()=>({AmCard:({children,title}:{children:ReactNode;title:string})=><section>{title}{children}</section>,AmKnob:()=>null}));
 import { SongPluginAdapter } from '../src/plugins/adapters/SongPluginAdapter';
 import { SongMonkTerminal } from '../src/components/SongMonkTerminal';
