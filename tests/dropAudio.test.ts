@@ -51,6 +51,18 @@ function deps(over: Partial<DropAudioDeps> = {}) {
 const BODY = { prompt: 'dunkler Techno-Drop', bpm: 128, key: 'Am', bars: 8 as const };
 
 describe('generateDropAudio (Einheit)', () => {
+  it('TODO 2.6 I3: Dauer in der Projekt-Taktart (desk.timeSig), ohne Taktart 4/4', async () => {
+    const r34 = deps({ projectTimeSignature: () => '3/4' });
+    await generateDropAudio({ ...BODY, bpm: 60, bars: 16 }, HOLDER, r34.d);
+    expect((r34.runTask.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2].durationSeconds).toBe(48);
+    const r78 = deps({ projectTimeSignature: () => '7/8' });
+    await generateDropAudio({ ...BODY, bpm: 60, bars: 16 }, HOLDER, r78.d);
+    expect((r78.runTask.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2].durationSeconds).toBe(56);
+    const r44 = deps({ projectTimeSignature: () => undefined });
+    await generateDropAudio(BODY, HOLDER, r44.d);
+    expect((r44.runTask.mock.calls[0] as unknown as [string, string, Record<string, unknown>])[2].durationSeconds).toBe(15);
+  });
+
   it('ruft song + xl-turbo mit 8 Schritten, OHNE aceTask (kein LEGO-Pfad), BPM/Tonart im Auftrag', async () => {
     const { d, runTask } = deps();
     const res = await generateDropAudio(BODY, HOLDER, d);

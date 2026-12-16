@@ -904,6 +904,8 @@ registerAiRoutes(app, {
   metrics,
   // DROP-P1-001: Drop-Audio nur fuer den Halter von dropMONK (serverautoritativer Lock).
   lockOwner: (pluginId) => sessionRuntime.session.lockOwner(pluginId),
+  // TODO 2.6 I3: Drop-Längen in der Projekt-Taktart (gleiche Quelle wie Automation/Capture).
+  projectTimeSignature: () => (sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { timeSig?: unknown } } | undefined)?.desk?.timeSig,
 });
 
 // AI-P1-006: aiMONK-Agent-Loop (planen -> ausfuehren -> pruefen) mit Abbruch,

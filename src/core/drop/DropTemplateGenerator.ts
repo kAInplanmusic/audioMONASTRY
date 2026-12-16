@@ -71,7 +71,6 @@ const clampMs = (v: unknown, fallback: number, min = 100, max = 32000): number =
 const isSupported = (pluginId: string, parameterId: string): boolean =>
   SUPPORTED_DROP_PARAMETERS.some((p) => p.pluginId === pluginId && p.parameterId === parameterId);
 
-/** Millisekunden für n Takte bei gegebenem Tempo (4/4). */
 /**
  * Takte → Millisekunden. TODO 2.6 I3: Taktlänge aus der gemeinsamen
  * Taktmathematik (`meter.ts`); ohne Taktart 4/4 (bitgleich wie bisher).
