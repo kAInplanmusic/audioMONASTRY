@@ -1,5 +1,8 @@
 # TODO · audioMONASTRY
 
+> **Übergabe 2026-12-16:** Stand, Entscheidungen und detaillierte Anleitung zu den nächsten Schritten stehen in `docs/HANDOVER_2026-12-16.md` (nach Übernahme löschen).
+
+
 **Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-16 (Schnitt vor neuem Chat; zuletzt nachgeführt nach den Paketen vom 2026-12-16, Branch `claude/inspiring-goodall-6lors8` → `main`). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
 
 **Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
