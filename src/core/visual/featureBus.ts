@@ -10,6 +10,7 @@
  */
 import type { AudioFeatures } from './types';
 import { clamp01 } from './audioReactive';
+import { MelodyTracker } from './melodyFeatures';
 
 /** Frequenzbänder in Hz. */
 export const BANDS = {
@@ -100,6 +101,8 @@ export class VisualFeatureBus {
   private readonly freq: Uint8Array;
   private readonly time: Float32Array;
   private prevRms = 0;
+  private readonly melody = new MelodyTracker();
+  private melodyFreq: Uint8Array | null = null;
 
   constructor(
     private readonly analyser: AnalyserNode,
@@ -110,6 +113,11 @@ export class VisualFeatureBus {
      * aus dem V2-Transport und kostet hier keinen Rechenaufwand.
      */
     private readonly bpmProvider: () => number = () => 0,
+    /**
+     * V7: Analyser eines aktiven Melody-Stems (stemMONK). Liefert er etwas, wird die
+     * Melodie daraus gelesen, sonst aus dem Main-Mix.
+     */
+    private readonly melodySource: () => AnalyserNode | null = () => null,
   ) {
     this.freq = new Uint8Array(analyser.frequencyBinCount);
     this.time = new Float32Array(analyser.fftSize);
@@ -126,11 +134,21 @@ export class VisualFeatureBus {
       bpm: this.bpmProvider(),
     });
     this.prevRms = features.rms;
-    return features;
+    const stem = this.melodySource();
+    let melody;
+    if (stem) {
+      if (!this.melodyFreq || this.melodyFreq.length !== stem.frequencyBinCount) this.melodyFreq = new Uint8Array(stem.frequencyBinCount);
+      stem.getByteFrequencyData(this.melodyFreq);
+      melody = this.melody.read(this.melodyFreq, stem.context.sampleRate, stem.fftSize);
+    } else {
+      melody = this.melody.read(this.freq, this.context.sampleRate, this.analyser.fftSize);
+    }
+    return { ...features, ...melody };
   }
 
   /** Setzt die Onset-Historie zurück (z. B. nach Stop). */
   reset(): void {
     this.prevRms = 0;
+    this.melody.reset();
   }
 }

@@ -29,8 +29,19 @@
       energy: clamp01(raw.energy ?? 0),
       bpm: Math.max(0, Number.isFinite(raw.bpm) ? raw.bpm : 0),
       ...Number.isFinite(raw.beatPhase) ? { beatPhase: wrap01(raw.beatPhase) } : {},
-      ...Number.isFinite(raw.barPhase) ? { barPhase: wrap01(raw.barPhase) } : {}
+      ...Number.isFinite(raw.barPhase) ? { barPhase: wrap01(raw.barPhase) } : {},
+      ...Number.isFinite(raw.melodyPitch) ? { melodyPitch: wrap01(raw.melodyPitch) } : {},
+      ...Number.isFinite(raw.melodyStrength) ? { melodyStrength: clamp01(raw.melodyStrength) } : {},
+      ...Number.isFinite(raw.melodyOnset) ? { melodyOnset: clamp01(raw.melodyOnset) } : {},
+      ...Number.isFinite(raw.melodyContour) ? { melodyContour: Math.max(-1, Math.min(1, raw.melodyContour)) } : {},
+      ...Array.isArray(raw.chroma) && raw.chroma.length === 12 && raw.chroma.every(Number.isFinite) ? { chroma: raw.chroma.map((v) => clamp01(v)) } : {}
     };
+  }
+  function melodyHue(baseHue, f) {
+    if (f.melodyPitch === void 0 || !f.melodyStrength) return baseHue;
+    const target = f.melodyPitch * 360;
+    const delta = (target - baseHue + 540) % 360 - 180;
+    return wrap360(baseHue + delta * Math.min(1, f.melodyStrength * 0.8));
   }
   function wrap01(value) {
     const wrapped = value - Math.floor(value);
@@ -49,7 +60,8 @@
     const rotation = wrap360(m.baseSpin * t + f.treble * m.trebleSpin * t + f.onset * 8);
     const zoom = clamp(preset.base.zoom * (1 + f.bass * 0.6 + f.onset * 0.2), 0.05, 8);
     const warp = clamp01(f.mid * m.warp + f.bass * 0.3);
-    const hue = wrap360(preset.palette.hueBase + energy * m.hueSpeed * t + f.mid * 30);
+    const baseHue = wrap360(preset.palette.hueBase + energy * m.hueSpeed * t + f.mid * 30);
+    const hue = melodyHue(baseHue, f);
     const flow = clamp(m.flow * (0.2 + energy * 2.2), 0, 8);
     const brightness = clamp01(0.15 + f.rms * 0.9 + f.onset * 0.25);
     const contrast = clamp01(0.55 + f.treble * 0.6);
@@ -82,6 +94,16 @@
   function applyLayerRole(features, kind) {
     if (kind === "clip") {
       return { ...features, bass: clamp012(features.bass * 1.15), mid: features.mid * 0.7, treble: features.treble * 0.5, onset: features.onset * 0.4 };
+    }
+    if (kind === "image" && features.melodyStrength !== void 0) {
+      const rising = Math.max(0, features.melodyContour ?? 0);
+      return {
+        ...features,
+        bass: features.bass * 0.5,
+        mid: clamp012(features.melodyStrength * 1.2),
+        treble: clamp012(features.treble * 0.6 + rising * 0.5),
+        onset: clamp012(features.melodyOnset ?? 0)
+      };
     }
     if (kind === "image") {
       return { ...features, bass: features.bass * 0.5, mid: clamp012(features.mid * 1.25), treble: clamp012(features.treble * 1.2), onset: features.onset * 0.6 };

@@ -35,7 +35,21 @@ export function normalizeFeatures(raw: Partial<AudioFeatures>): AudioFeatures {
     bpm: Math.max(0, Number.isFinite(raw.bpm) ? (raw.bpm as number) : 0),
     ...(Number.isFinite(raw.beatPhase) ? { beatPhase: wrap01(raw.beatPhase as number) } : {}),
     ...(Number.isFinite(raw.barPhase) ? { barPhase: wrap01(raw.barPhase as number) } : {}),
+    ...(Number.isFinite(raw.melodyPitch) ? { melodyPitch: wrap01(raw.melodyPitch as number) } : {}),
+    ...(Number.isFinite(raw.melodyStrength) ? { melodyStrength: clamp01(raw.melodyStrength as number) } : {}),
+    ...(Number.isFinite(raw.melodyOnset) ? { melodyOnset: clamp01(raw.melodyOnset as number) } : {}),
+    ...(Number.isFinite(raw.melodyContour) ? { melodyContour: Math.max(-1, Math.min(1, raw.melodyContour as number)) } : {}),
+    ...(Array.isArray(raw.chroma) && raw.chroma.length === 12 && raw.chroma.every(Number.isFinite)
+      ? { chroma: raw.chroma.map((v) => clamp01(v)) } : {}),
   };
+}
+
+/** Zieht den Farbton zur Tonklasse der Melodie (kürzester Weg auf dem Farbkreis). */
+export function melodyHue(baseHue: number, f: AudioFeatures): number {
+  if (f.melodyPitch === undefined || !f.melodyStrength) return baseHue;
+  const target = f.melodyPitch * 360;
+  const delta = ((target - baseHue + 540) % 360) - 180;
+  return wrap360(baseHue + delta * Math.min(1, f.melodyStrength * 0.8));
 }
 
 /** Phase auf [0, 1) abbilden (1.0 und mehr laufen um). */
@@ -71,7 +85,9 @@ export function mapAudioToParams(
   const rotation = wrap360(m.baseSpin * t + f.treble * m.trebleSpin * t + f.onset * 8);
   const zoom = clamp(preset.base.zoom * (1 + f.bass * 0.6 + f.onset * 0.2), 0.05, 8);
   const warp = clamp01(f.mid * m.warp + f.bass * 0.3);
-  const hue = wrap360(preset.palette.hueBase + energy * m.hueSpeed * t + f.mid * 30);
+  const baseHue = wrap360(preset.palette.hueBase + energy * m.hueSpeed * t + f.mid * 30);
+  // V7: Tonklasse → Farbton (Quintenzirkel-unabhängig, C = 0°, je Halbton 30°), gewichtet mit der Klarheit.
+  const hue = melodyHue(baseHue, f);
   const flow = clamp(m.flow * (0.2 + energy * 2.2), 0, 8);
   const brightness = clamp01(0.15 + f.rms * 0.9 + f.onset * 0.25);
   const contrast = clamp01(0.55 + f.treble * 0.6);

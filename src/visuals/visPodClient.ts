@@ -111,6 +111,10 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       const payload = {
         bass: features.bass, mid: features.mid, treble: features.treble,
         rms: features.rms, onset: features.onset, energy: features.energy, bpm: features.bpm,
+        ...(features.melodyStrength !== undefined ? {
+          melodyPitch: features.melodyPitch, melodyStrength: features.melodyStrength,
+          melodyOnset: features.melodyOnset, melodyContour: features.melodyContour, chroma: features.chroma,
+        } : {}),
         ...(extra ?? {}),
       };
       void post('/api/visual/pod/features', payload).finally(() => { inFlight = false; });
