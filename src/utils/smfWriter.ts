@@ -13,7 +13,7 @@
  * Sechzehntel als GM-Drum (36) auf MIDI-Kanal 10. CC (0xB0) und Pitchbend
  * (0xE0) gehen auf Kanal 1 der Spur.
  */
-import { smfClocksPerClick } from '../core/audio/live/meter';
+import { secondsToTicks, smfClocksPerClick, tempoSegmentsFromTimes } from '../core/audio/live/meter';
 
 export const SMF_PPQ = 480;
 
@@ -56,15 +56,6 @@ export interface SmfTempoChange {
   time: number;
   bpm: number;
   timeSignature: readonly [number, number];
-}
-
-interface TickSegment { time: number; tick: number; ticksPerSec: number }
-
-/** Sekunden → Ticks über stückweise konstante Tempi. */
-function tickAt(t: number, segs: readonly TickSegment[]): number {
-  let s = segs[0];
-  for (let i = 1; i < segs.length && segs[i].time <= t; i++) s = segs[i];
-  return Math.round(s.tick + (t - s.time) * s.ticksPerSec);
 }
 
 const tempoMeta = (bpm: number): number[] => {
@@ -111,24 +102,21 @@ export function buildSmf(input: SmfInput): Uint8Array {
   let toTick = (t: number): number => Math.round(t * ticksPerSec);
   if (changes.length > 0) {
     if (changes[0].time > 0) changes.unshift({ time: 0, bpm, timeSignature: [num, den] });
-    const segs: TickSegment[] = [];
-    for (const c of changes) {
-      const tick = segs.length ? tickAt(c.time, segs) : 0;
-      segs.push({ time: c.time, tick, ticksPerSec: (SMF_PPQ * c.bpm) / 60 });
-    }
+    // Eine gemeinsame Rechnung Sekunden → 16tel (meter.ts), keine eigene Taktmathematik.
+    const segs = tempoSegmentsFromTimes(changes);
     tempo.length = 0;
     tempo.push(...textMeta(0x03, 'Tempo'));
     let last = 0;
     let lastSig = '';
     changes.forEach((c, i) => {
-      const tick = segs[i].tick;
+      const tick = secondsToTicks(segs[i].startSeconds, segs, SMF_PPQ);
       tempo.push(...vlq(tick - last), ...tempoMeta(c.bpm));
       last = tick;
       const [cn, cd] = c.timeSignature[0] > 0 && c.timeSignature[1] > 0 ? c.timeSignature : [num, den];
       if (`${cn}/${cd}` !== lastSig) { tempo.push(0, ...sigMeta(cn, cd)); lastSig = `${cn}/${cd}`; }
     });
     tempo.push(0, 0xff, 0x2f, 0);
-    toTick = (t: number): number => tickAt(t, segs);
+    toTick = (t: number): number => secondsToTicks(t, segs, SMF_PPQ);
   }
   const sixteenth = SMF_PPQ / 4;
   const byTrack = new Map<string, SmfNoteEvent[]>();
