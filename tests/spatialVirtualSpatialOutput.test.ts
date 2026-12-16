@@ -35,10 +35,13 @@ describe('VirtualSpatialOutput',()=>{
     expect(got.length).toBe(8);
     const last=got[got.length-1];
     expect(last.channels.length).toBe(w.deviceChannels);
-    for(let c=0;c<n;c++)expect(last.channels[c][64]).toBeCloseTo((c+1)/100,6);
+    // Mit Subs: Satelliten-Gerätekanäle LR4-hochpassgefiltert (Kanal-ID im Vollband-`logical`).
+    for(let c=0;c<n;c++)expect(w.logical[c][64]).toBeCloseTo((c+1)/100,6);
     for(const ch of last.channels)expect(ch.every(Number.isFinite)).toBe(true);
     expect(last.channels[n][127]).toBeGreaterThan(0);
-    expect(Array.from(last.channels[n+1])).toEqual(Array.from(last.channels[n]));
+    expect(last.channels[n+1][127]).toBeGreaterThan(0);
+    // Zwei getrennte Subs (eigene Satellitenhälfte), nicht kopiert.
+    expect(Array.from(last.channels[n+1])).not.toEqual(Array.from(last.channels[n]));
   });
   it('deviceMap legt Busskanäle auf Gerätekanäle; nicht zugeordnete bleiben stumm',()=>{
     const base=roomMonitorPlan(room())!;

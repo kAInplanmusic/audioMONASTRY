@@ -11,6 +11,10 @@ on:
       - 'src/components/spatial/**'
       - 'src/core/audio/backends/V2LiveSink.ts'
       - 'src/core/audio/V2OutputGraph.ts'
+      - 'src/core/audio/live/v2Pdc.ts'
+      - 'src/core/output/OutputConfig.ts'
+      - 'scripts/spatial-regression.ts'
+      - 'tests/fixtures/spatial-regression-goldens.json'
       - 'src/plugins/pluginContract.ts'
       - 'src/utils/pluginSettings.ts'
       - 'src/audio/spatial/spatialMonitorState.ts'
@@ -41,5 +45,7 @@ jobs:
           mapfile -t spatial_tests < <(find tests -maxdepth 1 -type f \( -name 'spatial*.test.ts' -o -name 'spatial*.test.tsx' -o -name 'v2Phase4.test.ts' \) | sort)
           test "${#spatial_tests[@]}" -gt 0
           npx vitest run "${spatial_tests[@]}"
+      - name: Spatial audio regression (WAV/FFT/Impuls/Kanal-ID/Automation, Goldens)
+        run: npx tsx scripts/spatial-regression.ts
       - name: Production compilation
         run: npm run build

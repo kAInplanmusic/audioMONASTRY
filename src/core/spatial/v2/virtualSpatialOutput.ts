@@ -13,16 +13,27 @@
  * Ein Abgriff legt `device` in einen vorbelegten Ring (SharedArrayBuffer;
  * ohne SAB ein lokaler Ring, den der Haupt-Thread per Nachricht abholt).
  *
- * Ehrlich: virtuell, KEIN Hardwareausgang. Der Sub-Kanal ist der Mittelwert
- * der ausgegebenen Satelliten durch einen 2-poligen 120-Hz-Tiefpass
- * (keine Bass-Management-Kalibrierung). Keine Allokation in `process`.
+ * Ausgangslayout explizit (SP-P1-03): Gerätekanal d < satellites trägt genau
+ * einen Busskanal (keine Summierung, eigener Puffer je Kanal), danach SUB01..
+ * (`virtualSpatialOutputLayout`).
+ *
+ * Bass-Management (SP-P1-05), nur mit Subs: Satelliten-Gerätekanäle laufen
+ * durch einen LR4-Hochpass (80 Hz), jeder Sub bekommt den LR4-Tiefpass der
+ * Summe SEINER Satelliten (`setSubAssignment`, Standard: rechte/linke Hälfte).
+ * Satelliten + Subs summieren pegelneutral (Allpass, `bassManagement.ts`).
+ * `logical` bleibt vollbandig (Meter/Binaural unverändert). IIR ohne
+ * Vorschau ⇒ keine zusätzliche PDC.
+ *
+ * Ehrlich: virtuell, KEIN Hardwareausgang, keine Einmessung der Subs.
+ * Keine Allokation in `process`.
  */
 import { CHANNEL_GAIN_RAMP_MS, SPATIAL_MAX_SATELLITES, SPATIAL_MAX_SUBS } from './roomMonitorPlan';
 import type { RoomOutputRouting } from './outputAdapter';
+import { defaultSubAssignment, Lr4Filter, SPATIAL_CROSSOVER_HZ } from './bassManagement';
 
 export const VSO_BLOCK = 128;
 export const VSO_RING_SLOTS = 64;
-export const VSO_SUB_CUTOFF_HZ = 120;
+export const VSO_CROSSOVER_HZ = SPATIAL_CROSSOVER_HZ;
 const CONTROL_LEN = 2; // [0] geschriebene Blöcke, [1] Generation
 const VALID_SATS = [12, 16, 24, 32];
 
@@ -82,8 +93,11 @@ export class VirtualSpatialOutputWriter {
   private readonly target: Float32Array;
   private readonly gain: Float32Array;
   private readonly rampStep: number;
-  private readonly subA: number;
-  private readonly subState: Float64Array;
+  private readonly satHp: Lr4Filter[];
+  private readonly subLp: Lr4Filter[];
+  private readonly subSum: Float32Array[];
+  /** Sub-Index je Busskanal. */
+  private readonly subOf: Int32Array;
   private written = 0;
   constructor(ring: VirtualSpatialOutputRingShared) {
     const v = ringViews(ring);
@@ -96,8 +110,11 @@ export class VirtualSpatialOutputWriter {
     this.target = new Float32Array(ring.satellites).fill(1);
     this.gain = new Float32Array(ring.satellites).fill(1);
     this.rampStep = 1 / Math.max(1, Math.round(ring.sampleRate * CHANNEL_GAIN_RAMP_MS / 1000));
-    this.subA = 1 - Math.exp(-2 * Math.PI * VSO_SUB_CUTOFF_HZ / ring.sampleRate);
-    this.subState = new Float64Array(ring.subs > 0 ? 2 : 0);
+    const bm = ring.subs > 0;
+    this.satHp = bm ? Array.from({ length: ring.satellites }, () => new Lr4Filter(ring.sampleRate, 'highpass')) : [];
+    this.subLp = Array.from({ length: ring.subs }, () => new Lr4Filter(ring.sampleRate, 'lowpass'));
+    this.subSum = Array.from({ length: ring.subs }, () => new Float32Array(VSO_BLOCK));
+    this.subOf = Int32Array.from(defaultSubAssignment(ring.satellites, ring.subs));
     this.written = Atomics.load(this.control, 0);
   }
   /** Nachricht vom Haupt-Thread: Routing aus `resolveRoomOutputRouting`. */
@@ -117,7 +134,20 @@ export class VirtualSpatialOutputWriter {
       this.target[i] = typeof g === 'number' && !(g > 0) ? 0 : 1;
     }
   }
-  reset(): void { this.gain.set(this.target); this.subState.fill(0); }
+  /** Nachricht vom Haupt-Thread: Sub je Busskanal (`subAssignmentForPlan`). Ungültig ⇒ Standard. */
+  setSubAssignment(subOf: readonly number[]): void {
+    if (this.subs === 0) return;
+    const def = defaultSubAssignment(this.satellites, this.subs);
+    for (let i = 0; i < this.satellites; i++) {
+      const k = subOf[i];
+      this.subOf[i] = typeof k === 'number' && Number.isSafeInteger(k) && k >= 0 && k < this.subs ? k : def[i];
+    }
+  }
+  reset(): void {
+    this.gain.set(this.target);
+    for (const f of this.satHp) f.reset();
+    for (const f of this.subLp) f.reset();
+  }
   /** Ein 128er-Block logischer Busskanäle. Keine Allokation. */
   process(input: readonly (Float32Array | null | undefined)[], endFrame: number): void {
     const n = this.satellites, step = this.rampStep;
@@ -136,22 +166,18 @@ export class VirtualSpatialOutputWriter {
           const x = src[i];
           out[i] = (x === x && x !== Infinity && x !== -Infinity ? x : 0) * g;
         }
-        this.device[dest].set(out);
+        if (this.subs > 0) {
+          const acc = this.subSum[this.subOf[c]];
+          for (let i = 0; i < VSO_BLOCK; i++) acc[i] += out[i];
+          this.satHp[c].process(out, this.device[dest], VSO_BLOCK);
+        } else this.device[dest].set(out);
       }
       this.gain[c] = g;
     }
-    if (this.subs > 0) {
-      const a = this.subA, inv = 1 / n, s = this.subState, sub0 = this.device[n];
-      let y1 = s[0], y2 = s[1];
-      for (let i = 0; i < VSO_BLOCK; i++) {
-        let sum = 0;
-        for (let c = 0; c < n; c++) sum += this.logical[c][i];
-        y1 += a * (sum * inv - y1);
-        y2 += a * (y1 - y2);
-        sub0[i] = y2;
-      }
-      s[0] = Math.abs(y1) < 1e-20 ? 0 : y1; s[1] = Math.abs(y2) < 1e-20 ? 0 : y2;
-      for (let k = 1; k < this.subs; k++) this.device[n + k].set(sub0);
+    for (let k = 0; k < this.subs; k++) {
+      // Getrennte Subs: eigener Tiefpass, eigene Summe; danach Summe leeren.
+      this.subLp[k].process(this.subSum[k], this.device[n + k], VSO_BLOCK);
+      this.subSum[k].fill(0);
     }
     const seq = this.written;
     const slot = seq % this.slots;
@@ -251,7 +277,17 @@ export function virtualOutputRouting(routing: Pick<RoomOutputRouting, 'channelMa
   });
 }
 
+/** Explizites Ausgangslayout: Gerätekanal → logischer Kanal (SAT01.., SUB01..). */
+export function virtualSpatialOutputLayout(satellites: number, subs: number): { device: number; label: string; role: 'satellite' | 'subwoofer' }[] {
+  const pad = (k: number) => String(k).padStart(2, '0');
+  return [
+    ...Array.from({ length: satellites }, (_, i) => ({ device: i, label: `SAT${pad(i + 1)}`, role: 'satellite' as const })),
+    ...Array.from({ length: subs }, (_, k) => ({ device: satellites + k, label: `SUB${pad(k + 1)}`, role: 'subwoofer' as const })),
+  ];
+}
+
 /** Anzeige-Text: ehrlich virtuell. */
 export function virtualSpatialOutputLabel(satellites: number, subs: number): string {
-  return `Spatial-Ausgang: virtuell ${satellites}${subs ? `+${subs} Sub` : ''} Kanäle – kein Hardwareausgang`;
+  const bm = subs ? `, Bass-Management LR4 ${VSO_CROSSOVER_HZ} Hz` : '';
+  return `Spatial-Ausgang: virtuell ${satellites}${subs ? `+${subs} Sub` : ''} Kanäle (Gerätekanäle 1–${satellites + subs}${bm}) – simuliert, kein Hardwareausgang`;
 }

@@ -13,6 +13,7 @@ import {VirtualBinauralRenderer} from '../../core/spatial/v2/virtualBinauralRend
 import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import {PostRouterMeterWriter,type SpatialMeterRingShared} from '../../core/spatial/v2/postRouterMeter';
+import {subAssignmentForPlan} from '../../core/spatial/v2/bassManagement';
 import {VirtualSpatialOutputWriter,type VirtualSpatialOutputRingShared} from '../../core/spatial/v2/virtualSpatialOutput';
 
 const Base: typeof AudioWorkletProcessor =
@@ -36,6 +37,8 @@ export class VirtualBinauralMonitorProcessor extends Base {
   private limiter:StereoPeakLimiter|null=null;
   private planAz=new Float64Array(0);
   private planGain=new Float64Array(0);
+  /** Sub je Busskanal (nächster Sub laut Raumplan), für das Bass-Management der VSO. */
+  private subOf:number[]=[];
   private yaw=0;
   private binauralWanted=false;
   /** Mischanteil binaural (0 = reiner Bypass, bitgleich). */
@@ -63,6 +66,8 @@ export class VirtualBinauralMonitorProcessor extends Base {
       this.planAz[ch]=speakerHeadDirection(s.positionM,mapped.listenerM).azimuthDeg;
       this.planGain[ch]=1/Math.sqrt(n);
     }
+    this.subOf=subAssignmentForPlan(mapped);
+    this.vso?.setSubAssignment(this.subOf);
     this.pushDirections(immediate);
   }
   private pushDirections(immediate:boolean):void{
@@ -147,6 +152,7 @@ export class VirtualBinauralMonitorProcessor extends Base {
           const ring=m.ring as VirtualSpatialOutputRingShared|null;
           if(ring&&ring.satellites!==this.channelCount)throw new RangeError('Virtual output channel mismatch');
           this.vso=ring?new VirtualSpatialOutputWriter(ring):null;
+          this.vso?.setSubAssignment(this.subOf);
           this.port.postMessage({type:'vso-ready',channels:this.vso?.deviceChannels??0});
         }catch(err){this.vso=null;this.port.postMessage({type:'vso-error',reason:String(err)});}
       }else if(m?.type==='vso-status'){

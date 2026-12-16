@@ -6,7 +6,7 @@ import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2Spatia
 import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {getBinauralMonitorSettings,subscribeBinauralMonitorSettings} from '../../audio/spatial/binauralMonitorSettings';
 import {failHeadphoneOutput,getHeadphoneSelection,setActiveHeadphoneOutput,subscribeHeadphoneSelection} from '../../audio/spatial/headphoneDeviceSelection';
-import {virtualSpatialOutputLabel} from '../../core/spatial/v2/virtualSpatialOutput';
+import {virtualSpatialOutputLabel,virtualSpatialOutputLayout} from '../../core/spatial/v2/virtualSpatialOutput';
 
 type SpatialObject={x:number;y:number;on:boolean};
 type Props={active:boolean;positions:Record<string,SpatialObject>;room?:SpatialRoomSetup};
@@ -26,6 +26,7 @@ export function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorP
 export function SpatialAutoMonitor({active,positions,room}:Props){
   const [mode,setMode]=useState<'stereo'|'binaural'|'starting'>('stereo');
   const [vsoLabel,setVsoLabel]=useState<string|null>(null);
+  const [vsoChannels,setVsoChannels]=useState<string>('');
   const positionsRef=useRef(positions);
   useEffect(()=>{positionsRef.current=positions;},[positions]);
   const roomRef=useRef(room);
@@ -118,6 +119,8 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         retryAfter=0;
         const vso=controller.virtualOutput;
         setVsoLabel(vso?virtualSpatialOutputLabel(vso.deviceChannels-vso.subs,vso.subs):null);
+        setVsoChannels(vso?virtualSpatialOutputLayout(vso.deviceChannels-vso.subs,vso.subs)
+          .map((c)=>`${c.device+1}=${c.label}`).join(' '):'');
         setMode('binaural');
       }catch{
         if(thisAttempt!==attempt)return;
@@ -146,6 +149,6 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
   },[active]);
   return <p className="am-hint" role="status" aria-live="polite" data-testid="spatial-auto-monitor">
     User Monitor: {mode==='binaural'?'Binaural 2.0':mode==='starting'?'Spatial wird verbunden':'Stereo 2.0'}
-    {mode==='binaural'&&vsoLabel?<span data-testid="spatial-virtual-output"> · {vsoLabel}</span>:null}
+    {mode==='binaural'&&vsoLabel?<span data-testid="spatial-virtual-output" data-simulated="true" title={`Gerätekanäle (simuliert): ${vsoChannels}`}> · {vsoLabel}</span>:null}
   </p>;
 }

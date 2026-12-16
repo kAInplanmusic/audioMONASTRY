@@ -1,0 +1,9 @@
+{
+  "format": "spatial-regression-goldens",
+  "version": 1,
+  "vso16p2": {
+    "impulse": "5d84a4863dd01f358b101ceab9c43f94265a091158a6001908f9f3ee0b3dce42",
+    "channelId": "0f6c37530831232351bed797004726a0f8e2c1d0fdb591c107bffa8148d8e1c0",
+    "automation": "8f43b4e17d8b12062a4eaaeb153a83c3117345421e3f05c68219bb96c42fa2b7"
+  }
+}
