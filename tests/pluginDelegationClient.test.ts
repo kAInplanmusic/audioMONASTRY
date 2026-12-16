@@ -18,7 +18,7 @@ it('asynchronous settings effects retain authority outside a command scope, and 
   expect(manager.delegationProof('eq')).toEqual(record);
   writePluginSettings('eq', { gain: 1 }); // A React effect after the command returns.
   receive([{ ...record, generationId: 'second' }]); flushPluginSettings('eq');
-  expect(socket.emit).toHaveBeenCalledWith('plugin-settings', { pluginId: 'eq', settings: { gain: 1 }, delegationGeneration: 'first' });
+  expect(socket.emit).toHaveBeenCalledWith('plugin-settings', { pluginId: 'eq', settings: { gain: 1 }, delegationGeneration: 'first', baseRevision: 0 });
   await manager.runDelegated(record, async () => {
     expect(manager.delegationProof('eq')).toBeNull(); // Old in-flight action cannot adopt second.
     socket.emit.mockClear(); writePluginSettings('eq', { gain: 2 }); flushPluginSettings('eq');

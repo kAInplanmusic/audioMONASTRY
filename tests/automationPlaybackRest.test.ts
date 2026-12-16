@@ -89,10 +89,10 @@ describe('J4-Rest 1: Wiedergabe-Schreibvorgänge nicht erfassen', () => {
     s.write('eq', { g: 1 }, undefined, { automated: { g: 1 } });
     s.write('eq', { g: 2, h: 5 }, undefined, { automated: { g: 2 } });
     s.flush('eq');
-    expect(sent).toEqual([['eq', { g: 2, h: 5 }, undefined, { g: 2 }]]);
+    expect(sent).toEqual([['eq', { g: 2, h: 5 }, undefined, { g: 2 }, 0]]);
     s.write('eq', { g: 3 });
     s.flush('eq');
-    expect(sent[1]).toEqual(['eq', { g: 3 }]);
+    expect(sent[1]).toEqual(['eq', { g: 3 }, undefined, undefined, 0]);
   });
 });
 
