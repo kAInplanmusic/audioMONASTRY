@@ -31,7 +31,7 @@ export interface PluginSettingsTransport {
    * `automated`: von der Automations-Wiedergabe gesetzte Werte (Pfad → Wert);
    * nur vorhanden, wenn der ausstehende Stand Wiedergabe-Werte enthält.
    */
-  send(pluginId: string, settings: PluginSettings, generation?: string | null, automated?: Record<string, number>): void;
+  send(pluginId: string, settings: PluginSettings, generation?: string | null, automated?: Record<string, number>, baseRevision?: number): void;
   /** Capture at write time: a delayed flush must retain a revoked generation. */
   getGeneration?(pluginId: string): string | null;
   /** Hält dieser Nutzer das Plugin gerade? Nur dann wird gesendet. */
@@ -123,9 +123,10 @@ export class PluginSettingsStore {
     if (!p) return;
     this.transport.clearTimer(p.timer);
     this.pending.delete(pluginId);
-    if (p.automated) this.transport.send(pluginId, p.settings, this.transport.getGeneration ? p.generation : undefined, p.automated);
-    else if (this.transport.getGeneration) this.transport.send(pluginId, p.settings, p.generation);
-    else this.transport.send(pluginId, p.settings);
+    // SP-P2-03: Basis = letzte bekannte Serverrevision; ein veralteter Stand eines
+    // anderen Akteurs wird vom Server abgewiesen (→ Resync).
+    const base = this.records.get(pluginId)?.revision ?? 0;
+    this.transport.send(pluginId, p.settings, this.transport.getGeneration ? p.generation : undefined, p.automated, base);
   }
 
   flushAll(): void {

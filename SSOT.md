@@ -991,6 +991,8 @@ Testen: Pan = -1, -0.5, 0, 0.5, 1; Mono-Signal muss in jedem Fall erhalten bleib
 
 Die Scene-Commands sind der gemeinsame Zustand, das Audio bleibt beim graphverantwortlichen Client/Host. Jedes Kommando trägt `opId`, `actorId`, `sceneRevision`, `objectRevision`, `transportEpoch` und einen geplanten Audiotimestamp. Server validiert Besitz, Rechte, Revision und Update-Rate. Gleicher Parameter desselben Objekts: deterministische Konfliktregel oder kurzer Parameter-Lease; verschiedene Objekte unabhängig. Layout-/Device-Mapping nur Host/Owner.
 
+Stand 2026-12-16 (SP-P2-03): Der Server vergibt die Revision (Session-Zähler, streng monoton) und stempelt sie in `room.revision`. Jeder Settings-Schreibvorgang trägt `baseRevision`; ist sie älter als der Serverstand und hat seither ein anderer Akteur (Nutzer, KI-Generation oder Undo) geschrieben, lautet die Antwort `stale` → Client-Resync. Gewählt ist Abweisen statt Zusammenführen, weil der Raumstand als Ganzes vom Halter geschrieben wird und ein Merge mit dem Stand eines Vorhalters dessen Änderungen ohne Halterrecht übernähme; Folgesendungen desselben Akteurs bleiben linear. Halter-/Delegationsprüfung unverändert. Beleg: `tests/spatialRoomRevisionConflict.test.ts` (4 Clients, 10 000 Änderungen, fester Seed).
+
 Bewegungsupdates über Netzwerk koaleszieren (z. B. 20–60 Hz); samplegenaue Interpolation im Renderer. Rejoin: Snapshot + Revision + Delta-Replay. Doppelte/alte Nachrichten ignorieren. KI-Text→Trajectory nur über validierte, rücknehmbare Commands; kein KI-Code im Audio-Thread.
 
 #### 10. UI und Betriebsmodi

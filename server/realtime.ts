@@ -1151,14 +1151,20 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         const before = sessionRuntime.session.getPluginSettings(pluginId)?.settings ?? null;
         const now = Date.now();
+        // SP-P2-03: Basisrevision + Akteur (Nutzer|Generation) für die Konfliktregel.
+        const rawBase = (data as { baseRevision?: unknown })?.baseRevision;
+        const generation = (data as any)?.delegationGeneration;
         const result = sessionRuntime.session.setPluginSettings(pluginId, userId, (data as { settings?: unknown })?.settings, now,
-          () => sessionRuntime.delegations.valid({ pluginId, generationId: (data as any)?.delegationGeneration }, userId, pluginId));
+          () => sessionRuntime.delegations.valid({ pluginId, generationId: generation }, userId, pluginId),
+          { baseRevision: typeof rawBase === 'number' ? rawBase : undefined, actor: `${userId}|${typeof generation === 'string' ? generation : ''}` });
         if ('reason' in result) {
           socket.emit('plugin-settings-rejected', { pluginId, reason: result.reason });
           return;
         }
         sessionRuntime.persist();
         socket.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
+        // Eigener Schreibvorgang: Serverstand (Revision, ggf. Raumrevision) zurück an den Sender.
+        socket.emit('plugin-settings-ack', { pluginId, ...result.entry });
         // Paket H: angenommener Stand wird ein (zusammengefasster) Undo-Schritt.
         const undoBefore = sessionRuntime.undoHistory.summary(pluginId);
         sessionRuntime.undoHistory.record(pluginId, before, result.entry.settings, userId, now,
@@ -1225,7 +1231,9 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         if (!step) { reject('empty'); return; }
         const result = sessionRuntime.session.setPluginSettings(pluginId, userId, direction === 'undo' ? step.before : step.after, now,
-          () => sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId));
+          () => sessionRuntime.delegations.valid({ pluginId, generationId }, userId, pluginId),
+          // Undo/Redo ist ein eigener Akteur: ältere, danach eintreffende Stände werden abgewiesen.
+          { actor: `undo|${direction}|${now}|${userId}` });
         if ('reason' in result) { reject(result.reason); return; }
         if (direction === 'undo') sessionRuntime.undoHistory.commitUndo(pluginId);
         else sessionRuntime.undoHistory.commitRedo(pluginId);

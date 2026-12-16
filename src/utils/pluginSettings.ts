@@ -36,7 +36,7 @@ export function setPluginSettingsHolderCheck(fn: (pluginId: string) => boolean):
 }
 
 const store = new PluginSettingsStore({
-  send: (pluginId, settings, generation, automated) => webRTCManager.sendPluginSettings(pluginId, settings, generation, automated),
+  send: (pluginId, settings, generation, automated, baseRevision) => webRTCManager.sendPluginSettings(pluginId, settings, generation, automated, baseRevision),
   getGeneration: (pluginId) => webRTCManager.delegationProof(pluginId)?.generationId ?? null,
   isHolder: (pluginId) => holderCheck(pluginId),
   setTimer: (fn, ms) => globalThis.setTimeout(fn, ms),

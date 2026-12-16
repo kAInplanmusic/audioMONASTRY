@@ -612,6 +612,8 @@ class WebRTCManager {
     this.socket.on('worklet-watchdog', (data: unknown) => this.workletWatchdogListeners.forEach((l) => l(data)));
     this.socket.on('worklet-watchdog-reset', (data: unknown) => this.workletWatchdogResetListeners.forEach((l) => l(data)));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
+    // SP-P2-03: Bestätigung des eigenen Stands (Serverrevision) – gleiche Übernahmeregel.
+    this.socket.on('plugin-settings-ack', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
     this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
     this.socket.on('capture-automation-lane', (data: any) => this.captureLaneListeners.forEach((l) => l(data)));
     this.socket.on('capture-automation-rejected', (data: any) => this.captureRejectedListeners.forEach((l) => l(data)));
@@ -1173,9 +1175,9 @@ class WebRTCManager {
     }
   }
 
-  public sendPluginSettings(pluginId: string, settings: Record<string, unknown>, generation?: string | null, automatedValues?: Record<string, number>): void {
+  public sendPluginSettings(pluginId: string, settings: Record<string, unknown>, generation?: string | null, automatedValues?: Record<string, number>, baseRevision?: number): void {
     this.socket?.emit('plugin-settings', { pluginId, settings, delegationGeneration: generation === undefined ? this.delegationExecution.get(pluginId)?.generationId : generation,
-      ...(automatedValues ? { automatedValues } : {}) });
+      ...(automatedValues ? { automatedValues } : {}), ...(baseRevision !== undefined ? { baseRevision } : {}) });
   }
 
   /** Beständige Plugins: gespeicherte Stände anderer Halter empfangen. */

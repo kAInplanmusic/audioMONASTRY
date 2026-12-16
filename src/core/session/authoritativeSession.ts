@@ -85,7 +85,22 @@ export const MAX_PLUGIN_SETTINGS_CHARS = 64 * 1024;
 
 export type PluginSettingsResult =
   | { ok: true; entry: PluginSettingsEntry }
-  | { ok: false; reason: 'invalid' | 'not-owner' | 'too-large' };
+  | { ok: false; reason: 'invalid' | 'not-owner' | 'too-large' | 'stale' };
+
+/**
+ * SP-P2-03: Konfliktregel für Plugin-Stände. `baseRevision` ist die letzte
+ * Server-Revision, auf der der Client seinen Stand aufgebaut hat; `actor`
+ * identifiziert den Schreiber (Nutzer + ggf. Delegationsgeneration bzw. Undo).
+ * Ein Stand, dessen Basis älter ist als der aktuelle Serverstand UND seit dem
+ * ein anderer Akteur geschrieben hat, wird als `stale` abgewiesen (der Client
+ * holt sich per Resync den Serverstand). Aufeinanderfolgende Sendungen
+ * desselben Akteurs bleiben linear (Socket-Reihenfolge) und werden angenommen.
+ * Ohne `baseRevision` bleibt das bisherige Verhalten (Altclients).
+ */
+export interface PluginSettingsWrite {
+  baseRevision?: number;
+  actor?: string;
+}
 
 /**
  * Studio-Speicher (Betreiber 2026-10-06: „Nichts wird auf den Geräten der
@@ -144,6 +159,8 @@ export class AuthoritativeSession {
   private readonly modules = new Map<string, SessionModuleState>();
   private readonly sequences = new Map<string, number>();
   private readonly pluginSettings = new Map<string, PluginSettingsEntry>();
+  /** SP-P2-03: letzter Schreiber je Plugin (flüchtig; fehlt er, gilt `updatedBy|`). */
+  private readonly pluginSettingsActor = new Map<string, string>();
   private readonly studioStore = new Map<string, StudioStoreEntry>();
   private readonly recentEventIds: string[] = [];
   private readonly recentEventSet = new Set<string>();
@@ -392,7 +409,8 @@ export class AuthoritativeSession {
   // -------------------------------------------------------------------------
 
   /** Speichert den Stand eines Plugins – nur vom aktuellen Halter. */
-  setPluginSettings(pluginId: string, userId: string, settings: unknown, now = Date.now(), authorizeDelegation?: () => boolean): PluginSettingsResult {
+  setPluginSettings(pluginId: string, userId: string, settings: unknown, now = Date.now(), authorizeDelegation?: () => boolean,
+    write: PluginSettingsWrite = {}): PluginSettingsResult {
     if (!pluginId || !userId || !settings || typeof settings !== 'object' || Array.isArray(settings)) {
       return { ok: false, reason: 'invalid' };
     }
@@ -405,9 +423,22 @@ export class AuthoritativeSession {
       return { ok: false, reason: 'invalid' };
     }
     if (json.length > MAX_PLUGIN_SETTINGS_CHARS) return { ok: false, reason: 'too-large' };
+    const actor = write.actor ?? userId;
+    const current = this.pluginSettings.get(pluginId);
+    if (current && typeof write.baseRevision === 'number' && Number.isSafeInteger(write.baseRevision)
+      && write.baseRevision < current.revision
+      && (this.pluginSettingsActor.get(pluginId) ?? `${current.updatedBy}|`) !== actor) {
+      return { ok: false, reason: 'stale' };
+    }
     this.revisionCounter += 1;
+    const parsed = JSON.parse(json) as Record<string, unknown>;
+    // SP-P2-03: spatialMONK-Raumrevision vergibt der Server (monoton, = Session-Revision).
+    if (pluginId === 'spatial' && parsed.room && typeof parsed.room === 'object' && !Array.isArray(parsed.room)) {
+      (parsed.room as Record<string, unknown>).revision = this.revisionCounter;
+    }
+    this.pluginSettingsActor.set(pluginId, actor);
     const entry: PluginSettingsEntry = {
-      settings: JSON.parse(json) as Record<string, unknown>,
+      settings: parsed,
       revision: this.revisionCounter,
       updatedBy: userId,
       updatedAt: now,
