@@ -9,6 +9,9 @@ import { render, renderHook, act, cleanup, screen } from '@testing-library/react
 const rtc = { isMainOutOwner: true };
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: { getIsPlaying: () => false, play: vi.fn(), stop: vi.fn() } }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: rtc }));
+vi.mock('../src/hooks/useUndoRedo', () => ({ getUndoSummary: () => ({ undoCount: 0, redoCount: 0 }) }));
+vi.mock('../src/utils/pluginSettings', () => ({ flushPluginSettings: vi.fn(), isPluginSettingsHolder: () => false }));
+vi.mock('../src/plugins/adapters', () => ({ CANONICAL_PLUGIN_IDS: [] }));
 
 const { useShortcuts, ShortcutNotice } = await import('../src/hooks/useShortcuts');
 const { DECK_SHORTCUT_EVENT } = await import('../src/core/input/shortcuts');

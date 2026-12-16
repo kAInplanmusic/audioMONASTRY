@@ -4,8 +4,9 @@
  * - Eine Tabelle (`SHORTCUTS`) ist die einzige Quelle für Belegung und Übersicht.
  * - Kein Kürzel überschreibt reservierte Browser-Kürzel (`RESERVED_BROWSER_COMBOS`).
  * - Ausführung nur über vorhandene, lock-geprüfte Wege: Transport und Decks
- *   nur für den mixerMONK-Halter; Undo/Redo bleibt beim Rack-Plugin
- *   (UndoRedoControls, Halterprüfung dort); Metronom ist privat (eigener Monitor).
+ *   nur für den mixerMONK-Halter; Undo/Redo wirkt global auf das zuletzt
+ *   selbst bediente und gehaltene/delegierte Plugin (`resolveUndoTarget`),
+ *   der Server prüft weiter Halter/Delegation; Metronom ist privat (eigener Monitor).
  * - Nichts wird auf dem Gerät gespeichert.
  */
 
@@ -71,9 +72,9 @@ const deckEntries = (side: DeckSide, shift: boolean): ShortcutEntry[] => {
 export const SHORTCUTS: readonly ShortcutEntry[] = [
   { keys: 'Leertaste', label: 'Main Play / Stop (nur mixerMONK-Halter)', combo: 'space' },
   { keys: 'M', label: 'Metronom im eigenen Monitor an/aus', combo: 'keym' },
-  { keys: 'Strg/⌘+Z', label: 'Rückgängig (fokussiertes eigenes Plugin)', combo: 'mod+keyz' },
-  { keys: 'Strg/⌘+Umschalt+Z', label: 'Wiederholen (fokussiertes eigenes Plugin)', combo: 'mod+shift+keyz' },
-  { keys: 'Strg/⌘+Y', label: 'Wiederholen', combo: 'mod+keyy' },
+  { keys: 'Strg/⌘+Z', label: 'Rückgängig (zuletzt bedientes eigenes Plugin)', combo: 'mod+keyz' },
+  { keys: 'Strg/⌘+Umschalt+Z', label: 'Wiederholen (zuletzt bedientes eigenes Plugin)', combo: 'mod+shift+keyz' },
+  { keys: 'Strg/⌘+Y', label: 'Wiederholen (zuletzt bedientes eigenes Plugin)', combo: 'mod+keyy' },
   ...deckEntries('L', false),
   ...deckEntries('R', true),
   { keys: '?', label: 'Diese Übersicht', combo: 'shift+slash' },
@@ -156,6 +157,8 @@ export interface ShortcutDeps {
   toggleMetronome: () => void;
   deckAction: (a: Extract<ShortcutAction, { side: DeckSide }>) => void;
   setHelp: (open: boolean | 'toggle') => void;
+  /** K3: globales Undo/Redo (siehe `runPluginUndo`). */
+  undoRedo: (kind: 'undo' | 'redo') => ShortcutResult;
 }
 
 export type ShortcutResult = 'done' | 'denied' | 'delegated';
@@ -165,8 +168,7 @@ export function runShortcut(a: ShortcutAction, d: ShortcutDeps): ShortcutResult 
   switch (a.kind) {
     case 'undo':
     case 'redo':
-      // Undo/Redo bleibt beim fokussierten Rack-Plugin (UndoRedoControls).
-      return 'delegated';
+      return d.undoRedo(a.kind);
     case 'help': d.setHelp('toggle'); return 'done';
     case 'closeHelp': d.setHelp(false); return 'done';
     case 'metronome': d.toggleMetronome(); return 'done';
@@ -186,3 +188,56 @@ export const DECK_SHORTCUT_EVENT = 'am:deck-shortcut';
 export const DECK_NOTICE_EVENT = 'am:deck-notice';
 export const DENIED_NOTICE = 'Nur der mixerMONK-Halter kann Decks und Transport steuern.';
 export const METRONOME_TOGGLE_EVENT = 'am:metronome-toggle';
+
+/** K3: Hinweise für globales Undo/Redo (über `ShortcutNotice`). */
+export const UNDO_NO_TARGET_NOTICE = 'Rückgängig/Wiederholen: kein eigenes gehaltenes Plugin.';
+export const UNDO_AMBIGUOUS_NOTICE = 'Rückgängig/Wiederholen: erst ein eigenes Plugin bedienen.';
+export const UNDO_EMPTY_NOTICE = 'Nichts zum Rückgängigmachen.';
+export const REDO_EMPTY_NOTICE = 'Nichts zum Wiederholen.';
+
+/**
+ * Ziel für globales Undo/Redo: das zuletzt selbst bediente Plugin, sofern es
+ * aktuell gehalten bzw. per gültiger Delegation gesteuert wird; sonst das
+ * einzige gesteuerte Plugin. Keine eigene Autorität – der Server prüft erneut.
+ */
+export function resolveUndoTarget(
+  lastUsed: string | null,
+  plugins: readonly string[],
+  isController: (pluginId: string) => boolean,
+): { pluginId: string } | { notice: string } {
+  if (lastUsed && plugins.includes(lastUsed) && isController(lastUsed)) return { pluginId: lastUsed };
+  const controlled = plugins.filter((id) => isController(id));
+  if (controlled.length === 1) return { pluginId: controlled[0] };
+  return { notice: controlled.length === 0 ? UNDO_NO_TARGET_NOTICE : UNDO_AMBIGUOUS_NOTICE };
+}
+
+export interface PluginUndoDeps {
+  lastUsed: () => string | null;
+  plugins: readonly string[];
+  isController: (pluginId: string) => boolean;
+  /** Hat der Server-Verlauf (Zusammenfassung) einen Schritt? */
+  hasStep: (pluginId: string, kind: 'undo' | 'redo') => boolean;
+  /** Eigene, noch nicht gesendete Änderung zuerst senden (kein neues Schreiben). */
+  flush: (pluginId: string) => void;
+  send: (pluginId: string, kind: 'undo' | 'redo') => void;
+  notify: (msg: string) => void;
+}
+
+/** Führt globales Undo/Redo über den bestehenden Server-Verlauf aus. */
+export function runPluginUndo(kind: 'undo' | 'redo', d: PluginUndoDeps): ShortcutResult {
+  const t = resolveUndoTarget(d.lastUsed(), d.plugins, d.isController);
+  if ('notice' in t) { d.notify(t.notice); return 'done'; }
+  if (!d.hasStep(t.pluginId, kind)) { d.notify(kind === 'undo' ? UNDO_EMPTY_NOTICE : REDO_EMPTY_NOTICE); return 'done'; }
+  d.flush(t.pluginId);
+  d.send(t.pluginId, kind);
+  return 'done';
+}
+
+/** Rack-Zeile (`#rack-<id>`) eines DOM-Ziels → Plugin-ID. */
+export function rackPluginIdOf(target: unknown): string | null {
+  const el = target as { closest?: (s: string) => { id?: unknown } | null } | null;
+  if (!el || typeof el.closest !== 'function') return null;
+  const row = el.closest('[id^="rack-"]');
+  const id = row && typeof row.id === 'string' ? row.id.slice(5) : '';
+  return id || null;
+}
