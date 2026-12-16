@@ -1,6 +1,7 @@
 import type { PluginState } from '../types';
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { requestMasterGainDb } from '../../core/session/masterLevelSession';
 import { v2MasteringLookaheadSamples } from '../../core/audio/live/v2Pdc';
 import { TRUE_PEAK_TAPS, TruePeakDetector } from '../../core/dsp/truePeak';
 import { KWeightingFilter, bs1770ChannelWeight } from '../../core/dsp/kWeighting';
@@ -173,7 +174,8 @@ export class MasterPluginAdapter extends BasePluginAdapter {
   protected override onParameter(parameter: PluginParameterValue): void {
     const value = this.numberParam(parameter, 0);
     if (parameter.name === 'masterVolumeDb') {
-      this.audio.setMasterVolumeDb(Math.max(-48, Math.min(12, value)), 0.05);
+      // TODO 3.5: masterMONK-Gain nur über den Session-Stand (`backendMain.gain`, Halter-geprüft).
+      requestMasterGainDb(Math.max(-48, Math.min(12, value)));
     } else if (parameter.name === 'inputGain') {
       this.audio.updateMasterMe({ input_gain: value });
     }

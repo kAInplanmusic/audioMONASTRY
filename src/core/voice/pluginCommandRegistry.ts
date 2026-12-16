@@ -68,9 +68,10 @@ function registerDefaultVoiceCommands(): void {
 
   // --- mixerMONK --------------------------------------------------------------
   voiceControlService.registerPluginCommand('mixer', 'gain', async (ctx) => {
-    const { audioEngine } = await import('../../utils/audioEngine');
+    // TODO 3.5: mixerMONK-Pegel = Pult-Master-Fader im Session-Stand (nur Mixer-Halter).
+    const { requestDeskMasterLevelDb } = await import('../session/masterLevelSession');
     const db = Number(ctx.intent.parameters.db ?? ctx.intent.parameters.gain ?? -6);
-    audioEngine.setMasterVolumeDb(Math.max(-48, Math.min(12, db)), 0.05);
+    if (Number.isFinite(db)) requestDeskMasterLevelDb(Math.max(-48, Math.min(12, db)));
   }, ['gain', 'lautstärke', 'pegel', 'volume']);
 
   // --- spatialMONK ------------------------------------------------------------

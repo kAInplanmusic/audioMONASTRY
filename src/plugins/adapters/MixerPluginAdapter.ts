@@ -1,5 +1,6 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { requestDeskMasterLevel } from '../../core/session/masterLevelSession';
 
 /** mixerMONK – Mixing, Routing und Raum (kanonische ID `mixer`). */
 export class MixerPluginAdapter extends BasePluginAdapter {
@@ -89,7 +90,8 @@ export class MixerPluginAdapter extends BasePluginAdapter {
     const value = this.numberParam(parameter, 0);
 
     if (name === 'masterGain') {
-      audio.setMasterVolume(Math.max(0, Math.min(1.5, value)));
+      // TODO 3.5: Pult-Master-Fader nur über den Session-Stand (Halter-geprüft).
+      requestDeskMasterLevel(value);
       return;
     }
     if (name.startsWith('gain:')) {

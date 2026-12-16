@@ -103,6 +103,8 @@ export class BackendMainProcessors {
   private limiter?: MasteringDynamics;
   /** R18: Scratch buffers for limiter (avoids allocations in process loop). */
   private limiterScratch: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
+  /** TODO 3.5 (d): Limiter lief schon einmal → Stufe bleibt (aus = reine Lookahead-Verzögerung). */
+  private limiterEngaged = false;
   /** TODO 3.5 Lücke 4: Master-Gain-Rampe (gemeinsames Modul mit dem Monitor). */
   private readonly masterGainRamp = new BackendMainGainRamp();
   private masterGainScratch: Float32Array = new Float32Array(0);
@@ -318,7 +320,13 @@ export class BackendMainProcessors {
     // R18: Apply limiter AFTER master gain, BEFORE PCM24 rounding
     let limiterGrDb = 0;
     let truePeakDb: number | undefined;
-    if (limiterActive) {
+    // TODO 3.5 (d): sobald der Limiter einmal lief, läuft die Stufe immer weiter. Ausgeschaltet ist
+    // sie dann eine reine Verzögerung um den Lookahead (Ratio 1, Ceiling ∞,
+    // `configureBackendMainLimiter`) wie im Monitor – vorher wurde sie übersprungen und Main sprang
+    // beim Ausschalten um den Lookahead (Klick, PDC-Wechsel). Nur eine Instanz, die nie einen aktiven
+    // Limiter hatte (Session-Default ist AN), bleibt ein unverzögerter bitgleicher Bypass.
+    if (limiterActive) this.limiterEngaged = true;
+    if (this.limiterEngaged) {
       if (!this.limiter || this.limiter.truePeak !== limiterSettings.truePeak) {
         this.limiter = new MasteringDynamics(this.sampleRate, 2, { truePeak: limiterSettings.truePeak });
       }
@@ -341,9 +349,11 @@ export class BackendMainProcessors {
         result[2 * i] = tempChannels[0][i];
         result[2 * i + 1] = tempChannels[1][i];
       }
-      limiterGrDb = this.limiter.limiterGainReductionDb;
-      const tpVal = this.limiter.truePeakValue;
-      truePeakDb = tpVal > 0 ? toDb(tpVal) : undefined;
+      if (limiterActive) {
+        limiterGrDb = this.limiter.limiterGainReductionDb;
+        const tpVal = this.limiter.truePeakValue;
+        truePeakDb = tpVal > 0 ? toDb(tpVal) : undefined;
+      }
     }
     this.lastReport = { stages, sourceIds: [...sources.keys()], limiter: limiterActive ? { active: true, gainReductionDb: limiterGrDb, ceilingDb, truePeakDb } : undefined };
     this.frames += n;

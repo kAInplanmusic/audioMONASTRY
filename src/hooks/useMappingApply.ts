@@ -1,6 +1,7 @@
 import { audioEngine } from '../utils/audioEngine';
 import type { TrackType } from '../types';
 import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../core/input/shortcuts';
+import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
 
 /**
  * Wendet einen gemappten Parameter (target, 0..1) auf die Audio-Engine an.
@@ -27,10 +28,9 @@ export function applyMappedParameter(target: string, value01: number): boolean {
     return true;
   }
 
-  if (target === 'master.volume') {
-    audioEngine.setMasterVolume(v);
-    return true;
-  }
+  // TODO 3.5: Pult-Master-Fader in den Session-Stand (nur Mixer-Halter); Main/PA und
+  // Monitor folgen über `mainOutputGain`, keine lokale Wirkung.
+  if (target === 'master.volume') return requestDeskMasterLevel(v);
 
   if (target.startsWith('worklet.')) {
     const param = target.slice('worklet.'.length);

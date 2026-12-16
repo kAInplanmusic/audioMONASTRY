@@ -39,6 +39,10 @@ const { applyMappedParameter, SUPPORTED_MAPPING_TARGETS } = await import('../src
 const { DECK_SHORTCUT_EVENT } = await import('../src/core/input/shortcuts');
 const { useMapping } = await import('../src/hooks/useMapping');
 const { mappingStore } = await import('../src/core/mapping/MappingStore');
+const { setMasterLevelWriter } = await import('../src/core/session/masterLevelSession');
+const deskMaster = vi.fn();
+const masterGain = vi.fn();
+setMasterLevelWriter({ deskMaster: (v: number) => deskMaster(v), masterGain: (v: number) => masterGain(v) });
 
 const ccEvent = (parameter = 21, value = 100): ControlEvent => ({
   sourceDevice: 'port-1',
@@ -56,6 +60,8 @@ beforeEach(() => {
   setChannelPan.mockClear();
   setMasterVolume.mockClear();
   setWorkletParam.mockClear();
+  deskMaster.mockClear();
+  masterGain.mockClear();
   mappingStore.engineRef.clear();
   window.localStorage.clear();
 });
@@ -85,8 +91,11 @@ describe('Mapping-Anwendung (Dispatcher)', () => {
   });
 
   it('setzt Master-Lautstärke und generische Worklet-Parameter', () => {
+    // TODO 3.5: Pult-Master-Fader nur in den Session-Stand, keine lokale Engine-Wirkung.
     expect(applyMappedParameter('master.volume', 0.8)).toBe(true);
-    expect(setMasterVolume).toHaveBeenCalledWith(0.8);
+    expect(deskMaster).toHaveBeenCalledWith(0.8);
+    expect(masterGain).not.toHaveBeenCalled();
+    expect(setMasterVolume).not.toHaveBeenCalled();
     expect(applyMappedParameter('worklet.cc_21', 0.25)).toBe(true);
     expect(setWorkletParam).toHaveBeenCalledWith('cc_21', 0.25);
   });
@@ -97,6 +106,7 @@ describe('Mapping-Anwendung (Dispatcher)', () => {
     expect(applyMappedParameter('worklet.', 0.5)).toBe(false);
     expect(applyMappedParameter('master.volume', Number.NaN)).toBe(false);
     expect(setMasterVolume).not.toHaveBeenCalled();
+    expect(deskMaster).not.toHaveBeenCalled();
     expect(setWorkletParam).not.toHaveBeenCalled();
   });
 

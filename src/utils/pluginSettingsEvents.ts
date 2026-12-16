@@ -32,3 +32,21 @@ export function emitPluginSettings(pluginId: string, settings: Record<string, un
 export function subscribedPluginIds(): string[] {
   return [...listeners.keys()];
 }
+
+/**
+ * TODO 3.5: eigene (lokale) Schreibvorgänge melden – nur für lesende Monitor-Spiegel
+ * (z. B. Main-Pegel), die sonst erst das nie kommende Server-Echo abwarten würden.
+ * Terminals abonnieren das nicht (keine Schreibschleife).
+ */
+const localWriteListeners = new Map<string, Set<() => void>>();
+
+export function subscribeLocalPluginWrite(pluginId: string, listener: () => void): () => void {
+  let set = localWriteListeners.get(pluginId);
+  if (!set) { set = new Set(); localWriteListeners.set(pluginId, set); }
+  set.add(listener);
+  return () => { localWriteListeners.get(pluginId)?.delete(listener); };
+}
+
+export function emitLocalPluginWrite(pluginId: string): void {
+  localWriteListeners.get(pluginId)?.forEach((listener) => listener());
+}

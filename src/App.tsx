@@ -1,6 +1,6 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
 import { CapabilityNotice } from './components/CapabilityNotice';
-import { useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSourceDsp, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
+import { useMonitorDeskMaster, useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSourceDsp, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
 import { HeadphoneDeviceControl } from './components/am/HeadphoneDeviceControl';
 import { claimPluginMode } from './utils/claimPluginMode';
 import { ownActiveMonitorTracks } from './core/audio/userMonitorPolicy';
@@ -125,16 +125,8 @@ function AppComponent() {
   // Eigene Kennung sofort eintragen (vor dem ersten Session-Update).
   useEffect(() => { setSessionPeople(webRTCManager.userId, []); }, []);
 
-  // COLLAB-P1-005: eingehende Main-Out-Parameter anderer Session-User anwenden.
-  // EINE Stelle fuer die AudioEngine (die Terminals spiegeln nur ihre Anzeige),
-  // damit es keinen doppelten/verschachtelten Aufruf gibt.
-  useEffect(() => webRTCManager.addMainOutUpdateListener((msg: { param?: unknown; value?: unknown }) => {
-    const param = String(msg?.param ?? '');
-    const value = Number(msg?.value);
-    if (!param || !Number.isFinite(value)) return;
-    if (param === 'masterVolume') audioEngine.setMasterVolume(value);
-    else if (param === 'masterVolumeDb') audioEngine.setMasterVolumeDb(value, 0.05);
-  }), []);
+  // TODO 3.5: Main-Pegel (Pult-Master, masterMONK-Gain) kommt nur aus dem Session-Stand
+  // (useMonitorDeskMaster / useMonitorMasterLimiter); keine lokale Main-Out-Sonderwirkung.
   const { pendingSample, setPendingSample } = useSamples();
 
   const [isPlaying, setIsPlaying] = useState(false);
@@ -143,6 +135,7 @@ function AppComponent() {
   useBackendMainAdapters(isStarted, moduleStates, pluginLocks);
   useMonitorSendEffect(isStarted, moduleStates, pluginLocks);
   useMonitorMasterLimiter(isStarted, moduleStates, pluginLocks);
+  useMonitorDeskMaster(isStarted, moduleStates, pluginLocks);
   useMonitorSpatialReturn(isStarted, moduleStates, pluginLocks);
   useMonitorSourceDsp(isStarted, moduleStates, pluginLocks);
   const [settingsOpen, setSettingsOpen] = useState(false);

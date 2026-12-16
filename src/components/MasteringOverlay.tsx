@@ -1,8 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
-import { webRTCManager } from '../utils/WebRTCManager';
 import { MASTERING_PRESETS } from '../data/masteringPresets';
+import { EQ_BANDS } from '../../shared/eqBands';
+import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
+import { masterGainToDb, requestMasterGainDb } from '../core/session/masterLevelSession';
 import { Cpu, Sparkles, SlidersHorizontal, Activity, Layers, Power } from 'lucide-react';
 import { DropTarget } from './DropTarget';
 import { AudioSample } from '../data/samples';
@@ -10,6 +12,8 @@ import { VisualEq } from './master/VisualEq';
 
 type PresetKey = keyof typeof MASTERING_PRESETS;
 type MasteringTab = 'master_me' | 'tone_shift_eq';
+type MasterMe = (typeof MASTERING_PRESETS)[PresetKey]['master_me'];
+type ToneShift = (typeof MASTERING_PRESETS)[PresetKey]['tone_shift'];
 
 interface MasteringOverlayProps {
   isOpen?: boolean;
@@ -17,12 +21,53 @@ interface MasteringOverlayProps {
   plugin?: MasteringTab;
 }
 
+const INITIAL_PRESET = Object.keys(MASTERING_PRESETS)[0] as PresetKey;
+
+/**
+ * Presets und Bänder nutzen ausschließlich die 12 SSOT-Frequenzen (`shared/eqBands.ts`,
+ * AGENTS.md #7): Frequenz/Güte/Typ kommen immer von dort, gespeichert wirkt nur der Gain.
+ */
+function ssotToneShift(raw: unknown, fallback: ToneShift): ToneShift {
+  const r = raw && typeof raw === 'object' ? raw as { tilt_gain?: unknown; bands?: unknown } : {};
+  const bands = Array.isArray(r.bands) ? r.bands as { gain?: unknown }[] : fallback.bands;
+  return {
+    tilt_gain: typeof r.tilt_gain === 'number' && Number.isFinite(r.tilt_gain) ? r.tilt_gain : fallback.tilt_gain,
+    bands: EQ_BANDS.map((d, i) => {
+      const g = Number(bands[i]?.gain);
+      return { freq: d.freq, q: d.q, type: d.type, gain: Number.isFinite(g) ? g : 0 };
+    }),
+  };
+}
+
+interface MasteringView { preset: PresetKey; masterMe: MasterMe; toneShift: ToneShift; mainOutDb: number; hasState: boolean }
+
+/** Session-Stand → Anzeige (Overlay) – gleiche Auswertung beim Öffnen und live. */
+function parseMastering(raw: Record<string, unknown> | null): MasteringView {
+  const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? raw.activePreset as PresetKey : null;
+  const base = MASTERING_PRESETS[preset ?? INITIAL_PRESET];
+  const masterMe = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } as MasterMe : null;
+  const hasTone = Boolean(raw?.toneShift && typeof raw.toneShift === 'object' && Array.isArray((raw.toneShift as { bands?: unknown }).bands));
+  const main = raw?.backendMain && typeof raw.backendMain === 'object' ? raw.backendMain as { gain?: unknown; masterVolumeDb?: unknown } : {};
+  const mainOutDb = typeof main.gain === 'number' && Number.isFinite(main.gain)
+    ? masterGainToDb(Math.max(0, Math.min(2, main.gain)))
+    : typeof main.masterVolumeDb === 'number' && Number.isFinite(main.masterVolumeDb) ? main.masterVolumeDb : 0;
+  return {
+    preset: preset ?? INITIAL_PRESET,
+    masterMe: masterMe ?? base.master_me,
+    toneShift: ssotToneShift(hasTone ? raw!.toneShift : null, base.tone_shift),
+    mainOutDb: Number.isFinite(mainOutDb) ? Math.max(-24, Math.min(6, mainOutDb)) : -24,
+    hasState: Boolean(preset && masterMe && hasTone),
+  };
+}
+
+const masteringKey = (preset: PresetKey, masterMe: MasterMe, toneShift: ToneShift): string =>
+  JSON.stringify({ activePreset: preset, masterMe, toneShift });
+
 export function MasteringOverlay({
   isOpen = true,
   onClose = () => {},
   plugin = 'master_me',
 }: MasteringOverlayProps) {
-  const initialPresetKey = Object.keys(MASTERING_PRESETS)[0] as PresetKey;
   const [activeTab, setActiveTab] = useState<'master_me' | 'tone_shift_eq'>(plugin);
   // Aktiven Tab an externe plugin-Auswahl angleichen (React-Muster: state during render
   // statt setState im Effect, vgl. react-hooks/set-state-in-effect).
@@ -32,37 +77,38 @@ export function MasteringOverlay({
     setActiveTab(plugin);
   }
   const [lufs, setLufs] = useState(-23);
-  // COLLAB-P1-005: Main-Out-Pegel (dB) des masteringMONK. Er laeuft ueber den
-  // server-validierten `main-out-update`-Pfad (Allow-List -48..12 dB) und wird
-  // von anderen Clients mitgespiegelt.
-  const [mainOutDb, setMainOutDb] = useState(-6);
   const [autoMode, setAutoMode] = useState(false);
   const [targetSample, setTargetSample] = useState<AudioSample | null>(null);
   // Beständige Plugins: Einstiegsstand = letzter Stand in der Session.
-  const [saved] = useState(() => {
-    const raw = readPluginSettings<{ activePreset?: unknown; masterMe?: unknown; toneShift?: unknown }>('master');
-    const preset = typeof raw?.activePreset === 'string' && raw.activePreset in MASTERING_PRESETS ? (raw.activePreset as PresetKey) : null;
-    const base = MASTERING_PRESETS[preset ?? initialPresetKey];
-    const masterMe = raw?.masterMe && typeof raw.masterMe === 'object' ? { ...base.master_me, ...(raw.masterMe as object) } : null;
-    const toneShift = raw?.toneShift && typeof raw.toneShift === 'object' && Array.isArray((raw.toneShift as { bands?: unknown }).bands)
-      ? (raw.toneShift as typeof base.tone_shift)
-      : null;
-    return preset && masterMe && toneShift ? { preset, masterMe: masterMe as typeof base.master_me, toneShift } : null;
-  });
-  const [activePreset, setActivePreset] = useState<PresetKey>(saved?.preset ?? initialPresetKey);
-  const [masterMeParams, setMasterMeParams] = useState(saved?.masterMe ?? MASTERING_PRESETS[initialPresetKey].master_me);
-  const [toneShiftParams, setToneShiftParams] = useState(saved?.toneShift ?? MASTERING_PRESETS[initialPresetKey].tone_shift);
+  const [saved] = useState(() => parseMastering(readPluginSettings<Record<string, unknown>>('master')));
+  const [activePreset, setActivePreset] = useState<PresetKey>(saved.preset);
+  const [masterMeParams, setMasterMeParams] = useState<MasterMe>(saved.masterMe);
+  const [toneShiftParams, setToneShiftParams] = useState<ToneShift>(saved.toneShift);
+  // TODO 3.5: masterMONK-Gain (`backendMain.gain`) – Session-Stand, Main/PA und Monitor folgen.
+  const [mainOutDb, setMainOutDb] = useState(saved.mainOutDb);
+  // Echo-Schutz: zuletzt aus der Session übernommener Stand wird nicht zurückgeschrieben.
+  const appliedRef = useRef<string | null>(saved.hasState ? masteringKey(saved.preset, saved.masterMe, saved.toneShift) : null);
   useEffect(() => {
+    const key = masteringKey(activePreset, masterMeParams, toneShiftParams);
+    if (key === appliedRef.current) return;
+    appliedRef.current = key;
     writePluginSettings('master', { activePreset, masterMe: masterMeParams, toneShift: toneShiftParams });
   }, [activePreset, masterMeParams, toneShiftParams]);
 
-  // Main-Out-Aenderungen anderer Clients in die UI spiegeln (die AudioEngine
-  // setzt der zentrale Sync in App.tsx - hier nur die Anzeige).
-  useEffect(() => webRTCManager.addMainOutUpdateListener((msg: { param?: unknown; value?: unknown }) => {
-    if (String(msg?.param ?? '') !== 'masterVolumeDb') return;
-    const value = Number(msg?.value);
-    if (Number.isFinite(value)) setMainOutDb(value);
-  }), []);
+  // H1–H4: Session-Stand live übernehmen (andere Halter, Automation, Undo/Redo).
+  useLivePluginSettings<Record<string, unknown>>('master', (full) => {
+    const next = parseMastering(full);
+    setMainOutDb(next.mainOutDb);
+    if (!next.hasState) return;
+    const key = masteringKey(next.preset, next.masterMe, next.toneShift);
+    if (key === appliedRef.current) return;
+    appliedRef.current = key;
+    setActivePreset(next.preset);
+    setMasterMeParams(next.masterMe);
+    setToneShiftParams(next.toneShift);
+    audioEngine.updateMasterMe(next.masterMe);
+    audioEngine.updateToneShiftEQ(next.toneShift);
+  });
 
   useEffect(() => {
     // Event-driven LUFS: register callback on audioEngine, fall back to polling
@@ -88,15 +134,14 @@ export function MasteringOverlay({
 
   const handleSampleDrop = (sample: AudioSample) => {
     setTargetSample(sample);
-    // console.log('Sample set for targeted mastering:', sample.name);
   };
 
   // Beim Öffnen: gespeicherten Stand an die Engine – ohne Stand das Start-Preset
   // (bewusst nur einmal beim Mount).
   useEffect(() => {
-    if (saved) {
+    if (saved.hasState) {
       audioEngine.updateMasterMe(saved.masterMe);
-      audioEngine.updateToneShiftEQ(saved.toneShift as any);
+      audioEngine.updateToneShiftEQ(saved.toneShift);
     } else {
       applyPreset(activePreset);
     }
@@ -115,12 +160,14 @@ export function MasteringOverlay({
     });
   };
 
+  // Nur der Gain je Band ist einstellbar; Frequenz/Güte sind die 12 SSOT-Bänder.
   const handleEqBandChange = (idx: number, field: 'gain' | 'q' | 'freq', value: number) => {
+    if (field !== 'gain' || !Number.isFinite(value)) return;
     setToneShiftParams(prev => {
       const newBands = [...prev.bands];
-      newBands[idx] = { ...newBands[idx], [field]: value };
+      newBands[idx] = { ...newBands[idx], gain: value };
       const next = { ...prev, bands: newBands };
-      audioEngine.updateToneShiftEQ({ bands: next.bands as any });
+      audioEngine.updateToneShiftEQ({ bands: next.bands });
       return next;
     });
   };
@@ -128,12 +175,13 @@ export function MasteringOverlay({
   function applyPreset(presetKey: PresetKey) {
     const preset = MASTERING_PRESETS[presetKey];
     if (!preset) return;
+    const tone = ssotToneShift(preset.tone_shift, preset.tone_shift);
     setActivePreset(presetKey);
     setMasterMeParams(preset.master_me);
-    setToneShiftParams(preset.tone_shift);
+    setToneShiftParams(tone);
     audioEngine.updateMasterMe(preset.master_me);
-    audioEngine.updateToneShiftEQ(preset.tone_shift as any);
-  };
+    audioEngine.updateToneShiftEQ(tone);
+  }
 
   return (
     <div className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 sm:p-8">
@@ -164,8 +212,8 @@ export function MasteringOverlay({
               <span className="font-mono text-sm font-bold text-emerald-400">{lufs.toFixed(1)}</span>
             </div>
 
-            {/* COLLAB-P1-005: Main-Out-Pegel - nur der Halter sendet, der Server
-                prueft Bereich (-48..12 dB) und spiegelt an die Session. */}
+            {/* TODO 3.5: masterMONK-Gain im Session-Stand (`backendMain.gain`, nur Halter/
+                Delegation); Main/PA und Monitor folgen über `mainOutputGain`. */}
             <div className="flex items-center gap-2 px-3 py-2 bg-black rounded border border-sky-500/30">
               <SlidersHorizontal className="w-4 h-4 text-sky-400" />
               <label htmlFor="master-main-out-db" className="font-mono text-xs text-neutral-400">MAIN-OUT:</label>
@@ -180,8 +228,7 @@ export function MasteringOverlay({
                 onChange={(e) => {
                   const db = Number(e.target.value);
                   setMainOutDb(db);
-                  audioEngine.setMasterVolumeDb(db, 0.05);
-                  webRTCManager.sendMainOutUpdate('masterVolumeDb', db);
+                  requestMasterGainDb(db);
                 }}
                 className="w-28 accent-sky-400"
               />
@@ -319,7 +366,7 @@ export function MasteringOverlay({
                 <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-3 overflow-y-auto pr-2 pb-10">
                   {toneShiftParams.bands.map((b, i) => (
                     <div key={i} className="bg-[#08080a] border border-fuchsia-500/10 rounded-lg p-3 flex flex-col gap-3">
-                      <div className="text-center font-mono text-[10px] font-bold text-fuchsia-400">BAND {i + 1}</div>
+                      <div className="text-center font-mono text-[10px] font-bold text-fuchsia-400">BAND {i + 1} · {b.freq >= 1000 ? `${(b.freq / 1000).toFixed(1)}k` : Math.round(b.freq)} Hz</div>
 
                       <div className="flex flex-col gap-1">
                         <label className="text-[9px] text-neutral-500 font-mono">GAIN ({b.gain.toFixed(1)} dB)</label>
@@ -330,23 +377,6 @@ export function MasteringOverlay({
                         />
                       </div>
 
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[9px] text-neutral-500 font-mono">FREQ ({Math.round(b.freq)} Hz)</label>
-                        <input
-                          type="range" min={20} max={20000} step={10} value={b.freq}
-                          onChange={(e) => handleEqBandChange(i, 'freq', Number.parseFloat(e.target.value))}
-                          className="w-full accent-fuchsia-500 h-1 bg-neutral-800 rounded-full appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-fuchsia-400 [&::-webkit-slider-thumb]:rounded-full"
-                        />
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[9px] text-neutral-500 font-mono">Q ({b.q.toFixed(2)})</label>
-                        <input
-                          type="range" min={0.1} max={10} step={0.1} value={b.q}
-                          onChange={(e) => handleEqBandChange(i, 'q', Number.parseFloat(e.target.value))}
-                          className="w-full accent-fuchsia-500 h-1 bg-neutral-800 rounded-full appearance-none [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:w-3 [&::-webkit-slider-thumb]:h-3 [&::-webkit-slider-thumb]:bg-fuchsia-400 [&::-webkit-slider-thumb]:rounded-full"
-                        />
-                      </div>
                     </div>
                   ))}
                 </div>

@@ -277,3 +277,35 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
   });
 });
 
+
+describe('TODO 3.5 (d): Limiter aus → klickfrei (reine Lookahead-Verzögerung wie im Monitor)', () => {
+  it('nach dem Ausschalten bleibt die Lookahead-Verzögerung, der Ausgang springt nicht', async () => {
+    const { masteringLookaheadSamples } = await import('../src/core/dsp/masteringDynamics');
+    const L = masteringLookaheadSamples(SR);
+    const block = 480;
+    const blocks = 40;
+    const frames = block * blocks;
+    const src = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) src[f] = Math.sin((2 * Math.PI * 220 * f) / SR) * 0.1; // weit unter der Schwelle
+    const processor = new BackendMainProcessors(SR);
+    const out = new Float32Array(frames);
+    for (let b = 0; b < blocks; b++) {
+      const chunk = new Float32Array(block * 2);
+      for (let i = 0; i < block; i++) { chunk[2 * i] = src[b * block + i]; chunk[2 * i + 1] = src[b * block + i]; }
+      // erste Hälfte an (Default), zweite Hälfte ausdrücklich aus
+      const snap = b < blocks / 2 ? masterOn({ limiter: { active: true } }) : masterOn({ limiter: { active: false } });
+      const res = processor.process(new Map([['song', chunk]]), snap);
+      for (let i = 0; i < block; i++) out[b * block + i] = res[2 * i];
+    }
+    expect(L).toBeGreaterThan(0);
+    // Durchgehend um L verzögert – vor und nach dem Umschalten (kein Sprung um den Lookahead).
+    let maxErr = 0;
+    for (let f = L; f < frames; f++) maxErr = Math.max(maxErr, Math.abs(out[f] - src[f - L]));
+    expect(maxErr).toBeLessThan(1e-6);
+    // Größter Schritt zwischen Nachbar-Samples bleibt im Bereich des Sinus (kein Klick).
+    let maxStep = 0;
+    for (let f = L + 1; f < frames; f++) maxStep = Math.max(maxStep, Math.abs(out[f] - out[f - 1]));
+    expect(maxStep).toBeLessThan(0.1 * 2 * Math.PI * 220 / SR * 1.01);
+    expect(processor.lastReport.limiter).toBeUndefined();
+  });
+});
