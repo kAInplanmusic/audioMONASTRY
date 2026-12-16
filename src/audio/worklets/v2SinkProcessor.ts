@@ -62,6 +62,7 @@ import { StemCaptureRing } from '../../core/capture/stemCaptureRing';
  * Datensätze (Gesamtreihenfolge Ring ↔ Port bleibt erhalten).
  */
 import { V2SinkEngine } from '../../core/audio/live/V2SinkEngine';
+import { instantiateRubberBand } from '../../core/audio/live/rubberBandKeyLock';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import type { V2SampleTriggerOptions, V2SinkMessage } from '../../core/audio/live/V2SinkEngine';
 import { V2SampleClock, type V2ScheduledStep } from '../../core/audio/live/V2SampleClock';
@@ -567,6 +568,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (typeof msg.rate !== 'number') break;
           if (typeof msg.deck === 'number') this.engine.setDeckRate(msg.deck, msg.rate);
           else if (msg.channel) this.engine.setSampleRate(msg.channel, msg.rate);
+          break;
+        case 'keylock-wasm':
+          // F2: Rubber Band hier (Port-Handler) instanziieren, nie in process();
+          // Fehler → WSOLA-Rückfall bleibt aktiv.
+          if (msg.module instanceof WebAssembly.Module) {
+            void instantiateRubberBand(msg.module)
+              .then((rb) => this.engine.setKeyLockRubberBand(rb))
+              .catch((err) => console.warn('[v2SinkProcessor] Rubber Band nicht verfügbar, WSOLA bleibt:', err));
+          }
           break;
         case 'sample-keylock':
           if (typeof msg.deck === 'number') this.engine.setDeckKeyLock(msg.deck, msg.keyLock === true);
