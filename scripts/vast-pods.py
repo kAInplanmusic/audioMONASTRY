@@ -932,6 +932,36 @@ def snapshot_resume(args, policy, state_dir, state_path):
     return result
 
 
+def down_roles(state_dir, state_path, roles):
+    """Delete only the recorded primary/hedge instances of `roles` (lifecycle worker: idle, timeout).
+
+    Same ownership check and inventory confirmation as the full `down`; other
+    roles, the snapshot flag and runtime.env stay untouched (the app's pod
+    health takes a deleted role out of rotation).
+    """
+    state = json.loads(state_path.read_text()) if state_path.exists() else {'instances': {}}
+    items = [(kind, role, state.get(kind, {})[role]) for kind in ('instances', 'hedges')
+             for role in sorted(roles) if role in state.get(kind, {})]
+    live = {str(x['id']): x for x in instances()}
+    for _, _, item in items:
+        current = live.get(str(item['id']))
+        if current:
+            if current.get('label') != item['label'] or not item['label'].startswith(PREFIX):
+                raise RuntimeError('Instance ownership mismatch; refusing deletion')
+            try:
+                destroy(item['id'])
+            except RuntimeError:
+                pass  # inventory below is authoritative
+    remaining = {str(x['id']) for x in instances()}
+    if any(str(item['id']) in remaining for _, _, item in items):
+        raise RuntimeError('Vast deletion not confirmed')
+    for kind, role, _ in items:
+        state[kind].pop(role, None)
+    private_write(state_path, json.dumps(state))
+    print(json.dumps({'roleDown': sorted(roles), 'deleted': len(items)}), flush=True)
+    return 0
+
+
 def run(args):
     if args.command=='up' and getattr(args,'executor_only',False) and not os.environ.get('VAST_EXECUTOR_PROBE_FILE'):
         raise RuntimeError('Executor functional probe must be prepared before any rental')
@@ -949,6 +979,8 @@ def run(args):
     if args.command == 'down':
         if not args.yes:
             raise RuntimeError('--yes required')
+        if getattr(args, 'role', None):
+            return down_roles(state_dir, state_path, set(args.role))
         # Only IDs recorded by this deployment, never a provider-wide sweep.
         state = json.loads(state_path.read_text()) if state_path.exists() else {'instances': {}}
         live = {str(x['id']): x for x in instances()}
@@ -1258,6 +1290,7 @@ def main():
     p.add_argument('--images', type=Path)
     p.add_argument('--state-dir', type=Path, default=Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')))
     p.add_argument('--yes', action='store_true')
+    p.add_argument('--role', action='append', help='down only: delete just this role (repeatable)')
     args = p.parse_args()
     try:
         return run(args)
