@@ -116,7 +116,7 @@ for (const kind of ['event', 'fence'] as const) {
     const [ready] = await once(contributor, 'message');
     const frame = Math.max(JSON.parse(ready.toString()).frame, sent);
     const pcm = Buffer.alloc(960 * 6); for (let i = 0; i < pcm.length; i += 3) pcm.writeIntLE(100000, i, 3);
-    for (let i = 0; i < 40; i++) contributor.send(encodeBackendMainInput(i, frame + 4800 + i * 960, pcm));
+    for (let i = 0; i < 40; i++) contributor.send(encodeBackendMainInput(i, frame + 96000 + i * 960, pcm));
     const deadline = Date.now() + 4000;
     while (revokedAtBlock < 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 2));
     expect(revokedAtBlock).toBe(1);
