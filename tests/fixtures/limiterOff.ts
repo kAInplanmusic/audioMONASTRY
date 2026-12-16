@@ -12,7 +12,7 @@ import type { BackendMainProcessors, ProcessorSnapshot } from '../../server/back
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 
 /** Snapshot mit ausdrücklich ausgeschaltetem Limiter, sonst unverändert. */
-function limiterOff(snapshot: ProcessorSnapshot = {}): ProcessorSnapshot {
+export function limiterOff(snapshot: ProcessorSnapshot = {}): ProcessorSnapshot {
   const master = snapshot.master;
   const parameters = master?.active ? { ...rec(master.parameters), limiter: { ...rec(rec(master.parameters).limiter), active: false } } : { limiter: { active: false } };
   return { ...snapshot, master: { active: true, parameters, epoch: master ? `${master.epoch}:limiter-off` : 'limiter-off' } };
