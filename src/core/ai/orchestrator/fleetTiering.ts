@@ -1,9 +1,10 @@
 /**
  * audioMONASTRY · Tiering je Vast-Rolle (Betreiber 2026-12-15, SSOT Kap. 1 Punkt 6)
  * ==================================================================================
- * Während die App im Standby läuft, darf eine Rolle auf Abruf gestartet werden
- * statt dauerhaft gemietet – aber nur, wenn sie nachweislich in unter 30 s bereit
- * ist. Alle anderen Rollen bleiben an. Eine unbekannte Bereitzeit (heute für alle
+ * Betreiber 2026-12-16 (präzisiert): Alle Rollen bleiben provisioniert. Eine generierende
+ * Rolle darf im Standby der App gestoppt gehalten werden (Instanz gestoppt, nicht gelöscht)
+ * und bei Bedarf wieder hochfahren – aber nur, wenn sie aus diesem gestoppten Zustand
+ * nachweislich in höchstens 60 s (Ziel 30–60 s) bereit ist. Alle anderen Rollen bleiben an. Eine unbekannte Bereitzeit (heute für alle
  * acht Rollen, Phase 1 misst sie) gilt als zu langsam: always-on.
  *
  * Nur Entscheidungslogik, keine Starts. Quelle der Werte:
@@ -13,8 +14,8 @@ import podFleet from '../../../../deploy/gpu/pod-fleet.json';
 
 export type FleetStartMode = 'on-demand' | 'always-on';
 
-/** Höchste gemessene Bereitzeit (exklusiv), ab der Start-auf-Abruf erlaubt ist. */
-export const ON_DEMAND_MAX_READY_SECONDS = 30;
+/** Höchste gemessene Bereitzeit aus dem gestoppten Zustand (inklusiv) für Start auf Abruf. */
+export const ON_DEMAND_MAX_READY_SECONDS = 60;
 
 export interface RoleTiering {
   /** Gewünschter Modus aus der Flottenkonfiguration. */
@@ -31,12 +32,12 @@ export interface TieringDecision {
   reason: string;
 }
 
-/** Regel: Abruf nur bei gemessener Bereitzeit < 30 s; sonst und bei unbekannt always-on. */
+/** Regel: Abruf nur bei gemessener Bereitzeit ≤ 60 s; sonst und bei unbekannt always-on. */
 export function effectiveStartMode(tiering: RoleTiering): FleetStartMode {
   if (tiering.startMode !== 'on-demand') return 'always-on';
   const ready = tiering.measuredReadySeconds;
   if (ready === null || !Number.isFinite(ready) || ready < 0) return 'always-on';
-  return ready < ON_DEMAND_MAX_READY_SECONDS ? 'on-demand' : 'always-on';
+  return ready <= ON_DEMAND_MAX_READY_SECONDS ? 'on-demand' : 'always-on';
 }
 
 export function decideTiering(role: string, tiering: RoleTiering): TieringDecision {
@@ -45,8 +46,8 @@ export function decideTiering(role: string, tiering: RoleTiering): TieringDecisi
   let reason: string;
   if (tiering.startMode !== 'on-demand') reason = 'always-on konfiguriert';
   else if (ready === null || !Number.isFinite(ready) || ready < 0) reason = 'Bereitzeit unbekannt – always-on';
-  else if (effective === 'on-demand') reason = `Bereitzeit ${ready} s < ${ON_DEMAND_MAX_READY_SECONDS} s – Start auf Abruf`;
-  else reason = `Bereitzeit ${ready} s ≥ ${ON_DEMAND_MAX_READY_SECONDS} s – always-on`;
+  else if (effective === 'on-demand') reason = `Bereitzeit ${ready} s ≤ ${ON_DEMAND_MAX_READY_SECONDS} s – gestoppt halten, Start auf Abruf`;
+  else reason = `Bereitzeit ${ready} s > ${ON_DEMAND_MAX_READY_SECONDS} s – always-on`;
   return { role, configured: tiering.startMode, effective, measuredReadySeconds: ready ?? null, reason };
 }
 

@@ -1,6 +1,6 @@
 # TODO · audioMONASTRY
 
-**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-13, geprüft gegen `main` @ `d9e5de0`.
+**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-16 (Schnitt vor neuem Chat; zuletzt nachgeführt nach den Paketen vom 2026-12-16, Branch `claude/inspiring-goodall-6lors8` → `main`). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
 
 **Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
 nachdem `b1999ac` 188 offene Punkte ohne Erledigung gelöscht hatte. Jeder Punkt wurde gegen den Code
@@ -192,7 +192,7 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
-- [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – nur für Rollen mit Bereitzeit unter 30 s (in Phase 1 messen), alle anderen always-on. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.
+- [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – präzisiert 2026-12-16: alle Rollen bleiben provisioniert; eine generierende Rolle darf im Standby gestoppt gehalten werden, wenn sie aus dem gestoppten Zustand in höchstens 60 s (Ziel 30–60 s) bereit ist (in Phase 1 messen), sonst always-on. Regel `ON_DEMAND_MAX_READY_SECONDS = 60` (inklusiv) in `fleetTiering.ts`. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.
 - [ ] **[A] 4.3 Experiment studio ohne Dauerresidenz** (eigener Pod bleibt): Modellwechselzeit, SonicMaster-Isolation, Readiness-Vertrag; Pins unverändert.
 - [ ] **[A] 4.5 Idle je Rolle**, Kosten je Job, VRAM-/Auslastungsmonitoring.
 - [ ] **[A] 4.6 Mikro-Messung Host-RAM-Cache** (14-GB-Modell Pinned-RAM ↔ VRAM, 10 Wiederholungen). Erst danach 4.3 entscheiden.
@@ -299,7 +299,10 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 6. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
 7. Time-Stretch-Bibliothek für Key-Lock (z. B. Rubber Band: GPL/kommerziell, SoundTouch: LGPL) – Projekt ist rein privat/nicht-kommerziell (AGENTS.md 1.4); Auswahl nach Qualität.
 
-Entschieden am 2026-12-15 (Details in `SSOT.md` Kapitel 1): DJ-Kanal-EQ, Pad-Regler, Mastering-Kette (Backend), matched-Standard, Presets auf 12 Frequenzen, Vast-Tiering, Browser, TypeScript `strict` (bereits aktiv, bleibt an).
+Entschieden am 2026-12-15 (Details in `SSOT.md` Kapitel 1): DJ-Kanal-EQ, Pad-Regler, Mastering-Kette (Backend), matched-Standard, Presets auf 12 Frequenzen, Vast-Tiering, Browser, TypeScript `strict` (bereits aktiv, bleibt an), Master-Limiter −1 dBFS an (Main und Monitor).
+Entschieden am 2026-12-16: Vast-Tiering präzisiert (gestoppt halten nur bei Bereitzeit ≤ 60 s, sonst dauerhaft an); EQ-Rampentest bleibt auf RBJ (Agent-Entscheid im Auftrag des Betreibers, siehe `SSOT.md`).
+
+**Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 

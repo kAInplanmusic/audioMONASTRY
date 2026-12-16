@@ -166,11 +166,11 @@ describe('6 Fehlender Pod-Preis', () => {
 });
 
 describe('7 Tiering-Regel (nur Logik)', () => {
-  it('Abruf nur bei gemessener Bereitzeit < 30 s, sonst und bei unbekannt always-on', () => {
-    expect(ON_DEMAND_MAX_READY_SECONDS).toBe(30);
+  it('Abruf nur bei gemessener Bereitzeit ≤ 60 s, sonst und bei unbekannt always-on', () => {
+    expect(ON_DEMAND_MAX_READY_SECONDS).toBe(60);
     expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 12 })).toBe('on-demand');
-    expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 29.9 })).toBe('on-demand');
-    expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 30 })).toBe('always-on');
+    expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 60 })).toBe('on-demand');
+    expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 60.1 })).toBe('always-on');
     expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: null })).toBe('always-on');
     expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: Number.NaN })).toBe('always-on');
     expect(effectiveStartMode({ startMode: 'always-on', measuredReadySeconds: 5 })).toBe('always-on');
