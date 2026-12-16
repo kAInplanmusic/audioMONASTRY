@@ -105,7 +105,9 @@ it('Transport nimmt BMA2 an und gibt die zurückgeschobenen Werte aus; BMA3 wird
   await once(receiver, 'open');
   const contributor = new WebSocket(`${base}&role=contributor&plugin=synth`); contributor.on('error', () => {}); closers.push(() => contributor.terminate());
   const [ready] = await once(contributor, 'message');
-  const start = JSON.parse(ready.toString()).frame + 28800;
+  // 1 s Vorlauf (innerhalb maxAheadFrames = 2 s): unter Volllast der Suite kam das Paket bei 0,3 s
+  // gelegentlich erst nach dem Rendern dieses Blocks an und der Block war still.
+  const start = JSON.parse(ready.toString()).frame + 96000;
   const pcm = Buffer.alloc(9600 * 6); for (let i = 0; i < pcm.length; i += 3) pcm.writeIntLE(1048576, i, 3); // ×4 → 0,5
   contributor.send(encodeBackendMainInput(0, start, pcm, true));
   const deadline = Date.now() + 4000;
