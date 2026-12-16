@@ -180,7 +180,6 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Health-Check, Router-Abnahme/-Wiederaufnahme und Ersatz-Anforderung per Alarm stehen (`podHealthMonitor.ts`); die Anforderung muss der Lifecycle-Worker (3.1) tatsächlich in eine Neumiete umsetzen (App-Server mietet nie selbst). Retry beim Start (2.2) live auf Vast bestätigen.
-- [ ] **[B] 2.4 Hedge-Hosts** (`VAST_HEDGE_ROLES`) nach Phase-1-Daten entscheiden.
 - [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf** (Test-Gate): alle `/ready` + `/models` ok, echte Inferenz je Modell, Audio endlich und nicht leer, Zeiten und Kosten protokolliert, `down` bestätigt 0 Instanzen. Höchstens 28 min ab erster Buchung, unabhängiger Cleanup-Wächter.
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
@@ -205,7 +204,7 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] V4 Feature-Schnittstelle:** ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears in `/visual/features` ankommen, ist nicht belegt.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
 - [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.
-- [ ] **[B] vis-Effektliste mit dem Betreiber abstimmen.**
+- [ ] **[B] vis-Effektliste mit dem Betreiber abstimmen** (Liste und Verarbeitungsweg am 2026-12-16 an den Betreiber geschickt; Rückmeldung offen).
 
 ### Phase 5 – Produktionstest und Freigabe
 - [ ] **[A] Belastungstest** mit parallelen Anfragen, Ausfalltest (GPU fällt aus), Wiederanlauf nach vollständigem Löschen, Kosten des Testzyklus, 30-min-Idle-Löschung live (`scripts/hetzner/check-idle-shutdown.sh`). Erst danach `PRODUCTION_READY`; Schlüsseltausch erst, wenn das System vollständig steht.
@@ -285,7 +284,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 ## 9. Offene Entscheidungen für den Betreiber
 
 1. ~~Guthaben~~ entschieden 2026-12-16: 10–20 $ reichen (Flotte < 1 $/h); bei 14,72 $ vorerst nicht aufladen.
-2. Hedge-Hosts im Betrieb aktivieren (nach Phase-1-Daten)?
+2. ~~Hedge-Hosts~~ vom Agenten im Auftrag des Betreibers entschieden 2026-12-16: standardmäßig **aus** (eine Ersatzinstanz je Rolle verdoppelt die Kosten; bei Ausfall mietet der Worker nach). Nur wieder prüfen, wenn Phase 1 zeigt, dass eine live-kritische Rolle länger als ca. 5 min bis bereit braucht.
 3. ~~Messort~~ entschieden 2026-12-16: Hetzner-Messserver (0.6).
 4. ~~Vast-Key~~ entschieden 2026-12-16: eigener Lifecycle-Worker mietet bei Ausfall selbst nach (siehe 3.1).
 5. ~~vis~~ entschieden 2026-12-16: Renderer im Pod (V3, 3.4 verdrahten, V1 messen).
