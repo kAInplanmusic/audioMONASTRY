@@ -3,13 +3,13 @@
  * FLEET-P1-012 · Auto-Stop mit Snapshot – Signalpfad (Betreiber 2026-12-16).
  *
  * Die App hält keinen Vast-Schlüssel und ruft die Vast-API nie auf. Der Auto-Stop
- * schreibt den Session-Checkpoint und vermerkt danach nur einen Abbauwunsch
- * (`teardownWanted`) im Flottenstatus. Löschen nach der Nutzung macht allein
+ * schreibt nur den Session-Checkpoint (kein eigener Abbauwunsch, keine
+ * Doppelzuständigkeit). Löschen nach der Nutzung macht allein
  * `scripts/fleet-idle-teardown.py`, Stoppen on-demand-Rollen während der Nutzung
  * `scripts/vast-lifecycle-worker.py`. Die App erfährt das Ende über `/ready`
  * (`reconcileIdlePods`) und setzt dann lokal `off` und 0,00 €/h.
  *
- * Geprüft: Karenz + Abbruch bei Rückkehr, Checkpoint vor dem Signal, kein
+ * Geprüft: Karenz + Abbruch bei Rückkehr, Checkpoint, kein
  * einziger Vast-Aufruf, Idempotenz, Checkpoint-Fehlerpfad (Retry, Alarm),
  * Dry-run, Schalter, Idle-Timer ohne Jobs, Abgleich über /ready.
  */
@@ -108,7 +108,6 @@ function wireHooks(checkpoint: () => Promise<CheckpointProof> = okCheckpoint): v
 /** Jeder Aufruf außer den Pod-Endpunkten wäre ein Steuerebenen-Aufruf. */
 const controlPlaneCalls = () => calls.filter((c) => !/^https:\/\/pod\d\.example\//.test(c.url) || c.method === 'DELETE' || c.method === 'PUT');
 const lastAutostop = () => (fleetStatus().autostop as { lastReport: Record<string, unknown> | null }).lastReport;
-const teardownWanted = () => (fleetStatus().autostop as { teardownWanted: { reason: string } | null }).teardownWanted;
 const sleepMs = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', () => {
@@ -141,7 +140,7 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     expect(POD_NAME_PREFIX).toBe(fleet.namePrefix);
   });
 
-  it('letzter Nutzer geht → Karenz → Checkpoint, dann Abbauwunsch; kein Vast-Aufruf; /ready-Abgleich → 0,00 €/h', async () => {
+  it('letzter Nutzer geht → Karenz → nur Checkpoint; kein Vast-Aufruf; /ready-Abgleich → 0,00 €/h', async () => {
     podsMode();
     wireHooks();
     await onStudioPresence(1);
@@ -150,14 +149,12 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     expect(before.costMeter.running).toBe(true);
 
     onStudioPresence(0);
-    expect(teardownWanted()).toBeNull(); // Karenz läuft noch
     await vi.waitFor(() => expect(lastAutostop()).not.toBeNull(), { timeout: 2000 });
 
     const report = lastAutostop() as Record<string, unknown>;
-    expect(report).toMatchObject({ reason: 'presence-grace', ok: true, aborted: null, dryRun: false, teardownSignalled: true, alarm: false });
-    expect(report.steps).toEqual(['checkpoint', 'signal']);
+    expect(report).toMatchObject({ reason: 'presence-grace', ok: true, aborted: null, dryRun: false, alarm: false });
+    expect(report.steps).toEqual(['checkpoint']);
     expect(order[0]).toBe('checkpoint');
-    expect(teardownWanted()).toMatchObject({ reason: 'presence-grace' });
     expect(controlPlaneCalls()).toEqual([]);
 
     // Die App beendet nichts selbst: der Zustand bleibt, bis /ready nicht mehr antwortet.
@@ -177,7 +174,7 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     expect(controlPlaneCalls()).toEqual([]);
   });
 
-  it('Rückkehr innerhalb der Karenz bricht ab: kein Checkpoint, kein Abbauwunsch', async () => {
+  it('Rückkehr innerhalb der Karenz bricht ab: kein Checkpoint', async () => {
     podsMode();
     process.env.AI_FLEET_AUTOSTOP_GRACE_MS = '60';
     wireHooks();
@@ -187,7 +184,6 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     await onStudioPresence(1);
     await sleepMs(120);
     expect(order).not.toContain('checkpoint');
-    expect(teardownWanted()).toBeNull();
     expect(lastAutostop()).toBeNull();
     expect(logs.some((l) => l.msg === 'brain keep-warm: rejoin within grace, sleep cancelled')).toBe(true);
   });
@@ -202,17 +198,7 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     await onStudioPresence(1);
     onStudioPresence(0);
     await vi.waitFor(() => expect(lastAutostop()).not.toBeNull(), { timeout: 2000 });
-    expect(lastAutostop()).toMatchObject({ aborted: 'rejoined', ok: true, steps: ['checkpoint'], teardownSignalled: false });
-    expect(teardownWanted()).toBeNull();
-  });
-
-  it('Rückkehr nach dem Signal hebt den Abbauwunsch auf', async () => {
-    podsMode();
-    wireHooks();
-    await runFleetAutostop('manual');
-    expect(teardownWanted()).not.toBeNull();
-    await onStudioPresence(1);
-    expect(teardownWanted()).toBeNull();
+    expect(lastAutostop()).toMatchObject({ aborted: 'rejoined', ok: true, steps: ['checkpoint'] });
   });
 
   it('idempotent: parallele Aufrufe teilen den Lauf', async () => {
@@ -222,11 +208,11 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     expect(a).toBe(b);
     expect((await a).ok).toBe(true);
     expect(order.filter((o) => o === 'checkpoint')).toHaveLength(1);
-    expect((await runFleetAutostop('manual'))).toMatchObject({ ok: true, teardownSignalled: true, alarm: false });
+    expect((await runFleetAutostop('manual'))).toMatchObject({ ok: true, alarm: false });
     expect(controlPlaneCalls()).toEqual([]);
   });
 
-  it('Checkpoint scheitert → Retry + Alarm, Abbauwunsch trotzdem (Pods halten keinen Session-Zustand)', async () => {
+  it('Checkpoint scheitert → Retry + Alarm, Lauf endet ok (Pods halten keinen Session-Zustand)', async () => {
     podsMode();
     let attempts = 0;
     wireHooks(async () => {
@@ -240,19 +226,17 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     expect(report.alarm).toBe(true);
     expect(alarms[0].message).toMatch(/Checkpoint/);
     expect(errorLines.some((l) => l.includes('[fleet-autostop] ALARM'))).toBe(true);
-    expect(report.steps).toEqual(['checkpoint', 'signal']);
-    expect(report.teardownSignalled).toBe(true);
+    expect(report.steps).toEqual(['checkpoint']);
   });
 
-  it('Dry-run: Checkpoint, aber kein Abbauwunsch; Zustand und Kosten unverändert', async () => {
+  it('Dry-run: Checkpoint; Zustand und Kosten unverändert', async () => {
     podsMode();
     process.env.AI_FLEET_AUTOSTOP_DRYRUN = '1';
     wireHooks();
     await onStudioPresence(1);
     onStudioPresence(0);
     await vi.waitFor(() => expect(lastAutostop()).not.toBeNull(), { timeout: 2000 });
-    expect(lastAutostop()).toMatchObject({ dryRun: true, ok: true, steps: ['checkpoint', 'signal'], teardownSignalled: false });
-    expect(teardownWanted()).toBeNull();
+    expect(lastAutostop()).toMatchObject({ dryRun: true, ok: true, steps: ['checkpoint'] });
     expect((fleetStatus().autostop as { runningPods: number }).runningPods).toBe(POD_ROLE_IDS.length);
   });
 
@@ -264,29 +248,27 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     await onStudioPresence(1);
     onStudioPresence(0);
     await sleepMs(80);
-    expect(teardownWanted()).toBeNull();
     expect(controlPlaneCalls()).toEqual([]);
     const sleep = await sleepFleet();
     expect(sleep.roles[0].error).toMatch(/AI_FLEET_AUTOSTOP=0/);
   });
 
-  it('Kill-Switch und AI aus sperren nur das Starten – der Abbauwunsch läuft', async () => {
+  it('Kill-Switch und AI aus sperren nur das Starten – der Checkpoint läuft', async () => {
     podsMode();
     wireHooks();
     setPodWakeKillSwitch(() => true);
     setAiOperatingMode('off');
     const report = await runFleetAutostop('manual');
-    expect(report).toMatchObject({ ok: true, teardownSignalled: true });
+    expect(report).toMatchObject({ ok: true });
   });
 
-  it('Idle-Timer: Pods durch Auftrag gestartet, niemand im Studio → nach dem Idle-Fenster Abbauwunsch', async () => {
+  it('Idle-Timer: Pods durch Auftrag gestartet, niemand im Studio → nach dem Idle-Fenster Checkpoint', async () => {
     podsMode();
     process.env.AI_FLEET_AUTOSTOP_IDLE_MS = '40';
     wireHooks();
     await new VastProvider('voiceGen').run('tts', 'qwen3-tts-17b', { text: 'hallo' });
-    expect(teardownWanted()).toBeNull();
     await vi.waitFor(() => expect(lastAutostop()).not.toBeNull(), { timeout: 3000 });
-    expect(lastAutostop()).toMatchObject({ reason: 'idle-no-jobs', ok: true, teardownSignalled: true });
+    expect(lastAutostop()).toMatchObject({ reason: 'idle-no-jobs', ok: true });
     expect(order[0]).toBe('checkpoint');
     expect(controlPlaneCalls()).toEqual([]);
   });
@@ -298,7 +280,6 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     await onStudioPresence(1);
     await new VastProvider('voiceGen').run('tts', 'qwen3-tts-17b', { text: 'hallo' });
     await sleepMs(100);
-    expect(teardownWanted()).toBeNull();
     expect(lastAutostop()).toBeNull();
   });
 
@@ -306,7 +287,7 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     podsMode();
     wireHooks();
     const report = await sleepFleet();
-    expect(report.autostop).toMatchObject({ reason: 'sleep-fleet', ok: true, teardownSignalled: true });
+    expect(report.autostop).toMatchObject({ reason: 'sleep-fleet', ok: true });
     expect(controlPlaneCalls()).toEqual([]);
   });
 });

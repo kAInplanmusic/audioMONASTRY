@@ -25,7 +25,8 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
     -> `gpu-pods.py stop --yes --role R` (gestoppt, nicht gelöscht). Bedarf
     (Auftrag läuft/wartet, Pod-Zustand `starting` oder App-Weckwunsch `wakeWanted`)
     -> `resume --yes --role R`. Die App ruft Vast nie selbst auf; ihr "AI on" prüft das
-    Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`).
+    Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`, mit eigenem
+    Geheimnis `AI_FLEET_WORKER_SECRET` im Header `x-fleet-worker-secret`).
     Unbekannte Aktivität = kein Stopp; always-on-Rollen bleiben provisioniert.
   * App-Leerlauf (`idle`/`unknown`): der Worker stoppt und startet nichts. Das
     Gesamt-Löschen auf 0 EUR macht allein `fleet-idle-teardown.py` (`down` der
@@ -210,7 +211,12 @@ def post_credit(app_url: str, token: str, credit, timeout=15) -> None:
     Vast-Schlüssel; "AI on" prüft nur diesen Bericht (fail-closed bei fehlendem/veraltetem)."""
     if credit is None:
         return
-    headers = {'Content-Type': 'application/json', **({'x-studio-token': token} if token else {})}
+    secret = os.environ.get('AI_FLEET_WORKER_SECRET', '')
+    if not secret:  # ohne eigenes Worker-Geheimnis lehnt die App ohnehin ab (fail-closed)
+        print('[worker] AI_FLEET_WORKER_SECRET fehlt: Guthabenbericht nicht gesendet', file=sys.stderr, flush=True)
+        return
+    headers = {'Content-Type': 'application/json', 'x-fleet-worker-secret': secret,
+               **({'x-studio-token': token} if token else {})}
     req = urllib.request.Request(app_url.rstrip('/') + '/api/ai/fleet/worker-report', method='POST',
                                  data=json.dumps({'creditUsd': credit}).encode(), headers=headers)
     try:

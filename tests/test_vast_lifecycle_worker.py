@@ -140,16 +140,23 @@ class CreditReportTests(unittest.TestCase):
         def fake_urlopen(req, timeout=15):
             sent.append((req.full_url, req.get_method(), json.loads(req.data), req.headers))
             return Resp()
-        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=fake_urlopen):
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=fake_urlopen), \
+                unittest.mock.patch.dict(w.os.environ, {'AI_FLEET_WORKER_SECRET': ''}):
+            w.post_credit('https://app.example/', 'tok', 3.0)  # ohne Worker-Geheimnis: nichts senden
+        self.assertEqual(sent, [])
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=fake_urlopen), \
+                unittest.mock.patch.dict(w.os.environ, {'AI_FLEET_WORKER_SECRET': 's' * 40}):
             w.post_credit('https://app.example/', 'tok', None)
             w.post_credit('https://app.example/', 'tok', 12.0)
         self.assertEqual(len(sent), 1)
         url, method, body, headers = sent[0]
         self.assertEqual((url, method, body), ('https://app.example/api/ai/fleet/worker-report', 'POST', {'creditUsd': 12.0}))
         self.assertEqual(headers.get('X-studio-token'), 'tok')
+        self.assertEqual(headers.get('X-fleet-worker-secret'), 's' * 40)
 
     def test_post_credit_failure_never_raises(self):
-        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=OSError('down')):
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=OSError('down')), \
+                unittest.mock.patch.dict(w.os.environ, {'AI_FLEET_WORKER_SECRET': 's' * 40}):
             w.post_credit('https://app.example', '', 1.0)
 
 

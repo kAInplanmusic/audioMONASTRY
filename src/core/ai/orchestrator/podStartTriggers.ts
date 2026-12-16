@@ -339,12 +339,12 @@ async function triggerPodStart(
     const message = SIMULATION_BLOCK_MESSAGE;
     return remember({ trigger, reason, mode: 'pods', blocked: 'simulation', message, pods: pods.map((pod) => ({ pod, state: 'blocked', block: 'simulation', startRequested: false, message })) });
   }
-  // FLEET-P1-012: Ein Trigger (Praesenz, Plugin, Auftrag) zaehlt als Aktivitaet -
-  // fuer ALLE Pods des Triggers, nicht nur wenn alle schon bereit sind. Vorher stand
-  // das nur im Fastpath: sind einige Pods pending, bekamen die bereits bereiten keine
-  // Aktivitaet und der Sweeper konnte sie waehrend einer laufenden Nutzung stoppen.
-  for (const pod of pods) markPodActivity(pod);
+  // Betreiber 2026-12-16: Rollenaktivitaet (`lastActivityAt`, Grundlage des Worker-
+  // Leerlaufstopps) zaehlt nur echte Auftraege und Weckwuensche JE ROLLE. Ein Trigger
+  // bucht deshalb nur die Pods, fuer die er wirklich einen Weckwunsch erzeugt (nicht
+  // bereit); bereite Pods gelten durch Praesenz allein nicht als benutzt.
   const pending = pods.filter((pod) => rt(pod).state !== 'ready');
+  for (const pod of pending) markPodActivity(pod);
   if (pending.length === 0) {
     return { trigger, reason, mode: 'pods', blocked: null, pods: pods.map((pod) => ({ pod, state: 'ready', block: null, startRequested: rt(pod).startRequested })) };
   }
@@ -515,16 +515,13 @@ setJobFinishedHook((pod) => markPodActivity(pod));
 let studioSessionActive = false;
 
 /**
- * Praesenzmeldung aus dem Realtime-Hub: Session-Zustand fuehren UND die bereiten Pods
- * als aktiv buchen. Ohne das zweite haelt der Sweeper die Flotte fuer untaetig, weil
- * Praesenz nur beim ersten Join als Aktivitaet zaehlte.
+ * Praesenzmeldung aus dem Realtime-Hub: nur Session-Zustand fuehren. Betreiber
+ * 2026-12-16: Anwesenheit ist App-Aktivitaet (`/api/idle-signal`), keine Rollen-
+ * aktivitaet – sie frischt `lastActivityAt` der Pods NICHT auf, sonst stoppt der
+ * Lifecycle-Worker on-demand-Rollen waehrend einer Session nie.
  */
 export function noteStudioPresence(members: number): void {
   studioSessionActive = members > 0;
-  if (members <= 0) return;
-  for (const pod of POD_ROLE_IDS) {
-    if (rt(pod).state === 'ready') markPodActivity(pod);
-  }
 }
 
 /**

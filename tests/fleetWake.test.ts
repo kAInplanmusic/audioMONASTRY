@@ -4,7 +4,7 @@ import { __resetFleetWakeState, fleetStatus, sessionWakeRoles, sleepFleet, wakeF
 import { __resetAiGate, setAiOperatingMode } from '../src/core/ai/aiGate';
 import { resetBudgetLimits, setBudgetLimits } from '../src/config/aiInfrastructure';
 import { POD_ROLE_IDS } from '../src/core/ai/orchestrator/podRouting';
-import { onSessionStartPods } from '../src/core/ai/orchestrator/podStartTriggers';
+import { ensurePodForJob, noteStudioPresence, onSessionStartPods } from '../src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from '../src/core/ai/orchestrator/fleetAutostop';
 
 const existingRoles = ['brain', 'ears', 'voiceGen', 'music', 'orchestrator'];
@@ -92,12 +92,11 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     const [first, second] = await Promise.all([wakeFleet(), wakeFleet()]);
     expect(first).toBe(second); expect(calls).toHaveLength(existingRoles.length);
   });
-  it('native sleep writes the checkpoint and only signals teardown – no Vast call, even when AI is off', async () => {
+  it('native sleep writes the checkpoint and leaves deletion to fleet-idle-teardown – no Vast call, even when AI is off', async () => {
     configureFleet(); setAiOperatingMode('off');
     const report = await sleepFleet();
     expect(report.ok).toBe(true);
-    expect(report.autostop?.steps).toEqual(['checkpoint', 'signal']);
-    expect(report.autostop?.teardownSignalled).toBe(true);
+    expect(report.autostop?.steps).toEqual(['checkpoint']);
     expect(calls).toEqual([]);
   });
   it('an unavailable role sets a wake signal for the lifecycle worker and fails cleanly after the ready timeout', async () => {
@@ -123,6 +122,19 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     const report = await pending;
     expect(report.pods.every(pod => pod.state === 'ready')).toBe(true);
     expect((fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods.every(pod => !pod.wakeWanted)).toBe(true);
+  });
+  it('presence never refreshes role activity; only real jobs per role do', async () => {
+    configureFleet();
+    await onSessionStartPods(); // alle bereit beim ersten Probe: kein Weckwunsch, keine Rollenaktivität
+    const act = () => Object.fromEntries((fleetStatus().podStartTriggers as { pods: Array<{ pod: string; lastActivityAt: number | null }> }).pods.map(p => [p.pod, p.lastActivityAt]));
+    const before = act();
+    noteStudioPresence(3);
+    expect(act()).toEqual(before);
+    await ensurePodForJob('voice', 'tts' as never);
+    const after = act();
+    expect(after.voice).not.toBeNull();
+    expect(after.voice).not.toBe(before.voice);
+    for (const pod of POD_ROLE_IDS.filter(p => p !== 'voice')) expect(after[pod]).toBe(before[pod]);
   });
   it('status inspection is read-only and reports the runtime credential independently of legacy endpoint IDs', () => {
     configureFleet();
