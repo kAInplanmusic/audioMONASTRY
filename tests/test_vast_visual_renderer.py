@@ -178,6 +178,20 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaises(vr.ConfigError):
             vr.validate_config({'layerRoles': 'yes'})
 
+    def test_autopilot_and_track_are_validated_and_forwarded(self):
+        cfg = vr.validate_config({})
+        self.assertTrue(cfg['autopilot'])
+        self.assertIsNone(cfg['track'])
+        self.assertFalse(vr.validate_config({'autopilot': False})['autopilot'])
+        track = vr.validate_config({'track': {'artist': ' A\x00B ', 'title': 'T' * 500, 'key': '8A',
+                                              'logoSrc': 'https://example.test/l.png', 'extra': 1}})['track']
+        self.assertEqual({'artist': 'A B', 'title': 'T' * 120, 'key': '8A', 'logoSrc': 'https://example.test/l.png'}, track)
+        self.assertIsNone(vr.validate_config({'track': {'artist': '   '}})['track'])
+        for bad in ({'autopilot': 'yes'}, {'track': 'x'}, {'track': {'artist': 5}},
+                    {'track': {'logoSrc': 'http://example.test/l.png'}}, {'track': {'logoSrc': 3}}):
+            with self.assertRaises(vr.ConfigError):
+                vr.validate_config(bad)
+
     def test_phase_macros_come_from_the_shared_table_and_validate(self):
         self.assertEqual(['build', 'trance', 'peak', 'release'], list(vr.PHASES))
         for phase in vr.PHASES.values():

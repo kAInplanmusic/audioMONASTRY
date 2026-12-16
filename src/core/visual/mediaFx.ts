@@ -24,11 +24,22 @@ import type { AudioFeatures, VisualParams, VisualPreset } from './types';
 export interface MediaFxRenderer {
   kind: 'webgl2' | 'webgl';
   /** `picks` = die 25 Medien-Effekte (siehe effects/registry.ts); leer = nur die Basisstufe. */
-  render(preset: VisualPreset, params: VisualParams, features: AudioFeatures, timeS: number, scene: VisualSceneFrame | null, picks?: readonly EffectPick[], seed?: number): void;
+  render(preset: VisualPreset, params: VisualParams, features: AudioFeatures, timeS: number, scene: VisualSceneFrame | null, picks?: readonly EffectPick[], seed?: number, extras?: MediaFxExtras): void;
+  /** V8.6: Text-/Logo-Textur (RGBA-Canvas) setzen oder entfernen; nur bei Inhaltswechsel aufrufen, nicht pro Frame. */
+  setOverlay(source: TexImageSource | null): void;
   /** Effekt-IDs, deren Shader auf dieser GPU kompilieren (Diagnose/Tests). */
   compiledEffects(): string[];
   resize(width: number, height: number): void;
   dispose(): void;
+}
+
+/** V8-Zusätze je Frame (alle optional; ohne sie verhält sich die Stufe wie zuvor). */
+export interface MediaFxExtras {
+  /** V8.5: Palettenfarbe, in die das Medium leicht getönt wird (RGB 0..1) und wie stark (0 = aus). */
+  tint?: readonly [number, number, number];
+  tintAmount?: number;
+  /** V8.6: Deckkraft der Text-/Logo-Ebene (0 = nicht zeichnen). */
+  overlayOpacity?: number;
 }
 
 const VERTEX = `attribute vec2 a_pos;
@@ -42,7 +53,10 @@ const FRAGMENT = `precision highp float;
 varying vec2 v_uv;
 uniform sampler2D u_a;
 uniform sampler2D u_b;
-uniform float u_mix;
+uniform float u_topOp;
+uniform float u_blend;
+uniform vec3 u_tint;
+uniform float u_tintAmt;
 uniform float u_hasA;
 uniform float u_fadeIn;
 uniform vec2 u_spanA;
@@ -72,6 +86,16 @@ vec3 hueRotate(vec3 color, float angle) {
     0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s
   );
   return clamp(color * m, 0.0, 1.0);
+}
+
+// V8.2 Mischmodi (Basis b, obere Ebene a); gleiche Formeln wie blendChannel in layerBlend.ts.
+vec3 blendMode(vec3 b, vec3 a, float mode) {
+  if (mode < 0.5) return a;
+  if (mode < 1.5) return min(b + a, 1.0);
+  if (mode < 2.5) return 1.0 - (1.0 - b) * (1.0 - a);
+  if (mode < 3.5) return b * a;
+  if (mode < 4.5) return abs(b - a);
+  return mix(2.0 * b * a, 1.0 - 2.0 * (1.0 - b) * (1.0 - a), step(0.5, b));
 }
 
 vec3 media(sampler2D tex, vec2 span, vec2 p) {
@@ -119,16 +143,27 @@ void main() {
   vec3 col = b;
   if (u_hasA > 0.5) {
     vec3 a = grade(u_a, vec2(u_spanA.x / aspect, u_spanA.y), p);
-    col = mix(a, b, clamp(u_mix, 0.0, 1.0));
+    col = mix(b, blendMode(b, a, u_blend), clamp(u_topOp, 0.0, 1.0));
   }
   col = hueRotate(col, u_hue);
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, u_tint * (0.3 + 1.2 * lum), u_tintAmt);
   col = (col - 0.5) * u_contrast + 0.5;
   col *= u_bright * u_fadeIn;
   col *= mix(0.7, 1.0, smoothstep(1.2, 0.2, length(v_uv - 0.5) * 1.6));
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
 
-const UNIFORMS = ['u_a', 'u_b', 'u_mix', 'u_hasA', 'u_fadeIn', 'u_spanA', 'u_spanB', 'u_res', 'u_time', 'u_zoom',
+const OVERLAY_FRAGMENT = `precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform float u_opacity;
+void main() {
+  vec4 t = texture2D(u_tex, v_uv);
+  gl_FragColor = vec4(t.rgb, t.a * u_opacity);
+}`;
+
+const UNIFORMS = ['u_a', 'u_b', 'u_topOp', 'u_blend', 'u_tint', 'u_tintAmt', 'u_hasA', 'u_fadeIn', 'u_spanA', 'u_spanB', 'u_res', 'u_time', 'u_zoom',
   'u_rot', 'u_hue', 'u_bright', 'u_contrast', 'u_glow', 'u_split', 'u_glitch', 'u_warp', 'u_sym', 'u_kaleido'] as const;
 
 /** Reine Abbildung Klang → Effektstärken (ohne GPU testbar). */
@@ -212,6 +247,29 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
   let height = canvas.height;
   const chain: EffectChain | null = createEffectChain(ctx, width, height);
 
+  // V8.6: kleines Programm für die Text-/Logo-Ebene (eine Textur, Alpha-Blending).
+  let overlayReady = false;
+  const overlayTex = makeTexture();
+  const ovVs = compile(ctx.VERTEX_SHADER, VERTEX);
+  const ovFs = compile(ctx.FRAGMENT_SHADER, OVERLAY_FRAGMENT);
+  let overlay: WebGLProgram | null = ctx.createProgram();
+  const overlayLoc: { tex: WebGLUniformLocation | null; opacity: WebGLUniformLocation | null } = { tex: null, opacity: null };
+  if (overlay && ovVs && ovFs) {
+    ctx.attachShader(overlay, ovVs);
+    ctx.attachShader(overlay, ovFs);
+    ctx.bindAttribLocation(overlay, 0, 'a_pos');
+    ctx.linkProgram(overlay);
+    if (ctx.getProgramParameter(overlay, ctx.LINK_STATUS)) {
+      overlayLoc.tex = ctx.getUniformLocation(overlay, 'u_tex');
+      overlayLoc.opacity = ctx.getUniformLocation(overlay, 'u_opacity');
+    } else {
+      overlay = null;
+    }
+  } else {
+    overlay = null;
+  }
+  ctx.useProgram(program);
+
   const isVideo = (s: TexImageSource): boolean => typeof HTMLVideoElement !== 'undefined' && s instanceof HTMLVideoElement;
   const upload = (tex: WebGLTexture | null, unit: number, source: TexImageSource): boolean => {
     const [mw, mh] = mediaSize(source);
@@ -240,7 +298,21 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
     compiledEffects() {
       return chain ? chain.compiled() : [];
     },
-    render(preset, params, features, timeS, scene, picks = [], seed = 0) {
+    setOverlay(source) {
+      overlayReady = false;
+      if (!source || !overlay || !overlayTex) return;
+      try {
+        ctx.activeTexture(ctx.TEXTURE2);
+        ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
+        ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL, true);
+        ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+        ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA, ctx.RGBA, ctx.UNSIGNED_BYTE, source);
+        overlayReady = true;
+      } catch {
+        overlayReady = false;
+      }
+    },
+    render(preset, params, features, timeS, scene, picks = [], seed = 0, extras) {
       const v = mediaFxValues(preset, params, features, timeS);
       const useChain = !!chain && picks.length > 0;
       ctx.useProgram(program);
@@ -263,7 +335,8 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
 
       let ready = false;
       let hasA = 0;
-      let mix = 1;
+      let topOp = 0;
+      let blend = 0;
       let fadeIn = 1;
       let spanA: [number, number] = [1, 1];
       let spanB: [number, number] = [1, 1];
@@ -280,7 +353,9 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
             if ((isVideo(previous) || uploadedA !== previous) && upload(textureA, ctx.TEXTURE0, previous)) uploadedA = previous;
             if (uploadedA === previous) {
               hasA = 1;
-              mix = fade;
+              // V8.2: ohne Vorgabe gilt der normale Crossfade (obere Ebene = 1 − Überblendfortschritt).
+              topOp = typeof scene?.topOpacity === 'number' && Number.isFinite(scene.topOpacity) ? Math.max(0, Math.min(1, scene.topOpacity)) : 1 - fade;
+              blend = typeof scene?.blend === 'number' && Number.isFinite(scene.blend) ? Math.max(0, Math.min(5, Math.round(scene.blend))) : 0;
               const [pw, ph] = mediaSize(previous);
               spanA = sceneCoverSpan(width, height, pw, ph);
             }
@@ -290,7 +365,11 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
         }
       }
       ctx.uniform1f(u.u_hasA, hasA);
-      ctx.uniform1f(u.u_mix, mix);
+      ctx.uniform1f(u.u_topOp, topOp);
+      ctx.uniform1f(u.u_blend, blend);
+      const tint = extras?.tint;
+      ctx.uniform3f(u.u_tint, tint?.[0] ?? 0, tint?.[1] ?? 0, tint?.[2] ?? 0);
+      ctx.uniform1f(u.u_tintAmt, tint ? Math.max(0, Math.min(0.5, extras?.tintAmount ?? 0)) : 0);
       ctx.uniform1f(u.u_fadeIn, ready ? fadeIn : 0);
       ctx.uniform2f(u.u_spanA, spanA[0], spanA[1]);
       ctx.uniform2f(u.u_spanB, spanB[0], spanB[1]);
@@ -303,7 +382,23 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
       ctx.drawArrays(ctx.TRIANGLES, 0, 3);
       if (useChain) {
         const colors = preset.palette.colors;
-        chain!.run(picks, { timeS, width, height, features, palette: colors.slice(0, 4), seed });
+        chain!.run(picks, { timeS, width, height, features, palette: colors.length > 4 ? colors.slice(0, 4) : colors, seed });
+      }
+      // V8.6: Text-/Logo-Ebene zuletzt, über alles, mit Alpha-Blending (kein Eingang in den Effekt-Verlauf).
+      const ov = extras?.overlayOpacity ?? 0;
+      if (ov > 0.002 && overlayReady && overlay) {
+        ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
+        ctx.viewport(0, 0, width, height);
+        ctx.useProgram(overlay);
+        ctx.activeTexture(ctx.TEXTURE2);
+        ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
+        ctx.uniform1i(overlayLoc.tex, 2);
+        ctx.uniform1f(overlayLoc.opacity, Math.min(1, ov));
+        ctx.enable(ctx.BLEND);
+        ctx.blendFunc(ctx.SRC_ALPHA, ctx.ONE_MINUS_SRC_ALPHA);
+        ctx.drawArrays(ctx.TRIANGLES, 0, 3);
+        ctx.disable(ctx.BLEND);
+        ctx.useProgram(program);
       }
     },
     dispose() {
@@ -311,6 +406,8 @@ export function createMediaFxRenderer(canvas: HTMLCanvasElement): MediaFxRendere
       try {
         ctx.deleteTexture(textureA);
         ctx.deleteTexture(textureB);
+        ctx.deleteTexture(overlayTex);
+        if (overlay) ctx.deleteProgram(overlay);
         ctx.deleteBuffer(buffer);
         ctx.deleteProgram(program);
         ctx.deleteShader(vs);

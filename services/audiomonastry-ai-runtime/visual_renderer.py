@@ -103,6 +103,30 @@ def validate_look(raw: Any) -> Dict[str, Any]:
     return out
 
 
+def validate_track(raw: Any) -> Optional[Dict[str, str]]:
+    """V8.5/V8.6: Trackdaten fuer Palette (Tonart) und Text-/Logo-Ebene. Nur Text, keine Steuerung; None = keine."""
+    if raw is None:
+        return None
+    if not isinstance(raw, dict):
+        raise ConfigError('track must be an object')
+    out: Dict[str, str] = {}
+    for key, limit in (('artist', 120), ('title', 120), ('key', 12)):
+        value = raw.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise ConfigError('track.%s must be a string' % key)
+        cleaned = re.sub(r'[\x00-\x1f\x7f]+', ' ', value).strip()[:limit]
+        if cleaned:
+            out[key] = cleaned
+    logo = raw.get('logoSrc')
+    if logo is not None:
+        if not isinstance(logo, str) or not (logo.startswith('https://') or logo.startswith('data:image/')):
+            raise ConfigError('track.logoSrc must be https or a data:image URI')
+        out['logoSrc'] = logo
+    return out or None
+
+
 class ConfigError(ValueError):
     """Ungueltige Sitzungsvorgabe (wird als HTTP 400 gemeldet)."""
 
@@ -155,6 +179,10 @@ def validate_config(raw: Dict[str, Any], allow_test_sizes: bool = False) -> Dict
     layer_roles = raw.get('layerRoles', True)
     if not isinstance(layer_roles, bool):
         raise ConfigError('layerRoles must be true or false')
+    autopilot = raw.get('autopilot', True)
+    if not isinstance(autopilot, bool):
+        raise ConfigError('autopilot must be true or false')
+    track = validate_track(raw.get('track'))
     max_effects = raw.get('maxEffects', 3)
     if isinstance(max_effects, bool) or not isinstance(max_effects, int) or not 1 <= max_effects <= 4:
         raise ConfigError('maxEffects must be an integer from 1 to 4')
@@ -166,7 +194,8 @@ def validate_config(raw: Dict[str, Any], allow_test_sizes: bool = False) -> Dict
         raise ConfigError('presetId must be a short string')
     return {'resolution': resolution, 'width': width, 'height': height, 'fps': int(fps),
             'presetId': preset, 'seed': seed, 'scenes': scenes, 'show': show,
-            'effects': effects, 'maxEffects': max_effects, 'layerRoles': layer_roles}
+            'effects': effects, 'maxEffects': max_effects, 'layerRoles': layer_roles,
+            'autopilot': autopilot, 'track': track}
 
 
 def normalize_features(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -989,7 +1018,8 @@ class SceneBrowser:
         return {'width': self.cfg['width'], 'height': self.cfg['height'], 'fps': self.cfg['fps'],
                 'presetId': self.cfg['presetId'], 'seed': self.cfg['seed'],
                 'scenes': scenes, 'show': self.cfg['show'], 'effects': self.cfg['effects'],
-                'maxEffects': self.cfg['maxEffects'], 'layerRoles': self.cfg['layerRoles']}
+                'maxEffects': self.cfg['maxEffects'], 'layerRoles': self.cfg['layerRoles'],
+                'autopilot': self.cfg['autopilot'], 'track': self.cfg['track']}
 
     def _finish_init(self, result: Dict[str, Any], kept: int) -> None:
         self.renderer = result['renderer']

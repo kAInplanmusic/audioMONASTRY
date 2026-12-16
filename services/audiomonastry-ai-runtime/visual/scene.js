@@ -74,17 +74,17 @@
     const k = clamp01(t);
     if (k <= 0) return { ...a };
     if (k >= 1) return { ...b };
-    const lerp = (x, y) => x + (y - x) * k;
+    const lerp2 = (x, y) => x + (y - x) * k;
     return {
-      zoom: lerp(a.zoom, b.zoom),
-      rotation: lerp(a.rotation, b.rotation),
-      warp: lerp(a.warp, b.warp),
-      hue: lerp(a.hue, b.hue),
-      flow: lerp(a.flow, b.flow),
-      brightness: lerp(a.brightness, b.brightness),
-      contrast: lerp(a.contrast, b.contrast),
-      displacement: lerp(a.displacement, b.displacement),
-      glow: lerp(a.glow, b.glow),
+      zoom: lerp2(a.zoom, b.zoom),
+      rotation: lerp2(a.rotation, b.rotation),
+      warp: lerp2(a.warp, b.warp),
+      hue: lerp2(a.hue, b.hue),
+      flow: lerp2(a.flow, b.flow),
+      brightness: lerp2(a.brightness, b.brightness),
+      contrast: lerp2(a.contrast, b.contrast),
+      displacement: lerp2(a.displacement, b.displacement),
+      glow: lerp2(a.glow, b.glow),
       symmetry: k < 0.5 ? a.symmetry : b.symmetry
     };
   }
@@ -513,6 +513,816 @@
       return { id, amount: Math.max(0.25, Math.min(1, 0.25 + 0.75 * drive(def, features))) };
     });
     return { state: next, picks: orderPicks(picks) };
+  }
+
+  // src/core/visual/visRng.ts
+  function hashU32(seed, text) {
+    let h = (2166136261 ^ (seed | 0)) >>> 0;
+    for (let i = 0; i < text.length; i++) {
+      h ^= text.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    h ^= h >>> 16;
+    h = Math.imul(h, 2246822507) >>> 0;
+    h ^= h >>> 13;
+    h = Math.imul(h, 3266489909) >>> 0;
+    h ^= h >>> 16;
+    return h >>> 0;
+  }
+  function hash01(seed, text) {
+    return hashU32(seed, text) / 4294967296;
+  }
+  function mulberry322(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = a + 1831565813 >>> 0;
+      let t = a;
+      t = Math.imul(t ^ t >>> 15, t | 1);
+      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  function pickWeighted(items, r) {
+    let total = 0;
+    for (const [, w] of items) total += Math.max(0, w);
+    if (!(total > 0)) return items[0][0];
+    let x = r * total;
+    for (const [item, w] of items) {
+      x -= Math.max(0, w);
+      if (x < 0) return item;
+    }
+    return items[items.length - 1][0];
+  }
+  var clamp013 = (v) => Number.isFinite(v) ? v < 0 ? 0 : v > 1 ? 1 : v : 0;
+  var smoothstep = (a, b, x) => {
+    const t = clamp013((x - a) / (b - a || 1));
+    return t * t * (3 - 2 * t);
+  };
+
+  // src/core/visual/clipRepeat.ts
+  var createClipAction = () => ({ mode: "play", rate: 1, seekTo: Number.NaN, pause: false, division: 0 });
+  var EVENT_CHANCE = { build: 0.15, trance: 0.15, peak: 0.35, release: 0.05 };
+  var MIN_GAP_BEATS = 8;
+  var DIV_WEIGHTS = {
+    build: [[4, 3], [8, 1], [16, 0]],
+    trance: [[4, 2], [8, 2], [16, 1]],
+    peak: [[4, 1], [8, 3], [16, 3]],
+    release: [[4, 3], [8, 1], [16, 0]]
+  };
+  function coupledRate(bpm, clipBpm = 120) {
+    if (!(bpm > 0) || !(clipBpm > 0)) return 1;
+    let r = bpm / clipBpm;
+    let guard = 0;
+    while (r < 0.75 && guard++ < 6) r *= 2;
+    while (r > 1.5 && guard++ < 12) r /= 2;
+    return r;
+  }
+  var ClipRepeat = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.rate = 1;
+      this.lastS = -1;
+      this.beat = 0;
+      this.lastBeatPhase = -1;
+      this.beatsSinceEvent = MIN_GAP_BEATS;
+      this.mode = "play";
+      this.anchorS = 0;
+      this.startedBeat = 0;
+      this.lenBeats = 0;
+      this.division = 8;
+      this.startedS = 0;
+      this.lastK = -1;
+      this.sceneKey = "";
+      this.eventIndex = 0;
+      /** Zählt Ereignisse (Tests/Diagnose). */
+      this.events = 0;
+    }
+    /**
+     * `clipPosS` = aktuelle Videoposition; `bpm` aus den Features. Schreibt in `out` (wiederverwendet).
+     * Ereignisse beginnen nur auf Taktbeginn (jeder 4. Schlag), und nur mit bekannter Schlagphase.
+     */
+    step(f, timeS, phaseId, sceneKey, clipPosS, out, clipBpm = 120) {
+      const dt = this.lastS < 0 ? 0 : Math.min(0.5, Math.max(0, timeS - this.lastS));
+      this.lastS = timeS;
+      out.seekTo = Number.NaN;
+      out.pause = false;
+      out.division = 0;
+      let target = coupledRate(f.bpm, clipBpm);
+      if (phaseId === "release") target = Math.max(0.25, target * 0.5);
+      this.rate += (target - this.rate) * (1 - Math.exp(-dt / 0.8));
+      out.rate = this.rate;
+      if (sceneKey !== this.sceneKey) {
+        this.sceneKey = sceneKey;
+        this.mode = "play";
+        this.beatsSinceEvent = MIN_GAP_BEATS;
+      }
+      let beatEdge = false;
+      if (typeof f.beatPhase === "number" && Number.isFinite(f.beatPhase)) {
+        if (this.lastBeatPhase >= 0 && f.beatPhase < this.lastBeatPhase - 0.5) {
+          this.beat += 1;
+          this.beatsSinceEvent += 1;
+          beatEdge = true;
+        }
+        this.lastBeatPhase = f.beatPhase;
+      }
+      const beatLenS = 60 / (f.bpm > 0 ? f.bpm : 120);
+      if (this.mode === "play") {
+        if (beatEdge && this.beat % 4 === 0 && this.beatsSinceEvent >= MIN_GAP_BEATS && Number.isFinite(clipPosS)) {
+          const rng = mulberry322(hashU32(this.seed, `clip|${sceneKey}|${this.eventIndex++}`));
+          if (rng() < (EVENT_CHANCE[phaseId] ?? 0.15) * (0.5 + hash01(this.seed, "clip-affinity|" + sceneKey))) {
+            const freeze = rng() < 0.3;
+            this.mode = freeze ? "freeze" : "stutter";
+            this.anchorS = clipPosS;
+            this.startedBeat = this.beat;
+            this.startedS = timeS;
+            this.lastK = -1;
+            this.lenBeats = freeze ? rng() < 0.5 ? 1 : 2 : rng() < 0.5 ? 2 : 4;
+            this.division = pickWeighted(DIV_WEIGHTS[phaseId] ?? DIV_WEIGHTS.trance, rng());
+            this.events += 1;
+          }
+        }
+      } else {
+        const done = beatEdge && this.beat - this.startedBeat >= this.lenBeats;
+        if (done) {
+          out.seekTo = this.anchorS + (timeS - this.startedS) * this.rate;
+          this.mode = "play";
+          this.beatsSinceEvent = 0;
+        }
+      }
+      out.mode = this.mode;
+      if (this.mode === "freeze") {
+        out.pause = true;
+        if (this.lastK < 0) {
+          this.lastK = 0;
+          out.seekTo = this.anchorS;
+        }
+      } else if (this.mode === "stutter") {
+        const segS = beatLenS * 4 / this.division;
+        const k = Math.floor((timeS - this.startedS) / Math.max(0.01, segS));
+        out.division = this.division;
+        if (k !== this.lastK) {
+          this.lastK = k;
+          out.seekTo = this.anchorS;
+        }
+      }
+      return out;
+    }
+  };
+  function applyClipAction(video, a) {
+    if (Math.abs(video.playbackRate - a.rate) > 0.01) video.playbackRate = Math.min(4, Math.max(0.0625, a.rate));
+    if (a.pause) {
+      if (!video.paused) video.pause();
+    } else if (video.paused) {
+      try {
+        void video.play();
+      } catch {
+      }
+    }
+    if (Number.isFinite(a.seekTo)) {
+      const d = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : Number.POSITIVE_INFINITY;
+      video.currentTime = Math.max(0, d === Number.POSITIVE_INFINITY ? a.seekTo : a.seekTo % d);
+    }
+  }
+
+  // src/core/visual/layerBlend.ts
+  var BLEND_MODES = ["normal", "add", "screen", "multiply", "difference", "overlay"];
+  function blendIndex(mode) {
+    return BLEND_MODES.indexOf(mode);
+  }
+  var MODE_WEIGHTS = {
+    build: [["screen", 3], ["overlay", 3], ["add", 1], ["multiply", 1]],
+    trance: [["overlay", 3], ["screen", 2], ["difference", 2], ["multiply", 1], ["add", 1]],
+    peak: [["add", 3], ["screen", 2], ["difference", 3], ["overlay", 2]],
+    release: [["multiply", 3], ["overlay", 2], ["screen", 1]]
+  };
+  var GHOST_CHANCE = { build: 0.35, trance: 0.45, peak: 0.6, release: 0.2 };
+  var OPACITY_RANGE = {
+    build: [0.2, 0.45],
+    trance: [0.25, 0.5],
+    peak: [0.3, 0.6],
+    release: [0.15, 0.35]
+  };
+  var MAX_GHOST_OPACITY = 0.7;
+  var RAMP_IN_S = 1.8;
+  function planLayer(seed, sceneKey, phaseId) {
+    const rng = mulberry322(hashU32(seed, `layer|${sceneKey}|${phaseId}`));
+    const chance = GHOST_CHANCE[phaseId] ?? 0.3;
+    const range = OPACITY_RANGE[phaseId] ?? [0.2, 0.45];
+    const ghost = rng() < chance;
+    const mode = pickWeighted(MODE_WEIGHTS[phaseId] ?? MODE_WEIGHTS.trance, rng());
+    const opacity = range[0] + (range[1] - range[0]) * rng();
+    return { ghost, mode: ghost ? mode : "normal", opacity };
+  }
+  function layerFrame(plan, fade, sinceFadeS, lift, out) {
+    if (fade < 1) {
+      out.mode = "normal";
+      out.topOpacity = clamp013(1 - fade);
+      out.needsPrevious = true;
+      return out;
+    }
+    if (!plan.ghost) {
+      out.mode = "normal";
+      out.topOpacity = 0;
+      out.needsPrevious = false;
+      return out;
+    }
+    out.mode = plan.mode;
+    out.topOpacity = Math.min(MAX_GHOST_OPACITY, plan.opacity * (0.85 + 0.3 * clamp013(lift))) * smoothstep(0, RAMP_IN_S, sinceFadeS);
+    out.needsPrevious = true;
+    return out;
+  }
+  var createLayerFrame = () => ({ mode: "normal", topOpacity: 0, needsPrevious: false });
+
+  // src/core/visual/visModulation.ts
+  var MOD_SOURCES = ["bass", "mid", "treble", "melody", "onset"];
+  var LFO_SHAPES = ["sine", "tri", "smooth"];
+  var PHASE_FEEL = {
+    build: { attack: [0.04, 0.12], release: [0.4, 1.2], span: [0.35, 0.7], bars: [1, 2, 4] },
+    trance: { attack: [0.03, 0.1], release: [0.3, 0.9], span: [0.4, 0.8], bars: [0.5, 1, 2] },
+    peak: { attack: [0.01, 0.05], release: [0.12, 0.5], span: [0.55, 1], bars: [0.25, 0.5, 1] },
+    release: { attack: [0.08, 0.2], release: [0.8, 1.6], span: [0.25, 0.55], bars: [2, 4] }
+  };
+  var lerp = (a, b, t) => a + (b - a) * t;
+  function planModulation(seed, effectId, phaseId, sceneKey = "") {
+    const feel = PHASE_FEEL[phaseId] ?? PHASE_FEEL.trance;
+    const rng = mulberry322(hashU32(seed, `mod|${effectId}|${phaseId}|${sceneKey}`));
+    const source = MOD_SOURCES[Math.floor(rng() * MOD_SOURCES.length)];
+    const span = lerp(feel.span[0], feel.span[1], rng());
+    const lo = lerp(0.1, 0.45, rng()) * (1 - span * 0.5);
+    const hi = Math.min(1, lo + span);
+    const kind = rng();
+    const envWeight = kind < 0.35 ? 0.9 : kind < 0.65 ? 0.1 : 0.55;
+    const lfoWeight = kind < 0.35 ? 0.1 : kind < 0.65 ? 0.9 : 0.4;
+    return {
+      source,
+      attackS: lerp(feel.attack[0], feel.attack[1], rng()),
+      releaseS: lerp(feel.release[0], feel.release[1], rng()),
+      lo,
+      hi,
+      lfoBars: feel.bars[Math.floor(rng() * feel.bars.length)],
+      lfoShape: LFO_SHAPES[Math.floor(rng() * LFO_SHAPES.length)],
+      lfoPhase: rng(),
+      envWeight,
+      lfoWeight
+    };
+  }
+  function modSourceValue(source, f) {
+    switch (source) {
+      case "bass":
+        return f.bass;
+      case "mid":
+        return f.mid;
+      case "treble":
+        return f.treble;
+      case "onset":
+        return f.onset;
+      case "melody":
+        return f.melodyStrength === void 0 ? f.mid : Math.max(f.melodyOnset ?? 0, f.melodyStrength * 0.6);
+    }
+  }
+  function lfoValue(shape, bars, phase, barPos, seed, salt) {
+    const x = barPos / Math.max(0.01, bars) + phase;
+    const frac = x - Math.floor(x);
+    switch (shape) {
+      case "sine":
+        return 0.5 + 0.5 * Math.sin(2 * Math.PI * frac);
+      case "tri":
+        return frac < 0.5 ? frac * 2 : 2 - frac * 2;
+      case "smooth": {
+        const cycle = Math.floor(x);
+        const a = hash01(seed, `${salt}|${cycle}`);
+        const b = hash01(seed, `${salt}|${cycle + 1}`);
+        const s = frac * frac * (3 - 2 * frac);
+        return a + (b - a) * s;
+      }
+    }
+  }
+  var createBarClock = () => ({ count: 0, lastPhase: 0, hasPhase: false });
+  function barPosition(clock, f, timeS) {
+    if (typeof f.barPhase === "number" && Number.isFinite(f.barPhase)) {
+      if (clock.hasPhase && f.barPhase < clock.lastPhase - 0.5) clock.count += 1;
+      clock.lastPhase = f.barPhase;
+      clock.hasPhase = true;
+      return clock.count + f.barPhase;
+    }
+    clock.hasPhase = false;
+    const bpm = f.bpm > 0 ? f.bpm : 120;
+    return timeS * bpm / 240;
+  }
+  var ModulatorBank = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.slots = /* @__PURE__ */ new Map();
+      this.lastTimeS = 0;
+      this.clock = createBarClock();
+      /** Letzter Takt-Wert (für Phasenwechsel-Tests). */
+      this.barPos = 0;
+    }
+    /** Beginn eines Frames: Zeit/Takt fortschreiben. Gibt dt zurück. */
+    begin(f, timeS) {
+      const dt = Math.min(0.25, Math.max(0, timeS - this.lastTimeS));
+      this.lastTimeS = timeS;
+      this.barPos = barPosition(this.clock, f, timeS);
+      return dt;
+    }
+    /** Neu planen, wenn Phase/Szene wechselt; die Hüllkurve läuft weiter (kein Sprung). */
+    plan(effectId, phaseId, sceneKey) {
+      const key = `${phaseId}|${sceneKey}`;
+      let slot = this.slots.get(effectId);
+      if (!slot) {
+        slot = { plan: planModulation(this.seed, effectId, phaseId, sceneKey), env: 0, key };
+        this.slots.set(effectId, slot);
+      } else if (slot.key !== key) {
+        slot.plan = planModulation(this.seed, effectId, phaseId, sceneKey);
+        slot.key = key;
+      }
+      return slot.plan;
+    }
+    /** Moduliert die Stärke eines Effekts (0..1) für diesen Frame. */
+    amount(effectId, f, dt) {
+      const slot = this.slots.get(effectId);
+      if (!slot) return 0.5;
+      const p = slot.plan;
+      const x = clamp013(modSourceValue(p.source, f));
+      const tau = x > slot.env ? p.attackS : p.releaseS;
+      slot.env += (x - slot.env) * (1 - Math.exp(-dt / Math.max(1e-3, tau)));
+      const lfo = lfoValue(p.lfoShape, p.lfoBars, p.lfoPhase, this.barPos, this.seed, effectId);
+      const m = clamp013(p.envWeight * slot.env + p.lfoWeight * lfo + (1 - p.envWeight - p.lfoWeight) * 0.5);
+      return p.lo + (p.hi - p.lo) * m;
+    }
+  };
+
+  // src/core/visual/phaseDetector.ts
+  var STATE_TO_PHASE = {
+    build: "build",
+    drop: "peak",
+    breakdown: "release",
+    release: "trance"
+  };
+  var MIN_HOLD_S = { build: 6, drop: 8, breakdown: 6, release: 8 };
+  var CONFIRM_S = { build: 1.5, drop: 0.5, breakdown: 1.5, release: 1.5 };
+  var MAX_WAIT_S = 4;
+  var MAX_DROP_S = 90;
+  var SILENCE_ENERGY = 0.03;
+  var PhaseDetector = class {
+    constructor() {
+      this.state = "build";
+      this.sinceS = 0;
+      this.lastS = -1;
+      this.init = false;
+      this.fastE = 0;
+      this.midE = 0;
+      this.slowE = 0;
+      this.bassF = 0;
+      this.bassS = 0;
+      this.lowT = 0;
+      this.riseT = 0;
+      this.fallT = 0;
+      this.cand = null;
+      this.candSinceS = 0;
+      this.lastBar = -1;
+      this.clock = createBarClock();
+      this.result = { state: "build", phaseId: STATE_TO_PHASE.build, changed: false, heldS: 0 };
+    }
+    /** Ein Schritt pro Frame. Gibt das wiederverwendete Ergebnisobjekt zurück. */
+    step(f, timeS) {
+      const r = this.result;
+      r.changed = false;
+      if (!Number.isFinite(timeS)) return r;
+      if (!this.init) {
+        this.init = true;
+        this.lastS = timeS;
+        this.sinceS = timeS;
+        this.lastBar = Math.floor(barPosition(this.clock, f, timeS));
+        const e0 = deriveEnergy(f);
+        this.fastE = this.midE = this.slowE = e0;
+        this.bassF = this.bassS = f.bass;
+        return r;
+      }
+      const dt = timeS - this.lastS;
+      if (!(dt > 0)) return r;
+      const dtc = Math.min(dt, 0.5);
+      const e = deriveEnergy(f);
+      const a = (tau) => 1 - Math.exp(-dtc / tau);
+      this.fastE += (e - this.fastE) * a(0.5);
+      this.midE += (e - this.midE) * a(3);
+      this.slowE += (e - this.slowE) * a(14);
+      this.bassF += (f.bass - this.bassF) * a(0.4);
+      this.bassS += (f.bass - this.bassS) * a(10);
+      this.lastS = timeS;
+      if (this.bassF < 0.2) this.lowT += dtc;
+      else if (this.bassF > 0.35) this.lowT = 0;
+      if (this.fastE > this.midE + 0.02 && this.fastE > 0.1) this.riseT += dtc;
+      else if (this.fastE < this.midE - 0.02) this.riseT = 0;
+      if (this.fastE < this.slowE * 0.7) this.fallT += dtc;
+      else if (this.fastE > this.slowE * 0.85) this.fallT = 0;
+      const silent = this.fastE < SILENCE_ENERGY && this.midE < SILENCE_ENERGY;
+      const dropCond = !silent && (this.bassF > 0.5 && this.fastE - this.slowE > 0.12 || this.bassF > 0.6 && this.bassF - this.bassS > 0.25);
+      const breakdownCond = !silent && this.lowT >= 2.5;
+      const riseCond = this.riseT >= 3 && this.bassF < 0.45;
+      const held = timeS - this.sinceS;
+      let next = null;
+      switch (this.state) {
+        case "build":
+          next = dropCond ? "drop" : breakdownCond ? "breakdown" : null;
+          break;
+        case "drop":
+          next = breakdownCond ? "breakdown" : this.fallT >= 3 || held >= MAX_DROP_S ? "release" : null;
+          break;
+        case "breakdown":
+          next = dropCond ? "drop" : riseCond ? "build" : null;
+          break;
+        case "release":
+          next = dropCond ? "drop" : breakdownCond ? "breakdown" : riseCond ? "build" : null;
+          break;
+      }
+      if (next !== this.cand) {
+        this.cand = next;
+        this.candSinceS = timeS;
+      }
+      const bar = Math.floor(barPosition(this.clock, f, timeS));
+      const boundary = bar !== this.lastBar;
+      this.lastBar = bar;
+      if (next && held >= MIN_HOLD_S[this.state] && timeS - this.candSinceS >= CONFIRM_S[next]) {
+        const waited = timeS - this.candSinceS - CONFIRM_S[next];
+        if (boundary || waited >= MAX_WAIT_S) {
+          this.state = next;
+          this.sinceS = timeS;
+          this.cand = null;
+          this.lowT = 0;
+          this.riseT = 0;
+          this.fallT = 0;
+          r.changed = true;
+        }
+      }
+      r.state = this.state;
+      r.phaseId = STATE_TO_PHASE[this.state];
+      r.heldS = timeS - this.sinceS;
+      return r;
+    }
+  };
+
+  // src/core/visual/visPalette.ts
+  var CAMELOT_MAJOR = ["8B", "3B", "10B", "5B", "12B", "7B", "2B", "9B", "4B", "11B", "6B", "1B"];
+  var CAMELOT_MINOR = ["5A", "12A", "7A", "2A", "9A", "4A", "11A", "6A", "1A", "8A", "3A", "10A"];
+  var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  var FLAT_TO_SHARP = { Db: "C#", Eb: "D#", Gb: "F#", Ab: "G#", Bb: "A#" };
+  function parseKey(value) {
+    const text = (value ?? "").trim();
+    const cam = /^(\d{1,2})\s*([AaBb])$/.exec(text);
+    if (cam) {
+      const num = Number(cam[1]);
+      return num >= 1 && num <= 12 ? { num, minor: cam[2].toUpperCase() === "A" } : null;
+    }
+    const name = /^([A-Ga-g])([#b]?)\s*(m|min|minor|maj|major)?$/.exec(text);
+    if (!name) return null;
+    let root = name[1].toUpperCase() + (name[2] ?? "");
+    root = FLAT_TO_SHARP[root] ?? root;
+    const idx = NOTES.indexOf(root);
+    if (idx < 0) return null;
+    const minor = name[3] === "m" || name[3] === "min" || name[3] === "minor";
+    const camelot = (minor ? CAMELOT_MINOR : CAMELOT_MAJOR)[idx];
+    return { num: Number(camelot.slice(0, -1)), minor };
+  }
+  function keyHue(key) {
+    return (key.num - 1) * 30 % 360;
+  }
+  function hslToRgb(h, s, l) {
+    const hh = (h % 360 + 360) % 360 / 60;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(hh % 2 - 1));
+    const m = l - c / 2;
+    const [r, g, b] = hh < 1 ? [c, x, 0] : hh < 2 ? [x, c, 0] : hh < 3 ? [0, c, x] : hh < 4 ? [0, x, c] : hh < 5 ? [x, 0, c] : [c, 0, x];
+    return [r + m, g + m, b + m];
+  }
+  function rgbToHsl(r, g, b) {
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    if (d < 1e-6) return [0, 0, l];
+    const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    const h = max === r ? (g - b) / d % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [(h * 60 % 360 + 360) % 360, s, l];
+  }
+  function averageRgb(data, stride = 1) {
+    let r = 0, g = 0, b = 0, n = 0;
+    const step = Math.max(1, Math.floor(stride)) * 4;
+    for (let i = 0; i + 3 < data.length; i += step) {
+      if (data[i + 3] < 128) continue;
+      const lum = (data[i] + data[i + 1] + data[i + 2]) / 765;
+      if (lum < 0.06 || lum > 0.96) continue;
+      r += data[i];
+      g += data[i + 1];
+      b += data[i + 2];
+      n += 1;
+    }
+    return n > 0 ? [r / n / 255, g / n / 255, b / n / 255] : null;
+  }
+  function offsets(seed, salt) {
+    const r = hash01(seed, `pal|${salt}`);
+    return r < 0.34 ? [28, -28, 180] : r < 0.67 ? [120, 240, 60] : [150, 210, 30];
+  }
+  function paletteAround(hue, minor, seed, salt = "") {
+    const s = minor ? 0.62 : 0.8;
+    const l = minor ? 0.46 : 0.56;
+    const [a, b, c] = offsets(seed, salt + hue);
+    return [
+      hslToRgb(hue, s, l),
+      hslToRgb(hue + a, s * 0.95, l + 0.04),
+      hslToRgb(hue + b, s * 0.9, l - 0.04),
+      hslToRgb(hue + c, s * 0.8, l + 0.08)
+    ];
+  }
+  function derivePalette(opts) {
+    const key = parseKey(opts.key);
+    if (key) {
+      const hue = keyHue(key);
+      const colors = paletteAround(hue, key.minor, opts.seed, "key");
+      if (opts.cover) colors[3] = opts.cover.map((v) => clamp013(v));
+      return { colors, hueBase: hue, source: "key" };
+    }
+    if (opts.cover) {
+      const [h, s, l] = rgbToHsl(opts.cover[0], opts.cover[1], opts.cover[2]);
+      if (s < 0.08) return null;
+      return { colors: paletteAround(h, l < 0.45, opts.seed, "cover"), hueBase: h, source: "cover" };
+    }
+    return null;
+  }
+  function applyPalette(preset, palette) {
+    if (!palette) return preset;
+    return { ...preset, palette: { colors: palette.colors, hueBase: palette.hueBase } };
+  }
+
+  // src/core/visual/textLayer.ts
+  var MAX_SLEW_PER_S = 0.65;
+  var MAX_OPACITY = 0.92;
+  var MIN_GAP_S = 30;
+  var SECTION_CHANCE = 0.5;
+  var INTRO_DELAY_S = 2;
+  var sanitizeText = (value, max = 80) => typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+  var createTextFrame = () => ({ opacity: 0, content: "title", anchor: 0, artist: "", title: "", hasLogo: false, revision: 0 });
+  var TextLayerController = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.meta = { artist: "", title: "", hasLogo: false };
+      this.visibleUntilS = -1;
+      this.showing = false;
+      this.nextAllowedS = 0;
+      this.introAtS = Number.POSITIVE_INFINITY;
+      this.lastS = -1;
+      this.opacity = 0;
+      this.shows = 0;
+      this.frame = createTextFrame();
+    }
+    /** Neuer Track: Metadaten setzen und eine Einblendung kurz nach Trackstart vormerken. */
+    setTrack(meta, timeS) {
+      this.meta = { artist: sanitizeText(meta?.artist), title: sanitizeText(meta?.title), hasLogo: !!meta?.hasLogo };
+      const any = !!(this.meta.artist || this.meta.title || this.meta.hasLogo);
+      this.introAtS = any ? timeS + INTRO_DELAY_S : Number.POSITIVE_INFINITY;
+      this.showing = false;
+      this.visibleUntilS = -1;
+      this.nextAllowedS = timeS;
+      this.shows = 0;
+      this.frame.revision += 1;
+      this.frame.artist = this.meta.artist;
+      this.frame.title = this.meta.title;
+      this.frame.hasLogo = this.meta.hasLogo;
+    }
+    /** Abschnittswechsel (Phasenwechsel) – löst gelegentlich eine Einblendung aus. */
+    onSection(timeS) {
+      if (this.showing || timeS < this.nextAllowedS) return;
+      if (!(this.meta.artist || this.meta.title || this.meta.hasLogo)) return;
+      if (hash01(this.seed, `text-section|${this.shows}|${Math.floor(timeS)}`) < SECTION_CHANCE) this.start(timeS);
+    }
+    start(timeS) {
+      const rng = mulberry322(hashU32(this.seed, `text|${this.shows}`));
+      const options = [];
+      if (this.meta.title) options.push(["title", 2]);
+      if (this.meta.artist && this.meta.title) options.push(["artistTitle", 3]);
+      if (this.meta.hasLogo) options.push(["logo", 1.5]);
+      if (this.meta.hasLogo && this.meta.title) options.push(["logoTitle", 1]);
+      if (options.length === 0) return;
+      this.frame.content = pickWeighted(options, rng());
+      this.frame.anchor = Math.floor(rng() * 5);
+      this.frame.revision += 1;
+      const duration = 6 + rng() * 4;
+      this.showing = true;
+      this.visibleUntilS = timeS + duration;
+      this.shows += 1;
+    }
+    step(timeS) {
+      const dt = this.lastS < 0 ? 0 : Math.min(0.5, Math.max(0, timeS - this.lastS));
+      this.lastS = timeS;
+      if (!this.showing && timeS >= this.introAtS) {
+        this.introAtS = Number.POSITIVE_INFINITY;
+        this.start(timeS);
+      }
+      if (this.showing && timeS >= this.visibleUntilS) {
+        this.showing = false;
+        this.nextAllowedS = timeS + MIN_GAP_S;
+      }
+      const target = this.showing ? MAX_OPACITY : 0;
+      const maxStep = MAX_SLEW_PER_S * dt;
+      const delta = target - this.opacity;
+      this.opacity += Math.abs(delta) <= maxStep ? delta : Math.sign(delta) * maxStep;
+      this.frame.opacity = MAX_OPACITY * smoothstep(0, MAX_OPACITY, clamp013(this.opacity));
+      return this.frame;
+    }
+  };
+  function layoutText(frame2, width, height) {
+    const margin = Math.round(Math.min(width, height) * 0.06);
+    const fontPx = Math.max(14, Math.round(height * 0.05));
+    const lines = [];
+    const withText = frame2.content !== "logo";
+    if (withText) {
+      if (frame2.content === "artistTitle" && frame2.artist) lines.push(frame2.artist);
+      if (frame2.title) lines.push(frame2.title);
+      if (lines.length === 0 && frame2.artist) lines.push(frame2.artist);
+    }
+    const wantsLogo = (frame2.content === "logo" || frame2.content === "logoTitle") && frame2.hasLogo;
+    const logoH = wantsLogo ? Math.round(height * 0.09) : 0;
+    const blockH = lines.length * Math.round(fontPx * 1.25) + (logoH ? logoH + Math.round(fontPx * 0.4) : 0);
+    const right = frame2.anchor === 1 || frame2.anchor === 3;
+    const top = frame2.anchor === 2 || frame2.anchor === 3;
+    const center = frame2.anchor === 4;
+    const x = center ? Math.round(width / 2) : right ? width - margin : margin;
+    const y = top ? margin : height - margin - blockH;
+    return {
+      lines,
+      fontPx,
+      x,
+      y,
+      align: center ? "center" : right ? "right" : "left",
+      logoBox: logoH ? { x: center ? Math.round(width / 2 - logoH) : right ? width - margin - logoH * 2 : margin, y, w: logoH * 2, h: logoH } : null
+    };
+  }
+
+  // src/core/visual/visPhases.ts
+  var PHASES = [
+    {
+      id: "build",
+      label: "Aufbau",
+      presetId: "starfield",
+      maxEffects: 1,
+      show: { minDwellS: 10, fadeS: 3, onsetThreshold: 0.9, energyJump: 0.5, quantize: "bar" }
+    },
+    {
+      id: "trance",
+      label: "Trance",
+      presetId: "psy",
+      maxEffects: 2,
+      show: { minDwellS: 7, fadeS: 2, onsetThreshold: 0.82, energyJump: 0.4, quantize: "bar" }
+    },
+    {
+      id: "peak",
+      label: "H\xF6hepunkt",
+      presetId: "inferno",
+      maxEffects: 4,
+      show: { minDwellS: 3, fadeS: 0.4, onsetThreshold: 0.6, energyJump: 0.25, quantize: "beat" }
+    },
+    {
+      id: "release",
+      label: "Aufl\xF6sung",
+      presetId: "liquid",
+      maxEffects: 1,
+      show: { minDwellS: 12, fadeS: 4, onsetThreshold: 0.95, energyJump: 0.6, quantize: "bar" }
+    }
+  ];
+  var PHASE_IDS = PHASES.map((phase) => phase.id);
+  function phaseById(id) {
+    return PHASES.find((phase) => phase.id === id);
+  }
+
+  // src/core/visual/autopilot.ts
+  var VisualAutopilot = class {
+    constructor(seed) {
+      this.seed = seed;
+      this.detector = new PhaseDetector();
+      this.palette = null;
+      this.paletteKey = "";
+      this.derivedPreset = null;
+      this.derivedFrom = null;
+      this.layerKey = "";
+      this.layerPlan = { ghost: false, mode: "normal", opacity: 0 };
+      this.lastS = -1;
+      this.dt = 0;
+      this.lift = 0;
+      this.phase = PHASES[1];
+      this.sceneKey = "0";
+      this.layer = createLayerFrame();
+      this.clip = createClipAction();
+      this.bank = new ModulatorBank(seed);
+      this.clipRepeat = new ClipRepeat(seed);
+      this.textLayer = new TextLayerController(seed);
+      this.frame = {
+        phase: this.phase,
+        phaseChanged: false,
+        preset: presetById(""),
+        layer: this.layer,
+        clip: this.clip,
+        text: this.textLayer.frame,
+        palette: presetById("").palette.colors
+      };
+    }
+    /** Trackdaten (Künstler, Titel, Tonart, Cover) – wird bei jedem neuen Track einmal gesetzt, nicht pro Frame. */
+    setTrack(track, timeS) {
+      const cover = track?.coverPixels ? averageRgb(track.coverPixels, 7) : null;
+      this.palette = derivePalette({ seed: this.seed, key: track?.key, cover });
+      this.paletteKey = `${track?.key ?? ""}|${cover ? cover.join(",") : ""}`;
+      this.derivedPreset = null;
+      this.textLayer.setTrack(track, timeS);
+    }
+    /** Der Phasenmakro-Eintrag der aktuell erkannten Phase. */
+    get currentPhase() {
+      return this.phase;
+    }
+    /** Ein Regie-Schritt je Frame. `basePreset` = Preset ohne Palette (Vorgabe oder Phasen-Preset). */
+    step(f, timeS, scene, basePreset) {
+      const out = this.frame;
+      this.dt = this.lastS < 0 ? 0 : Math.min(0.25, Math.max(0, timeS - this.lastS));
+      this.lastS = timeS;
+      const detected = this.detector.step(f, timeS);
+      this.phase = phaseById(detected.phaseId) ?? this.phase;
+      out.phase = this.phase;
+      out.phaseChanged = detected.changed;
+      if (detected.changed) this.textLayer.onSection(timeS);
+      this.bank.begin(f, timeS);
+      this.sceneKey = `${scene.index}|${this.phase.id}`;
+      const base = basePreset ?? presetById(this.phase.presetId);
+      if (this.derivedFrom !== base || !this.derivedPreset) {
+        this.derivedFrom = base;
+        this.derivedPreset = applyPalette(base, this.palette);
+        out.palette = this.derivedPreset.palette.colors.slice(0, 4);
+      }
+      out.preset = this.derivedPreset;
+      const key = `${scene.index}|${this.phase.id}`;
+      if (key !== this.layerKey) {
+        this.layerKey = key;
+        this.layerPlan = planLayer(this.seed, key, this.phase.id);
+      }
+      this.lift = this.lift + (clamp013(f.bass) - this.lift) * (1 - Math.exp(-this.dt / 0.25));
+      const sinceFade = Math.max(0, scene.elapsedS - scene.fadeS);
+      layerFrame(this.layerPlan, scene.fade, sinceFade, this.lift, this.layer);
+      if (scene.kind === "clip") {
+        this.clipRepeat.step(f, timeS, this.phase.id, key, scene.clipPosS, this.clip);
+      } else {
+        this.clip.mode = "play";
+        this.clip.rate = 1;
+        this.clip.seekTo = Number.NaN;
+        this.clip.pause = false;
+      }
+      this.textLayer.step(timeS);
+      return out;
+    }
+    /** Stärken der gewählten Effekte nach Hüllkurve/LFO modulieren (in-place; die Picks gehören dem Aufrufer). */
+    modulate(picks, f) {
+      for (const pick of picks) {
+        this.bank.plan(pick.id, this.phase.id, this.sceneKey);
+        const m = this.bank.amount(pick.id, f, this.dt);
+        pick.amount = Math.max(0.1, Math.min(1, 0.4 * pick.amount + 0.6 * m));
+      }
+      return picks;
+    }
+    /** Schlüssel der Szene+Phase (für den Effekt-Regisseur: neue Wahl bei Phasenwechsel). */
+    get directorKey() {
+      return this.sceneKey;
+    }
+    get paletteSource() {
+      return this.palette?.source ?? null;
+    }
+    get trackKey() {
+      return this.paletteKey;
+    }
+  };
+
+  // src/core/visual/textLayerCanvas.ts
+  var css = (c) => `rgb(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)})`;
+  function drawTextLayer(ctx, width, height, frame2, logo, accent = [1, 1, 1]) {
+    ctx.clearRect(0, 0, width, height);
+    const box = layoutText(frame2, width, height);
+    ctx.save();
+    if (box.logoBox && logo && logo.width > 0 && logo.height > 0) {
+      const scale = Math.min(box.logoBox.w / logo.width, box.logoBox.h / logo.height);
+      const w = logo.width * scale;
+      const h = logo.height * scale;
+      const x = box.align === "right" ? box.logoBox.x + box.logoBox.w - w : box.align === "center" ? box.logoBox.x + (box.logoBox.w - w) / 2 : box.logoBox.x;
+      ctx.drawImage(logo.img, x, box.logoBox.y, w, h);
+    }
+    ctx.font = `600 ${box.fontPx}px sans-serif`;
+    ctx.textAlign = box.align;
+    ctx.textBaseline = "top";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = Math.max(2, box.fontPx * 0.12);
+    ctx.strokeStyle = "rgba(0,0,0,0.55)";
+    const startY = box.y + (box.logoBox ? box.logoBox.h + Math.round(box.fontPx * 0.4) : 0);
+    box.lines.forEach((line, i) => {
+      const y = startY + i * Math.round(box.fontPx * 1.25);
+      ctx.strokeText(line, box.x, y);
+      ctx.fillStyle = box.lines.length > 1 && i === 0 ? css([0.55 + 0.45 * accent[0], 0.55 + 0.45 * accent[1], 0.55 + 0.45 * accent[2]]) : "#ffffff";
+      ctx.fillText(line, box.x, y);
+    });
+    ctx.restore();
   }
 
   // src/core/visual/i420Pack.ts
@@ -1446,14 +2256,14 @@ ${colorArray}
   gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }`;
   }
-  var clamp013 = (v) => Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
+  var clamp014 = (v) => Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
   var safeSide = (v) => Number.isFinite(v) && v > 0 ? Math.max(1, Math.round(v)) : 1;
   function packUniforms(preset, params2, opts) {
     const palette = (preset.palette?.colors ?? []).slice(0, MAX_SHADER_COLORS);
     const colors = [];
     for (let i = 0; i < MAX_SHADER_COLORS; i++) {
       const c = palette[i] ?? palette[palette.length - 1] ?? [0, 0, 0];
-      colors.push(clamp013(c[0]), clamp013(c[1]), clamp013(c[2]));
+      colors.push(clamp014(c[0]), clamp014(c[1]), clamp014(c[2]));
     }
     return {
       // Test tests/webglRenderer.test.ts hat aufgedeckt: `Math.round(NaN)` ergab
@@ -1462,14 +2272,14 @@ ${colorArray}
       time: Number.isFinite(opts.timeS) ? opts.timeS : 0,
       zoom: Number.isFinite(params2.zoom) ? Math.min(4, Math.max(0.05, params2.zoom)) : 1,
       rotation: Number.isFinite(params2.rotation) ? params2.rotation * Math.PI / 180 : 0,
-      warp: clamp013(params2.warp),
+      warp: clamp014(params2.warp),
       // 0..360 Grad → 0..2π
       hue: Number.isFinite(params2.hue) ? (params2.hue % 360 + 360) % 360 * (Math.PI / 180) : 0,
       flow: Number.isFinite(params2.flow) ? Math.min(4, Math.max(0, params2.flow)) : 0.5,
       brightness: Number.isFinite(params2.brightness) ? Math.min(2, Math.max(0, params2.brightness)) : 1,
       contrast: Number.isFinite(params2.contrast) ? Math.min(3, Math.max(0, params2.contrast)) : 1,
-      displacement: clamp013(params2.displacement),
-      glow: clamp013(params2.glow),
+      displacement: clamp014(params2.displacement),
+      glow: clamp014(params2.glow),
       symmetry: Number.isFinite(params2.symmetry) ? Math.min(16, Math.max(1, Math.round(params2.symmetry))) : 1,
       colorCount: Math.max(1, palette.length || 1),
       colors
@@ -1689,7 +2499,10 @@ void main() {
 varying vec2 v_uv;
 uniform sampler2D u_a;
 uniform sampler2D u_b;
-uniform float u_mix;
+uniform float u_topOp;
+uniform float u_blend;
+uniform vec3 u_tint;
+uniform float u_tintAmt;
 uniform float u_hasA;
 uniform float u_fadeIn;
 uniform vec2 u_spanA;
@@ -1719,6 +2532,16 @@ vec3 hueRotate(vec3 color, float angle) {
     0.299 - 0.300 * c + 1.250 * s, 0.587 - 0.588 * c - 1.050 * s, 0.114 + 0.886 * c - 0.203 * s
   );
   return clamp(color * m, 0.0, 1.0);
+}
+
+// V8.2 Mischmodi (Basis b, obere Ebene a); gleiche Formeln wie blendChannel in layerBlend.ts.
+vec3 blendMode(vec3 b, vec3 a, float mode) {
+  if (mode < 0.5) return a;
+  if (mode < 1.5) return min(b + a, 1.0);
+  if (mode < 2.5) return 1.0 - (1.0 - b) * (1.0 - a);
+  if (mode < 3.5) return b * a;
+  if (mode < 4.5) return abs(b - a);
+  return mix(2.0 * b * a, 1.0 - 2.0 * (1.0 - b) * (1.0 - a), step(0.5, b));
 }
 
 vec3 media(sampler2D tex, vec2 span, vec2 p) {
@@ -1766,18 +2589,31 @@ void main() {
   vec3 col = b;
   if (u_hasA > 0.5) {
     vec3 a = grade(u_a, vec2(u_spanA.x / aspect, u_spanA.y), p);
-    col = mix(a, b, clamp(u_mix, 0.0, 1.0));
+    col = mix(b, blendMode(b, a, u_blend), clamp(u_topOp, 0.0, 1.0));
   }
   col = hueRotate(col, u_hue);
+  float lum = dot(col, vec3(0.299, 0.587, 0.114));
+  col = mix(col, u_tint * (0.3 + 1.2 * lum), u_tintAmt);
   col = (col - 0.5) * u_contrast + 0.5;
   col *= u_bright * u_fadeIn;
   col *= mix(0.7, 1.0, smoothstep(1.2, 0.2, length(v_uv - 0.5) * 1.6));
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }`;
+  var OVERLAY_FRAGMENT = `precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform float u_opacity;
+void main() {
+  vec4 t = texture2D(u_tex, v_uv);
+  gl_FragColor = vec4(t.rgb, t.a * u_opacity);
+}`;
   var UNIFORMS2 = [
     "u_a",
     "u_b",
-    "u_mix",
+    "u_topOp",
+    "u_blend",
+    "u_tint",
+    "u_tintAmt",
     "u_hasA",
     "u_fadeIn",
     "u_spanA",
@@ -1869,6 +2705,27 @@ void main() {
     let width = canvas2.width;
     let height = canvas2.height;
     const chain = createEffectChain(ctx, width, height);
+    let overlayReady = false;
+    const overlayTex = makeTexture();
+    const ovVs = compile2(ctx.VERTEX_SHADER, VERTEX3);
+    const ovFs = compile2(ctx.FRAGMENT_SHADER, OVERLAY_FRAGMENT);
+    let overlay = ctx.createProgram();
+    const overlayLoc = { tex: null, opacity: null };
+    if (overlay && ovVs && ovFs) {
+      ctx.attachShader(overlay, ovVs);
+      ctx.attachShader(overlay, ovFs);
+      ctx.bindAttribLocation(overlay, 0, "a_pos");
+      ctx.linkProgram(overlay);
+      if (ctx.getProgramParameter(overlay, ctx.LINK_STATUS)) {
+        overlayLoc.tex = ctx.getUniformLocation(overlay, "u_tex");
+        overlayLoc.opacity = ctx.getUniformLocation(overlay, "u_opacity");
+      } else {
+        overlay = null;
+      }
+    } else {
+      overlay = null;
+    }
+    ctx.useProgram(program);
     const isVideo = (s) => typeof HTMLVideoElement !== "undefined" && s instanceof HTMLVideoElement;
     const upload = (tex, unit, source) => {
       const [mw, mh] = mediaSize(source);
@@ -1896,7 +2753,21 @@ void main() {
       compiledEffects() {
         return chain ? chain.compiled() : [];
       },
-      render(preset, params2, features, timeS, scene, picks = [], seed = 0) {
+      setOverlay(source) {
+        overlayReady = false;
+        if (!source || !overlay || !overlayTex) return;
+        try {
+          ctx.activeTexture(ctx.TEXTURE2);
+          ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
+          ctx.pixelStorei(ctx.UNPACK_FLIP_Y_WEBGL, true);
+          ctx.pixelStorei(ctx.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+          ctx.texImage2D(ctx.TEXTURE_2D, 0, ctx.RGBA, ctx.RGBA, ctx.UNSIGNED_BYTE, source);
+          overlayReady = true;
+        } catch {
+          overlayReady = false;
+        }
+      },
+      render(preset, params2, features, timeS, scene, picks = [], seed = 0, extras) {
         const v = mediaFxValues(preset, params2, features, timeS);
         const useChain = !!chain && picks.length > 0;
         ctx.useProgram(program);
@@ -1918,7 +2789,8 @@ void main() {
         ctx.uniform1f(u.u_kaleido, v.kaleido);
         let ready = false;
         let hasA = 0;
-        let mix = 1;
+        let topOp = 0;
+        let blend = 0;
         let fadeIn = 1;
         let spanA = [1, 1];
         let spanB = [1, 1];
@@ -1935,7 +2807,8 @@ void main() {
               if ((isVideo(previous) || uploadedA !== previous) && upload(textureA, ctx.TEXTURE0, previous)) uploadedA = previous;
               if (uploadedA === previous) {
                 hasA = 1;
-                mix = fade;
+                topOp = typeof scene?.topOpacity === "number" && Number.isFinite(scene.topOpacity) ? Math.max(0, Math.min(1, scene.topOpacity)) : 1 - fade;
+                blend = typeof scene?.blend === "number" && Number.isFinite(scene.blend) ? Math.max(0, Math.min(5, Math.round(scene.blend))) : 0;
                 const [pw, ph] = mediaSize(previous);
                 spanA = sceneCoverSpan(width, height, pw, ph);
               }
@@ -1944,7 +2817,11 @@ void main() {
           }
         }
         ctx.uniform1f(u.u_hasA, hasA);
-        ctx.uniform1f(u.u_mix, mix);
+        ctx.uniform1f(u.u_topOp, topOp);
+        ctx.uniform1f(u.u_blend, blend);
+        const tint = extras?.tint;
+        ctx.uniform3f(u.u_tint, tint?.[0] ?? 0, tint?.[1] ?? 0, tint?.[2] ?? 0);
+        ctx.uniform1f(u.u_tintAmt, tint ? Math.max(0, Math.min(0.5, extras?.tintAmount ?? 0)) : 0);
         ctx.uniform1f(u.u_fadeIn, ready ? fadeIn : 0);
         ctx.uniform2f(u.u_spanA, spanA[0], spanA[1]);
         ctx.uniform2f(u.u_spanB, spanB[0], spanB[1]);
@@ -1957,7 +2834,22 @@ void main() {
         ctx.drawArrays(ctx.TRIANGLES, 0, 3);
         if (useChain) {
           const colors = preset.palette.colors;
-          chain.run(picks, { timeS, width, height, features, palette: colors.slice(0, 4), seed });
+          chain.run(picks, { timeS, width, height, features, palette: colors.length > 4 ? colors.slice(0, 4) : colors, seed });
+        }
+        const ov = extras?.overlayOpacity ?? 0;
+        if (ov > 2e-3 && overlayReady && overlay) {
+          ctx.bindFramebuffer(ctx.FRAMEBUFFER, null);
+          ctx.viewport(0, 0, width, height);
+          ctx.useProgram(overlay);
+          ctx.activeTexture(ctx.TEXTURE2);
+          ctx.bindTexture(ctx.TEXTURE_2D, overlayTex);
+          ctx.uniform1i(overlayLoc.tex, 2);
+          ctx.uniform1f(overlayLoc.opacity, Math.min(1, ov));
+          ctx.enable(ctx.BLEND);
+          ctx.blendFunc(ctx.SRC_ALPHA, ctx.ONE_MINUS_SRC_ALPHA);
+          ctx.drawArrays(ctx.TRIANGLES, 0, 3);
+          ctx.disable(ctx.BLEND);
+          ctx.useProgram(program);
         }
       },
       dispose() {
@@ -1965,6 +2857,8 @@ void main() {
         try {
           ctx.deleteTexture(textureA);
           ctx.deleteTexture(textureB);
+          ctx.deleteTexture(overlayTex);
+          if (overlay) ctx.deleteProgram(overlay);
           ctx.deleteBuffer(buffer);
           ctx.deleteProgram(program);
           ctx.deleteShader(vs);
@@ -2027,6 +2921,12 @@ void main() {
   var effectMode = "auto";
   var maxEffects = 3;
   var director = createDirector();
+  var autopilot = null;
+  var prevSceneIdx = -1;
+  var overlayCanvas = null;
+  var overlayRevision = -1;
+  var logoImage = null;
+  var showCache = null;
   var MAX_INFLIGHT = 2;
   var STATS_EVERY_MS = 250;
   var stream = null;
@@ -2069,8 +2969,44 @@ void main() {
     const probe = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
     state = createShowState(0, 0, 0, config.seed ?? void 0);
     params = null;
+    prevSceneIdx = -1;
+    overlayRevision = -1;
+    showCache = null;
+    autopilot = config.autopilot === false ? null : new VisualAutopilot(config.seed ?? 0);
+    if (autopilot) {
+      logoImage = null;
+      const track = config.track;
+      if (track?.logoSrc) {
+        try {
+          logoImage = await loadImage(track.logoSrc);
+        } catch {
+          logoImage = null;
+        }
+      }
+      autopilot.setTrack(buildTrack(track, logoImage !== null), 0);
+    }
     setEffects(config.effects ?? "auto", config.maxEffects);
     return { renderer: `${(fx ?? renderer).kind}:${rendererName(probe)}`, loadedScenes: scenes.length, skippedScenes: skipped };
+  }
+  function buildTrack(track, hasLogo) {
+    const out = { artist: track?.artist, title: track?.title, key: track?.key, hasLogo };
+    if (!track?.key) {
+      const firstImage = media.find((m) => m instanceof HTMLImageElement);
+      if (firstImage) {
+        try {
+          const c = document.createElement("canvas");
+          c.width = 24;
+          c.height = 24;
+          const g = c.getContext("2d");
+          if (g) {
+            g.drawImage(firstImage, 0, 0, 24, 24);
+            out.coverPixels = g.getImageData(0, 0, 24, 24).data;
+          }
+        } catch {
+        }
+      }
+    }
+    return out;
   }
   function setLook(look) {
     if (!cfg) return;
@@ -2087,19 +3023,68 @@ void main() {
     const nowMs = index * 1e3 / cfg.fps;
     const timeS = nowMs / 1e3;
     const features = normalizeFeatures(raw);
-    const preset = presetById(cfg.presetId ?? "");
+    const auto = autopilot;
+    let showOpts = cfg.show;
+    if (auto) {
+      const ph = auto.currentPhase;
+      if (!showCache || showCache.phase !== ph.id || showCache.base !== cfg.show) {
+        showCache = { phase: ph.id, base: cfg.show, merged: { ...ph.show, ...cfg.show ?? {} } };
+      }
+      showOpts = showCache.merged;
+    }
+    const fadeS = showOpts?.fadeS ?? 0.8;
     let sceneFrame = null;
     let tick = { sceneIndex: -1, advanced: false, reason: null, fade: 1 };
+    let elapsedS = 0;
     if (scenes.length > 0) {
       const previousIndex = state.index;
-      const result = tickShow(state, scenes, features, nowMs, cfg.show);
+      const result = tickShow(state, scenes, features, nowMs, showOpts);
       state = result.state;
+      if (result.advanced) prevSceneIdx = previousIndex;
+      elapsedS = result.elapsedS;
       const current = media[result.sceneIndex] ?? null;
-      const fade = showFade(state, nowMs, cfg.show);
+      const fade = showFade(state, nowMs, showOpts);
       const previous = fade < 1 ? media[previousIndex] ?? null : null;
       sceneFrame = { current, previous: previous !== current ? previous : null, mix: fade };
       tick = { sceneIndex: result.sceneIndex, advanced: result.advanced, reason: result.reason, fade };
     }
+    let basePreset = presetById(cfg.presetId ?? "");
+    let overlayOpacity = 0;
+    let tint;
+    let tintAmount = 0;
+    let effectsMax = maxEffects;
+    if (auto) {
+      const kind = scenes[tick.sceneIndex]?.kind;
+      const currentMedia = media[tick.sceneIndex];
+      const video = kind === "clip" && currentMedia instanceof HTMLVideoElement ? currentMedia : null;
+      const af = auto.step(features, timeS, { index: tick.sceneIndex, kind, fade: tick.fade, elapsedS, fadeS, clipPosS: video ? video.currentTime : 0 }, cfg.presetId ? basePreset : null);
+      basePreset = af.preset;
+      effectsMax = af.phase.maxEffects;
+      if (video) applyClipAction(video, af.clip);
+      if (sceneFrame) {
+        const prev = af.layer.needsPrevious && prevSceneIdx >= 0 ? media[prevSceneIdx] ?? null : null;
+        sceneFrame.previous = prev && prev !== sceneFrame.current ? prev : null;
+        sceneFrame.blend = blendIndex(af.layer.mode);
+        sceneFrame.topOpacity = af.layer.topOpacity;
+      }
+      if (auto.paletteSource) {
+        tint = af.palette[0];
+        tintAmount = 0.2;
+      }
+      if (fx && af.text.revision !== overlayRevision) {
+        overlayRevision = af.text.revision;
+        if (!overlayCanvas) overlayCanvas = document.createElement("canvas");
+        overlayCanvas.width = cfg.width;
+        overlayCanvas.height = cfg.height;
+        const g = overlayCanvas.getContext("2d");
+        if (g) {
+          drawTextLayer(g, cfg.width, cfg.height, af.text, logoImage ? { img: logoImage, width: logoImage.naturalWidth, height: logoImage.naturalHeight } : null, af.palette[0] ?? [1, 1, 1]);
+          fx.setOverlay(overlayCanvas);
+        }
+      }
+      overlayOpacity = af.text.opacity;
+    }
+    const preset = basePreset;
     const role = cfg.layerRoles === false ? features : applyLayerRole(features, scenes[tick.sceneIndex]?.kind);
     const target = mapAudioToParams(role, preset, timeS);
     params = params ? blendParams(params, target, SMOOTHING) : target;
@@ -2109,12 +3094,12 @@ void main() {
     } else if (Array.isArray(effectMode)) {
       picks = orderPicks(effectMode.map((e) => ({ id: e.id, amount: typeof e.amount === "number" ? e.amount : 0.7 })));
     } else {
-      const directed = directEffects(director, features, nowMs, String(tick.sceneIndex), { max: maxEffects, seed: cfg.seed ?? 0 });
+      const directed = directEffects(director, features, nowMs, auto ? auto.directorKey : String(tick.sceneIndex), { max: effectsMax, seed: cfg.seed ?? 0 });
       director = directed.state;
-      picks = directed.picks;
+      picks = auto ? auto.modulate(directed.picks, features) : directed.picks;
     }
     const t0 = profile ? performance.now() : 0;
-    if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0);
+    if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : void 0);
     else renderer?.render(preset, params, timeS, sceneFrame);
     let renderMs = 0;
     if (profile) {
@@ -2370,6 +3355,10 @@ void main() {
     scenes = [];
     state = null;
     params = null;
+    autopilot = null;
+    overlayCanvas = null;
+    logoImage = null;
+    showCache = null;
   }
   window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setLook, compiledEffects: () => fx ? fx.compiledEffects() : [], dispose };
 })();

@@ -28,6 +28,10 @@ import {
   type ShowState,
 } from '../../../src/core/visual/showOrchestrator';
 import { createDirector, directEffects, orderPicks, type DirectorState, type EffectPick } from '../../../src/core/visual/effects/registry';
+import { VisualAutopilot, type AutopilotTrack } from '../../../src/core/visual/autopilot';
+import { applyClipAction } from '../../../src/core/visual/clipRepeat';
+import { blendIndex } from '../../../src/core/visual/layerBlend';
+import { drawTextLayer } from '../../../src/core/visual/textLayerCanvas';
 import { createI420Packer, type I420Packer } from '../../../src/core/visual/i420Pack';
 import { createMediaFxRenderer, type MediaFxRenderer } from '../../../src/core/visual/mediaFx';
 import { createWebGLVisualRenderer, type VisualSceneFrame, type WebGLVisualRenderer } from '../../../src/core/visual/webglRenderer';
@@ -47,6 +51,10 @@ export interface PodSceneConfig {
   maxEffects?: number;
   /** Ebenen-Rollen (Clips folgen Bass/Energie, Bilder Mitten/Höhen); Standard an. */
   layerRoles?: boolean;
+  /** V8: automatischer Regisseur (Phasen, Modulation, Mischmodi, Clip-Repeat, Palette, Text); Standard an. */
+  autopilot?: boolean;
+  /** V8.5/V8.6: Trackdaten (Künstler, Titel, Tonart als Camelot/Name, Logo-URL). Optional. */
+  track?: { artist?: string; title?: string; key?: string; logoSrc?: string };
 }
 
 export type EffectMode = 'auto' | 'off' | Array<{ id: string; amount?: number }>;
@@ -143,6 +151,13 @@ let skipped = 0;
 let effectMode: EffectMode = 'auto';
 let maxEffects = 3;
 let director: DirectorState = createDirector();
+// V8: automatischer Regisseur, Zwischenspeicher je Pod-Sitzung.
+let autopilot: VisualAutopilot | null = null;
+let prevSceneIdx = -1;
+let overlayCanvas: HTMLCanvasElement | null = null;
+let overlayRevision = -1;
+let logoImage: HTMLImageElement | null = null;
+let showCache: { phase: string; base: ShowOptions | undefined; merged: ShowOptions } | null = null;
 const MAX_INFLIGHT = 2;
 const STATS_EVERY_MS = 250;
 interface SinkState { ws: WebSocket; url: string; inflight: number; error: string | null; wake: Array<() => void>; sentAt: number[]; ackMs: number }
@@ -201,8 +216,35 @@ async function init(config: PodSceneConfig) {
   const probe = canvas.getContext('webgl2') ?? canvas.getContext('webgl');
   state = createShowState(0, 0, 0, config.seed ?? undefined);
   params = null;
+  prevSceneIdx = -1;
+  overlayRevision = -1;
+  showCache = null;
+  autopilot = config.autopilot === false ? null : new VisualAutopilot(config.seed ?? 0);
+  if (autopilot) {
+    logoImage = null;
+    const track = config.track;
+    if (track?.logoSrc) { try { logoImage = await loadImage(track.logoSrc); } catch { logoImage = null; } }
+    autopilot.setTrack(buildTrack(track, logoImage !== null), 0);
+  }
   setEffects(config.effects ?? 'auto', config.maxEffects);
   return { renderer: `${(fx ?? renderer)!.kind}:${rendererName(probe)}`, loadedScenes: scenes.length, skippedScenes: skipped };
+}
+
+/** Trackdaten für den Regisseur; ohne Tonart liefert das erste Bild die Durchschnittsfarbe (einmal je Track, klein). */
+function buildTrack(track: PodSceneConfig['track'], hasLogo: boolean): AutopilotTrack {
+  const out: AutopilotTrack = { artist: track?.artist, title: track?.title, key: track?.key, hasLogo };
+  if (!track?.key) {
+    const firstImage = media.find((m): m is HTMLImageElement => m instanceof HTMLImageElement);
+    if (firstImage) {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 24; c.height = 24;
+        const g = c.getContext('2d');
+        if (g) { g.drawImage(firstImage, 0, 0, 24, 24); out.coverPixels = g.getImageData(0, 0, 24, 24).data; }
+      } catch { /* Canvas durch fremde Herkunft gesperrt: keine Coverfarbe */ }
+    }
+  }
+  return out;
 }
 
 function setLook(look: { presetId?: string | null; show?: ShowOptions }) {
@@ -222,20 +264,71 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
   const nowMs = (index * 1000) / cfg.fps;
   const timeS = nowMs / 1000;
   const features = normalizeFeatures(raw);
-  const preset = presetById(cfg.presetId ?? '');
+
+  const auto = autopilot;
+  // Phasen-Makros (V8.3) liefern Standzeit/Überblendung/Taktbindung; ausdrückliche Vorgaben der Konfiguration gewinnen.
+  let showOpts = cfg.show;
+  if (auto) {
+    const ph = auto.currentPhase;
+    if (!showCache || showCache.phase !== ph.id || showCache.base !== cfg.show) {
+      showCache = { phase: ph.id, base: cfg.show, merged: { ...ph.show, ...(cfg.show ?? {}) } };
+    }
+    showOpts = showCache.merged;
+  }
+  const fadeS = showOpts?.fadeS ?? 0.8;
 
   let sceneFrame: VisualSceneFrame | null = null;
   let tick = { sceneIndex: -1, advanced: false, reason: null as string | null, fade: 1 };
+  let elapsedS = 0;
   if (scenes.length > 0) {
     const previousIndex = state.index;
-    const result = tickShow(state, scenes, features, nowMs, cfg.show);
+    const result = tickShow(state, scenes, features, nowMs, showOpts);
     state = result.state;
+    if (result.advanced) prevSceneIdx = previousIndex;
+    elapsedS = result.elapsedS;
     const current = media[result.sceneIndex] ?? null;
-    const fade = showFade(state, nowMs, cfg.show);
+    const fade = showFade(state, nowMs, showOpts);
     const previous = fade < 1 ? media[previousIndex] ?? null : null;
     sceneFrame = { current, previous: previous !== current ? previous : null, mix: fade };
     tick = { sceneIndex: result.sceneIndex, advanced: result.advanced, reason: result.reason, fade };
   }
+
+  let basePreset = presetById(cfg.presetId ?? '');
+  let overlayOpacity = 0;
+  let tint: readonly [number, number, number] | undefined;
+  let tintAmount = 0;
+  let effectsMax = maxEffects;
+  if (auto) {
+    const kind = scenes[tick.sceneIndex]?.kind;
+    const currentMedia = media[tick.sceneIndex];
+    const video = kind === 'clip' && currentMedia instanceof HTMLVideoElement ? currentMedia : null;
+    const af = auto.step(features, timeS, { index: tick.sceneIndex, kind, fade: tick.fade, elapsedS, fadeS, clipPosS: video ? video.currentTime : 0 }, cfg.presetId ? basePreset : null);
+    basePreset = af.preset;
+    effectsMax = af.phase.maxEffects;
+    if (video) applyClipAction(video, af.clip);
+    // V8.2: Mischmodus/Deckkraft der Ebenen; die vorherige Szene bleibt als Geisterebene stehen, solange der Plan es will.
+    if (sceneFrame) {
+      const prev = af.layer.needsPrevious && prevSceneIdx >= 0 ? media[prevSceneIdx] ?? null : null;
+      sceneFrame.previous = prev && prev !== sceneFrame.current ? prev : null;
+      sceneFrame.blend = blendIndex(af.layer.mode);
+      sceneFrame.topOpacity = af.layer.topOpacity;
+    }
+    if (auto.paletteSource) { tint = af.palette[0]; tintAmount = 0.2; }
+    // V8.6: Text-/Logo-Textur nur bei Inhaltswechsel neu zeichnen.
+    if (fx && af.text.revision !== overlayRevision) {
+      overlayRevision = af.text.revision;
+      if (!overlayCanvas) overlayCanvas = document.createElement('canvas');
+      overlayCanvas.width = cfg.width;
+      overlayCanvas.height = cfg.height;
+      const g = overlayCanvas.getContext('2d');
+      if (g) {
+        drawTextLayer(g, cfg.width, cfg.height, af.text, logoImage ? { img: logoImage, width: logoImage.naturalWidth, height: logoImage.naturalHeight } : null, af.palette[0] ?? [1, 1, 1]);
+        fx.setOverlay(overlayCanvas);
+      }
+    }
+    overlayOpacity = af.text.opacity;
+  }
+  const preset = basePreset;
 
   // Ebenen-Rolle der gezeigten Szene gewichtet die Parameter-Abbildung; Schnitt und Effekt-Regie nutzen die rohen Features.
   const role = cfg.layerRoles === false ? features : applyLayerRole(features, scenes[tick.sceneIndex]?.kind);
@@ -248,12 +341,13 @@ function frame(raw: Partial<AudioFeatures>, index: number, jpegQuality = 0.9, pr
   } else if (Array.isArray(effectMode)) {
     picks = orderPicks(effectMode.map((e) => ({ id: e.id, amount: typeof e.amount === 'number' ? e.amount : 0.7 })));
   } else {
-    const directed = directEffects(director, features, nowMs, String(tick.sceneIndex), { max: maxEffects, seed: cfg.seed ?? 0 });
+    // V8: Szenenschlüssel enthält die Phase, damit ein Phasenwechsel eine neue Effektwahl auslöst; Stärken werden moduliert (V8.1).
+    const directed = directEffects(director, features, nowMs, auto ? auto.directorKey : String(tick.sceneIndex), { max: effectsMax, seed: cfg.seed ?? 0 });
     director = directed.state;
-    picks = directed.picks;
+    picks = auto ? auto.modulate(directed.picks, features) : directed.picks;
   }
   const t0 = profile ? performance.now() : 0;
-  if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0);
+  if (fx) fx.render(preset, params, features, timeS, sceneFrame, picks, cfg.seed ?? 0, auto ? { tint, tintAmount, overlayOpacity } : undefined);
   else renderer?.render(preset, params, timeS, sceneFrame);
   let renderMs = 0;
   if (profile) {
@@ -477,6 +571,10 @@ function dispose() {
   scenes = [];
   state = null;
   params = null;
+  autopilot = null;
+  overlayCanvas = null;
+  logoImage = null;
+  showCache = null;
 }
 
 window.__vis = { init, frame, burst, rawSupported, startStream, stopStream, rawSelfTest, setEffects, setLook, compiledEffects: () => (fx ? fx.compiledEffects() : []), dispose };

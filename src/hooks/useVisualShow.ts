@@ -8,6 +8,8 @@ import {
   type ShowState,
 } from '../core/visual/showOrchestrator';
 import type { AudioFeatures } from '../core/visual/types';
+import { VisualAutopilot } from '../core/visual/autopilot';
+import { applyClipAction } from '../core/visual/clipRepeat';
 import { deriveSessionSeed } from '../visuals/visualDirector';
 import { poolEntryBySrc } from '../visuals/poolManifest';
 
@@ -123,6 +125,8 @@ export function useVisualShow(): VisualShowApi {
   const counterRef = useRef(0);
   // Regie-Seed: einmal je Hook-Lebensdauer bestimmt (Session-Kennung → Seed).
   const seedRef = useRef<number | null>(null);
+  // V8: automatischer Regisseur (Phasen-Makros, Clip-Tempo/Beat-Repeat); gleicher Kern wie auf dem vis-Pod.
+  const autopilotRef = useRef<VisualAutopilot | null>(null);
   const sessionSeed = useCallback((): number => {
     if (seedRef.current === null) seedRef.current = deriveSessionSeed(sessionKey());
     return seedRef.current;
@@ -287,7 +291,21 @@ export function useVisualShow(): VisualShowApi {
     // den Features, Wiederholungssperre) statt sequenziell. Den Seed trägt der
     // Show-Zustand, damit er über STOP/START innerhalb der Show stabil bleibt.
     const seed = stateRef.current.seed ?? sessionSeed();
-    const result = tickShow(stateRef.current, list, features, nowMs, { seed });
+    const autopilot = (autopilotRef.current ??= new VisualAutopilot(seed));
+    // V8.3: Phasen-Makro der erkannten Musikphase steuert Standzeit, Überblendung und Taktbindung.
+    const showOpts = { ...autopilot.currentPhase.show, seed };
+    const result = tickShow(stateRef.current, list, features, nowMs, showOpts);
+    {
+      const idx = Math.min(Math.max(result.sceneIndex, 0), Math.max(0, list.length - 1));
+      const scene = list[idx];
+      const media = scene ? mediaRef.current.get(scene.src) : undefined;
+      const video = scene?.kind === 'clip' && media instanceof HTMLVideoElement ? media : null;
+      const af = autopilot.step(features, nowMs / 1000, {
+        index: idx, kind: scene?.kind, fade: result.fade, elapsedS: result.elapsedS, fadeS: showOpts.fadeS, clipPosS: video ? video.currentTime : 0,
+      }, null);
+      // V8.4: Clip-Tempo an BPM, gelegentlich Freeze/Stutter auf dem Takt – nicht unter Reduced-Motion (angehalten).
+      if (video && !frozenRef.current) applyClipAction(video, af.clip);
+    }
     if (result.advanced) {
       prevSrcRef.current = list[Math.min(Math.max(stateRef.current.index, 0), list.length - 1)]?.src ?? null;
       stateRef.current = result.state;

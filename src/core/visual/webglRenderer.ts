@@ -253,6 +253,10 @@ export interface VisualSceneFrame {
   previous?: TexImageSource | null;
   /** 0 = nur vorherige, 1 = nur aktuelle Szene. */
   mix?: number;
+  /** V8.2: Mischmodus der vorherigen („oberen") Ebene über der aktuellen: Index in `BLEND_MODES` (0 = normal). */
+  blend?: number;
+  /** V8.2: Deckkraft der vorherigen Ebene 0..1. Fehlt sie, gilt der normale Crossfade (1 − mix). */
+  topOpacity?: number;
 }
 
 /** Pixelmaße eines Bildes/eines Videos; `[0, 0]`, solange nicht dekodiert. */
