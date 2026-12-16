@@ -26,7 +26,7 @@ import { aiQualityTier, isRoleAllowed } from './aiGate';
 import { aiLogger } from './orchestrator/aiLogger';
 import { CircuitBreaker, type BreakerState } from './orchestrator/circuitBreaker';
 import { CostTracker } from './orchestrator/costTracker';
-import { fleetMode } from './orchestrator/podRouting';
+import { fleetMode, podToken } from './orchestrator/podRouting';
 import { usesVast } from './orchestrator/gpuControl';
 import type { LlmProviderId } from './orchestrator/types';
 export type { LlmProviderId } from './orchestrator/types';
@@ -408,12 +408,13 @@ class LocalGpuProvider implements ILlmProvider {
 
   get available(): boolean {
     if (!isRoleAllowed('brain')) return false;
-    if (this.openAiUrl()) return Boolean(envKey('VAST_AGENT_KEY'));
+    if (this.openAiUrl()) return Boolean(this.apiKey());
     return this.getProvider().available;
   }
 
   private apiKey(): string | undefined {
-    return envKey('VAST_AGENT_KEY');
+    // Gleicher Laufzeit-Token wie der native Pod-Pfad; nie ein Vast-Kontoschlüssel.
+    return podToken() || undefined;
   }
 
   /** Modellwahl. */

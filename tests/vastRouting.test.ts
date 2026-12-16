@@ -57,7 +57,7 @@ describe('Vast preserves the role API without paid-provider fallback', () => {
       }
     };
     walk('src'); walk('server'); files.push('server.ts');
-    const offenders = files.filter((file) => /vast\.ai|VAST_API_KEY/.test(readFileSync(file, 'utf8')));
+    const offenders = files.filter((file) => /vast\.ai|VAST_API_KEY|VAST_AGENT_KEY/.test(readFileSync(file, 'utf8')));
     expect(offenders).toEqual([]);
   });
   it('requires observed Vast prices and includes only the GPU reserve', () => {
