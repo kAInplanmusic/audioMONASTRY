@@ -44,7 +44,10 @@ MAX_MEDIA_BYTES = 1 << 30
 ENCODERS = ('h264_nvenc', 'libx264')
 SHOW_KEYS = {'minDwellS': (1, 300), 'fadeS': (0, 10), 'onsetThreshold': (0, 1),
              'energyJump': (0, 1), 'maxSceneS': (1, 600), 'repeatWindow': (0, 50)}
-FEATURE_KEYS = ('bass', 'mid', 'treble', 'rms', 'onset', 'energy')
+FEATURE_KEYS = ('bass', 'mid', 'treble', 'rms', 'onset', 'energy', 'melodyStrength', 'melodyOnset')  # 0..1
+MELODY_PITCH_KEY = 'melodyPitch'        # V7: Tonklasse/12, auf [0, 1) abbilden
+MELODY_CONTOUR_KEY = 'melodyContour'    # V7: -1 fallend .. +1 steigend
+CHROMA_KEY = 'chroma'                   # V7: 12 Tonklassen C..B, je 0..1
 PHASE_FEATURE_KEYS = ('beatPhase', 'barPhase')      # optional: Position im Schlag/Takt, 0 <= x < 1
 QUANTIZE_CHOICES = ('off', 'beat', 'bar')
 # Effektliste aus derselben Registry wie die Szene (scripts/build-vis-scene.mjs).
@@ -166,16 +169,26 @@ def validate_config(raw: Dict[str, Any], allow_test_sizes: bool = False) -> Dict
             'effects': effects, 'maxEffects': max_effects, 'layerRoles': layer_roles}
 
 
-def normalize_features(raw: Dict[str, Any]) -> Dict[str, float]:
+def normalize_features(raw: Dict[str, Any]) -> Dict[str, Any]:
     out = {key: min(max(float(raw.get(key, 0) or 0), 0.0), 1.0) for key in FEATURE_KEYS if
            isinstance(raw.get(key, 0), (int, float)) and not isinstance(raw.get(key, 0), bool)}
     bpm = raw.get('bpm', 0)
     out['bpm'] = min(max(float(bpm), 0.0), 300.0) if isinstance(bpm, (int, float)) and not isinstance(bpm, bool) else 0.0
-    for key in PHASE_FEATURE_KEYS:                       # nur setzen, wenn geliefert (sonst keine Taktbindung)
+    for key in PHASE_FEATURE_KEYS + (MELODY_PITCH_KEY,):  # nur setzen, wenn geliefert (sonst keine Taktbindung)
         value = raw.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float('inf'):
+        if _finite(value):
             out[key] = float(value) - int(float(value) // 1)         # auf [0, 1) abbilden
+    contour = raw.get(MELODY_CONTOUR_KEY)
+    if _finite(contour):
+        out[MELODY_CONTOUR_KEY] = min(max(float(contour), -1.0), 1.0)
+    chroma = raw.get(CHROMA_KEY)
+    if isinstance(chroma, list) and len(chroma) == 12 and all(_finite(v) for v in chroma):
+        out[CHROMA_KEY] = [min(max(float(v), 0.0), 1.0) for v in chroma]
     return out
+
+
+def _finite(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == value and abs(value) != float('inf')
 
 
 NVENC_LOW_LATENCY = ['-zerolatency', '1', '-delay', '0', '-surfaces', '2', '-rc-lookahead', '0']

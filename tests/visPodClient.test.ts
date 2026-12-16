@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVisPodClient } from '../src/visuals/visPodClient';
+import { createVisPodClient, transportPhases } from '../src/visuals/visPodClient';
 import { IDLE_AUDIO_FEATURES } from '../src/core/visual/types';
 
 describe('visPodClient', () => {
@@ -40,5 +40,15 @@ describe('visPodClient', () => {
     resolve(new Response('{}'));
     expect(await p).toBe(false);
     expect(c.active).toBe(false);
+  });
+});
+
+describe('transportPhases', () => {
+  it('leitet Schlag- und Taktposition aus der Transport-Uhr ab', () => {
+    // 120 BPM: 1 Schlag = 0,5 s. 1,25 s = 2,5 Schläge -> beat 0.5, bar (4/4) 2.5/4.
+    expect(transportPhases({ bpm: 120, timeSig: '4/4', segmentSeconds: 1.25 })).toEqual({ beatPhase: 0.5, barPhase: 0.625 });
+    // 6/8 = 3 Viertel je Takt.
+    expect(transportPhases({ bpm: 120, timeSig: '6/8', segmentSeconds: 1.5 })?.barPhase).toBe(0);
+    expect(transportPhases({ bpm: 0, segmentSeconds: 1 })).toBeNull();
   });
 });

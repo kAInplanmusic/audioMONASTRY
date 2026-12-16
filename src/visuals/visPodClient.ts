@@ -10,6 +10,26 @@
  * kein zusätzlicher Code auf dem Audio-Thread, keine Warteschlange.
  */
 import type { AudioFeatures } from '../core/visual/types';
+import { timeSignatureParts } from '../core/audio/live/V2Metronome';
+import { sessionIdentityHeaders } from '../core/session/sessionIdentity';
+
+export interface VisPodControls { effects: 'auto' | 'off'; phase: string | null }
+export interface VisPodStatus { configured: boolean; state: string; isHolder: boolean; controls: VisPodControls }
+
+/**
+ * Schlag- und Taktposition (0..<1) aus der vorhandenen Transport-Uhr
+ * (`audioEngine.getTransportTempoNow()`: `segmentSeconds` beginnt auf einer Takt-Eins).
+ */
+export function transportPhases(tempo: { bpm: number; timeSig?: unknown; segmentSeconds: number }): { beatPhase: number; barPhase: number } | null {
+  const { bpm, segmentSeconds } = tempo;
+  if (!Number.isFinite(bpm) || bpm <= 0 || !Number.isFinite(segmentSeconds) || segmentSeconds < 0) return null;
+  // BPM zählt Viertel; Taktlänge in Vierteln aus der Projekt-Taktart (6/8 = 3 Viertel).
+  const parts = timeSignatureParts(tempo.timeSig);
+  const beatsPerBar = (parts.numerator * 4) / parts.denominator;
+  const beats = (segmentSeconds * bpm) / 60;
+  const frac = (x: number) => x - Math.floor(x);
+  return { beatPhase: frac(beats), barPhase: frac(beats / beatsPerBar) };
+}
 
 export type VisPodMode = 'pod' | 'browser';
 export const VIS_FEATURE_HZ = 30;
@@ -24,7 +44,9 @@ export interface VisPodClient {
   /** true = Pod liefert /visual-out; false = Browser-Fallback. Wirft nie. */
   start(config?: Record<string, unknown>): Promise<boolean>;
   stop(): Promise<void>;
-  control(kind: 'effects' | 'look' | 'phase', body: Record<string, unknown>): Promise<boolean>;
+  /** Server-Zustand inkl. gespeicherter Bedienung; null bei Fehler. */
+  status(): Promise<VisPodStatus | null>;
+
   /** Aus der Render-Schleife aufrufen; sendet höchstens mit `featureHz`. */
   pushFeatures(features: AudioFeatures, extra?: { beatPhase?: number; barPhase?: number }): boolean;
   readonly active: boolean;
@@ -45,7 +67,7 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       return await fetchImpl(path, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+        headers: { ...sessionIdentityHeaders(), ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
     } catch {
@@ -70,10 +92,15 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       active = false;
       if (wasActive) await post('/api/visual/pod/stop');
     },
-    async control(kind, body) {
-      if (!active) return false;
-      const res = await post(`/api/visual/pod/control/${kind}`, body);
-      return Boolean(res?.ok);
+    async status() {
+      if (!fetchImpl) return null;
+      try {
+        const res = await fetchImpl('/api/visual/pod/status', { credentials: 'same-origin', headers: sessionIdentityHeaders() });
+        if (!res.ok) return null;
+        return (await res.json()) as VisPodStatus;
+      } catch {
+        return null;
+      }
     },
     pushFeatures(features, extra) {
       if (!active || inFlight) return false;
@@ -84,6 +111,10 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       const payload = {
         bass: features.bass, mid: features.mid, treble: features.treble,
         rms: features.rms, onset: features.onset, energy: features.energy, bpm: features.bpm,
+        ...(features.melodyStrength !== undefined ? {
+          melodyPitch: features.melodyPitch, melodyStrength: features.melodyStrength,
+          melodyOnset: features.melodyOnset, melodyContour: features.melodyContour, chroma: features.chroma,
+        } : {}),
         ...(extra ?? {}),
       };
       void post('/api/visual/pod/features', payload).finally(() => { inFlight = false; });

@@ -19,7 +19,7 @@
 import { spawn } from 'node:child_process';
 import type { VisualFrameHub } from './visualStream.ts';
 
-export const VIS_FEATURE_KEYS = ['bass', 'mid', 'treble', 'rms', 'onset', 'energy'] as const;
+export const VIS_FEATURE_KEYS = ['bass', 'mid', 'treble', 'rms', 'onset', 'energy', 'melodyStrength', 'melodyOnset'] as const;
 const VIS_PHASE_KEYS = ['beatPhase', 'barPhase'] as const;
 export const VIS_CONTROL_KINDS = ['effects', 'look', 'phase'] as const;
 export type VisControlKind = (typeof VIS_CONTROL_KINDS)[number];
@@ -53,7 +53,7 @@ export interface VisPodBridgeDeps {
 export type VisPodResult = { ok: true; [key: string]: unknown } | { ok: false; reason: string; status?: number };
 
 /** Nur bekannte Feature-Schlüssel, Werte auf 0..1 (bpm 0..300, Phasen 0..<1). */
-export function sanitizeVisFeatures(raw: unknown): Record<string, number> | null {
+export function sanitizeVisFeatures(raw: unknown): Record<string, number | number[]> | null {
   if (!raw || typeof raw !== 'object') return null;
   const input = raw as Record<string, unknown>;
   const out: Record<string, number> = {};
@@ -63,11 +63,18 @@ export function sanitizeVisFeatures(raw: unknown): Record<string, number> | null
   }
   const bpm = input.bpm;
   if (typeof bpm === 'number' && Number.isFinite(bpm)) out.bpm = Math.min(300, Math.max(0, bpm));
+  // V7 Melodie: Tonklasse 0..<1, Verlauf -1..1, Chroma 12 × 0..1.
+  if (typeof input.melodyPitch === 'number' && Number.isFinite(input.melodyPitch)) out.melodyPitch = input.melodyPitch - Math.floor(input.melodyPitch);
+  if (typeof input.melodyContour === 'number' && Number.isFinite(input.melodyContour)) out.melodyContour = Math.min(1, Math.max(-1, input.melodyContour));
+  const chroma = input.chroma;
+  const chromaOut = Array.isArray(chroma) && chroma.length === 12 && chroma.every((v) => typeof v === 'number' && Number.isFinite(v))
+    ? (chroma as number[]).map((v) => Math.min(1, Math.max(0, v))) : null;
   for (const key of VIS_PHASE_KEYS) {
     const value = input[key];
     if (typeof value === 'number' && Number.isFinite(value)) out[key] = value - Math.floor(value);
   }
-  return Object.keys(out).length > 0 ? out : null;
+  if (Object.keys(out).length === 0) return null;
+  return chromaOut ? { ...out, chroma: chromaOut } : out;
 }
 
 /**
@@ -208,6 +215,8 @@ export class VisPodBridge {
     }
     this.lastError = '';
     this.state = 'running';
+    const fps = typeof config.fps === 'number' ? config.fps : 30;
+    this.deps.hub.setSourceFps(fps);
     void this.pumpStream();
     return result;
   }
@@ -249,6 +258,7 @@ export class VisPodBridge {
   }
 
   private stopStream(): void {
+    if (this.streamAbort || this.transcoder) this.deps.hub.setSourceFps(null);
     this.streamAbort?.abort();
     this.streamAbort = null;
     this.transcoder?.stop();

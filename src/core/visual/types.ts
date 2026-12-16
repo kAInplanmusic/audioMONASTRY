@@ -66,6 +66,16 @@ export interface AudioFeatures {
   beatPhase?: number;
   /** Position innerhalb des Takts, 0 (Taktbeginn) bis <1. Fehlt, wenn das Backend sie nicht kennt. */
   barPhase?: number;
+  /** V7 Melodie: 12 Tonklassen C..B (0..1, aufs Maximum normiert). Fehlt ohne Melodie-Analyse. */
+  chroma?: number[];
+  /** V7: dominante Tonklasse / 12 (0..<1); bestimmt den Farbton. */
+  melodyPitch?: number;
+  /** V7: Klarheit der dominanten Tonklasse (0..1). */
+  melodyStrength?: number;
+  /** V7: Melodie-Onset (neuer Ton, 0..1). */
+  melodyOnset?: number;
+  /** V7: Tonhöhenverlauf -1 fallend … +1 steigend. */
+  melodyContour?: number;
 }
 
 /** Was der Shader pro Frame bekommt. Wird aus Audio + Preset gemappt. */

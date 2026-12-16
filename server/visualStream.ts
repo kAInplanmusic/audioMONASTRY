@@ -107,7 +107,8 @@ export class VisualFrameHub {
   private latestFrame: VisualFrame | null = null;
   private readonly subscribers = new Set<(frame: VisualFrame) => void>();
   private lastAcceptedAt = 0;
-  private readonly maxFps: number;
+  private maxFps: number;
+  private readonly defaultMaxFps: number;
   private readonly maxFrameBytes: number;
   private readonly now: () => number;
   private dropped = 0;
@@ -115,6 +116,7 @@ export class VisualFrameHub {
 
   constructor(options: VisualFrameHubOptions = {}) {
     this.maxFps = Math.max(1, Number(options.maxFps ?? process.env.VISUAL_MAX_FPS ?? DEFAULT_MAX_FPS));
+    this.defaultMaxFps = this.maxFps;
     this.maxFrameBytes = Math.max(1024, Number(options.maxFrameBytes ?? MAX_FRAME_BYTES));
     this.now = options.now ?? (() => Date.now());
   }
@@ -146,6 +148,14 @@ export class VisualFrameHub {
       } catch { /* ein kaputter Zuschauer darf den Hub nicht stoppen */ }
     }
     return { ok: true, frame };
+  }
+
+  /**
+   * V3: liefert der vis-Pod, gilt dessen Bildrate (höchstens 30); `null` stellt die
+   * Vorgabe wieder her. Browser-Frames bleiben bei der Vorgabe.
+   */
+  setSourceFps(fps: number | null): void {
+    this.maxFps = fps === null || !Number.isFinite(fps) ? this.defaultMaxFps : Math.min(30, Math.max(1, Math.round(fps)));
   }
 
   private reject(reason: PublishRejection): PublishResult {

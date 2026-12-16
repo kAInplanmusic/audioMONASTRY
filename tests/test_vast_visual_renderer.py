@@ -83,6 +83,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(300.0, out['bpm'])
         self.assertNotIn('rms', out)
 
+    def test_melody_features_v7(self):
+        out = vr.normalize_features({'melodyStrength': 2, 'melodyOnset': -1, 'melodyPitch': 1.25, 'melodyContour': -5,
+                                     'chroma': [1, 0.5, 2, -1, 0, 0, 0, 0, 0, 0, 0, 0.25]})
+        self.assertEqual(1.0, out['melodyStrength'])
+        self.assertEqual(0.0, out['melodyOnset'])
+        self.assertAlmostEqual(0.25, out['melodyPitch'])
+        self.assertEqual(-1.0, out['melodyContour'])
+        self.assertEqual([1.0, 0.5, 1.0, 0.0] + [0.0] * 7 + [0.25], out['chroma'])
+        for bad in ([1] * 11, [1] * 12 + [0], ['x'] * 12, [float('nan')] * 12, 'abc'):
+            self.assertNotIn('chroma', vr.normalize_features({'chroma': bad}))
+        self.assertNotIn('melodyPitch', vr.normalize_features({'melodyPitch': True}))
+        self.assertNotIn('melodyContour', vr.normalize_features({'melodyContour': float('inf')}))
+
     def test_ffmpeg_arguments(self):
         cfg = vr.validate_config({'resolution': '1440p', 'fps': 25})
         args = vr.ffmpeg_args(cfg, 'h264_nvenc')

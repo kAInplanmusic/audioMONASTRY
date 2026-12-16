@@ -18,7 +18,7 @@ import { ALL_BANK_SCENES } from '../../visuals/visualBank';
 import { sessionCredits } from '../../visuals/bankCredits';
 import { CreditsPanel } from './CreditsPanel';
 import { TEXTZEILEN_TRIGGER } from '../../visuals/prompts';
-import { createVisPodClient } from '../../visuals/visPodClient';
+import { createVisPodClient, transportPhases } from '../../visuals/visPodClient';
 
 interface VisualMonkOverlayProps {
   onClose: () => void;
@@ -85,15 +85,20 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
   const podRef = useRef(createVisPodClient());
   const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
+  // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine
+  // Effekt-/Phasen-/Look-Bedienung im UI. Nur der Mixer-Halter startet den Pod.
   useEffect(() => {
     const pod = podRef.current;
     let alive = true;
-    void pod.start({ presetId: presetRef.current }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+    void pod.status().then((st) => {
+      if (!alive || !st) return;
+      if (!st.isHolder) return; // Fremdnutzer starten nichts (Server antwortet sonst 403).
+      void pod.start({ presetId: presetRef.current }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+    });
     return () => { alive = false; void pod.stop(); };
   }, []);
-  useEffect(() => {
-    if (podMode === 'pod') void podRef.current.control('look', { presetId });
-  }, [podMode, presetId]);
+
+
   const { status: streamStatus, start: startStream, stop: stopStream } = useVisualStream();
   // Stream-Auflösung (Betreiber 2026-10-06): eigene Auflösung des Streams,
   // unabhängig vom Gerät, auf dem gesendet wird. Die Zeichenfläche hat genau
@@ -269,7 +274,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         features = IDLE_AUDIO_FEATURES;
       }
       // V3: dieselben Analyser-Werte an den Pod (30 Hz, ohne Stau, nicht im Audio-Thread).
-      podRef.current.pushFeatures(features);
+      const phases = audioEngine.getIsPlaying() ? transportPhases(audioEngine.getTransportTempoNow()) : null;
+      podRef.current.pushFeatures(features, phases ?? undefined);
 
       const preset = presetById(presetRef.current);
       // UI-P1-002: Reduced-Motion friert die Feldbewegung (kein Flackern/Drift).

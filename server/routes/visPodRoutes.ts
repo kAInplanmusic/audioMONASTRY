@@ -13,6 +13,7 @@
  */
 import express from 'express';
 import type { VisPodBridge } from '../visPodBridge.ts';
+import { PHASE_IDS } from '../../src/core/visual/visPhases';
 
 export interface VisPodRoutesDeps {
   bridge: VisPodBridge;
@@ -20,6 +21,24 @@ export interface VisPodRoutesDeps {
   safeTokenEqual: (a: string, b: string) => boolean;
   studioAccessToken: string;
   studioAuthOpen: boolean;
+  /** Aktueller mixerMONK-Halter laut serverautoritativem Lock (null = frei). */
+  mixerHolder: () => string | null;
+  /** Session-State der Pod-Bedienung (serverseitig, nicht auf dem Gerät). */
+  loadControls?: () => VisPodControls;
+  saveControls?: (controls: VisPodControls, userId: string) => void;
+}
+
+export interface VisPodControls {
+  effects: 'auto' | 'off';
+  phase: string | null;
+}
+
+export const VIS_POD_CONTROLS_STORE_KEY = 'visual.pod.controls';
+export const DEFAULT_VIS_POD_CONTROLS: VisPodControls = { effects: 'auto', phase: null };
+
+/** Kollaborations-UserId des Aufrufers (gleiche Regel wie dropMONK: Header `x-session-id`). */
+function requesterOf(req: express.Request): string {
+  return String((req.headers as Record<string, unknown> | undefined)?.['x-session-id'] ?? '').trim();
 }
 
 export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDeps): void {
@@ -36,35 +55,65 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     return true;
   };
 
+  /** Mutationen nur für den aktuellen mixerMONK-Halter (wie der Visuals-Schalter). */
+  const holder = (req: express.Request, res: express.Response): string | null => {
+    if (!authed(req, res)) return null;
+    const requester = requesterOf(req);
+    const owner = deps.mixerHolder();
+    if (!requester || !owner || owner !== requester) {
+      res.status(403).json({ ok: false, reason: 'VIS_NOT_MIXER_HOLDER' });
+      return null;
+    }
+    return requester;
+  };
+  const controls = (): VisPodControls => deps.loadControls?.() ?? DEFAULT_VIS_POD_CONTROLS;
+
   app.get('/api/visual/pod/status', (req, res) => {
     if (!authed(req, res)) return;
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ok: true, ...bridge.status() });
+    const requester = requesterOf(req);
+    res.json({ ok: true, ...bridge.status(), controls: controls(), isHolder: Boolean(requester) && deps.mixerHolder() === requester });
   });
 
   app.post('/api/visual/pod/start', json, async (req, res) => {
-    if (!authed(req, res)) return;
+    if (!holder(req, res)) return;
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const result = await bridge.start(body);
+    // Gespeicherte Bedienung (Session-State) beim Start mitgeben.
+    const saved = controls();
+    const result = await bridge.start({ effects: saved.effects, ...body });
+    if (result.ok && saved.phase) await bridge.control('phase', { phase: saved.phase });
     res.status(result.ok ? 200 : 503).json(result);
   });
 
   app.post('/api/visual/pod/stop', async (req, res) => {
-    if (!authed(req, res)) return;
+    if (!holder(req, res)) return;
     const result = await bridge.stop();
     res.status(200).json(result);
   });
 
   app.post('/api/visual/pod/features', json, (req, res) => {
-    if (!authed(req, res)) return;
+    if (!holder(req, res)) return;
     const outcome = bridge.pushFeatures(req.body);
     res.status(outcome === 'invalid' ? 400 : 202).json({ ok: outcome === 'sent', outcome });
   });
 
   app.post('/api/visual/pod/control/:kind', json, async (req, res) => {
-    if (!authed(req, res)) return;
-    const result = await bridge.control(String(req.params.kind), req.body);
+    const userId = holder(req, res);
+    if (!userId) return;
+    const kind = String(req.params.kind);
+    const raw = (req.body ?? {}) as Record<string, unknown>;
+    if (kind === 'phase' && !PHASE_IDS.includes(String(raw.phase))) return res.status(400).json({ ok: false, reason: 'VIS_PHASE_UNKNOWN' });
+    if (kind === 'effects' && raw.effects !== 'auto' && raw.effects !== 'off') return res.status(400).json({ ok: false, reason: 'VIS_EFFECTS_MODE' });
+    const result = await bridge.control(kind, req.body);
+    if ((result.ok || (!result.ok && result.reason === 'VIS_POD_NOT_RUNNING')) && deps.saveControls) {
+      const body = req.body as Record<string, unknown>;
+      const next = { ...controls() };
+      if (kind === 'effects' && (body.effects === 'auto' || body.effects === 'off')) next.effects = body.effects;
+      if (kind === 'phase' && typeof body.phase === 'string') next.phase = body.phase;
+      deps.saveControls(next, userId);
+    }
+    if (!result.ok && result.reason === 'VIS_POD_NOT_RUNNING') return res.status(200).json({ ok: true, stored: true, forwarded: false, controls: controls() });
     const status = result.ok ? 200 : result.reason === 'VIS_CONTROL_UNKNOWN' || result.reason === 'VIS_CONTROL_BODY' ? 400 : 503;
-    res.status(status).json(result);
+    res.status(status).json({ ...result, controls: controls() });
   });
 }
