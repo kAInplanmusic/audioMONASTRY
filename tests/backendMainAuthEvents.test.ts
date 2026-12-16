@@ -1,7 +1,10 @@
 import { createServer } from 'node:http';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
+import type { IncomingMessage } from 'node:http';
+import type { Server } from 'socket.io';
 import { WebSocket } from 'ws';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { attachBackendMainAccess, type MainTicketPrincipal } from '../server/backendMainAccess';
 import { attachBackendMainTransport, type BackendMainAccess, type BackendMainAuthEvent } from '../server/backendMainTransport';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { AuthoritativeSession } from '../src/core/session/authoritativeSession';
@@ -93,4 +96,59 @@ it('the session runtime emits authority events for locks, modes, delegations and
   expect(events.filter(e => e === 'lock-acquire').length).toBeGreaterThanOrEqual(3);
   for (const reason of ['lock-transfer', 'lock-release', 'lock-expiry', 'mode', 'delegation-started', 'delegation-revoked', 'session-switch']) expect(events).toContain(reason);
   expect(events.at(-1)).toBe('lock-acquire');
+});
+
+// TODO 3.2 Rest: Redis-Lockspiegel. Der synchrone Zaun liest den lokalen Spiegel; mit geteiltem
+// Store kann der eine Freigabe auf einem anderen Koordinator verpassen. Fail-closed-Grenzen:
+describe('Redis lock mirror (fail-closed)', () => {
+  class FakeSocket extends EventEmitter {
+    connected = true;
+    data: Record<string, unknown> = { sessionUserId: 'alice', sessionRoom: 'studio', sessionMode: 'member' };
+    rooms = new Set(['session:studio']);
+  }
+  async function contributor(opts: { fresh?: () => boolean; mirrorOwner?: () => string | null } = {}) {
+    const io = new EventEmitter(); const socket = new FakeSocket(); const store = { owner: 'alice' as string | null };
+    const access = attachBackendMainAccess(io as unknown as Server, {
+      resolveLockOwner: async () => store.owner,
+      // Lokaler Spiegel: bleibt absichtlich auf dem alten Halter stehen (verzögerter Spiegel).
+      confirmAuthority: p => (opts.mirrorOwner ?? (() => 'alice'))() === p.userId,
+      ...(opts.fresh ? { lockMirrorFresh: opts.fresh } : {}),
+    });
+    closers.push(() => access.close());
+    io.emit('connection', socket);
+    const ticket = await new Promise<Record<string, any>>(resolve => socket.emit('backend-main-ticket', { role: 'contributor', plugin: 'song' }, resolve));
+    const principal = access.authenticate({ headers: { origin: 'https://s.example', host: 's.example' }, url: `/?ticket=${ticket.ticket}` } as IncomingMessage) as MainTicketPrincipal | null;
+    return { access, store, ticket, base: { principal: principal!, session: 'studio', role: 'contributor' as const, plugin: 'song' } };
+  }
+
+  it('a stale mirror cannot confirm a cached verdict longer than the 1 s backstop', async () => {
+    const { access, store, base } = await contributor();
+    let now = 1000; vi.spyOn(performance, 'now').mockImplementation(() => now);
+    expect(await access.authorize(base)).toBe(true);
+    store.owner = null; // Freigabe auf einem anderen Koordinator, kein lokales Ereignis, Spiegel veraltet
+    now += 999; expect(access.confirmCached(base)).toBe(true);
+    now += 1; expect(access.confirmCached(base)).toBe(false); // Spiegelstand abgelaufen
+    expect(await access.authorize(base)).toBe(false); // frische Store-Antwort entscheidet
+    vi.restoreAllMocks();
+  });
+
+  it('without a fresh owner answer the mirror state is unknown: nothing is confirmed', async () => {
+    const { access, base } = await contributor();
+    // Ein Principal, für den nie eine frische Halterantwort vorlag (Kopie ohne Zeitstempel).
+    expect(access.confirmCached({ ...base, principal: { ...base.principal } })).toBe(false);
+  });
+
+  it('an unknown shared store state (degraded) refuses contributors, tickets included', async () => {
+    let fresh = true;
+    const { access, base } = await contributor({ fresh: () => fresh });
+    expect(await access.authorize(base)).toBe(true);
+    expect(access.confirmCached(base)).toBe(true);
+    fresh = false;
+    expect(access.confirmCached(base)).toBe(false);
+    expect(await access.authorize(base)).toBe(false);
+    const blocked = await contributor({ fresh: () => false });
+    expect(blocked.ticket.ok).toBe(false);
+    const throwing = await contributor({ fresh: () => { throw new Error('store'); } });
+    expect(throwing.ticket.ok).toBe(false);
+  });
 });

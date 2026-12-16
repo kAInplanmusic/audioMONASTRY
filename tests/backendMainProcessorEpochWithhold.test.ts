@@ -79,3 +79,52 @@ it('a revoked source whose stream already closed loses its queued audio instead 
   expect(after.some(c => c.loud)).toBe(false);
   expect(receiver.readyState).toBe(WebSocket.OPEN);
 });
+
+// TODO 3.2 Rest: Widerruf während eines laufenden Blocks (hier: während des Encodings).
+// Der unter der widerrufenen Berechtigung gerenderte Quellbeitrag darf nie veröffentlicht
+// werden; Main läuft für die übrigen Hörer weiter (nur dieser Block wird zurückgehalten).
+for (const kind of ['event', 'fence'] as const) {
+  it(`a revoke during an in-flight block (${kind}) withholds that block and keeps Main alive`, async () => {
+    const server = createServer(); let allowed = true, fence = true, armed = true, revokedAtBlock = -1;
+    let invalidate: () => void = () => {};
+    const transport = attachBackendMainTransport(server, { encoding: 'flac', authenticate: () => 'user',
+      authorize: access => access.role === 'contributor' ? allowed : true,
+      authorizationEvents: fn => { invalidate = () => fn({ type: 'lock-release', plugin: 'synth' }); return () => {}; },
+      confirmCached: access => access.role !== 'contributor' || fence,
+      processorSnapshot: () => limiterOff({}),
+      // Testencoder: Nutzlast = PCM (prüfbar). Beim ersten hörbaren Block wird mitten im Block widerrufen.
+      encodeFlac: async pcm => {
+        if (armed && pcm.some(b => b !== 0)) {
+          armed = false; revokedAtBlock = 1;
+          allowed = false;
+          if (kind === 'event') invalidate(); else fence = false; // fence: Delegationsablauf ohne Ereignis
+        }
+        return pcm;
+      } });
+    closers.push(() => { transport.close(); server.close(); });
+    server.listen(0, '127.0.0.1'); await once(server, 'listening');
+    const base = `ws://127.0.0.1:${(server.address() as { port: number }).port}/api/main-audio?session=studio`;
+    const receiver = new WebSocket(`${base}&role=pa`); receiver.on('error', () => {}); closers.push(() => receiver.terminate());
+    let payloads = 0, loud = 0, closedCode: number | null = null, sent = 0;
+    receiver.on('message', (data, binary) => {
+      if (!binary) { const m = JSON.parse(data.toString()); if (m.type === 'chunk') sent = m.startFrame + m.frames; return; }
+      payloads++; if ((data as Buffer).some(b => b !== 0)) loud++;
+    });
+    receiver.on('close', code => { closedCode = code; });
+    await once(receiver, 'open');
+    const contributor = new WebSocket(`${base}&role=contributor&plugin=synth`); contributor.on('error', () => {});
+    const [ready] = await once(contributor, 'message');
+    const frame = Math.max(JSON.parse(ready.toString()).frame, sent);
+    const pcm = Buffer.alloc(960 * 6); for (let i = 0; i < pcm.length; i += 3) pcm.writeIntLE(100000, i, 3);
+    for (let i = 0; i < 40; i++) contributor.send(encodeBackendMainInput(i, frame + 4800 + i * 960, pcm));
+    const deadline = Date.now() + 4000;
+    while (revokedAtBlock < 0 && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 2));
+    expect(revokedAtBlock).toBe(1);
+    const before = payloads;
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(loud).toBe(0);                                  // nie ein Block mit dem widerrufenen Beitrag
+    expect(payloads).toBeGreaterThan(before + 10);         // Main läuft weiter
+    expect(closedCode).toBeNull();
+    expect(receiver.readyState).toBe(WebSocket.OPEN);
+  });
+}

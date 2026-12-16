@@ -28,6 +28,15 @@ export function attachBackendMainAccess(io: Server, options: {
    * (mixerMONK holder, masterMONK holder, or an explicitly allowed listener).
    */
   authorizeMonitor?: (userId: string) => Promise<boolean> | boolean;
+  /**
+   * Redis lock mirror (TODO 3.2 rest): false while the shared lock store's state is unknown
+   * (e.g. Redis degraded to process memory, so a release on another coordinator never
+   * arrives). Contributors are then refused (fail-closed). Wire e.g.
+   * `() => runtime.lockBackend() !== 'redis-degraded'`. Viewers are unaffected.
+   */
+  lockMirrorFresh?: () => boolean;
+  /** Max age of the last fresh lock-owner answer a cached contributor verdict may rely on (default 1000 ms = transport backstop). */
+  lockMirrorMaxAgeMs?: number;
   /** Source of synchronous authority events (locks, modes, delegations, session switch). */
   authorityEvents?: (listener: (reason: string, pluginId?: string) => void) => () => void;
 }): {
@@ -41,6 +50,12 @@ export function attachBackendMainAccess(io: Server, options: {
   const tickets = new Map<string, Ticket>();
   const handlers = new Map<Socket, (payload: unknown, ack: TicketAck) => void>();
   let closed = false;
+  // Time of the last fresh owner answer per human (PRO) contributor principal. The synchronous
+  // fence reads the local lock mirror; with a shared store that mirror can lag a release on
+  // another coordinator, so a cached verdict older than this bound is not confirmed.
+  const ownerResolvedAt = new WeakMap<MainTicketPrincipal, number>();
+  const mirrorMaxAgeMs = Math.max(1, options.lockMirrorMaxAgeMs ?? 1000);
+  const mirrorFresh = (): boolean => { try { return !options.lockMirrorFresh || options.lockMirrorFresh() === true; } catch { return false; } };
   function joined(p: MainTicketPrincipal): boolean {
     const s = p.socket;
     return !closed && s.connected && s.data.sessionUserId === p.userId && s.data.sessionRoom === p.session && s.rooms.has(`session:${p.session}`)
@@ -61,13 +76,17 @@ export function attachBackendMainAccess(io: Server, options: {
     if (p.role !== 'contributor') return true;
     if (!p.plugin || resolveCanonicalPluginId(p.plugin) !== p.plugin) return false;
     try {
+      if (!mirrorFresh()) return false;
       const mode = options.resolveMode ? await options.resolveMode(p.plugin) : 'PRO';
+      let resolvedAt = 0;
       const allowed = mode === 'PRO' && !p.delegation
-        ? await options.resolveLockOwner(p.plugin) === p.userId
+        ? await options.resolveLockOwner(p.plugin) === p.userId && (resolvedAt = performance.now()) > 0
         : mode === 'AUTO_AI' && !!p.delegation && !!options.validateDelegation
           && await options.validateDelegation(p.delegation, p.userId, p.plugin);
       if (!allowed || !joined(p) || (options.resolveMode && await options.resolveMode(p.plugin) !== mode)) return false;
-      return joined(p) && (!options.confirmAuthority || options.confirmAuthority(p) === true);
+      if (!joined(p) || !mirrorFresh() || (options.confirmAuthority && options.confirmAuthority(p) !== true)) return false;
+      if (resolvedAt) ownerResolvedAt.set(p, resolvedAt);
+      return true;
     } catch { return false; }
   }
   // Socket-level events (disconnect, room leave = session leave/switch) plus the
@@ -82,6 +101,12 @@ export function attachBackendMainAccess(io: Server, options: {
     const p = access.principal;
     if (!p || p.session !== access.session || p.role !== access.role || p.plugin !== access.plugin || !joined(p)) return false;
     if (p.role !== 'contributor') return true;
+    if (!mirrorFresh()) return false;
+    if (!p.delegation) {
+      // Unknown or expired mirror state: no confirmation, the transport asks `authorize` afresh.
+      const at = ownerResolvedAt.get(p);
+      if (at === undefined || performance.now() - at >= mirrorMaxAgeMs) return false;
+    }
     return !options.confirmAuthority || options.confirmAuthority(p) === true;
   }
   const onConnection = (socket: Socket) => {

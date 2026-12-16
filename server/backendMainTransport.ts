@@ -111,7 +111,9 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       // One verdict per source/receiver and block. With authority events the verdict comes
       // from the event-invalidated cache (no await of `authorize` in steady state); a revoke
       // event clears it synchronously, so the next block re-asks and stops (≤ one block).
-      const verdicts = new Map<BackendMainAccess<P>, Promise<boolean>>();
+      let verdicts = new Map<BackendMainAccess<P>, Promise<boolean>>();
+      // Authority epoch the verdicts were taken in; an event afterwards invalidates them for this block.
+      let verdictEpoch = authEpoch;
       const authorized = (access: BackendMainAccess<P>): Promise<boolean> => {
         let verdict = verdicts.get(access);
         if (!verdict) { verdict = cachedAuthorize(access); verdicts.set(access, verdict); }
@@ -143,14 +145,43 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (!raw && options.encoding !== 'flac' && (delayedTicks > 0 || elapsed > 0.8 * blockMs)) {
         session.raw = true; session.fallbackReason = delayedTicks ? 'encoder-delayed' : 'encoder-slow'; session.encodeMs = elapsed;
       }
-      // Processor epochs and source generations are rechecked after encoding; source authority uses this block's verdict.
+      // Processor epochs and source generations are rechecked after encoding.
       const staleAfter = staleProcessor(result.snapshot);
       if (staleAfter) return withhold(`processor authority changed during encoding: ${staleAfter}`);
-      for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) { if (source && source.streamId===result.streamIds[plugin]) revokeSource(plugin, source); return withhold(`source authority expired during encoding: ${plugin}`); } }
+      // Authority recheck before publishing (TODO 3.2 rest): an authority event since the
+      // verdicts were taken (render/encode/await window) drops them; sources and receivers are
+      // asked again until a pass completes without a further event. Without an event the
+      // verdicts are already settled, so the steady state adds no authorize call and no wait.
+      let receiversAllowed = 0;
+      for (let attempt = 0; ; attempt++) {
+        if (attempt >= 3) return withhold('authority kept changing before publish');
+        const epoch = authEpoch;
+        if (epoch !== verdictEpoch) { verdicts = new Map(); verdictEpoch = epoch; }
+        for (const plugin of result.sourceIds) { const source=session.sources.get(plugin); if (!source || source.streamId!==result.streamIds[plugin] || !await authorized(source.access)) { if (source && source.streamId===result.streamIds[plugin]) revokeSource(plugin, source); return withhold(`source authority expired during encoding: ${plugin}`); } }
+        receiversAllowed = 0;
+        for (let i = 0; i < receivers.length; i++) {
+          const client = receivers[i]!;
+          if (!await authorized(client.access)) { client.ws.close(1008, 'Main authorization expired'); receivers[i] = undefined as unknown as Client<P>; continue; }
+          receiversAllowed++;
+        }
+        if (authEpoch === epoch) break;
+      }
+      // Synchronous publication fence: no await from here to the last send, so no authority
+      // event can interleave. A source whose cached verdict fails the synchronous check
+      // (owner, mode, delegation expiry) is not published; only this block is withheld.
+      if (options.confirmCached) {
+        for (const plugin of result.sourceIds) {
+          const source = session.sources.get(plugin)!;
+          let ok = false;
+          try { ok = options.confirmCached(source.access) === true; } catch { /* fail-closed */ }
+          if (!ok) { revokeSource(plugin, source); return withhold(`source authority revoked before publish: ${plugin}`); }
+        }
+      }
+      if (!receiversAllowed) return;
       const sequence = session.sequence++;
       const meta = JSON.stringify({ type: 'chunk', delayedTicks, sequence, startFrame: result.startFrame, frames: result.frames, sampleRate: session.mixer.sampleRate, format: raw ? 's24le' : 'flac', ...(raw && session.fallbackReason ? { fallbackReason: session.fallbackReason } : {}), ...(!raw || session.encodeMs !== undefined ? {encodeMs: !raw ? elapsed : session.encodeMs} : {}), clippedSamples: result.clippedSamples, missingSamples: result.missingSamples, missingByTrack: encodeMissingByTrack(result.missingSamplesByTrack), ...(result.leadByTrack ? { leadByTrack: encodeLeadByTrack(new Map(Object.entries(result.leadByTrack))) } : {}), renderedFrames: session.renderedFrames, sentFrames: result.startFrame + result.frames, lagMs: result.lagMs, ...(typeof result.serverMs === 'number' && Number.isFinite(result.serverMs) ? { serverMs: result.serverMs } : {}) });
       for (const client of receivers) {
-        if (!await authorized(client.access)) { client.ws.close(1008, 'Main authorization expired'); continue; }
+        if (!client) continue;
         if (closed || session.failed || client.ws.readyState !== WebSocket.OPEN) continue;
         if (client.ws.bufferedAmount + session.queuedBytes > 2 * 1024 * 1024) { client.ws.close(1013, 'Main receiver too slow'); continue; }
         client.ws.send(meta); client.ws.send(payload, {binary:true});
