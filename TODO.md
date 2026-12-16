@@ -161,7 +161,6 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 vo
 ### Phase 0 – Blocker und Ist-Aufnahme (ohne GPU-Kosten, wo möglich)
 - [ ] **[B] 0.1 Neuen Vast-Schlüssel auch in GitHub eintragen:** im Secret `AUDIO_PROD_PROVIDER_ENV` den Wert `VAST_API_KEY` ersetzen und das eigene Secret `VAST_API_KEY` aktualisieren (der alte Schlüssel liefert 401). Guthaben am 2026-12-13: 14,72 $ (Ziel ≥ 10 €), 0 Instanzen.
 - [ ] **[A] 0.3 Ist-Inventur read-only:** `scripts/gpu-lifecycle-preflight.py --check-r2`, `scripts/gpu-pods.py status`, `scripts/vast-fleet-plan.py --region global`. Akzeptanz: Datei mit aktuellen Angeboten, 0 Instanzen bestätigt.
-- [ ] **[B] 0.5 Key-Konzept:** Lifecycle-Worker mit Vast-Key statt Key auf dem App-Server. Entscheidung und Berechtigungsumfang dokumentieren.
 - [ ] **[B] 0.6 Messort festlegen:** Hetzner-Messserver (`scripts/measure-from-hetzner.py`, `pod_reach_probe.py`) oder GitHub Actions. Nie aus der Sandbox messen. Dort einmal einen einzelnen `audio-brain`-Pod per TLS erreichen (ca. 0,05 €, Obergrenze 0,10 €).
 - [ ] **[B] Zugangsdaten am Messort** (GHCR-Token klassisch mit `read:packages`, R2, Vast, Pod-Token); keine Schlüssel in Chat oder Repo. Pull-Nachweis der privaten GHCR-Images auf Vast steht aus.
 - [ ] **[A] Preflight grün:** Kosten ≤ Limit, Registry-Digests, Gewichts-Links; Abbruchregeln (30 min Höchstzeit, `down` bei jedem Fehler, Kostenobergrenze aus dem Preflight).
@@ -186,7 +185,7 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager** (Key dort): Start, Wake, Idle-Löschung je Rollenfrist, Aufräumen bei Timeout oder 0 € Guthaben. Heute: Autostop/Wake ohne Vast-Schlüssel auf dem App-Server (`fleetAutostop.ts`, `fleetWake.ts`) – Pods werden von der App nicht beendet (I11).
+- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager** (Key dort – **entschieden 2026-12-16, Betreiber: eigener Worker mit dem Vast-Schlüssel, mietet bei Ausfall selbst nach; der App-Server hält nie einen Vast-Schlüssel**): Start, Wake, Idle-Löschung je Rollenfrist, Aufräumen bei Timeout oder 0 € Guthaben. Heute: Autostop/Wake ohne Vast-Schlüssel auf dem App-Server (`fleetAutostop.ts`, `fleetWake.ts`) – Pods werden von der App nicht beendet (I11).
 - [ ] **[A] 3.2 Dynamische Endpunkte** statt fester `VAST_POD_URL_*`; Wiederverbindung nach Neustart; `vast-promote-runtime.py` und CA-Übernahme nutzen.
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
 - [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
@@ -231,7 +230,6 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 - [ ] **[A] Binaural-AudioWorklet je Nutzer – Rest:** Seit 2026-12-15 HRIR-Faltung der `VirtualSpatialOutput`-Satelliten (MIT KEMAR compact, Lizenz im Register, `src/core/spatial/v2/hrir/`), Interpolation 5°, Überblendung, Yaw-Parameter, Limiter, eigene Lautstärke, bitgleicher Stereo-Bypass, Schalter „🎧 3D“ in „Dein Monitor“ (Tests `tests/spatialHrirBinaural.test.ts`). Offen: nur Elevation 0°, keine individuelle/SOFA-Auswahl, keine Entfernungsdämpfung/Raumanteil; Kopfverfolgung liefert noch niemand (Yaw nur Parameter); CPU-Messung im echten Browser bei 32 Kanälen/96 kHz.
 - [ ] **[A] Ausgabe an das echte Kopfhörergerät – Rest:** Seit 2026-12-15 Geräteauswahl in „Dein Monitor“ (enumerateDevices, Fähigkeitsprüfung setSinkId mit Hinweis, nur Arbeitsspeicher, `src/audio/spatial/headphoneDeviceSelection.ts`); 🎧 3D läuft per `startPreferred` auf dem eigenen Gerät, Main-Monitor bleibt auf seinem Gerät; abgestecktes/abgelehntes Gerät ⇒ Rückfall auf Standard mit Hinweis; 50× Umschalten ohne Wachstum (gemockt). DJ-Cue auf eigenes Gerät seit 2026-12-16 (siehe G7). Offen: Verhalten echter Browser (Autoplay ohne Nutzergeste, Bluetooth-Latenz des eigenen Geräts wird nicht gegen Main ausgeglichen), vier Nutzer im Browser.
 - [ ] **[A] Tests – Rest:** HRIR-Kerne, Richtungen, NaN/Vertauschung/Klicks, 12–32 Kanäle, 128–512 Samples, Bypass seit 2026-12-15 abgedeckt. Offen: vier Nutzer (Underruns, CPU, Latenz) im Browser; WebAudio-Eingangsgrenzen (32 Eingänge) mit Fähigkeitsprüfung, Ausgangsbegrenzung auf 24 getrennt lösen.
-- [ ] **[B] Hörtest** auf Sony WF-1000XM4 (A2DP-Stereo, schwankende Bluetooth-Latenz, keine Kopfverfolgung unter Linux).
 
 ### 5.3 Meilenstein B – nativer PipeWire-Bridge (nur auf ausdrückliche Wahl)
 - [ ] **[A] PipeWire-32-Kanal-Knoten:** Fähigkeiten abfragen, native SPA-Kanalpositionen aushandeln, Knoten nur auf Anforderung unter dem aktuellen Nutzer anlegen, eigene Node-ID, beim Schließen entfernen, verwaiste Knoten nach Absturz per Besitz-Token aufräumen, Standardgerät nie ohne Zustimmung ändern, kein root, nur lokal authentifizierte Bridge. Kein Pulse-AUX16–AUX31 (`scripts/spatial-virtual-32.sh` bricht bewusst sicher ab).
@@ -281,20 +279,16 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 8. Handprüfungen (nur mit Menschen oder Hardware möglich)
 
-- [ ] **[B] Echtes Vier-Personen-Live-Szenario** (Audio-Strom, Locks, Wiederverbindung) über WAN; bisher nur lokale Vier-Kontext-Nachweise (R6–R8).
-- [ ] **[B] Physische Hardware:** Xonar U7, 2.1-System, MIDI-Controller.
-- [ ] **[B] Hörqualität** der V2-Drum-/Synth-Stimmen.
 - [ ] **[B] GPU-Live-Kosten und Langzeitverhalten** bei Vollbetrieb.
 - [ ] **[B] Cookie-Sicherheit im Portal-Worker – Restbefund F-1:** Attribute (HttpOnly, Secure, SameSite=Lax, Path=/, kein Domain) und Signaturprüfung (jetzt zeitkonstant) sind seit 2026-12-13 in `tests/portalWorkerCookies.test.ts` belegt. Offen: im Standardmodus trägt das Cookie den Master-Token; `STUDIO_SESSION_MODE=session` mit gleichem `SESSION_SECRET` in Worker und app-1 setzen und im Browser prüfen (Achtung: `install-idle-shutdown.sh` kann auf dem App-Knoten ein eigenes `SESSION_SECRET` erzeugen).
 - [ ] **[B] Geschmack der Visuals** (Session-Ende-Umfrage).
-- [ ] **[B] Physische Monitorlatenz < 20 ms** mit kalibriertem Loopback; PA-Latenz nicht aus RTP/JS-Uhren ableiten.
 
 ## 9. Offene Entscheidungen für den Betreiber
 
 1. Guthaben aufladen (Betrag, Zeitpunkt) – Abschnitt 4, Phase 0.
 2. Hedge-Hosts im Betrieb aktivieren (nach Phase-1-Daten)?
 3. Messort: Hetzner-Messserver, GitHub Actions oder beides?
-4. Vast-Key: isolierter Lifecycle-Worker statt Key auf dem App-Server?
+4. ~~Vast-Key~~ entschieden 2026-12-16: eigener Lifecycle-Worker mietet bei Ausfall selbst nach (siehe 3.1).
 5. vis: Renderer im Pod oder weiter im Browser (V3)?
 6. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
 7. Time-Stretch-Bibliothek für Key-Lock (z. B. Rubber Band: GPL/kommerziell, SoundTouch: LGPL) – Projekt ist rein privat/nicht-kommerziell (AGENTS.md 1.4); Auswahl nach Qualität.
@@ -303,6 +297,14 @@ Entschieden am 2026-12-15 (Details in `SSOT.md` Kapitel 1): DJ-Kanal-EQ, Pad-Reg
 Entschieden am 2026-12-16: Vast-Tiering präzisiert (gestoppt halten nur bei Bereitzeit ≤ 60 s, sonst dauerhaft an); EQ-Rampentest bleibt auf RBJ (Agent-Entscheid im Auftrag des Betreibers, siehe `SSOT.md`).
 
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
+
+## 9b. Zurückgestellt bis alles andere erledigt ist (Betreiber 2026-12-16)
+
+Erst nach allen übrigen Aufgaben, **gemeinsam beim Vier-Personen-Test**; der Vier-Personen-Browsertest startet erst, wenn die App sinnvoll läuft. Hörtests und eigene Geräte (Kopfhörer, Bluetooth, Hardware) gehören dazu und stehen nicht in den Haupt-Aufgaben:
+
+- Vier-Personen-Test (WAN, Audio-Strom, Locks, Wiederverbindung; bisher nur lokale Vier-Kontext-Nachweise R6–R8; dazu vier Nutzer im Browser für Binaural/Cue: Underruns, CPU, Latenz).
+- Hörtests: Sony WF-1000XM4 (A2DP-Stereo, Bluetooth-Latenz), V2-Drum-/Synth-Stimmen, additive Instrumente 1..50, Solo-Pegelgrenze, Panning im Raum.
+- Eigene Geräte: Xonar U7, 2.1-System, MIDI-Controller; Verhalten echter Browser mit eigenem Kopfhörer-/Cue-Gerät (Autoplay, Bluetooth-Latenz gegen Main); physische Monitorlatenz < 20 ms mit kalibriertem Loopback.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
