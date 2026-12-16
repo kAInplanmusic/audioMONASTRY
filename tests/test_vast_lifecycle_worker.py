@@ -48,12 +48,12 @@ ACTIVE = {'verdict': 'active', 'idle': False}
 APP_IDLE = {'verdict': 'idle', 'idle': True, 'idleForSec': 9999}
 
 
-def fleet(last=None, busy=(), queued=(), starting=(), idle_ms=900000, health=None):
+def fleet(last=None, busy=(), queued=(), starting=(), idle_ms=900000, health=None, wanted=()):
     last = last or {}
     return {'podHealth': {'roles': health or {}},
             'podStartTriggers': {'autoStop': {'idleMs': idle_ms, 'busy': list(busy)},
                                  'pods': [{'pod': r, 'state': 'starting' if r in starting else 'ready',
-                                           'lastActivityAt': last.get(r)} for r in TIERING]},
+                                           'lastActivityAt': last.get(r), 'wakeWanted': r in wanted} for r in TIERING]},
             'podQueues': [{'pod': r, 'running': [{'cls': 'x'}] if r in queued else [], 'waiting': []} for r in TIERING]}
 
 
@@ -92,6 +92,11 @@ class CleanupDecisionTests(unittest.TestCase):
         self.assertEqual(w.decide_resume(st, ACTIVE, fleet(queued=['voice'])), ['voice'])
         self.assertEqual(w.decide_resume(st, ACTIVE, fleet(starting=['voice'])), ['voice'])
         self.assertEqual(w.decide_resume(st, APP_IDLE, fleet(queued=['voice'])), [])
+        # Weckwunsch der App (sie ruft Vast nie selbst auf) zählt als Bedarf
+        self.assertEqual(w.decide_resume(st, ACTIVE, fleet(wanted=['voice'])), ['voice'])
+        self.assertEqual(w.decide_resume(st, APP_IDLE, fleet(wanted=['voice'])), [])
+        # ein Weckwunsch schützt auch vor dem Leerlauf-Stopp
+        self.assertTrue(w.role_activity(fleet(wanted=['voice']))['voice']['demand'])
 
     def test_timeout_only_unready_worker_rentals_once(self):
         st = {'rents': {'brain': [1000], 'ears': [1000]}}
@@ -109,6 +114,43 @@ class CleanupDecisionTests(unittest.TestCase):
         self.assertTrue(w.decide_balance(float('nan')))
         self.assertFalse(w.decide_balance(0.01))
         self.assertFalse(w.decide_balance(None))
+
+
+class CreditReportTests(unittest.TestCase):
+    def test_cleanup_reports_credit_to_app_before_deciding(self):
+        seen = []
+        with tempfile.TemporaryDirectory() as d:
+            res = w.cleanup('u', 't', Path(d) / 's.json', False, 10000, fleet({r: 0 for r in TIERING}),
+                            credit_fn=lambda: 7.5, idle_fn=lambda *_: ACTIVE, tiering=TIERING, timeout_s=1800,
+                            downer=lambda r: 0, pods=lambda c, r: 0,
+                            reporter=lambda url, tok, credit: seen.append((url, tok, credit)))
+        self.assertEqual(seen, [('u', 't', 7.5)])
+        self.assertFalse(res['all'])
+
+    def test_post_credit_sends_only_the_number_and_skips_unknown(self):
+        sent = []
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        def fake_urlopen(req, timeout=15):
+            sent.append((req.full_url, req.get_method(), json.loads(req.data), req.headers))
+            return Resp()
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=fake_urlopen):
+            w.post_credit('https://app.example/', 'tok', None)
+            w.post_credit('https://app.example/', 'tok', 12.0)
+        self.assertEqual(len(sent), 1)
+        url, method, body, headers = sent[0]
+        self.assertEqual((url, method, body), ('https://app.example/api/ai/fleet/worker-report', 'POST', {'creditUsd': 12.0}))
+        self.assertEqual(headers.get('X-studio-token'), 'tok')
+
+    def test_post_credit_failure_never_raises(self):
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=OSError('down')):
+            w.post_credit('https://app.example', '', 1.0)
 
 
 class CleanupExecutionTests(unittest.TestCase):

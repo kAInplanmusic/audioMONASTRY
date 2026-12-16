@@ -9,16 +9,13 @@
  *   1. checkpoint  Session-/Studio-Zustand serverseitig schreiben UND prüfen
  *                  (server/sessionRuntime.ts `checkpoint()`: Persistenz-Save +
  *                  Snapshot mit Prüfsumme, Rücklesen des Snapshots).
- *   2. list        `GET /pods` – nur Pods mit Namenspräfix `audiomonastry-pod-`
- *                  (Quelle: deploy/gpu/pod-fleet.json `namePrefix`), nie
- *                  fremde Pods.
- *   3. terminate   `DELETE /pods/<id>` je eigenem Pod. Bewusst TERMINATE, nicht
- *                  STOP: ein gestoppter Vast-Pod berechnet seine Disk weiter
- *                  (≠ 0 €/h). Die Gewichte kommen beim nächsten Anlegen aus dem
- *                  R2-Spiegel (scripts/vast/weights-mirror.py,
- *                  `vast-pods.py up`).
- *   4. verify      erneut `GET /pods`: kein eigener Pod mehr aktiv → lokaler
- *                  Zustand `off`, Kostenzähler 0,00 €/h (CostTracker stoppt).
+ *   2. signal      Abbauwunsch (`teardownWanted`) im Flottenstatus vermerken.
+ *                  Betreiber 2026-12-16: Die App spricht NIE mit Vast und hält
+ *                  keinen Vast-Schlüssel. Gelöscht wird nach der Nutzung allein
+ *                  von `scripts/fleet-idle-teardown.py` (0 EUR), während der
+ *                  Nutzung stoppt nur `scripts/vast-lifecycle-worker.py`
+ *                  on-demand-Rollen. Die App erfährt das Ende über `/ready`
+ *                  (podStartTriggers `reconcileIdlePods`).
  *
  * AUSLÖSER:
  *   * Presence: letzter Nutzer verlässt das Studio → nach der Karenz
@@ -32,13 +29,11 @@
  * ABSICHERUNGEN:
  *   * `AI_FLEET_AUTOSTOP=0` schaltet den Auto-Stop ab (Default an, nur im
  *     Pod-Modus `AI_FLEET_MODE=pods`).
- *   * `AI_FLEET_AUTOSTOP_DRYRUN=1`: Checkpoint und Liste laufen, terminiert
- *     wird nichts (`wouldTerminate` im Bericht).
+ *   * `AI_FLEET_AUTOSTOP_DRYRUN=1`: Checkpoint läuft, kein Abbauwunsch.
  *   * AI-Schalter, Kill-Switch und Budget sperren nur das STARTEN. Stoppen
  *     senkt Kosten und ist deshalb nie gesperrt (wie `sleepFleet`).
- *   * Idempotent: ein laufender Lauf wird geteilt; bereits beendete Pods
- *     (404 / nicht mehr gelistet) zählen als erledigt.
- *   * Fehlerpfad: Retry (`AI_FLEET_AUTOSTOP_RETRIES`, Default 3, Abstand
+ *   * Idempotent: ein laufender Lauf wird geteilt.
+ *   * Fehlerpfad (Checkpoint): Retry (`AI_FLEET_AUTOSTOP_RETRIES`, Default 3, Abstand
  *     `AI_FLEET_AUTOSTOP_RETRY_MS`, Default 2 000 ms), danach laute Warnung
  *     (aiLogger.error + console.error) und Alarm über den Server-Hook
  *     (server.ts → bestehende Alarmzustellung Discord/Slack/Telegram).
@@ -49,10 +44,8 @@ import { aiLogger } from './aiLogger';
 import { formatEurPerHour, podCostMeter } from './costTracker';
 import { podQueueStatus } from './podJobQueue';
 import { fleetMode } from './podRouting';
-import { usesVast, gpuControlKey, gpuControlUrl } from './gpuControl';
 import {
   activePodIds,
-  markPodsTerminated,
   podFleetEurPerHour,
   podKillSwitchActive,
   setPodActivityListener,
@@ -63,7 +56,7 @@ export const POD_NAME_PREFIX = 'audiomonastry-pod-';
 
 export type AutostopReason = 'presence-grace' | 'idle-no-jobs' | 'sleep-fleet' | 'manual';
 type AutostopAbort = 'disabled' | 'serverless' | 'rejoined' | 'jobs-running';
-type AutostopStep = 'checkpoint' | 'list' | 'terminate' | 'verify';
+type AutostopStep = 'checkpoint' | 'signal';
 
 /** Nachweis, dass der Session-Zustand vor dem Stop geschrieben wurde. */
 export interface CheckpointProof {
@@ -79,12 +72,6 @@ export interface CheckpointProof {
   error?: string;
 }
 
-interface FleetPodInfo {
-  id: string;
-  name: string;
-  desiredStatus: string;
-}
-
 export interface AutostopReport {
   reason: AutostopReason;
   startedAt: number;
@@ -95,16 +82,8 @@ export interface AutostopReport {
   /** Tatsächlich ausgeführte Schritte, in Reihenfolge (Nachweis Snapshot → Stop). */
   steps: AutostopStep[];
   checkpoint: CheckpointProof | null;
-  /** Eigene, nicht terminierte Pods vor dem Stop. */
-  listed: FleetPodInfo[];
-  /** Fremde Pods im Konto (gesehen, nie angefasst). */
-  foreignSkipped: number;
-  terminated: string[];
-  alreadyGone: string[];
-  wouldTerminate: string[];
-  failed: Array<{ id: string; name: string; error: string }>;
-  /** Eigene Pods, die nach dem Stop noch aktiv gelistet sind. */
-  remaining: number;
+  /** Abbauwunsch an Worker/Teardown vermerkt (nicht im Trockenlauf). */
+  teardownSignalled: boolean;
   eurPerHourAfter: number;
   costLine: string;
   /** Wurde ein Alarm ausgelöst? */
@@ -164,15 +143,6 @@ function retryMs(): number {
   return envMs('AI_FLEET_AUTOSTOP_RETRY_MS', 2_000);
 }
 
-function restBase(): string {
-  return (env('VAST_REST_BASE') || 'https://rest.vast.ai/api/v1').replace(/\/+$/, '');
-}
-
-/** Wie `vast-pods.py`: der volle Key zuerst (Terminieren braucht Schreibrechte). */
-function apiKey(): string {
-  return gpuControlKey();
-}
-
 function wait(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -191,6 +161,8 @@ let lastReport: AutostopReport | null = null;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let lastActivityAt: number | null = null;
 let runs = 0;
+/** Offener Abbauwunsch (Betreiber 2026-12-16: umgesetzt von Worker/Teardown, nie von der App). */
+let teardownWanted: { reason: AutostopReason; at: number } | null = null;
 
 /** Server-Verdrahtung: Checkpoint und Alarm. */
 export function setFleetAutostopHooks(next: FleetAutostopHooks): void {
@@ -214,94 +186,6 @@ function jobsInFlight(): number {
   return podQueueStatus().reduce((sum, q) => sum + q.running.length + q.waiting.length, 0);
 }
 
-// ---------------------------------------------------------------------------
-// Vast AI REST (nur über fetch – in Tests gemockt)
-// ---------------------------------------------------------------------------
-
-class AutostopHttpError extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-    this.name = 'AutostopHttpError';
-  }
-}
-
-async function listAccountPods(): Promise<{ own: FleetPodInfo[]; foreign: number }> {
-  const key = apiKey();
-  if (usesVast()) {
-    if (!key) throw new Error('VAST_API_KEY missing');
-    const own: FleetPodInfo[] = [];
-    let foreign = 0;
-    let cursor = '';
-    const seen = new Set<string>();
-    do {
-      const resp = await fetch(`https://console.vast.ai/api/v1/instances?limit=25${cursor ? `&after_token=${encodeURIComponent(cursor)}` : ''}`, {
-        headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(20_000),
-      });
-      if (!resp.ok) throw new AutostopHttpError(resp.status, `Vast list HTTP ${resp.status}`);
-      const page = await resp.json() as { instances?: { id: number; label?: string; actual_status?: string }[]; next_token?: string };
-      if (!Array.isArray(page.instances)) throw new Error('Unreadable Vast list');
-      for (const item of page.instances) {
-        const name = item.label ?? '';
-        if (!name.startsWith('audiomonastry-vast-')) { foreign += 1; continue; }
-        own.push({ id: String(item.id), name: POD_NAME_PREFIX + name.slice('audiomonastry-vast-'.length), desiredStatus: item.actual_status ?? '' });
-      }
-      cursor = page.next_token ?? '';
-      if (cursor && seen.has(cursor)) throw new Error('Repeated Vast cursor');
-      seen.add(cursor);
-    } while (cursor);
-    return { own, foreign };
-  }
-  if (!key) throw new Error('Vast-Key fehlt (VAST_API_KEY) – Pods können nicht beendet werden');
-  const data: unknown[] = [];
-  const seen = new Set<string>();
-  let cursor = '';
-  do {
-    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-    const resp = await fetch(`${restBase()}/pods${query}`, {
-      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(20_000),
-    });
-    if (!resp.ok) throw new AutostopHttpError(resp.status, `Pod-Liste HTTP ${resp.status}`);
-    const page = await resp.json().catch(() => null) as { pods?: unknown[]; pagination?: { hasNextPage?: boolean; nextCursor?: string } } | unknown[] | null;
-    if (Array.isArray(page)) { data.push(...page); break; }
-    if (!page || !Array.isArray(page.pods)) throw new Error('Pod-Liste nicht lesbar');
-    data.push(...page.pods);
-    cursor = page.pagination?.hasNextPage ? String(page.pagination.nextCursor || '') : '';
-    if (page.pagination?.hasNextPage && (!cursor || seen.has(cursor))) throw new Error('Invalid Pod pagination');
-    if (cursor) seen.add(cursor);
-  } while (cursor);
-  const own: FleetPodInfo[] = [];
-  let foreign = 0;
-  for (const raw of data) {
-    const item = (raw ?? {}) as { id?: unknown; name?: unknown; desiredStatus?: unknown; status?: unknown };
-    const id = typeof item.id === 'string' ? item.id : '';
-    const name = typeof item.name === 'string' ? item.name : '';
-    const desiredStatus = String(item.desiredStatus ?? item.status ?? '');
-    if (!id) continue;
-    if (!name.startsWith(POD_NAME_PREFIX)) {
-      foreign += 1;
-      continue;
-    }
-    if (desiredStatus.toUpperCase() === 'TERMINATED') continue;
-    own.push({ id, name, desiredStatus });
-  }
-  return { own, foreign };
-}
-
-async function terminatePod(pod: FleetPodInfo): Promise<'terminated' | 'gone'> {
-  // Doppelte Sicherung: auch hier nur eigene Pods und nur saubere IDs.
-  if (!pod.name.startsWith(POD_NAME_PREFIX)) throw new Error(`fremder Pod ${pod.name} – nicht angefasst`);
-  if (!(usesVast() ? /^\d+$/.test(pod.id) : /^[a-z0-9]{6,40}$/i.test(pod.id))) throw new Error(`ungültige Pod-ID ${pod.id}`);
-  const resp = await fetch(usesVast() ? gpuControlUrl(pod.id) : `${restBase()}/pods/${encodeURIComponent(pod.id)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (resp.status === 404) return 'gone';
-  if ([200, 202, 204].includes(resp.status)) return 'terminated';
-  throw new AutostopHttpError(resp.status, `Terminate HTTP ${resp.status}`);
-}
-
 async function withRetry<T>(label: string, fn: () => Promise<T>): Promise<T> {
   const attempts = retries();
   let lastError: unknown = null;
@@ -321,19 +205,15 @@ async function raiseAlarm(report: AutostopReport, message: string): Promise<void
   report.alarm = true;
   // Laut: eigene Fehlerzeile UND strukturierter Log (aiLogger).
   console.error(`[fleet-autostop] ALARM: ${message} – Pods laufen evtl. weiter und kosten Geld. `
-    + 'Manuell: python3 scripts/vast-pods.py status / down --yes');
+    + 'Abbau macht allein scripts/fleet-idle-teardown.py bzw. der Lifecycle-Worker.');
   aiLogger.error('fleet autostop FAILED', {
     reason: report.reason,
     message,
-    failed: report.failed,
-    remaining: report.remaining,
     checkpointOk: report.checkpoint?.ok ?? null,
   });
   try {
     await hooks.alarm?.(message, {
       reason: report.reason,
-      failed: report.failed,
-      remaining: report.remaining,
       checkpoint: report.checkpoint,
     });
   } catch (error) {
@@ -351,13 +231,7 @@ function emptyReport(reason: AutostopReason, startedAt: number): AutostopReport 
     aborted: null,
     steps: [],
     checkpoint: null,
-    listed: [],
-    foreignSkipped: 0,
-    terminated: [],
-    alreadyGone: [],
-    wouldTerminate: [],
-    failed: [],
-    remaining: 0,
+    teardownSignalled: false,
     eurPerHourAfter: podCostMeter.status().eurPerHour,
     costLine: podCostMeter.status().costLine,
     alarm: false,
@@ -373,11 +247,7 @@ function finish(report: AutostopReport): AutostopReport {
     aborted: report.aborted,
     dryRun: report.dryRun,
     steps: report.steps,
-    terminated: report.terminated,
-    alreadyGone: report.alreadyGone,
-    wouldTerminate: report.wouldTerminate,
-    failed: report.failed.map((f) => `${f.name}:${f.error}`),
-    foreignSkipped: report.foreignSkipped,
+    teardownSignalled: report.teardownSignalled,
     checkpoint: report.checkpoint ? { ok: report.checkpoint.ok, snapshotId: report.checkpoint.snapshotId, revision: report.checkpoint.revision, verified: report.checkpoint.verified } : null,
     costLine: report.costLine,
     durationMs: report.durationMs,
@@ -407,7 +277,7 @@ async function runCheckpoint(report: AutostopReport): Promise<void> {
   } catch (error) {
     report.checkpoint = { ok: false, error: (error as Error).message };
     // Die Pods halten KEINEN Session-Zustand (der liegt auf dem App-Server);
-    // sie trotzdem zu beenden verliert nichts, spart aber Geld. Der fehlende
+    // der Abbauwunsch verliert deshalb nichts, spart aber Geld. Der fehlende
     // Snapshot wird laut gemeldet – der Intervall-Snapshot läuft weiter.
     await raiseAlarm(report, `Session-Checkpoint vor dem Pod-Stop fehlgeschlagen: ${(error as Error).message}`);
   }
@@ -457,60 +327,17 @@ async function doAutostop(reason: AutostopReason, force: boolean): Promise<Autos
     return finish(report);
   }
 
-  // 2. Eigene Pods auflisten.
-  report.steps.push('list');
-  let own: FleetPodInfo[];
-  try {
-    const listing = await withRetry('list', listAccountPods);
-    own = listing.own;
-    report.listed = own;
-    report.foreignSkipped = listing.foreign;
-  } catch (error) {
-    report.error = (error as Error).message;
-    await raiseAlarm(report, `Pod-Liste nicht lesbar, Auto-Stop nicht möglich: ${report.error}`);
-    return finish(report);
-  }
-
+  // 2. Abbauwunsch vermerken – ausgeführt von Worker/Teardown, nie von der App.
+  report.steps.push('signal');
   if (report.dryRun) {
-    report.wouldTerminate = own.map((p) => p.name);
     report.ok = true;
-    aiLogger.info('fleet autostop DRY-RUN: would terminate', { pods: report.wouldTerminate, foreignSkipped: report.foreignSkipped });
+    aiLogger.info('fleet autostop DRY-RUN: no teardown signal', { reason });
     return finish(report);
   }
-
-  // 3. Terminieren (nicht stoppen: gestoppte Pods kosten Disk).
-  report.steps.push('terminate');
-  for (const pod of own) {
-    try {
-      const outcome = await withRetry(`terminate ${pod.name}`, () => terminatePod(pod));
-      (outcome === 'gone' ? report.alreadyGone : report.terminated).push(pod.name);
-      aiLogger.info('fleet autostop: pod terminated', { pod: pod.name, id: pod.id, outcome });
-    } catch (error) {
-      report.failed.push({ id: pod.id, name: pod.name, error: (error as Error).message });
-    }
-  }
-
-  // 4. Prüfen: kein eigener Pod mehr aktiv.
-  report.steps.push('verify');
-  try {
-    const after = await withRetry('verify', listAccountPods);
-    report.remaining = after.own.length;
-  } catch (error) {
-    report.remaining = report.failed.length || own.length;
-    report.error = `Nachprüfung fehlgeschlagen: ${(error as Error).message}`;
-  }
-
-  if (report.failed.length === 0 && report.remaining === 0 && !report.error) {
-    markPodsTerminated(`autostop (${reason})`);
-    lastActivityAt = null;
-    report.ok = true;
-  } else {
-    await raiseAlarm(
-      report,
-      report.error
-        ?? `${report.failed.length} Pod(s) nicht beendet, ${report.remaining} noch aktiv (${report.failed.map((f) => `${f.name}: ${f.error}`).join('; ') || 'Liste'})`,
-    );
-  }
+  teardownWanted = { reason, at: Date.now() };
+  report.teardownSignalled = true;
+  lastActivityAt = null;
+  report.ok = true;
   const status = podCostMeter.status();
   report.eurPerHourAfter = status.eurPerHour;
   report.costLine = status.costLine;
@@ -518,7 +345,7 @@ async function doAutostop(reason: AutostopReason, force: boolean): Promise<Autos
 }
 
 /**
- * Startet die Abschaltsequenz (Checkpoint → Liste → Terminate → Prüfung).
+ * Startet die Abschaltsequenz (Checkpoint → Abbauwunsch).
  * Parallele Aufrufe teilen sich denselben Lauf (idempotent). `force` (nur
  * manuell) überspringt die Presence-/Job-Prüfung.
  */
@@ -592,7 +419,10 @@ setPodActivityListener(noteFleetActivity);
  * (die Karenz nach dem letzten Leave läuft in fleetWake).
  */
 export function onAutostopPresence(memberCount: number): void {
-  if (memberCount > 0) cancelIdleTimer();
+  if (memberCount > 0) {
+    cancelIdleTimer();
+    teardownWanted = null; // wieder jemand im Studio: Abbauwunsch hinfällig
+  }
 }
 
 /** Zustand für fleetStatus() (kein Netzwerkaufruf). */
@@ -609,6 +439,7 @@ export function fleetAutostopStatus(): Record<string, unknown> {
     idleTimerArmed: idleTimer !== null,
     lastActivityAt,
     runs,
+    teardownWanted,
     runningPods: active.length,
     eurPerHour: Number(podFleetEurPerHour(active).toFixed(3)),
     costLine: formatEurPerHour(podFleetEurPerHour(active)),
@@ -624,5 +455,6 @@ export function __resetFleetAutostop(): void {
   lastReport = null;
   lastActivityAt = null;
   runs = 0;
+  teardownWanted = null;
   hooks = {};
 }

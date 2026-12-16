@@ -50,7 +50,7 @@ import { fetchVisualStyleRanking, insertVisualFeedback } from '../cloudAutomatio
 import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrator/fleetWake';
 import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
 import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
-import { aiStartModeStatus, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
+import { aiStartModeStatus, noteWorkerCredit, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
 import { aiLogger } from '../../src/core/ai/orchestrator/aiLogger';
@@ -952,6 +952,17 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       ...(snapshot.storage.withinLimit ? [] : [snapshot.storage.violation ?? 'Speicherbudget gerissen']),
     ];
     return res.status(violations.length === 0 ? 200 : 409).json({ ok: violations.length === 0, violations, budget: snapshot });
+  });
+
+  // Betreiber 2026-12-16: Der Lifecycle-Worker (einziger Halter des Vast-Schlüssels)
+  // meldet hier das Kontoguthaben; die App fragt Vast nie selbst. Nur ein Zahlenwert,
+  // kein Schlüssel; Prüfung fail-closed in aiStartMode (Mindestguthaben, Höchstalter).
+  app.post('/api/ai/fleet/worker-report', async (req, res) => {
+    const creditUsd = Number((req.body as { creditUsd?: unknown } | undefined)?.creditUsd);
+    if (!(await noteWorkerCredit(creditUsd))) {
+      return res.status(422).json({ error: 'creditUsd muss eine Zahl >= 0 sein' });
+    }
+    return res.json({ ok: true, startMode: aiStartModeStatus() });
   });
 
   app.post('/api/ai/fleet/sleep', async (_req, res) => {

@@ -27,10 +27,10 @@ export type BrainBenchPreflight =
 export function brainBenchPreflight(env: Record<string, string | undefined>): BrainBenchPreflight {
   const read = (name: string) => (env[name] ?? '').trim();
   const baseUrl = read('VAST_BRAIN_OPENAI_URL').replace(/\/+$/, '');
-  const apiKey = read('VAST_AGENT_KEY') || read('VAST_API_KEY');
+  const apiKey = read('VAST_AGENT_KEY'); // nie der Vast-Kontoschlüssel (Betreiber 2026-12-16)
   const missing: string[] = [];
   if (!baseUrl) missing.push('VAST_BRAIN_OPENAI_URL');
-  if (!apiKey) missing.push('VAST_AGENT_KEY | VAST_API_KEY');
+  if (!apiKey) missing.push('VAST_AGENT_KEY');
   if (missing.length > 0) {
     return {
       status: 'BLOCKED',

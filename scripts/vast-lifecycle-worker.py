@@ -23,7 +23,9 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
     `podStartTriggers.pods[].lastActivityAt`, `podStartTriggers.autoStop.busy/idleMs`
     und `podQueues[]`. Untätig länger als `idleMs`, nicht busy, keine Warteschlange
     -> `gpu-pods.py stop --yes --role R` (gestoppt, nicht gelöscht). Bedarf
-    (Auftrag läuft/wartet oder Pod-Zustand `starting`) -> `resume --yes --role R`.
+    (Auftrag läuft/wartet, Pod-Zustand `starting` oder App-Weckwunsch `wakeWanted`)
+    -> `resume --yes --role R`. Die App ruft Vast nie selbst auf; ihr "AI on" prüft das
+    Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`).
     Unbekannte Aktivität = kein Stopp; always-on-Rollen bleiben provisioniert.
   * App-Leerlauf (`idle`/`unknown`): der Worker stoppt und startet nichts. Das
     Gesamt-Löschen auf 0 EUR macht allein `fleet-idle-teardown.py` (`down` der
@@ -119,7 +121,8 @@ def role_activity(fleet: dict) -> dict:
     for pod in triggers.get('pods') or []:
         role = pod.get('pod')
         out[role] = {'lastActivityAt': _sec(pod.get('lastActivityAt')), 'busy': role in busy or role in queued,
-                     'demand': role in queued or pod.get('state') == 'starting'}
+                     # Weckwunsch der App (`wakeWanted`, Betreiber 2026-12-16): die App ruft Vast nie selbst auf
+                     'demand': role in queued or pod.get('state') == 'starting' or pod.get('wakeWanted') is True}
     return out
 
 
@@ -202,6 +205,21 @@ def fetch_credit():
         return None
 
 
+def post_credit(app_url: str, token: str, credit, timeout=15) -> None:
+    """Guthaben an die App melden (`POST /api/ai/fleet/worker-report`). Die App hält keinen
+    Vast-Schlüssel; "AI on" prüft nur diesen Bericht (fail-closed bei fehlendem/veraltetem)."""
+    if credit is None:
+        return
+    headers = {'Content-Type': 'application/json', **({'x-studio-token': token} if token else {})}
+    req = urllib.request.Request(app_url.rstrip('/') + '/api/ai/fleet/worker-report', method='POST',
+                                 data=json.dumps({'creditUsd': credit}).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            pass
+    except Exception as exc:  # noqa: BLE001 - Melden ist best effort, nie Abbruch
+        print(f'[worker] Guthabenbericht an App fehlgeschlagen: {type(exc).__name__}', file=sys.stderr, flush=True)
+
+
 def read_state(path: Path) -> dict:
     try:
         return json.loads(path.read_text())
@@ -235,13 +253,16 @@ def teardown(role=None) -> int:
 
 def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: dict,
             credit_fn=fetch_credit, idle_fn=fetch_idle, tiering=None, timeout_s=None, downer=teardown,
-            pods=gpu_pods) -> dict:
+            pods=gpu_pods, reporter=None) -> dict:
     """Guthaben 0 / Zeitüberschreitung: löschen; Rollen-Leerlauf bei laufender App: stoppen, bei Bedarf fortsetzen.
     Liefert {'all': bool, 'roles': [vom Mieten ausgenommen]}."""
     roles = (fleet.get('podHealth') or {}).get('roles') or {}
     state = read_state(state_path)
     note = '' if apply else ' (Trockenlauf, --apply fehlt)'
-    if decide_balance(credit_fn()):
+    credit = credit_fn()
+    if reporter is not None:
+        reporter(app_url, token, credit)
+    if decide_balance(credit):
         print('[worker] Guthaben 0 -> ganze Flotte löschen' + note, flush=True)
         if apply:
             print(f'[worker] gpu-pods down -> Exit {downer(None)}', flush=True)
@@ -332,7 +353,7 @@ def main() -> int:
     sp = Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')) / 'lifecycle-worker.json'
     while True:
         try:
-            tick(url, token, sp, a.apply, cleaner=cleanup)
+            tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit))
         except Exception as exc:  # App kurz weg: nie abbrechen, nicht mieten
             print(f'[worker] Status nicht lesbar: {exc}', file=sys.stderr, flush=True)
         if a.once:

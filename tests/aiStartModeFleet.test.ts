@@ -9,6 +9,8 @@ import { __resetAiGate, getAiOperatingMode, setAiOperatingMode } from '../src/co
 import {
   __resetAiStartMode,
   aiStartModeStatus,
+  noteWorkerCredit,
+  verifyAiOnSwitch,
   applyAiStartMode,
   fleetHealth,
   initAiStartModeFromEnv,
@@ -103,7 +105,6 @@ describe('S2-U Startmodi', () => {
 
   it('"AI simulation" ruft weder Guthabenprüfung noch Vast auf und ist nie bereit', async () => {
     process.env.AI_START_MODE = 'simulation';
-    process.env.VAST_API_KEY = 'dummy-key-for-test';
     const checkAccount = vi.fn(async () => ({ creditUsd: 100 }));
     const status = await initAiStartModeFromEnv({ checkAccount });
     expect(status.startMode).toBe('ai-simulation');
@@ -116,30 +117,48 @@ describe('S2-U Startmodi', () => {
     expect((fleetStatus() as any).startMode.startMode).toBe('ai-simulation');
   });
 
-  it('"AI on" ohne Schlüssel bleibt aus (fail-closed)', async () => {
-    const checkAccount = vi.fn(async () => ({ creditUsd: 100 }));
-    const status = await applyAiStartMode('ai-on', { apiKey: () => '', checkAccount });
+  it('"AI on" ohne Guthabenbericht des Lifecycle-Workers bleibt aus (fail-closed, kein Vast-Aufruf)', async () => {
+    const status = await applyAiStartMode('ai-on');
     expect(status.health).toBe('blocked');
-    expect(status.message).toMatch(/Schlüssel fehlt/);
+    expect(status.message).toMatch(/kein Guthabenbericht des Lifecycle-Workers/);
     expect(getAiOperatingMode()).toBe('off');
-    expect(checkAccount).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('veralteter Worker-Bericht sperrt; ein frischer Bericht hebt die eigene Startsperre einmal auf', async () => {
+    await noteWorkerCredit(50, Date.now() - 11 * 60 * 1000);
+    expect((await applyAiStartMode('ai-on')).message).toMatch(/veraltet/);
+    expect(getAiOperatingMode()).toBe('off');
+    expect(await noteWorkerCredit(Number.NaN)).toBe(false);
+    expect(await noteWorkerCredit(50)).toBe(true);
+    expect(aiStartModeStatus().aiOnVerified).toBe(true);
+    expect(getAiOperatingMode()).toBe('on-no-visuals');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('ein Worker-Bericht hebt ein manuelles Aus nie auf', async () => {
+    await applyAiStartMode('ai-on');
+    await verifyAiOnSwitch('off'); // POST /api/ai/mode {mode:'off'}
+    setAiOperatingMode('off', { source: 'api' });
+    await noteWorkerCredit(50);
+    expect(getAiOperatingMode()).toBe('off');
   });
 
   it('"AI on" mit zu wenig, unlesbarem oder nicht prüfbarem Guthaben bleibt aus', async () => {
-    const low = await applyAiStartMode('ai-on', { apiKey: () => 'k', minCreditUsd: 10, checkAccount: async () => ({ creditUsd: 3 }) });
+    const low = await applyAiStartMode('ai-on', { minCreditUsd: 10, checkAccount: async () => ({ creditUsd: 3 }) });
     expect(low.health).toBe('blocked');
     expect(low.message).toMatch(/unter Mindestguthaben/);
-    const nan = await applyAiStartMode('ai-on', { apiKey: () => 'k', checkAccount: async () => ({ creditUsd: Number.NaN }) });
+    const nan = await applyAiStartMode('ai-on', { checkAccount: async () => ({ creditUsd: Number.NaN }) });
     expect(nan.health).toBe('blocked');
-    const err = await applyAiStartMode('ai-on', { apiKey: () => 'k', checkAccount: async () => { throw new Error('HTTP 401'); } });
+    const err = await applyAiStartMode('ai-on', { checkAccount: async () => { throw new Error('HTTP 401'); } });
     expect(err.health).toBe('blocked');
     expect(err.message).toMatch(/HTTP 401/);
     expect(getAiOperatingMode()).toBe('off');
     expect(aiStartModeStatus().health).toBe('blocked');
   });
 
-  it('"AI on" mit Schlüssel und Guthaben schaltet die GPU-Modi frei', async () => {
-    const status = await applyAiStartMode('ai-on', { apiKey: () => 'k', minCreditUsd: 10, checkAccount: async () => ({ creditUsd: 14.72 }) });
+  it('"AI on" mit Guthaben schaltet die GPU-Modi frei', async () => {
+    const status = await applyAiStartMode('ai-on', { minCreditUsd: 10, checkAccount: async () => ({ creditUsd: 14.72 }) });
     expect(status.aiOnVerified).toBe(true);
     expect(status.health).toBe('ok');
     expect(getAiOperatingMode()).toBe('on-no-visuals');

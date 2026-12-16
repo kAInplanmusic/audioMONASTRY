@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { VastProvider } from '../src/core/ai/orchestrator/vastProvider';
-import { gpuAction, gpuControlUrl } from '../src/core/ai/orchestrator/gpuControl';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { LlmRouter, brainModelDefaults } from '../src/core/ai/LlmRouter';
 import { podBaseUrl } from '../src/core/ai/orchestrator/podRouting';
 import { podFleetEurPerHour } from '../src/core/ai/orchestrator/podStartTriggers';
@@ -46,11 +47,18 @@ describe('Vast preserves the role API without paid-provider fallback', () => {
     expect(provider).toBeDefined();
     expect(provider?.streamModel?.({ prompt: 'hello', complexity: 'simple' })).toBe('qwen38-27b-fp8');
   });
-  it('uses the Vast control plane for resume and stop', () => {
-    process.env.AI_GPU_PROVIDER = 'vast';
-    expect(gpuControlUrl('123456')).toBe('https://console.vast.ai/api/v0/instances/123456/');
-    expect(gpuAction('start')).toEqual({ method: 'PUT', body: '{"state":"running"}' });
-    expect(gpuAction('stop')).toEqual({ method: 'PUT', body: '{"state":"stopped"}' });
+  it('keeps the Vast control plane out of the app server (lifecycle worker only)', () => {
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.(ts|tsx|mjs|js)$/.test(name)) files.push(path);
+      }
+    };
+    walk('src'); walk('server'); files.push('server.ts');
+    const offenders = files.filter((file) => /vast\.ai|VAST_API_KEY/.test(readFileSync(file, 'utf8')));
+    expect(offenders).toEqual([]);
   });
   it('requires observed Vast prices and includes only the GPU reserve', () => {
     process.env.AI_GPU_PROVIDER = 'vast';

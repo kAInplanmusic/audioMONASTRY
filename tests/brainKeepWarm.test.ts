@@ -4,7 +4,7 @@
  * Ablauf, wie ihn der Realtime-Hub meldet (onPresenceChange):
  *   erster Join → Brain wecken (workersMin=1 + Warmup) →
  *   AI-Idle-Timer will schlafen legen → UNTERDRÜCKT (Log) →
- *   letzter Leave → Karenz 30 min → sleepFleet (workersMin=0) → Log.
+ *   letzter Leave → Karenz 30 min → Auto-Stop (Checkpoint → Abbauwunsch an Worker) → Log.
  * Rejoin innerhalb der Karenz: kein neuer Wake, kein Sleep (Brain bleibt warm).
  */
 import { beforeEach as beforeCompatibilityProvider, afterEach as afterCompatibilityProvider } from 'vitest';
@@ -29,7 +29,7 @@ beforeCompatibilityProvider(() => { process.env.AI_GPU_PROVIDER = 'vast'; });
 afterCompatibilityProvider(() => { delete process.env.AI_GPU_PROVIDER; });
 
 const ENV_KEYS = [
-  'VAST_API_KEY', 'AI_POD_TOKEN', ...POD_ROLE_IDS.flatMap(role => [`VAST_POD_URL_${role.toUpperCase().replace(/-/g, '_')}`, `VAST_POD_EUR_PER_HOUR_${role.toUpperCase().replace(/-/g, '_')}`]),
+  'AI_POD_TOKEN', ...POD_ROLE_IDS.flatMap(role => [`VAST_POD_URL_${role.toUpperCase().replace(/-/g, '_')}`, `VAST_POD_EUR_PER_HOUR_${role.toUpperCase().replace(/-/g, '_')}`]),
   'RP_AGENT_KEY', 'RP_API_KEY', 'RUNPOD_API_KEY', 'RUNPOD_REST_BASE',
   'RP_ENDPOINT_ID', 'RP_ENDPOINT_ID_BRAIN', 'RP_ENDPOINT_ID_EARS', 'RP_ENDPOINT_ID_VOICE',
   'RP_ENDPOINT_ID_MUSIC', 'RP_ENDPOINT_ID_IMAGE', 'RP_ENDPOINT_ID_VIDEO_REAL',
@@ -42,15 +42,12 @@ const ENV_KEYS = [
 interface Call { url: string; method: string; body: unknown }
 let calls: Call[] = [];
 let logLines: Array<Record<string, unknown>> = [];
-let instances: Array<{ id: number; label: string; actual_status: string }> = [];
 
 function mockFetch(): void {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, method: init?.method ?? 'GET', body: init?.body ? JSON.parse(String(init.body)) : undefined });
     const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-    if (url.startsWith('https://console.vast.ai/api/v1/instances?')) return json({ instances });
-    if (init?.method === 'DELETE') { instances = instances.filter(instance => !url.endsWith(`/${instance.id}/`)); return json({ success: true }); }
     if (url.endsWith('/ready')) return json({ status: 'ready' });
     if (url.endsWith('/run')) return json({ id: 'job-warm' });
     return json({ status: 'COMPLETED', output: { ready: true, role: 'brain' } });
@@ -77,14 +74,12 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
     __resetAiGate();
     resetBudgetLimits();
     for (const key of ENV_KEYS) delete process.env[key];
-    process.env.VAST_API_KEY = 'fixture-control-key';
     process.env.AI_POD_TOKEN = 'fixture-runtime-token-with-thirty-two-characters';
     for (const role of POD_ROLE_IDS) {
       const suffix = role.toUpperCase().replace(/-/g, '_');
       process.env[`VAST_POD_URL_${suffix}`] = `https://${role}.example`;
       process.env[`VAST_POD_EUR_PER_HOUR_${suffix}`] = '.5';
     }
-    instances = POD_ROLE_IDS.map((role, i) => ({ id: 10000 + i, label: `audiomonastry-vast-${role}`, actual_status: 'running' }));
     setFleetAutostopHooks({ checkpoint: async () => ({ ok: true, verified: true, snapshotId: 'fixture', revision: 1, persistence: 'MemorySessionPersistence' }) });
     process.env.RP_AGENT_KEY = 'rp_test';
     process.env.RP_ENDPOINT_ID_BRAIN = 'brain-ep';
@@ -166,8 +161,10 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
     await vi.advanceTimersByTimeAsync(1_800_000 - 1);
     expect(patches(0)).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
-    expect(patches(0).length).toBeGreaterThan(0);
-    expect(patches(0).map((c) => c.url)).toContain('https://console.vast.ai/api/v0/instances/10000/');
+    // Betreiber 2026-12-16: kein Vast-Aufruf der App – nur der Abbauwunsch für Worker/Teardown.
+    expect(patches(0)).toHaveLength(0);
+    expect(calls.filter((c) => c.url.includes('vast.ai'))).toHaveLength(0);
+    expect((fleetStatus().autostop as { teardownWanted: unknown }).teardownWanted).toMatchObject({ reason: 'presence-grace' });
     expect(brainKeepWarmStatus().warm).toBe(false);
     expect(keepWarmLogs()).toEqual([
       'brain keep-warm: first member joined, starting always-on pods',
@@ -180,9 +177,10 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
       'brain keep-warm: grace elapsed, pod autostop finished',
     ]);
 
-    // Nach dem Sleep weckt der nächste erste Join wieder.
+    // Nach dem Sleep: der nächste erste Join hebt den Abbauwunsch auf (Pods noch bereit).
     await onStudioPresence(1);
-    expect(patches(1).length).toBe(wakesBefore + POD_ROLE_IDS.length);
+    expect((fleetStatus().autostop as { teardownWanted: unknown }).teardownWanted).toBeNull();
+    expect(brainKeepWarmStatus().warm).toBe(true);
   });
 
   it('respektiert AI-Schalter und Budget (kein GPU-Aufruf)', async () => {

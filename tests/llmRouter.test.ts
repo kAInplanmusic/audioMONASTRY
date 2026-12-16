@@ -78,8 +78,8 @@ describe('LlmRouter: Provider-Reihenfolge (AI nur lokal)', () => {
  */
 describe('LlmRouter: lokales Brain (vast-local)', () => {
   const ENV_KEYS = [
-    'VAST_API_KEY',
-    'VAST_API_KEY',
+    'VAST_AGENT_KEY',
+    'VAST_AGENT_KEY',
     'RP_AGENT_KEY',
     'RUNPOD_API_BASE', 'VAST_POD_URL_BRAIN', 'VAST_POD_EUR_PER_HOUR_BRAIN', 'AI_POD_TOKEN', 'VAST_POLL_INITIAL_MS',
     'RUNPOD_ENDPOINT_ID',
@@ -120,7 +120,7 @@ describe('LlmRouter: lokales Brain (vast-local)', () => {
   });
 
   it('ruft den Brain-Endpoint nativ über /run + Status-Polling auf', async () => {
-    process.env.VAST_API_KEY = 'rp_test';
+    process.env.VAST_AGENT_KEY = 'rp_test';
     process.env.VAST_POD_URL_BRAIN = 'https://brain.example';
     process.env.VAST_POD_EUR_PER_HOUR_BRAIN = '.5';
     process.env.AI_POD_TOKEN = 'fixture-token-with-thirty-two-characters';
@@ -144,7 +144,7 @@ describe('LlmRouter: lokales Brain (vast-local)', () => {
   });
 
   it('nutzt den OpenAI-Pfad nur, wenn VAST_BRAIN_OPENAI_URL gesetzt ist', async () => {
-    process.env.VAST_API_KEY = 'rp_test';
+    process.env.VAST_AGENT_KEY = 'rp_test';
     process.env.VAST_POD_URL_BRAIN = 'https://brain.example';
     process.env.VAST_POD_EUR_PER_HOUR_BRAIN = '.5';
     process.env.AI_POD_TOKEN = 'fixture-token-with-thirty-two-characters';
@@ -169,7 +169,7 @@ describe('LlmRouter: lokales Brain (vast-local)', () => {
   });
 
   it('ist ohne Brain-Endpoint nicht verfügbar und fällt nicht stillschweigend durch', async () => {
-    process.env.VAST_API_KEY = 'rp_test';
+    process.env.VAST_AGENT_KEY = 'rp_test';
     // keine Endpoint-ID gesetzt
     const router = new LlmRouter();
     expect(router.rankProviders('simple').map((p) => p.id)).toEqual([]);
@@ -190,14 +190,14 @@ describe('LlmRouter: lokales Brain (vast-local)', () => {
  * sichtbar. Beide Fehler sind hier festgehalten.
  */
 describe('LlmRouter: OpenAI-kompatibler Brain-Endpoint (AI-P1-008)', () => {
-  const ENV_KEYS = ['VAST_BRAIN_OPENAI_URL', 'VAST_BRAIN_OPENAI_URL', 'VAST_API_KEY', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_MODEL'];
+  const ENV_KEYS = ['VAST_BRAIN_OPENAI_URL', 'VAST_BRAIN_OPENAI_URL', 'VAST_AGENT_KEY', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_MODEL'];
 
   beforeEach(() => {
     ENV_KEYS.forEach((k) => delete process.env[k]);
     delete process.env.AI_ALLOW_EXTERNAL_LLM;
     // NUR die RP_-Schreibweise setzen: genau die Konstellation aus .env.
     process.env.VAST_BRAIN_OPENAI_URL = 'https://brain.example/openai/v1';
-    process.env.VAST_API_KEY = 'rpa_test';
+    process.env.VAST_AGENT_KEY = 'rpa_test';
   });
 
   afterEach(() => {

@@ -39,7 +39,7 @@ import { ResumableAgentRunner } from './src/core/ai/agentRuns';
 import { MoaAgent } from './src/core/ai/MoaAgent';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
-import { adoptRunningPods, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, setPodWakeKillSwitch, stopIdlePods } from './src/core/ai/orchestrator/podStartTriggers';
+import { adoptRunningPods, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
@@ -227,23 +227,21 @@ const sessionRuntime = createSessionRuntime({
 });
 sessionRuntime.start();
 
-// FLEET-P1-012: Leerlauf-Aufraeumer. Ein Pod, den die Flotte selbst gestartet hat
-// und der `AI_POD_AUTOSTOP_IDLE_MS` (Default 15 min) weder geweckt wurde noch
-// einen Auftrag gesehen hat, wird gestoppt - sonst laeuft eine A40 weiter,
-// waehrend niemand mehr im Studio arbeitet (Ziel 0 EUR/h). Pods mit laufendem
-// oder wartendem Auftrag bleiben unberuehrt (podBusy), fremd gestartete ebenso;
-// ausserhalb des Pod-Modus tut der Sweep nichts. Der Takt steht in
-// `AI_POD_AUTOSTOP_SWEEP_MS` (Default 60 s). `unref`, damit der Sweep das
-// Herunterfahren nicht blockiert; in Tests startet er gar nicht.
+// FLEET-P1-012 / Betreiber 2026-12-16: Leerlauf-Abgleich. Die App stoppt keine Pods
+// und haelt keinen Vast-Schluessel; das tut allein scripts/vast-lifecycle-worker.py
+// anhand von lastActivityAt/autoStop/podQueues aus /api/ai/fleet/status. Der Takt
+// (`AI_POD_AUTOSTOP_SWEEP_MS`, Default 60 s) prueft nur, ob ein untaetiger Pod noch
+// /ready antwortet, und setzt ihn sonst lokal auf off. Hintergrund, kein Audiopfad;
+// `unref`, in Tests startet er gar nicht.
 const fleetIdleSweep: ReturnType<typeof setInterval> | null =
   process.env.NODE_ENV === 'test' || process.env.VITEST || !podAutoStopActive()
     ? null
-    : setInterval(() => { void stopIdlePods().catch(() => { /* geloggt in podStartTriggers */ }); }, podAutoStopSweepMs());
+    : setInterval(() => { void reconcileIdlePods().catch(() => { /* geloggt in podStartTriggers */ }); }, podAutoStopSweepMs());
 fleetIdleSweep?.unref?.();
 
 // FLEET-P1-012: Nach einem Neustart laufen die Pods weiter, der Modulzustand ist aber weg.
-// Deshalb die eigenen Pod-IDs einmal bei RunPod abfragen und laufende adoptieren - sonst
-// raeumt der Sweeper sie nie auf und die A40 laeuft bis zum manuellen `down` weiter.
+// Deshalb jede konfigurierte Rolle einmal per /ready pruefen (kein Vast-Aufruf) und
+// bereite uebernehmen.
 if (process.env.NODE_ENV !== 'test' && !process.env.VITEST && podAutoStopActive()) {
   void adoptRunningPods()
     .then((pods) => {
