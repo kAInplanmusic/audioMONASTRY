@@ -8,10 +8,11 @@ function parsed(env: Record<string, string>, role: string) {
 }
 
 describe('Portal cold start uses the migrated application configuration', () => {
-  it('passes Vast credentials only to the app and selects its existing provider', () => {
-    const input = { VAST_API_KEY: 'vast-test-only', AI_POD_TOKEN: 'pod-test-only',
+  it('passes pod runtime credentials only to the app, never the Vast account key, and selects its existing provider', () => {
+    const input = { AI_POD_TOKEN: 'pod-test-only',
       GHCR_USERNAME: 'registry-user', GHCR_PASSWORD: 'registry-test-only', HF_TOKEN: 'hf-test-only' };
-    const app = parsed(input, 'app');
+    const app = parsed({ ...input, VAST_API_KEY: 'vast-test-only' }, 'app');
+    expect(app.VAST_API_KEY).toBeUndefined(); // Betreiber 2026-12-16: nur der Lifecycle-Worker hält ihn
     expect(app).toMatchObject({ ...input, AI_GPU_PROVIDER: 'vast', AI_FLEET_MODE: 'pods',
       AI_MAX_AI_EUR_PER_HOUR: '8', AI_MAX_FLEET_EUR_PER_HOUR: '8' });
     for (const role of ['sfu', 'media', 'master', 'edge']) {

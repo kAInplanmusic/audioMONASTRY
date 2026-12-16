@@ -1,10 +1,16 @@
 /**
  * audioMONASTRY: all eight physical roles use startTrigger=always.
+ *
+ * Betreiber 2026-12-16: Der App-Server spricht NIE mit Vast und hält keinen
+ * Vast-Schlüssel. Ein Start/Fortsetzen ist hier nur ein SIGNAL (`wakeWanted`,
+ * `wakeRequestedAt` in `/api/ai/fleet/status`); der eigene Lifecycle-Worker
+ * (`scripts/vast-lifecycle-worker.py`) setzt es um. Die App wartet nur auf
+ * `/ready` des Pods; eine nicht verfügbare Rolle scheitert sauber.
  * The vis role also serves DeReverb audio jobs.
  * Start, Readiness, Budget-/Kill-Switch und Session-Teardown bleiben geschuetzt.
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
-import { usesVast, gpuControlKey, gpuControlUrl, gpuAction } from './gpuControl';
+import { usesVast } from './gpuControl';
 import { isAiDisabled, isPseudoGpuFallback, isRoleAllowed } from '../aiGate';
 import { aiLogger } from './aiLogger';
 import { podRouteAllowsGpu } from './podRoleRouting';
@@ -46,8 +52,11 @@ interface PodRuntime {
   reason: string | null;
   since: number | null;
   readyAt: number | null;
-  /** Wurde der Pod über die Vast-REST-API gestartet (nicht nur bereit gefunden)? */
+  /** Hat die App für diesen Pod ein Start-/Fortsetzen-Signal an den Worker gesetzt? */
   startRequested: boolean;
+  /** Offener Weckwunsch an den Lifecycle-Worker (bis bereit/gescheitert/gesperrt). */
+  wakeWanted: boolean;
+  wakeRequestedAt: number | null;
   block: PodWakeBlock | null;
   error: string | null;
   inflight: Promise<PodWakeResult> | null;
@@ -55,15 +64,15 @@ interface PodRuntime {
   lastActivityAt: number | null;
 }
 
-export interface PodAutoStopReport {
+export interface PodIdleReconcileReport {
   /** Zeitpunkt der Prüfung (Serverzeit). */
   checkedAt: number;
   idleMs: number;
-  /** Pods, die als untätig erkannt wurden. */
+  /** Pods, die als untätig gelten (Stopp-Kandidaten für den Worker). */
   idle: PodRoleId[];
-  stopped: PodRoleId[];
-  failed: { pod: PodRoleId; message: string }[];
-  /** Gesetzt, wenn gar nicht gestoppt werden durfte (Grund). */
+  /** Untätige Pods, deren /ready nicht mehr antwortet (vom Worker gestoppt) -> lokal `off`. */
+  markedOff: PodRoleId[];
+  /** Gesetzt, wenn nicht geprüft wurde (Grund). */
   skipped: string | null;
 }
 
@@ -86,7 +95,7 @@ export interface PodTriggerReport {
 }
 
 function freshRuntime(): PodRuntime {
-  return { state: 'off', trigger: null, reason: null, since: null, readyAt: null, startRequested: false, block: null, error: null, inflight: null, lastActivityAt: null };
+  return { state: 'off', trigger: null, reason: null, since: null, readyAt: null, startRequested: false, wakeWanted: false, wakeRequestedAt: null, block: null, error: null, inflight: null, lastActivityAt: null };
 }
 
 let runtimes = new Map<PodRoleId, PodRuntime>(POD_ROLE_IDS.map((pod) => [pod, freshRuntime()]));
@@ -110,15 +119,6 @@ function env(name: string): string {
 function wakeEnabled(): boolean {
   const raw = env('AI_FLEET_WAKE').toLowerCase();
   return !raw || !['0', 'false', 'no', 'off'].includes(raw);
-}
-
-function apiKey(): string {
-  return gpuControlKey();
-}
-
-function podId(pod: PodRoleId): string {
-  const id = env(`${usesVast() ? 'VAST' : 'RP'}_POD_ID_${pod.toUpperCase().replace(/-/g, '_')}`);
-  return /^[a-z0-9]{6,40}$/i.test(id) ? id : '';
 }
 
 function readyTimeoutMs(): number {
@@ -190,19 +190,6 @@ function syncCostMeter(): void {
   podCostMeter.setRate(count, podFleetEurPerHour(activePods()));
 }
 
-/**
- * FLEET-P1-012: Nach dem Terminieren durch den Auto-Stop sind die Pods weg.
- * Lokaler Zustand → `off`, Startvermerk gelöscht, Kostenzähler auf 0.
- */
-export function markPodsTerminated(why: string): void {
-  for (const pod of POD_ROLE_IDS) {
-    const r = rt(pod);
-    Object.assign(r, { state: 'off', readyAt: null, startRequested: false, block: null, error: why, trigger: null, reason: null, since: null });
-  }
-  syncCostMeter();
-  aiLogger.info('fleet pod terminated (local state off)', { why, costLine: podCostMeter.status().costLine });
-}
-
 function podAllowed(pod: PodRoleId): boolean {
   // TODO 3.6: Routing-Schalter off/sim verhindert jeden Pod-Start dieser Rolle.
   return podRouteAllowsGpu(pod) && POD_GPU_ROLES[pod].some((role) => isRoleAllowed(role));
@@ -222,22 +209,15 @@ async function probeReady(pod: PodRoleId, signal?: AbortSignal): Promise<{ ok: b
   }
 }
 
-async function requestStart(pod: PodRoleId, signal?: AbortSignal): Promise<{ requested: boolean; message?: string }> {
-  const id = podId(pod);
-  if (!id || !apiKey()) {
-    return { requested: false, message: 'kein Vast-Start möglich (VAST_POD_ID_<POD> + VAST_API_KEY nötig; anlegen: vast-pods.py up)' };
-  }
-  try {
-    const resp = await fetch(gpuControlUrl(id, true), {
-      ...gpuAction('start'),
-      headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-      signal: signal ?? AbortSignal.timeout(15_000),
-    });
-    if (!resp.ok) return { requested: false, message: `Vast-Start HTTP ${resp.status}` };
-    return { requested: true };
-  } catch (error) {
-    return { requested: false, message: `Vast-Start fehlgeschlagen: ${(error as Error).message}` };
-  }
+/**
+ * Start-/Fortsetzen-Wunsch an den Lifecycle-Worker vermerken (kein Netzaufruf).
+ * Der Worker liest `pods[].wakeWanted` aus `/api/ai/fleet/status` und setzt eine
+ * von ihm gestoppte Rolle fort; die App wartet nur auf `/ready`.
+ */
+function requestStart(pod: PodRoleId): { requested: boolean; message?: string } {
+  const r = rt(pod);
+  Object.assign(r, { wakeWanted: true, wakeRequestedAt: Date.now() });
+  return { requested: true, message: 'Weckwunsch an Lifecycle-Worker gemeldet' };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
@@ -262,7 +242,7 @@ async function doWakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: strin
   const r = rt(pod);
   const first = await probeReady(pod, signal);
   if (first.ok) {
-    Object.assign(r, { state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(), error: null, block: null });
+    Object.assign(r, { state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(), wakeWanted: false, error: null, block: null });
     aiLogger.info('fleet pod ready', { pod, trigger, reason, startRequested: false });
     return { pod, state: 'ready', block: null, startRequested: false };
   }
@@ -272,7 +252,7 @@ async function doWakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: strin
     return { pod, state: 'failed', block: null, startRequested: false, message: r.error ?? undefined };
   }
 
-  const start = await requestStart(pod, signal);
+  const start = requestStart(pod);
   r.startRequested = start.requested;
   aiLogger.info('fleet pod start requested', { pod, trigger, reason, requested: start.requested, message: start.message });
 
@@ -283,12 +263,12 @@ async function doWakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: strin
     last = await probeReady(pod, signal);
   }
   if (last.ok) {
-    Object.assign(r, { state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(), error: null, block: null });
+    Object.assign(r, { state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(), wakeWanted: false, error: null, block: null });
     aiLogger.info('fleet pod ready', { pod, trigger, reason, startRequested: start.requested });
     return { pod, state: 'ready', block: null, startRequested: start.requested };
   }
   const message = signal?.aborted ? 'Warten abgebrochen' : `nicht bereit nach ${readyTimeoutMs()} ms (${last.message ?? 'unbekannt'})`;
-  Object.assign(r, { state: 'failed', error: message });
+  Object.assign(r, { state: 'failed', wakeWanted: false, error: message });
   aiLogger.warn('fleet pod not ready', { pod, trigger, reason, error: message, startRequested: start.requested });
   return { pod, state: 'failed', block: null, startRequested: start.requested, message };
 }
@@ -302,7 +282,7 @@ function wakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: string, signa
   syncCostMeter();
   const run = doWakePod(pod, trigger, reason, signal)
     .catch((error: unknown): PodWakeResult => {
-      Object.assign(r, { state: 'failed', error: (error as Error).message });
+      Object.assign(r, { state: 'failed', wakeWanted: false, error: (error as Error).message });
       return { pod, state: 'failed', block: null, startRequested: false, message: (error as Error).message };
     })
     .finally(() => {
@@ -317,7 +297,7 @@ function wakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: string, signa
 function blockAll(pods: readonly PodRoleId[], block: PodWakeBlock, message: string, trigger: PodStartTrigger, reason: string): PodTriggerReport {
   for (const pod of pods) {
     const r = rt(pod);
-    if (r.state !== 'ready') Object.assign(r, { state: 'blocked', block, error: message, trigger, reason });
+    if (r.state !== 'ready') Object.assign(r, { state: 'blocked', wakeWanted: false, block, error: message, trigger, reason });
   }
   const report: PodTriggerReport = {
     trigger,
@@ -502,13 +482,12 @@ export function markPodStale(pod: PodRoleId, why: string): void {
  * Auto-Stop (FLEET-P1-012, Betreiber-Entscheid 2026-10-13: 15 Minuten).
  *
  * Ein Pod, der 15 Minuten weder geweckt wurde noch einen Auftrag gesehen hat,
- * wird gestoppt - sonst laeuft eine A40 weiter, obwohl niemand mehr im Studio
- * arbeitet. Der Wert steht in `AI_POD_AUTOSTOP_IDLE_MS` (Default 15 min).
+ * gilt als untätig. Der Wert steht in `AI_POD_AUTOSTOP_IDLE_MS` (Default 15 min)
+ * und geht als `autoStop.idleMs` an den Lifecycle-Worker.
  *
- * Gestoppt wird nur, was die Flotte selbst gestartet hat (`startRequested`) -
- * ein Pod, den der Betreiber von Hand gestartet hat, bleibt unberuehrt. Die
- * Entscheidung ist rein (kein Netzaufruf) und deshalb einzeln testbar; erst
- * `stopIdlePods` spricht die Vast-REST-API an.
+ * Betreiber 2026-12-16: Stoppen (nur on-demand-Rollen) entscheidet und tut
+ * allein der Worker. Die App liefert die Signale (`lastActivityAt`, `busy`,
+ * `candidates`) und gleicht nur ihren lokalen Zustand ab (`reconcileIdlePods`).
  */
 const POD_AUTOSTOP_IDLE_DEFAULT_MS = 15 * 60 * 1000;
 
@@ -590,38 +569,25 @@ function sleepDisabled(): boolean {
 }
 
 /**
- * Nach einem Serverneustart laufen die Pods weiter, der Modulzustand ist aber weg:
- * `startRequested` waere false und der Sweeper wuerde sie nie aufraeumen. Deshalb
- * einmal beim Start die eigenen Pod-IDs bei Vast abfragen und laufende adoptieren
- * (mit Aktivitaetszeitpunkt = jetzt, damit die 15 Minuten ab Adoption zaehlen).
+ * Nach einem Serverneustart laufen die Pods weiter, der Modulzustand ist aber weg.
+ * Einmal beim Start jede konfigurierte Rolle per `/ready` prüfen (kein Vast-Aufruf)
+ * und bereite übernehmen (Aktivität = jetzt), damit der Worker sie nicht sofort als
+ * untätig ansieht und die App sie ohne neuen Weckwunsch nutzt.
  */
 export async function adoptRunningPods(signal?: AbortSignal): Promise<PodRoleId[]> {
   if (fleetMode() !== 'pods' || !wakeEnabled()) return [];
   const adopted: PodRoleId[] = [];
   for (const pod of POD_ROLE_IDS) {
-    const id = podId(pod);
-    if (!id || rt(pod).state === 'ready') continue;
-    try {
-      const resp = await fetch(gpuControlUrl(id), {
-        headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-        signal,
-      });
-      if (!resp.ok) continue;
-      const raw = (await resp.json()) as { instances?: { actual_status?: string }; desiredStatus?: string; status?: string; actual_status?: string };
-      const body = usesVast() ? { status: raw.instances?.actual_status ?? raw.actual_status } : raw;
-      if (String(('desiredStatus' in body ? body.desiredStatus : undefined) ?? body.status).toUpperCase() !== 'RUNNING') continue;
-      if (usesVast() && !(await probeReady(pod, signal)).ok) continue;
-      const r = rt(pod);
-      Object.assign(r, {
-        state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(),
-        startRequested: true, error: null, block: null, trigger: null, reason: 'adopted',
-      });
-      adopted.push(pod);
-      aiLogger.info('fleet pod adopted', { pod, id, status: body.status ?? null });
-    } catch (error) {
-      aiLogger.warn('fleet pod adopt failed', { pod, id, error: (error as Error).message });
-    }
+    if (!podBaseUrl(pod) || rt(pod).state === 'ready') continue;
+    if (!(await probeReady(pod, signal)).ok) continue;
+    Object.assign(rt(pod), {
+      state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(),
+      startRequested: true, wakeWanted: false, error: null, block: null, trigger: null, reason: 'adopted',
+    });
+    adopted.push(pod);
+    aiLogger.info('fleet pod adopted', { pod });
   }
+  syncCostMeter();
   return adopted;
 }
 
@@ -637,10 +603,15 @@ export function podAutoStopActive(): boolean {
   return fleetMode() === 'pods' && !sleepDisabled();
 }
 
-/** Untaetige Pods stoppen; meldet je Pod, was passiert ist (kein Wurf). */
-export async function stopIdlePods(nowMs: number = Date.now(), signal?: AbortSignal): Promise<PodAutoStopReport> {
+/**
+ * Leerlauf-Abgleich (kein Vast-Aufruf). Gestoppt wird ausschließlich vom
+ * Lifecycle-Worker anhand von `lastActivityAt`/`autoStop` im Status. Die App prüft
+ * hier nur, ob ein untätiger Pod noch antwortet: kein `/ready` mehr -> lokal `off`
+ * (Kostenzähler folgt), der nächste Auftrag setzt wieder einen Weckwunsch.
+ */
+export async function reconcileIdlePods(nowMs: number = Date.now(), signal?: AbortSignal): Promise<PodIdleReconcileReport> {
   const idleMs = podAutoStopIdleMs();
-  const report: PodAutoStopReport = { checkedAt: nowMs, idleMs, idle: [], stopped: [], failed: [], skipped: null };
+  const report: PodIdleReconcileReport = { checkedAt: nowMs, idleMs, idle: [], markedOff: [], skipped: null };
   if (fleetMode() !== 'pods') {
     report.skipped = 'fleet-mode';
     return report;
@@ -649,45 +620,26 @@ export async function stopIdlePods(nowMs: number = Date.now(), signal?: AbortSig
     report.skipped = 'wake-disabled';
     return report;
   }
-  // AI_FLEET_SLEEP=0 schaltet das Herunterfahren ab - dann stoppt auch der Sweep nicht.
-  // Vorher hing der Auto-Stop nur an AI_FLEET_WAKE, sodass AI_FLEET_SLEEP=0 wirkungslos war.
   if (sleepDisabled()) {
     report.skipped = 'sleep-disabled';
     return report;
   }
-  const candidates = autoStopCandidates(nowMs, idleMs);
-  report.idle = candidates;
-  for (const pod of candidates) {
-    const id = podId(pod);
+  // Alle bereiten, untätigen Pods – auch während einer Session (der Worker stoppt
+  // on-demand-Rollen dann) und auch fremd gestartete: geprüft wird nur /ready.
+  report.idle = POD_ROLE_IDS.filter((pod) => {
     const r = rt(pod);
-    const idleForMs = nowMs - (r.lastActivityAt ?? r.readyAt ?? r.since ?? nowMs);
-    // TOCTOU: zwischen Kandidatenwahl und diesem Stop kann ein Auftrag gestartet sein
-    // (oder jemand ins Studio gekommen sein). Deshalb unmittelbar vor dem Aufruf erneut pruefen.
-    if (podBusy(pod) || studioSessionActive) {
-      report.skipped = report.skipped ?? 'busy-again';
-      continue;
-    }
-    if (!id) {
-      report.failed.push({ pod, message: `RP_POD_ID_${pod.toUpperCase().replace(/-/g, '_')} fehlt` });
-      continue;
-    }
-    try {
-      const resp = await fetch(gpuControlUrl(id, true), {
-        ...gpuAction('stop'),
-        headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-        signal,
-      });
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      const wasReadyAt = r.readyAt;
-      Object.assign(r, { state: 'off', readyAt: null, lastActivityAt: null, error: null, trigger: null, reason: null, since: wasReadyAt });
-      report.stopped.push(pod);
-      aiLogger.info('fleet pod stopped (idle)', { pod, idleForMs, idleMs });
-    } catch (error) {
-      const message = (error as Error).message;
-      report.failed.push({ pod, message });
-      aiLogger.warn('fleet pod stop failed', { pod, idleForMs, error: message });
-    }
+    const since = r.lastActivityAt ?? r.readyAt;
+    return r.state === 'ready' && !r.inflight && !podBusy(pod) && since !== null && nowMs - since >= idleMs;
+  });
+  for (const pod of report.idle) {
+    const r = rt(pod);
+    if ((await probeReady(pod, signal)).ok) continue;
+    if (rt(pod).state !== 'ready' || podBusy(pod)) continue; // TOCTOU: inzwischen wieder benutzt
+    Object.assign(r, { state: 'off', readyAt: null, lastActivityAt: null, error: 'vom Lifecycle-Worker gestoppt (/ready antwortet nicht)', trigger: null, reason: null });
+    report.markedOff.push(pod);
+    aiLogger.info('fleet pod off (idle, no /ready)', { pod, idleMs });
   }
+  if (report.markedOff.length > 0) syncCostMeter();
   return report;
 }
 
@@ -737,6 +689,9 @@ export function podStartTriggerStatus(): Record<string, unknown> {
         since: r.since,
         readyAt: r.readyAt,
         startRequested: r.startRequested,
+        // Betreiber 2026-12-16: Signal an den Lifecycle-Worker (fortsetzen/starten).
+        wakeWanted: r.wakeWanted,
+        wakeRequestedAt: r.wakeRequestedAt,
         block: r.block,
         error: r.error,
         configured: Boolean(podBaseUrl(pod)),

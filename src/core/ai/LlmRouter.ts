@@ -408,12 +408,12 @@ class LocalGpuProvider implements ILlmProvider {
 
   get available(): boolean {
     if (!isRoleAllowed('brain')) return false;
-    if (this.openAiUrl()) return Boolean(envKey('VAST_AGENT_KEY') || envKey('VAST_API_KEY') || envKey('VAST_API_KEY'));
+    if (this.openAiUrl()) return Boolean(envKey('VAST_AGENT_KEY'));
     return this.getProvider().available;
   }
 
   private apiKey(): string | undefined {
-    return envKey('VAST_AGENT_KEY') || envKey('VAST_API_KEY') || envKey('VAST_API_KEY');
+    return envKey('VAST_AGENT_KEY');
   }
 
   /** Modellwahl. */

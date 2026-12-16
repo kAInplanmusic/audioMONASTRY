@@ -6,15 +6,20 @@
  *   `simulation` – "AI simulation": CPU-Fallback (aiGate `pseudo-gpu`). Ruft Vast
  *                  NIE auf (weder Guthabenprüfung noch Start) und zählt NIE als
  *                  bereit; der Flottenstatus meldet `degraded`.
- *   `on`         – "AI on": startet nur mit gültigem Vast-Schlüssel und Guthaben.
- *                  Die Prüfung ist fail-closed: fehlender Schlüssel, Fehler,
- *                  unlesbares oder zu niedriges Guthaben → AI bleibt aus.
+ *   `on`         – "AI on": startet nur mit ausreichendem Vast-Guthaben.
+ *                  Betreiber 2026-12-16: Die App hält keinen Vast-Schlüssel und
+ *                  fragt Vast nie selbst. Das Guthaben meldet der Lifecycle-Worker
+ *                  (`POST /api/ai/fleet/worker-report`, `noteWorkerCredit`).
+ *                  Fail-closed: kein oder veralteter Bericht (älter als
+ *                  `AI_WORKER_CREDIT_MAX_AGE_MS`, Default 10 min), unlesbares
+ *                  oder zu niedriges Guthaben → AI bleibt aus. Trifft der erste
+ *                  gültige Bericht nach einem so gesperrten Start ein, wird der
+ *                  Startmodus einmal erneut angewandt.
  *
  * Ohne `AI_START_MODE` bleibt das bisherige Verhalten (Modus aus `AI_MODE`),
  * der Status meldet dann `startMode: null`.
  */
 import { getAiOperatingMode, setAiOperatingMode, type AiOperatingMode } from '../aiGate';
-import { gpuControlKey } from './gpuControl';
 import { aiLogger } from './aiLogger';
 
 export type AiStartMode = 'ai-simulation' | 'ai-on';
@@ -26,10 +31,8 @@ interface VastAccountCheck {
 }
 
 export interface AiStartDeps {
-  /** Vast-Schlüssel (Default: VAST_API_KEY). */
-  apiKey?: () => string;
-  /** Guthaben lesen. Wird in "AI simulation" nie aufgerufen. */
-  checkAccount?: (apiKey: string, signal?: AbortSignal) => Promise<VastAccountCheck>;
+  /** Guthaben lesen (Default: letzter Worker-Bericht). Wird in "AI simulation" nie aufgerufen. */
+  checkAccount?: (signal?: AbortSignal) => Promise<VastAccountCheck>;
   /** Mindestguthaben in USD (Default: AI_MIN_VAST_CREDIT_USD oder 10). */
   minCreditUsd?: number;
   signal?: AbortSignal;
@@ -37,7 +40,7 @@ export interface AiStartDeps {
 
 export interface AiStartStatus {
   startMode: AiStartMode | null;
-  /** "AI on" freigegeben (Schlüssel + Guthaben geprüft). Simulation: immer false. */
+  /** "AI on" freigegeben (Guthaben laut Worker geprüft). Simulation: immer false. */
   aiOnVerified: boolean;
   /** Zählt der Zustand als GPU-bereit? Simulation: nie. */
   countsAsGpuReady: boolean;
@@ -65,15 +68,22 @@ function defaultMinCreditUsd(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 10;
 }
 
-/** Echte Vast-Abfrage (nur Laufzeit; Tests mocken `checkAccount`). */
-async function fetchVastAccount(apiKey: string, signal?: AbortSignal): Promise<VastAccountCheck> {
-  const resp = await fetch('https://console.vast.ai/api/v0/users/current/', {
-    headers: { Authorization: `Bearer ${apiKey}` },
-    signal: signal ?? AbortSignal.timeout(10_000),
-  });
-  if (!resp.ok) throw new Error(`Vast-Konto nicht lesbar (HTTP ${resp.status})`);
-  const body = (await resp.json()) as { balance?: unknown; credit?: unknown };
-  return { creditUsd: Number(body.balance ?? 0) + Number(body.credit ?? 0) };
+const DEFAULT_WORKER_CREDIT_MAX_AGE_MS = 10 * 60 * 1000;
+let workerCredit: { creditUsd: number; at: number } | null = null;
+/** Startmodus "AI on" wartet auf den ersten gültigen Worker-Bericht (jede manuelle Umschaltung löscht das). */
+let awaitingWorkerCredit = false;
+
+function workerCreditMaxAgeMs(): number {
+  const raw = Number(env('AI_WORKER_CREDIT_MAX_AGE_MS'));
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_WORKER_CREDIT_MAX_AGE_MS;
+}
+
+/** Letzter Guthabenbericht des Lifecycle-Workers (kein Netzaufruf, fail-closed). */
+async function workerReportedAccount(): Promise<VastAccountCheck> {
+  if (!workerCredit) throw new Error('kein Guthabenbericht des Lifecycle-Workers');
+  const age = Date.now() - workerCredit.at;
+  if (age > workerCreditMaxAgeMs()) throw new Error(`Guthabenbericht des Lifecycle-Workers veraltet (${Math.round(age / 1000)} s)`);
+  return { creditUsd: workerCredit.creditUsd };
 }
 
 let status: AiStartStatus = initialStatus();
@@ -83,8 +93,8 @@ function initialStatus(): AiStartStatus {
 }
 
 /**
- * Setzt den Startmodus. "AI simulation" kehrt sofort zurück und berührt Vast
- * nicht; "AI on" prüft Schlüssel und Guthaben fail-closed.
+ * Setzt den Startmodus. "AI simulation" kehrt sofort zurück; "AI on" prüft das
+ * vom Worker gemeldete Guthaben fail-closed. Die App ruft Vast in keinem Fall auf.
  */
 export async function applyAiStartMode(mode: AiStartMode, deps: AiStartDeps = {}): Promise<AiStartStatus> {
   if (mode === 'ai-simulation') {
@@ -105,6 +115,7 @@ export async function applyAiStartMode(mode: AiStartMode, deps: AiStartDeps = {}
   };
 
   const check = await checkKeyAndCredit(deps);
+  awaitingWorkerCredit = !check.ok && check.creditUsd === null && /Lifecycle-Workers/.test(check.message);
   if (!check.ok) return fail(check.message, check.creditUsd);
 
   setAiOperatingMode('on-no-visuals', { source: 'start-mode' });
@@ -114,14 +125,12 @@ export async function applyAiStartMode(mode: AiStartMode, deps: AiStartDeps = {}
 
 type CreditCheck = { ok: true; creditUsd: number } | { ok: false; message: string; creditUsd: number | null };
 
-/** Gemeinsame Prüfung für Serverstart und spätere Umschaltung: Schlüssel + Mindestguthaben, fail-closed. */
+/** Gemeinsame Prüfung für Serverstart und spätere Umschaltung: Mindestguthaben (Worker-Bericht), fail-closed. */
 async function checkKeyAndCredit(deps: AiStartDeps): Promise<CreditCheck> {
-  const key = (deps.apiKey ?? gpuControlKey)();
-  if (!key) return { ok: false, creditUsd: null, message: 'AI on gesperrt: Vast-Schlüssel fehlt (VAST_API_KEY).' };
   const minCredit = deps.minCreditUsd ?? defaultMinCreditUsd();
   let account: VastAccountCheck;
   try {
-    account = await (deps.checkAccount ?? fetchVastAccount)(key, deps.signal);
+    account = await (deps.checkAccount ?? workerReportedAccount)(deps.signal);
   } catch (error) {
     return { ok: false, creditUsd: null, message: `AI on gesperrt: Guthabenprüfung fehlgeschlagen (${(error as Error).message}).` };
   }
@@ -137,7 +146,7 @@ function verifiedStatus(credit: number): AiStartStatus {
   return {
     startMode: 'ai-on', aiOnVerified: true, countsAsGpuReady: false, health: 'ok',
     checkedAt: Date.now(), creditUsd: credit,
-    message: `AI on: Schlüssel und Guthaben (${credit.toFixed(2)} $) geprüft; GPU-Bereitschaft meldet jede Rolle einzeln.`,
+    message: `AI on: Guthaben (${credit.toFixed(2)} $, Worker-Bericht) geprüft; GPU-Bereitschaft meldet jede Rolle einzeln.`,
   };
 }
 
@@ -152,6 +161,7 @@ export type AiOnSwitchCheck = { allowed: true; checked: boolean } | { allowed: f
  * oder CPU-Fallback). Bei Ablehnung bleibt der bisherige Modus unverändert.
  */
 export async function verifyAiOnSwitch(target: AiOperatingMode, deps: AiStartDeps = {}): Promise<AiOnSwitchCheck> {
+  awaitingWorkerCredit = false; // manuelle Umschaltung: kein späteres automatisches Einschalten
   if (!AI_ON_MODES.has(target) || AI_ON_MODES.has(getAiOperatingMode())) return { allowed: true, checked: false };
   if (status.startMode === null && parseAiStartMode(env('AI_START_MODE')) === null) return { allowed: true, checked: false };
   const check = await checkKeyAndCredit(deps);
@@ -190,7 +200,24 @@ export function aiStartModeStatus(): AiStartStatus {
   return { ...status, health, countsAsGpuReady: simulation ? false : status.countsAsGpuReady };
 }
 
+/**
+ * Guthabenbericht des Lifecycle-Workers (`POST /api/ai/fleet/worker-report`).
+ * Ungültige Werte werden verworfen. War "AI on" beim Start mangels Bericht
+ * gesperrt, wird der Startmodus jetzt einmal erneut angewandt.
+ */
+export async function noteWorkerCredit(creditUsd: number, atMs: number = Date.now()): Promise<boolean> {
+  if (typeof creditUsd !== 'number' || !Number.isFinite(creditUsd) || creditUsd < 0) return false;
+  workerCredit = { creditUsd, at: atMs };
+  if (awaitingWorkerCredit && status.startMode === 'ai-on' && getAiOperatingMode() === 'off') {
+    awaitingWorkerCredit = false;
+    await applyAiStartMode('ai-on');
+  }
+  return true;
+}
+
 /** Nur für Tests. */
 export function __resetAiStartMode(): void {
   status = initialStatus();
+  workerCredit = null;
+  awaitingWorkerCredit = false;
 }

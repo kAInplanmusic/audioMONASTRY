@@ -9,13 +9,13 @@ import { setFleetAutostopHooks } from '../src/core/ai/orchestrator/fleetAutostop
 
 const existingRoles = ['brain', 'ears', 'voiceGen', 'music', 'orchestrator'];
 const calls: Array<{ url: string; method: string }> = [];
-const keys = ['AI_POD_TOKEN', 'AI_FLEET_WAKE', 'AI_FLEET_SLEEP', 'VAST_API_KEY', ...POD_ROLE_IDS.flatMap(role => {
+let readyUp = true;
+const keys = ['AI_POD_TOKEN', 'AI_FLEET_WAKE', 'AI_FLEET_SLEEP', ...POD_ROLE_IDS.flatMap(role => {
   const suffix = role.toUpperCase().replace(/-/g, '_');
   return [`VAST_POD_URL_${suffix}`, `VAST_POD_EUR_PER_HOUR_${suffix}`];
 })];
 function configureFleet() {
   vi.stubEnv('AI_POD_TOKEN', 'fixture-runtime-token-at-least-thirty-two-characters');
-  vi.stubEnv('VAST_API_KEY', 'fixture-control-key');
   for (const role of POD_ROLE_IDS) {
     const suffix = role.toUpperCase().replace(/-/g, '_');
     vi.stubEnv(`VAST_POD_URL_${suffix}`, `https://${role}.example`);
@@ -23,14 +23,14 @@ function configureFleet() {
   }
 }
 beforeEach(() => {
-  calls.length = 0; __resetFleetWakeState(); __resetAiGate(); resetBudgetLimits();
+  calls.length = 0; readyUp = true; __resetFleetWakeState(); __resetAiGate(); resetBudgetLimits();
   for (const key of keys) vi.stubEnv(key, '');
   vi.stubEnv('AI_GPU_PROVIDER', 'vast');
   setFleetAutostopHooks({ checkpoint: async () => ({ ok: true, verified: true, snapshotId: 'fixture', revision: 1, persistence: 'MemorySessionPersistence' }) });
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); calls.push({ url, method: init?.method ?? 'GET' });
-    if (url.endsWith('/ready')) return new Response('{"status":"ready"}');
-    if (url.startsWith('https://console.vast.ai/api/v1/instances?')) return new Response('{"instances":[]}');
+    if (url.endsWith('/ready')) return readyUp ? new Response('{"status":"ready"}') : new Response('{}', { status: 503 });
+    if (url.endsWith('/ready') === false && /vast\.ai/.test(url)) throw new Error(`App must never call Vast: ${url}`);
     throw new Error(`Unexpected test request: ${url}`);
   }));
 });
@@ -92,12 +92,37 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     const [first, second] = await Promise.all([wakeFleet(), wakeFleet()]);
     expect(first).toBe(second); expect(calls).toHaveLength(existingRoles.length);
   });
-  it('native sleep uses checkpoint/list/verification, never the removed workersMin API, even when AI is off', async () => {
+  it('native sleep writes the checkpoint and only signals teardown – no Vast call, even when AI is off', async () => {
     configureFleet(); setAiOperatingMode('off');
     const report = await sleepFleet();
     expect(report.ok).toBe(true);
-    expect(report.autostop?.steps).toEqual(['checkpoint', 'list', 'terminate', 'verify']);
-    expect(calls.every(call => call.method === 'GET' && call.url.includes('/instances?'))).toBe(true);
+    expect(report.autostop?.steps).toEqual(['checkpoint', 'signal']);
+    expect(report.autostop?.teardownSignalled).toBe(true);
+    expect(calls).toEqual([]);
+  });
+  it('an unavailable role sets a wake signal for the lifecycle worker and fails cleanly after the ready timeout', async () => {
+    configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '400'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
+    readyUp = false;
+    const pending = onSessionStartPods();
+    await vi.waitFor(() => {
+      const pods = (fleetStatus().podStartTriggers as { pods: Array<{ pod: string; wakeWanted: boolean; wakeRequestedAt: number | null }> }).pods;
+      expect(pods.every(pod => pod.wakeWanted && typeof pod.wakeRequestedAt === 'number')).toBe(true);
+    }, { interval: 5 });
+    const report = await pending;
+    expect(report.pods.every(pod => pod.state === 'failed' && pod.startRequested)).toBe(true);
+    const after = (fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods;
+    expect(after.every(pod => !pod.wakeWanted)).toBe(true);
+    expect(calls.every(call => call.method === 'GET' && call.url.endsWith('/ready'))).toBe(true);
+  });
+  it('the wake signal clears as soon as the worker-resumed pod answers /ready', async () => {
+    configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '2000'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
+    readyUp = false;
+    const pending = onSessionStartPods();
+    await vi.waitFor(() => expect((fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods[0].wakeWanted).toBe(true));
+    readyUp = true; // Worker hat `gpu-pods.py resume --role` ausgeführt
+    const report = await pending;
+    expect(report.pods.every(pod => pod.state === 'ready')).toBe(true);
+    expect((fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods.every(pod => !pod.wakeWanted)).toBe(true);
   });
   it('status inspection is read-only and reports the runtime credential independently of legacy endpoint IDs', () => {
     configureFleet();

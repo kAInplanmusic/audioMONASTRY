@@ -930,7 +930,8 @@ const ROLE_ENV_KEYS = {
     'CFR2_ACCOUNT_ID', 'CFR2_ACCESS_KEY_ID', 'CFR2_SECRET_ACCESS_KEY', 'CFR2_BUCKET', 'CFR2_PUBLIC_URL',
     'DEEPSEEK_API_KEY', 'AI_EXTERNAL_LLM_ALLOWLIST', 'VOICE_AI_RUNTIME_URL', 'VOICE_AI_RUNTIME_TOKEN',
     'STEM_AI_URL', 'MASTER_PLAYER_URL',
-    'VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD', 'HF_TOKEN',
+    // Betreiber 2026-12-16: kein VAST_API_KEY auf dem App-Server (nur Lifecycle-Worker).
+    'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD', 'HF_TOKEN',
     // F6: Die RTC-Strecke des App-Knotens. Der Worker kennt die oeffentliche IP
     // des SFU-Knotens zum Cloud-Init-Zeitpunkt NICHT (sie wird erst beim
     // Server-Create vergeben) - sie kann deshalb nicht berechnet werden, sondern

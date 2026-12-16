@@ -363,8 +363,8 @@ Das schließt den Build-/Digestteil von M2. Keine GPU wurde bestellt/gestartet. 
 
 ### Start, Snapshot-Stopp und Warmstart (2026-11-17)
 
-`python scripts/gpu-pods.py <befehl> --yes` (Secrets wie bisher nur serverseitig: `VAST_API_KEY`,
-`AI_POD_TOKEN`, `GHCR_USERNAME`/`GHCR_PASSWORD`, R2-Zugang, `HF_TOKEN`):
+`python scripts/gpu-pods.py <befehl> --yes` (Secrets nur serverseitig: `VAST_API_KEY` ausschließlich beim
+Lifecycle-Worker/Teardown, nie auf dem App-Server (Betreiber 2026-12-16); `AI_POD_TOKEN`, `GHCR_USERNAME`/`GHCR_PASSWORD`, R2-Zugang, `HF_TOKEN`):
 
 | Befehl | Wirkung | Kosten danach |
 |---|---|---|
@@ -634,7 +634,7 @@ Authorization: Bearer <RP_AGENT_KEY|RP_API_KEY|RUNPOD_API_KEY>
 | `AI_COST_*` | `AI_COST_*_USD_PER_HOUR` u. a. | rollenabhängig | costTracker.ts | nein |
 | `AI_CB_FAILURE_THRESHOLD` / `AI_CB_RESET_MS` | `AI_CB_*` | 5 / 30000 | circuitBreaker.ts | nein |
 | `AI_MAX_VRAM` | `AI_MAX_VRAM` | 80 | modelManager.ts | nein |
-| `AI_START_MODE` | `AI_START_MODE` | – (Verhalten aus `AI_MODE`) | aiStartMode.ts: `simulation` (CPU-Fallback, nie Vast, Status `degraded`) oder `on` (nur mit `VAST_API_KEY` + Guthaben, fail-closed) | nein |
+| `AI_START_MODE` | `AI_START_MODE` | – (Verhalten aus `AI_MODE`) | aiStartMode.ts: `simulation` (CPU-Fallback, nie Vast, Status `degraded`) oder `on` (nur mit frischem Guthabenbericht des Lifecycle-Workers ≥ Mindestguthaben, `POST /api/ai/fleet/worker-report`, fail-closed; die App hält keinen `VAST_API_KEY`) | nein |
 | `AI_MIN_VAST_CREDIT_USD` | `AI_MIN_VAST_CREDIT_USD` | 10 | aiStartMode.ts (Mindestguthaben für „AI on“) | nein |
 
 ### 6. Python-AI-Runtime (services/audiomonastry-ai-runtime)

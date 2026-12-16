@@ -1,28 +1,20 @@
 /**
  * audioMONASTRY · AI-Orchestrator – Session-Wake der GPU-Flotte
  * =============================================================
- * Die acht Serverless-Endpoints (siehe endpointRegistry.ts) skalieren auf 0,
- * damit im Idle keine GPU-Kosten entstehen. Der Preis dafür ist ein Kaltstart
- * beim ersten Task eines Tages. Da die App selbst 5–10 min zum Hochfahren
- * braucht, wird der Kaltstart versteckt:
- *
- *   1. `wakeFleet()` setzt `workersMin` je Endpoint temporär auf 1 (best effort,
- *     Vast AI REST) und feuert – bei Rollen mit `warmupMode: 'task'` – einen
- *      `warmup`-Job, der die Preload-Modelle des Rollen-Manifests in VRAM lädt.
- *   2. Ist die Flotte warm, treffen echte Tasks keine Modell-Ladezeit mehr.
- *   3. `sleepFleet()` setzt `workersMin` zurück auf 0 – aufgerufen beim
- *      Session-Ende bzw. Idle-Timeout (SessionManager.onScaleToZero).
- *
- * Rollen mit `warmupMode: 'endpoint'` (die vorgefertigten ComfyUI-/Hub-Worker
- * für music/imageHq/videoReal/videoAbstract) kennen unseren `warmup`-Task NICHT –
- * Wecken ist dort nur `workersMin=1`, ein Warmup-Job würde als ungültiger
- * Request enden.
+ * Die App weckt Rollen nur über Signale: im Pod-Modus (der einzige Modus, seit
+ * Vast der Provider ist) heißt Wecken `/ready` prüfen bzw. über
+ * podStartTriggers einen Weckwunsch (`wakeWanted`) für den Lifecycle-Worker
+ * vermerken. Betreiber 2026-12-16: Die App hält keinen Vast-Schlüssel und ruft
+ * die Vast-API nie auf; Starten/Fortsetzen/Stoppen macht allein
+ * `scripts/vast-lifecycle-worker.py`, das Löschen nach der Nutzung
+ * `scripts/fleet-idle-teardown.py`. Der frühere Serverless-Pfad
+ * (`workersMin` per Vast-REST) ist entfernt.
  *
  * DREI KANTEN, DIE HIER DURCHGESETZT WERDEN (Konstitution §2/§4):
  *
  *     **AI-Schalter (INFRA-FEAT-001):** Der Betriebsmodus aus `aiGate.ts` ist
- *     bindend. Bei `off` wird die Flotte GAR NICHT geweckt (kein PATCH, kein
- *     Vast-Request); Schlafenlegen bleibt erlaubt (es senkt nur die Kosten).
+ *     bindend. Bei `off` wird die Flotte GAR NICHT geweckt (kein Weckwunsch);
+ *     Schlafenlegen bleibt erlaubt (es senkt nur die Kosten).
  *   * **Visual-Regel (INFRA-FEAT-002):** `wakeFleet()` weckt nur die
  *     immer-Rollen. Visual-Rollen (imageHq/videoReal/videoAbstract) starten
  *     ausschließlich bei Abruf – `wakeRoleOnDemand()` – und fallen danach per
@@ -31,9 +23,6 @@
  *     `assertFleetHourlyBudget` die laufenden Kosten inkl. Hetzner-Anteil.
  *
  * Konfiguration:
- *   VAST_ENDPOINT_ID_<ROLLE>   (Fallback: VAST_ENDPOINT_ID)
- *   VAST_AGENT_KEY | VAST_API_KEY
- *   VAST_REST_BASE      (Default https://rest.vast.ai/v1)
  *   AI_FLEET_WAKE=0       deaktiviert das Aufwecken (kein Netzwerkverkehr)
  *   AI_FLEET_SLEEP=0      deaktiviert das Zurücksetzen
  *   AI_VISUAL_IDLE_MS     Idle-Fenster der Visual-Rollen (Default 900_000)
@@ -55,7 +44,7 @@ import { auditRoleEndpointIds, resolveGpuRoles, type GpuRoleDefinition, type Res
 import { resolveCanonicalPluginId } from '../../../plugins/legacyAliases';
 import { podQueueStatus, __resetPodQueues } from './podJobQueue';
 import { fleetMode, podBaseUrl, podRoleFor, podToken } from './podRouting';
-import { VastProvider, type WarmupResult } from './vastProvider';
+import type { WarmupResult } from './vastProvider';
 import {
   onPluginStarted,
   onSessionStartPods,
@@ -73,8 +62,6 @@ import {
   setAutostopMembersSource,
   type AutostopReport,
 } from './fleetAutostop';
-
-const DEFAULT_REST_BASE = 'https://rest.vast.ai/v1';
 
 /** Grund, warum ein Flotten-Lauf gar nicht erst gestartet wurde. */
 type FleetBlockReason = 'ai-off' | 'simulation' | 'visuals-off' | 'budget';
@@ -113,14 +100,6 @@ function env(name: string): string {
   return (process.env[name] ?? '').trim();
 }
 
-function restBase(): string {
-  return (env('VAST_REST_BASE') || DEFAULT_REST_BASE).replace(/\/+$/, '');
-}
-
-function apiKey(): string {
-  return env('VAST_AGENT_KEY') || env('VAST_API_KEY');
-}
-
 function flagEnabled(name: string): boolean {
   const raw = env(name);
   if (!raw) return true;
@@ -131,83 +110,6 @@ function flagEnabled(name: string): boolean {
 function visualIdleMs(): number {
   const raw = Number(env('AI_VISUAL_IDLE_MS') || 900_000);
   return Number.isFinite(raw) && raw >= 0 ? raw : 900_000;
-}
-
-/** Setzt `workersMin` eines Endpoints – best effort, Fehler sind nicht fatal. */
-async function setWorkersMin(role: ResolvedGpuRole, workersMin: number, signal?: AbortSignal): Promise<boolean> {
-  if (!role.endpointId || !apiKey()) return false;
-  // INFRA-FEAT-001: Wecken (workersMin > 0) einer gesperrten Rolle ist verboten –
-  // die Sperre sitzt hier zusätzlich zum Wake-Einstieg, damit kein Pfad daran
-  // vorbeikommt. Schlafen (0) ist IMMER erlaubt: es senkt nur die Kosten.
-  if (workersMin > 0 && (!isGpuTrafficAllowed() || !isRoleAllowed(role.role))) {
-    aiLogger.info('fleet wake suppressed by ai mode', { role: role.role, block: roleBlockCode(role.role) });
-    return false;
-  }
-  try {
-    const resp = await fetch(`${restBase()}/endpoints/${encodeURIComponent(role.endpointId)}`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${apiKey()}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workersMin }),
-      signal: signal ?? AbortSignal.timeout(15_000),
-    });
-    if (!resp.ok) {
-      aiLogger.warn('fleet workersMin update rejected', { role: role.role, workersMin, status: resp.status });
-      return false;
-    }
-    return true;
-  } catch (error) {
-    aiLogger.warn('fleet workersMin update failed', { role: role.role, workersMin, error: (error as Error).message });
-    return false;
-  }
-}
-
-/**
- * Waermt eine Rolle vor – je nach Bauart des Workers unterschiedlich.
- *
- * Nicht-Brain-Rollen: `VastProvider.warmup()` schickt einen `warmup`-Job mit
- * Rolle + Preload-Liste; der Pod lädt genau diese Modelle in den VRAM.
- *
- * Brain mit `VAST_BRAIN_OPENAI_URL` (vLLM, OpenAI-kompatibel): der kennt unser
- * `{task, model, input}`-Protokoll nicht. Warmup heißt dort eine minimale
- * Completion, die vLLM zwingt, die Gewichte in den VRAM zu laden. Ohne diese
- * URL bleibt es beim `warmup`-Job.
- */
-async function warmupRole(role: ResolvedGpuRole, signal?: AbortSignal): Promise<WarmupResult> {
-  if (role.role !== 'brain') return new VastProvider(role.role).warmup(signal);
-
-  const openAiBase = env('VAST_BRAIN_OPENAI_URL').replace(/\/+$/, '');
-  if (!openAiBase) return new VastProvider(role.role).warmup(signal);
-
-  const models = new VastProvider(role.role).role?.preload ?? [];
-  const started = Date.now();
-  try {
-    const resp = await fetch(`${openAiBase}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey()}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model: env('VAST_BRAIN_MODEL') || 'Qwen/Qwen3-14B-AWQ',
-        messages: [{ role: 'user', content: 'ok' }],
-        max_tokens: 1,
-        temperature: 0,
-        // vLLM reicht das an das Qwen3-Chat-Template durch (kein <think>-Block) –
-        // konsistent mit `LlmRouter.ts`. Ohne dieses Feld liefert der rohe
-        // vLLM-OpenAI-Pfad Reasoning-Tokens trotz max_tokens:1 (live belegt
-        // 2026-09-12: Antwort begann mit "<think>Okay, the user is asking…").
-        chat_template_kwargs: { enable_thinking: false },
-      }),
-      signal: signal ?? AbortSignal.timeout(Number(env('VAST_WARMUP_TIMEOUT_MS') || 900_000)),
-    });
-    if (!resp.ok) {
-      return { role: 'brain', ok: false, models, message: `OpenAI-Warmup HTTP ${resp.status}` };
-    }
-    aiLogger.info('brain warmup via openai path', { durationMs: Date.now() - started });
-    return { role: 'brain', ok: true, models };
-  } catch (error) {
-    return { role: 'brain', ok: false, models, message: (error as Error).message };
-  }
 }
 
 /** Ein Rollen-Status im Wake-/Sleep-Lauf (ohne Endpoint-ID → nicht konfiguriert). */
@@ -223,25 +125,10 @@ function unconfiguredStatus(role: ResolvedGpuRole, error: string): FleetRoleStat
   };
 }
 
-/**
- * Weckt eine einzelne Rolle: immer `workersMin=1`; zusätzlich ein Warmup-Job,
- * wenn der Worker unser Protokoll kennt (`warmupMode: 'task'`).
- */
+/** Weckt eine einzelne Rolle (nur Pod-Modus; der Serverless-Pfad ist entfernt). */
 async function wakeRole(role: ResolvedGpuRole, signal?: AbortSignal): Promise<FleetRoleStatus> {
   if (fleetMode() === 'pods') return podRoleStatus(role, signal);
-  if (!role.endpointId) {
-    return unconfiguredStatus(role, `Endpoint-ID fehlt (${role.endpointIdEnv})`);
-  }
-  const workersMinSet = await setWorkersMin(role, 1, signal);
-  const warmup = role.warmupMode === 'task' ? await warmupRole(role, signal) : null;
-  return {
-    role: role.role,
-    endpointId: role.endpointId,
-    configured: true,
-    workersMinSet,
-    warmupMode: role.warmupMode,
-    warmup,
-  };
+  return unconfiguredStatus(role, 'Serverless-Pfad entfernt (Steuerung nur über den Lifecycle-Worker)');
 }
 
 /**
@@ -451,8 +338,8 @@ async function doWake(options: WakeOptions): Promise<FleetReport> {
 
 let visualSleepTimers = new Map<GpuRoleId, ReturnType<typeof setTimeout>>();
 
-/** Setzt die Flotte schlafen (`workersMin=0`) – nach Session-Ende/Idle-Timeout. */
-export async function sleepFleet(signal?: AbortSignal): Promise<FleetReport> {
+/** Flotte schlafen legen: Pod-Modus = Auto-Stop (Checkpoint → Abbauwunsch an Worker/Teardown). */
+export async function sleepFleet(_signal?: AbortSignal): Promise<FleetReport> {
   const startedAt = Date.now();
   const resolved = resolveGpuRoles();
 
@@ -468,10 +355,10 @@ export async function sleepFleet(signal?: AbortSignal): Promise<FleetReport> {
   }
 
   if (fleetMode() === 'pods') {
-    // FLEET-P1-012: Im Pod-Modus heißt Schlafenlegen „Snapshot → Pods
-    // terminieren“ (fleetAutostop.ts) – aber nur bei leerer Session (die
+    // FLEET-P1-012: Im Pod-Modus heißt Schlafenlegen „Snapshot → Abbauwunsch
+    // an Worker/Teardown“ (fleetAutostop.ts) – aber nur bei leerer Session (die
     // Sequenz prüft Presence und laufende Jobs selbst). Ohne Auto-Stop
-    // bleibt nur `scripts/vast-pods.py down`.
+    // bleibt nur `scripts/fleet-idle-teardown.py`.
     if (!autostopEnabled()) {
       return {
         action: 'sleep',
@@ -479,7 +366,7 @@ export async function sleepFleet(signal?: AbortSignal): Promise<FleetReport> {
         durationMs: 0,
         ok: true,
         blocked: null,
-        roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus ohne Auto-Stop (AI_FLEET_AUTOSTOP=0): Beenden über vast-pods.py down'), skipped: true })),
+        roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus ohne Auto-Stop (AI_FLEET_AUTOSTOP=0): Abbau über fleet-idle-teardown.py'), skipped: true })),
       };
     }
     const autostop = await runFleetAutostop('sleep-fleet');
@@ -491,44 +378,20 @@ export async function sleepFleet(signal?: AbortSignal): Promise<FleetReport> {
       ok: autostop.ok,
       blocked: null,
       reason: autostop.aborted ? `Auto-Stop abgebrochen (${autostop.aborted})` : autostop.error,
-      roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus: Auto-Stop (Snapshot → Terminate)'), skipped: true })),
+      roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Pod-Modus: Auto-Stop (Snapshot → Abbauwunsch an Worker/Teardown)'), skipped: true })),
       autostop,
     };
   }
 
-  // Ein Schlafenlegen ist IMMER erlaubt – auch bei „AI aus“: es senkt nur die
-  // Kosten und räumt Rollen auf, die vor dem Umschalten geweckt wurden.
-  const roles = await Promise.all(
-    resolved.map(async (role): Promise<FleetRoleStatus> => {
-      if (!role.endpointId) {
-        return unconfiguredStatus(role, `Endpoint-ID fehlt (${role.endpointIdEnv})`);
-      }
-      const workersMinSet = await setWorkersMin(role, 0, signal);
-      return {
-        role: role.role,
-        endpointId: role.endpointId,
-        configured: true,
-        workersMinSet,
-        warmupMode: role.warmupMode,
-        warmup: null,
-      };
-    }),
-  );
-
-  const up = roles.filter((r) => r.configured && !r.workersMinSet);
-  const report: FleetReport = {
+  // Kein Pod-Modus: nichts zu tun (die App spricht nie mit Vast).
+  return {
     action: 'sleep',
     startedAt,
     durationMs: Date.now() - startedAt,
-    ok: up.length === 0,
+    ok: true,
     blocked: null,
-    roles,
+    roles: resolved.map((role) => ({ ...unconfiguredStatus(role, 'Serverless-Pfad entfernt'), skipped: true })),
   };
-  aiLogger.info('fleet sleep finished', {
-    ok: report.ok,
-    notSlept: up.map((r) => r.role),
-  });
-  return report;
 }
 
 /** Reiner Zustandsbericht (kein Netzwerkaufruf) – für API und MCP. */
@@ -546,7 +409,7 @@ export function fleetStatus(): Record<string, unknown> {
     enabled: flagEnabled('AI_FLEET_WAKE'),
     wakeEnabled: flagEnabled('AI_FLEET_WAKE'),
     sleepEnabled: flagEnabled('AI_FLEET_SLEEP'),
-    credentialConfigured: fleetMode() === 'pods' ? Boolean(podToken()) : Boolean(apiKey()),
+    credentialConfigured: Boolean(podToken()),
     // INFRA-FEAT-001/002/003: Modus, erlaubte Rollen und Kostenrahmen im Status.
     aiMode: gate.mode,
     aiModeSource: gate.source,
@@ -758,7 +621,7 @@ export function onStudioPresence(memberCount: number): Promise<FleetReport | Pod
           aiLogger.info('brain keep-warm: grace elapsed, pod autostop finished', {
             ok: report.ok,
             aborted: report.aborted,
-            terminated: report.terminated,
+            teardownSignalled: report.teardownSignalled,
             costLine: report.costLine,
             graceMs,
           });
