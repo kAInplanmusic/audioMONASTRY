@@ -78,7 +78,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - Abnahme Paket E: Tempo an Deck 1 ändert weder Deck 2 noch den globalen Transport; SYNC bringt zwei Titel mit verschiedener BPM taktgleich; Tests für `deckTempo`.
 
 **Paket F – Key Lock**
-- [ ] **[A] F2 Rest Key Lock je Deck** *(2026-12-14: WSOLA-Time-Stretch in der V2-Deck-Stimme (`src/core/audio/live/keyLockStretcher.ts`, aufgerufen in `V2SinkEngine.renderSampleBlock`; Nachricht `sample-keylock` über `V2LiveSink.setSampleKeyLock`, DeckPlayer/`DeckVoice.setKeyLock`). Körner 2048 Samples, Hop 1024, Suche ±256 Quellsamples, Umschalten mit 256-Sample-Überblendung, Key Lock aus bzw. Rate 1 = bitgleich zum bisherigen Resampling; allokationsfrei. Derselbe V2-Kanal speist Monitor und Backend-Main (Source-Tap); der Server rendert selbst keine Decks und hat keine Deck-Rate. Latenz: keine Pufferung (liest aus der Datei voraus), daher 0 Samples im PDC (`KEY_LOCK_STRETCH_LATENCY_SAMPLES`); hörbare Position weicht durch die WSOLA-Suche um höchstens ±256 Quellsamples (≈ ±5 ms) von der angezeigten ab, im Mittel 0. `KEY_LOCK_STRETCH_AVAILABLE` = true. Test `tests/keyLockStretch.test.ts`: 440-Hz-Ton bei 0,92/1,08 innerhalb ±5 Cent, ohne Key Lock ±133 Cent wie erwartet)* offen: `audit:rt` mit Key Lock (CPU je Deck: Korrelation ≈ 64 MAC/Sample) nicht gelaufen; Klangqualität mit echter Musik (Transienten, Polyphonie) und Abnahme im Browser ungeprüft; Lizenzfrage entfällt (eigene Implementierung).
+- [ ] **[A] F2 Rest Key Lock je Deck** *(2026-12-14: WSOLA-Time-Stretch in der V2-Deck-Stimme (`src/core/audio/live/keyLockStretcher.ts`, aufgerufen in `V2SinkEngine.renderSampleBlock`; Nachricht `sample-keylock` über `V2LiveSink.setSampleKeyLock`, DeckPlayer/`DeckVoice.setKeyLock`). Körner 2048 Samples, Hop 1024, Suche ±256 Quellsamples, Umschalten mit 256-Sample-Überblendung, Key Lock aus bzw. Rate 1 = bitgleich zum bisherigen Resampling; allokationsfrei. Derselbe V2-Kanal speist Monitor und Backend-Main (Source-Tap); der Server rendert selbst keine Decks und hat keine Deck-Rate. Latenz: keine Pufferung (liest aus der Datei voraus), daher 0 Samples im PDC (`KEY_LOCK_STRETCH_LATENCY_SAMPLES`); hörbare Position weicht durch die WSOLA-Suche um höchstens ±256 Quellsamples (≈ ±5 ms) von der angezeigten ab, im Mittel 0. `KEY_LOCK_STRETCH_AVAILABLE` = true. Test `tests/keyLockStretch.test.ts`: 440-Hz-Ton bei 0,92/1,08 innerhalb ±5 Cent, ohne Key Lock ±133 Cent wie erwartet)* offen: `audit:rt` mit Key Lock (CPU je Deck: Korrelation ≈ 64 MAC/Sample) nicht gelaufen; Klangqualität mit echter Musik (Transienten, Polyphonie) und Abnahme im Browser ungeprüft; Betreiber 2026-12-16: Rubber Band (GPL) als Time-Stretch – offen: Rubber Band (WASM, Echtzeit-Modus, allokationsfrei im Worklet, Latenz im PDC) einbauen, WSOLA als Rückfall behalten.
 
 **Paket G – Loops und weitere Deck-Funktionen**
 - [ ] **[A] G1 Loop In / Loop Out** *(Teil seit 2026-12-13: sample-genaue Loops in der V2-Stimme, vom DeckPlayer geführt, inkl. MIDI-Zielen; im CDJ-Skin IN/OUT/RELOOP-EXIT, Auto-Loop 1/2/4/8/16, seit 2026-12-14 Halbieren/Verdoppeln (½/×2, Anfang fest, min. 1/32 Beat, max. Titelende, MIDI-Ziele `deck.L|R.loopHalve|loopDouble` über den halter-geprüften Deck-Handler; seit 2026-12-14 laufen auch MIDI Loop In/Out/Toggle über diesen Handler in die Session, `core/mixer/deckActions.ts`) und Liste von bis zu 8 gespeicherten Loops je Deck (SAVE, Abruf, Doppelklick löscht) in der Mixer-Session (Logik `src/core/mixer/deckLoops.ts`, getestet); seit 2026-12-14 Pad-Skin mit IN/OUT/RELOOP-EXIT, Auto-Loop, ½/×2 und gespeicherten Loops; offen: Abnahme im Browser)*
@@ -201,10 +201,10 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 ### Phase V – Visuals (vis), parallel
 - [ ] **[A] V1 Messung am gebauten vis-Image:** 1080p@30 und 1440p@30 auf 4090 und A40/L40/5090 mit VRAM-Spitze, GPU-Auslastung, NVENC. Akzeptanz ≥ 29 fps bei 1080p30. Werkzeug fertig: `scripts/vis-gpu-selftest.py`. Lieferweg des Bündels über SSH oder Download-URL (Vast lehnt `onstart` > 16 KB ab); verifizierte Hosts nehmen.
 - [ ] **[A] V2 Hostwahl vis:** NVENC-Prüfung und Hostwechsel bei `encoderFallback` live bestätigen.
-- [ ] **[B] V3 Renderer-Ort:** Pod-Renderer (`/visual/*`) oder weiter Browser-Pipeline. Bei Pod: Übernahme des H.264/MPEG-TS-Stroms in `/visual-out` (SFU oder MJPEG-Fallback), Steuerung aus der App und Feature-Sender aus dem Main-Mix (30–60 Hz) bauen.
+- [ ] **[A] V3 Renderer im Pod** (Betreiber 2026-12-16 entschieden): Übernahme des H.264/MPEG-TS-Stroms in `/visual-out` (SFU oder MJPEG-Fallback), Steuerung aus der App und Feature-Sender aus dem Main-Mix (30–60 Hz) bauen.
 - [ ] **[A] V4 Feature-Schnittstelle:** ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears in `/visual/features` ankommen, ist nicht belegt.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
-- [ ] **[B] V6 Offline-Asset-Tagging:** Vision-Modell nur nach Betreiberfreigabe als neue Modell-ID, sonst manuelle Tags.
+- [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.
 - [ ] **[B] vis-Effektliste mit dem Betreiber abstimmen.**
 
 ### Phase 5 – Produktionstest und Freigabe
@@ -286,11 +286,11 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 1. Guthaben aufladen (Betrag, Zeitpunkt) – Abschnitt 4, Phase 0.
 2. Hedge-Hosts im Betrieb aktivieren (nach Phase-1-Daten)?
-3. Messort: Hetzner-Messserver, GitHub Actions oder beides?
+3. ~~Messort~~ entschieden 2026-12-16: Hetzner-Messserver (0.6).
 4. ~~Vast-Key~~ entschieden 2026-12-16: eigener Lifecycle-Worker mietet bei Ausfall selbst nach (siehe 3.1).
-5. vis: Renderer im Pod oder weiter im Browser (V3)?
-6. Vision-Modell für Asset-Tagging als neue Modell-ID freigeben oder manuelle Tags (V6)?
-7. Time-Stretch-Bibliothek für Key-Lock (z. B. Rubber Band: GPL/kommerziell, SoundTouch: LGPL) – Projekt ist rein privat/nicht-kommerziell (AGENTS.md 1.4); Auswahl nach Qualität.
+5. ~~vis~~ entschieden 2026-12-16: Renderer im Pod (V3, 3.4 verdrahten, V1 messen).
+6. ~~Asset-Tagging~~ entschieden 2026-12-16: Vision-Modell freigegeben (V6; neue Modell-ID braucht Image-Attestierung).
+7. ~~Time-Stretch~~ entschieden 2026-12-16: Rubber Band (GPL, privat zulässig, AGENTS.md 1.4).
 
 Entschieden am 2026-12-15 (Details in `SSOT.md` Kapitel 1): DJ-Kanal-EQ, Pad-Regler, Mastering-Kette (Backend), matched-Standard, Presets auf 12 Frequenzen, Vast-Tiering, Browser, TypeScript `strict` (bereits aktiv, bleibt an), Master-Limiter −1 dBFS an (Main und Monitor).
 Entschieden am 2026-12-16: Vast-Tiering präzisiert (gestoppt halten nur bei Bereitzeit ≤ 60 s, sonst dauerhaft an); EQ-Rampentest bleibt auf RBJ (Agent-Entscheid im Auftrag des Betreibers, siehe `SSOT.md`).
