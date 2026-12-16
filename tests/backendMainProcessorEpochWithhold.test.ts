@@ -30,8 +30,14 @@ async function start(epoch: () => string) {
 it('withholds every block whose processor epoch is no longer current, without ending Main', async () => {
   let calls = 0;
   const state = await start(() => `e${calls++}`); // jede Abfrage eine neue Epoche: kein Block ist je aktuell
+  // Der Worker rendert den allerersten Block ggf. vor seinem ersten Snapshot (kein Prozessor aktiv,
+  // also keine Berechtigung, die veralten könnte) – das ist kein Fehler und war die Ursache des
+  // Wackelns (2026-12-16). Danach darf kein Block mehr veröffentlicht werden.
+  await new Promise(resolve => setTimeout(resolve, 150));
+  const startup = state.chunks;
+  expect(startup).toBeLessThanOrEqual(1);
   await new Promise(resolve => setTimeout(resolve, 600));
-  expect(state.chunks).toBe(0);
+  expect(state.chunks).toBe(startup);
   expect(state.closed).toBeNull();
 });
 

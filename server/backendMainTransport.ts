@@ -94,7 +94,12 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       }
       return null;
     };
+    // Tail guard: the processor chain (limiter lookahead, filter state) still carries the audio of a
+    // withheld revoked contribution into the block rendered right after it. That block is withheld
+    // too, so the revoked source can never leak through the chain's memory (≤ one extra block).
+    let taintUntilFrame = 0, currentBlock: WorkerBlock | undefined;
     const withhold = (reason: string): void => {
+      if (currentBlock && /^(source|contributor)/.test(reason)) taintUntilFrame = Math.max(taintUntilFrame, currentBlock.startFrame + 2 * currentBlock.frames);
       session.withheldBlocks++;
       if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-WITHHELD '+JSON.stringify({wall:Date.now(),reason}));
       // The worker renders with the snapshot it last received; hand it the current one now
@@ -108,6 +113,8 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
+      currentBlock = result;
+      if (result.startFrame < taintUntilFrame) return withhold('tail of a withheld revoked contribution');
       // One verdict per source/receiver and block. With authority events the verdict comes
       // from the event-invalidated cache (no await of `authorize` in steady state); a revoke
       // event clears it synchronously, so the next block re-asks and stops (≤ one block).
