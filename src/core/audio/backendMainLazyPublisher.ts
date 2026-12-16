@@ -5,6 +5,7 @@ import type { BackendMainPublisher } from './backendMainPublisher';
 export function createBackendMainLazyPublisher(open: () => Promise<BackendMainPublisher>, onError: (error: Error) => void): BackendMainPublisher {
   let transport: BackendMainPublisher | null = null, opening = false, closed = false, seconds = 0;
   let pending: PluginAudioBlock[] = [];
+  let openStartedAt = 0;
   let silentSeconds = 0;
   // TODO 3.1: Zähler über Wiederöffnungen (Stille-Ende, neue Zeitachse) hinweg kumulieren.
   let clipBase = 0, overBase = 0;
@@ -29,10 +30,10 @@ export function createBackendMainLazyPublisher(open: () => Promise<BackendMainPu
       // Exact digital silence contributes nothing to a sum. Do not open an idle stream with an aging clock.
       if (!opening && silent) return;
       seconds += block.frameCount / block.sampleRate;
-      if (!Number.isFinite(seconds) || seconds > 1) { fail(new Error('Main source start queue exceeded 1000ms')); return; }
+      if (!Number.isFinite(seconds) || seconds > 1) { fail(new Error(`Main source start queue exceeded 1000ms (open pending ${Math.round(performance.now() - openStartedAt)} ms)`)); return; }
       pending.push(block);
       if (opening) return;
-      opening = true;
+      opening = true; openStartedAt = performance.now();
       void open().then(value => {
         if (closed) { value.close(); return; }
         transport = value;

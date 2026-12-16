@@ -163,11 +163,17 @@ export class V2LiveSink {
     if (!this.node || !this.context || !this.backendSourceRing) throw new Error('Backend Main source capture requires an active isolated V2 sink');
     const ring = this.backendSourceRing, rate = this.context.sampleRate;
     ring.enable(channel, true);
+    let lastDrain = performance.now();
     const timer = setInterval(() => {
+      // Diagnose: Abstand zur vorigen Leerung (Main-Thread-Stau) steht in jeder Fehlermeldung.
+      const now = performance.now(), gapMs = Math.round(now - lastDrain); lastDrain = now;
       try {
         if (this.backendSourceRing !== ring) throw new Error('Backend Main source sink was replaced');
         for (let i = 0; i < 16; i++) { const block = ring.read(channel, rate); if (!block) break; callback(block); }
-      } catch (error) { ring.enable(channel, false); clearInterval(timer); onError(error); }
+      } catch (error) {
+        ring.enable(channel, false); clearInterval(timer);
+        onError(error instanceof Error ? new Error(`${error.message} (drain gap ${gapMs} ms at ${rate} Hz)`, { cause: error }) : error);
+      }
     }, 25);
     return () => { clearInterval(timer); ring.enable(channel, false); };
   }

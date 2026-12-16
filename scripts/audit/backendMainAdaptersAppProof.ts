@@ -157,6 +157,9 @@ try {
   await pages[0].locator('#rack-master').getByRole('button', { name: /^masterMONK An$/i }).click();
   await pages[0].locator('#rack-master[data-plugin-mode="ON"][data-plugin-owner="me"]').waitFor({ timeout: 15000 });
   await wait(500);
+  // Die Fixture ist 1 s lang und lief zuletzt vor ~6,5 s: ohne erneutes Abspielen wäre die Summe
+  // im Messfenster zwangsläufig still (Lauf 2026-12-16). Dieselbe echte UI-Aktion wie oben.
+  await Promise.all(pages.map((page, i) => page.locator(`#rack-${plugins[i]}`).getByRole('button', { name: `${plugins[i]}MONK spielen`, exact: true }).click()));
   masterPath.since = Date.now();
   await wait(1500);
   masterPath.until = Date.now();
