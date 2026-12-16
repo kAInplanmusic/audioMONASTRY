@@ -16,8 +16,8 @@ describe('brainBenchPreflight', () => {
   });
 
   it('ist READY mit URL + Key und nimmt das konfigurierte Modell', () => {
-    const result = brainBenchPreflight({ VAST_BRAIN_OPENAI_URL: 'https://x/openai/v1//', VAST_AGENT_KEY: 'k', VAST_BRAIN_MODEL: 'Qwen/Q' });
-    expect(result).toEqual({ status: 'READY', target: { baseUrl: 'https://x/openai/v1', apiKey: 'k', model: 'Qwen/Q' } });
+    const result = brainBenchPreflight({ VAST_BRAIN_OPENAI_URL: 'https://x/openai/v1//', AI_POD_TOKEN: 'tttttttttttttttttttttttttttttttttttttttt', VAST_BRAIN_MODEL: 'Qwen/Q' });
+    expect(result).toEqual({ status: 'READY', target: { baseUrl: 'https://x/openai/v1', apiKey: 't'.repeat(40), model: 'Qwen/Q' } });
   });
 });
 

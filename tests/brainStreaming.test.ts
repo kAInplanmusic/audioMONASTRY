@@ -18,7 +18,7 @@ import { MoaAgent } from '../src/core/ai/MoaAgent';
 beforeCompatibilityProvider(() => { process.env.AI_GPU_PROVIDER = 'vast'; });
 afterCompatibilityProvider(() => { delete process.env.AI_GPU_PROVIDER; });
 
-const ENV_KEYS = ['VAST_BRAIN_OPENAI_URL', 'VAST_BRAIN_OPENAI_URL', 'VAST_AGENT_KEY', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_MODEL', 'VAST_BRAIN_GUIDED_MODE', 'AI_ALLOW_EXTERNAL_LLM'];
+const ENV_KEYS = ['VAST_BRAIN_OPENAI_URL', 'VAST_BRAIN_OPENAI_URL', 'AI_POD_TOKEN', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_OPENAI_MODEL', 'VAST_BRAIN_MODEL', 'VAST_BRAIN_GUIDED_MODE', 'AI_ALLOW_EXTERNAL_LLM'];
 
 function sseResponse(chunks: string[]): Response {
   const encoder = new TextEncoder();
@@ -37,7 +37,7 @@ describe('LlmRouter.completeStream', () => {
   beforeEach(() => {
     ENV_KEYS.forEach((k) => delete process.env[k]);
     process.env.VAST_BRAIN_OPENAI_URL = 'https://brain.example/openai/v1';
-    process.env.VAST_AGENT_KEY = 'rpa_test';
+    process.env.AI_POD_TOKEN = 'tttttttttttttttttttttttttttttttttttttttt';
   });
   afterEach(() => {
     ENV_KEYS.forEach((k) => delete process.env[k]);

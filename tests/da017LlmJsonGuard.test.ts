@@ -86,7 +86,7 @@ const brainPort = (brain.address() as AddressInfo).port;
 process.env.VAST_BRAIN_OPENAI_URL = `http://127.0.0.1:${brainPort}/v1`;
 process.env.VAST_BRAIN_OPENAI_MODEL = 'qwen3-14b';
 // Der OpenAI-kompatible Brain-Pfad gilt nur mit gesetztem Key als verfuegbar.
-process.env.VAST_AGENT_KEY = 'rp_test';
+process.env.AI_POD_TOKEN = 'tttttttttttttttttttttttttttttttttttttttt';
 
 const { startServer } = await import('../server');
 
@@ -105,7 +105,7 @@ afterAll(() => {
   brain.close();
   delete process.env.VAST_BRAIN_OPENAI_URL;
   delete process.env.VAST_BRAIN_OPENAI_MODEL;
-  delete process.env.VAST_AGENT_KEY;
+  delete process.env.AI_POD_TOKEN;
 });
 
 async function generate(): Promise<{ status: number; body: Record<string, unknown> }> {
