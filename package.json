@@ -137,6 +137,7 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "redis": "^6.2.1",
+    "rubberband-wasm": "3.3.0",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3",
     "unzipper": "^0.12.5",

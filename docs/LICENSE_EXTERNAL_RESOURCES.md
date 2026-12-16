@@ -56,3 +56,9 @@ nicht betroffen und dürfen nativ implementiert werden.
       Nutzerpfade/OPFS-Einträge).
 - [ ] Attribution für CC-BY-Quellen im Export dokumentiert.
 - [ ] Neue Fremdressourcen zuerst hier eintragen, dann verwenden.
+
+## Gebündelte Code-Bibliotheken (Drittanbieter)
+
+| Bibliothek | Version / Quelle | Lizenz | Status | Umgang in audioMONASTRY |
+|---|---|---|---|---|
+| Rubber Band Library (WASM-Build `rubberband-wasm`) | 3.3.0, npm `rubberband-wasm@3.3.0` (Daninet/rubberband-wasm), Breakfast Quay | GPL-2.0-or-later (Paket: „GPLv2“; Lizenztext `node_modules/rubberband-wasm/LICENSE`) | **freigegeben 2026-12-16** (Betreiber; privat, nicht-kommerziell, AGENTS 1.4) | Key-Lock-Stretcher (R3, Echtzeit) im v2SinkProcessor (`src/core/audio/live/rubberBandKeyLock.ts`); `rubberband.wasm` wird als Asset ausgeliefert. Bei Weitergabe gelten die GPL-Pflichten (Quelltext + Lizenztext mitgeben); kommerzielle Nutzung bräuchte eine Breakfast-Quay-Lizenz. |

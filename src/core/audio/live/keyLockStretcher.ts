@@ -1,6 +1,9 @@
 /**
  * F2 Key Lock (Master Tempo): WSOLA-Time-Stretch für die DJ-Deck-Stimme im V2-Sink.
  *
+ * Seit 2026-12-16 nur noch RÜCKFALL: primär dehnt Rubber Band R3 per WASM
+ * (`rubberBandKeyLock.ts`); WSOLA greift, solange das WASM nicht geladen ist.
+ *
  * Arbeitet direkt auf dem geladenen Quellpuffer (kein Eingangs-Ringpuffer):
  * Zwei Hann-Körner (Fenster N, Hop N/2) lesen die Quelle mit der reinen
  * Abtastratenumsetzung `pitchAdvance` = sourceRate/ctxRate, also ohne
@@ -26,7 +29,12 @@ export const KEY_LOCK_WINDOW = 2048;
 const HOP = KEY_LOCK_WINDOW >> 1;
 /** WSOLA-Suchbereich ± in Quellsamples. */
 export const KEY_LOCK_SEARCH_SAMPLES = 256;
-/** Zusätzliche Verzögerung durch den Stretcher (keine Pufferung, siehe Kopf). */
+/**
+ * Zusätzliche Verzögerung des Key-Lock-Signalwegs für den PDC: 0 für WSOLA
+ * (keine Pufferung) und für Rubber Band (2048 Samples R3-Latenz bei 48 kHz,
+ * durch Vorauslesen aus der geladenen Datei vollständig ausgeglichen; siehe
+ * `rubberBandKeyLock.ts`).
+ */
 export const KEY_LOCK_STRETCH_LATENCY_SAMPLES = 0;
 /** Größte Positionsabweichung der hörbaren gegenüber der angezeigten Position (s). */
 export function keyLockMaxDeviationSec(sourceRate: number): number {
@@ -81,6 +89,9 @@ function read(buf: Float32Array, pos: number, src: KeyLockSource): number {
   const b = w + a;
   return ((a * t - b) * t + c) * t + y0;
 }
+
+/** Quellsample an gebrochener Position (Hermite, Loop-Wicklung) – auch für den Rubber-Band-Pfad. */
+export const readKeyLockSource = read;
 
 export class KeyLockStretcher {
   /** Kornanfang (Quellposition) und Fortschritt (Ausgabesamples) je Korn. */

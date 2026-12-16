@@ -39,6 +39,7 @@ import type { SfzRegion } from '../../instrument/sfzRegion';
 import type { ControlRingBuffers } from './controlRing';
 import { phaseDistortionSample } from '../../dsp/phaseDistortion';
 import { KeyLockStretcher } from './keyLockStretcher';
+import { RubberBandKeyLock, type RubberBandExports } from './rubberBandKeyLock';
 import {
   configureElectricPiano,
   createElectricPianoParams,
@@ -53,6 +54,8 @@ export interface V2SinkMessage {
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
+    /** F2: kompiliertes Rubber-Band-WASM für Key Lock (Instanziierung im Port-Handler). */
+    | 'keylock-wasm'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'sfz-control' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
     | 'channel-send' | 'send-macro' | 'send-effect'
@@ -143,6 +146,8 @@ export interface V2SinkMessage {
   offset?: number;
   /** F2: Key Lock einer Deck-Stimme (`sample-keylock`). */
   keyLock?: boolean;
+  /** F2: `keylock-wasm` – kompiliertes Rubber-Band-Modul. */
+  module?: WebAssembly.Module;
   /**
    * D1: Deck-Stimme (0 = links, 1 = rechts) für `sample-trigger`/`-stop`/
    * `-rate`/`-loop`/`-keylock`. Ohne Angabe gilt die Kanal-Sample-Stimme.
@@ -301,6 +306,8 @@ interface V2SamplePlaybackState extends V2LoadedSample {
   stretchMix: number;
   /** F2: WSOLA-Stretcher, einmal je Kanal außerhalb des Render-Pfads angelegt. */
   stretcher: KeyLockStretcher;
+  /** F2: Rubber-Band-Stretcher (R3), angelegt beim Einschalten von Key Lock, sobald WASM geladen ist; sonst WSOLA. */
+  rubberBand?: RubberBandKeyLock | null;
 }
 
 /** F2: Überblendlänge beim Umschalten normal ↔ Key Lock (Samples). */
@@ -648,7 +655,12 @@ export class V2SinkEngine {
     this.watchdog.reset(V2_CHANNELS.indexOf(channel as V2Channel));
   }
 
+  /** F2: geladenes Rubber-Band-WASM (null = WSOLA-Rückfall). */
+  private keyLockRubberBand: RubberBandExports | null = null;
+  private readonly ctxSampleRate: number;
+
   constructor(sampleRate = 48000, blockSize = 128) {
+    this.ctxSampleRate = sampleRate;
     this.watchdog = new WorkletWatchdog(V2_CHANNELS.length, sampleRate, blockSize);
     this.studio = new V2MonitorGraph(sampleRate, blockSize);
     this.metronome = new V2Metronome(sampleRate);
@@ -929,7 +941,48 @@ export class V2SinkEngine {
     const state = this.samplePlayback.get(channel);
     if (!state) return false;
     state.keyLock = enabled === true;
+    if (state.keyLock) this.ensureRubberBand(state);
     return true;
+  }
+
+  /**
+   * F2: Rubber Band (WASM, im Port-Handler instanziiert) als Key-Lock-Stretcher
+   * setzen; `null` = WSOLA-Rückfall. Bestehende Key-Lock-Stimmen werden hier,
+   * außerhalb des Render-Pfads, versorgt.
+   */
+  setKeyLockRubberBand(rb: RubberBandExports | null): void {
+    this.keyLockRubberBand = rb;
+    for (const state of this.samplePlayback.values()) {
+      this.dropRubberBand(state);
+      if (state.keyLock) this.ensureRubberBand(state);
+    }
+    for (const slot of this.deckVoices) {
+      this.dropRubberBand(slot.state);
+      if (slot.state.keyLock) this.ensureRubberBand(slot.state);
+    }
+  }
+
+  /** F2: aktive Rubber-Band-Latenz (Ausgabesamples, per Vorauslesen ausgeglichen) oder 0 bei WSOLA. */
+  keyLockEngineLatency(): number {
+    for (const state of this.samplePlayback.values()) if (state.rubberBand) return state.rubberBand.latency;
+    for (const slot of this.deckVoices) if (slot.state.rubberBand) return slot.state.rubberBand.latency;
+    return 0;
+  }
+
+  private ensureRubberBand(state: V2SamplePlaybackState): void {
+    if (!this.keyLockRubberBand || state.rubberBand) return;
+    try {
+      state.rubberBand = new RubberBandKeyLock(this.keyLockRubberBand, this.ctxSampleRate);
+      // Ein laufender Stretch wechselt mit der Überblendung sauber neu an.
+      state.stretchMix = 0;
+    } catch {
+      state.rubberBand = null;
+    }
+  }
+
+  private dropRubberBand(state: V2SamplePlaybackState): void {
+    state.rubberBand?.dispose();
+    state.rubberBand = null;
   }
 
   /**
@@ -1016,6 +1069,7 @@ export class V2SinkEngine {
     const slot = this.deckSlot(deck);
     if (!slot) return false;
     slot.state.keyLock = enabled === true;
+    if (slot.state.keyLock) this.ensureRubberBand(slot.state);
     return true;
   }
 
@@ -1376,6 +1430,7 @@ export class V2SinkEngine {
     this.amplitude = DEFAULT_TEST_AMPLITUDE;
     this.phase = 0;
     this.currentTime = 0;
+    for (const st of this.samplePlayback.values()) this.dropRubberBand(st);
     this.samplePlayback.clear();
     this.sampleBuffers.clear();
     this.synthSources.clear();
@@ -1420,6 +1475,7 @@ export class V2SinkEngine {
     // F2: Key Lock – Quelle nur abtastratenumgesetzt lesen, Tempo per WSOLA.
     const pitchAdvance = state.sourceRate / ctxSampleRate;
     const stretcher = state.stretcher;
+    const rubberBand = state.rubberBand ?? null;
     let stretchTarget = state.keyLock && Math.abs(state.rate - 1) > 1e-6;
     const xfStep = 1 / KEY_LOCK_XFADE_SAMPLES;
 
@@ -1436,7 +1492,10 @@ export class V2SinkEngine {
         // (der Normalpfad springt hier ebenfalls).
         stretchTarget = state.keyLock && Math.abs(state.rate - 1) > 1e-6;
         state.stretchMix = stretchTarget ? 1 : 0;
-        if (stretchTarget) stretcher.reset(state.position, pitchAdvance);
+        if (stretchTarget) {
+          if (rubberBand) rubberBand.reset(state, state.position, pitchAdvance, state.rate);
+          else stretcher.reset(state.position, pitchAdvance);
+        }
       }
       if (!state.playing || lenL === 0) {
         outL[i] = 0;
@@ -1474,19 +1533,32 @@ export class V2SinkEngine {
       const hiR = region ? Math.min(state.loopEnd, lenR) : lenR;
       if (stretchTarget || state.stretchMix > 0) {
         // F2: Überblendung normal ↔ Key Lock; Start der Überblendung setzt den Stretcher.
-        if (stretchTarget && state.stretchMix === 0) stretcher.reset(state.position, pitchAdvance);
+        if (stretchTarget && state.stretchMix === 0) {
+          if (rubberBand) rubberBand.reset(state, state.position, pitchAdvance, state.rate);
+          else stretcher.reset(state.position, pitchAdvance);
+        }
         state.stretchMix = stretchTarget ? Math.min(1, state.stretchMix + xfStep) : Math.max(0, state.stretchMix - xfStep);
-        stretcher.tick(state, state.position, advance, pitchAdvance);
+        let sL: number;
+        let sR: number;
+        if (rubberBand) {
+          rubberBand.tick(state, state.position, advance, pitchAdvance);
+          sL = rubberBand.outLValue;
+          sR = rubberBand.outRValue;
+        } else {
+          stretcher.tick(state, state.position, advance, pitchAdvance);
+          sL = stretcher.outL;
+          sR = stretcher.outR;
+        }
         const m = state.stretchMix;
         if (m >= 1) {
-          outL[i] = stretcher.outL;
-          if (outR) outR[i] = stretcher.outR;
+          outL[i] = sL;
+          if (outR) outR[i] = sR;
         } else {
           const t = state.position - idx;
           const l = interpolate ? hermite4(left, idx, t, state.loop, lenL, lo, hiL) : left[idx];
           const r = outR ? (interpolate ? (lenR > 0 ? hermite4(right!, idx, t, state.loop, lenR, lo, hiR) : l) : (right !== undefined && idx < lenR ? right[idx] : l)) : l;
-          outL[i] = l + (stretcher.outL - l) * m;
-          if (outR) outR[i] = r + (stretcher.outR - r) * m;
+          outL[i] = l + (sL - l) * m;
+          if (outR) outR[i] = r + (sR - r) * m;
         }
       } else if (interpolate) {
         // RT-AUDIT-P1-009: 4-Punkt-Hermite (Catmull-Rom-nah) statt Nearest-Neighbor
