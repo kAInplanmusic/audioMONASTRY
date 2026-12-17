@@ -4,15 +4,20 @@
  * POST /api/auth/login → 4 test accounts (dj, producer, engineer, admin, pw=name)
  * Returns a session token compatible with the existing studio auth system
  * (verifyStudioSession in src/core/session/studioSession.ts).
+ * In production, test accounts are DISABLED — only real users via Portal.
  */
 import type { Express } from 'express';
 import { findUser, createSession } from '../userStore';
 import { signStudioSession } from '../../src/core/session/studioSession';
 
+const isProductionEnv = process.env.NODE_ENV === 'production';
 const SESSION_SECRET = process.env.SESSION_SECRET ?? 'dev-secret-key-change-in-production';
 
 export function registerAuthRoutes(app: Express): void {
   app.post('/api/auth/login', async (req, res) => {
+    if (isProductionEnv) {
+      return res.status(403).json({ error: 'test accounts disabled in production' });
+    }
     const { username, password } = req.body as { username?: string; password?: string };
 
     if (!username || !password) {
