@@ -23,7 +23,7 @@ import { timeSignatureLabel, timeSignatureParts, type TimeSignature } from '../.
 const HISTORY = 240;
 
 interface Readout { seconds: number; lufs: number; lufsM: number; truePeak: number; l: number; r: number; peakL: number; peakR: number }
-const EMPTY_READOUT: Readout = { seconds: 0, lufs: 0, lufsM: 0, truePeak: 0, l: 0, r: 0, peakL: 0, peakR: 0 };
+const EMPTY_READOUT: Readout = { seconds: 0, lufs: 0, lufsM: -Infinity, truePeak: 0, l: 0, r: 0, peakL: 0, peakR: 0 };
 /** Quantisiert, damit identische Messwerte keinen React-Render auslösen. */
 const q = (v: number, step: number) => Math.round(v / step) * step;
 

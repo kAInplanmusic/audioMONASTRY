@@ -347,6 +347,15 @@ app.use((_req, res, next) => {
 // funktioniert unverändert weiter.
 const STUDIO_SESSION_SECRET = (process.env.SESSION_SECRET || '').trim();
 
+// P0-Security: In Produktion darf SESSION_SECRET nicht fehlen.
+// Ohne SESSION_SECRET können keine kurzlebigen Session-Token ausgestellt werden
+// (nur Master-Token ginge) — wir verlangen beides für volle Funktion.
+const isProductionEnv = process.env.NODE_ENV === 'production';
+if (isProductionEnv && STUDIO_SESSION_SECRET.length === 0) {
+  console.error('[security] FATAL: SESSION_SECRET fehlt in Production. API ist bis auf /api/health geschlossen (fail-closed).');
+  process.exit(1);
+}
+
 // --- Security: Rate limiting (per Env konfigurierbar fuer Lasttests) ---
 const API_RATE_LIMIT_WINDOW_MS = Number(process.env.API_RATE_LIMIT_WINDOW_MS || 60 * 1000);
 const API_RATE_LIMIT_MAX = Number(process.env.API_RATE_LIMIT_MAX || 60);
@@ -379,7 +388,7 @@ const ALERT_WEBHOOK_TOKEN = (process.env.ALERT_WEBHOOK_TOKEN || '').trim();
 const alertWebhookTokenEnabled = ALERT_WEBHOOK_TOKEN.length >= 16;
 // P0-Security: Production läuft NIE ungeschützt. Fehlt der Studio-Token in
 // Produktion, bleibt die API fail-closed (nur /api/health offen) statt fail-open.
-const isProductionEnv = process.env.NODE_ENV === 'production';
+// const isProductionEnv = process.env.NODE_ENV === 'production';  // MOVED UP - declared earlier with SESSION_SECRET check
 /**
  * F8-Fix: Zweites Schloss des Session-Reset-Hooks. `NODE_ENV !== 'production'`
  * allein genuegte nicht — jeder Dev-/Test-Knoten mit Studio-Token hatte den Hook
