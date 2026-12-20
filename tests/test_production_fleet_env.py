@@ -24,6 +24,9 @@ class ProductionFleetEnvTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         env = os.environ.copy()
+        # Keep synthetic test values out of GitHub Actions' log-mask commands;
+        # masking is exercised by deployment, not by this hermetic contract test.
+        env.pop('GITHUB_ACTIONS', None)
         for key in ('LEGAL_JSON', 'APP_ENV_FILE', 'AUDIO_PROD_PROVIDER_ENV', *COMPLETE.keys(),
                     'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY'):
             env.pop(key, None)
@@ -70,6 +73,28 @@ class ProductionFleetEnvTests(unittest.TestCase):
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             self.assertIn('LEGAL_NAME=Test Person', output.read_text(encoding='utf-8'))
             self.assertNotIn('Test Person', result.stdout)
+
+    def test_app_legal_uses_existing_node_values_as_fallback(self):
+        with tempfile.TemporaryDirectory() as root:
+            env_file = Path(root) / 'existing-legal.env'
+            env_file.write_text(''.join(f'{key}={value}\n' for key, value in COMPLETE.items()), encoding='utf-8')
+            result, workdir = self.run_env(['--app-env', '--require-legal'], app_env_file=env_file)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            written = (workdir / 'app.env').read_text(encoding='utf-8')
+            self.assertIn('LEGAL_STREET=Musterweg 5', written)
+            self.assertNotIn('Test Person', result.stdout)
+
+    def test_explicit_legal_json_overrides_existing_node_values(self):
+        with tempfile.TemporaryDirectory() as root:
+            env_file = Path(root) / 'existing-legal.env'
+            env_file.write_text(''.join(f'{key}={value}\n' for key, value in COMPLETE.items()), encoding='utf-8')
+            result, workdir = self.run_env(
+                ['--app-env', '--require-legal'], {'LEGAL_CITY': '70174 Stuttgart'}, env_file,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            written = (workdir / 'app.env').read_text(encoding='utf-8')
+            self.assertIn('LEGAL_CITY=70174 Stuttgart', written)
+            self.assertNotIn('70173 Stuttgart', written)
 
     def test_legal_only_requires_complete_fields(self):
         result, _ = self.run_env(['--legal-only'], {'LEGAL_NAME': COMPLETE['LEGAL_NAME']})
