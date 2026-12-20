@@ -72,6 +72,10 @@ jobs:
           # VOICE-P1-001: Qwen3-TTS-Handler mit gestubbten Abhaengigkeiten (stdlib only).
           python3 services/audiomonastry-ai-runtime/tests/test_qwen3_tts_handler.py
           python3 services/audiomonastry-ai-runtime/tests/test_comfyui_adapter.py
+      - name: Vast fleet Python contracts (without image-only browser probe)
+        # 214 deterministic provider, lifecycle, hedge and teardown tests. The excluded
+        # hardware-render probe runs inside the pinned Vast image workflow.
+        run: npm run test:python:vast:ci
 
       - name: Production recovery, cleanup and Vast acceptance contracts (no rentals)
         run: npm run test:python:production

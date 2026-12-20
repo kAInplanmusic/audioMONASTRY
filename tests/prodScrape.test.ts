@@ -12,6 +12,7 @@ beforeAll(async () => {
   // NODE_ENV=production wuerde Vitest (NODE_ENV=test) die Auth global oeffnen
   // und die 503-Assertions kaemen nie zum Tragen.
   process.env.NODE_ENV = 'production';
+  process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
   delete process.env.STUDIO_ACCESS_TOKEN;
   process.env.SCRAPE_TOKEN = 'scrape-geheim-2026';
   process.env.API_EXPENSIVE_RATE_LIMIT_MAX = '1000';

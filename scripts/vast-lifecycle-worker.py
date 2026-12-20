@@ -90,9 +90,9 @@ def _sec(value):
 
 
 def decide_balance(credit) -> bool:
-    """True = Guthaben aufgebraucht -> alles löschen. Unbekannt (None) -> nichts tun."""
+    """True = Guthaben nicht sicher positiv -> fail closed and stop the GPU fleet."""
     if credit is None:
-        return False
+        return True
     return not (credit == credit and credit > 0)
 
 
@@ -269,9 +269,13 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
     if reporter is not None:
         reporter(app_url, token, credit)
     if decide_balance(credit):
-        print('[worker] Guthaben 0 -> ganze Flotte löschen' + note, flush=True)
+        reason = 'Guthaben nicht lesbar' if credit is None else 'Guthaben aufgebraucht'
+        print(f'[worker] {reason} -> fail-closed: ganze Flotte löschen, Neumieten sperren' + note, flush=True)
         if apply:
-            print(f'[worker] gpu-pods down -> Exit {downer(None)}', flush=True)
+            exit_code = downer(None)
+            print(f'[worker] gpu-pods down -> Exit {exit_code}', flush=True)
+            if exit_code != 0:
+                print('[worker] WARNUNG: Flottenabbau nicht bestätigt; unabhängige Kostenkontrolle erforderlich', file=sys.stderr, flush=True)
         return {'all': True, 'roles': []}
     timeout_s = hard_ready_timeout_s() if timeout_s is None else timeout_s
     timed_out = decide_timeouts(roles, state, now, timeout_s)

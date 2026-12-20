@@ -78,6 +78,7 @@
     "build:vis-scene": "node scripts/build-vis-scene.mjs",
     "test:python:mirror": "python3 -m unittest tests.test_frontier_r2_mirror tests.test_weights_mirror",
     "test:python:vast": "python3 -m unittest discover -s tests -p 'test_vast_*.py'",
+    "test:python:vast:ci": "python3 -m unittest $(find tests -maxdepth 1 -name 'test_vast_*.py' ! -name 'test_vast_render.py' -printf 'tests.%f\\n' | sed 's/\\.py$//' | sort)",
     "test:python:production": "python3 -m unittest discover -s tests -p 'test_production_*.py'",
     "test:python": "npm run test:python:vast && npm run test:python:mirror && npm run test:python:lora && npm run test:python:fleet && npm run test:python:services && npm run test:python:device && npm run test:python:runtime && npm run test:python:production",
     "perf:worklet": "node scripts/worklet-cpu-gate.cjs",
@@ -171,7 +172,7 @@
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "typescript-eslint": "^8.14.0",
-    "vite": "^7.3.7",
+    "vite": "^7.3.8",
     "vitest": "5.0.5"
   },
   "overrides": {

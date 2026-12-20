@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, Server } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
-import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, backendMainInputShift, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
+import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH, decodeBackendMainInput, type BackendMainRate, type BackendMainRole } from '../src/core/transport/backendMainProtocol';
 import { BackendMainWorkerClient, type WorkerBlock } from './backendMainWorkerClient';
 import { encodeMainFlacBlock } from './backendMainFlac';
 import { mainThreadCpu, mainCgroupCpu } from './backendMainCpu';
@@ -38,7 +38,7 @@ export interface BackendMainTransportOptions<P> {
 export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
 const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
-interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; withheldBlocks: number; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
+interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; withheldBlocks: number; taintUntilFrame: number; resetAudioSource: (plugin: string) => Promise<number>; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
 /** Produces one complete, independently decodable FLAC stream with 24-bit samples (in-process, no ffmpeg spawn). */
 export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate): Promise<Buffer> {
@@ -77,7 +77,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
   function sessionFor(id: string): Session<P> {
     const existing = sessions.get(id); if (existing) return existing;
     if (sessions.size >= 32) throw new Error('Main session limit');
-    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, withheldBlocks: 0, playback: new Map(), sources: new Map() };
+    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, withheldBlocks: 0, taintUntilFrame: 0, resetAudioSource: async () => 0, playback: new Map(), sources: new Map() };
     const fail = (error: Error) => {
       if (session.failed || closed) return; session.failed = true;
       if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-FATAL '+JSON.stringify({wall:Date.now(),error:String(error)}));
@@ -94,27 +94,36 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       }
       return null;
     };
-    // Tail guard: the processor chain (limiter lookahead, filter state) still carries the audio of a
-    // withheld revoked contribution into the block rendered right after it. That block is withheld
-    // too, so the revoked source can never leak through the chain's memory (≤ one extra block).
-    let taintUntilFrame = 0, currentBlock: WorkerBlock | undefined;
+    // Revoked PCM can remain in shared effect/filter/limiter memory. Fail closed until the worker
+    // acknowledges a full DSP-state reset; all blocks rendered before that worker frame are withheld.
+    let pendingDspResets = 0, resetBoundary = 0, currentBlock: WorkerBlock | undefined;
+    const resetAudioSource = (plugin: string): Promise<number> => {
+      session.taintUntilFrame = Number.POSITIVE_INFINITY;
+      pendingDspResets++;
+      const reset = session.mixer.revokeSource(plugin).then(frame => {
+        resetBoundary = Math.max(resetBoundary, frame);
+        pendingDspResets--;
+        if (pendingDspResets === 0) session.taintUntilFrame = resetBoundary;
+        return frame;
+      }).catch(error => { fail(error instanceof Error ? error : new Error(String(error))); throw error; });
+      return reset;
+    };
+    session.resetAudioSource = resetAudioSource;
     const withhold = (reason: string): void => {
-      if (currentBlock && /^(source|contributor)/.test(reason)) taintUntilFrame = Math.max(taintUntilFrame, currentBlock.startFrame + 2 * currentBlock.frames);
+      if (currentBlock && /^(source|contributor)/.test(reason)) session.taintUntilFrame = Math.max(session.taintUntilFrame, currentBlock.startFrame + 2 * currentBlock.frames);
       session.withheldBlocks++;
       if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-WITHHELD '+JSON.stringify({wall:Date.now(),reason}));
-      // The worker renders with the snapshot it last received; hand it the current one now
-      // instead of waiting for the 100 ms timer, so at most the blocks already in flight are lost.
       session.mixer.snapshot(options.processorSnapshot?.(id) ?? {});
     };
-    /** Expired source: close its stream and drop its queued audio, so only blocks already in flight are withheld. */
+    /** Expired source: remove its queued PCM and reset every stateful DSP stage before publishing again. */
     const revokeSource = (plugin: string, source: Client<P> | undefined): void => {
-      if (source) evict(session, source);
-      session.mixer.removeTrack(plugin);
+      if (source) evict(session, source, 'Main authorization expired', false);
+      void resetAudioSource(plugin).catch(() => {});
     };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
       currentBlock = result;
-      if (result.startFrame < taintUntilFrame) return withhold('tail of a withheld revoked contribution');
+      if (result.startFrame < session.taintUntilFrame) return withhold('tail of a withheld revoked contribution');
       // One verdict per source/receiver and block. With authority events the verdict comes
       // from the event-invalidated cache (no await of `authorize` in steady state); a revoke
       // event clears it synchronously, so the next block re-asks and stops (≤ one block).
@@ -226,10 +235,13 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     },100); session.timer.unref();
     sessions.set(id, session); return session;
   }
-  function evict(session: Session<P>, client: Client<P>, reason = 'Main authorization expired'): void {
+  function evict(session: Session<P>, client: Client<P>, reason = 'Main authorization expired', resetAudio = true): void {
     authCache.delete(client.access);
     if (!session.clients.delete(client)) return;
-    if (client.access.role === 'contributor' && client.access.plugin) session.mixer.removeTrack(client.access.plugin);
+    if (client.access.role === 'contributor' && client.access.plugin) {
+      if (session.sources.get(client.access.plugin) === client) session.sources.delete(client.access.plugin);
+      if (resetAudio) void session.resetAudioSource(client.access.plugin).catch(() => {});
+    }
     client.ws.close(1008, reason);
   }
   const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
@@ -260,16 +272,24 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (!await options.authorize(access) || closed || session.failed || socket.destroyed) throw new Error('Main authority changed during worker handshake');
       // No await between this uniqueness fence and synchronous registration.
       if (role === 'contributor' && [...session.clients].some(c=>c.access.role==='contributor'&&c.access.plugin===plugin)) throw new Error('Main contributor already connected');
+      if (role === 'contributor') {
+        await session.resetAudioSource(plugin!);
+        if (session.failed || !await options.authorize(access) || closed || socket.destroyed) throw new Error('Main authority changed during source reset');
+        if ([...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) throw new Error('Main contributor already connected');
+      }
       wss.handleUpgrade(req, socket, head, ws => {
-        if (role === 'contributor') session.mixer.removeTrack(plugin!);
         const client: Client<P> = { streamId: randomUUID(), ws, access, pending: [], inFlight: new Set(), pendingBytes: 0, processing: false }; session.clients.add(client);
         if (role === 'contributor') session.sources.set(plugin!,client);
         ws.send(JSON.stringify({ type: 'ready', sampleRate: session.mixer.sampleRate, channels: 2, format: 's24le', frame: session.mixer.frame }));
         ws.on('error', () => {}); ws.on('close', () => {
           session.clients.delete(client); session.playback.delete(client); authCache.delete(access);
-          if (role === 'contributor') void Promise.resolve().then(() => options.authorize(access)).catch(() => false).then(allowed => {
-            if (!allowed && ![...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) session.mixer.removeTrack(plugin!);
-          });
+          if (role === 'contributor') {
+            if (session.sources.get(plugin!) === client) session.sources.delete(plugin!);
+            void Promise.resolve().then(() => options.authorize(access)).catch(() => false).then(allowed => {
+              if (!allowed && ![...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) return session.resetAudioSource(plugin!);
+              return undefined;
+            }).catch(() => {});
+          }
         });
         ws.on('message', (data, binary) => {
           if (!binary && role === 'pa') {
@@ -283,7 +303,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
           }
           if (!binary || role !== 'contributor' || client.pending.length + client.inFlight.size >= 128) { ws.close(1008, 'Invalid Main input'); return; }
           const packet = Buffer.isBuffer(data) ? data : Buffer.concat(Array.isArray(data) ? data : [Buffer.from(data)]);
-          if (packet.length < BACKEND_MAIN_HEADER_BYTES || backendMainInputShift(packet.toString('ascii', 0, 4)) === undefined || packet.readUInt32LE(12) * 6 !== packet.length - BACKEND_MAIN_HEADER_BYTES) { ws.close(1008, 'Invalid Main packet'); return; }
+          if (!decodeBackendMainInput(packet)) { ws.close(1008, 'Invalid Main packet'); return; }
           if (client.pendingBytes + packet.byteLength > 1024 * 1024) { ws.close(1008, 'Main input queue full'); return; }
           client.pending.push(packet); client.pendingBytes += packet.byteLength;
           if (client.processing) return;
@@ -299,8 +319,10 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
                 client.inFlight.delete(next); client.pendingBytes -= next.byteLength; evict(session, client); return;
               }
               // MessagePort preserves enqueue order. An ACK must not limit the next packet's submission.
-              void session.mixer.enqueue(plugin!, next.readUInt32LE(4), next.readUInt32LE(8), next.subarray(BACKEND_MAIN_HEADER_BYTES), client.streamId, backendMainInputShift(next.toString('ascii', 0, 4)) ?? 0)
-                .catch(() => evict(session, client, `Main input rejected: frame ${next.readUInt32LE(8)}, mixer ${session.mixer.frame}`))
+              const decoded = decodeBackendMainInput(next);
+              if (!decoded) { evict(session, client, 'Invalid Main packet'); return; }
+              void session.mixer.enqueue(plugin!, decoded.sequence, decoded.startFrame, decoded.pcm, client.streamId, decoded.shift)
+                .catch(() => evict(session, client, `Main input rejected: frame ${decoded.startFrame}, mixer ${session.mixer.frame}`))
                 .finally(() => { if (client.inFlight.delete(next)) client.pendingBytes -= next.byteLength; });
             }
           })().catch(() => evict(session, client)).finally(() => { client.pendingBytes -= client.pending.reduce((sum, item) => sum + item.byteLength, 0); client.pending = []; client.processing = false; });

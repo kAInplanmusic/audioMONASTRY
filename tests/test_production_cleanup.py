@@ -16,9 +16,19 @@ def load(name, relative):
 
 cleanup = load('production_cleanup_test', 'scripts/production/cleanup-run.py')
 bootstrap = load('production_bootstrap_test', 'scripts/production/bootstrap.py')
+fleet_teardown = load('fleet_teardown_test', 'scripts/fleet-teardown.py')
 
 
 class ProductionCleanupTests(unittest.TestCase):
+    def test_full_fleet_teardown_recognizes_primary_hedge_and_future_owned_labels(self):
+        prefix = 'audiomonastry-vast-'
+        for label in ('audiomonastry-vast-brain-43200000000',
+                      'audiomonastry-vast-voice-hedge-1',
+                      'audiomonastry-vast-future-role-17'):
+            self.assertTrue(fleet_teardown.is_owned_vast_label(label, prefix))
+        self.assertFalse(fleet_teardown.is_owned_vast_label('other-vast-brain-1', prefix))
+        self.assertFalse(fleet_teardown.is_owned_vast_label('', prefix))
+
     def test_runner_cleanup_deletes_only_exact_run_labels_without_host_state(self):
         own = {'id': 10, 'label': cleanup.vast.PREFIX + 'brain-43200000000'}
         others = [{'id': 11, 'label': cleanup.vast.PREFIX + 'brain-432000000001'},

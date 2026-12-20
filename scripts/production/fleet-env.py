@@ -54,9 +54,23 @@ LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGA
 
 
 def legal_values():
-    """Impressum-Angaben (§ 5 DDG) aus dem Workflow-Input LEGAL_JSON; nur LEGAL_*-Schluessel."""
-    raw = json.loads(os.environ.get('LEGAL_JSON') or '{}')
+    """Impressum-Angaben aus vorhandener Provider-Env und Workflow-Input, nur LEGAL_*-Schluessel."""
+    provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
+    raw = {k: v for k, v in provider.items() if k in LEGAL_KEYS} if isinstance(provider, dict) else {}
+    raw.update({key: os.environ[key] for key in LEGAL_KEYS if os.environ.get(key)})
+    supplied = json.loads(os.environ.get('LEGAL_JSON') or '{}')
+    if isinstance(supplied, dict):
+        raw.update({k: v for k, v in supplied.items() if k in LEGAL_KEYS})
     return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
+
+
+REQUIRED_LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGAL_EMAIL')
+
+
+def require_complete_legal(values):
+    missing = [key for key in REQUIRED_LEGAL_KEYS if not str(values.get(key) or '').strip()]
+    if missing:
+        raise SystemExit('FLEET_ENV_MISSING:' + ','.join(missing))
 
 
 APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3_', 'VITE_CFR2_', 'LEGAL_',
@@ -86,15 +100,20 @@ def main():
         values = app_env_values()
         if not values:
             raise SystemExit('FLEET_ENV_MISSING:LEGAL_JSON/APP_ENV_FILE')
+        if '--require-legal' in sys.argv:
+            require_complete_legal(values)
         write('app.env', values)
         print(json.dumps({'appEnvKeys': sorted(values)}), flush=True)
         return
     if '--legal-only' in sys.argv:
         values = legal_values()
-        if not values.get('LEGAL_NAME'):
-            raise SystemExit('FLEET_ENV_MISSING:LEGAL_JSON')
+        require_complete_legal(values)
         write('legal.env', values)
         print(json.dumps({'legalKeys': sorted(values)}), flush=True)
+        return
+    if '--require-legal' in sys.argv:
+        require_complete_legal(app_env_values())
+        print(json.dumps({'legalKeys': list(REQUIRED_LEGAL_KEYS)}), flush=True)
         return
     token = os.environ.get('HETZNER_PRODUCTION_TOKEN', '').strip()
     provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
@@ -121,7 +140,7 @@ def main():
             # der Handshake bleibt token-pflichtig.
             'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN},http://127.0.0.1:8123'}
     for key, value in provider.items():
-        if key in NOT_ON_NODES or value in (None, ''):
+        if key in NOT_ON_NODES or key in LEGAL_KEYS or value in (None, ''):
             continue
         node[key] = str(value).strip()
         for alias in ALIASES.get(key, ()):

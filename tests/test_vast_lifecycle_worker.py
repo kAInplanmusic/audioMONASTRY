@@ -113,7 +113,7 @@ class CleanupDecisionTests(unittest.TestCase):
         self.assertTrue(w.decide_balance(-1.5))
         self.assertTrue(w.decide_balance(float('nan')))
         self.assertFalse(w.decide_balance(0.01))
-        self.assertFalse(w.decide_balance(None))
+        self.assertTrue(w.decide_balance(None))
 
 
 class CreditReportTests(unittest.TestCase):
@@ -222,15 +222,14 @@ class CleanupExecutionTests(unittest.TestCase):
             self.assertEqual(self.calls, [('stop', 'voice')])
             self.assertNotIn('voice', w.read_state(sp).get('idleStops', {}))
 
-    def test_unreadable_balance_or_idle_is_fail_safe(self):
+    def test_unreadable_balance_fails_closed_and_tears_down_instead_of_renting(self):
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'
-            def boom(*_):
-                raise OSError('weg')
             downs = []
-            res = w.cleanup('u', 't', sp, True, 10000, fleet({r: 0 for r in TIERING}), credit_fn=lambda: None, idle_fn=boom,
-                            tiering=TIERING, timeout_s=1800, downer=lambda r: downs.append(r) or 0)
-            self.assertEqual((res, downs), ({'all': False, 'roles': []}, []))
+            res = w.cleanup('u', 't', sp, True, 10000, fleet({r: 0 for r in TIERING}), credit_fn=lambda: None,
+                            idle_fn=lambda *_: ACTIVE, tiering=TIERING, timeout_s=1800,
+                            downer=lambda r: downs.append(r) or 0)
+            self.assertEqual((res, downs), ({'all': True, 'roles': []}, [None]))
 
     def test_gpu_pods_commands_are_role_scoped(self):
         with unittest.mock.patch.object(w.subprocess, 'call', return_value=0) as call:

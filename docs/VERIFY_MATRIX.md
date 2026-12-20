@@ -1,6 +1,6 @@
 # Gate-Matrix: welches Gate läuft wo
 
-**Stand:** HEAD `9a9d6d37`, 2026-11-06 · Ticket **AUDIT P2-006**
+**Stand:** 2026-12-20 · Nachgeführt für die Review-Fixes auf Branch `arena/a5f64423-audiomonastry`
 **Quellen (maßgeblich, nicht diese Datei):** `package.json` → `scripts`, `.github/workflows/ci.yml`,
 `build.yml`, `nightly.yml`, `audioflow.yml`, `sonarcloud.yml`, `ai.yml`, `deep-audit.yml`, `live-stress.yml`.
 Bei Abweichung gilt immer der Workflow/das Skript; dann diese Datei nachziehen (siehe „Pflege“).
@@ -30,7 +30,7 @@ ersten Fehler).
 | 1 | Typecheck | `npm run typecheck` (`tsc --noEmit`) | ✅ | ✅ | ✅ (via verify) | `audioflow.yml` ✅, `ai.yml` ✅ (`npx tsc --noEmit`) | keine – bricht bei Typfehlern ab | – |
 | 2 | Lint | `npm run lint` (`eslint . --max-warnings=0`) | ✅ | ✅ | ✅ (via verify) | `build.yml` ✅ (Schritt heißt „TypeScript-Check“, ruft aber `npm run lint`), `audioflow.yml` ✅ | keine – 0 Warnings sind Pflicht | – |
 | 3 | Unit-/Integrationstests | `npm run test` (`NODE_ENV=test vitest run`) | ✅ | ⚠️ `npm run test:ci` (strenger: JSON-Report + `assert-no-skipped-tests.mjs`) | ⚠️ nur `test` via verify – **ohne** Skip-Assert | `sonarcloud.yml` (`test:coverage`), `ai.yml` (nur `aiOrchestrator.test.ts`) | `test`: keine (Vitest kann intern skippen, wird hier nicht geprüft); `test:ci`: bricht bei `skip`/`todo` ab | – |
-| 4 | Python-Tests | `npm run test:python` (10 Skripte) | ✅ | ⚠️ **andere, kleinere Menge**: 10 Einzeldateien (u. a. `plugin_interface_test`, `test_runpod_comfyui_probe`, `test_moa_orchestrator`); gemeinsame Schnittmenge mit `test:python` ist nur `test_runpod_deploy_defaults.py` | ✅ (via verify, `test:python`) | – | bricht bei fehlendem `python3`/`numpy` ab (Exit ≠ 0), kein Skip | – (CI installiert `numpy`) |
+| 4 | Python-Tests | `npm run test:python` (mehrere Sub-Suiten) | ✅ | ⚠️ fokussierte PR-Subsets: Python-Smokes, `test:python:vast:ci` (alle `test_vast_*.py` außer image-only `test_vast_render.py`) und Production-Verträge | ✅ (via verify, vollständiges `test:python`) | `vast-fleet-images.yml` testet den Render-Probe im pinned image | Abbruch bei fehlendem `python3`/`numpy` (kein Skip); der image-only Render-Test läuft im Container-Workflow | – (CI installiert `numpy`) |
 | 5 | Security | `npm run security` (`npm-audit.mjs` + `validate-interface-boundaries.mjs`) | ✅ | ✅ | ✅ (via verify) | `ai.yml` ⚠️ (nur Boundary-Scan + `npm audit --omit=dev`) | keine – kann der Registry-Audit nicht laufen, **exit 3** („Gate darf nicht grün sein“) | Netz zu registry.npmjs.org (kein Secret) |
 | 6 | Audio-Gate (LUFS/True-Peak) | `npm run audio:gate` (`scripts/audio-gate.sh`) | ✅ | ✅ (installiert ffmpeg vorher) | ⚠️ **kein ffmpeg-Install im Job** – fehlt ffmpeg im Runner-Image, bricht das Skript mit exit 1 ab (kein Skip) | `sonarcloud.yml` ✅ (installiert ffmpeg) | keine – fehlendes ffmpeg oder fehlende WAVs = Fehler | – |
 | 7 | Echtzeit-Audit | `npm run audit:rt:gate` (`rt-bench.ts --gate`) | ✅ | ✅ | ✅ (via verify) | – | keine | – |
@@ -87,8 +87,9 @@ Grenzen dieser Zeile, damit sie nicht für mehr gehalten wird, als sie ist:
    nur in `ci.yml`; im Nightly können Tests still übersprungen werden.
 3. **Nightly installiert kein ffmpeg**, `ci.yml` und `sonarcloud.yml` schon. Solange das
    Runner-Image ffmpeg mitbringt, ist das folgenlos; sonst bricht `audio:gate` im Nightly ab.
-4. **Die Python-Mengen von `verify` und `ci.yml` sind nicht deckungsgleich** (Schnittmenge: eine
-   Datei). Beide sind grün, ohne dass eine der beiden Mengen die andere enthält.
+4. **Die Python-Mengen von `verify` und `ci.yml` sind weiterhin nicht deckungsgleich.** PR-CI
+   deckt jetzt 214 deterministische Vast-Tests (ohne image-only Render-Probe) sowie Production-Verträge
+   und Python-Smokes ab; die übrigen `test:python`-Sub-Suiten laufen weiterhin erst im Nightly.
 5. **`check:deadfiles` und `audit:deep:static` laufen nur im Nightly** – ein PR kann sie brechen,
    ohne dass `ci.yml` rot wird.
 6. **Die E2E-Suite läuft in keinem Workflow vollständig** (nur `stress.spec.ts` im Nightly,

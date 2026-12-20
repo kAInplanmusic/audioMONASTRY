@@ -156,19 +156,22 @@ def delete_server(token: str, server_id: int, name: str) -> bool:
     return False
 
 
+def is_owned_vast_label(label: str, prefix: str) -> bool:
+    """Every instance carrying our provider namespace is ours, including hedges and future roles."""
+    return isinstance(label, str) and bool(prefix) and label.startswith(prefix)
+
+
 def pods_down() -> bool:
     if json.loads((ROOT/'deploy/gpu-provider.json').read_text())['provider'] == 'vast':
         import importlib.util
-        import re
         spec=importlib.util.spec_from_file_location('idle_vast',ROOT/'scripts/vast-pods.py')
         module=importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        pattern=re.compile(r'^audiomonastry-vast-(?:brain|ears|voice|music|studio|audio-brain|song|vis)-[0-9]{10,20}$')
         for instance in module.instances():
-            if pattern.fullmatch(instance.get('label') or ''):
+            if is_owned_vast_label(instance.get('label') or '', module.PREFIX):
                 try:module.destroy(instance['id'])
                 except RuntimeError:pass
-        return not any(pattern.fullmatch(x.get('label') or '') for x in module.instances())
+        return not any(is_owned_vast_label(x.get('label') or '', module.PREFIX) for x in module.instances())
     log("Vast: aufgezeichnete Flotten-Instanzen beenden ...")
     result = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "gpu-pods.py"), "down", "--yes"],
@@ -187,7 +190,7 @@ def pods_running_count() -> int:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         try:
-            return sum(1 for x in module.instances() if str(x.get("label", "")).startswith(module.PREFIX))
+            return sum(1 for x in module.instances() if is_owned_vast_label(x.get('label') or '', module.PREFIX))
         except Exception:
             return -1
     key = os.environ.get("RP_API_KEY", "").strip()

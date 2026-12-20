@@ -56,6 +56,12 @@ port.on('message', message => {
       case 'state': port.postMessage({ id: message.id, frame: mixer.frame }); break;
       case 'snapshot': snapshot = message.snapshot; break;
       case 'remove': mixer.removeTrack(message.plugin); streamIds.delete(message.plugin); break;
+      case 'revoke-source':
+        mixer.removeTrack(message.plugin);
+        streamIds.delete(message.plugin);
+        mixer.processors.resetAfterSourceRevocation();
+        port.postMessage({ id: message.id, frame: mixer.frame });
+        break;
       case 'prune': mixer.pruneDrainedTracks(new Set(message.active)); break;
       case 'ack': pendingBytes = Math.max(0, pendingBytes - message.bytes); break;
       case 'enqueue': {

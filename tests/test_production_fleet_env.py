@@ -1,0 +1,81 @@
+"""Production deploy environment checks; uses only synthetic legal fixtures."""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'production' / 'fleet-env.py'
+COMPLETE = {
+    'LEGAL_NAME': 'Test Person',
+    'LEGAL_STREET': 'Musterweg 5',
+    'LEGAL_CITY': '70173 Stuttgart',
+    'LEGAL_COUNTRY': 'Deutschland',
+    'LEGAL_EMAIL': 'test@example.invalid',
+}
+
+
+class ProductionFleetEnvTests(unittest.TestCase):
+    def run_env(self, args, legal=None, app_env_file=None, provider=None):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = os.environ.copy()
+        for key in ('LEGAL_JSON', 'APP_ENV_FILE', 'AUDIO_PROD_PROVIDER_ENV', *COMPLETE.keys(),
+                    'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY'):
+            env.pop(key, None)
+        env['LEGAL_JSON'] = json.dumps(legal or {})
+        env['AUDIO_PROD_PROVIDER_ENV'] = json.dumps(provider or {})
+        if app_env_file is not None:
+            env['APP_ENV_FILE'] = str(app_env_file)
+        result = subprocess.run(
+            [sys.executable, str(SCRIPT), *args], cwd=temp.name, env=env,
+            capture_output=True, text=True, check=False,
+        )
+        return result, Path(temp.name)
+
+    def test_require_legal_accepts_complete_required_fields_without_printing_values(self):
+        result, _ = self.run_env(['--require-legal'], COMPLETE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('LEGAL_NAME', result.stdout)
+        self.assertNotIn('Test Person', result.stdout)
+        self.assertNotIn('test@example.invalid', result.stdout)
+
+    def test_existing_provider_environment_supplies_legal_fields_without_echoing_values(self):
+        result, _ = self.run_env(['--require-legal'], provider=COMPLETE)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('LEGAL_EMAIL', result.stdout)
+        self.assertNotIn('Test Person', result.stdout)
+        self.assertNotIn('test@example.invalid', result.stdout)
+
+    def test_require_legal_fails_closed_with_missing_required_field_names(self):
+        partial = {key: value for key, value in COMPLETE.items() if key != 'LEGAL_STREET'}
+        result, _ = self.run_env(['--require-legal'], partial)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('FLEET_ENV_MISSING:LEGAL_STREET', result.stderr)
+        self.assertNotIn('Test Person', result.stderr)
+
+    def test_app_legal_mode_merges_encrypted_env_values_before_validation(self):
+        with tempfile.TemporaryDirectory() as root:
+            env_file = Path(root) / 'sealed.env'
+            env_file.write_text('LEGAL_NAME=Test Person\nLEGAL_STREET=Musterweg 5\n', encoding='utf-8')
+            rest = {key: value for key, value in COMPLETE.items() if key not in {'LEGAL_NAME', 'LEGAL_STREET'}}
+            result, workdir = self.run_env(['--app-env', '--require-legal'], rest, env_file)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            output = workdir / 'app.env'
+            self.assertTrue(output.is_file())
+            self.assertEqual(output.stat().st_mode & 0o777, 0o600)
+            self.assertIn('LEGAL_NAME=Test Person', output.read_text(encoding='utf-8'))
+            self.assertNotIn('Test Person', result.stdout)
+
+    def test_legal_only_requires_complete_fields(self):
+        result, _ = self.run_env(['--legal-only'], {'LEGAL_NAME': COMPLETE['LEGAL_NAME']})
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('FLEET_ENV_MISSING:LEGAL_STREET,LEGAL_CITY,LEGAL_COUNTRY,LEGAL_EMAIL', result.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()

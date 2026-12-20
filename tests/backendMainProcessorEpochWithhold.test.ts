@@ -78,7 +78,10 @@ it('a revoked source whose stream already closed loses its queued audio instead 
   expect(chunks.some(c => c.loud)).toBe(true);
   contributor.close(); await once(contributor, 'close');
   sourceAllowed = false; const revokedAt = Date.now();
-  await new Promise(resolve => setTimeout(resolve, 500));
+  // The worker can already have rendered blocks queued for publication before the revoke
+  // reaches it. Those blocks are withheld until the reset acknowledgement boundary; allow
+  // that bounded in-flight window to drain before asserting that Main resumes with silence.
+  await new Promise(resolve => setTimeout(resolve, 2000));
   const after = chunks.filter(c => c.at >= revokedAt + 150);
   // Main läuft weiter (Blöcke kommen), und die widerrufene Quelle ist darin nicht mehr hörbar.
   expect(after.length).toBeGreaterThan(10);

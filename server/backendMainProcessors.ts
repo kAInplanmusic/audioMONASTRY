@@ -118,6 +118,27 @@ export class BackendMainProcessors {
     this.limiter = new MasteringDynamics(sampleRate, 2, { truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak });
   }
 
+  /**
+   * Clear every source-dependent and shared stateful DSP memory after a contributor revoke.
+   * The audio transport withholds already-rendered blocks until this runs in the worker thread.
+   */
+  resetAfterSourceRevocation(): void {
+    this.perSource.clear();
+    this.sourceScratch.clear();
+    this.rampScratch.clear();
+    this.ramps.clear();
+    this.masterFilter.reset();
+    this.effect.reset();
+    this.buildFx.reset();
+    this.buildReverb.reset();
+    this.masterEq.reset();
+    this.limiter?.reset();
+    this.fxMacroLatch.reset();
+    this.buildMacroLatch.reset();
+    this.masterGainRamp.reset();
+    this.masterEqBus = stereo(this.scratchLength > 0 ? this.scratchLength : 0);
+  }
+
   process(sources: Map<string, Float32Array>, snapshot: ProcessorSnapshot, frames = 0): Float32Array {
     // R18: Limiter config - reads from master plugin parameters
     const masterConfig = snapshot.master ?? this.lastConfigs.get('master');
