@@ -320,6 +320,7 @@ describe('F7: CSP-Header und Meldeweg (HTTP)', () => {
   beforeAll(async () => {
     process.env.NODE_ENV = 'production';
     process.env.VITEST = 'true';
+    process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
     process.env.STUDIO_ACCESS_TOKEN = 'test-studio-token';
     process.env.DOMAIN = 'audiomonastry.de';
     process.env.SFU_SIGNALING_URL = 'https://sfu.audiomonastry.de';
@@ -482,6 +483,7 @@ describe('F7: Budget des Meldewegs (HTTP)', () => {
   beforeAll(async () => {
     process.env.NODE_ENV = 'production';
     process.env.VITEST = 'true';
+    process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
     process.env.STUDIO_ACCESS_TOKEN = 'test-studio-token';
     process.env.API_RATE_LIMIT_MAX = '1000';
     // Der Limiter wird beim Import von server.ts EINMAL gebaut (Modul-Cache);

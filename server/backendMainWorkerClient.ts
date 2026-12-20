@@ -64,6 +64,11 @@ export class BackendMainWorkerClient {
   }
   snapshot(snapshot: MainProcessorSnapshot) { if (!this.closed) this.worker.postMessage({ type: 'snapshot', snapshot }); }
   removeTrack(plugin: string) { if (!this.closed) this.worker.postMessage({ type: 'remove', plugin }); }
+  async revokeSource(plugin: string): Promise<number> {
+    await this.ready;
+    const result = await this.request('revoke-source', { plugin });
+    return result.frame as number;
+  }
   pruneDrainedTracks(active: Set<string>) { if (!this.closed) this.worker.postMessage({ type: 'prune', active: [...active] }); }
   ack(bytes: number) { if (!this.closed) this.worker.postMessage({ type: 'ack', bytes }); }
   testDelay(ms: number) { this.worker.postMessage({ type: 'test-delay', ms }); }

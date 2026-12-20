@@ -1,6 +1,7 @@
-/** Backend Main wire protocol, version 1 (input magic BMA1, optional BMA2 headroom packets). All integer fields are little endian. */
+/** Backend Main wire protocol. BMA1/BMA2 are the legacy 32-bit frame formats; BMA3/BMA4 extend startFrame to 64 bits. All integer fields are little endian. */
 export const BACKEND_MAIN_PATH = '/api/main-audio';
-export const BACKEND_MAIN_HEADER_BYTES = 16;
+export const BACKEND_MAIN_LEGACY_HEADER_BYTES = 16;
+export const BACKEND_MAIN_HEADER_BYTES = 20;
 export const BACKEND_MAIN_RATES = [48000, 96000, 192000] as const;
 export type BackendMainRate = typeof BACKEND_MAIN_RATES[number];
 export type BackendMainRole = 'contributor' | 'pa' | 'monitor';
@@ -12,32 +13,66 @@ export function backendMainFrameServerMs(anchorWallMs: number, frame: number, sa
   return anchorWallMs + frame * 1000 / sampleRate;
 }
 
-/**
- * TODO 3.1 Headroom: Eingangspakete mit Magic `BMA1` tragen PCM24 im Bereich ±1,0
- * (unverändert, bitgleich). `BMA2` trägt dieselben PCM24-Werte um
- * `BACKEND_MAIN_HEADROOM_SHIFT` Bit (Faktor 4 = −12,04 dB) verkleinert; der Server
- * schiebt sie zurück. Damit erreichen Übersteuerungen bis ±4,0 (+12,04 dBFS) den
- * Master. Der Sender wählt `BMA2` nur für Pakete mit mindestens einem Sample
- * außerhalb ±1,0; Pakete im Bereich bleiben `BMA1` und damit bitgleich.
- * Ältere Sender (nur `BMA1`) bleiben gültig.
- */
+/** TODO 3.1 Headroom. BMA2/BMA4 carry PCM24 values shifted down by two bits. */
 export const BACKEND_MAIN_HEADROOM_SHIFT = 2;
-/** Größter Betrag, den `BMA2` transportiert (+12,04 dBFS). */
 export const BACKEND_MAIN_HEADROOM_MAX = 1 << BACKEND_MAIN_HEADROOM_SHIFT;
-/** Linksschub der PCM24-Werte je Magic; `undefined` = ungültiges Paket. */
 export function backendMainInputShift(magic: string): number | undefined {
-  if (magic === 'BMA1') return 0;
-  if (magic === 'BMA2') return BACKEND_MAIN_HEADROOM_SHIFT;
+  if (magic === 'BMA1' || magic === 'BMA3') return 0;
+  if (magic === 'BMA2' || magic === 'BMA4') return BACKEND_MAIN_HEADROOM_SHIFT;
   return undefined;
 }
 
-/** Stereo interleaved signed PCM24LE follows a fixed 16-byte header. */
+export function backendMainInputHeaderBytes(magic: string): number | undefined {
+  if (magic === 'BMA1' || magic === 'BMA2') return BACKEND_MAIN_LEGACY_HEADER_BYTES;
+  if (magic === 'BMA3' || magic === 'BMA4') return BACKEND_MAIN_HEADER_BYTES;
+  return undefined;
+}
+
+export interface DecodedBackendMainInput {
+  sequence: number;
+  startFrame: number;
+  pcm: Uint8Array;
+  shift: number;
+}
+
+/** Decode both the legacy 32-bit header and the 64-bit production header. */
+export function decodeBackendMainInput(packet: Uint8Array): DecodedBackendMainInput | undefined {
+  if (packet.byteLength < 4) return undefined;
+  const magic = String.fromCharCode(packet[0], packet[1], packet[2], packet[3]);
+  const headerBytes = backendMainInputHeaderBytes(magic);
+  const shift = backendMainInputShift(magic);
+  if (headerBytes === undefined || shift === undefined || packet.byteLength < headerBytes) return undefined;
+  const view = new DataView(packet.buffer, packet.byteOffset, packet.byteLength);
+  const sequence = view.getUint32(4, true);
+  const startFrame = headerBytes === BACKEND_MAIN_HEADER_BYTES
+    ? Number(view.getBigUint64(8, true))
+    : view.getUint32(8, true);
+  const frames = view.getUint32(headerBytes - 4, true);
+  if (!Number.isSafeInteger(startFrame) || frames < 1 || packet.byteLength !== headerBytes + frames * 6) return undefined;
+  return { sequence, startFrame, pcm: packet.subarray(headerBytes), shift };
+}
+
+/**
+ * Encode the legacy header until its 32-bit frame field is exhausted, then switch
+ * to the 64-bit format. Existing servers remain compatible for ordinary sessions;
+ * updated servers accept both formats and can run indefinitely within JS safe integers.
+ */
 export function encodeBackendMainInput(sequence: number, startFrame: number, pcm: Uint8Array, headroom = false): Uint8Array {
-  if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > 0xffffffff || !Number.isSafeInteger(startFrame) || startFrame < 0 || startFrame > 0xffffffff || pcm.length === 0 || pcm.length % 6 !== 0) throw new Error('Invalid Main input');
-  const packet = new Uint8Array(BACKEND_MAIN_HEADER_BYTES + pcm.length);
-  packet.set([0x42, 0x4d, 0x41, headroom ? 0x32 : 0x31]);
+  if (!Number.isSafeInteger(sequence) || sequence < 0 || sequence > 0xffffffff || !Number.isSafeInteger(startFrame) || startFrame < 0 || pcm.length === 0 || pcm.length % 6 !== 0) throw new Error('Invalid Main input');
+  const legacy = startFrame <= 0xffffffff;
+  const headerBytes = legacy ? BACKEND_MAIN_LEGACY_HEADER_BYTES : BACKEND_MAIN_HEADER_BYTES;
+  const magic = legacy ? (headroom ? 'BMA2' : 'BMA1') : (headroom ? 'BMA4' : 'BMA3');
+  const packet = new Uint8Array(headerBytes + pcm.length);
+  packet.set([...magic].map(char => char.charCodeAt(0)));
   const view = new DataView(packet.buffer);
-  view.setUint32(4, sequence, true); view.setUint32(8, startFrame, true); view.setUint32(12, pcm.length / 6, true);
-  packet.set(pcm, BACKEND_MAIN_HEADER_BYTES);
+  view.setUint32(4, sequence, true);
+  if (legacy) {
+    view.setUint32(8, startFrame, true);
+    view.setUint32(12, pcm.length / 6, true);
+  } else {
+    view.setBigUint64(8, BigInt(startFrame), true);
+    view.setUint32(16, pcm.length / 6, true);
+  }
+  packet.set(pcm, headerBytes);
   return packet;
 }

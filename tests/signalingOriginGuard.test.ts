@@ -33,6 +33,7 @@ function pollingHeaders(origin: string): Record<string, string> {
 beforeAll(async () => {
   process.env.NODE_ENV = 'production';
   process.env.VITEST = 'true';
+  process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
   process.env.STUDIO_ACCESS_TOKEN = 'test-studio-token';
   // Genau die Konfiguration, die der Portal-Worker jetzt schreibt.
   process.env.SIGNALING_ALLOWED_ORIGINS = ALLOWED;

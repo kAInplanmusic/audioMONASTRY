@@ -8,6 +8,7 @@ import type { Server } from 'node:http';
  */
 process.env.VITEST = 'true';
 process.env.NODE_ENV = 'production';
+process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
 delete process.env.STUDIO_ACCESS_TOKEN;
 
 let server: Server;

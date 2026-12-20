@@ -56,6 +56,7 @@ describe('F7: Wirkung im Produktionsserver (Rest-API)', () => {
   beforeAll(async () => {
     process.env.NODE_ENV = 'production';
     process.env.VITEST = 'true';
+    process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
     process.env.STUDIO_ACCESS_TOKEN = 'test-studio-token';
     // Produktionskonfiguration: NUR die vom Portal-Worker erzeugte Liste ist
     // gesetzt (server.ts nutzt `SIGNALING_ALLOWED_ORIGINS` als Rückfall, wenn

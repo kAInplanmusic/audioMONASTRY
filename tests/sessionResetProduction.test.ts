@@ -21,6 +21,7 @@ import type { AddressInfo } from 'node:net';
 
 process.env.VITEST = 'true';
 process.env.NODE_ENV = 'production';
+process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
 process.env.AUDIOMONASTRY_TEST_RESET = '1';
 process.env.STUDIO_ACCESS_TOKEN = 'f8-prod-token';
 

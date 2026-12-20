@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocket } from 'ws';
 import { attachBackendMainTransport } from '../../server/backendMainTransport';
-import { BACKEND_MAIN_HEADER_BYTES, BACKEND_MAIN_PATH } from '../../src/core/transport/backendMainProtocol';
+import { BACKEND_MAIN_LEGACY_HEADER_BYTES, BACKEND_MAIN_PATH } from '../../src/core/transport/backendMainProtocol';
 
 /**
  * R16 §P2/P3 hörbarer Nachweis ohne Menschenohren: derselbe 1-kHz-Ton läuft über den
@@ -14,15 +14,15 @@ const FRAMES = 960; // 10 ms
 const HZ = 1000;
 
 const pcmPacket = (sequence: number, startFrame: number, gain: number): Buffer => {
-  const buf = Buffer.alloc(BACKEND_MAIN_HEADER_BYTES + FRAMES * 6);
+  const buf = Buffer.alloc(BACKEND_MAIN_LEGACY_HEADER_BYTES + FRAMES * 6);
   buf.write('BMA1', 0, 'ascii');
   buf.writeUInt32LE(sequence, 4);
   buf.writeUInt32LE(startFrame, 8);
   buf.writeUInt32LE(FRAMES, 12);
   for (let f = 0; f < FRAMES; f++) {
     const v = Math.round(Math.sin((2 * Math.PI * HZ * (startFrame + f)) / SR) * 0.25 * gain * 8388608);
-    buf.writeIntLE(Math.max(-8388608, Math.min(8388607, v)), BACKEND_MAIN_HEADER_BYTES + f * 6, 3);
-    buf.writeIntLE(Math.max(-8388608, Math.min(8388607, v)), BACKEND_MAIN_HEADER_BYTES + f * 6 + 3, 3);
+    buf.writeIntLE(Math.max(-8388608, Math.min(8388607, v)), BACKEND_MAIN_LEGACY_HEADER_BYTES + f * 6, 3);
+    buf.writeIntLE(Math.max(-8388608, Math.min(8388607, v)), BACKEND_MAIN_LEGACY_HEADER_BYTES + f * 6 + 3, 3);
   }
   return buf;
 };

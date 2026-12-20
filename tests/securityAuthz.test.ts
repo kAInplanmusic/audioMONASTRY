@@ -19,6 +19,9 @@ import type { Server } from 'node:http';
 function resetAuthEnv(env: Record<string, string | undefined>) {
   process.env.VITEST = env.VITEST ?? 'true';
   process.env.NODE_ENV = env.NODE_ENV ?? 'test';
+  // Production-mode auth tests exercise token/origin behavior, not startup configuration.
+  // Keep the newly required production session secret present unless a case overrides it.
+  process.env.SESSION_SECRET = env.SESSION_SECRET ?? 'test-session-secret-for-authz-suite';
   // Verhindert den Auto-Start des Servers beim Import (wir starten selbst).
   process.env.AUDIOMONASTRY_NO_AUTOSTART = '1';
   if (env.STUDIO_ACCESS_TOKEN === undefined) delete process.env.STUDIO_ACCESS_TOKEN;
@@ -48,6 +51,7 @@ afterEach(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
   process.env.NODE_ENV = 'test';
+  delete process.env.SESSION_SECRET;
   delete process.env.STUDIO_ACCESS_TOKEN;
   delete process.env.AUDIOMONASTRY_DEV_NO_AUTH;
   delete process.env.API_ALLOWED_ORIGINS;

@@ -14,6 +14,17 @@ it('catches up a 500ms delayed wake without skipping any output frames', async (
     expect(Math.max(...blocks.map(b => b.lagMs))).toBeGreaterThan(450);
   } finally { worker.close(); }
 });
+it('acknowledges source revocation only after the worker has cleared its DSP state', async () => {
+  const worker = new BackendMainWorkerClient(48000, { block: b => worker.ack(b.pcm.byteLength), error: () => {} });
+  try {
+    await worker.ready;
+    const { frame } = await worker.state();
+    const acknowledgedFrame = await worker.revokeSource('song');
+    expect(acknowledgedFrame).toBeGreaterThanOrEqual(frame);
+    await expect(worker.enqueue('song', 0, acknowledgedFrame + 480, new Uint8Array(6))).resolves.toBeDefined();
+  } finally { worker.close(); }
+});
+
 it('rejects the unchanged two-second ahead bound with the actual worker mixer', async () => {
   const worker = new BackendMainWorkerClient(96000, { block: b => worker.ack(b.pcm.byteLength), error: () => {} });
   try {

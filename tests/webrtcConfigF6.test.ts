@@ -148,6 +148,7 @@ describe('F6: Wirkung im laufenden Server (Rest-API)', () => {
   beforeAll(async () => {
     process.env.NODE_ENV = 'production';
     process.env.VITEST = 'true';
+    process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
     process.env.STUDIO_ACCESS_TOKEN = token;
     process.env.API_RATE_LIMIT_MAX = '1000';
     // Produktionskonfiguration der RTC-Strecke (App-Knoten).

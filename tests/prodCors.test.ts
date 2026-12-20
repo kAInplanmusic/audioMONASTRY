@@ -13,6 +13,7 @@ const FOREIGN = 'https://evil.example';
 beforeAll(async () => {
   process.env.NODE_ENV = 'production';
   process.env.VITEST = 'true';
+  process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
   delete process.env.STUDIO_ACCESS_TOKEN;
   process.env.API_ALLOWED_ORIGINS = ALLOWED;
   process.env.SCRAPE_TOKEN = 'scrape-cors-2026';

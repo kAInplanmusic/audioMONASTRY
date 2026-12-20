@@ -9,7 +9,7 @@ import { WebSocket } from 'ws';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { attachBackendMainTransport } from '../server/backendMainTransport';
 import { BackendMainMixer } from '../server/backendMainMixer';
-import { backendMainInputShift, encodeBackendMainInput } from '../src/core/transport/backendMainProtocol';
+import { backendMainInputShift, decodeBackendMainInput, encodeBackendMainInput } from '../src/core/transport/backendMainProtocol';
 import { openBackendMainPublisher } from '../src/core/audio/backendMainPublisher';
 import { createBackendMainLazyPublisher } from '../src/core/audio/backendMainLazyPublisher';
 import { backendMainClipStats, resetBackendMainClipStats, trackBackendMainClipSource } from '../src/core/audio/backendMainClipStats';
@@ -42,22 +42,39 @@ function mixPackets(packets: Uint8Array[]): Float64Array {
   const mixer = new BackendMainMixer(48000, LIMITER_OFF);
   let frames = 0;
   for (const p of packets) {
-    const view = new DataView(p.buffer, p.byteOffset);
-    const shift = backendMainInputShift(String.fromCharCode(...p.slice(0, 4)))!;
-    mixer.enqueue('drop', view.getUint32(4, true), view.getUint32(8, true), p.subarray(16), shift);
-    frames += view.getUint32(12, true);
+    const decoded = decodeBackendMainInput(p)!;
+    mixer.enqueue('drop', decoded.sequence, decoded.startFrame, decoded.pcm, decoded.shift);
+    frames += decoded.pcm.byteLength / 6;
   }
-  const start = new DataView(packets[0].buffer, packets[0].byteOffset).getUint32(8, true);
+  const start = decodeBackendMainInput(packets[0])!.startFrame;
   while (mixer.frame < start) mixer.mix(Math.min(4800, start - mixer.frame)); // bis zum ersten Paket (Stille)
   const out = mixer.mix(frames);
   return Float64Array.from({ length: frames }, (_, i) => out.pcm.readIntLE(i * 6, 3) / 8388608);
 }
 
-it('Protokoll: BMA1 = Schub 0, BMA2 = Schub 2, alles andere ungültig', () => {
+it('64-bit frame timeline accepts samples beyond the legacy 32-bit limit', () => {
+  const mixer = new BackendMainMixer(48000, LIMITER_OFF);
+  mixer.frame = 0x1_0000_0000;
+  mixer.enqueue('song', 0, mixer.frame, new Uint8Array(6));
+  expect(mixer.mix(1).startFrame).toBe(0x1_0000_0000);
+});
+
+it('Protokoll: legacy and 64-bit frame headers round-trip, including headroom variants', () => {
+  const pcm = new Uint8Array(12);
+  for (const [frame, headroom, expectedMagic] of [
+    [0, false, 'BMA1'], [0, true, 'BMA2'], [0x1_0000_0000, false, 'BMA3'], [0x1_0000_0001, true, 'BMA4'],
+  ] as const) {
+    const packet = encodeBackendMainInput(9, frame, pcm, headroom);
+    expect(String.fromCharCode(...packet.slice(0, 4))).toBe(expectedMagic);
+    expect(decodeBackendMainInput(packet)).toEqual({ sequence: 9, startFrame: frame, pcm: packet.subarray(expectedMagic === 'BMA1' || expectedMagic === 'BMA2' ? 16 : 20), shift: headroom ? 2 : 0 });
+  }
   expect(backendMainInputShift('BMA1')).toBe(0);
   expect(backendMainInputShift('BMA2')).toBe(2);
-  expect(backendMainInputShift('BMA3')).toBeUndefined();
-  expect(String.fromCharCode(...encodeBackendMainInput(0, 0, new Uint8Array(6), true).slice(0, 4))).toBe('BMA2');
+  expect(backendMainInputShift('BMA3')).toBe(0);
+  expect(backendMainInputShift('BMA4')).toBe(2);
+  expect(backendMainInputShift('BMA5')).toBeUndefined();
+  expect(decodeBackendMainInput(new Uint8Array(20))).toBeUndefined();
+  expect(() => encodeBackendMainInput(0, Number.MAX_SAFE_INTEGER + 1, pcm)).toThrow();
   expect(() => new BackendMainMixer(48000, LIMITER_OFF).enqueue('x', 0, 0, new Uint8Array(6), 1)).toThrow();
 });
 
@@ -89,7 +106,7 @@ it('Signale im Bereich bleiben bitgleich (BMA1, unverändert gegenüber bisher)'
   for (let i = 0; i < 480; i++) expect(out[i]).toBe(Math.max(-8388608, Math.min(8388607, Math.round(Math.fround(src[i]) * 8388608))) / 8388608);
 });
 
-it('Transport nimmt BMA2 an und gibt die zurückgeschobenen Werte aus; BMA3 wird abgewiesen', async () => {
+it('Transport nimmt BMA2 an und weist unbekannte Protokollversionen ab', async () => {
   const server = createServer();
   const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', authorize: () => true,
@@ -115,7 +132,7 @@ it('Transport nimmt BMA2 an und gibt die zurückgeschobenen Werte aus; BMA3 wird
   const raw = output.find(chunk => chunk.meta.startFrame === start)!;
   expect(raw.meta.format).toBe('s24le');
   expect(raw.data.readIntLE(0, 3)).toBe(4194304);
-  const bad = encodeBackendMainInput(1, start + 9600, new Uint8Array(6)); bad[3] = 0x33;
+  const bad = encodeBackendMainInput(1, start + 9600, new Uint8Array(6)); bad[3] = 0x35;
   contributor.send(bad);
   const [code] = await once(contributor, 'close'); expect(code).toBe(1008);
 });

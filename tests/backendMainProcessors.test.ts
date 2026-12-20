@@ -104,6 +104,24 @@ describe('backend main processors', () => {
     const fresh = withLimiterOff(new BackendMainProcessors(48000)).process(source([0.2, 0.2]), snapshot);
     expect([...actual]).toEqual([...fresh]);
   });
+
+  it('clears effect and limiter memory after a revoked source before subsequent clean blocks', () => {
+    const processor = withLimiterOff(new BackendMainProcessors(48000));
+    const snapshot = { ...mix({ sendEffect: 1 }), effect: on({ wet: 1, feedback: 0.9, depth: 0.5 }) };
+    const impulse = new Float32Array(960); impulse[0] = 1; impulse[1] = 1;
+    processor.process(new Map([['song', impulse]]), snapshot);
+    const silence = new Map([['song', new Float32Array(960)]]);
+    let tailObserved = false;
+    for (let block = 0; block < 12; block++) {
+      const tail = processor.process(silence, snapshot);
+      tailObserved ||= tail.some(value => Math.abs(value) > 1e-8);
+    }
+    expect(tailObserved).toBe(true);
+
+    processor.resetAfterSourceRevocation();
+    const clean = processor.process(silence, snapshot);
+    expect([...clean]).toEqual(Array(960).fill(0));
+  });
 });
 
 
