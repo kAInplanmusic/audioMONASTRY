@@ -78,10 +78,13 @@ APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3
 
 
 def app_env_values():
-    """Werte fuer app-1: LEGAL_JSON plus optional eine mit age entschluesselte
-    KEY=VALUE-Datei (APP_ENV_FILE). Nur erlaubte Praefixe - kein Token-,
-    GPU- oder Registry-Schluessel kann so auf den Knoten gelangen."""
-    values = legal_values()
+    """Werte fuer app-1: erlaubte Datei als Fallback, bestehende Provider-/JSON-Werte als Override.
+
+    Fuer app-legal wird die LEGAL_Whitelist aus der vorhandenen Knoten-Env sicher
+    in eine temporaere Datei gelesen; nichts davon wird ausgegeben. Ein expliziter
+    Workflow-Input hat Vorrang vor diesen Bestandswerten.
+    """
+    values = {}
     path = os.environ.get('APP_ENV_FILE')
     if path and Path(path).exists():
         for raw in Path(path).read_text(encoding='utf-8').splitlines():
@@ -92,6 +95,7 @@ def app_env_values():
             if value and key.startswith(APP_ENV_PREFIXES):
                 values[key] = value
                 mask(value)
+    values.update(legal_values())
     return values
 
 

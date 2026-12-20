@@ -118,23 +118,36 @@ jobs:
       - name: Werte auf app-1 setzen (Impressum / Supabase / R2) und App neu starten
         if: inputs.mode == 'app-legal' || inputs.mode == 'app-env'
         run: |
-          if [ -n "$SEALED_ENV" ]; then
-            sudo apt-get install -y -qq age >/dev/null
-            printf '%s' "$SEALED_ENV" | base64 -d | age -d -i "$DEPLOY_SSH_KEY" > sealed.env
-            chmod 600 sealed.env
-            export APP_ENV_FILE=sealed.env
-          fi
-          if [ '${{ inputs.mode }}' = 'app-legal' ]; then
-            python3 scripts/production/fleet-env.py --app-env --require-legal
-          else
-            python3 scripts/production/fleet-env.py --app-env
-          fi
-          mv app.env legal.env
           case "$TARGET_ROLE" in app|sfu) ;; *) echo "unbekanntes Ziel $TARGET_ROLE"; exit 1;; esac
+          if [ '${{ inputs.mode }}' = 'app-legal' ] && [ "$TARGET_ROLE" != app ]; then
+            echo "app-legal darf nur app-1 aktualisieren"; exit 1
+          fi
           APP_IP=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$TARGET_ROLE-1" \
             | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")
           test -n "$APP_IP" || { echo "$TARGET_ROLE-1 laeuft nicht"; exit 1; }
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$APP_IP"
+          if [ -n "$SEALED_ENV" ]; then
+            sudo apt-get install -y -qq age >/dev/null
+            printf '%s' "$SEALED_ENV" | base64 -d | age -d -i "$DEPLOY_SSH_KEY" > sealed.env
+            chmod 600 sealed.env
+          fi
+          if [ '${{ inputs.mode }}' = 'app-legal' ]; then
+            # Read only existing LEGAL_* assignments from the app node, never print them.
+            $SSH "grep -E '^LEGAL_(NAME|STREET|CITY|COUNTRY|EMAIL|PHONE|VAT_ID|REPRESENT|SUPERVISORY)=' /opt/audiomonastry/.env || true" > existing-legal.env
+            chmod 600 existing-legal.env
+            if [ -f sealed.env ]; then
+              cat existing-legal.env sealed.env > legal-source.env
+            else
+              cp existing-legal.env legal-source.env
+            fi
+            chmod 600 legal-source.env
+            export APP_ENV_FILE=legal-source.env
+            python3 scripts/production/fleet-env.py --app-env --require-legal
+          else
+            if [ -f sealed.env ]; then export APP_ENV_FILE=sealed.env; fi
+            python3 scripts/production/fleet-env.py --app-env
+          fi
+          mv app.env legal.env
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
           $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
           for i in $(seq 1 30); do code=$(curl -s -o /tmp/impressum.html -w '%{http_code}' https://audiomonastry.de/impressum || true); [ "$code" = 200 ] && break; sleep 5; done
