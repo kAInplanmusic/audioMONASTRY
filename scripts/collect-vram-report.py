@@ -5,7 +5,7 @@ Die Messung passiert IM Pod (`services/audiomonastry-ai-runtime/vram_probe.py`,
 Route `GET/POST /vram/report`); dieses Skript startet je Rolle ein Lastfenster,
 erzeugt parallel die 4 Nutzer über `POST /infer` und schreibt das Ergebnis nach
 `test-results/vram/<role>-<datum>.json` (mit `peakMb`, `avgMb`, Datum, Commit,
-Treiber – genau die Abhak-Bedingung aus docs/APPTEST_ABHAK_LISTE.md).
+Treiber – genau die Abhak-Bedingung aus TODO.md 7b).
 
 Aufruf (Pods laufen, `AI_POD_TOKEN`/`RP_API_KEY` in `.env.deploy`):
 

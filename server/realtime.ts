@@ -39,6 +39,7 @@ import {
   MIXER_NEVER_CLOSES,
   validateMainOutPayload,
 } from '../src/core/session/mainOutGuard';
+import { assignSessionSlots } from '../src/core/session/sessionSlots';
 import {
   PluginLockSocketSchema,
   PluginLockTransferSocketSchema,
@@ -221,6 +222,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     verifyStudioSession,
   } = deps;
   const log = deps.log ?? ((message: string) => console.log(message));
+  // Nummer/Farbe je Nutzer (sessionSlots.ts), gilt für alle Verbindungen dieser Session.
+  const sessionSlots = new Map<string, number>();
   const notifyPresence = (members: number): void => {
     try {
       deps.onPresenceChange?.(members);
@@ -515,6 +518,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       const broadcastSessionMembers = (room: string): void => {
         const sockets = io.sockets.adapter.rooms.get(room);
         if (!sockets) return;
+        const slots = Object.fromEntries(assignSessionSlots(sessionSlots, sessionMembers(room, '').map((m) => m.userId)));
         for (const sid of sockets) {
           const s = io.sockets.sockets.get(sid);
           if (!s?.data?.sessionUserId) continue;
@@ -524,6 +528,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             members: sessionMembers(room, sid),
             selfMode,
             mainOutUserId: resolveSessionMainOutUserId(),
+            slots,
           });
         }
       };

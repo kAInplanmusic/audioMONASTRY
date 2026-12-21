@@ -69,7 +69,7 @@
 .am-undo-hint,
 .am-redo-hint {
   font: 500 9px var(--f-mono);
-  color: var(--dm2);
+  color: var(--dm);
   background: var(--pn3);
   border: 1px solid var(--ln2);
   border-radius: 4px;

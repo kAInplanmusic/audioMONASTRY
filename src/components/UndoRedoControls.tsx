@@ -3,6 +3,8 @@ import { useUndoRedo } from '../hooks/useUndoRedo';
 import { AmSvg, AM_PATH } from './am/amUi';
 import './UndoRedoControls.css';
 
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
 /**
  * UndoRedoControls – Bedienelemente für Undo/Redo im Plugin-Kopf.
  *
@@ -55,7 +57,7 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
       >
         <AmSvg d={AM_PATH.undo} className="am-undo-icon" />
         <span className="am-undo-label">{undoLabel || '—'}</span>
-        <span className="am-undo-hint">⌘Z</span>
+        <span className="am-undo-hint">{IS_MAC ? '⌘Z' : 'Strg+Z'}</span>
       </button>
 
       <button
@@ -69,7 +71,7 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
       >
         <AmSvg d={AM_PATH.redo} className="am-redo-icon" />
         <span className="am-redo-label">{redoLabel || '—'}</span>
-        <span className="am-redo-hint">{navigator.platform.includes('Mac') ? '⇧⌘Z' : '⌘Y'}</span>
+        <span className="am-redo-hint">{IS_MAC ? '⇧⌘Z' : 'Strg+Y'}</span>
       </button>
     </div>
   );

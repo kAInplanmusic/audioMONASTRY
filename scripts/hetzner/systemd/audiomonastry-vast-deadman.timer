@@ -1,0 +1,12 @@
+# audioMONASTRY · alle 5 Minuten, auch nach Neustart des Rechners.
+[Unit]
+Description=audioMONASTRY Vast dead man's switch every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=audiomonastry-vast-deadman.service
+
+[Install]
+WantedBy=timers.target

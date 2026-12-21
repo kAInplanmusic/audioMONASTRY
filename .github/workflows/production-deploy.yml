@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, legal-check]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -20,7 +20,7 @@ on:
         required: false
         default: app
       legal_json:
-        description: "Optionaler Override für fleet-up/app-legal; Pflichtwerte werden zusätzlich aus AUDIO_PROD_PROVIDER_ENV/SEALED_ENV gelesen"
+        description: "Nur Notweg, Eingaben sind im Log sichtbar. Normal: Secret AUDIO_PROD_LEGAL_JSON (zusätzlich AUDIO_PROD_PROVIDER_ENV/SEALED_ENV)"
         required: false
         default: ''
 permissions:
@@ -29,8 +29,20 @@ concurrency:
   group: audiomonastry-production-deploy
   cancel-in-progress: false
 jobs:
+  # Prueft nur, ob die Impressum-Pflichtangaben in den Secrets vollstaendig sind.
+  # Kein Server, keine Kosten; ausgegeben werden nur Schluesselnamen.
+  legal-check:
+    if: inputs.mode == 'legal-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: python3 scripts/production/fleet-env.py --require-legal
+        env:
+          AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
+          LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'legal-check'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -86,7 +98,7 @@ jobs:
       FLEET_TYPE_EDGE: cx23
       LOCATION: nbg1
       STUDIO_TOKEN_RECIPIENT: ${{ inputs.token_recipient }}
-      LEGAL_JSON: ${{ inputs.legal_json }}
+      LEGAL_JSON: ${{ inputs.legal_json || secrets.AUDIO_PROD_LEGAL_JSON }}
       SEALED_ENV: ${{ inputs.sealed_env }}
       TARGET_ROLE: ${{ inputs.target || 'app' }}
     steps:
@@ -150,18 +162,7 @@ jobs:
           mv app.env legal.env
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
           $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
-          for i in $(seq 1 30); do code=$(curl -s -o /tmp/impressum.html -w '%{http_code}' https://audiomonastry.de/impressum || true); [ "$code" = 200 ] && break; sleep 5; done
-          echo "Impressum HTTP $code"
-          test "$code" = 200
-          python3 - <<'PY'
-          from pathlib import Path
-          page = Path('/tmp/impressum.html').read_text(encoding='utf-8')
-          if '<h1>Impressum</h1>' not in page:
-              raise SystemExit('Oeffentliche Antwort ist keine Impressum-Seite')
-          if 'Diese Seite ist noch unvollständig.' in page:
-              raise SystemExit('Impressum-Seite meldet weiterhin fehlende Pflichtangaben')
-          print('Impressum-Pflichtangaben auf der oeffentlichen Seite vollstaendig')
-          PY
+          python3 scripts/production/check-impressum.py
           # /api/cloud/health braucht den Studio-Zugang; hier nur die oeffentliche Liveness.
           curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('health', d.get('status'), d.get('commit'))"
       - name: App-Code auf app-1 aktualisieren (Build auf dem Runner, duenne Bildschicht)
@@ -191,6 +192,9 @@ jobs:
           for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
           echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
           code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/login); echo "login HTTP $code"; test "$code" = 200
+      - name: Impressum und Datenschutz auf der oeffentlichen Seite pruefen
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update'
+        run: python3 scripts/production/check-impressum.py
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot

@@ -20,13 +20,13 @@ export function TakeoverHost({ ask, secondsLeft, notices, onAnswer }: {
             <p>Ohne Antwort übernimmt der DJ automatisch nach Ablauf des Countdowns.</p>
             <p className="am-big" data-takeover-countdown style={{ margin: '8px 0' }}>{secondsLeft} s</p>
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-              <button type="button" className="am-btn" data-takeover-reject onClick={() => onAnswer(false)}>Ablehnen</button>
+              <button type="button" className="am-btn" autoFocus data-takeover-reject onClick={() => onAnswer(false)}>Ablehnen</button>
               <button type="button" className="am-btn am-primary" data-takeover-accept onClick={() => onAnswer(true)}>Akzeptieren</button>
             </div>
           </div>
         </div>
       )}
-      <div className="am-toasts" aria-live="polite" style={{ position: 'fixed', right: 16, bottom: 16, display: 'grid', gap: 6, zIndex: 60 }}>
+      <div className="am-toasts" aria-live="polite">
         {notices.map(notice => (
           <div key={notice.id} className={`am-toast ${notice.tone === 'error' ? 'am-toast-error' : ''}`} data-takeover-notice role="status">
             {notice.text}

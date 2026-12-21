@@ -2,9 +2,8 @@
  * Wer ist in der Session – mit fester Nummer und Farbe (Design: Nutzer 1–4)
  * =======================================================================
  * Jedes Gerät muss für denselben Menschen dieselbe Nummer und Farbe zeigen
- * (gleiche Kopie für alle). Deshalb wird nicht nach Beitritt, sondern nach der
- * Kennung sortiert: alle Clients kennen dieselben Kennungen und kommen so ohne
- * Absprache zum selben Ergebnis.
+ * (gleiche Kopie für alle). Den Platz vergibt der Server (`sessionSlots.ts`); er
+ * bleibt für die Session fest. Ohne Serverangabe wird nach Kennung aufgefüllt.
  */
 import { useSyncExternalStore } from 'react';
 
@@ -26,17 +25,29 @@ interface PeopleState {
 let state: PeopleState = { me: '', people: [] };
 const listeners = new Set<() => void>();
 
-function computePeople(me: string, others: readonly string[]): SessionPerson[] {
+function computePeople(me: string, others: readonly string[], slots: Readonly<Record<string, number>>): SessionPerson[] {
   const ids = Array.from(new Set([me, ...others].filter(Boolean))).sort();
-  return ids.slice(0, 4).map((userId, i) => ({ userId, no: i + 1, color: USER_COLORS[i], me: userId === me }));
+  const taken = new Map<number, string>();
+  for (const id of ids) {
+    const n = slots[id];
+    if (Number.isInteger(n) && n >= 1 && n <= 4 && !taken.has(n)) taken.set(n, id);
+  }
+  const placed = new Set(taken.values());
+  for (const id of ids) {
+    if (placed.has(id)) continue;
+    const n = [1, 2, 3, 4].find((x) => !taken.has(x));
+    if (n) taken.set(n, id);
+  }
+  return [...taken.entries()].sort(([a], [b]) => a - b)
+    .map(([no, userId]) => ({ userId, no, color: USER_COLORS[no - 1], me: userId === me }));
 }
 
 /** Von der App bei jeder Session-Änderung gesetzt. */
-export function setSessionPeople(me: string, others: readonly string[]): void {
-  const people = computePeople(me, others);
+export function setSessionPeople(me: string, others: readonly string[], slots: Readonly<Record<string, number>> = {}): void {
+  const people = computePeople(me, others, slots);
   const same = state.me === me
     && state.people.length === people.length
-    && state.people.every((p, i) => p.userId === people[i].userId);
+    && state.people.every((p, i) => p.userId === people[i].userId && p.no === people[i].no);
   if (same) return;
   state = { me, people };
   listeners.forEach((l) => l());

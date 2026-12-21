@@ -52,7 +52,9 @@ export interface LegalOperator {
   country: string;
   email: string;
   phone: string;
-  /** Verantwortlich für den Inhalt / Vertretungsberechtigter. */
+  /** Umsatzsteuer-ID (§ 5 Abs. 1 Nr. 6 DDG), nur falls vorhanden. */
+  vatId: string;
+  /** Verantwortlich für den Inhalt / Vertretungsberechtigter; leer = Anbieter selbst. */
   represent: string;
   /** Zuständige Aufsichtsbehörde (Art. 13 DSGVO). */
   supervisory: string;
@@ -66,12 +68,23 @@ const LEGAL_ENV_KEYS: Record<keyof LegalOperator, string> = {
   country: 'LEGAL_COUNTRY',
   email: 'LEGAL_EMAIL',
   phone: 'LEGAL_PHONE',
+  vatId: 'LEGAL_VAT_ID',
   represent: 'LEGAL_REPRESENT',
   supervisory: 'LEGAL_SUPERVISORY',
 };
 
-/** Hilfsfunktion für Umgebungsvariablen.  */export function operatorFromEnv(env: Record<string, string | undefined> = {}): LegalOperator {
-  const read = (key: keyof LegalOperator): string => String(env[LEGAL_ENV_KEYS[key]] ?? '').trim();
+/** Vorlagenreste (README zeigt `LEGAL_NAME="…"`) gelten als nicht gesetzt, nie als Angabe. */
+const LEGAL_PLACEHOLDER = /^["']?(?:…|\.{2,}|[-–—_?]+|x{2,}|n\/a|tbd|todo\b.*|changeme|<[^<>]*>)["']?$/iu;
+
+/** Grobe Formprüfung: genau ein @, Domain mit Punkt, keine Leerzeichen. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/u;
+
+/** Betreiberangaben aus der Umgebung lesen. */
+export function operatorFromEnv(env: Record<string, string | undefined> = {}): LegalOperator {
+  const read = (key: keyof LegalOperator): string => {
+    const value = String(env[LEGAL_ENV_KEYS[key]] ?? '').trim();
+    return LEGAL_PLACEHOLDER.test(value) ? '' : value;
+  };
   return {
     name: read('name'),
     street: read('street'),
@@ -79,6 +92,7 @@ const LEGAL_ENV_KEYS: Record<keyof LegalOperator, string> = {
     country: read('country'),
     email: read('email'),
     phone: read('phone'),
+    vatId: read('vatId'),
     represent: read('represent'),
     supervisory: read('supervisory'),
   };
@@ -94,7 +108,7 @@ export function missingMandatoryFields(op: LegalOperator): string[] {
   if (!op.street) missing.push('Straße und Hausnummer (LEGAL_STREET)');
   if (!op.city) missing.push('PLZ und Ort (LEGAL_CITY)');
   if (!op.country) missing.push('Land (LEGAL_COUNTRY)');
-  if (!op.email) missing.push('E-Mail (LEGAL_EMAIL)');
+  if (!EMAIL_SHAPE.test(op.email)) missing.push('E-Mail (LEGAL_EMAIL)');
   return missing;
 }
 
@@ -195,9 +209,15 @@ export function renderImpressum(op: LegalOperator): string {
       ? `  <div class="box">${contact.join('<br>')}</div>\n`
       : '  <div class="box"><span class="muted">Kontakt noch nicht eingetragen.</span></div>\n';
 
+  // Ohne abweichende Angabe ist der Anbieter selbst verantwortlich.
   const represent = op.represent
     ? `  <div class="box">${escapeHtml(op.represent)}</div>\n`
-    : '  <div class="box"><span class="muted">Noch nicht eingetragen.</span></div>\n';
+    : op.name
+      ? `  <div class="box">${escapeHtml(op.name)} (Anschrift wie oben)</div>\n`
+      : '  <div class="box"><span class="muted">Noch nicht eingetragen.</span></div>\n';
+  const vatId = op.vatId
+    ? `<h2>Umsatzsteuer-ID</h2>\n  <div class="box">${escapeHtml(op.vatId)}</div>\n`
+    : '';
 
   return page(
     'Impressum',
@@ -212,15 +232,12 @@ ${contactHtml}
 
 <h2>Verantwortlich für den Inhalt</h2>
 ${represent}
-
+${vatId}
 <h2>Art des Angebots</h2>
 <p>audioMONASTRY ist ein <strong>privates Forschungs- und Entwicklungsprojekt</strong> ohne
 kommerzielle Zwecke. Es werden keine Waren oder Dienstleistungen verkauft und keine
 Einnahmen erzielt. Das Projekt ist nicht öffentlich beworben; der Zugang ist
-beschränkt und erfolgt über ein Zugangstoken. <span class="muted">Falls eine
-Gewerbeanmeldung, Vereins- oder Gesellschaftsform besteht, gehört sie an diese Stelle —
-„privat" ist keine Angabe im Sinne des § 5 DDG, sobald die Instanz öffentlich
-erreichbar ist.</span></p>
+beschränkt und erfolgt über ein Zugangstoken.</p>
 
 <h2>Streitschlichtung</h2>
 <p>Verbraucherstreitbeilegung nach § 36 VSBG: Da kein kommerzielles Angebot betrieben
@@ -263,11 +280,11 @@ abgeleitet, nicht aus einer Vorlage:</p>
 <thead><tr><th>Datenkategorie</th><th>Zweck</th><th>Verarbeitungsort</th><th>Empfänger</th></tr></thead>
 <tbody>
 <tr><td>Audioaufnahme (Mikrofon, Instrument, Upload)</td><td>Kernfunktion: Aufnehmen, Mischen, Exportieren</td><td>Browser, eigener Server</td><td>Cloudflare R2 (Objektspeicher)</td></tr>
-<tr><td><strong>Stimme</strong> (Sprachaufnahme, Voice-Generator)</td><td>Sprachfunktionen</td><td>eigener Server → GPU-Endpunkt</td><td>RunPod (GPU-Serverless), ggf. HuggingFace</td></tr>
+<tr><td><strong>Stimme</strong> (Sprachaufnahme, Voice-Generator)</td><td>Sprachfunktionen</td><td>eigener Server → GPU-Endpunkt</td><td>Vast.ai (gemietete GPU-Server)</td></tr>
 <tr><td>Datei-Metadaten (Name, Tags, Tempo, Pfad)</td><td>Bibliothek, Suche</td><td>PostgreSQL</td><td>Supabase (Datenbankdienst)</td></tr>
 <tr><td>Verbindungsdaten, IP-Adresse</td><td>Betrieb, Zugangsschutz, Missbrauchsabwehr</td><td>eigener Server, Protokolle</td><td>Hetzner (Hosting), Cloudflare (Proxy/DNS)</td></tr>
 <tr><td>Anmelde-Cookies (<code>portal</code>, <code>studio</code>)</td><td>Sitzung, Zugangsschutz</td><td>Browser</td><td>— (kein Dritter)</td></tr>
-<tr><td>Eingaben an KI-Funktionen</td><td>KI-Funktionen (Ideen, Presets, Analyse)</td><td>eigener Server → KI-Endpunkt</td><td>RunPod, HuggingFace, ggf. DeepSeek</td></tr>
+<tr><td>Eingaben an KI-Funktionen</td><td>KI-Funktionen (Ideen, Presets, Analyse)</td><td>eigener Server → KI-Endpunkt</td><td>Vast.ai (gemietete GPU-Server), ggf. DeepSeek</td></tr>
 <tr><td>Telemetrie (Nutzungs-/Fehlerdaten)</td><td>Stabilität</td><td>eigener Server</td><td>Prometheus/Grafana (eigene Instanz)</td></tr>
 <tr><td>Lokale Zwischenspeicher (OPFS/IndexedDB)</td><td>Arbeiten ohne Netz</td><td><strong>ausschließlich im Browser</strong></td><td>—</td></tr>
 </tbody>
@@ -286,7 +303,7 @@ ausdrückliche Einwilligung mit gesonderter Information — nicht nur diese
 Erklärung.</span></p>
 
 <h2>4. Übermittlung in Drittländer</h2>
-<p>Die genannten Dienste (GPU-Serverless, Objektspeicher, Datenbank, Proxy) können Daten
+<p>Die genannten Dienste (GPU-Server, Objektspeicher, Datenbank, Proxy) können Daten
 außerhalb der EU verarbeiten. <span class="muted">Welche Länder das im Einzelnen sind und
 worauf die Übermittlung gestützt wird (Angemessenheitsbeschluss oder
 Standardvertragsklauseln), ist noch nicht abschließend geprüft und benannt. Diese

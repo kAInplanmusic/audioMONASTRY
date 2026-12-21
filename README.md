@@ -159,7 +159,7 @@ Sie laden **keine externen Ressourcen** — keine Schriftart, kein Skript, kein 
 anderen Server. Eine Datenschutzseite, die beim Aufruf eine Verbindung zu einem Schriftarten-
 Dienst aufbaut, würde sich selbst widerlegen. Ein Test prüft das.
 
-> **Die Betreiber-Angaben fehlen noch.** Name, Anschrift und erreichbare E-Mail sind nach § 5 DDG
+> **Betreiber-Angaben** kommen aus der Umgebung, nie aus dem Repo. Name, Anschrift und erreichbare E-Mail sind nach § 5 DDG
 > Pflicht. Solange sie fehlen, zeigt die Seite oben einen deutlichen Hinweis und nennt die
 > fehlenden Felder — es wird **keine erfundene Anschrift** angezeigt. Das Ausfüllen braucht
 > keinen Code-Änderung, nur diese Variablen:
@@ -171,6 +171,8 @@ Dienst aufbaut, würde sich selbst widerlegen. Ein Test prüft das.
 >
 > Prüfen: `curl -s localhost:8080/impressum | grep -c "noch unvollständig"`
 > → `0` heißt vollständig, `1` heißt es fehlen Pflichtangaben.
+> Für die Produktion: Secret `AUDIO_PROD_LEGAL_JSON` (JSON mit denselben Schlüsseln) anlegen und den
+> Workflow `production-deploy` mit `mode=legal-check` starten (kein Server, keine Kosten).
 >
 > **Noch nicht abschließend geklärt und deshalb auf der Seite bewusst offen benannt:**
 > Übermittlung in Drittländer, Rechtsgrundlagen je Verarbeitung, Löschfristen, Einordnung der
@@ -582,7 +584,7 @@ Erledigtes steht in der Git-Historie. Die einzige Quelle der Wahrheit für Archi
 | Punkt | Warum |
 |---|---|
 | **Demo-Link und 15-Sekunden-GIF** | Ein aktueller produktiver Endpunkt ist nicht als gesund bestätigt; Inventar siehe `SSOT.md`. |
-| **Betreiber-Angaben in Impressum/Datenschutz** | Name und Anschrift kann nur der Betreiber liefern (siehe Abschnitt 4). |
+| **Betreiber-Angaben in Impressum/Datenschutz** | Kommen als Secret in den Deploy (siehe Abschnitt 4), nie ins Repo. |
 | **Drittlandtransfer, Rechtsgrundlagen, Löschfristen** | Rechtliche Bewertung, keine Code-Angabe. Auf der Datenschutzseite steht deshalb offen, dass es fehlt — statt einer Vermutung. |
 | **Live-Prüfung mancher Angriffe** | Braucht eine laufende Umgebung: Lastversuch mit parallelen Uploads, Abruf direkt aus dem Objektspeicher. |
 

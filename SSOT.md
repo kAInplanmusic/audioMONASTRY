@@ -51,6 +51,8 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - V2 ist der einzige Produktiv-Audiopfad; V1-Code ist entfernt.
 - Main-/PA-Sound wird im Backend gerendert (Backend-Main: PCM24-Mischung, WebSocket + FLAC bzw. RawPCM, 96 kHz Standard). Der Browser-V2-Pfad ist der lokale Monitor/Cue, nicht der Master. WebRTC/Opus nur im Monitor, nie zur PA (R9).
 - Betreiberentscheidungen 2026-12-15: (1) DJ-Kanal-EQ Hi/Mid/Low je Pultkanal, immer aktiv, vor eqMONK (AGENTS.md #7). (2) Die sechs Pad-Regler je Deck bilden den Kanalzug eines DJ-Pults ab: Trim, Hi, Mid, Low, Color/Filter, FX-Send. (3) Backend-Main-Mastering ist maßgeblich (AGENTS.md #8). (4) matched-EQ-Entwurf wird Standard, wo er genauer ist. (5) Presets nur auf den 12 SSOT-Frequenzen. (6) Vast: generierende Rollen dürfen bei Bedarf nachgestartet werden; solange die App im Standby läuft, wird auf Abruf gestartet statt dauerhaft gemietet, wenn das günstiger ist – aber nur für Rollen, die in unter 30 s bereit sind; alle anderen bleiben an. **Präzisiert 2026-12-16:** alle Rollen bleiben provisioniert; eine generierende Rolle darf im Standby gestoppt gehalten werden (Instanz gestoppt, nicht gelöscht), wenn sie aus diesem Zustand in höchstens 60 s (Ziel 30–60 s) bereit ist; sonst dauerhaft an (`fleetTiering.ts`, `ON_DEMAND_MAX_READY_SECONDS = 60`). **EQ-Rampentest (2026-12-16, Agent-Entscheid auf Betreiberauftrag):** der Rampentest in `tests/backendMainProcessors.test.ts` prüft die Parameterrampe und läuft mit `design:'rbj'`; matched bleibt Standard, sein Überschwingen (≈0,019) ist Eigenschaft des Entwurfs, nicht der Rampe – keine Toleranz gelockert. (7) Unterstützte Browser: Chrome, Edge, Firefox, Safari (macOS/iPadOS) und Opera; Internet Explorer ist technisch ausgeschlossen (kein AudioWorklet, seit 2022 eingestellt) und bekommt einen Hinweis. (9) Master-Limiter standardmäßig an, Ceiling −1,0 dBFS, Main/PA und Monitor gleich (AGENTS.md #8). (8) TypeScript `strict` ist seit `5ca55767` vollständig aktiv und bleibt an; kein weiterer Stufenplan nötig.
+- Betreiberentscheidungen 2026-12-16 (aus `TODO.md` und der Übergabe übernommen): Den Vast-Schlüssel hält der Lifecycle-Worker, nie der App-Server; er mietet bei Ausfall selbst nach. Nach der Nutzung werden alle Instanzen gelöscht. Hedge-Hosts sind standardmäßig aus. Gemessen wird vom Hetzner-Messserver. vis rendert im Pod, Visuals laufen vollautomatisch ohne Bedienung (nur an/aus; kein Strobe, keine Cue-Liste). Time-Stretch: Rubber Band (GPL, privat). Asset-Tagging per Vision-Modell ist freigegeben. Guthaben 10–20 $ reichen. Hörtests, eigene Geräte und Vier-Personen-Test kommen zuletzt.
+- Toten-Mann-Schalter (2026-12-21): zweiter und letzter Halter eines Vast-Schlüssels, auf eigenem Rechner außerhalb der Flotte. Löscht nach Label-Präfix, nie bei aktiver App (Kapitel 5, 1c).
 - MIDI ist kein MONK: Einstellungen → MIDI-Runtime → Mapping → Routing → MONK/Transport/Parameter. MIDI/USB bleibt lokal beim DJ.
 - 16 Plugin-IDs + 3 Systemmodule (mastergraph/ai/perfor); die Registry ist die einzige Quelle.
 - Kein Feature gilt als erledigt, solange es nur im Zustand und nicht im hörbaren Pfad wirkt.
@@ -547,6 +549,21 @@ SSOT-Lücke zu PROD-P3-F9). Reihenfolge beim Token: der Timer bevorzugt die Date
 Ohne Token bricht der Installer mit Exit 2 und Klartext ab, **bevor** er Units
 aktiviert (ein Timer ohne Token kann strukturell nie auslösen = dieselbe
 Fehlerklasse wie der F9-Befund).
+
+### 1c. Toten-Mann-Schalter der Vast-Flotte (`scripts/vast-deadman.py`)
+
+Läuft alle 5 Minuten auf einem eigenen Rechner (`/etc/audiomonastry-deadman/deadman.env`, Modus 0600). Regeln
+stehen im Kopf des Skripts, Einrichtung in `docs/OPS_RUNBOOK.md`.
+
+| Name | Default | Bedeutung | Secret |
+|---|---|---|---|
+| `VAST_API_KEY` | – | eigener Schlüssel nur für diesen Rechner | **ja** |
+| `VAST_APP_URL` | – | App-Adresse, nur https | nein |
+| `DEADMAN_SCRAPE_TOKEN` | – | derselbe Wert wie `SCRAPE_TOKEN` der App (liest nur Betriebssignale) | **ja** |
+| `DEADMAN_GRACE_MINUTES` | `45` | Karenz ohne Kontakt; Werte unter der Kaltstartgrenze (30) werden abgelehnt | nein |
+| `DEADMAN_IDLE_MINUTES` | `30` | Leerlaufgrenze; gelöscht wird erst nach Leerlauf + Karenz | nein |
+| `DEADMAN_ALERT_URL` | – | optionaler Webhook (JSON `text`) | **ja** |
+| `DEADMAN_STATE_FILE` | `/var/lib/audiomonastry-deadman/state.json` | Zustand | nein |
 
 ### 2. Supabase (kanonisch `SB_*`)
 

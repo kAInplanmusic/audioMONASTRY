@@ -117,7 +117,7 @@ Ergebnisprotokoll: JUnit-XML + HTML-Report + Traces in `test-results/e2e-hetzner
 - **Wo der Agent (ich) dazwischentreten darf:** Log-Analyse bei roten Specs, Fix-Vorschläge,
   SSOT-Pflege — keine Server-Interaktion ohne protokollierte Befehle.
 
-## 4. Offene Punkte / Entscheidungen Betreiber
+## 4. Randbedingungen (offene Arbeit: `TODO.md` 7)
 
 1. **Kosten-Freigabe T2–T5** (5 Knoten ≈ 3–5 € für einen vollen Lauf, mit Idle-Shutdown
    darunter). LAUF NUR MIT OK.
@@ -130,8 +130,8 @@ Ergebnisprotokoll: JUnit-XML + HTML-Report + Traces in `test-results/e2e-hetzner
 
 ## 5. Definition of Done
 
-- [ ] T0–T5 grün durchgelaufen, Report im Repo
-- [ ] Alle nicht-`@ai`-Specs grün gegen die Hetzner-Instanz
-- [ ] Negativ-Suite: AI strikt off belegt (kein RunPod-Traffic)
-- [ ] Flotte gestoppt (Kosten 0), Snapshots intakt
-- [ ] SSOT aktualisiert (LIVE/PROD-Beweise)
+- T0–T5 grün durchgelaufen, Report im Repo
+- Alle nicht-`@ai`-Specs grün gegen die Hetzner-Instanz
+- Negativ-Suite: AI strikt off belegt (kein RunPod-Traffic)
+- Flotte gestoppt (Kosten 0), Snapshots intakt
+- SSOT aktualisiert (LIVE/PROD-Beweise)

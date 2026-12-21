@@ -62,7 +62,7 @@ Ergebnis: **4 von 8 Rollen bereit** (audio-brain 0-80 s, ears 13-22 s, song 70 s
 Offen bleibt der qwen3-tts-Lader (voice): der frühere `OfflineModeIsEnabled` trat diesmal nicht auf, der lokale Snapshot-Pfad scheint gewirkt zu haben (Pod-Log zeigt Laden von MOSS), ist aber nicht separat bewiesen.
 Aufgeräumt: Vast 0 Instanzen, Hetzner 0 Server/0 IPs, Snapshot 457927664 unverändert. Die 60-Minuten-Frist der Komplett-App wurde **nicht** eingehalten.
 
-## 5. Offene Punkte für „komplette App"
+## 5. Stand „komplette App" (offene Arbeit: `TODO.md` 4 und 6)
 1. DNS: neue IP nach dem Restore; Cloudflare-Tokens dieser Umgebung sind ungültig → Betreiber stellt um.
 2. I10: vis-Pod ist nicht mit der App verdrahtet (siehe Matrix).
 3. I11: Die App hält keinen `VAST_API_KEY` und steuert Vast nicht; Starten/Fortsetzen/Stoppen macht der Lifecycle-Worker, Löschen `fleet-idle-teardown.py`. Offen: Worker-Betrieb mit Key auf eigenem Knoten, Live-Nachweis.

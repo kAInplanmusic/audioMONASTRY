@@ -61,6 +61,21 @@ class ProductionFleetEnvTests(unittest.TestCase):
         self.assertIn('FLEET_ENV_MISSING:LEGAL_STREET', result.stderr)
         self.assertNotIn('Test Person', result.stderr)
 
+    def test_require_legal_rejects_placeholders_and_broken_mail_by_name_only(self):
+        for key, value in (('LEGAL_STREET', '…'), ('LEGAL_NAME', 'TODO(operator): Name'), ('LEGAL_EMAIL', 'kein-at')):
+            result, _ = self.run_env(['--require-legal'], {**COMPLETE, key: value})
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('FLEET_ENV_INVALID:' + key, result.stderr)
+            self.assertNotIn(value, result.stderr)
+
+    def test_optional_legal_fields_survive_the_json_path(self):
+        extra = {**COMPLETE, 'LEGAL_REPRESENT': 'Andere Person', 'LEGAL_SUPERVISORY': 'Behoerde'}
+        result, workdir = self.run_env(['--app-env', '--require-legal'], extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        written = (workdir / 'app.env').read_text(encoding='utf-8')
+        self.assertIn('LEGAL_REPRESENT=Andere Person', written)
+        self.assertIn('LEGAL_SUPERVISORY=Behoerde', written)
+
     def test_app_legal_mode_merges_encrypted_env_values_before_validation(self):
         with tempfile.TemporaryDirectory() as root:
             env_file = Path(root) / 'sealed.env'

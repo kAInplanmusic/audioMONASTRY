@@ -132,11 +132,11 @@ Hörtest nötig) – daran ändert der Audit nichts.
 
 ## 6. Verknüpfte Prüfpunkte (Gates)
 
-- [ ] **Gate SEC-1:** `stat -c '%a' .env .env.bak-*` liefert überall `600`
-- [ ] **Gate SEC-2:** `rg -c '^CF_API_TOKEN=.' .env*` liefert keine Treffer + Widerruf im Dashboard bestätigt
-- [ ] **Gate ARCH-1:** `npx knip` (ohne die zwei entfernten Dateien) bleibt grün
-- [ ] **Gate DOC-1:** `docs/NEXT_SESSION.md` nennt den aktuellen HEAD
-- [ ] **Gate G12 (bestehend):** `npm run verify` bleibt grün — heute für die gemessenen Teile bestätigt
+- **Gate SEC-1:** `stat -c '%a' .env .env.bak-*` liefert überall `600`
+- **Gate SEC-2:** `rg -c '^CF_API_TOKEN=.' .env*` liefert keine Treffer + Widerruf im Dashboard bestätigt
+- **Gate ARCH-1:** `npx knip` (ohne die zwei entfernten Dateien) bleibt grün
+- **Gate DOC-1:** `docs/NEXT_SESSION.md` nennt den aktuellen HEAD
+- **Gate G12 (bestehend):** `npm run verify` bleibt grün — heute für die gemessenen Teile bestätigt
       (tsc 0, eslint 0, vitest 2 097/2 097, boundary 0)
 
 Reproduktion der Messungen:

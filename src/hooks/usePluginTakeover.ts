@@ -56,7 +56,9 @@ export function usePluginTakeover(input: { userId: string }) {
         setOutgoing(null);
         if (outcome === 'accepted' || outcome === 'timeout' || outcome === 'holder-offline') {
           setTaken(prev => (prev.includes(plugin) ? prev : [...prev, plugin]));
-          notify(`Du hast ${plugin}MONK übernommen (${outcome}).`);
+          // `holder-offline` meldet bereits die Antwort auf die eigene Anfrage.
+          if (outcome === 'accepted') notify(`Du hast ${plugin}MONK übernommen.`);
+          else if (outcome === 'timeout') notify(`Du hast ${plugin}MONK übernommen, der Halter hat nicht geantwortet.`);
         } else if (outcome === 'denied') notify(`${plugin}MONK: Übernahme abgelehnt.`, 'error');
       }
       if (msg?.fromUserId === userId && (outcome === 'accepted' || outcome === 'timeout' || outcome === 'holder-offline')) {

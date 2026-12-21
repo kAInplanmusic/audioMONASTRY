@@ -10,6 +10,7 @@ registry credentials: AI_MODE=off for the Generalprobe.
 import json
 import os
 import base64
+import re
 import secrets
 import subprocess
 import sys
@@ -50,7 +51,7 @@ def write(path, values):
 
 
 LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGAL_EMAIL',
-              'LEGAL_PHONE', 'LEGAL_VAT_ID')
+              'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY')
 
 
 def legal_values():
@@ -64,6 +65,8 @@ def legal_values():
     return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
 
 
+PLACEHOLDER = re.compile(r'''["']?(?:…|\.{2,}|[-–—_?]+|x{2,}|n/a|tbd|todo\b.*|changeme|<[^<>]*>)["']?''', re.IGNORECASE)
+EMAIL = re.compile(r'[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+')
 REQUIRED_LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGAL_EMAIL')
 
 
@@ -71,6 +74,13 @@ def require_complete_legal(values):
     missing = [key for key in REQUIRED_LEGAL_KEYS if not str(values.get(key) or '').strip()]
     if missing:
         raise SystemExit('FLEET_ENV_MISSING:' + ','.join(missing))
+    # Dieselben Regeln wie server/legalPages.ts: Vorlagenreste und kaputte Adressen vor dem
+    # Deploy abfangen. Ausgegeben werden nur Schluesselnamen, nie Werte.
+    invalid = [key for key in REQUIRED_LEGAL_KEYS if PLACEHOLDER.fullmatch(str(values[key]).strip())]
+    if 'LEGAL_EMAIL' not in invalid and not EMAIL.fullmatch(str(values['LEGAL_EMAIL']).strip()):
+        invalid.append('LEGAL_EMAIL')
+    if invalid:
+        raise SystemExit('FLEET_ENV_INVALID:' + ','.join(invalid))
 
 
 APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3_', 'VITE_CFR2_', 'LEGAL_',

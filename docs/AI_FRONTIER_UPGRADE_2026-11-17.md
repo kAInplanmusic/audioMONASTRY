@@ -71,16 +71,18 @@ Do not assume that HF weights alone make a model executable. Models may need dif
 
 ## Required release gates
 
-- [ ] All expected checkpoint files + dependencies resolved and hashed.
-- [ ] Gated access/license verified where applicable.
-- [ ] R2 object upload and remote integrity verified.
-- [ ] Model runtime/handler actually implemented; immutable container built.
-- [ ] Role-specific GPU inference and peak VRAM measured at realistic length and concurrency.
-- [ ] No STT or microphone user-input path enabled.
-- [ ] Six stem baseline and enhancer A/B tests on real acoustic/mixed material passed.
-- [ ] Executor commands validated for permission, effect, undo and correct failure.
-- [ ] Music Feature Bus consumers and live renderer verified without blocking AudioWorklets.
-- [ ] Golden Master, rollback, cost cap and fleet safety tests passed.
-- [ ] Only after gates: promote candidates into active model_manifest.json and pod-fleet.json.
+Reference list; the open task is tracked in `TODO.md` 7b.
+
+- All expected checkpoint files + dependencies resolved and hashed.
+- Gated access/license verified where applicable.
+- R2 object upload and remote integrity verified.
+- Model runtime/handler actually implemented; immutable container built.
+- Role-specific GPU inference and peak VRAM measured at realistic length and concurrency.
+- No STT or microphone user-input path enabled.
+- Six stem baseline and enhancer A/B tests on real acoustic/mixed material passed.
+- Executor commands validated for permission, effect, undo and correct failure.
+- Music Feature Bus consumers and live renderer verified without blocking AudioWorklets.
+- Golden Master, rollback, cost cap and fleet safety tests passed.
+- Only after gates: promote candidates into active model_manifest.json and pod-fleet.json.
 
 No GPU provisioning, R2 production overwrites, automatic promotion or live deployment are authorized by this document.

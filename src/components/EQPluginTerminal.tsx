@@ -723,7 +723,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
             </select>
           )}
         </div>
-        <div className="am-eqrow" role="group" aria-label="Kanalmodus des Bands">
+        <div className="am-eqrow am-eqch" role="group" aria-label="Kanalmodus des Bands">
           {EQ_CHANNEL_MODES.map((m) => (
             <button key={m} type="button" className={`am-btn${selChannel === m ? ' am-on' : ''}`} aria-pressed={selChannel === m}
               disabled={shapeOff} title={`${CHANNEL_TITLE[m]} (nur Halter)`} onClick={() => handleChannelChange(sel, m)}>

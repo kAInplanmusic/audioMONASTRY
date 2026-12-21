@@ -72,17 +72,37 @@ Basis-Images): `DEPLOY_REMOTE_BUILD=0 bash scripts/hetzner/bring-up-fleet.sh --y
 Rollback-Tag, Medien-Overlay und Build-Stempel sind in beiden Wegen identisch
 (details: `docs/HETZNER_DEPLOY.md`, Abschnitt „Deploy-Wege“).
 
+## Toten-Mann-Schalter der Vast-Flotte
+
+`scripts/vast-deadman.py` löscht alle Instanzen mit dem Präfix `audiomonastry-vast-`, wenn die App 45 Minuten nicht
+erreichbar ist oder nach dem Leerlauf der normale Abbau ausbleibt. Bei aktiver App löscht er nie. Er braucht einen
+eigenen Rechner: kein Flotten-Knoten, nicht der Knoten des Lifecycle-Workers, und bei Hetzner **ohne** das Label
+`app=audiomonastry` (sonst löscht ihn der Flottenabbau mit).
+
+```bash
+git clone --depth 1 https://github.com/kAInplanmusic/audiomonastry /opt/audiomonastry-deadman
+sudo install -d -m 700 /etc/audiomonastry-deadman
+sudo nano /etc/audiomonastry-deadman/deadman.env   # VAST_API_KEY=…  VAST_APP_URL=https://audiomonastry.de  DEADMAN_SCRAPE_TOKEN=…
+sudo bash /opt/audiomonastry-deadman/scripts/hetzner/install-vast-deadman.sh
+journalctl -u audiomonastry-vast-deadman -n 20     # „0 Instanzen, nichts zu tun“ = Zugang funktioniert
+```
+
+Exit 3 (Inventar oder Zustand nicht lesbar) und 4 (Löschen nicht bestätigt) erscheinen als fehlgeschlagene Unit und,
+falls `DEADMAN_ALERT_URL` gesetzt ist, als Alarm. Dann sofort in der Vast-Konsole nachsehen. Der Schalter selbst wird
+nicht überwacht: nach jeder Änderung `systemctl list-timers audiomonastry-vast-deadman.timer` prüfen.
+Vor geplanten Arbeiten an der App bei laufender Flotte `sudo systemctl stop audiomonastry-vast-deadman.timer`, danach wieder starten.
+
 ## 4. Supabase
 - Migrationen live: `npm run supabase:apply`
 - RLS: anon = lesen, service_role = schreiben (Migration 006).
 - Keys: `SUPABASE_PAT` für Management-API, nie in den Client bauen.
 
 ## 5. Rotations-Checkliste (Sicherheit)
-- [ ] HF_TOKEN rotiert
-- [ ] `npm audit` 0 Vulnerabilities
-- [ ] `git log --all -S` zeigt keine Secrets
-- [ ] Workflow-Actions auf Commit-SHAs (AUD-2609-1)
-- [ ] Nightly-CI-Lauf auf GitHub bestätigt
+- HF_TOKEN rotiert
+- `npm audit` 0 Vulnerabilities
+- `git log --all -S` zeigt keine Secrets
+- Workflow-Actions auf Commit-SHAs (AUD-2609-1)
+- Nightly-CI-Lauf auf GitHub bestätigt
 
 ## 6. Rotations-Drill (2026-09-14, lokal ausgeführt)
 
@@ -296,7 +316,7 @@ SCRAPE_TOKEN=... ALERT_WEBHOOK_TOKEN=... CRITICAL_WEBHOOK=http://host.docker.int
   `AudiomonastrySloLatencyBreach`. Vorher gab es nur einen Mittelwert-Gauge – der
   verdeckt genau den langen Schwanz, den ein Latenz-SLO messen soll.
 
-**Noch offen (bewusst):** `fleetMaxEurPerHour`-Alarm feuert auf die kumulierte
+**Grenze des Nachweises (offen in `TODO.md` 7b):** `fleetMaxEurPerHour`-Alarm feuert auf die kumulierte
 Kostenserie (`increase(...[1h]) > 10`) – er ist konfiguriert, aber nicht
 kuenstlich ausgeloest (Kosten lassen sich nicht serioes simulieren, ohne echte
 Provider-Calls zu bezahlen). Node-/cadvisor-Alarme brauchen die beiden
@@ -689,7 +709,7 @@ Ein Stream, der nach 15 s endet und dann stehen bleibt, war der erste-Frame-Time
 
 **Was noch offen bleibt (Betreiber, nicht Repo):** der Live-Beweis Ghostuser 5/6
 gegen die echte Flotte (Studio → PA + Beamer) mit zwei Geräten und frischer
-Session; siehe `VISUAL-P1-001` im Mastertodo.
+Session; siehe `TODO.md` 7b.
 
 ## Sprach-Kette: Text-Normalisierung vor der Synthese (VOICE-P1-001)
 
