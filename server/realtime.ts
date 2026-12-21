@@ -699,6 +699,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             ack?.({ ok: true, record });
           } else if (data?.action === 'validate') {
             ack?.({ ok: sessionRuntime.delegations.valid({ pluginId, generationId: data.generationId }, actor, data.target) });
+          } else if (data?.action === 'hand-back') {
+            ack?.({ ok: sessionRuntime.delegations.handBack({ pluginId, generationId: String(data.generationId ?? '') }, actor) });
           } else if (data?.action === 'revoke') {
             const current = sessionRuntime.delegations.get(pluginId);
             if (!current || current.delegatedBy !== actor || current.generationId !== data.generationId) { ack?.({ ok: false }); return; }

@@ -104,12 +104,6 @@
 .am-lk.am-red{stroke:var(--u)}
 .am-who{font-size:12px;color:var(--dm);display:inline-flex;gap:5px;align-items:center}
 .am-vb{font:500 10px var(--f-mono);color:var(--dm);border:1px solid var(--ln);border-radius:5px;padding:1px 5px;white-space:nowrap}
-.am-pw{min-width:70px;height:32px;padding:0 12px;border-radius:999px;border:1.5px solid var(--dm2);background:none;color:var(--dm);display:inline-flex;gap:6px;align-items:center;justify-content:center;font:700 11px var(--f-disp);letter-spacing:.08em;flex:none}
-.am-pw svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
-.am-pw.am-ai{border-color:var(--c);color:var(--c)}
-.am-pw.am-on{background:var(--c);border-color:var(--c);color:#06101c}
-.am-pw.am-run{animation:glow 1.6s ease-in-out infinite}
-.am-pw.am-tk{border-color:var(--u);color:var(--u);opacity:.85}
 @keyframes glow{0%,100%{box-shadow:0 0 4px var(--c)}50%{box-shadow:0 0 16px 3px var(--c)}}
 .am-smeter{display:flex;gap:2px;height:28px;flex:none}
 .am-smeter .am-vm{width:5px}
@@ -393,7 +387,7 @@
 @media (max-width:1100px){.am-aig{grid-template-columns:1fr 1fr}.am-prf{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media (max-width:600px){.am-aig{grid-template-columns:1fr}.am-prf{grid-template-columns:repeat(2,minmax(0,1fr))}.am-sum,.am-mini{padding-left:12px}}
 
-@media (prefers-reduced-motion:reduce){.am-pw.am-run,.am-pp .am-play.am-on,.am-recb.am-on i{animation:none}}
+@media (prefers-reduced-motion:reduce){.am-chips3 .am-run,.am-pp .am-play.am-on,.am-recb.am-on i{animation:none}}
 @media (max-width:560px){.am-rail{flex-direction:row;flex-wrap:wrap;width:100%;justify-content:center}.am-mcol{width:100%;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center}.am-jog{width:170px;height:170px}.am-brand img{width:44px;height:44px}.am-brand b{font-size:16px}.am-brand small{display:none}.am-users .am-hint{display:none}.am-ic{height:42px;font-size:9px}.am-ic svg{width:17px;height:17px}.am-cs{width:calc((100vw - 84px) / 4);min-width:72px}.am-cs .am-kn.am-s{width:34px}.am-cs .am-kn.am-s svg{width:26px;height:26px}.am-deck{width:100%}.am-rsec{min-width:0;flex-basis:100%}.am-chans{max-width:100%;overflow-x:auto}.am-macros{flex-direction:row}.am-rsec .am-unit:first-child{overflow-x:auto}.am-pads{grid-template-columns:repeat(4,44px)}.am-pad{width:44px;height:44px}}
 @media (max-width:760px){.am-smart{grid-template-columns:1fr!important;justify-items:center}.am-xy{width:100%}}
 .am{background:radial-gradient(1200px 600px at 50% -10%,#0d1a3a 0,transparent 60%),var(--bg);color:var(--tx);font:14px/1.4 var(--f-body);-webkit-font-smoothing:antialiased;min-height:100%}
@@ -711,3 +705,20 @@
 .am-toast{margin:0;padding:10px 14px;background:var(--pn3);border:1px solid var(--cue);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.6);color:var(--tx);font-size:13px}
 .am-toast-error{border-color:var(--hot);background:#2a0f18;color:#ffd5d5}
 .am-toast-mode{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:61;max-width:min(560px,calc(100vw - 32px))}
+
+/* ---- Größere Bedienflächen (Betreiber 2026-12-21): eine Kopie für PC, Tablet und Handy ---- */
+.am-sh{min-height:56px;padding:7px 12px}
+.am-chips3{gap:5px}
+.am-chips3 :is(span,button){min-width:56px;min-height:40px;font-size:14px;border-radius:8px}
+.am-chips3 .am-run{animation:glow 1.6s ease-in-out infinite}
+.am-sh .am-tg.am-sync{min-height:40px;padding:0 16px;font-size:12px}
+.am-tp button{width:44px;height:40px;font-size:15px}
+.am-fold{width:44px;height:40px}
+.am-sh .am-nm .am-btn,.am-sh .am-nm .am-sel{min-height:40px}
+.am-stools{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;padding:8px 12px 0}
+.am-stools .am-tool{height:36px;min-width:40px}
+.am-stools :is(.am-undo-btn,.am-redo-btn){min-height:32px}
+.am-aihist{padding:0 16px 10px;font-size:12px;color:var(--dm)}
+.am-aihist summary{cursor:pointer;padding:6px 0;color:var(--tx)}
+.am-aihist ul{margin:0 0 8px;padding:0;list-style:none;display:grid;gap:4px;max-height:160px;overflow:auto}
+.am-aihist b{color:var(--tx);font-weight:600}

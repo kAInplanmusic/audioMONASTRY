@@ -187,8 +187,7 @@ export const EffectRack = React.memo(function EffectRack({ fxLock = false }: { f
           />
         </div>
         <p className="am-hint" style={{ marginTop: 8 }}>
-          Alle vier Werte gehen über <code>setEffectParams</code> in den V2-Live-Pfad
-          (<code>setMasterFx</code>) und sind damit auf dem Main hörbar.
+          Diese vier Regler wirken direkt auf den Main.
         </p>
       </AmCard>
 

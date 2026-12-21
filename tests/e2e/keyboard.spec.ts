@@ -95,21 +95,20 @@ test.describe('Keyboard-Hotkeys (P1-6): Space, Ctrl/Cmd+1..9, Eingabefelder', ()
     await expect(dropNav).not.toHaveAttribute('aria-current', /.+/);
   });
 
-  test('UI2-P3-003: Modus-Button ist per Tastatur bedienbar (Enter: OFF → ON → AI → OFF)', async ({ page }) => {
+  test('UI2-P3-003: Aus/An/KI sind per Tastatur bedienbar (Enter)', async ({ page }) => {
     await page.goto('/');
     await entryButton(page).click();
     await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 20_000 });
 
     const eq = rackRow(page, 'eq');
-    const button = modeButton(page, 'eqMONK');
     await expect(eq).toHaveAttribute('data-plugin-mode', 'OFF');
-    for (const expected of ['ON', 'AI', 'OFF']) {
-      await button.focus();
+    for (const [choice, expected] of [['An', 'ON'], ['KI-gesteuert', 'AI'], ['Aus', 'OFF']] as const) {
+      await modeButton(page, 'eqMONK', choice).focus();
       await page.keyboard.press('Enter');
       await expect(eq).toHaveAttribute('data-plugin-mode', expected);
     }
-    // Zustand steht als Text am Button, nicht nur als Farbe.
-    await expect(button).toHaveText(/Aus/);
+    // Zustand ist auch ohne Farbe erkennbar.
+    await expect(modeButton(page, 'eqMONK', 'Aus')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('Hotkeys brechen Eingabefelder nicht (Space tippt Leerzeichen, Ctrl+1 togglet ohne die Eingabe zu verändern)', async ({ page }) => {

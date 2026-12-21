@@ -309,7 +309,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 - [ ] **[A] Server akzeptiert NaN/Infinity in Plugin-Settings (werden zu null).** `src/core/session/authoritativeSession.ts:419-434`: `JSON.stringify({gain: NaN})` → `{"gain": null}`. Nach `JSON.parse` prüfen: `Object.values(parsed).every(v => typeof v !== 'number' || Number.isFinite(v))` → sonst `reason: 'invalid'`.
 - [ ] **[A] Master-Out-Adresse kapierbar (DoS durch erstes Gerät).** `server/realtime.ts:598-608`: Angreifer verbindet als `master-out` vor echtem PA → Server weist PA mit `output-busy` ab. Kein Timeout, keine Revalidierung. Heartbeat für `master-out`/`visual-out` (Lease + TTL, z. B. 30s). Fehlt Heartbeat → Adresse frei.
 - [ ] **[A] Cookie: Secure fehlt im Dev-Modus, CSRF nur SameSite=Lax.** `server/studioLogin.ts:113-115,154-182`: Dev-Cookie ohne `Secure`. `/login` POST hat kein CSRF-Token. Dev-Cookie `Secure` setzen (lokal HTTPS via mkcert) ODER Doku "Dev-Modus nur hinter HTTPS". CSRF-Token (Double-Submit Cookie) für `/login`.
-- [ ] **[A] KI-Delegation Widerruf während await → Modus auf OFF statt PRO.** `server/pluginDelegation.ts:41-50,58-60`: `revoke()` setzt Modus auf `OFF`. Halter muss Plugin manuell auf `PRO` setzen. `revoke()` prüfen: wenn Halter noch `lockOwner` → Modus auf `PRO` lassen.
 - [ ] **[A] Gesture begin ohne end verfällt erst bei nächster Geste (30s lazy).** `server/pluginUndoHistory.ts:70-82,84-93`: Idle-Check auch im `record()`: wenn `activeGesture` false wegen Timeout → `gestures.delete(pluginId)` und `seal(pluginId)` proaktiv.
 - [ ] **[A] Undo nach Halterwechsel kann Vorgänger-Änderungen löschen.** `server/pluginUndoHistory.ts` (History pro Plugin, nicht pro Nutzer), `server/realtime.ts:1214-1242` (prüft nur `lockOwner` ODER `delegation`). User B kann User A's Arbeit per Undo löschen. Optional: Undo nur eigene Steps (`step.userId === currentUserId`), Doku reicht.
 - [ ] **[A] __proto__/constructor Keys in Settings gespeichert (Noise).** `src/core/session/authoritativeSession.ts:419-434`: `JSON.stringify` serialisiert Key, `JSON.parse` erzeugt `{"__proto__": {...}}`. Nach Parse: `delete parsed.__proto__; delete parsed.constructor;` (shallow & deep für nested).
@@ -325,6 +324,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 
 
+- [ ] **[A] Zwei veraltete Browser-Tests** (schon vor dem Rack-Umbau rot, nicht in der CI): `startState.spec.ts` sucht den Text „OFF“ statt „Aus“, `keyboard.spec.ts` (Strg+1) erwartet bei `aria-current` den Halter statt der gewählten Ansicht.
 - [ ] **[A] Wackeltest `tests/fleetWake.test.ts`** („fails cleanly after the ready timeout“): 400-ms-Fenster, am 2026-12-21 einmal rot im Gesamtlauf unter Last, einzeln 3/3 grün. Mit gesteuerter Uhr statt Echtzeit prüfen.
 - [ ] **[A] VERIFY_MATRIX.md nennt nicht existierende Workflows.** `docs/VERIFY_MATRIX.md` Tabelle A/B: `build.yml`, `audioflow.yml`, `ai.yml` für gitleaks, Bundle-Budget, check:memo, Compose-Validierung, Firebase-Importverbot — **alle drei fehlen**. `grep gitleaks .github/workflows/` → keine Treffer. Entweder Workflows anlegen oder Matrix bereinigen.
 - [ ] **[A] gitleaks in keinem Workflow.** Secret-Scan fehlt komplett. `gitleaks-action` in `ci.yml` (PR + push main) und `nightly.yml` einbauen.
@@ -368,22 +368,15 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 ## 9. Offene Entscheidungen für den Betreiber
 
-Offen sind der Release-Umfang (7b) und die Design-Vorlage (9a). Getroffene Entscheidungen stehen in `SSOT.md` Kapitel 2.
+Offen ist der Release-Umfang (7b). Getroffene Entscheidungen stehen in `SSOT.md` Kapitel 2.
 
-### 9a. Rack-Design (Design-Prüfung 2026-12-21)
+### 9a. Rack-Design
 
-Die objektiven Mängel sind behoben. Diese Punkte ändern Gewohntes oder widersprechen einer Regel und brauchen deine Wahl:
+U1 bis U9 hat der Betreiber am 2026-12-21 entschieden, sie sind umgesetzt (Regeln in `AGENTS.md` 2.2 und `docs/UI_SPEC.md`).
 
-- [ ] **[B] U1 DJ-Übernahme:** `AGENTS.md` 2.2 und `docs/UI_SPEC.md` sagen „keine Anfrage, keine Übernahme“, der Code (R17) erlaubt dem Mixer-Halter die Übernahme nach 5 s. Regel anpassen oder Funktion entfernen.
-- [ ] **[B] U2 Nach KI-Abbruch:** Plugin auf Aus (heute, möglicher Klangsprung) oder letzter Stand läuft ohne Halter weiter.
-- [ ] **[B] U3 Streifen entrümpeln:** Undo/Redo, Automation, Export/Import und Zwischenablage nur aufgeklappt zeigen. Ruhiger und auf dem Tablet einzeilig, dafür ein Klick mehr.
-- [ ] **[B] U4 „Vorbild: …“** aus dem Streifen in den Tooltip.
-- [ ] **[B] U5 Größere Bedienflächen für Tablet/Handy:** in der gemeinsamen Kopie heißt das höhere Zeilen auch am PC.
-- [ ] **[B] U6 Modus-Knopf rechts:** zeigt den Zustand, schaltet aber weiter (Tipp auf „An“ startet die KI). „An ›“ schreiben, entfernen oder lassen.
-- [ ] **[B] U7 KI-Verlauf** („MOA VERLAUF“, „CLEAR“) einklappbar in aiMONK und deutsch.
-- [ ] **[B] U8 Entwicklertexte** in effectMONK/songMONK durch kurze Sätze ersetzen, Rohnamen im Undo-Knopf („gains, qs …“) übersetzen.
-- [ ] **[B] U9 Farbe Nutzer 4:** Code und Entwurf `#a3e635` (grün), `docs/UI_SPEC.md` `#f1f5f9` (weiß).
-- [ ] **[B] U10 Leere Flächen** in EQ- und Effekt-Karten verkleinern.
+- [ ] **[A] U10 Leere Flächen** in EQ- und Effekt-Karten verkleinern (Betreiber: später).
+- [ ] **[B] U5 am Gerät prüfen:** Bedienflächen im Streifen auf echtem Tablet und Handy antippen; auf dem Handy bleibt die verkleinerte Kopie trotz 40 px klein.
+
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
 
 ## 9b. Zurückgestellt bis alles andere erledigt ist (Betreiber 2026-12-16)

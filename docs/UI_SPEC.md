@@ -185,7 +185,7 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 
 - Der Streifen bietet die drei Auswahlknöpfe **Aus / An / KI**. Der zusätzliche Modus-Knopf und Ctrl/Cmd+Ziffer durchlaufen Aus → An → KI → Aus.
 - Lock-Bestätigung ist kein vierter Betriebsmodus. Neue Aktivierung erfolgt erst nach serverseitiger Bestätigung; Ablehnung/Timeout lässt das Plugin unverändert.
-- Fremde Plugins bleiben gesperrt, ohne Anfragen oder Übernahme. Keine Mindest-/Höchstzahl pro Nutzer.
+- Fremde Plugins bleiben gesperrt. Nur der mixerMONK-Halter (DJ) darf eine Übernahme anfragen; der Halter kann ablehnen, ohne Antwort übernimmt der DJ nach 5 s (Betreiber 2026-12-21). Keine Mindest-/Höchstzahl pro Nutzer.
 - Nur der Halter sieht die Bedienfläche. Er kann seine Ansicht zuklappen; KI-Steuerung bleibt bei autorisiertem Halter gemountet. Andere Browser starten keine zweite Steuerung.
 - mixerMONK behält die bestehende Sonderregel: immer aktiv, genau ein serverseitiger Halter, nur explizite Übergabe; Main und Clock werden durch diese UI-Korrektur nicht abschaltbar.
 - **aiMONK ist für jeden Nutzer ein festes, dauerhaft offenes Modul unten nach dem Rack. Kein Betriebsmodus, kein An-/Aus-/PRO-Schalter, kein Zuklappen oder Schließen.** Betreiberpräzisierung 2026-11-13: nur ein Text-Eingabefeld; Enter sendet die Anforderung ausdrücklich ab. Keine Transport-/Agent-Schalter und keine periodische aiMONK-Automatik. Dauerhaft sichtbar bedeutet nicht dauerhaft aktiv; keine KI-Ausführung durch Öffnen, Tippen oder Warten.
@@ -201,9 +201,11 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 
 - Hintergrund `#080c14` · Fläche `#101826` · Linie `#1e2a40` · Text `#d9e2f2` · gedämpft `#6f7f9d`
 - Modulfarbe: `hsl(i * 22.5 + 11, 72%, 64%)`, i = Position in der Kopfreihenfolge (mixer = 0).
-- Nutzerfarben: `#4cc9f0`, `#ffb703`, `#e879f9`, `#f1f5f9`
+- Nutzerfarben: `#4cc9f0`, `#ffb703`, `#e879f9`, `#a3e635`
 - Nummer und Farbe vergibt der Server je Platz; sie bleiben für die Session fest (`src/core/session/sessionSlots.ts`).
-- KI ohne Halter zeigt „KI für Nutzer n“ (wer sie freigegeben hat), nie „frei“. Bricht die KI ab, erscheint eine Meldung.
+- KI ohne Halter zeigt „KI für Nutzer n“ (wer sie freigegeben hat), nie „frei“. Bricht die KI ab, läuft das Plugin mit dem letzten Stand weiter und geht an den zurück, der es freigegeben hat; eine Meldung sagt das.
+- Eingeklappter Streifen: Name (Vorbild nur im Tooltip), Aus/An/KI, Halter, SYNC, ▶/■, Pegel, Pfeil. Zwischenablage, Undo/Redo, Automation und Preset-Datei stehen nur aufgeklappt.
+- Bedienflächen im Streifen mindestens 40 px hoch. Der KI-Verlauf liegt zugeklappt im aiMONK.
 - Schein frei `rgba(61,220,132,.30)` · Schein gesperrt `rgba(170,22,34,.55)`
 
 ## Transport und Autoload (mixerMONK) — umgesetzt 2026-10-05

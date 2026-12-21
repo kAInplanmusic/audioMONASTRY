@@ -60,6 +60,24 @@ export class PluginDelegationAuthority {
     });
     this.changed(pluginId, reason); return true;
   }
+  /**
+   * KI-Fehler (Betreiber 2026-12-21): das Plugin bleibt mit seinem letzten Stand an und geht an
+   * den zurück, der es der KI gegeben hat. So springt der Klang nicht und niemand läuft ohne Halter.
+   */
+  handBack(proof: Pick<PluginDelegation, 'pluginId' | 'generationId'>, actorId: string, now = Date.now()): boolean {
+    const { pluginId } = proof;
+    if (!this.valid(proof, actorId, pluginId, now)) return false;
+    const session = this.session();
+    if (!session.acquireLock(pluginId, actorId, now).ok) return false;
+    this.records.delete(pluginId);
+    const applied = session.applyEvent({ id: randomUUID(), type: 'plugin-state', senderUserId: actorId, pluginId, state: 'PRO' }, now);
+    if (!applied.accepted) {
+      session.applyEvent({ id: randomUUID(), type: 'plugin-state', senderUserId: actorId, pluginId, state: 'OFF' }, now);
+      session.releaseLock(pluginId, actorId, now);
+    }
+    this.changed(pluginId, 'handed-back');
+    return applied.accepted;
+  }
   revokeUser(actorId: string): void { for (const record of [...this.records.values()]) if (record.delegatedBy === actorId) this.revoke(record.pluginId, 'actor-left'); }
   clear(): void { for (const id of [...this.records.keys()]) this.revoke(id, 'session-ended'); }
 }

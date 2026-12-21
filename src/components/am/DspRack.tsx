@@ -172,8 +172,7 @@ export const DspRack = React.memo(function DspRack() {
           })}
         </div>
         <p className="am-hint" style={{ marginTop: 8 }}>
-          Nur diese vier Stufen existieren im V2-Master-Pfad. Gate und Tilt-EQ sind entfernt
-          (Gate: kein Knoten im Pfad · Tilt: liegt im masterMONK).
+          Den Tilt-EQ findest du im masterMONK.
         </p>
       </AmCard>
 
@@ -227,7 +226,7 @@ export const DspRack = React.memo(function DspRack() {
                 <AmKnob size="s" value={state.compMakeup} min={0} max={24} def={0} unit="db" label="Makeup" title="Makeup-Gain" onChange={(v) => patch({ compMakeup: v })} disabled={!state.compOn} />
               </div>
               <p className="am-hint" style={{ marginTop: 8 }}>
-                Attack/Release/Knee gibt es im V2-Master-Pfad nicht — sie waren hier Attrappen und sind entfernt.
+                Attack, Release und Knee sind fest eingestellt.
               </p>
             </>
           )}

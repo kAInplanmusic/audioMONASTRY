@@ -1,0 +1,14 @@
+/** KI-Fehler für die Oberfläche: ein kurzer Satz statt Rohantwort; Details bleiben im Serverlog. */
+export function friendlyAiError(raw: string): string {
+  const text = raw.replace(/^Fehler:\s*/i, '');
+  if (/Preis für Pod|VAST_POD_EUR_PER_HOUR/.test(text)) return 'KI startet nicht: Für diese Rolle ist kein Stundenpreis hinterlegt.';
+  if (/AI_MAX_AI_EUR_PER_HOUR|AI-Budget/.test(text)) return 'KI startet nicht: Das Stundenbudget wäre überschritten.';
+  if (/VAST_POD_URL|VAST_|nicht konfiguriert|NO_PROVIDER/.test(text)) return 'KI-Server für diese Aufgabe ist nicht gestartet.';
+  if (/AI_DISABLED/.test(text)) return 'KI ist ausgeschaltet.';
+  const status = /HTTP (\d{3})/.exec(text)?.[1];
+  if (status === '401' || status === '403') return `KI-Dienst hat den Zugriff abgelehnt (${status}).`;
+  if (status === '429') return 'KI-Dienst ist ausgelastet, bitte gleich noch einmal versuchen.';
+  if (status && Number(status) >= 500) return `KI-Dienst antwortet nicht (${status}).`;
+  if (/timeout|aborted/i.test(text)) return 'KI-Dienst hat nicht rechtzeitig geantwortet.';
+  return text.split('{')[0].trim().slice(0, 140) || 'KI-Fehler ohne Beschreibung.';
+}

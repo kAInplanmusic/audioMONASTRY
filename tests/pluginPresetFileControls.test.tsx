@@ -120,7 +120,7 @@ describe('PluginPresetFileControls', () => {
 describe('RackRow – gemeinsamer Plugin-Streifen bekommt die Preset-Knöpfe', () => {
   const baseProps = {
     id: 'eq', name: 'eqMONK', short: 'EQ', icon: () => null, mode: 'ON' as const,
-    ownerLabel: 'U1', panelOpen: true, onCycle: () => undefined,
+    ownerLabel: 'U1', panelOpen: true,
   };
 
   it('Halter sieht Export/Import, andere nicht', async () => {
