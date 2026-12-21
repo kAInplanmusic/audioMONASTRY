@@ -245,7 +245,7 @@ function AppComponent() {
   }, []);
   useEffect(() => {
     if (!modeNotice) return;
-    const t = window.setTimeout(() => setModeNotice(''), 3800);
+    const t = window.setTimeout(() => setModeNotice(''), 6000);
     return () => window.clearTimeout(t);
   }, [modeNotice]);
 
@@ -423,7 +423,7 @@ function AppComponent() {
     webRTCManager.onSessionUpdate = info => {
       setSessionMembers(info.members.length);
       setSessionPeers(info.members.map(m => ({socketId:m.socketId,userId:m.userId})));
-      setSessionPeople(webRTCManager.userId, info.members.map(m => m.userId));
+      setSessionPeople(webRTCManager.userId, info.members.map(m => m.userId), info.slots);
       setSessionFull(info.full);
     };
     return () => { webRTCManager.onSessionUpdate = () => {}; };
@@ -913,7 +913,7 @@ function AppComponent() {
           </div>
         )}
         {modeNotice && (
-          <p role="status" aria-live="polite" className="rounded-lg border border-red-400/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">{modeNotice}</p>
+          <p role="status" aria-live="polite" className="am-toast am-toast-error am-toast-mode">{modeNotice}</p>
         )}
         {RACK_ORDER.map((id, index) => {
           const plugin = getPluginRegistry().find(p => p.id === id);
@@ -953,6 +953,8 @@ function AppComponent() {
               icon={plugin.icon}
               mode={mode}
               ownerLabel={ownerLabel}
+              delegateLabel={mode === 'AI' && !owner && delegations[id] ? personLabel(delegations[id].delegatedBy, people) : null}
+              delegateColor={personColor(delegations[id]?.delegatedBy, people)}
               ownerColor={personColor(owner, people)}
               ownedByMe={ownedByMe}
               lockedByOther={lockedByOther}
@@ -975,10 +977,10 @@ function AppComponent() {
                 disabled: !ownedByMe,
                 onToggle: () => { if (ownedByMe) setPluginSync(id, !isPluginSynced(id)); },
               } : undefined}
-              headerExtra={wdBadge || (mainHolder && !ownedByMe) || (ownedByMe && takeover.taken.includes(id)) || (id === 'mixer' && ownedByMe) ? (
+              headerExtra={wdBadge || (mainHolder && lockedByOther) || (ownedByMe && takeover.taken.includes(id)) || (id === 'mixer' && ownedByMe) ? (
                 <>
                   {wdBadge}
-                  {mainHolder && !ownedByMe && id !== 'mixer' && (
+                  {mainHolder && lockedByOther && id !== 'mixer' && (
                     <button type="button" className="am-btn" data-takeover-request={id}
                       disabled={takeover.outgoing?.pluginId === id}
                       onClick={() => { void takeover.request(id); }}>
@@ -1030,7 +1032,8 @@ function AppComponent() {
               }}
             >
               {isMainProcessor(id) && (panelOpen || id === 'mixer') && <BackendMainProcessorControls pluginId={id} disabled={!ownedByMe} />}
-              <MoaAssistant pluginId={id} autoMode={delegations[id]?.delegatedBy === me && mode === 'AI'} />
+              <MoaAssistant pluginId={id} autoMode={delegations[id]?.delegatedBy === me && mode === 'AI'}
+                onFailure={() => setModeNotice(`${plugin.name}: KI abgebrochen, das Plugin ist jetzt aus. Details im KI-Verlauf unter dem Rack.`)} />
               {(panelOpen || id === 'mixer' || delegatedByMe) && <SafeModuleBoundary key={delegatedByMe ? delegations[id].generationId : 'manual'} name={plugin.name}>{renderRackContent(plugin)}</SafeModuleBoundary>}
             </RackRow>
           );
@@ -1130,7 +1133,7 @@ function AppComponent() {
           dieser Block liegt im gemeinsamen Layout-Abschluss, den alle Ansichten
           teilen (die Startseite oben hat zusätzlich einen eigenen Hinweis). Es
           sind oeffentliche Server-Seiten ohne Zugangstoken, daher neuer Tab. */}
-      <footer className="mt-10 flex items-center justify-center gap-3 text-[9px] font-mono tracking-[0.25em] uppercase text-neutral-600">
+      <footer className="mt-10 flex items-center justify-center gap-3 text-[9px] font-mono tracking-[0.25em] uppercase text-neutral-400">
         <a href="/impressum" target="_blank" rel="noopener noreferrer" className="hover:text-cyan-300 transition-colors">
           Impressum
         </a>

@@ -6,7 +6,7 @@ sind in Iteration 4 gehärtet und belegt worden (siehe Audit-Report §9.2).
 
 **Grundregel dieses Dokuments:** jede Aussage trägt einen Beleg — Datei und Zeile
 oder einen Befehl mit Ausgabe. Wo ein Beleg fehlt, steht `ANNAHME:` oder
-`TODO(verify):` — es steht nicht "erledigt".
+`Ungeprüft (TODO.md 7b):` — es steht nicht "erledigt".
 
 **Grenze der Belege:** die Flotte ist aus (0 Server). Ein echter Lastversuch
 gegen laufende Endpunkte war nicht möglich. Alle Zahlen unten stammen aus
@@ -123,7 +123,7 @@ Kommentar im Skript sagt das selbst ("Die volle 2-GB-OOM-Simulation bleibt
 bewusst offen"). Es ist also kein Beleg für Angriff 2 — nur für schleichende
 Leaks im Client.
 
-`TODO(verify):` Ein Lastversuch mit vielen parallelen Uploads (N × 32 MB) gegen
+`Ungeprüft (TODO.md 7b):` Ein Lastversuch mit vielen parallelen Uploads (N × 32 MB) gegen
 einen laufenden Dienst mit `--max-old-space-size`-Grenze und protokolliertem
 Heap-Verlauf. Ergebnis wäre: bei welchem N kippt es, und greift der Watchdog.
 
@@ -160,7 +160,7 @@ kommt nur, wenn die Antwort durch den Server läuft.
 Risiko gering. Belegt ist diese Annahme nicht: es fehlt ein Test, der eine Datei
 mit Audio-Endung und HTML-Inhalt einspeist und den Kopf beim Abruf prüft.
 
-`TODO(verify):` Abruf einer hochgeladenen Datei über den R2-Weg (nicht über den
+`Ungeprüft (TODO.md 7b):` Abruf einer hochgeladenen Datei über den R2-Weg (nicht über den
 Server) und Prüfung, ob ein `nosniff`/`Content-Disposition` gesetzt wird. Falls
 nicht, ist die Entscheidung zu treffen: fester Content-Type oder
 `Content-Disposition: attachment` erzwingen.

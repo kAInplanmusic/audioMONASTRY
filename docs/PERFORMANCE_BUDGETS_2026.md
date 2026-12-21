@@ -179,7 +179,7 @@ Skript ist und **nicht** im CI läuft.
 Berichte: `reports/worklet-cpu.json` (CPU + Deadline-Treue + Audio-Uhr-Abgleich +
 Browser-Version + Zusagen), `reports/audio-gate.json` (Pegel-Rohdaten).
 
-## 6. Offene Punkte (bewusst nicht in diesem Durchgang)
+## 6. Grenzen dieses Durchgangs
 
 - `renderCapacity`-Messung auf einer Maschine nachholen, die diese API ausliefert
   (Gesamtlast inkl. Underruns). Auf diesem Laptop nicht erreichbar: weder

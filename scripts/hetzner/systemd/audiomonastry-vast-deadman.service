@@ -1,0 +1,19 @@
+# audioMONASTRY · Toten-Mann-Schalter der Vast-Flotte (Quelle im Repo, installiert von
+# scripts/hetzner/install-vast-deadman.sh). Läuft auf einem eigenen Rechner, nie auf
+# einem Flotten-Knoten. Logik und Regeln: scripts/vast-deadman.py.
+[Unit]
+Description=audioMONASTRY Vast dead man's switch
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/audiomonastry-deadman/deadman.env
+ExecStart=/usr/bin/python3 @REPO@/scripts/vast-deadman.py --apply
+StateDirectory=audiomonastry-deadman
+StateDirectoryMode=0700
+TimeoutStartSec=20min
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes

@@ -15,16 +15,16 @@ import {
 } from '../src/core/session/mainOutGuard';
 
 describe('mainOutGuard: Plugin-Menge', () => {
-  it('mixer und master sind Main-Out-Plugins', () => {
+  it('nur mixer ist Main-Out-geschuetzt, master folgt dem eigenen Lock (R16 P4)', () => {
     expect(isMainOutPlugin('mixer')).toBe(true);
-    expect(isMainOutPlugin('master')).toBe(true);
+    expect(isMainOutPlugin('master')).toBe(false);
   });
 
   it('andere Plugins sind keine Main-Out-Plugins', () => {
     for (const id of ['eq', 'dsp', 'record', 'stem', 'song', '']) {
       expect(isMainOutPlugin(id)).toBe(false);
     }
-    expect([...MAIN_OUT_PLUGINS].sort()).toEqual(['master', 'mixer']);
+    expect([...MAIN_OUT_PLUGINS].sort()).toEqual(['mixer']);
   });
 });
 
@@ -109,9 +109,11 @@ describe('mainOutGuard: canSetModuleState (mixerMONK nie schliessen)', () => {
     }
   });
 
-  it('masterMONK bleibt schliessbar - aber nur fuer den Halter', () => {
-    expect(canSetModuleState('master', 'OFF', { isMainOutOwner: true }).allowed).toBe(true);
-    expect(canSetModuleState('master', 'OFF', { isMainOutOwner: false }).allowed).toBe(false);
+  it('masterMONK schaltet sein eigener Halter, auch ohne mixerMONK - fremde nicht', () => {
+    for (const state of ['PRO', 'OFF']) {
+      expect(canSetModuleState('master', state, { isMainOutOwner: false, lockOwner: 'u1', actorId: 'u1' }).allowed).toBe(true);
+      expect(canSetModuleState('master', state, { isMainOutOwner: true, lockOwner: 'u1', actorId: 'dj' }).allowed).toBe(false);
+    }
   });
 
   it('alle uebrigen Module sind frei, auch fuer Nicht-Halter', () => {

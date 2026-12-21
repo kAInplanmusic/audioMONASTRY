@@ -51,11 +51,11 @@ nicht betroffen und dürfen nativ implementiert werden.
 
 ## Prüf-Checkliste vor jedem Release
 
-- [ ] Kein Audiomaterial der oben gelisteten Anbieter im Repo/Image/Snapshot.
-- [ ] Keine Presets, die fremde Samples einbetten (nur Referenzen auf lokale
+- Kein Audiomaterial der oben gelisteten Anbieter im Repo/Image/Snapshot.
+- Keine Presets, die fremde Samples einbetten (nur Referenzen auf lokale
       Nutzerpfade/OPFS-Einträge).
-- [ ] Attribution für CC-BY-Quellen im Export dokumentiert.
-- [ ] Neue Fremdressourcen zuerst hier eintragen, dann verwenden.
+- Attribution für CC-BY-Quellen im Export dokumentiert.
+- Neue Fremdressourcen zuerst hier eintragen, dann verwenden.
 
 ## Gebündelte Code-Bibliotheken (Drittanbieter)
 

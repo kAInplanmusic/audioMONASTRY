@@ -1,9 +1,6 @@
 # TODO · audioMONASTRY
 
-> **Übergabe 2026-12-16:** Stand, Entscheidungen und detaillierte Anleitung zu den nächsten Schritten stehen in `docs/HANDOVER_2026-12-16.md` (nach Übernahme löschen).
-
-
-**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-20 (Nachführung nach Review-Fixes auf `arena/a5f64423-audiomonastry`). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
+**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-21 (alle verstreuten Restlisten eingezogen, siehe 7b und Quellen am Ende). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
 
 **Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
 nachdem `b1999ac` 188 offene Punkte ohne Erledigung gelöscht hatte. Jeder Punkt wurde gegen den Code
@@ -28,21 +25,9 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 1. Sofort: Fehler (P0)
 
-**Status 2026-12-20:** Die veralteten P0-Behauptungen aus dem Verify-Lauf vom 2026-12-16 und die sieben Punkte aus dem Produktionsreview wurden gegen den aktuellen Code abgeglichen. Die folgenden Code-/CI-Punkte sind behoben:
-
-- [x] Widerrufene Backend-Main-Beiträge: Ausgabe bis zur Worker-Bestätigung eines vollständigen DSP-Resets zurückhalten; Quellen-, Effekt-, EQ-, Reverb- und Limiterzustände zurücksetzen (`server/backendMainTransport.ts`, `server/backendMainProcessors.ts`; Tests `backendMainProcessors`, `backendMainTransport`).
-- [x] Main-Audio-Frame-Rollover: BMA3/BMA4 transportieren 64-Bit-Framepositionen; BMA1/BMA2 bleiben für bestehende Clients lesbar (`src/core/transport/backendMainProtocol.ts`; Protokoll-/Worker-Tests).
-- [x] Vast-Guthabenfehler: unbekannter Kontostand führt fail-closed zum Flottenabbau und verhindert weitere Anmietungen (`scripts/vast-lifecycle-worker.py`; Python-Tests).
-- [x] Vast-Teardown: alle Labels unter dem eigenen Vast-Präfix werden einschließlich Hedge-Instanzen gelöscht und in der Verifikation gezählt (`scripts/fleet-teardown.py`; Python-Tests).
-- [x] PR-CI führt jetzt die deterministischen Vast-Python-Verträge aus; nur der Browser-/Image-abhängige Render-Probe bleibt dem gepinnten Image-Workflow vorbehalten (`test:python:vast:ci`).
-- [x] `.env.example` enthält keine zuvor eingecheckten credential-artigen Werte mehr; automatischer Regressionstest `tests/envExampleSecurity.test.ts`.
-- [x] Veraltete „Verify-Lauf nicht grün“-Behauptung vom 2026-12-16 entfernt. Die damals gemeldeten Backend-Main-Reset-, Echtzeit-Audit- und Deadfiles-Gate-Befunde sind anhand der aktuellen Tests/Gates behoben; den aktiven Key-Lock-Echtzeitlauf weiterhin als zusätzliche Messung ausführen, bevor dessen Verhalten als gemessen gilt.
-- [x] npm-Audit-Fixes: Vite 7.3.8 und semver 6.3.2; `npm run security` meldet keine Schwachstellen.
-
-**Noch offen (Betreiber/externe Aktion):**
-- [ ] Live-Zugangsdaten, die früher in `.env.example` standen, beim jeweiligen Anbieter widerrufen/rotieren und betroffene Deployments aktualisieren. Das Bereinigen des Beispiels widerruft keine bereits kompromittierten Werte.
-- [ ] **[A] Impressum (Betreiberwerte/Deployment noch ausstehend):** Der Deploy-Workflow prüft jetzt vor `fleet-up`/`app-legal` `LEGAL_NAME`, `LEGAL_STREET`, `LEGAL_CITY`, `LEGAL_COUNTRY` und `LEGAL_EMAIL` und prüft nach `app-legal` die öffentliche Seite auf fehlende Pflichtangaben. Die Agent-Umgebung enthält die Pflichtwerte nicht direkt; der Workflow liest sie jetzt zusätzlich aus dem bereits verwendeten Secret `AUDIO_PROD_PROVIDER_ENV` sowie aus `legal_json`/`sealed_env`, ohne Werte in Logs auszugeben. Daher keine Adresse oder Kontaktangabe erfunden und kein Live-Deploy aus diesem Branch ausgelöst. Falls die Pflichtfelder auch im Deploy-Secret fehlen, bricht der Workflow vor dem Provisionieren/Ändern der Flotte ab; nach erfolgreichem `app-legal` muss `/impressum` die Warnung „Diese Seite ist noch unvollständig“ nicht mehr enthalten.
-- [ ] **[A] Unabhängiger Toten-Mann-Schalter für Vast-Instanzen:** separater Watchdog, der bei ausbleibendem `lastContact` nach definierter Karenz `vast-pods.py down --yes` aufruft. Das ist nicht durch die hier ergänzte Fleet-Teardown-Abdeckung ersetzt.
+- [ ] **[B] Impressum-Angaben hinterlegen:** Code und Deploy-Prüfung sind fertig, es fehlen nur die Werte. GitHub-Secret `AUDIO_PROD_LEGAL_JSON` anlegen (JSON mit `LEGAL_NAME`, `LEGAL_STREET`, `LEGAL_CITY`, `LEGAL_COUNTRY`, `LEGAL_EMAIL`, optional `LEGAL_PHONE`, `LEGAL_REPRESENT`, `LEGAL_SUPERVISORY`, `LEGAL_VAT_ID`), dann Workflow `production-deploy` mit `mode=legal-check` starten (kein Server, keine Kosten). Fehlende, leere oder Platzhalter-Werte brechen `fleet-up`/`app-legal` ab; nach `fleet-up`, `app-legal` und `app-update` prüft `scripts/production/check-impressum.py` die öffentliche Seite.
+- [ ] **[B] Rechtliche Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
+- [ ] **[B] Toten-Mann-Schalter in Betrieb nehmen:** `scripts/vast-deadman.py` samt Installer und Timer ist fertig (`tests/test_vast_deadman.py`), wirkt aber erst auf einem eigenen Rechner. Schritte in `docs/OPS_RUNBOOK.md` „Toten-Mann-Schalter der Vast-Flotte“; danach einmal live nachweisen (eine billige Instanz mit Präfix `audiomonastry-vast-`, App aus, Löschung nach der Karenz).
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -239,7 +224,7 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] V4 Feature-Schnittstelle:** ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears in `/visual/features` ankommen, ist nicht belegt.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
 - [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.
-- [x] vis-Effektliste: Betreiber 2026-12-16 – **alle 25 Effekte bleiben**.
+- Entschieden: vis-Effektliste: Betreiber 2026-12-16 – **alle 25 Effekte bleiben**.
 - [ ] **[A] V7 Melodie-Signal** (Betreiber 2026-12-16): *Seit 2026-12-16 umgesetzt:* `src/core/visual/melodyFeatures.ts` (Chroma, dominante Tonklasse, Klarheit, Melodie-Onset, Tonhöhenverlauf aus dem Analyser-Spektrum, Hauptthread), in `AudioFeatures`/`VisualFeatureBus`/Pod-Validierung/Szene, Tonklasse → Farbton, Bilder folgen der Melodie (Test `visualMelodyFeatures`, C-Dur-Tonleiter). Offen: Melody-Stem-Abgriff (`melodySource` am Bus unbelegt, alle Stems liegen auf Kanal 8); Genauigkeit bei echter Musik ungeprüft. Ursprünglich: eigenes Melodie-Feature statt Mitten/Höhen-Ersatz (`layerRoles.ts`). Aus dem Main-Mix außerhalb des Audio-Threads: Chroma (12 Tonklassen), dominante Tonhöhe/Tonklasse, Notenanschlag (Melodie-Onset), Tonhöhenverlauf; wenn vorhanden bevorzugt aus dem Melody-Stem (stemMONK). Bilder folgen der Melodie, Tonklasse → Farbton; in `AudioFeatures`, `VisualFeatureBus`, Pod-Features (`FEATURE_KEYS`) und Browser-Szene gleich.
 - [ ] **[A] V8 Funktionen nach Vorbild der Live-Visual-Programme** (Resolume, Synesthesia, TouchDesigner, VDMX, Notch; Betreiber 2026-12-16: Punkte 1–6 umsetzen). **Alles vollautomatisch nach der Musik – anfangs keine Eingabe-, Steuer- oder UI-Möglichkeit für Visuals** (nur der Visuals-an/aus-Schalter im Kopf, AGENTS.md 2.1); interessant, vielseitig, individuell. Der automatische Regisseur wählt:
   1. Parameter-Modulation je Effekt: Audio-Hüllkurve (Quelle Bass/Mitten/Höhen/Melodie/Onset, Attack/Release, Bereich) und BPM-synchrone LFOs (1/4…4 Takte).
@@ -340,10 +325,40 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 
 
+- [ ] **[A] Wackeltest `tests/fleetWake.test.ts`** („fails cleanly after the ready timeout“): 400-ms-Fenster, am 2026-12-21 einmal rot im Gesamtlauf unter Last, einzeln 3/3 grün. Mit gesteuerter Uhr statt Echtzeit prüfen.
 - [ ] **[A] VERIFY_MATRIX.md nennt nicht existierende Workflows.** `docs/VERIFY_MATRIX.md` Tabelle A/B: `build.yml`, `audioflow.yml`, `ai.yml` für gitleaks, Bundle-Budget, check:memo, Compose-Validierung, Firebase-Importverbot — **alle drei fehlen**. `grep gitleaks .github/workflows/` → keine Treffer. Entweder Workflows anlegen oder Matrix bereinigen.
 - [ ] **[A] gitleaks in keinem Workflow.** Secret-Scan fehlt komplett. `gitleaks-action` in `ci.yml` (PR + push main) und `nightly.yml` einbauen.
 - [ ] **[A] Branch-Schutz main fehlt.** `gh api repos/kAInplanmusic/audioMONASTRY/branches/main/protection` → 404. `required_status_checks` auf `ci.yml` Job `verify`, Push auf main nur via PR.
 
+
+## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)
+
+Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur die Punkte, die weder im Code erledigt noch oben schon geführt sind. Alle Nachweise gehören auf dieselbe Release-Revision.
+
+**Software (ohne GPU und Hardware)**
+- [ ] **[A] Ersatz-Flotte vollständig (AM-22):** Lauf nach `docs/VERKABELUNG_TESTAUFTRAG.md` auf der Release-Revision wiederholen: 24 Modellaufträge, Fehlerfälle B1–B7 (Preis fehlt, Rolle fehlt, Warmup, 40-s-Verzögerung, Readiness-Timeout, Async/Abbruch, Auth) und die offenen Phasen C–E samt Schnittstellen I1–I11.
+- [ ] **[A] KI-Werkzeuge gegen die Runtime abgleichen (AM-20/21):** je Werkzeug in `mcpRuntime` bis zum Handler nachvollziehen (`nlu`, `multimodal`, `image.embed`, `warmup`, TTS, ACE-Step); Preload-Listen gegen das Manifest; fehlender Rollenpreis muss Miete verhindern und in der App Rolle und Grund nennen.
+- [ ] **[A] Generierte Ergebnisse bis in Mixer und Bibliothek (AM-23):** mit Fixtures für TTS, Song, Sound und sechs Stems einschließlich Abbruch, Zeitüberschreitung, großem Upload und gekennzeichnetem DSP-Rückfall.
+- [ ] **[A] Rollenmatrix mit vier Identitäten (AM-13):** erlaubte und verweigerte Schreibvorgänge, Halterwechsel, Verlassen, Wiederkehr, Ablauf, Widerruf; minimale Snapshots für `/master-out` und `/visual-out`.
+- [ ] **[A] Alte Spatial-Presets (AM-07):** quadratische und 18er-Setups öffnen, ohne Änderung erhalten; beim Speichern als neues Club-Setup neue Kanalzahl und Zuordnung sichtbar bestätigen lassen (`src/core/spatial/roomPlanner.ts` kennt noch 18).
+- [ ] **[A] Langer Bounce (AM-10):** Spitzen-RAM und Adapterfehler bei langem Projekt messen; Bypass muss hörbar bleiben.
+- [ ] **[A] Backend-Hotspots nur nach Messung (AM-11):** FFmpeg je Block, blockweise Autorisierung, Resampler-Allokationen, JSON-Signaturen profilieren; ändern nur bei belegter Überschreitung.
+- [ ] **[A] Upload-Last (aus `SEC_BLOCK2_ATTACKS`):** viele parallele 32-MB-Uploads gegen begrenzten Heap mit protokolliertem Verlauf.
+- [ ] **[A] R2-Direktabruf (aus `SEC_BLOCK2_ATTACKS`):** Datei mit Audio-Endung und HTML-Inhalt über den R2-Weg abrufen und Kopfzeilen prüfen; falls nötig festen Content-Type oder `attachment` erzwingen.
+- [ ] **[A] Sicherheitstest der `/api/ai/*`-Routen** gegen eine laufende Instanz (aus `AI_SECURITY_GUIDE`).
+- [ ] **[A] vis-Agent kennt die Ritual-Phase nicht** (aus `VIS_RITUAL`): Schema erweitern oder bewusst weglassen; Merkmale je Quelle aus den acht Plugin-Quellen erst mit Feature-Feed.
+
+**Mit laufender Flotte (kostet Geld, nur mit Ja des Betreibers)**
+- [ ] **[A] Funktionsprobe je KI-Aufgabe** (aus der Apptest-Liste, ergänzt Phase 1 in Abschnitt 4): SongFormer/beat_this auf echten Dateien, 6-Stem (bf16 gegen fp32, Laufzeitfaktor), TTS mit Referenzstimme, MOSS-SFX samt Warmup, ACE-Step lego/extract/complete/repaint mit Kontext und Abbruch, `POST /api/voice/sing` mit Text. Je Fall Ergebnis, Latenz und Spitzen-VRAM (`scripts/collect-vram-report.py`).
+- [ ] **[A] KI aus, live belegt:** `tests/e2e/aiNegative.spec.ts` gegen die Instanz, alle Antworten `503 AI_DISABLED`, kein GPU-Verkehr.
+- [ ] **[A] Restore und Aufräumen durchspielen (AM-29):** Nutzung → 30 min Leerlauf → Snapshot verfügbar → Löschen → Wiederherstellen; dabei neuer Login in der Karenz, laufender Auftrag und fehlschlagender Snapshot.
+- [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** und die Host-Alarme (Node-Exporter, cAdvisor) einmal echt auslösen (aus `OPS_RUNBOOK`).
+- [ ] **[A] Frontier-Modelle** (`deploy/gpu/frontier-candidates.json`): Kandidaten bleiben draußen, bis Dateien und Hashes, Lizenz/Zugang, R2-Integrität, Handler, VRAM unter Last, Stem-A/B, Executor-Prüfung, Rollback und Kostenlimit belegt sind. Kein STT/Mikrofon-Weg.
+
+**Freigabe**
+- [ ] **[B] Release-Umfang festlegen (AM-14/32):** ein Koordinator oder mehrere Knoten (heute technisch nur einer freigegeben), angebotene Spatial-Formate und Geräte (32 Satelliten + 2 Subs brauchen 34 Ausgänge), aktive KI-Modelle.
+- [ ] **[A] Freigabeprüfung (AM-31):** je Plugin eine Zeile mit Revision und Beleg für alle 16, Go/No-Go mit Datum; CI, Ersatz-Flotte und Staging auf derselben Revision, geübter Rollback.
+- [ ] **[A/B] Veröffentlichen (AM-33):** Tag, Versionshinweise, Digests, Wiederherstellungspunkt; danach Smoke mit Login, Projekt laden, Stereo-Main, Zusammenarbeit, KI-Start.
 
 ## 8. Handprüfungen (nur mit Menschen oder Hardware möglich)
 
@@ -353,17 +368,22 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 9. Offene Entscheidungen für den Betreiber
 
-1. ~~Guthaben~~ entschieden 2026-12-16: 10–20 $ reichen (Flotte < 1 $/h); bei 14,72 $ vorerst nicht aufladen.
-2. ~~Hedge-Hosts~~ vom Agenten im Auftrag des Betreibers entschieden 2026-12-16: standardmäßig **aus** (eine Ersatzinstanz je Rolle verdoppelt die Kosten; bei Ausfall mietet der Worker nach). Nur wieder prüfen, wenn Phase 1 zeigt, dass eine live-kritische Rolle länger als ca. 5 min bis bereit braucht.
-3. ~~Messort~~ entschieden 2026-12-16: Hetzner-Messserver (0.6).
-4. ~~Vast-Key~~ entschieden 2026-12-16: eigener Lifecycle-Worker mietet bei Ausfall selbst nach (siehe 3.1).
-5. ~~vis~~ entschieden 2026-12-16: Renderer im Pod (V3, 3.4 verdrahten, V1 messen).
-6. ~~Asset-Tagging~~ entschieden 2026-12-16: Vision-Modell freigegeben (V6; neue Modell-ID braucht Image-Attestierung).
-7. ~~Time-Stretch~~ entschieden 2026-12-16: Rubber Band (GPL, privat zulässig, AGENTS.md 1.4).
+Offen sind der Release-Umfang (7b) und die Design-Vorlage (9a). Getroffene Entscheidungen stehen in `SSOT.md` Kapitel 2.
 
-Entschieden am 2026-12-15 (Details in `SSOT.md` Kapitel 1): DJ-Kanal-EQ, Pad-Regler, Mastering-Kette (Backend), matched-Standard, Presets auf 12 Frequenzen, Vast-Tiering, Browser, TypeScript `strict` (bereits aktiv, bleibt an), Master-Limiter −1 dBFS an (Main und Monitor).
-Entschieden am 2026-12-16: Vast-Tiering präzisiert (gestoppt halten nur bei Bereitzeit ≤ 60 s, sonst dauerhaft an); EQ-Rampentest bleibt auf RBJ (Agent-Entscheid im Auftrag des Betreibers, siehe `SSOT.md`).
+### 9a. Rack-Design (Design-Prüfung 2026-12-21)
 
+Die objektiven Mängel sind behoben. Diese Punkte ändern Gewohntes oder widersprechen einer Regel und brauchen deine Wahl:
+
+- [ ] **[B] U1 DJ-Übernahme:** `AGENTS.md` 2.2 und `docs/UI_SPEC.md` sagen „keine Anfrage, keine Übernahme“, der Code (R17) erlaubt dem Mixer-Halter die Übernahme nach 5 s. Regel anpassen oder Funktion entfernen.
+- [ ] **[B] U2 Nach KI-Abbruch:** Plugin auf Aus (heute, möglicher Klangsprung) oder letzter Stand läuft ohne Halter weiter.
+- [ ] **[B] U3 Streifen entrümpeln:** Undo/Redo, Automation, Export/Import und Zwischenablage nur aufgeklappt zeigen. Ruhiger und auf dem Tablet einzeilig, dafür ein Klick mehr.
+- [ ] **[B] U4 „Vorbild: …“** aus dem Streifen in den Tooltip.
+- [ ] **[B] U5 Größere Bedienflächen für Tablet/Handy:** in der gemeinsamen Kopie heißt das höhere Zeilen auch am PC.
+- [ ] **[B] U6 Modus-Knopf rechts:** zeigt den Zustand, schaltet aber weiter (Tipp auf „An“ startet die KI). „An ›“ schreiben, entfernen oder lassen.
+- [ ] **[B] U7 KI-Verlauf** („MOA VERLAUF“, „CLEAR“) einklappbar in aiMONK und deutsch.
+- [ ] **[B] U8 Entwicklertexte** in effectMONK/songMONK durch kurze Sätze ersetzen, Rohnamen im Undo-Knopf („gains, qs …“) übersetzen.
+- [ ] **[B] U9 Farbe Nutzer 4:** Code und Entwurf `#a3e635` (grün), `docs/UI_SPEC.md` `#f1f5f9` (weiß).
+- [ ] **[B] U10 Leere Flächen** in EQ- und Effekt-Karten verkleinern.
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
 
 ## 9b. Zurückgestellt bis alles andere erledigt ist (Betreiber 2026-12-16)
@@ -408,10 +428,14 @@ Diese Punkte standen in den alten Listen, gelten aber nicht mehr:
 - **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen; der WAN-Nachweis steht als Handprüfung in Abschnitt 8.
 - **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus 2.4 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
 
+- **RELEASE_TODO AM-01…06, 08, 09, 12, 15…19, 24, 25:** im Code erledigt oder oben an anderer Stelle geführt (Typecheck/Lint, PCM-Senken, 100 Bus-Neuaufbauten, Limiter −1 dB, Mixer-Regler samt Send/Makros/Pads, Preset-Papierkorb, Ereignisse, Scratchpad). Zugangsdaten hat der Betreiber laut eigener Angabe am 2026-12-21 getauscht.
+- **Apptest-Liste, RunPod-Zeilen** (Endpoints, Guthaben, Pod-IDs) und **ZUK-001/003/004/005:** Provider ist Vast; Piano-Roll, WASM-Knoten, Faltung und Automation sind eingebunden.
+- **spatialMONK-Ledger/-Scope/-Handoff vom 2026-11-09:** Monitor-Worklet, PCM-Bus, HRIR-Binaural und Messung sind gebaut; Reste stehen in Abschnitt 5, Sony/A2DP in 9b.
+
 ## 13. Automatische Funde (audit:deep)
 
 <!-- audit:deep --update-todo haengt neue Funde unter dieser Zeile an. -->
 
 ---
 
-**Quellen dieser Zusammenführung (gelöscht, Historie in git):** `MASTERTODOENDE.json`, `DEPLOY_TODO.md`, `VerkabelungsToDo.md`, `docs/TODO_VERDRAHTUNG.md`, `vasttodo.md`, `visualsUMSETZUNGSPLAN.md`, `podliste.md`, `docs/architecture/spatialMONK_MASTER_TODO_V4.md`, `docs/architecture/spatialMONK_VIRTUAL_BINAURAL_IMPLEMENTATION_PLAN.md`, `docs/architecture/spatialMONK_V2_IMPLEMENTATION_STATUS.md`, `docs/architecture/spatialMONK_LOCAL_INSERT_WIRING_STATUS.md`, `docs/architecture/spatialMONK_32_SOURCE_BINAURAL_BATCH_STATUS.md`, `docs/GOLDEN_MASTER_STARTUP_PLAN.md`, `docs/VAST_EIGHT_ROLE_TEST_PLAN_2026-11-11.md`, `docs/VAST_MIGRATION_STATUS_2026-11-11.md`, `docs/VIS_RENDERER_PLAN.md`, `docs/AI_FLEET_6X48_PLAN.md`, `docs/DEPLOY_FINAL_STATUS.md`, `docs/DEPLOY_STATUS_REPORT.md`, `docs/INTEGRATION_STATUS.md`, `docs/integration/INTEGRATION_PLAN.md`, `docs/R19_BOT_STATUS.md`, `docs/R19_FINAL_STATUS.md`, `docs/R19_PHASE3_STATUS.md`, `.hermes/plans/…-verify-audiomonastry-fleet.md`, offene Punkte aus dem Prüfbericht vom 2026-12-02 und die drei TODO-Kommentare im Code.
+**Quellen dieser Zusammenführung (gelöscht, Historie in git):** `MASTERTODOENDE.json`, `DEPLOY_TODO.md`, `VerkabelungsToDo.md`, `docs/TODO_VERDRAHTUNG.md`, `vasttodo.md`, `visualsUMSETZUNGSPLAN.md`, `podliste.md`, `docs/architecture/spatialMONK_MASTER_TODO_V4.md`, `docs/architecture/spatialMONK_VIRTUAL_BINAURAL_IMPLEMENTATION_PLAN.md`, `docs/architecture/spatialMONK_V2_IMPLEMENTATION_STATUS.md`, `docs/architecture/spatialMONK_LOCAL_INSERT_WIRING_STATUS.md`, `docs/architecture/spatialMONK_32_SOURCE_BINAURAL_BATCH_STATUS.md`, `docs/GOLDEN_MASTER_STARTUP_PLAN.md`, `docs/VAST_EIGHT_ROLE_TEST_PLAN_2026-11-11.md`, `docs/VAST_MIGRATION_STATUS_2026-11-11.md`, `docs/VIS_RENDERER_PLAN.md`, `docs/AI_FLEET_6X48_PLAN.md`, `docs/DEPLOY_FINAL_STATUS.md`, `docs/DEPLOY_STATUS_REPORT.md`, `docs/INTEGRATION_STATUS.md`, `docs/integration/INTEGRATION_PLAN.md`, `docs/R19_BOT_STATUS.md`, `docs/R19_FINAL_STATUS.md`, `docs/R19_PHASE3_STATUS.md`, `.hermes/plans/…-verify-audiomonastry-fleet.md`, offene Punkte aus dem Prüfbericht vom 2026-12-02 und die drei TODO-Kommentare im Code. Am 2026-12-21 zusätzlich: `RELEASE_TODO.md`, `docs/audits/mixer_audit1_idea_destroyer.md` und `docs/audits/plugin-findings-index.json` (nur Zweig `docs/release-todo-2026-11-21`, Commit `989b2640`), `docs/HANDOVER_2026-12-16.md`, `docs/APPTEST_ABHAK_LISTE.md`, `docs/architecture/spatialMONK_IMPLEMENTATION_LEDGER_2026-11-09.md`, `docs/architecture/spatialMONK_FOUR_USER_EXISTING_MONITOR_BINAURAL_SCOPE.md`, `docs/architecture/spatialMONK_MONITOR_WORKLET_INTEGRATION_HANDOFF.md`; offene Punkte aus weiteren Dokumenten verweisen seither hierher.

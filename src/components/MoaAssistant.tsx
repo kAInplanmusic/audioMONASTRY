@@ -12,17 +12,21 @@ interface MoaAssistantProps {
   onActivity?: (active: boolean) => void;
   /** Only enabled by the current holder in AUTO_AI mode. */
   autoMode?: boolean;
+  /** Planung/Ausführung fehlgeschlagen: die Freigabe ist widerrufen, das Plugin steht auf Aus. */
+  onFailure?: (pluginId: string) => void;
 }
 
 /** Existing per-plugin automation; its lifetime follows the holder's mode.
  * Planning cannot be cancelled at the provider, so late plans are discarded.
  * The existing executor cooperatively stops before subsequent commands.
  */
-export function MoaAssistant({ pluginId, onActivity, autoMode = false }: MoaAssistantProps) {
+export function MoaAssistant({ pluginId, onActivity, autoMode = false, onFailure }: MoaAssistantProps) {
   const delegations = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
   const delegation = delegations[resolveCanonicalPluginId(pluginId) ?? ''];
   const activity = useRef(onActivity);
   useEffect(() => { activity.current = onActivity; }, [onActivity]);
+  const failure = useRef(onFailure);
+  useEffect(() => { failure.current = onFailure; }, [onFailure]);
 
   useEffect(() => {
     const canonicalId = resolveCanonicalPluginId(pluginId);
@@ -66,6 +70,7 @@ export function MoaAssistant({ pluginId, onActivity, autoMode = false }: MoaAssi
         controller.abort();
         void webRTCManager.revokePluginDelegation(delegation).catch(() => {});
         if (wasCurrent) {
+          failure.current?.(canonicalId);
           const msg = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
           moaHistory.add({ pluginId, task: input, provider: 'error', results: [msg], at: Date.now() });
         }

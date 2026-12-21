@@ -34,8 +34,8 @@ Ziel: Kompromittierte HF-Tokens regelmäßig ersetzen (Empfehlung: alle 90 Tage)
 4. Altes Token im HF-Dashboard **revoken** und als Eintrag mit Datum in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`) (Feld `note` des betroffenen Tickets) dokumentieren.
 5. CI-Secret (`HF_TOKEN` in GitHub Actions) ebenfalls rotieren, falls dort hinterlegt.
 
-## Offene Punkte (vor Produktion)
+## Vor Produktion (offene Arbeit: `TODO.md` 7b)
 
-- HF-Token-Rotation dokumentiert ✅; **Rotation selbst** (Secret ersetzen) noch offen → getrackt in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)
-- Pen-Test der neuen Routen (`/api/ai/*`) → getrackt in `MASTERTODOENDE.json` (bis 2026-12-02; heute `TODO.md`)
-- [x] Lizenz-Verifikation: privat/Forschung, CC-BY-NC ok (2026-08-31)
+- HF-Token-Rotation dokumentiert ✅; **Rotation selbst** (Secret ersetzen) noch offen → geführt in `TODO.md`
+- Pen-Test der neuen Routen (`/api/ai/*`) → geführt in `TODO.md`
+- Erledigt: Lizenz-Verifikation: privat/Forschung, CC-BY-NC ok (2026-08-31)

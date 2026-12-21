@@ -23,6 +23,9 @@ interface RackRowProps {
   onModeChange?: (mode: PluginMode) => void;
   /** Anzeigename des Halters (null = frei). */
   ownerLabel: string | null;
+  /** KI läuft ohne Halter: Anzeigename dessen, der sie freigegeben hat. */
+  delegateLabel?: string | null;
+  delegateColor?: string;
   /** Farbe des Halters (Nutzer 1–4). */
   ownerColor?: string;
   ownedByMe: boolean;
@@ -93,6 +96,8 @@ export const RackRow = React.memo(function RackRow({
   mode,
   ownerLabel,
   ownerColor,
+  delegateLabel = null,
+  delegateColor,
   ownedByMe,
   lockedByOther,
   panelOpen,
@@ -130,6 +135,8 @@ export const RackRow = React.memo(function RackRow({
   const showPanel = panelOpen && expanded;
   const playing = usePluginPlaying(id, playable);
   const active = mode !== 'OFF';
+  // Ein ausgeschaltetes Plugin klingt nicht, auch wenn sein ▶-Stand gemerkt bleibt.
+  const sounding = playing && active;
   const nextHint = mode === 'OFF' ? 'An: Plugin aktivieren' : mode === 'ON' ? 'KI: Steuerung der KI überlassen' : 'Aus: deaktivieren und freigeben';
 
   const color = amColor(id);
@@ -143,7 +150,7 @@ export const RackRow = React.memo(function RackRow({
       data-plugin-mode={mode}
       data-plugin-owner={ownedByMe ? 'me' : ownerLabel ? 'other' : 'none'}
       className={`am-box am-st ${showPanel ? 'am-open' : ''} ${getPluginThemeClass(id)}`}
-      style={{ ['--c' as string]: color, ['--u' as string]: ownerColor ?? '#ffffff', ...(active ? { borderColor: `color-mix(in srgb, ${color} 55%, var(--ln2))` } : {}) }}
+      style={{ ['--c' as string]: color, ['--u' as string]: (delegateLabel ? delegateColor : ownerColor) ?? '#ffffff', ...(active ? { borderColor: `color-mix(in srgb, ${color} 55%, var(--ln2))` } : {}) }}
       aria-label={name}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes(MONK_SCRATCH_MIME)) {
@@ -190,8 +197,8 @@ export const RackRow = React.memo(function RackRow({
             ))}
           </div>
           <span className="am-who">
-            {ownerLabel ? <span className="am-udot" style={{ width: 9, height: 9 }} /> : null}
-            {ownerLabel ? (ownedByMe ? 'du' : ownerLabel) : 'frei'}
+            {ownerLabel || delegateLabel ? <span className="am-udot" style={{ width: 9, height: 9 }} /> : null}
+            {ownerLabel ? (ownedByMe ? 'du' : ownerLabel) : delegateLabel ? (delegateLabel === 'du' ? 'KI für dich' : `KI für ${delegateLabel}`) : 'frei'}
           </span>
           {sub ? <span className="am-vb">Vorbild: {sub.vb}</span> : null}
           {headerExtra}
@@ -220,10 +227,10 @@ export const RackRow = React.memo(function RackRow({
         <PluginPresetFileControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} onImported={onPresetImported} />
         {playable && (
           <div className="am-tp" role="group" aria-label={`${name} auf Main`}>
-            <button type="button" className={playing ? 'am-on' : ''} aria-pressed={playing} disabled={!ownedByMe}
+            <button type="button" className={sounding ? 'am-on' : ''} aria-pressed={sounding} disabled={!ownedByMe}
               aria-label={`${name} spielen`} title={ownedByMe ? 'Auf Main spielen' : 'Nur der Halter'}
               onClick={() => setPluginTransport(id, true)}>▶</button>
-            <button type="button" className={!playing ? 'am-on am-stop' : ''} aria-pressed={!playing} disabled={!ownedByMe}
+            <button type="button" className={!playing && active ? 'am-on am-stop' : ''} aria-pressed={!playing && active} disabled={!ownedByMe}
               aria-label={`${name} stoppen`} title={ownedByMe ? 'Auf Main stumm schalten' : 'Nur der Halter'}
               onClick={() => setPluginTransport(id, false)}>■</button>
           </div>

@@ -26,6 +26,6 @@ Aktiv per Standard (`layerRoles: false` schaltet ab). Clips folgen Bass und Ener
 Mitten und Höhen als Näherung für die Melodie (Bass zurückgenommen). Szenenwechsel und Effekt-Regie sehen weiter die ungewichteten
 Features, Effekte reagieren also unverändert auf Anschläge. Es gibt noch kein eigenes Melodie-/Stem-Signal im Renderer.
 
-## Noch offen
+## Grenzen (offene Arbeit: `TODO.md` 7b)
 - Das vis-Agent-Schema kennt die Phase nicht; der Agent steuert weiter über Preset/Fade/Standzeit/Effekte.
 - Pro-Quelle-Features (Schlagzeug, Synth ...) aus den acht Plugin-Quellen: erst, wenn das Feature-Feed steht.

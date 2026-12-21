@@ -103,7 +103,7 @@
 
 ---
 
-## Nächste Schritte (Phase E)
+## Damals geplante Schritte (historisch, heute `TODO.md`)
 
 1. P2-Fixes: producesAudio korrigieren, Bypass-Crossfade, DI
 2. Deployment auf Hetzner Server (135.181.251.14) validieren

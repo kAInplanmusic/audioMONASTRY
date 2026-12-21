@@ -58,7 +58,7 @@ Keine zusätzliche Kompensation erforderlich:
 Verfügbar unter `/tmp/wan_test.py`
 Führt Verbindungstests und misst RTT aus.
 
-## Nächste Schritte
+## Damals geplante Schritte (historisch, heute `TODO.md` 9b)
 1. SSH-Keys für Bots einrichten (`hcloud ssh-keys create`)
 2. Browser-Automation (Puppeteer) für Sessions einrichten
 3. 60-Sekunden-Integrationstest durchführen

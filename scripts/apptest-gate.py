@@ -2,7 +2,7 @@
 """Apptest-Gate: fuehrt die automatisierbaren Abhak-Schritte der PARTIAL-Tickets aus.
 
 Die Ticketliste steht in diesem Skript (`CHECKS` + `MANUAL`), die Zuordnung in
-`docs/APPTEST_ABHAK_LISTE.md`; offene Arbeit selbst fuehrt `TODO.md`. (Bis 2026-12-02
+`TODO.md` 7b; offene Arbeit selbst fuehrt `TODO.md`. (Bis 2026-12-02
 las das Skript die PARTIAL-Tickets aus `MASTERTODOENDE.json`; die Datei gibt es nicht mehr.) Dieses Skript ist die
 maschinenlesbare Haelfte davon: es laeuft die Kommandos, die OHNE Flotte und ohne
 GPU beweisbar sind, und schreibt je Ticket PASS/FAIL/SKIP nach
@@ -294,7 +294,7 @@ def main() -> int:
         if rest:
             print("Nur als Handgriff (Flotte/GPU/Betreiber):")
             for ticket in rest:
-                print(f"   - {ticket}: {MANUAL.get(ticket, 'siehe docs/APPTEST_ABHAK_LISTE.md')}")
+                print(f"   - {ticket}: {MANUAL.get(ticket, 'siehe TODO.md 7b')}")
         print("\nMit --run ausfuehren.")
         return 0
 

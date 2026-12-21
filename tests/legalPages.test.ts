@@ -81,7 +81,7 @@ describe('Rechtstexte: Inhalt', () => {
 
   it('nennt den tatsaechlichen Datenfluss statt einer Vorlage', () => {
     const html = renderDatenschutz(operatorFromEnv({}));
-    for (const stelle of ['Browser', 'Cloudflare R2', 'Supabase', 'Hetzner', 'RunPod']) {
+    for (const stelle of ['Browser', 'Cloudflare R2', 'Supabase', 'Hetzner', 'Vast.ai']) {
       expect(html, `${stelle} fehlt im Datenfluss`).toContain(stelle);
     }
     expect(html).toContain('ausschließlich im Browser');
@@ -117,6 +117,24 @@ describe('Rechtstexte: fehlende Pflichtangaben werden sichtbar gemacht', () => {
   it('meldet Telefon NICHT als Pflichtfeld', () => {
     const ohneTelefon = { ...VOLLSTAENDIG, LEGAL_PHONE: '' };
     expect(missingMandatoryFields(operatorFromEnv(ohneTelefon))).toEqual([]);
+  });
+
+  it('wertet Vorlagenreste und kaputte E-Mail als fehlend', () => {
+    for (const rest of ['…', '"…"', '...', '-', 'TODO(operator): Name', 'xxx', '<name>']) {
+      expect(missingMandatoryFields(operatorFromEnv({ ...VOLLSTAENDIG, LEGAL_NAME: rest })), rest).toEqual(['Name/Firma (LEGAL_NAME)']);
+    }
+    for (const mail of ['kontakt', 'a@b', 'a b@example.org', 'a@@example.org']) {
+      expect(missingMandatoryFields(operatorFromEnv({ ...VOLLSTAENDIG, LEGAL_EMAIL: mail })), mail).toEqual(['E-Mail (LEGAL_EMAIL)']);
+    }
+  });
+
+  it('nennt ohne abweichende Angabe den Anbieter als Verantwortlichen und zeigt keine internen Hinweise', () => {
+    const html = renderImpressum(operatorFromEnv({ ...VOLLSTAENDIG, LEGAL_REPRESENT: '', LEGAL_SUPERVISORY: '' }));
+    expect(html).toContain('Max Beispiel (Anschrift wie oben)');
+    expect(html).not.toContain('Noch nicht eingetragen');
+    expect(html).not.toContain('gehört sie an diese Stelle');
+    expect(html).not.toContain('Umsatzsteuer-ID');
+    expect(renderImpressum(operatorFromEnv({ ...VOLLSTAENDIG, LEGAL_VAT_ID: 'DE123' }))).toContain('DE123');
   });
 
   it('zaehlt jede einzelne Luecke', () => {

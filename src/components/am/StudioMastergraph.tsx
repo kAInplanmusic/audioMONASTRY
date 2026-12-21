@@ -15,7 +15,6 @@ import { EngineStatusBadge } from '../EngineStatusBadge';
 import { AmMeter } from './amUi';
 import { useBackendWaveform, type BackendWaveformState } from '../../hooks/useBackendWaveform';
 import { CaptureControl } from './CaptureControl';
-import { AutomationPanel } from './AutomationPanel';
 import { readProjectTempoMap, readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 import type { TempoChange } from '../../core/audio/live/meter';
 import { timeSignatureLabel, timeSignatureParts, type TimeSignature } from '../../core/audio/live/V2Metronome';
@@ -150,7 +149,6 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
           <AmMeter level={readout.r} peak={readout.peakR} width={9} />
         </div>
       </section>
-      <AutomationPanel />
     </>
   );
 });

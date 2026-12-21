@@ -1,10 +1,12 @@
 # ENTWURF — Datenschutzerklärung & Impressum (zur Prüfung)
 
+> Offene Angaben werden nur noch in `TODO.md` Abschnitt 1 geführt. Maßgeblich ist die Seite aus `server/legalPages.ts`.
+
 > ## ⚠️ Dies ist ein ENTWURF, keine Rechtsberatung
 >
 > Erstellt am 2026-09-23 vom Agenten auf Grundlage **gemessener** technischer
 > Fakten. Er ersetzt **keine** anwaltliche Prüfung. Vor Veröffentlichung müssen
-> alle `TODO(operator):`-Felder gefüllt sein. Die technische Faktenlage ist
+> alle `Betreiber:`-Felder gefüllt sein. Die technische Faktenlage ist
 > unten Abschnitt C belegt; die rechtliche Bewertung (Rechtsgrundlagen,
 > Drittlandtransfer, Löschfristen) gehört zu Betreiber/Anwalt.
 
@@ -15,30 +17,30 @@
 Angaben gemäß § 5 DDG (vormals § 5 TMG):
 
 ```
-TODO(operator): Vor- und Nachname / Firma (wie im Handelsregister)
-TODO(operator): Straße und Hausnummer      ← PFLICHT, nicht weglassbar
-TODO(operator): PLZ und Ort
-TODO(operator): Land
+Betreiber: Vor- und Nachname / Firma (wie im Handelsregister)
+Betreiber: Straße und Hausnummer      ← PFLICHT, nicht weglassbar
+Betreiber: PLZ und Ort
+Betreiber: Land
 ```
 
 **Kontakt**
 
 ```
-TODO(operator): E-Mail-Adresse (erreichbar, keine info@-Blackbox)
-TODO(operator): Telefon (optional, aber empfohlen: beschleunigt Auskunftsersuchen)
+Betreiber: E-Mail-Adresse (erreichbar, keine info@-Blackbox)
+Betreiber: Telefon (optional, aber empfohlen: beschleunigt Auskunftsersuchen)
 ```
 
 **Verantwortlich für den Inhalt**
 
 ```
-TODO(operator): Name, Anschrift wie oben
+Betreiber: Name, Anschrift wie oben
 ```
 
 **Hinweis zur Rechtsform**
 
 Das Projekt wird als **privates Forschungs- und Entwicklungsprojekt** ohne
 kommerzielle Zwecke betrieben (`README.md`: „Project purpose: private /
-research (no commercial purpose)"). `TODO(operator):` Falls eine
+research (no commercial purpose)"). `Betreiber:` Falls eine
 Gewerbeanmeldung, Vereins- oder Gesellschaftsform besteht, muss sie hier stehen
 — „privat" ist keine Angabe im Sinne des § 5 DDG, wenn die Instanz öffentlich
 erreichbar ist.
@@ -47,7 +49,7 @@ erreichbar ist.
 
 Die Europäische Kommission stellt eine Plattform zur
 Online-Streitbeilegung (OS) bereit: <https://ec.europa.eu/consumers/odr/>.
-`TODO(operator):` Satz zur Bereitschaft/Nicht-Bereitschaft zur Teilnahme an
+`Betreiber:` Satz zur Bereitschaft/Nicht-Bereitschaft zur Teilnahme an
 Streitbeilegungsverfahren ergänzen (Verbraucher- vs. B2B-Fall).
 
 ---
@@ -56,7 +58,7 @@ Streitbeilegungsverfahren ergänzen (Verbraucher- vs. B2B-Fall).
 
 ### B.1 Verantwortlicher
 
-Siehe Impressum (Abschnitt A). `TODO(operator):` Datenschutz-Kontakt, falls
+Siehe Impressum (Abschnitt A). `Betreiber:` Datenschutz-Kontakt, falls
 abweichend.
 
 ### B.2 Welche Daten verarbeitet werden — und wo sie tatsächlich landen
@@ -81,7 +83,7 @@ Infrastruktur. Es gibt **keine** Analyse-, Tracking- oder Werbe-Skripte Dritter
 
 ### B.3 Besonderheit: Stimmdaten
 
-`TODO(operator):` Wird die Stimme des Nutzers verarbeitet (Gesangsaufnahme,
+`Betreiber:` Wird die Stimme des Nutzers verarbeitet (Gesangsaufnahme,
 Voice-Generator, Sprechprobe), ist zu prüfen, ob dies als **biometrisches Datum
 nach Art. 9 DSGVO** einzuordnen ist. Falls ja, braucht es eine **ausdrückliche
 Einwilligung** (Art. 9 Abs. 2 lit. a) mit gesonderter Information — nicht nur
@@ -89,7 +91,7 @@ eine allgemeine Datenschutzerklärung.
 
 ### B.4 Drittlandtransfer
 
-`TODO(operator + Anwalt):` Für RunPod/HuggingFace/Cloudflare/Supabase ist zu
+`Betreiber/Anwalt:` Für RunPod/HuggingFace/Cloudflare/Supabase ist zu
 klären und zu benennen, in welchen Drittländern (typisch USA) verarbeitet wird
 und worauf der Transfer gestützt wird (Angemessenheitsbeschluss EU-US Data
 Privacy Framework, Standardvertragsklauseln). **Dieser Punkt ist ungeprüft** —
@@ -98,12 +100,12 @@ Daten liegen.
 
 ### B.5 Rechtsgrundlagen
 
-`TODO(operator + Anwalt):` je Zweck zu benennen (Vertrag/Art. 6 Abs. 1 lit. b,
+`Betreiber/Anwalt:` je Zweck zu benennen (Vertrag/Art. 6 Abs. 1 lit. b,
 berechtigtes Interesse lit. f, Einwilligung lit. a).
 
 ### B.6 Speicherdauer und Löschung
 
-`TODO(operator):` Konkrete Fristen festlegen und hier nennen. Technisch heute
+`Betreiber:` Konkrete Fristen festlegen und hier nennen. Technisch heute
 vorhanden: `DELETE`-Pfade für Objekte, `reset.sql` für die Datenbank,
 `/api`-Audit-Logs. Ohne genannte Frist ist die Angabe unvollständig.
 
@@ -113,13 +115,13 @@ Auskunft (Art. 15), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung
 (Art. 18), Datenübertragbarkeit (Art. 20), Widerspruch (Art. 21), Widerruf einer
 Einwilligung (Art. 7 Abs. 3), Beschwerde bei einer Aufsichtsbehörde (Art. 77).
 
-`TODO(operator):` Zuständige Aufsichtsbehörde benennen und einen erreichbaren
+`Betreiber:` Zuständige Aufsichtsbehörde benennen und einen erreichbaren
 Weg für Auskunftsersuchen angeben.
 
 ### B.8 Keine automatisierte Entscheidungsfindung
 
 Es findet keine automatisierte Einzelentscheidung mit Rechtswirkung nach
-Art. 22 DSGVO statt. `TODO(operator):` Sofern KI-Features künftig Profile bilden,
+Art. 22 DSGVO statt. `Betreiber:` Sofern KI-Features künftig Profile bilden,
 gehört das hierher.
 
 ---
