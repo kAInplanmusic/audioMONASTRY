@@ -229,8 +229,8 @@ jobs:
               | python3 -c "import sys,json; print(json.load(sys.stdin)['servers'][0]['public_net']['ipv4']['ip'])")
             SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=8 root@$ip"
             for i in $(seq 1 30); do $SSH true 2>/dev/null && break; sleep 5; done
-            # Leerlauf entscheidet app-1, nicht der einzelne Knoten.
-            $SSH 'IDLE_CHECK_URL=https://audiomonastry.de/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh' >/dev/null
+            # Leerlauf entscheidet app-1, erst nach 24 h: aus spart nichts, fehlt aber, sobald jemand zurueckkommt.
+            $SSH 'IDLE_MINUTES=1440 IDLE_CHECK_URL=https://audiomonastry.de/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh' >/dev/null
             echo "$role: Leerlauf-Signal von app-1; Container:"
             $SSH "docker ps --format '{{.Names}} {{.Status}}'"
           done

@@ -551,11 +551,12 @@ echo "  Idle-Shutdown-Timer auf allen Knoten installieren …"
 IDLE_FEHLER=()
 # GEMESSEN 2026-12-22: Jeder Knoten fragte nur seine EIGENE App. sfu-1 hat keine eigenen Nutzer und
 # schaltete sich nach 30 Minuten ab, waehrend das Studio lief (Ton-Weg tot). Massgeblich ist app-1.
+# Frist 24 h: Hetzner berechnet auch ausgeschaltete Server, und nach einer Pause fehlte sonst der Ton-Weg.
 for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
   if [ "$ip" = "$APP_IP" ]; then
     ssh_host "$ip" 'bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh'
   else
-    ssh_host "$ip" "IDLE_CHECK_URL=$APP_URL/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh"
+    ssh_host "$ip" "IDLE_MINUTES=1440 IDLE_CHECK_URL=$APP_URL/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh"
   fi || echo "  ⚠ Idle-Timer konnte auf $ip nicht installiert werden (Grund oben; Einzelheiten: docs/OPS_RUNBOOK.md Abschnitt 2)."
 done
 # INFRA-HETZNER-025: Nachweis statt Zusage. Gemessen 2026-10-17 fehlte auf app-1
