@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0 # Gegenprobe-Tests lesen alte Stände aus der Historie
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -24,6 +26,7 @@ jobs:
       - name: Werkzeuge für die volle Prüfkette installieren
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg zstd
+          sudo apt-get remove -y -qq aria2 # der Runner bringt es mit; ein Test prüft den Weg ohne aria2c
           python3 -m pip install --disable-pip-version-check "numpy>=1.26,<3" fastapi httpx aiohttp soundfile playwright
           python3 -m playwright install --with-deps chromium
 
