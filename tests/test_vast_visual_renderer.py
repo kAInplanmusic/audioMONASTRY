@@ -474,10 +474,10 @@ class LiveRenderTests(unittest.TestCase):
             loud = vr.normalize_features({'bass': 1, 'mid': 0.8, 'treble': 0.7, 'rms': 0.9, 'onset': 1, 'energy': 1})
             first, first_jpeg = browser.frame(quiet, 0)
             self.assertEqual(0.0, first['fade'])                 # the show fades in from black
-            for index in range(1, 26):                           # past the 0.8 s fade-in
+            for index in range(1, 76):                           # past the 3 s fade-in of the default preset
                 browser.frame(quiet, index)
-            info, still = browser.frame(quiet, 26)
-            _, pumping = browser.frame(loud, 27)
+            info, still = browser.frame(quiet, 76)
+            _, pumping = browser.frame(loud, 77)
             self.assertTrue(still.startswith(b'\xff\xd8') and pumping.startswith(b'\xff\xd8'))
             self.assertEqual((0, 1.0), (info['sceneIndex'], info['fade']))
             self.assertNotEqual(first_jpeg, still)               # the scene became visible
