@@ -531,3 +531,12 @@ describe('F7: Budget des Meldewegs (HTTP)', () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe('Rubber Band (Key Lock) unter scharfer CSP', () => {
+  it("erlaubt WASM in Seite und Worklet, aber kein eval", () => {
+    const { value } = buildCspPolicy({ CSP_MODE: 'enforce', NODE_ENV: 'production' });
+    const script = value.split('; ').find((d) => d.startsWith('script-src '))!;
+    expect(script).toContain("'wasm-unsafe-eval'");
+    expect(script).not.toContain("'unsafe-eval'");
+  });
+});

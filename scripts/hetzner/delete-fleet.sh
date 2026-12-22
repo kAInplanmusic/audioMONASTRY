@@ -28,6 +28,13 @@
 #   bash scripts/hetzner/delete-fleet.sh          (mit Rückfrage)
 #   bash scripts/hetzner/delete-fleet.sh --yes    (ohne Rueckfrage)
 #   bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot   (bewusst OHNE Snapshot)
+#   bash scripts/hetzner/delete-fleet.sh --yes --purge-extras  (loescht ZUSAETZLICH kostenpflichtige Reste)
+#
+# --purge-extras (nur ausdruecklich, nie Standard) entfernt nach den Servern:
+#   * Rollen-Snapshots `audiomonastry-snapshot-<rolle>-…` ausser den zwei neuesten je Rolle,
+#   * Floating-IPs, Volumes und Load Balancer mit Label app=audiomonastry, sofern an keinem
+#     Server mehr haengend. Volumes sind danach unwiederbringlich weg.
+# Geschuetzte (`protection.delete`) und fremde Ressourcen bleiben immer stehen, Firewalls ebenso.
 #
 # VOR jedem Loeschen laeuft ein Snapshot je Knoten (Betreiberregel 2026-10-12).
 # Schlaegt er fehl, bricht der Abbau ab - lieber ein Server zu viel als ein
@@ -104,7 +111,47 @@ snapshot_before_delete() {
 
 #: Snapshot vor dem Loeschen: Default AN; --no-snapshot schaltet ihn bewusst ab.
 SNAPSHOT=1
-for arg in "$@"; do [[ "$arg" == "--no-snapshot" ]] && SNAPSHOT=0; done
+PURGE_EXTRAS=0
+for arg in "$@"; do
+  [[ "$arg" == "--no-snapshot" ]] && SNAPSHOT=0
+  [[ "$arg" == "--purge-extras" ]] && PURGE_EXTRAS=1
+done
+
+#: Waehlt aus einer API-Antwort (stdin) die loeschbaren Reste: Zeilen `id<TAB>Name`.
+purge_candidates() {  # $1 = floating_ips | volumes | load_balancers | images
+  python3 -c '
+import json, re, sys
+kind = sys.argv[1]
+items = [i for i in json.load(sys.stdin).get(kind) or [] if not (i.get("protection") or {}).get("delete")]
+if kind == "images":
+    pattern = re.compile(r"audiomonastry-snapshot-(?:audiomonastry-)?(app|sfu|media|edge|ai|master)(?:-1)?-[0-9][0-9A-Za-z:-]*")
+    roles = {}
+    for i in items:
+        m = pattern.fullmatch(i.get("description") or "")
+        if m and i.get("type") == "snapshot" and i.get("status") == "available":
+            roles.setdefault(m[1], []).append(i)
+    items = [i for group in roles.values() for i in sorted(group, key=lambda i: (i["created"], i["id"]), reverse=True)[2:]]
+else:
+    items = [i for i in items if (i.get("labels") or {}).get("app") == "audiomonastry" and not i.get("server")]
+for i in items:
+    print("%d\t%s" % (i["id"], i.get("description") if kind == "images" else i.get("name")))
+' "$1"
+}
+
+purge_extras() {
+  local spec kind path id label code
+  echo
+  echo "== Kostenpflichtige Reste (--purge-extras) =="
+  for spec in "images|/images?type=snapshot&per_page=50" "floating_ips|/floating_ips?per_page=50" \
+              "volumes|/volumes?per_page=50" "load_balancers|/load_balancers?per_page=50"; do
+    kind="${spec%%|*}"; path="${spec#*|}"
+    while IFS=$'\t' read -r id label; do
+      [[ -n "$id" ]] || continue
+      code=$(curl -s -X DELETE -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/${kind}/${id}")
+      echo "  Lösche ${kind} ${label} (id=${id}) … ${code}"
+    done < <(api GET "$path" | purge_candidates "$kind")
+  done
+}
 
 if [[ "${1:-}" != "--yes" ]]; then
   echo "Folgende Server werden ENDGÜLTIG gelöscht:"
@@ -114,6 +161,10 @@ if [[ "${1:-}" != "--yes" ]]; then
   echo "Firewalls und ihre Regeln: bleiben bestehen (kostenlos, Namens-Wiederverwendung beim naechsten"
   echo "  Aufbau; Schritt 3/9 des Flottenstarts gleicht die Quell-IPs ab) - docs/HETZNER_DEPLOY.md,"
   echo "  INFRA-HETZNER-014."
+  if [[ "$PURGE_EXTRAS" == "1" ]]; then
+    echo "ZUSAETZLICH (--purge-extras): alte Rollen-Snapshots bis auf die zwei neuesten je Rolle sowie"
+    echo "  freie Floating-IPs, Volumes und Load Balancer mit Label app=audiomonastry - unwiederbringlich."
+  fi
   read -r -p "Wirklich löschen? [j/N] " ans
   [[ "$ans" == "j" || "$ans" == "J" ]] || { echo "Abgebrochen."; exit 0; }
 fi
@@ -134,6 +185,8 @@ for name in "${ALL_NAMES[@]}"; do
     echo "Überspringe $name (existiert nicht)."
   fi
 done
+
+[[ "$PURGE_EXTRAS" == "1" ]] && purge_extras
 
 echo
 echo "== Verbleibende Server =="

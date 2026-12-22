@@ -1,4 +1,7 @@
 """Lifecycle-Worker: Entscheidung, Abkühlzeit, Tageslimit, Trockenlauf."""
+import contextlib
+import hashlib
+import hmac
 import importlib.util
 import json
 import unittest.mock
@@ -10,6 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('worker', ROOT / 'scripts/vast-lifecycle-worker.py')
 w = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(w)
+
+
+@contextlib.contextmanager
+def free_lock():
+    yield True
+
+
+w.tick.__defaults__ = (*w.tick.__defaults__[:-1], free_lock)  # Tests rühren die echte /tmp-Sperre nicht an
 
 DOWN = {'inRotation': False, 'replacementRequestedAt': 5}
 UP = {'inRotation': True, 'replacementRequestedAt': None}
@@ -150,14 +161,60 @@ class CreditReportTests(unittest.TestCase):
             w.post_credit('https://app.example/', 'tok', 12.0)
         self.assertEqual(len(sent), 1)
         url, method, body, headers = sent[0]
-        self.assertEqual((url, method, body), ('https://app.example/api/ai/fleet/worker-report', 'POST', {'creditUsd': 12.0}))
+        self.assertEqual((url, method, body), ('https://app.example/api/ai/fleet/worker-report', 'POST', {'creditUsd': '12.0'}))
         self.assertEqual(headers.get('X-studio-token'), 'tok')
-        self.assertEqual(headers.get('X-fleet-worker-secret'), 's' * 40)
+        self.assertNotIn('s' * 40, str(headers))  # das Geheimnis selbst geht nie über die Leitung
+        stamp = headers.get('X-fleet-worker-timestamp')
+        self.assertAlmostEqual(int(stamp) / 1000, w.time.time(), delta=5)
+        expected = hmac.new(b's' * 40, f"{stamp}|{body['creditUsd']}".encode(), hashlib.sha256).hexdigest()
+        self.assertEqual(headers.get('X-fleet-worker-signature'), expected)
 
     def test_post_credit_failure_never_raises(self):
         with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=OSError('down')), \
                 unittest.mock.patch.dict(w.os.environ, {'AI_FLEET_WORKER_SECRET': 's' * 40}):
             w.post_credit('https://app.example', '', 1.0)
+
+
+class TeardownRaceTests(unittest.TestCase):
+    def rents_for(self, idle, lock=free_lock):
+        rents = []
+        def idle_fn(*_):
+            if isinstance(idle, Exception):
+                raise idle
+            return idle
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 's.json'
+            cleaner = lambda *a: w.cleanup(*a, credit_fn=lambda: 5.0, idle_fn=idle_fn, tiering=TIERING,
+                                            timeout_s=1800, downer=lambda r: 0, pods=lambda c, r: 0)
+            w.tick('u', 't', sp, True, 1000, lambda *_: fleet(health={'brain': DOWN}),
+                   lambda r: rents.append(r) or 0, cleaner, lock)
+            return rents, w.read_state(sp)
+
+    def test_rents_only_while_app_is_active(self):
+        self.assertEqual(self.rents_for(ACTIVE)[0], ['brain'])
+        for idle in (APP_IDLE, {'verdict': 'unknown'}, {}, OSError('weg')):
+            self.assertEqual(self.rents_for(idle), ([], {'rents': {}}))
+
+    def test_held_lock_blocks_rent_without_counting_it(self):
+        @contextlib.contextmanager
+        def held():
+            yield False
+        self.assertEqual(self.rents_for(ACTIVE, held), ([], {'rents': {}}))
+
+    def test_lock_is_shared_with_idle_teardown_and_released(self):
+        mod = w._teardown_module()
+        with tempfile.TemporaryDirectory() as d:
+            mod.DEPLOY_LOCK = Path(d) / 'deploy.lock'
+            with w.fleet_lock(mod) as free:
+                self.assertTrue(free)
+                self.assertTrue(mod.deploy_running())  # Teardown sieht die laufende Miete
+                with w.fleet_lock(mod) as second:
+                    self.assertFalse(second)
+                self.assertTrue(mod.DEPLOY_LOCK.exists())
+            self.assertFalse(mod.DEPLOY_LOCK.exists())
+            mod.DEPLOY_LOCK.write_text('999999999')  # toter Prozess: Sperre wird übernommen
+            with w.fleet_lock(mod) as free:
+                self.assertTrue(free)
 
 
 class CleanupExecutionTests(unittest.TestCase):
@@ -174,8 +231,8 @@ class CleanupExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'
             w.write_state(sp, {'rents': {'brain': [1000]}, 'idleStops': {'ears': 1}})
-            self.assertEqual(self.run_cleanup(sp, False, credit=0), ({'all': True, 'roles': []}, []))
-            self.assertEqual(self.run_cleanup(sp, False), ({'all': False, 'roles': ['brain', 'ears']}, []))
+            self.assertEqual(self.run_cleanup(sp, False, credit=0), ({'all': True, 'roles': [], 'appActive': False}, []))
+            self.assertEqual(self.run_cleanup(sp, False), ({'all': False, 'roles': ['brain', 'ears'], 'appActive': True}, []))
             self.assertEqual(self.calls, [])
             self.run_cleanup(sp, False, fl=fleet(queued=['ears']))
             self.assertEqual(self.calls, [])
@@ -229,7 +286,7 @@ class CleanupExecutionTests(unittest.TestCase):
             res = w.cleanup('u', 't', sp, True, 10000, fleet({r: 0 for r in TIERING}), credit_fn=lambda: None,
                             idle_fn=lambda *_: ACTIVE, tiering=TIERING, timeout_s=1800,
                             downer=lambda r: downs.append(r) or 0)
-            self.assertEqual((res, downs), ({'all': True, 'roles': []}, [None]))
+            self.assertEqual((res, downs), ({'all': True, 'roles': [], 'appActive': False}, [None]))
 
     def test_gpu_pods_commands_are_role_scoped(self):
         with unittest.mock.patch.object(w.subprocess, 'call', return_value=0) as call:

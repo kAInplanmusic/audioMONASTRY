@@ -2,7 +2,8 @@
 
 **Stand:** 2026-12-20 · Nachgeführt für die Review-Fixes auf Branch `arena/a5f64423-audiomonastry`
 **Quellen (maßgeblich, nicht diese Datei):** `package.json` → `scripts`, `.github/workflows/ci.yml`,
-`build.yml`, `nightly.yml`, `audioflow.yml`, `sonarcloud.yml`, `ai.yml`, `deep-audit.yml`, `live-stress.yml`.
+`nightly.yml`, `sonarcloud.yml`, `deep-audit.yml`, `live-stress.yml`, `production-deploy.yml`.
+`build.yml`, `audioflow.yml` und `ai.yml` gibt es nicht mehr (Stand 2026-12-22 hier entfernt).
 Bei Abweichung gilt immer der Workflow/das Skript; dann diese Datei nachziehen (siehe „Pflege“).
 
 **Warum diese Datei existiert:** `npm run verify` hat 10 Gates, `ci.yml` fährt davon nur eine
@@ -27,30 +28,30 @@ ersten Fehler).
 
 | # | Gate | Befehl | verify | `ci.yml` (PR + push main) | `nightly.yml` (04:00 UTC) | weitere Workflows | SKIPPED-Bedingung (Wann grün ohne Messung?) | Benötigte Secrets/Zugangsdaten |
 |---|---|---|---|---|---|---|---|---|
-| 1 | Typecheck | `npm run typecheck` (`tsc --noEmit`) | ✅ | ✅ | ✅ (via verify) | `audioflow.yml` ✅, `ai.yml` ✅ (`npx tsc --noEmit`) | keine – bricht bei Typfehlern ab | – |
-| 2 | Lint | `npm run lint` (`eslint . --max-warnings=0`) | ✅ | ✅ | ✅ (via verify) | `build.yml` ✅ (Schritt heißt „TypeScript-Check“, ruft aber `npm run lint`), `audioflow.yml` ✅ | keine – 0 Warnings sind Pflicht | – |
-| 3 | Unit-/Integrationstests | `npm run test` (`NODE_ENV=test vitest run`) | ✅ | ⚠️ `npm run test:ci` (strenger: JSON-Report + `assert-no-skipped-tests.mjs`) | ⚠️ nur `test` via verify – **ohne** Skip-Assert | `sonarcloud.yml` (`test:coverage`), `ai.yml` (nur `aiOrchestrator.test.ts`) | `test`: keine (Vitest kann intern skippen, wird hier nicht geprüft); `test:ci`: bricht bei `skip`/`todo` ab | – |
+| 1 | Typecheck | `npm run typecheck` (`tsc --noEmit`) | ✅ | ✅ | ✅ (via verify) | `spatial-monk.yml` ✅ | keine – bricht bei Typfehlern ab | – |
+| 2 | Lint | `npm run lint` (`eslint . --max-warnings=0`) | ✅ | ✅ | ✅ (via verify) | – | keine – 0 Warnings sind Pflicht | – |
+| 3 | Unit-/Integrationstests | `npm run test` (`NODE_ENV=test vitest run`) | ✅ | ⚠️ `npm run test:ci` (strenger: JSON-Report + `assert-no-skipped-tests.mjs`) | ⚠️ nur `test` via verify – **ohne** Skip-Assert | `sonarcloud.yml` (`test:coverage`) | `test`: keine (Vitest kann intern skippen, wird hier nicht geprüft); `test:ci`: bricht bei `skip`/`todo` ab | – |
 | 4 | Python-Tests | `npm run test:python` (mehrere Sub-Suiten) | ✅ | ⚠️ fokussierte PR-Subsets: Python-Smokes, `test:python:vast:ci` (alle `test_vast_*.py` außer image-only `test_vast_render.py`) und Production-Verträge | ✅ (via verify, vollständiges `test:python`) | `vast-fleet-images.yml` testet den Render-Probe im pinned image | Abbruch bei fehlendem `python3`/`numpy` (kein Skip); der image-only Render-Test läuft im Container-Workflow | – (CI installiert `numpy`) |
-| 5 | Security | `npm run security` (`npm-audit.mjs` + `validate-interface-boundaries.mjs`) | ✅ | ✅ | ✅ (via verify) | `ai.yml` ⚠️ (nur Boundary-Scan + `npm audit --omit=dev`) | keine – kann der Registry-Audit nicht laufen, **exit 3** („Gate darf nicht grün sein“) | Netz zu registry.npmjs.org (kein Secret) |
+| 5 | Security | `npm run security` (`npm-audit.mjs` + `validate-interface-boundaries.mjs`) | ✅ | ✅ | ✅ (via verify) | – | keine – kann der Registry-Audit nicht laufen, **exit 3** („Gate darf nicht grün sein“) | Netz zu registry.npmjs.org (kein Secret) |
 | 6 | Audio-Gate (LUFS/True-Peak) | `npm run audio:gate` (`scripts/audio-gate.sh`) | ✅ | ✅ (installiert ffmpeg vorher) | ⚠️ **kein ffmpeg-Install im Job** – fehlt ffmpeg im Runner-Image, bricht das Skript mit exit 1 ab (kein Skip) | `sonarcloud.yml` ✅ (installiert ffmpeg) | keine – fehlendes ffmpeg oder fehlende WAVs = Fehler | – |
 | 7 | Echtzeit-Audit | `npm run audit:rt:gate` (`rt-bench.ts --gate`) | ✅ | ✅ | ✅ (via verify) | – | keine | – |
 | 8 | RLS-Live-Abgleich | `npm run test:rls` (`verify-rls-live.ts --gate`) | *skip* | – | *skip* (via verify; im Runner gibt es keine `.env`) | – | **`SB_URL` + `SB_SERVICE_ROLE` fehlen → „UEBERSPRUNGEN“, Exit 0** | `SB_URL`, `SB_SERVICE_ROLE` (Service-Role-Key, nur serverseitig/CI-Secret) |
-| 9 | Dead Files/Dependencies | `npm run check:deadfiles` (`knip --include files,dependencies`) | ✅ | – | ✅ (via verify) | – | keine | – |
-| 10 | Deep-Audit (statisch) | `npm run audit:deep:static` (`run.ts --mode full --offline`) | ⚠️ statisch: **KI-Stages (deepseek-flash/hf-qwen/deepseek-pro) laufen nicht** (`skippedStage('offline-Modus')`) | – | ⚠️ wie verify | `deep-audit.yml` (manuell, `--fail-on high`) ⚠️ ebenfalls `--offline` | KI-Stages immer (by design, `--offline`); statische Befunde laufen | – (KI-Stages bräuchten Provider-Keys, laufen hier nie) |
+| 9 | Dead Files/Dependencies | `npm run check:deadfiles` (`knip --include files,dependencies`) | ✅ | ✅ | ✅ (via verify) | – | keine | – |
+| 10 | Deep-Audit (statisch) | `npm run audit:deep:static` (`run.ts --mode full --offline`) | ⚠️ statisch: **KI-Stages (deepseek-flash/hf-qwen/deepseek-pro) laufen nicht** (`skippedStage('offline-Modus')`) | – | ⚠️ wie verify | `deep-audit.yml` (PR + push main) ⚠️ ebenfalls `--offline` | KI-Stages immer (by design, `--offline`); statische Befunde laufen | – (KI-Stages bräuchten Provider-Keys, laufen hier nie) |
 
 ## B. Gates außerhalb der verify-Kette
 
 | Gate | Befehl | wo es läuft | SKIPPED-Bedingung | Secrets |
 |---|---|---|---|---|
-| Bundle-Budget (Startlast) | `npm run check:bundle` bzw. `node scripts/check-bundle-size.mjs` | `build.yml` (PR + push main) ✅, `nightly.yml` ✅ (**seit P2-006 ohne `|| true`**) | keine – Budgetüberschreitung ist rot | – |
-| React.memo-Audit | `npm run check:memo` | `build.yml` ✅ | keine | – |
+| Bundle-Budget (Startlast) | `npm run check:bundle` bzw. `node scripts/check-bundle-size.mjs` | `ci.yml` (PR + push main) ✅, `nightly.yml` ✅ (**seit P2-006 ohne `|| true`**) | keine – Budgetüberschreitung ist rot | – |
+| React.memo-Audit | `npm run check:memo` | `ci.yml` ✅ | keine | – |
 | Memory-Pressure-Gate (< 512 MB Heap-Delta) | `npm run check:memory` | nur `nightly.yml` ✅ | keine | – |
 | Stresstest (Playwright, FPS/Heap) | `npm run test:stress` | `nightly.yml` Job `stress-longtest` ✅, `live-stress.yml` (manuell) ✅ | keine; FPS-Gate läuft jetzt **während** der Last (P2-005) | – |
-| Übrige E2E-Specs (`smoke`, `audio-smoke`, `aiNegative`, `responsive`, `a11y`, `collab`, `performance`) | `npm run test:e2e*` | **nirgends automatisch** (nur lokal / manuell); `audioflow.yml` fährt einen eigenen Inline-Browser-Smoke statt der Suite | – | `STUDIO_ACCESS_TOKEN` (lokal aus `.env`) |
-| Bundle/`dist`-Build | `npm run build` | `ci.yml` ✅, `nightly.yml` ✅, `build.yml` ✅, `audioflow.yml` ✅ | keine | – |
-| Secret-Scan | `gitleaks-action` | `build.yml` ✅ (`fetch-depth: 0`) | keine | `GITHUB_TOKEN` (vorhanden) |
-| Compose-Validierung (Deploy-Manifeste) | `docker compose config` je Datei/Overlay | `build.yml` ✅ | keine | – |
-| Google-/Firebase-Importverbot | `grep` über `src`, `server.ts` | `build.yml` ✅ | keine | – |
+| Übrige E2E-Specs (`smoke`, `audio-smoke`, `aiNegative`, `responsive`, `a11y`, `collab`, `performance`) | `npm run test:e2e*` | **nirgends automatisch** (nur lokal / manuell); `ci.yml` fährt nur `audio-smoke` | – | `STUDIO_ACCESS_TOKEN` (lokal aus `.env`) |
+| Bundle/`dist`-Build | `npm run build` | `ci.yml` ✅, `nightly.yml` ✅, `spatial-monk.yml` ✅ | keine | – |
+| Secret-Scan | – | **nirgends** (lief früher in `build.yml`) | – | – |
+| Compose-Validierung (Deploy-Manifeste) | `docker compose config` je Datei/Overlay | **nirgends** (lief früher in `build.yml`) | keine | – |
+| Google-/Firebase-Importverbot | `grep` über `src`, `server.ts` | **nirgends** (lief früher in `build.yml`) | keine | – |
 | KI-Eval je Plugin | `npm run eval:ai` | nur `nightly.yml` | **ohne erreichbares Modell: „UNCHECKED“, Exit 0**; mit `AI_EVAL_REQUIRE_MODEL=1` wird daraus ein Fehler | Provider-Keys der Flotte (falls vorhanden) |
 | Prompt-Iteration | `npm run iterate:prompts` | nur `nightly.yml` | Konvergenz-Gate; ohne Modell kein echter Lauf | dito |
 | Coverage/Sonar | `npm run test:coverage` | `sonarcloud.yml` ✅ | keine | `SONAR_TOKEN` (Repo-Secret) |
@@ -90,8 +91,10 @@ Grenzen dieser Zeile, damit sie nicht für mehr gehalten wird, als sie ist:
 4. **Die Python-Mengen von `verify` und `ci.yml` sind weiterhin nicht deckungsgleich.** PR-CI
    deckt jetzt 214 deterministische Vast-Tests (ohne image-only Render-Probe) sowie Production-Verträge
    und Python-Smokes ab; die übrigen `test:python`-Sub-Suiten laufen weiterhin erst im Nightly.
-5. **`check:deadfiles` und `audit:deep:static` laufen nur im Nightly** – ein PR kann sie brechen,
-   ohne dass `ci.yml` rot wird.
+5. **`main` hat keinen Branch-Schutz** (geprüft 2026-12-22): ein direkter Push umgeht die Checks. Beim
+   Ausrollen prüft `production-deploy.yml` deshalb selbst, ob `verify`, `weight-assets`,
+   `browser-audio-smoke` und `Verify Summary` für den Commit grün sind (Modi `deploy`, `full`,
+   `app-update`, `fleet-up`; `scripts/production/require-green-checks.py`). Alle anderen Modi laufen ohne.
 6. **Die E2E-Suite läuft in keinem Workflow vollständig** (nur `stress.spec.ts` im Nightly,
    on-demand `live-stress.yml`).
 
