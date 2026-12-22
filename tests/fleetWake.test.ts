@@ -100,19 +100,19 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     expect(calls).toEqual([]);
   });
   it('an unavailable role sets a wake signal for the lifecycle worker and fails cleanly after the ready timeout', async () => {
-    configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '400'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
+    configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '2500'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
     readyUp = false;
     const pending = onSessionStartPods();
     await vi.waitFor(() => {
       const pods = (fleetStatus().podStartTriggers as { pods: Array<{ pod: string; wakeWanted: boolean; wakeRequestedAt: number | null }> }).pods;
       expect(pods.every(pod => pod.wakeWanted && typeof pod.wakeRequestedAt === 'number')).toBe(true);
-    }, { interval: 5 });
+    }, { interval: 5, timeout: 2400 });
     const report = await pending;
     expect(report.pods.every(pod => pod.state === 'failed' && pod.startRequested)).toBe(true);
     const after = (fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods;
     expect(after.every(pod => !pod.wakeWanted)).toBe(true);
     expect(calls.every(call => call.method === 'GET' && call.url.endsWith('/ready'))).toBe(true);
-  });
+  }, 15_000); // 400 ms reichten unter Last nicht einmal für die erste Probe jeder Rolle
   it('the wake signal clears as soon as the worker-resumed pod answers /ready', async () => {
     configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '2000'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
     readyUp = false;

@@ -325,7 +325,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 
 - [ ] **[A] Zwei veraltete Browser-Tests** (schon vor dem Rack-Umbau rot, nicht in der CI): `startState.spec.ts` sucht den Text „OFF“ statt „Aus“, `keyboard.spec.ts` (Strg+1) erwartet bei `aria-current` den Halter statt der gewählten Ansicht.
-- [ ] **[A] Wackeltest `tests/fleetWake.test.ts`** („fails cleanly after the ready timeout“): 400-ms-Fenster, am 2026-12-21 einmal rot im Gesamtlauf unter Last, einzeln 3/3 grün. Mit gesteuerter Uhr statt Echtzeit prüfen.
 - [ ] **[A] VERIFY_MATRIX.md nennt nicht existierende Workflows.** `docs/VERIFY_MATRIX.md` Tabelle A/B: `build.yml`, `audioflow.yml`, `ai.yml` für gitleaks, Bundle-Budget, check:memo, Compose-Validierung, Firebase-Importverbot — **alle drei fehlen**. `grep gitleaks .github/workflows/` → keine Treffer. Entweder Workflows anlegen oder Matrix bereinigen.
 - [ ] **[A] gitleaks in keinem Workflow.** Secret-Scan fehlt komplett. `gitleaks-action` in `ci.yml` (PR + push main) und `nightly.yml` einbauen.
 - [ ] **[A] Branch-Schutz main fehlt.** `gh api repos/kAInplanmusic/audioMONASTRY/branches/main/protection` → 404. `required_status_checks` auf `ci.yml` Job `verify`, Push auf main nur via PR.
