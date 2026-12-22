@@ -80,6 +80,16 @@ class ProductionFleetEnvTests(unittest.TestCase):
                 self.assertNotIn('alt-', written)
                 self.assertNotIn('neu-a', result.stdout + result.stderr)
 
+    def test_r2_endpoint_is_reduced_to_its_host_and_nonsense_is_ignored(self):
+        host = 'a' * 32 + '.r2.cloudflarestorage.com'
+        old = {'CFS3_ENDPOINT': 'https://alt.example'}
+        for given, want in ((f'https://{host}/bucket', f'https://{host}'), (host, f'https://{host}'), ('geheimer-token', 'https://alt.example')):
+            with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40, 'CFS3_ENDPOINT': given}):
+                result, folder = self.run_env([], provider=old, private='on')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn(f'CFS3_ENDPOINT={want}\n', (folder / '.env').read_text())
+            self.assertNotIn('geheimer', result.stdout + result.stderr)
+
     def test_own_studio_token_secret_wins_and_is_never_printed(self):
         token = 'neu-' + 'a' * 40
         result, folder = self.run_main(token, {'STUDIO_ACCESS_TOKEN': 'alt-' + 'b' * 40})

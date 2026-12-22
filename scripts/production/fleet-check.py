@@ -14,11 +14,15 @@ import urllib.request
 R2_KEYS = ('CFS3_ENDPOINT', 'CFS3_BUCKET', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY')
 
 
-def s3_request(*args, **kwargs):
-    spec = importlib.util.spec_from_file_location('bootstrap', Path(__file__).with_name('bootstrap.py'))
+def load(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), Path(__file__).with_name(name + '.py'))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.s3_request(*args, **kwargs)
+    return module
+
+
+def s3_request(*args, **kwargs):
+    return load('bootstrap').s3_request(*args, **kwargs)
 
 
 def r2_status(values, request=s3_request):
@@ -49,13 +53,14 @@ def get(url, token=None):
 def main(base, env=os.environ, fetch=get, r2=r2_status):
     token = env.get('STUDIO_ACCESS_TOKEN', '').strip()
     provider = json.loads(env.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
-    own = {key: env.get(key, '') for key in R2_KEYS}
+    # Genau die Werte, die ein Knoten bekaeme: eigene Secrets vor dem Provider-Block.
+    node = {**provider, **load('fleet-env').own_r2_values()}
     report = {
         'libraryOhneZugang': fetch(base + '/api/library')[0],
         'libraryMitZugang': fetch(base + '/api/library', token)[0],
         'r2ProviderBlock': r2(provider),
-        'r2EigeneSecrets': r2(own),
-        'r2GleicheWerte': {key: str(provider.get(key) or '').strip() == str(own[key]).strip() for key in R2_KEYS},
+        'r2FuerKnoten': r2(node),
+        'r2EigeneSecretsGesetzt': [key for key in R2_KEYS if env.get(key, '').strip()],
     }
     status, body = fetch(base + '/api/cloud/health', token)
     cloud = json.loads(body) if status == 200 else {}
