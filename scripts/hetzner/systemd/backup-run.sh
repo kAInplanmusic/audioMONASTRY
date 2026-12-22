@@ -76,6 +76,11 @@ else
 fi
 rc=$?
 
+# Der eigentliche Arbeitsstand (Session in Redis, Uploads) liegt in Docker-Volumes, nicht in dist/public.
+if [[ "$offsite_ready" == "1" && -f scripts/hetzner/state-backup.sh ]]; then
+  bash scripts/hetzner/state-backup.sh save || { log "FEHLER: Arbeitsstand nicht gesichert."; [[ "$rc" != "0" ]] || rc=4; }
+fi
+
 log "Lauf beendet (backup.sh rc=$rc, off-site=$offsite_ready, off-site angefordert=$OFFSITE, Ziel=$BACKUP_DIR)."
 if [[ "$OFFSITE" == "1" && "$offsite_ready" != "1" && "$REQUIRE_OFFSITE" == "1" ]]; then
   log "REQUIRE_OFFSITE=1, aber Off-Site war nicht moeglich -> Fehler-Exit 3 (systemd zeigt den Lauf als failed)."
