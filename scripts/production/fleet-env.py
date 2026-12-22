@@ -104,9 +104,18 @@ APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3
 R2_KEYS = ('CFS3_ENDPOINT', 'CFS3_BUCKET', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY')
 
 
+R2_HOST = re.compile(r'(?:https://)?([0-9a-f]{32}(?:\.eu|\.fedramp)?\.r2\.cloudflarestorage\.com)(?:/.*)?', re.IGNORECASE)
+
+
 def own_r2_values():
     """R2-Zugang aus den eigenen GitHub-Secrets; geht vor dem Provider-Block (dort nicht einzeln aenderbar)."""
     values = {key: os.environ.get(key, '').strip() for key in R2_KEYS}
+    if values['CFS3_ENDPOINT']:
+        # Cloudflare zeigt die Adresse auch mit angehaengtem Bucket an; gebraucht wird nur der Rechnername.
+        host = R2_HOST.fullmatch(values['CFS3_ENDPOINT'])
+        if not host:
+            print(json.dumps({'ignored': 'CFS3_ENDPOINT (keine R2-Adresse, es gilt der Provider-Block)'}), flush=True)
+        values['CFS3_ENDPOINT'] = 'https://' + host[1].lower() if host else ''
     for value in filter(None, values.values()):
         mask(value)
     return {key: value for key, value in values.items() if value}

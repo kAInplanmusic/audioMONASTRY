@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, fleet-wake, backup-now, state-restore]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       target:
-        description: "app-env/app-legal: Zielknoten (app oder sfu)"
+        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu)"
         required: false
         default: app
       legal_json:
@@ -46,7 +46,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -87,7 +87,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -171,7 +171,8 @@ jobs:
           fi
           mv app.env legal.env
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
-          $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
+          # sfu: ohne diese Overlays fehlen ENABLE_SFU und die RTP-Ports (gemessen 2026-12-22: 0 Audiopakete).
+          $SSH "ROLE=$TARGET_ROLE; "'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && if [ "$ROLE" = sfu ]; then OVL="-f docker-compose.sfu.yml -f docker-compose.turn.yml"; fi && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
           python3 scripts/production/check-impressum.py
           # /api/cloud/health braucht den Studio-Zugang; hier nur die oeffentliche Liveness.
           curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('health', d.get('status'), d.get('commit'))"
@@ -219,6 +220,37 @@ jobs:
       - name: Oeffentliche Seite pruefen (Privatmodus oder Rechtstexte)
         if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
         run: python3 scripts/production/check-impressum.py
+      - name: Ausgeschaltete Server wieder einschalten (legt nichts an)
+        if: inputs.mode == 'fleet-wake'
+        run: |
+          python3 scripts/production/fleet-wake.py
+          for role in sfu media edge; do
+            ip=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$role-1" \
+              | python3 -c "import sys,json; print(json.load(sys.stdin)['servers'][0]['public_net']['ipv4']['ip'])")
+            SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=8 root@$ip"
+            for i in $(seq 1 30); do $SSH true 2>/dev/null && break; sleep 5; done
+            # Leerlauf entscheidet app-1, erst nach 24 h: aus spart nichts, fehlt aber, sobald jemand zurueckkommt.
+            $SSH 'IDLE_MINUTES=1440 IDLE_CHECK_URL=https://audiomonastry.de/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh' >/dev/null
+            echo "$role: Leerlauf-Signal von app-1; Container:"
+            $SSH "docker ps --format '{{.Names}} {{.Status}}'"
+          done
+      - name: Arbeitsstand sichern oder einspielen (R2)
+        if: inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'fleet-down' || inputs.mode == 'fleet-up'
+        run: |
+          # fleet-down: vor dem Loeschen sichern, sonst Abbruch. fleet-up: neuesten Stand einspielen.
+          case '${{ inputs.mode }}' in fleet-up|state-restore) ACTION=restore ;; *) ACTION=save; TARGET_ROLE=app ;; esac
+          case "$TARGET_ROLE" in app|sfu) ;; *) echo "unbekanntes Ziel $TARGET_ROLE"; exit 1;; esac
+          read -r IP STATUS <<< "$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$TARGET_ROLE-1" \
+            | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else 'keiner', s[0]['status'] if s else '-')")"
+          if [ "$IP" = keiner ]; then
+            if [ '${{ inputs.mode }}' = fleet-down ]; then echo "Kein $TARGET_ROLE-1 vorhanden, nichts zu sichern."; exit 0; fi
+            echo "$TARGET_ROLE-1 laeuft nicht"; exit 1
+          fi
+          if [ "$STATUS" != running ]; then echo "$TARGET_ROLE-1 ist $STATUS: zuerst mode=fleet-wake"; exit 1; fi
+          SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$IP"
+          $SSH 'cat > /opt/audiomonastry/scripts/hetzner/state-backup.sh' < scripts/hetzner/state-backup.sh
+          $SSH 'cat > /usr/local/bin/audiomonastry-backup.sh' < scripts/hetzner/systemd/backup-run.sh  # Tagessicherung (Timer)
+          $SSH "bash /opt/audiomonastry/scripts/hetzner/state-backup.sh $ACTION"
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
         run: python3 scripts/production/fleet-check.py
