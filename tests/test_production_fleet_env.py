@@ -35,7 +35,7 @@ class ProductionFleetEnvTests(unittest.TestCase):
         for key in ('LEGAL_JSON', 'APP_ENV_FILE', 'AUDIO_PROD_PROVIDER_ENV', *COMPLETE.keys(),
                     'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY'):
             env.pop(key, None)
-        env['LEGAL_JSON'] = json.dumps(legal or {})
+        env['LEGAL_JSON'] = legal if isinstance(legal, str) else json.dumps(legal or {})
         env['AUDIO_PROD_PROVIDER_ENV'] = json.dumps(provider or {})
         if app_env_file is not None:
             env['APP_ENV_FILE'] = str(app_env_file)
@@ -58,6 +58,14 @@ class ProductionFleetEnvTests(unittest.TestCase):
             result, folder = self.run_env([], provider={'STUDIO_PRIVATE_MODE': 'off'}, private='on')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('STUDIO_PRIVATE_MODE=on\n', (folder / '.env').read_text())
+
+    def test_broken_legal_secret_never_blocks_private_mode_and_is_never_printed(self):
+        broken = 'streng geheimer Text'
+        with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40}):
+            self.assertEqual(self.run_env([], broken, private='on')[0].returncode, 0)
+            result = self.run_env([], broken, private='off')[0]
+        self.assertIn('FLEET_ENV_INVALID:LEGAL_JSON', result.stderr)
+        self.assertNotIn('geheimer', result.stdout + result.stderr)
 
     def test_own_studio_token_secret_wins_and_is_never_printed(self):
         token = 'neu-' + 'a' * 40
