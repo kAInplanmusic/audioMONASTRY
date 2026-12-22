@@ -272,19 +272,27 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (!await options.authorize(access) || closed || session.failed || socket.destroyed) throw new Error('Main authority changed during worker handshake');
       // No await between this uniqueness fence and synchronous registration.
       if (role === 'contributor' && [...session.clients].some(c=>c.access.role==='contributor'&&c.access.plugin===plugin)) throw new Error('Main contributor already connected');
-      if (role === 'contributor') {
-        await session.resetAudioSource(plugin!);
-        if (session.failed || !await options.authorize(access) || closed || socket.destroyed) throw new Error('Main authority changed during source reset');
+      // A closed predecessor whose authority has ended since may still sit in the queue or DSP memory: fail
+      // closed. First joins and rejoins under a valid authority must not touch the running Main.
+      const ended = role === 'contributor' ? session.sources.get(plugin!) : undefined;
+      if (ended) {
+        if (!await Promise.resolve().then(() => options.authorize(ended.access)).catch(() => false)) {
+          if (session.sources.get(plugin!) === ended) session.sources.delete(plugin!);
+          await session.resetAudioSource(plugin!);
+        }
+        // Awaited since the fence above: repeat it before the synchronous registration.
+        if (!await options.authorize(access) || closed || session.failed || socket.destroyed) throw new Error('Main authority changed during source handover');
         if ([...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) throw new Error('Main contributor already connected');
       }
       wss.handleUpgrade(req, socket, head, ws => {
+        if (role === 'contributor') session.mixer.removeTrack(plugin!);
         const client: Client<P> = { streamId: randomUUID(), ws, access, pending: [], inFlight: new Set(), pendingBytes: 0, processing: false }; session.clients.add(client);
         if (role === 'contributor') session.sources.set(plugin!,client);
         ws.send(JSON.stringify({ type: 'ready', sampleRate: session.mixer.sampleRate, channels: 2, format: 's24le', frame: session.mixer.frame }));
         ws.on('error', () => {}); ws.on('close', () => {
           session.clients.delete(client); session.playback.delete(client); authCache.delete(access);
           if (role === 'contributor') {
-            if (session.sources.get(plugin!) === client) session.sources.delete(plugin!);
+            // Stays registered: its queued tail plays out, and every block still checks this authority.
             void Promise.resolve().then(() => options.authorize(access)).catch(() => false).then(allowed => {
               if (!allowed && ![...session.clients].some(c => c.access.role === 'contributor' && c.access.plugin === plugin)) return session.resetAudioSource(plugin!);
               return undefined;
