@@ -191,7 +191,7 @@ function pushBus(s: DeskState, i: number, t: TrackType, stopped: boolean[]): voi
   audioEngine.setChannelPan(t, c.pan);
   audioEngine.setChannelSend(t, c.send);
 }
-function pushAll(s: DeskState, stopped: boolean[], isOn: (id: string) => boolean): void {
+function pushAll(s: DeskState, stopped: boolean[], modes: Record<string, string | undefined>): void {
   const used = s.channels.map((c) => trackOf(c.input));
   audioEngine.setDeskRouting(
     used.filter((t): t is TrackType => t !== null),
@@ -206,7 +206,7 @@ function pushAll(s: DeskState, stopped: boolean[], isOn: (id: string) => boolean
     const bus = TRACKS.indexOf(t);
     const src = sourceOfBus(bus);
     const sampler = s.channels.findIndex((c) => c.input === 'syntisampler');
-    if (sampler >= 0 && src && !isOn(src)) pushBus(s, sampler, t, stopped);
+    if (sampler >= 0 && src && (modes[src] || 'OFF') === 'OFF') pushBus(s, sampler, t, stopped);
     else audioEngine.setChannelGain(t, 0);
   }
   for (let i = 0; i < 8; i += 1) pushChannel(s, i, stopped);
@@ -335,10 +335,10 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = fn(sRef.current);
     sRef.current = next;
     setS(next);
-    if (push === 'all') pushAll(next, stoppedRef.current, isOn);
+    if (push === 'all') pushAll(next, stoppedRef.current, modesRef.current);
     else if (typeof push === 'number') {
       // Der Sampler-Kanal führt auch seine Zusatzstimmen mit (pushAll).
-      if (next.channels[push].input === 'syntisampler') pushAll(next, stoppedRef.current, isOn);
+      if (next.channels[push].input === 'syntisampler') pushAll(next, stoppedRef.current, modesRef.current);
       else pushChannel(next, push, stoppedRef.current);
     }
   };
@@ -359,7 +359,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = restoreState({ desk });
     sRef.current = next;
     setS(next);
-    if (webRTCManager.isMainOutOwner) pushAll(next, stoppedRef.current, isOn);
+    if (webRTCManager.isMainOutOwner) pushAll(next, stoppedRef.current, modesRef.current);
   }, { section: 'desk' });
 
   // Halterwechsel, Transport, Tempo und ▶/■ der Plugins im UI-Takt nachziehen.
@@ -371,7 +371,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         const restored = restoreState(readPluginSettings('mixer'));
         sRef.current = restored;
         setS(restored);
-        pushAll(restored, stoppedRef.current, isOn);
+        pushAll(restored, stoppedRef.current, modesRef.current);
       }
       // COLLAB-P1-005: verlorenes main-out-update nachziehen. Das Event ist
       // einmalig und kein Snapshot traegt masterVolume (server/realtime.ts:
@@ -398,7 +398,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       if (nextStopped.some((v, i) => v !== stoppedRef.current[i])) {
         stoppedRef.current = nextStopped;
         setStopped(nextStopped);
-        if (now) pushAll(sRef.current, nextStopped, isOn);
+        if (now) pushAll(sRef.current, nextStopped, modesRef.current);
       }
       for (const src of DESK_SOURCES) {
         const x = readPluginTransport(src);
@@ -517,7 +517,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const nextStopped = stoppedOf(sRef.current);
     stoppedRef.current = nextStopped;
     setStopped(nextStopped);
-    pushAll(sRef.current, nextStopped, isOn);
+    pushAll(sRef.current, nextStopped, modesRef.current);
     next.forEach((v, i) => {
       if (v === before[i]) return;
       const t = titlesRef.current[i];
@@ -576,7 +576,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const removed = sRef.current.unpatched.filter((id) => !turnedOff.includes(id as (typeof DESK_SOURCES)[number]));
     const next = autoPatchInputs(sRef.current.channels.map((c) => c.input), isOn, removed);
     applyInputs(next, removed.length === sRef.current.unpatched.length ? undefined : removed);
-    pushAll(sRef.current, stoppedRef.current, isOn);
+    pushAll(sRef.current, stoppedRef.current, modesRef.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- reagiert auf Modus-/Halterwechsel; Pultstand kommt aus sRef
   }, [moduleStates, isHolder]);
   const applyMaster = (v: number) => {
