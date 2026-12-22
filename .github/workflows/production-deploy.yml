@@ -54,6 +54,10 @@ jobs:
       AUDIO_PROD_SSH_KEY: ${{ secrets.AUDIO_PROD_SSH_KEY }}
       AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
       STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
+      CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
+      CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
       GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
       GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
@@ -62,11 +66,6 @@ jobs:
       - run: python3 -u scripts/production/deploy.py --mode '${{ inputs.mode }}'
       - name: Collect sanitized immutable-run evidence
         if: always() && inputs.mode == 'full'
-        env:
-          CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
-          CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
-          CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
         run: python3 scripts/production/collect-evidence.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always() && inputs.mode == 'full'
@@ -97,6 +96,10 @@ jobs:
       AUDIO_PROD_SSH_KEY: ${{ secrets.AUDIO_PROD_SSH_KEY }}
       AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
       STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
+      CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
+      CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       DEPLOY_SSH_KEY: /home/runner/.ssh/audiomonastry_ci
       SSH_KEY_PATH: /home/runner/.ssh/audiomonastry_ci.pub
       FLEET_TYPE_APP: cpx32
@@ -218,11 +221,6 @@ jobs:
         run: python3 scripts/production/check-impressum.py
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
-        env:
-          CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
-          CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
-          CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
         run: python3 scripts/production/fleet-check.py
       - name: Echter Ton-Weg ueber den SFU-Knoten
         if: always() && inputs.mode == 'fleet-check'

@@ -101,6 +101,17 @@ APP_ENV_PREFIXES = ('SB_', 'VITE_SB_', 'SUPABASE_', 'CFS3_', 'CFR2_', 'VITE_CFS3
                     'SIGNALING_ALLOWED_ORIGINS', 'SESSION_SECRET')
 
 
+R2_KEYS = ('CFS3_ENDPOINT', 'CFS3_BUCKET', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY')
+
+
+def own_r2_values():
+    """R2-Zugang aus den eigenen GitHub-Secrets; geht vor dem Provider-Block (dort nicht einzeln aenderbar)."""
+    values = {key: os.environ.get(key, '').strip() for key in R2_KEYS}
+    for value in filter(None, values.values()):
+        mask(value)
+    return {key: value for key, value in values.items() if value}
+
+
 def app_env_values():
     """Werte fuer app-1: erlaubte Datei als Fallback, bestehende Provider-/JSON-Werte als Override.
 
@@ -119,6 +130,8 @@ def app_env_values():
             if value and key.startswith(APP_ENV_PREFIXES):
                 values[key] = value
                 mask(value)
+    for key, value in own_r2_values().items():
+        values.setdefault(key, value)
     values.update(legal_values())
     return values
 
@@ -152,6 +165,7 @@ def main():
     provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
     if not token:
         raise SystemExit('FLEET_ENV_MISSING:HETZNER_PRODUCTION_TOKEN')
+    provider.update(own_r2_values())
     # Eigenes Secret hat Vorrang: so lässt sich der Studio-Zugang ändern, ohne den Provider-Block neu zu setzen.
     studio_token = os.environ.get('STUDIO_ACCESS_TOKEN', '').strip()
     if studio_token:

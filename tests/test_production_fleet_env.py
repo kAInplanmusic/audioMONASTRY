@@ -67,6 +67,19 @@ class ProductionFleetEnvTests(unittest.TestCase):
         self.assertIn('FLEET_ENV_INVALID:LEGAL_JSON', result.stderr)
         self.assertNotIn('geheimer', result.stdout + result.stderr)
 
+    def test_own_r2_secrets_win_on_new_and_running_nodes(self):
+        own = {'CFS3_ACCESS_KEY': 'neu-a', 'CFS3_SECRET_KEY': 'neu-s', 'CFS3_BUCKET': '', 'CFS3_ENDPOINT': ''}
+        old = {'CFS3_ACCESS_KEY': 'alt-a', 'CFS3_SECRET_KEY': 'alt-s', 'CFS3_BUCKET': 'b'}
+        with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40, **own}):
+            for args, name in (([], '.env'), (['--app-env'], 'app.env')):
+                result, folder = self.run_env(args, provider=old, private='on')
+                self.assertEqual(result.returncode, 0, result.stderr)
+                written = (folder / name).read_text()
+                self.assertIn('CFS3_ACCESS_KEY=neu-a\n', written)
+                self.assertIn('CFS3_SECRET_KEY=neu-s\n', written)
+                self.assertNotIn('alt-', written)
+                self.assertNotIn('neu-a', result.stdout + result.stderr)
+
     def test_own_studio_token_secret_wins_and_is_never_printed(self):
         token = 'neu-' + 'a' * 40
         result, folder = self.run_main(token, {'STUDIO_ACCESS_TOKEN': 'alt-' + 'b' * 40})
