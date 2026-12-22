@@ -15,6 +15,11 @@ export async function requestDawPlan(task:string):Promise<MoaPlan> {
     method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',
     body:JSON.stringify({task}),signal:AbortSignal.timeout(45_000),
   });
+  if (response.status === 422) {
+    // Rückfrage oder Ablehnung in Klartext zeigen statt nur einer Statusnummer.
+    const errors = (await response.json().catch(() => null) as { errors?: unknown } | null)?.errors;
+    if (Array.isArray(errors) && typeof errors[0] === 'string') throw new Error(errors[0].slice(0, 300));
+  }
   if (!response.ok) throw new Error(`DAW-Steuerung fehlgeschlagen (HTTP ${response.status})`);
   const body=await response.json() as Record<string,unknown>;
   const checked=validateExecutorOutput(JSON.stringify({commands:body.commands}));

@@ -2,7 +2,7 @@
  * audioMONASTRY – lokale Audio-Analyse (kein API, kein extra Workflow).
  * ---------------------------------------------------------------
  * Analysiert ein Lied direkt im Browser via Web Audio API (Offline-Deckodierung):
- *   - BPM (Onset-Detection + Autokorrelation)
+ *   - BPM (Autokorrelation der Einsatz-Hüllkurve)
  *   - Key (Chromagramm + Krumhansl-Schmuckler-Template → Camelot)
  *   - Energy / Danceability / Loudness / Spectral Flux
  *
@@ -23,6 +23,8 @@ const FLUX_FRAMES_PER_CHUNK = 512;
 
 export interface TrackAnalysis {
   bpm: number;
+  /** 0..1; nahe 0 = kein Takt erkennbar, `bpm` ist dann nur ein Startwert. Nicht gespeichert. */
+  bpmConfidence?: number;
   key: string;          // z.B. "Am"
   camelot: string;      // z.B. "8A"
   energy: number;       // 0..1
@@ -190,61 +192,64 @@ function* computeFlux(ch: Float32Array, sr: number): Generator<void, Float32Arra
   return new Float32Array(flux);
 }
 
-/** BPM via Onset-Autokorrelation des Spectral-Flux. */
-function* detectBpm(ch: Float32Array, sr: number): Generator<void, number, void> {
+const NO_TEMPO = { bpm: 128, confidence: 0 };
+
+/**
+ * BPM über die Autokorrelation der Einsatz-Hüllkurve.
+ *
+ * Je Kandidat (60–200 BPM) zählt die mittlere Ähnlichkeit nach 1–4 Schlägen: Das doppelte Tempo verliert,
+ * weil jeder zweite Schlag fehlt; das halbe Tempo passt rechnerisch genauso gut und verliert nur über eine
+ * sanfte Gewichtung um 125 BPM. Vorher zählte ein Histogramm aller Abstände, das ab 120 BPM fast immer das
+ * halbe Tempo oder zwei Drittel lieferte. `confidence` 0..1 ist die Ähnlichkeit am Gewinner.
+ */
+function* detectTempo(ch: Float32Array, sr: number): Generator<void, { bpm: number; confidence: number }, void> {
   const flux = yield* computeFlux(ch, sr);
-  if (flux.length < 8) return 128;
-  // Onset-Schwelle: Mittelwert + 1,2x Std.
-  let m = 0;
-  let n = 0;
+  const fps = sr / Math.floor(sr / 43);
+  if (flux.length < fps * 2) return NO_TEMPO;
+  // Leichte Glättung: Schläge liegen selten genau auf dem Fensterraster.
+  const env = new Float32Array(flux.length);
+  let mean = 0;
   for (let i = 0; i < flux.length; i++) {
-    m += flux[i];
-    n++;
+    env[i] = 0.25 * (flux[i - 1] ?? 0) + 0.5 * flux[i] + 0.25 * (flux[i + 1] ?? 0);
+    mean += env[i] / flux.length;
   }
-  m = m / (n || 1);
-  let s2 = 0;
-  for (let i = 0; i < flux.length; i++) s2 += (flux[i] - m) * (flux[i] - m);
-  const sd = Math.sqrt(s2 / (n || 1));
-  const thresh = m + 1.4 * sd;
+  let power = 0;
+  for (let i = 0; i < env.length; i++) { env[i] -= mean; power += env[i] * env[i]; }
+  if (power / env.length < 1e-10) return NO_TEMPO;
 
-  const onsets: number[] = [];
-  for (let i = 1; i < flux.length - 1; i++) {
-    if (flux[i] > thresh && flux[i] >= flux[i - 1] && flux[i] >= flux[i + 1]) onsets.push(i);
+  const maxLag = Math.min(Math.floor(env.length / 2), Math.ceil(fps * 16));
+  const ac = new Float32Array(maxLag + 1);
+  for (let lag = 1; lag <= maxLag; lag++) {
+    let sum = 0;
+    for (let i = lag; i < env.length; i++) sum += env[i] * env[i - lag];
+    ac[lag] = (sum / (env.length - lag)) / (power / env.length);
+    if (lag % 32 === 31) yield;
   }
-  const fps = 43.0; // Fenster pro Sekunde
-  if (onsets.length < 3) return 128;
-
-  // Intervalle zwischen Onsets → BPM-Kandidat (meist Klick-Periode *2 oder /2).
-  const intervalCandidates: number[] = [];
-  for (let a = 0; a < onsets.length; a++) {
-    if (a % 64 === 63) yield;
-    for (let b = a + 1; b < onsets.length; b++) {
-      const sec = (onsets[b] - onsets[a]) / fps;
-      if (sec < 0.15) continue;
-      const rpm = 60 / sec;
-      // Näherung auf plausible Range 60..240, harmonisch reduzieren (×2 / ÷2).
-      let v = rpm;
-      while (v > 240) v /= 2;
-      while (v < 60) v *= 2;
-      intervalCandidates.push(v);
-    }
+  const at = (lag: number): number => {
+    const i = Math.floor(lag);
+    return i + 1 > maxLag ? 0 : ac[i] + (ac[i + 1] - ac[i]) * (lag - i);
+  };
+  const support = (bpm: number, from: number, to: number): number => {
+    const period = (60 / bpm) * fps;
+    let sum = 0, n = 0;
+    for (let k = from; k <= to && k * period < maxLag; k++) { sum += at(k * period); n++; }
+    return n ? sum / n : 0;
+  };
+  let best = 0, bestScore = 0;
+  for (let bpm = 60; bpm <= 200; bpm += 0.5) {
+    const octaves = Math.log2(bpm / 125);
+    const score = support(bpm, 1, 4) * Math.exp(-0.5 * (octaves / 0.9) ** 2);
+    if (score > bestScore) { bestScore = score; best = bpm; }
   }
-  if (intervalCandidates.length === 0) return 128;
-  // Histogramm über die Kandidaten (mit leichtem Binning).
-  const w = 2.0; // BPM-Bin
-  const hist = new Map<number, number>();
-  for (const v of intervalCandidates) {
-    const bin = Math.round(v / w) * w;
-    hist.set(bin, (hist.get(bin) || 0) + 1);
+  if (!best) return NO_TEMPO;
+  // Feinabgleich über viele Schläge: ein Fensterschritt verteilt sich auf bis zu 16 Perioden.
+  let fine = best, fineScore = -Infinity;
+  for (let bpm = best * 0.985; bpm <= best * 1.015; bpm += 0.05) {
+    const score = support(bpm, 4, 16);
+    if (score > fineScore) { fineScore = score; fine = bpm; }
   }
-  let best = 128, bestCount = 0;
-  hist.forEach((cnt, bpm) => {
-    if (cnt > bestCount) {
-      bestCount = cnt;
-      best = bpm;
-    }
-  });
-  return Math.round(best);
+  const whole = Math.round(fine);
+  return { bpm: Math.abs(fine - whole) <= 0.15 ? whole : Math.round(fine * 10) / 10, confidence: Math.max(0, Math.min(1, support(best, 1, 4))) };
 }
 
 /** Key/Camelot via Chromagramm + Krumhansl-Schmuckler-Korrelation. */
@@ -344,13 +349,13 @@ function* energyAndDance(ch: Float32Array, sr: number): Generator<void, { energy
  * ungedrosselte Referenzlauf mit identischem Ergebnis.
  */
 export function* analyzeSamples(ch: Float32Array, sr: number, duration: number): Generator<void, TrackAnalysis, void> {
-  const bpm = yield* detectBpm(ch, sr);
+  const { bpm, confidence: bpmConfidence } = yield* detectTempo(ch, sr);
   const { key, camelot } = yield* detectKey(ch, sr);
   const { energy, danceability, loudness, flux } = yield* energyAndDance(ch, sr);
   const firstBeat = yield* detectFirstBeat(ch, sr, bpm);
   const beats = buildBeatGrid(bpm, firstBeat, duration);
   const peaks = yield* computePeaks(ch);
-  return { bpm, key, camelot, energy, danceability, loudness, duration, flux, beats, peaks };
+  return { bpm, bpmConfidence, key, camelot, energy, danceability, loudness, duration, flux, beats, peaks };
 }
 
 export function analyzeSamplesSync(ch: Float32Array, sr: number, duration: number): TrackAnalysis {

@@ -12,7 +12,7 @@
  */
 
 /** Bei Änderung des Verfahrens erhöhen – ältere Einträge werden neu gerechnet. */
-export const TRACK_ANALYSIS_VERSION = 1;
+export const TRACK_ANALYSIS_VERSION = 2; // 2: Tempo ab 120 BPM nicht mehr halbiert
 export const TRACK_ANALYSIS_KEY_PREFIX = 'am_track_analysis:';
 export const TRACK_ANALYSIS_MAX_CHARS = 96 * 1024;
 export const TRACK_ANALYSIS_MAX_BEATS = 8192;

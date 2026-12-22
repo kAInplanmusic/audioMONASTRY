@@ -12,6 +12,7 @@ import { GPU_ROLE_LIST, auditRoleEndpointIds } from './endpointRegistry';
 import { isPreemptionError } from './podJobQueue';
 import { VastProvider } from './vastProvider';
 import { isPseudoGpuFallback } from '../aiGate';
+import { describeMeasurement, SIMULATION_MODEL, simulationEngine, type MeasuredAudio } from '../simulation/simulationEngine';
 import { anyPodRoutedToSim, taskRoutedToSim } from './podRoleRouting';
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 
@@ -104,303 +105,61 @@ class PseudoGpuProvider implements IAiProvider {
     return 0.001;
   }
 
+  /**
+   * Zwei Arten von Antworten, nichts dazwischen: gemessen/verstanden auf der CPU, oder `unavailable`.
+   * Ein `success` ohne Ergebnis und Festwerte (früher 120 BPM, C, „instrumental“) gibt es nicht mehr.
+   */
   async run(task: AiTask, model: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
-    const _startTime = Date.now();
+    if (signal?.aborted) throw new AiProviderError('pseudoGpu', 'ABORTED', 'Request aborted', false);
     const payload = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {};
-    
-    try {
-      switch (task) {
-        case 'gui.execute':
-          return this._handleGuiExecute(model, payload);
-        case 'audio.generate':
-          return this._handleAudioGenerate(model, payload);
-        case 'audio.master':
-          return this._handleAudioMaster(model, payload);
-        case 'audio.upsample':
-          return this._handleAudioUpsample(model, payload);
-        case 'audio.analyze':
-          return this._handleAudioAnalyze(model, payload);
-        case 'audio.classify':
-          return this._handleAudioClassify(model, payload);
-        case 'audio.embed':
-          return this._handleAudioEmbed(model, payload);
-        case 'audio.diarize':
-          return this._handleAudioDiarize(model, payload);
-        case 'audio.understand':
-          return this._handleAudioUnderstand(model, payload);
-        case 'tts':
-          return this._handleTts(model, payload);
-        case 'song':
-        case 'sing':
-          return this._handleSongGenerate(model, payload);
-        case 'llm':
-        case 'nlu':
-          return this._handleLlm(model, payload);
-        case 'multimodal':
-          return this._handleMultimodal(model, payload);
-        case 'agent.orchestrate':
-          return this._handleAgentOrchestrate(model, payload);
-        default:
-          throw new AiProviderError('pseudoGpu', 'UNSUPPORTED_TASK', `Task ${task} nicht von PseudogpuInstanz unterstuetzt`, false);
+    const started = performance.now();
+    const base = () => ({ provider: 'pseudoGpu', model: SIMULATION_MODEL, requestedModel: model, simulated: true, latencyMs: Math.round(performance.now() - started) });
+    switch (task) {
+      case 'gui.execute': return { ...this.understand(payload), ...base() };
+      case 'audio.analyze': {
+        const m = await this.measure(task, payload, signal);
+        return {
+          status: 'success', measurementOnly: true, bpm: m.bpm, key: m.key, camelot: m.camelot, loudnessLufs: m.loudnessLufs, peakDbfs: m.peakDbfs, rms: m.rms,
+          durationSeconds: m.durationSeconds, analyzedSeconds: m.analyzedSeconds, transientStrength: m.transientStrength, labels: describeMeasurement(m), ...base(),
+        };
       }
-    } catch (error) {
-      if (signal?.aborted) {
-        throw new AiProviderError('pseudoGpu', 'ABORTED', 'Request aborted', false);
+      case 'audio.classify':
+        return { status: 'success', measurementOnly: true, labels: describeMeasurement(await this.measure(task, payload, signal)), ...base() };
+      case 'audio.understand': {
+        const m = await this.measure(task, payload, signal);
+        const [first, second] = describeMeasurement(m);
+        return {
+          status: 'success', measurementOnly: true,
+          text: `Gemessen, nicht gehört: ${m.bpm === null ? 'kein klares Tempo' : `${m.bpm} BPM`}, Tonart ${m.key} (Camelot ${m.camelot}), `
+            + `${m.loudnessLufs === null ? 'Lautheit nicht messbar' : `${m.loudnessLufs} LUFS`}, Spitze ${m.peakDbfs.toFixed(1)} dBFS. Klang vor allem ${first.label}, dann ${second.label}.`,
+          ...base(),
+        };
       }
-      throw error;
+      case 'llm':
+      case 'nlu':
+        throw new AiProviderError('pseudoGpu', 'LOCAL_LLM_NOT_DIRECT', 'LLM lokal über LlmRouter', false);
+      default:
+        return { status: 'unavailable', message: `${task} braucht die GPU-Flotte und ist in der Simulation nicht verfügbar.`, ...base() };
     }
   }
 
-  // -----------------------------------------------------------------------
-  // CPU-Fallback-Handler für einzelne Tasks
-  // -----------------------------------------------------------------------
-
-  private _handleGuiExecute(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const instruction = String(payload.instruction ?? payload.text ?? '');
-    if (!instruction || instruction.length < 1) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'gui.execute: instruction fehlt', false);
-    }
-    
-    // Pseudogpuinstanz: Ruckgabe eines deterministischen/daw-basierten Vorschlags
-    // statt echter KI-Inferenz
-    // Die Plugins verwenden Plugin-Befehle aus PLUGIN_COMMAND_CATALOG:
-    // transport(set_tempo, play, stop), mixer(gain, fade_in_main, channel),
-    // eq(automate, preset), master(preset, status, DSP-basiert),
-    // syntisampler(note, trigger, pattern_four, pattern_random, pattern_break),
-    // drumsampler(kit, trigger), instru(program), spatial(setup, mode),
-    // drop(pattern, auto_drop), song(generate), voice(speak, sing),
-    // sound(trigger), stem(status), dsp(automate), record(start, stop),
-    // ai(plan, status), perfor(mode, reset, status), midi-controller(rescan, learn, mapping)
-    return {
-      status: 'proposed',
-      command: null,
-      hint: 'PseudogpuInstanz: KI-Fallback aktiv - nutzen Sie lokale Plugins',
-      instruction: instruction.slice(0, 200),
-      provider: 'pseudoGpu',
-      latencyMs: Date.now(),
-      pluginCommands: {
-        transport: ['set_tempo(bpm)', 'play', 'stop'],
-        mixer: ['gain(db)', 'fade_in_main(seconds)', 'channel(channel)'],
-        drop: ['pattern(preset)', 'auto_drop', 'status'],
-        song: ['generate(prompt)', 'status'],
-        effect: ['automate', 'status'],
-        syntisampler: ['note(freq)', 'trigger', 'pattern_four', 'pattern_random', 'pattern_break'],
-        drumsampler: ['kit(kit)', 'pattern_random', 'trigger'],
-        instru: ['program(program)'],
-        biblio: ['sync', 'search(query)', 'load'],
-        voice: ['speak(text)', 'sing(text)', 'song(text)'],
-        sound: ['trigger', 'status'],
-        stem: ['separate', 'status'],
-        spatial: ['setup(id)', 'mode(mode)'],
-        eq: ['automate', 'preset(name)'],
-        dsp: ['automate'],
-        master: ['preset(preset)', 'status'],
-        record: ['start', 'stop', 'status'],
-        ai: ['plan', 'status'],
-        perfor: ['mode(mode)', 'reset', 'status'],
-        'midi-controller': ['rescan', 'learn', 'mapping'],
-      }
-    };
+  private understand(payload: Record<string, unknown>): Record<string, unknown> {
+    const instruction = String(payload.instruction ?? payload.text ?? '').trim();
+    if (!instruction) throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'gui.execute: instruction fehlt', false);
+    const result = simulationEngine()?.understand(instruction);
+    if (!result) return { status: 'unavailable', command: null, commands: [], message: 'Befehlsverständnis läuft nur auf dem App-Server.' };
+    if (!result.ok) return { status: 'question', command: null, commands: [], message: result.question };
+    return { status: 'proposed', command: result.commands[0].command, pluginId: result.commands[0].pluginId, commands: result.commands, confidence: result.confidence };
   }
 
-  private _handleAudioGenerate(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const _prompt = String(payload.prompt ?? '');
-    
-    // Pseudogpuinstanz: Echter Fallback - kann keine Audio generieren
-    return {
-      status: 'unavailable',
-      message: 'audio.generate: GPU erforderlich. Nutzen Sie GPU-Pod.',
-      model: _model,
-      provider: 'pseudoGpu',
-    };
-  }
-
-  private _handleAudioMaster(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    // Pseudogpuinstanz: DSP-basiertes Mastering (CPU-faerig)
-    return {
-      status: 'success',
-      message: 'PseudogpuInstanz: DSP-basiertes Mastering aktiv (keine KI)',
-      provider: 'pseudoGpu',
-      model: _model,
-      latencyMs: Date.now(),
-      warning: 'CPU-Fallback: DSP-basiertes Mastering ohne KI-Inferenz',
-      availablePresets: ['maindb+2', 'limiter3-6', 'bpm-deck-2-3', 'eqpreset-4'],
-      pluginCommands: {
-        preset: 'preset(name)',
-        status: 'status'
-      }
-    };
-  }
-
-  private _handleAudioUpsample(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'unavailable',
-      message: 'audio.upsample: GPU erforderlich. UniverSR läuft nur auf GPU.',
-      model: _model,
-      provider: 'pseudoGpu',
-    };
-  }
-
-  private _handleStemSeparate(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    // Pseudogpuinstanz: Demucs CPU-Implementierung ist NICHT verfügbar
-    const audio = payload.audio;
-    if (!audio) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'stem.separate: audio fehlt', false);
-    }
-    
-    // Hinweis für GPU-Nutzer - Demucs ist ausgeschlossen
-    return {
-      status: 'unavailable',
-      message: 'stem.separate: Demucs CPU-Fallback nicht implementiert in PseudogpuInstanz. Nutzen Sie GPU-Pod.',
-      model: _model,
-      provider: 'pseudoGpu',
-      latencyMs: Date.now(),
-      warning: 'Demucs ist ausgeschlossen - kein Stem-Separation moeglich'
-    };
-  }
-
-  private _handleAudioTranscribe(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    // Pseudogpuinstanz: Whisper CPU-Fallback ist NICHT verfügbar
-    const audio = payload.audio;
-    if (!audio) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'audio.transcribe: audio fehlt', false);
-    }
-    
-    return {
-      status: 'unavailable',
-      message: 'audio.transcribe: Whisper CPU-Fallback nicht implementiert in PseudogpuInstanz. Nutzen Sie GPU-Pod.',
-      model: _model,
-      provider: 'pseudoGpu',
-      latencyMs: Date.now(),
-      warning: 'Whisper ist ausgeschlossen - keine Transkription moeglich'
-    };
-  }
-
-  private _handleAudioAnalyze(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const audio = payload.audio;
-    if (!audio) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'audio.analyze: audio fehlt', false);
-    }
-    
-    // Pseudogpuinstanz: Essentia-basierte Analyse (CPU-faehig)
-    return {
-      status: 'success',
-      analysis: 'cpu_fallback',
-      message: 'PseudogpuInstanz: Audio-Analyse-Fallback aktiv',
-      provider: 'pseudoGpu',
-      model: _model,
-      latencyMs: Date.now(),
-      features: {
-        bpm: 120,
-        key: 'C',
-        rms: 0.1,
-      },
-      warning: 'CPU-Fallback: Geschätzte Werte'
-    };
-  }
-
-  private _handleAudioClassify(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const audio = payload.audio;
-    if (!audio) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'audio.classify: audio fehlt', false);
-    }
-    
-    return {
-      status: 'success',
-      labels: ['instrumental'],
-      scores: [0.9],
-      message: 'PseudogpuInstanz: Klassifikation auf CPU nicht verfuegbar',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: Regelbasiert'
-    };
-  }
-
-  private _handleAudioEmbed(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const audio = payload.audio;
-    if (!audio) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'audio.embed: audio fehlt', false);
-    }
-    
-    return {
-      status: 'success',
-      message: 'PseudogpuInstanz: Embedding-Extraktion erfordert GPU',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: librosa-Chroma nicht verfuegbar'
-    };
-  }
-
-  private _handleAudioDiarize(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'success',
-      segments: [],
-      speakers: [],
-      message: 'PseudogpuInstanz: Speaker-Diarisierung erfordert GPU (pyannote)',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: Speaker-Diarisierung nicht implementiert'
-    };
-  }
-
-  private _handleAudioUnderstand(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'success',
-      text: '[Audio-Verstehen auf CPU nicht implementiert - GPU-Pod erforderlich]',
-      model: _model,
-      provider: 'pseudoGpu',
-      warning: 'CPU-Fallback: Audio-Understand nicht implementiert'
-    };
-  }
-
-  private _handleTts(_model: string, payload: Record<string, unknown>): Record<string, unknown> {
-    const text = String(payload.text ?? '');
-    if (!text) {
-      throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', 'tts: text fehlt', false);
-    }
-    
-    return {
-      status: 'unavailable',
-      message: 'Pseudogpuinstanz: TTS erfordert GPU (vLLM/xtTTS)',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: TTS nicht implementiert'
-    };
-  }
-
-  private _handleSongGenerate(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'unavailable',
-      message: 'Pseudogpuinstanz: Song-Generierung erfordert GPU (ACE-Step)',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: KI-basierte Song-Generierung nicht verfuegbar'
-    };
-  }
-
-  private _handleLlm(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    // Pseudogpuinstanz: LLM wird über LlmRouter (vast-local) geleitet
-    throw new AiProviderError('pseudoGpu', 'LOCAL_LLM_NOT_DIRECT', 'LLM lokal über LlmRouter', false);
-  }
-
-  private _handleMultimodal(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'unavailable',
-      message: 'Pseudogpuinstanz: Multimodale Tasks erfordern GPU',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: Multimodale Tasks nicht implementiert'
-    };
-  }
-
-  private _handleAgentOrchestrate(_model: string, _payload: Record<string, unknown>): Record<string, unknown> {
-    return {
-      status: 'unavailable',
-      message: 'Pseudogpuinstanz: Agent-Orchestrierung erfordert GPU',
-      provider: 'pseudoGpu',
-      model: _model,
-      warning: 'CPU-Fallback: Agent-Orchestration nicht implementiert'
-    };
+  private async measure(task: AiTask, payload: Record<string, unknown>, signal?: AbortSignal): Promise<MeasuredAudio> {
+    // Gleiche Felder wie der GPU-Pod (`_audio_bytes`): `audio` oder `audioBase64`.
+    const audio = payload.audio || payload.audioBase64;
+    if (typeof audio !== 'string' || !audio) throw new AiProviderError('pseudoGpu', 'INVALID_INPUT', `${task}: audio fehlt`, false);
+    const engine = simulationEngine();
+    if (!engine) throw new AiProviderError('pseudoGpu', 'NOT_AVAILABLE', 'Audio-Messung läuft nur auf dem App-Server.', false);
+    try { return await engine.measure(audio, signal); }
+    catch (error) { throw new AiProviderError('pseudoGpu', signal?.aborted ? 'ABORTED' : 'MEASUREMENT_FAILED', (error as Error).message, false); }
   }
 }
 
@@ -446,7 +205,7 @@ export class ProviderRouter {
         prompt: String((input as { prompt?: string })?.prompt ?? input ?? ''),
         complexity: (input as { complexity?: 'simple' | 'moderate' | 'complex' })?.complexity ?? 'moderate',
       });
-      return { provider: completion.provider, result: completion };
+      return { provider: completion.provider === 'simulation' ? 'pseudoGpu' : completion.provider, result: completion };
     }
     const ranked = this.candidates(task);
     if (ranked.length === 0) throw new AiProviderError('local', 'NO_PROVIDER', `kein Provider für Task ${task}`, false);

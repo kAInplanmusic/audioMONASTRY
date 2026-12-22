@@ -24,6 +24,7 @@ import { resolveAiRateLimits } from './src/config/aiRateLimits';
 import { registerCloudRoutes } from './server/routes/cloudRoutes.ts';
 import { registerSessionRoutes } from './server/routes/sessionRoutes.ts';
 import { registerAiRoutes } from './server/routes/aiRoutes.ts';
+import { startAiSimulation } from './server/aiSimulation.ts';
 import { installMasterBodyParser, registerMasterRoutes } from './server/routes/masterRoutes.ts';
 import { registerVoiceRoutes } from './server/routes/voiceRoutes.ts';
 import { createMusicLibraryAdapter } from './server/musicLibraryAdapter.ts';
@@ -941,6 +942,8 @@ registerCloudRoutes(app);
 // ARCH-P2-002: Die /api/ai-Routen liegen in server/routes/aiRoutes.ts (Factory).
 // Die Registrierung bleibt an dieser Stelle, damit die Reihenfolge relativ zu den
 // Middleware-/Rate-Limit-Ketten unveraendert ist.
+// Vast aus: Befehle verstehen und Audio messen auf der eigenen CPU.
+startAiSimulation();
 registerAiRoutes(app, {
   metrics,
   // DROP-P1-001: Drop-Audio nur fuer den Halter von dropMONK (serverautoritativer Lock).
