@@ -65,6 +65,8 @@ def main():
              'status': next((s['status'] for s in servers if s['name'] == name), 'missing')}
             for role, name in NAMES.items()]}), flush=True)
         provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
+        if os.environ.get('STUDIO_ACCESS_TOKEN'):
+            provider['STUDIO_ACCESS_TOKEN'] = os.environ['STUDIO_ACCESS_TOKEN'].strip()
         required = ('VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD',
                     'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY', 'CFS3_BUCKET', 'CFS3_ENDPOINT',
                     'SUPABASE_URL', 'SUPABASE_ANON_PUB', 'STUDIO_ACCESS_TOKEN')
@@ -185,6 +187,8 @@ def main():
             if args.mode in ('deploy','verify','ai','full','rt','rtp','policy'):
                 commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
                 provider = json.loads(os.environ['AUDIO_PROD_PROVIDER_ENV'])
+                if os.environ.get('STUDIO_ACCESS_TOKEN'):
+                    provider['STUDIO_ACCESS_TOKEN'] = os.environ['STUDIO_ACCESS_TOKEN'].strip()
                 source_token = provider['GHCR_PASSWORD']
                 # Source checkout and GHCR package pulls have separate scopes.
                 # CPU-only registry QA verified this dedicated credential.
@@ -202,13 +206,13 @@ def main():
                 executor_bundle = None
                 if args.mode in ('ai','full'):
                     safe_build_env={key:value for key,value in os.environ.items() if key not in (
-                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD')}
+                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD','STUDIO_ACCESS_TOKEN')}
                     executor_bundle=subprocess.check_output(['npm','exec','--yes','--package=esbuild@0.25.12','--',
                         'esbuild','scripts/production/executor-live-probe.ts','--bundle','--platform=node',
                         '--format=esm','--log-level=error'],cwd=ROOT,env=safe_build_env,timeout=180)
                 if args.mode in ('rt','full'):
                     build_env = {key: value for key, value in os.environ.items() if key not in (
-                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD')}
+                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD','STUDIO_ACCESS_TOKEN')}
                     rt_bundle = subprocess.check_output(['npm','exec','--yes','--package=esbuild@0.25.12','--',
                         'esbuild','scripts/audit/rt-bench.ts','--bundle','--platform=node','--format=esm','--log-level=error'],
                         cwd=ROOT,env=build_env,timeout=180)

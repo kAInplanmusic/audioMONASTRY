@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts' / 'production' / 'fleet-env.py'
 COMPLETE = {
@@ -39,6 +40,27 @@ class ProductionFleetEnvTests(unittest.TestCase):
             capture_output=True, text=True, check=False,
         )
         return result, Path(temp.name)
+
+    def run_main(self, secret='', provider=None):
+        with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': secret,
+                                                   'STUDIO_TOKEN_RECIPIENT': ''}):
+            return self.run_env([], COMPLETE, provider=provider)
+
+    def test_own_studio_token_secret_wins_and_is_never_printed(self):
+        token = 'neu-' + 'a' * 40
+        result, folder = self.run_main(token, {'STUDIO_ACCESS_TOKEN': 'alt-' + 'b' * 40})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ('.env', '.env.deploy'):
+            self.assertIn(f'STUDIO_ACCESS_TOKEN={token}\n', (folder / name).read_text())
+        self.assertNotIn(token, result.stdout + result.stderr)
+
+    def test_missing_short_or_unsafe_studio_token_stops_before_any_server(self):
+        self.assertIn('FLEET_ENV_MISSING:STUDIO_ACCESS_TOKEN', self.run_main()[0].stderr)
+        for bad in ('zu-kurz', 'x' * 40 + ' leer', 'x' * 40 + '$HOME'):
+            result, folder = self.run_main(bad)
+            self.assertIn('FLEET_ENV_INVALID:STUDIO_ACCESS_TOKEN', result.stderr)
+            self.assertNotIn(bad, result.stderr)
+            self.assertFalse((folder / '.env').exists())
 
     def test_require_legal_accepts_complete_required_fields_without_printing_values(self):
         result, _ = self.run_env(['--require-legal'], COMPLETE)
