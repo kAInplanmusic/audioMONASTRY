@@ -67,7 +67,13 @@ def legal_values():
     provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
     raw = {k: v for k, v in provider.items() if k in LEGAL_KEYS} if isinstance(provider, dict) else {}
     raw.update({key: os.environ[key] for key in LEGAL_KEYS if os.environ.get(key)})
-    supplied = json.loads(os.environ.get('LEGAL_JSON') or '{}')
+    if private_mode() == 'on':
+        return {}  # Privatmodus: nicht noetig, also auch nicht lesen
+    try:
+        supplied = json.loads(os.environ.get('LEGAL_JSON') or '{}')
+    except ValueError:
+        # Ohne Ausnahmetext: der Inhalt ist ein Secret.
+        raise SystemExit('FLEET_ENV_INVALID:LEGAL_JSON (kein gueltiges JSON)') from None
     if isinstance(supplied, dict):
         raw.update({k: v for k, v in supplied.items() if k in LEGAL_KEYS})
     return {k: str(v).strip() for k, v in raw.items() if k in LEGAL_KEYS and str(v).strip()}
