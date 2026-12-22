@@ -20,7 +20,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { useSamples } from '../context/SampleContext';
 import { usePluginState } from '../hooks/usePluginState';
 import { useAudioAI, type StemServerResult } from '../hooks/useAudioAI';
-import { routeStemToMixer, resolveStemChannel } from '../utils/StemRouter';
+import { routeStemToMixer } from '../utils/StemRouter';
 import { audioEngine } from '../utils/audioEngine';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { AmCard, AmMeter } from './am/amUi';
@@ -217,8 +217,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
           : [];
       Object.entries(data.stems ?? {}).forEach(([key, url]) => {
         if (!url || (five && key === 'melody' && data.melodyAvailable === false)) return;
-        routeStemToMixer(key, url);
-        channels[key] = resolveStemChannel(key);
+        channels[key] = routeStemToMixer(key, url);
       });
       // Server-URLs: addSample lädt NICHT erneut hoch (nur blob:-URLs würden hochgeladen).
       entries.forEach((e) => addSample({ id: e.id, name: e.name, category: e.category, type: 'Stem', description: e.description, url: e.url, tags: "tags" in e ? e.tags : undefined, parameters: {} }));
@@ -238,8 +237,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
         if (!real) return null;
         const channels: Record<string, TrackType> = {};
         (['vocals', 'drums', 'bass', 'other'] as const).forEach((stem) => {
-          routeStemToMixer(stem, real[stem]);
-          channels[stem] = resolveStemChannel(stem);
+          channels[stem] = routeStemToMixer(stem, real[stem]);
           addSample({
             id: `stem-${stamp}-${stem}`,
             name: `${sourceName.split('.')[0]}_${stem}`,
@@ -301,8 +299,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
     }
     const channels: Record<string, TrackType> = {};
     fiveStemLibraryEntries(sourceName, { stems: bands }).forEach((entry) => {
-      routeStemToMixer(entry.key, entry.url);
-      channels[entry.key] = resolveStemChannel(entry.key);
+      channels[entry.key] = routeStemToMixer(entry.key, entry.url);
       addSample({
         id: `stem-${stamp}-${entry.key}`,
         name: `${entry.name}_dsp`,

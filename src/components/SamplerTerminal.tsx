@@ -1,3 +1,4 @@
+import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
 import React, { useEffect, useRef, useState } from 'react';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
@@ -34,6 +35,12 @@ import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
  *    (`audioEngine.captureNow()` → letzte 60 s Main) und schreibt in das
  *    gewählte Pad (bzw. das erste freie), nicht pauschal in Pad 1–4.
  */
+/** Pad-Bus; liegt dort ein Bibliothekstitel, spielt das Pad auf dem eigenen Bus des Samplers. */
+const padBus = (bank: SamplerBank, idx: number) => {
+  const t = padTrack(bank, idx);
+  return audioEngine.isTitleTrack?.(t) ? SOURCE_CHANNEL.syntisampler : t;
+};
+
 export const SamplerTerminal = React.memo(() => {
 
   const musicCatalog = useMusicCatalog();
@@ -108,7 +115,7 @@ export const SamplerTerminal = React.memo(() => {
     if (idx >= 0) {
       updatePad(idx, { filled: true, name: sample.name, url: sample.url });
       if (sample.url) {
-        void audioEngine.loadTrackSample(padTrack(bank, idx), sample.url).catch(() => { /* URL optional */ });
+        void audioEngine.loadTrackSample(padBus(bank, idx), sample.url).catch(() => { /* URL optional */ });
       }
     }
     clearTakeoverRequest();
@@ -120,7 +127,7 @@ export const SamplerTerminal = React.memo(() => {
     if (!pad?.filled) return;
     // Bank- und padspezifisches Ziel; `auditionPad` lädt das Pad-Sample nach,
     // falls die geteilte Stimme zuletzt ein anderes Pad dieser Bank hielt.
-    void auditionPad(audioEngine, padTrack(bank, i), pad, 0.9, stepPitch).catch(() => {
+    void auditionPad(audioEngine, padBus(bank, i), pad, 0.9, stepPitch).catch(() => {
       setNotice(`Pad ${i + 1} konnte nicht angespielt werden.`);
     });
   };
@@ -181,7 +188,7 @@ export const SamplerTerminal = React.memo(() => {
       }
       const { clip } = outcome;
       const url = URL.createObjectURL(clip.blob);
-      const track = padTrack(bank, idx);
+      const track = padBus(bank, idx);
       // Alte Aufnahme desselben Pads freigeben (nur eigene blob:-URLs, keine
       // Bibliotheks-URLs). Der dekodierte Buffer in der Engine bleibt gültig.
       const previous = pads[idx]?.url;
@@ -269,7 +276,7 @@ export const SamplerTerminal = React.memo(() => {
                   const t = musicCatalog.find((x) => x.url === e.target.value);
                   if (t) {
                     updatePad(sel, { filled: true, name: t.name, url: t.url, analyzing: true });
-                    void audioEngine.loadTrackSample(padTrack(bank, sel), t.url);
+                    void audioEngine.loadTrackSample(padBus(bank, sel), t.url);
                     analyzeMusic(t.url).then((a) =>
                       updatePad(sel, { bpm: a?.bpm, key: a?.key, analyzing: false }),
                     );

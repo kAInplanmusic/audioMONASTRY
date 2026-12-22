@@ -123,6 +123,9 @@ interface PooledSample {
   sourceRate: number;
 }
 
+/** Rollen des Schlagzeug-Musters auf fremden Bussen (Demo-/Session-Pattern des drumsamplerMONK). */
+const DRUM_PATTERN_ROLES: ReadonlySet<V2Channel> = new Set<V2Channel>(['channel1', 'channel2', 'channel7', 'channel8']);
+
 class V2SinkProcessor extends AudioWorkletProcessor {
   private backendSourceRing: BackendMainSourceRing | null = null;
   /** TODO J5: kanalgetrennter Stem-Abgriff nach dem Kanalzug (nur wenn scharf). */
@@ -130,6 +133,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private readonly engine = new V2SinkEngine(sampleRate, 128);
   private spatialTransport:SpatialPcmTransport|null=null;
   private readonly clock = new V2SampleClock({ sampleRate, stepCount: 16, bpm: 120, swing: 0, gate: 0.9 });
+  /** Busse mit Bibliothekstitel: ein Step-Muster löst dort nie den Titel aus. */
+  private titleChannels: ReadonlySet<V2Channel> = new Set();
   private readonly patterns = new Map<V2Channel, boolean[]>(V2_CHANNELS.map((c) => [c, emptyPattern(16)]));
   private readonly sfzBanks = new SfzBankRegistry();
   /**
@@ -534,11 +539,22 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'sample-assign':
           if (msg.channel && typeof msg.id === 'string') {
             const pooled = this.samplePool.get(msg.id);
-            if (pooled) {
+            if (msg.id === '') {
+              this.engine.clearSampleBuffer(msg.channel);
+              this.channelSampleIds.delete(msg.channel);
+            } else if (pooled) {
               this.engine.setSampleBuffer(msg.channel, pooled.left, pooled.right, pooled.sourceRate);
               this.channelSampleIds.set(msg.channel, msg.id);
             }
           }
+          break;
+        case 'one-shot': {
+          const pooled = typeof msg.id === 'string' ? this.samplePool.get(msg.id) : undefined;
+          if (pooled && msg.channel) this.engine.triggerOneShot(msg.channel, pooled.left, pooled.sourceRate, typeof msg.velocity === 'number' ? msg.velocity : 1);
+          break;
+        }
+        case 'title-channels':
+          this.titleChannels = new Set(Array.isArray(msg.titleChannels) ? msg.titleChannels : []);
           break;
         case 'control-ring':
           // RT-AUDIT-P1-010 (Schritt 2): Steuer-Ring einmalig anbinden (SAB geteilt, nicht kopiert).
@@ -965,7 +981,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         if (!this.patterns.get(channel)?.[step]) continue;
         // AUDIO-P0-001: Mute-Parität – stummgeschaltete Kanäle triggern nicht.
         if (this.engine.isChannelMuted(channel)) continue;
-        if (this.engine.hasSample(channel)) {
+        if (this.engine.hasSample(channel) && !this.titleChannels.has(channel)) {
           // Phase 3: Sample-Player als V2-Source – Step retriggert das Sample
           // sample-genau am Step (nicht mehr am Blockanfang).
           this.stepSampleOptions.startSample = startSample;
@@ -973,7 +989,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         } else {
           // Synth-/Step-Quelle (registrierte Frequenz oder Rollen-Default) als
           // Stimme im persistenten Voice-Pool der Engine (RT-AUDIT-P0-001).
-          this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY);
+          // Kick, Bass und Lead des Schlagzeug-Musters gehören zur Drum-Quelle, nicht zu
+          // Drop/Song/Sound/Stem: ein Eingang am Pult = das ganze Muster.
+          this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel);
         }
       }
     }

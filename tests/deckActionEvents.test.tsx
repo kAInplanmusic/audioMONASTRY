@@ -32,7 +32,7 @@ function setup(disabled: boolean, keyLock = false, extra: Record<string, unknown
   const set = vi.fn();
   const s = { ...freshSide('pads', 0), keyLock, ...extra };
   renderHook(() => useDeckActionEvents({
-    side: 'L', s, set, sources: [], tracks: ['channel1'] as never, titles: [{ name: 'T', bpm: 120 }] as never,
+    side: 'L', s, set, sources: [], names: Array(8).fill('Titel'), tracks: ['channel1'] as never, titles: [{ name: 'T', bpm: 120 }] as never,
     info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {}, playing: false, disabled, ...props,
   }));
   return set;

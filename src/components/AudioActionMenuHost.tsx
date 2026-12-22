@@ -24,7 +24,10 @@ import { audioEngine } from '../utils/audioEngine';
 import { useProject } from '../context/ProjectContext';
 import { useModuleState } from '../context/ModuleStateContext';
 import { useSamples } from '../context/SampleContext';
-import { ALL_TRACKS, type TrackType } from '../types';
+import { AM_MODULE } from './am/amUi';
+import { isDeskSource } from '../core/mixer/deskInputs';
+import { loadTitleOnDesk } from '../core/mixer/deskLoad';
+import { currentDeskInputs } from '../utils/deskTrack';
 import type { AudioContentRef } from '../core/session/projectState';
 import {
   canPreview,
@@ -76,17 +79,6 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-const trackNames: Record<TrackType, string> = {
-  channel1: 'DROP',
-  channel2: 'SONG',
-  channel3: 'DRUM',
-  channel4: 'SYNTH',
-  channel5: 'INSTR',
-  channel6: 'VOICE',
-  channel7: 'SOUND',
-  channel8: 'STEM',
-};
-
 /** Plugins, die bereits geöffnet sind und einen vorhandenen Audio-Eingang besitzen. */
 const SUITABLE_PLUGIN_TARGETS: { id: string; label: string; hint: string }[] = [
   { id: 'sampler', label: 'syntisamplerMONK · Sampler', hint: 'gewähltes Pad' },
@@ -103,7 +95,7 @@ export const AudioActionMenuHost: React.FC = () => {
       frisch geöffnete Menü sofort wieder schließt (Browser/Playwright). */
   const openedAtRef = useRef(0);
 
-  const { addClipboardItem, assignTrack, trackAssignments, spatialAssignments, requestSpatialTakeover, notice, dismissNotice } = useProject();
+  const { addClipboardItem, spatialAssignments, requestSpatialTakeover, notice, dismissNotice } = useProject();
   const { moduleStates } = useModuleState();
   const { requestTakeover, pendingSample, setPendingSample } = useSamples();
 
@@ -185,18 +177,12 @@ export const AudioActionMenuHost: React.FC = () => {
     close();
   }, [content, pendingSample, setPendingSample, close]);
 
-  const handleTrack = useCallback((track: TrackType) => {
-    if (!content) return;
-    // Zusätzlich zur geteilten Belegung die LOKALE Audio-Engine prüfen
-    // (bestehende Direkt-Ladepfade wie LOAD/ADD setzen ebenfalls Samples).
-    if (audioEngine.isTrackLoaded(track)) return;
-    const res = assignTrack(track, content);
-    if (!res.ok) return;
-    if (content.url) {
-      void audioEngine.loadTrackSample(track, content.url).catch(() => { /* Track laden optional */ });
-    }
+  const handleTrack = useCallback((channel: number) => {
+    if (!content?.url) return;
+    const res = loadTitleOnDesk({ track: { id: content.id, name: content.name, artist: '', url: content.url }, channel });
+    if (typeof res === 'string') return;
     close();
-  }, [content, assignTrack, close]);
+  }, [content, close]);
 
   const handlePlugin = useCallback((pluginId: string) => {
     if (!content) return;
@@ -294,18 +280,15 @@ export const AudioActionMenuHost: React.FC = () => {
         {/* Submenu: Track */}
         {submenu === 'track' && (
           <div className="border-t border-white/5 p-1 max-h-56 overflow-y-auto">
-            {ALL_TRACKS.map((t) => {
-              const shared = trackAssignments[t];
-              const localUrl = audioEngine.isTrackLoaded(t) ? audioEngine.getTrackSampleUrl(t) : null;
-              const occName = shared?.name ?? (localUrl ? (localUrl.length > 40 ? localUrl.slice(0, 40) + '…' : localUrl) : null);
-              const allowed = audioEngine.canLoadTrack(t);
+            {currentDeskInputs().map((input, i) => {
+              const allowed = audioEngine.isMainHolderActive() && !!content.url;
               return (
                 <MenuItem
-                  key={t}
-                  label={`CH ${t.replace('channel', '')} · ${trackNames[t]}`}
-                  sub={occName ? `belegt: ${occName}` : allowed ? 'frei' : 'nur DJ / Freigabe'}
-                  disabled={!!occName || !allowed}
-                  onClick={() => handleTrack(t)}
+                  key={i}
+                  label={`Kanal ${i + 1}`}
+                  sub={!allowed ? 'nur wer den Mixer hält' : input === '' ? 'frei' : `ersetzt: ${isDeskSource(input) ? AM_MODULE[input]?.name ?? input : 'Titel'}`}
+                  disabled={!allowed}
+                  onClick={() => handleTrack(i)}
                 />
               );
             })}

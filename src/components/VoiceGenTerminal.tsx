@@ -77,7 +77,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
       const interval = setInterval(() => {
           detector.getNote();
           // console.log("Detected Pitch ausgewertet");
-          audioEngine.triggerEvent('channel5', 0.8);
+          audioEngine.triggerEvent('channel6', 0.8);
       }, 100);
 
       midiIntervalRef.current = interval as any;
@@ -127,8 +127,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const playResult = () => {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       // Fallback: kurzer hörbarer Test-Oszillator über die AudioEngine.
-      audioEngine.triggerEvent('channel5', 0.6);
-      setTimeout(() => audioEngine.triggerEvent('channel5', 0.4), 180);
+      audioEngine.triggerEvent('channel6', 0.6);
+      setTimeout(() => audioEngine.triggerEvent('channel6', 0.4), 180);
       return;
     }
     const synth = window.speechSynthesis;

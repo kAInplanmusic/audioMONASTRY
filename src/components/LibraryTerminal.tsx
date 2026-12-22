@@ -4,6 +4,7 @@
  * rechts Vorschau des gewählten Eintrags (Hüllkurve + Preset-Werte + Aktionen),
  * ganz rechts Upload / USB-Import / Cloud – alles in einer Zeile.
  */
+import { deskLoadMessage, loadTitleOnDesk } from '../core/mixer/deskLoad';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Heart } from 'lucide-react';
 import { useSamples } from '../context/SampleContext';
@@ -330,6 +331,10 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
   const selMusic = useMemo(() => musicTracks.find((t) => t.id === selId) ?? null, [musicTracks, selId]);
   const previewSample = selSample ?? (!selMusic && !showMusic ? paginatedSamples[0] ?? null : null);
   const previewMusic = selMusic ?? (!selSample && showMusic ? paginatedMusic[0] ?? null : null);
+  /** Auf den ersten freien Pultkanal legen (freie Eingangswahl, Betreiber 2026-12-22). */
+  const putOnDesk = (id: string, name: string, url: string, artist = '') => {
+    setCloudStatus(deskLoadMessage(name, loadTitleOnDesk({ track: { id, name, artist, url } })));
+  };
   useEffect(() => controlBus.on('monk:library-load', () => {
     if (!isPluginSettingsHolder('biblio')) return;
     const asset = previewMusic ?? previewSample;
@@ -337,17 +342,7 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
       setCloudStatus('Kein ladbarer Audioeintrag ausgewählt.');
       return;
     }
-    const channel = previewMusic ? 'channel1' : 'channel5';
-    if (!audioEngine.canLoadTrack(channel)) {
-      setCloudStatus(`${channel} ist für dich nicht freigegeben.`);
-      return;
-    }
-    const url = asset.url;
-    void audioEngine.loadTrackSample(channel, url)
-      .then(() => setCloudStatus(audioEngine.getTrackSampleUrl(channel) === url
-        ? `${asset.name} in ${channel} geladen.`
-        : `${asset.name} wurde nicht geladen.`))
-      .catch(() => setCloudStatus(`${asset.name} konnte nicht an ${channel} übergeben werden.`));
+    putOnDesk(asset.id, asset.name, asset.url, previewMusic?.artist);
   }), [previewMusic, previewSample]);
 
   const counts = useMemo(() => {
@@ -491,9 +486,9 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
             </div>
             <div className="am-bibact">
               <button type="button" className="am-btn" onClick={(e) => openAudioActionMenu(musicToContent(previewMusic), e.currentTarget)} title="Aktionen öffnen">⋮</button>
-              <button type="button" className="am-btn" onClick={() => audioEngine.previewSample('channel5', undefined, previewMusic.url)} title="Vorhören (Kanal 5)">LOAD</button>
+              <button type="button" className="am-btn" onClick={() => audioEngine.previewSample('channel5', undefined, previewMusic.url)} title="Nur auf diesem Gerät vorhören (Ende mit STOP am Pult)">▶ VORHÖREN</button>
               <button type="button" className="am-btn" onClick={() => { void handlePushMusic(previewMusic); }} disabled={cloudBusy} title="In externe Musik-Datenbank (Supabase) pushen">PUSH</button>
-              <button type="button" className="am-btn am-pri" onClick={() => audioEngine.loadTrackSample('channel1', previewMusic.url)} title="In Mischpult-Kanal 1 laden">ADD</button>
+              <button type="button" className="am-btn am-pri" onClick={() => putOnDesk(previewMusic.id, previewMusic.name, previewMusic.url, previewMusic.artist)} title="Auf den ersten freien Mischpult-Kanal legen">AUF PULT</button>
             </div>
           </>
         ) : previewSample ? (
@@ -515,8 +510,8 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
               <button type="button" className="am-btn" onClick={() => handleCopy(previewSample)} title="Als JSON kopieren">COPY</button>
               <button type="button" className="am-btn" onClick={() => { void handlePushSample(previewSample); }} disabled={cloudBusy} title="In externe Sample-Datenbank (Supabase) pushen">PUSH</button>
               <button type="button" className="am-btn am-pri"
-                onClick={() => { if (previewSample.url) audioEngine.loadTrackSample('channel5', previewSample.url); }}
-                title={previewSample.url ? 'Sample in Mischpult-Kanal 5 laden' : 'Synthetisches Sample – über Instrumente spielbar'}
+                onClick={() => { if (previewSample.url) putOnDesk(previewSample.id, previewSample.name, previewSample.url); }}
+                title={previewSample.url ? 'Sample auf den ersten freien Mischpult-Kanal legen' : 'Synthetisches Sample – über Instrumente spielbar'}
               >ADD</button>
             </div>
           </>

@@ -1,5 +1,5 @@
 import { audioEngine } from '../utils/audioEngine';
-import type { TrackType } from '../types';
+import { trackOfDeskChannel } from '../utils/deskTrack';
 import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../core/input/shortcuts';
 import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
 
@@ -22,7 +22,9 @@ export function applyMappedParameter(target: string, value01: number): boolean {
 
   const mixer = /^mixer\.(channel[1-8])\.(volume|pan)$/.exec(target);
   if (mixer) {
-    const track = mixer[1] as TrackType;
+    // „Kanal n" am Controller = Pultkanal n, egal welcher Eingang dort liegt.
+    const track = trackOfDeskChannel(Number(mixer[1].slice(7)));
+    if (!track) return false;
     if (mixer[2] === 'volume') audioEngine.setChannelGain(track, v);
     else audioEngine.setChannelPan(track, Math.max(-1, Math.min(1, v * 2 - 1)));
     return true;

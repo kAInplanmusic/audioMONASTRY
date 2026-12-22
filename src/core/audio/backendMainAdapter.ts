@@ -86,6 +86,6 @@ export class BackendMainAdapter {
     this.transport?.close(); this.transport = null;
   }
   /** Stop the current connection without preventing a later explicit activation. */
-  suspend(): void { if (!this.disposed) { this.stop(); this.authority = null; } }
+  suspend(): void { if (!this.disposed) { this.stop(); this.authority = null; this.key = ''; } }
   dispose(): void { if (!this.disposed) { this.disposed = true; this.stop(); this.authority = null; } }
 }

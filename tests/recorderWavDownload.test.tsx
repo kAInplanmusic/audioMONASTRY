@@ -29,7 +29,7 @@ vi.mock('../src/utils/WebRTCManager', () => ({
 }));
 vi.mock('../src/utils/audioEngine', () => ({
   audioEngine: {
-    getTrackSampleUrl: () => '/song.wav',
+    firstTitleUrl: () => '/song.wav',
     getMusicSampleChannels: async () => [new Float32Array([0, 0.1, -0.1])],
     previewSample: () => undefined,
     readMeterValues: () => null,

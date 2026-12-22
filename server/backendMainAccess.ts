@@ -20,6 +20,8 @@ export function attachBackendMainAccess(io: Server, options: {
   resolveLockOwner: (pluginId: string) => Promise<string | null> | string | null;
   resolveMode?: (pluginId: string) => Promise<string | null | undefined> | string | null | undefined;
   validateDelegation?: (proof: MainDelegationProof, actorId: string, target: string) => Promise<boolean> | boolean;
+  /** Mixer-Halter, der einen Titel auf dem ungenutzten Bus dieser Quelle spielt (Pult-Eingangswahl); sonst null. */
+  titleContributor?: (pluginId: string) => string | null;
   /** Synchronous final check of current mode and owner or delegation, immediately before authorization returns. */
   confirmAuthority?: (principal: MainTicketPrincipal) => boolean;
   /**
@@ -79,7 +81,9 @@ export function attachBackendMainAccess(io: Server, options: {
       if (!mirrorFresh()) return false;
       const mode = options.resolveMode ? await options.resolveMode(p.plugin) : 'PRO';
       let resolvedAt = 0;
-      const allowed = mode === 'PRO' && !p.delegation
+      const allowed = !p.delegation && options.titleContributor?.(p.plugin) === p.userId
+        ? (resolvedAt = performance.now()) > 0
+        : mode === 'PRO' && !p.delegation
         ? await options.resolveLockOwner(p.plugin) === p.userId && (resolvedAt = performance.now()) > 0
         : mode === 'AUTO_AI' && !!p.delegation && !!options.validateDelegation
           && await options.validateDelegation(p.delegation, p.userId, p.plugin);

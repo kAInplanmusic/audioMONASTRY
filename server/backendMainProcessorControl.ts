@@ -1,17 +1,17 @@
 import type { AuthoritativeSession } from '../src/core/session/authoritativeSession';
 import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
-import { SOURCE_CHANNEL_NUMBERS } from '../src/plugins/sourceChannels';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
 import { deskChannelValues, deskMasterLevel } from '../src/core/mixer/deskChannel';
+import { DESK_SOURCES, busOfSource, deskBuses, deskInputs, titleBus } from '../src/core/mixer/deskInputs';
 
-const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const num = (v: unknown, fallback: number): number => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 
 /**
  * TODO 2.1: mixerMONK-Pult (`desk`, nur der Mixer-Halter schreibt per `setPluginSettings`) →
- * Kanalparameter des Backend-Main. Kanal i+1 → Quell-Plugin über `SOURCE_CHANNEL_NUMBERS`.
+ * Kanalparameter des Backend-Main. Welche Quelle auf welchem Kanal liegt, wählt der Halter frei
+ * (`src/core/mixer/deskInputs.ts`); eine Quelle ohne Kanal ist nicht im Mix (Gain 0).
  * Gain wie `effectiveGain` im Pult (Fader·Trim·Crossfader, Mute/Solo); Pan; DJ-Filter; Makro 1.
  */
 export interface MixerDeskParameters {
@@ -29,9 +29,11 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
   const d = rec(desk);
   if (!Array.isArray(d.channels)) return null;
   const sources: Record<string, Record<string, unknown>> = {};
-  for (let i = 0; i < Math.min(8, d.channels.length); i++) {
-    const id = CHANNEL_SOURCE[i + 1];
-    if (!id) continue;
+  const buses = deskBuses(desk);
+  for (const id of DESK_SOURCES) {
+    const i = buses.indexOf(busOfSource(id));
+    if (i < 0) { sources[id] = { gain: 0 }; continue; }
+    if (i >= d.channels.length) continue;
     // Gleiche Rechnung wie der lokale Monitor (`src/core/mixer/deskChannel.ts`).
     // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
     const v = deskChannelValues(d, i);
@@ -39,6 +41,19 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
   }
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true, masterLevel: deskMasterLevel(d.master) };
+}
+
+/**
+ * Mixer-Halter, wenn auf dem Bus dieser Quelle gerade ein Titel liegt und niemand das Plugin hält:
+ * Dann liefert sein Gerät den Bus an den Backend-Main. Sonst null.
+ */
+export function deskTitleContributor(session: AuthoritativeSession, pluginId: string): string | null {
+  const id = DESK_SOURCES.find((x) => x === pluginId);
+  if (!id || session.lockOwner(id)) return null;
+  const snapshot = session.snapshot();
+  if ((snapshot.modules[id]?.state ?? 'OFF') !== 'OFF') return null;
+  const inputs = deskInputs(rec(snapshot.pluginSettings.mixer?.settings).desk);
+  return inputs.some((v) => titleBus(v) === busOfSource(id)) ? session.lockOwner('mixer') ?? null : null;
 }
 
 export const MAIN_PROCESSOR_IDS = ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const;

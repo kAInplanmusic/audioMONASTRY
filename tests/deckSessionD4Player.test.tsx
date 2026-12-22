@@ -30,7 +30,7 @@ describe('D4 Halterwechsel: Player aus der Session', () => {
       loop: { start: 4, end: 6, on: true }, saved: [{ start: 8, end: 10 }], quant: true, slip: true, keyLock: true,
     };
     renderHook(() => useDeckActionEvents({
-      side: 'L', s: left, set: () => {}, sources: [], tracks: Array(8).fill('channel1') as never,
+      side: 'L', s: left, set: () => {}, sources: [], names: Array(8).fill('Titel'), tracks: Array(8).fill('channel1') as never,
       titles: Array(8).fill({ name: 'T', bpm: 120 }) as never, info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {},
       playing: false, disabled: false, masterDeck: 'R',
     }));

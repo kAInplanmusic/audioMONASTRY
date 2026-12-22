@@ -197,7 +197,7 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
     setDroppedSample(sample);
     // Tell audioEngine to map this sample to the active instrument slot
     if (sample.url) {
-        audioEngine.loadTrackSample('channel1', sample.url);
+        audioEngine.loadTrackSample('channel5', sample.url);
     }
   };
 

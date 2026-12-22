@@ -1,3 +1,4 @@
+import { loadTitleOnDesk } from '../core/mixer/deskLoad';
 // src/utils/StemRouter.ts
 import { audioEngine } from './audioEngine';
 import { TrackType } from '../types';
@@ -18,7 +19,11 @@ export const STEM_CHANNEL_MAP: Record<string, TrackType> = {
 export const resolveStemChannel = (stemType: string): TrackType =>
   STEM_CHANNEL_MAP[stemType] || 'channel8';
 
-export const routeStemToMixer = (stemType: string, stemUrl: string) => {
+export const routeStemToMixer = (stemType: string, stemUrl: string): TrackType => {
+  // Jeder Stem bekommt einen eigenen freien Pultkanal; sonst der feste Bus.
+  const res = loadTitleOnDesk({ track: { id: `stem-${stemType}`, name: `Stem ${stemType}`, artist: 'stemMONK', url: stemUrl } });
+  if (typeof res !== 'string') return res.bus;
   const channel = resolveStemChannel(stemType);
-  audioEngine.loadTrackSample(channel, stemUrl);
+  void audioEngine.loadTrackSample(channel, stemUrl);
+  return channel;
 };

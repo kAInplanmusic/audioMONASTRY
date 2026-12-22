@@ -1,5 +1,5 @@
 import { decodeBackendAudio, AudioDecodeError } from './server/backendAudioDecode';
-import { mainProcessorSnapshot } from './server/backendMainProcessorControl';
+import { deskTitleContributor, mainProcessorSnapshot } from './server/backendMainProcessorControl';
 import { attachBackendMainTransport } from './server/backendMainTransport';
 import { attachBackendMainAccess } from './server/backendMainAccess';
 import { BACKEND_MAIN_RATES, type BackendMainRate } from './src/core/transport/backendMainProtocol';
@@ -1385,6 +1385,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     resolveLockOwner: id => sessionRuntime.resolveLockOwner(id),
     resolveMode: id => sessionRuntime.session.snapshot().modules[id]?.state,
     validateDelegation: (proof, actor, target) => sessionRuntime.delegations.valid(proof, actor, target),
+    titleContributor: id => deskTitleContributor(sessionRuntime.session, id),
     // TODO 3.2: authority events invalidate the backend-Main authorization cache.
     authorityEvents: listener => sessionRuntime.onAuthorityChange(listener),
     // TODO 3.2: fail-closed, solange der Redis-Lockspiegel auf Prozessspeicher zurückgefallen ist.
@@ -1398,6 +1399,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     confirmAuthority: principal => {
       const plugin = principal.plugin;
       if (!plugin) return false;
+      if (!principal.delegation && deskTitleContributor(sessionRuntime.session, plugin) === principal.userId) return true;
       const mode = sessionRuntime.session.snapshot().modules[plugin]?.state;
       return mode === 'PRO' && !principal.delegation
         ? sessionRuntime.session.lockOwner(plugin) === principal.userId
