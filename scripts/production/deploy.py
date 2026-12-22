@@ -54,6 +54,13 @@ def api(method, path, body=None):
         raise RuntimeError('HETZNER_HTTP_' + str(exc.code) + ':' + code) from None
 
 
+def apply_own_secrets(provider, env=os.environ):
+    """Eigene GitHub-Secrets gehen vor dem gepackten Provider-Block (dort ist kein Einzelwert aenderbar)."""
+    for name in ('STUDIO_ACCESS_TOKEN', 'VAST_API_KEY'):
+        if (env.get(name) or '').strip():
+            provider[name] = env[name].strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--mode', choices=['inspect', 'restore', 'diagnose', 'deploy', 'verify', 'ai', 'full', 'rt', 'rtp', 'policy'], default='inspect')
@@ -65,6 +72,7 @@ def main():
              'status': next((s['status'] for s in servers if s['name'] == name), 'missing')}
             for role, name in NAMES.items()]}), flush=True)
         provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
+        apply_own_secrets(provider)
         required = ('VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD',
                     'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY', 'CFS3_BUCKET', 'CFS3_ENDPOINT',
                     'SUPABASE_URL', 'SUPABASE_ANON_PUB', 'STUDIO_ACCESS_TOKEN')
@@ -185,6 +193,7 @@ def main():
             if args.mode in ('deploy','verify','ai','full','rt','rtp','policy'):
                 commit = subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
                 provider = json.loads(os.environ['AUDIO_PROD_PROVIDER_ENV'])
+                apply_own_secrets(provider)
                 source_token = provider['GHCR_PASSWORD']
                 # Source checkout and GHCR package pulls have separate scopes.
                 # CPU-only registry QA verified this dedicated credential.
@@ -202,13 +211,13 @@ def main():
                 executor_bundle = None
                 if args.mode in ('ai','full'):
                     safe_build_env={key:value for key,value in os.environ.items() if key not in (
-                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD')}
+                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD','STUDIO_ACCESS_TOKEN','VAST_API_KEY')}
                     executor_bundle=subprocess.check_output(['npm','exec','--yes','--package=esbuild@0.25.12','--',
                         'esbuild','scripts/production/executor-live-probe.ts','--bundle','--platform=node',
                         '--format=esm','--log-level=error'],cwd=ROOT,env=safe_build_env,timeout=180)
                 if args.mode in ('rt','full'):
                     build_env = {key: value for key, value in os.environ.items() if key not in (
-                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD')}
+                        'HETZNER_PRODUCTION_TOKEN','AUDIO_PROD_SSH_KEY','AUDIO_PROD_PROVIDER_ENV','GHCR_PASSWORD','STUDIO_ACCESS_TOKEN','VAST_API_KEY')}
                     rt_bundle = subprocess.check_output(['npm','exec','--yes','--package=esbuild@0.25.12','--',
                         'esbuild','scripts/audit/rt-bench.ts','--bundle','--platform=node','--format=esm','--log-level=error'],
                         cwd=ROOT,env=build_env,timeout=180)

@@ -49,6 +49,8 @@ jobs:
       HETZNER_PRODUCTION_TOKEN: ${{ secrets.HETZNER_PRODUCTION_TOKEN }}
       AUDIO_PROD_SSH_KEY: ${{ secrets.AUDIO_PROD_SSH_KEY }}
       AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
+      STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
+      VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
       GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
       GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
     steps:
@@ -90,6 +92,7 @@ jobs:
       HCLOUD_TOKEN: ${{ secrets.HETZNER_PRODUCTION_TOKEN }}
       AUDIO_PROD_SSH_KEY: ${{ secrets.AUDIO_PROD_SSH_KEY }}
       AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
+      STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
       DEPLOY_SSH_KEY: /home/runner/.ssh/audiomonastry_ci
       SSH_KEY_PATH: /home/runner/.ssh/audiomonastry_ci.pub
       FLEET_TYPE_APP: cpx32
