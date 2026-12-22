@@ -171,7 +171,8 @@ jobs:
           fi
           mv app.env legal.env
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
-          $SSH 'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
+          # sfu: ohne diese Overlays fehlen ENABLE_SFU und die RTP-Ports (gemessen 2026-12-22: 0 Audiopakete).
+          $SSH "ROLE=$TARGET_ROLE; "'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && if [ "$ROLE" = sfu ]; then OVL="-f docker-compose.sfu.yml -f docker-compose.turn.yml"; fi && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
           python3 scripts/production/check-impressum.py
           # /api/cloud/health braucht den Studio-Zugang; hier nur die oeffentliche Liveness.
           curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('health', d.get('status'), d.get('commit'))"
