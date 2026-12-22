@@ -143,6 +143,8 @@ npm start                    # node dist/server.cjs
 
 ## 4. Rechtliches
 
+> **Privatmodus ist Standard im Deploy** (`STUDIO_PRIVATE_MODE=on`): Diese Seiten sind dann aus, sichtbar ist nur die Anmeldung. Das Folgende gilt bei `off`.
+
 **Impressum und Datenschutzerklärung sind veröffentlicht** und **ohne Anmeldung** erreichbar:
 
 | Seite | Adresse |

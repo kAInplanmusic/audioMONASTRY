@@ -81,7 +81,7 @@ import {
   tokenFromQueryString,
 } from './server/mediaAccess.ts';
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
-import { legalStartupWarning, registerLegalRoutes } from './server/legalPages.ts';
+import { isPrivateMode, legalStartupWarning, registerLegalRoutes } from './server/legalPages.ts';
 import { registerStudioLoginRoutes, STUDIO_LOGIN_DEFAULT_TTL_S } from './server/studioLogin.ts';
 import { isAppActivityRequest } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
@@ -1205,9 +1205,10 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
 
   // Studio-Anmeldung am App-Server (vorher nur im Portal-Worker, der seit dem
   // Domainwechsel keine Route mehr hat). Details: server/studioLogin.ts.
-  registerStudioLoginRoutes(app, {
+  const requireStudioLogin = registerStudioLoginRoutes(app, {
     disabled: studioAuthOpen || studioTokenMissing,
     secureCookie: isProductionEnv,
+    legalLinks: !isPrivateMode(process.env as Record<string, string | undefined>),
     ttlS: Number(process.env.STUDIO_SESSION_TTL_S) || STUDIO_LOGIN_DEFAULT_TTL_S,
     checkAccessToken: (candidate) => safeTokenEqual(candidate, STUDIO_ACCESS_TOKEN),
     signSession: async ({ ttlS, sub }) =>
@@ -1335,7 +1336,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
         }
       }
     }));
-    app.get('*', (_req, res) => {
+    app.get('*', requireStudioLogin, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });

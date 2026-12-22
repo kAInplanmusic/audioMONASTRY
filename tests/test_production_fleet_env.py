@@ -21,13 +21,17 @@ COMPLETE = {
 
 
 class ProductionFleetEnvTests(unittest.TestCase):
-    def run_env(self, args, legal=None, app_env_file=None, provider=None):
+    def run_env(self, args, legal=None, app_env_file=None, provider=None, private=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         env = os.environ.copy()
         # Keep synthetic test values out of GitHub Actions' log-mask commands;
         # masking is exercised by deployment, not by this hermetic contract test.
         env.pop('GITHUB_ACTIONS', None)
+        for key in ('STUDIO_PRIVATE_MODE',) if private is None else ():
+            env.pop(key, None)
+        if private is not None:
+            env['STUDIO_PRIVATE_MODE'] = private
         for key in ('LEGAL_JSON', 'APP_ENV_FILE', 'AUDIO_PROD_PROVIDER_ENV', *COMPLETE.keys(),
                     'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY'):
             env.pop(key, None)
@@ -45,6 +49,15 @@ class ProductionFleetEnvTests(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': secret,
                                                    'STUDIO_TOKEN_RECIPIENT': ''}):
             return self.run_env([], COMPLETE, provider=provider)
+
+    def test_private_mode_needs_no_legal_data_and_reaches_the_node(self):
+        self.assertEqual(self.run_env(['--require-legal'], private='on')[0].returncode, 0)
+        self.assertIn('FLEET_ENV_MISSING:LEGAL_NAME', self.run_env(['--require-legal'], private='off')[0].stderr)
+        self.assertIn('FLEET_ENV_INVALID:STUDIO_PRIVATE_MODE', self.run_env(['--require-legal'], private='ja')[0].stderr)
+        with unittest.mock.patch.dict(os.environ, {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40}):
+            result, folder = self.run_env([], provider={'STUDIO_PRIVATE_MODE': 'off'}, private='on')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('STUDIO_PRIVATE_MODE=on\n', (folder / '.env').read_text())
 
     def test_own_studio_token_secret_wins_and_is_never_printed(self):
         token = 'neu-' + 'a' * 40

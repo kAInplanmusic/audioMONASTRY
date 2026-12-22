@@ -141,12 +141,12 @@ describe('studioLogin', () => {
     expect(safeNextPath(undefined)).toBe('/');
   });
 
-  it('schützt nur Seiten, nicht API, Sockets oder Dateien', () => {
+  it('schützt nur Seiten, nicht API oder Dateien', () => {
     const req = (path: string, accept = 'text/html', method = 'GET') => ({ path, method, headers: { accept } }) as never;
     expect(isGuardedPageRequest(req('/'))).toBe(true);
     expect(isGuardedPageRequest(req('/index.html'))).toBe(true);
     expect(isGuardedPageRequest(req('/api/health'))).toBe(false);
-    expect(isGuardedPageRequest(req('/socket.io/'))).toBe(false);
+    expect(isGuardedPageRequest(req('/socket.io/'))).toBe(true);
     expect(isGuardedPageRequest(req('/worklets/a.js'))).toBe(false);
     expect(isGuardedPageRequest(req('/impressum'))).toBe(false);
     expect(isGuardedPageRequest(req('/', 'text/html', 'POST'))).toBe(false);

@@ -26,6 +26,7 @@ import {
   LEGAL_PATHS,
   escapeHtml,
   isLegalPath,
+  isPrivateMode,
   missingMandatoryFields,
   operatorFromEnv,
   registerLegalRoutes,
@@ -271,5 +272,32 @@ describe('AUDIT-2026-12-02: Startmeldung bei unvollstaendigem Impressum', () => 
   it('meldet fehlende Pflichtangaben und schweigt, wenn alles gesetzt ist', () => {
     expect(legalStartupWarning({})).toMatch(/§ 5 DDG.*LEGAL_NAME/);
     expect(legalStartupWarning(VOLLSTAENDIG)).toBeNull();
+  });
+});
+
+describe('Privatmodus', () => {
+  it('bietet keine Rechtstexte an, sperrt Suchmaschinen aus und verlangt keine Angaben', () => {
+    const env = { ...VOLLSTAENDIG, STUDIO_PRIVATE_MODE: 'on' };
+    let middleware: ((req: unknown, res: unknown, next: () => void) => void) | undefined;
+    let handler: ((req: unknown, res: unknown) => void) | undefined;
+    const app = { use: (fn: typeof middleware) => { middleware = fn; }, get: (_p: string[], fn: typeof handler) => { handler = fn; } };
+    registerLegalRoutes(app as never, env);
+    const headers: Record<string, string> = {};
+    let status = 200, body = '', passed = false;
+    const res = {
+      setHeader: (k: string, v: string) => { headers[k] = v; },
+      status(code: number) { status = code; return this; }, type() { return this; }, send(text: string) { body = text; return this; },
+    };
+    middleware!({}, res, () => { passed = true; });
+    handler!({ path: '/impressum' }, res);
+    expect(passed).toBe(true);
+    expect(headers['X-Robots-Tag']).toContain('noindex');
+    expect(status).toBe(404);
+    expect(body).not.toContain('Max Beispiel');
+    expect(legalStartupWarning({ STUDIO_PRIVATE_MODE: 'on' })).toBeNull();
+  });
+
+  it('gilt nur bei ausdrücklichem on', () => {
+    expect([undefined, '', 'off', '1', 'on', ' ON '].map((v) => isPrivateMode({ STUDIO_PRIVATE_MODE: v }))).toEqual([false, false, false, false, true, true]);
   });
 });

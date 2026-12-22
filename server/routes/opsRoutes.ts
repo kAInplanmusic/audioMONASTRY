@@ -1,3 +1,4 @@
+import { isPrivateMode } from '../legalPages';
 import { getCloudStatus, getR2Counters } from "../r2Health";
 /**
  * audioMONASTRY · Betriebs-/Telemetrie-Routen (ARCH-P2-002, Extraktion aus server.ts)
@@ -160,7 +161,7 @@ export function registerOpsRoutes(app: Express, deps: OpsDeps): void {
     // RC1-003: Der Wartungszustand gehoert in die Liveness-Antwort. Sonst sieht
     // ein Alarm im Kill-Switch-Fall nur "Host tot" und kann "absichtlich
     // angehalten" nicht von "abgestuerzt" unterscheiden.
-    res.json({ status: isKillSwitchActive() ? 'maintenance' : 'ok', ...readBuildInfo(), killSwitch: isKillSwitchActive(), sfu: deps.getSfuHealth?.() ?? null });
+    res.json({ status: isKillSwitchActive() ? 'maintenance' : 'ok', ...readBuildInfo(), killSwitch: isKillSwitchActive(), sfu: deps.getSfuHealth?.() ?? null, privateMode: isPrivateMode(process.env) });
   });
 
   // --- DCT-108: Metriken (keine Samples, keine Secrets, keine Keys) ---

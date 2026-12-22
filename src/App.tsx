@@ -1,4 +1,5 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
+import { LegalLinks } from './components/LegalLinks';
 import { CapabilityNotice } from './components/CapabilityNotice';
 import { useMonitorDeskMaster, useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSourceDsp, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
 import { HeadphoneDeviceControl } from './components/am/HeadphoneDeviceControl';
@@ -747,23 +748,10 @@ function AppComponent() {
                   Jetzt stehen sie daneben, mit genug Flaeche: die Pruefung
                   verlangt mindestens 24x24 px, vorher waren es 68,9x13,5 px. */}
               <div className="mt-4 flex items-center gap-1 text-[9px] font-mono tracking-[0.25em] uppercase">
-                    <a
-                      href="/impressum"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center px-3 py-2 min-h-6 text-neutral-500 hover:text-cyan-300 transition-colors"
-                    >
-                      Impressum
-                    </a>
-                    <span className="text-neutral-700" aria-hidden="true">·</span>
-                    <a
-                      href="/datenschutz"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center px-3 py-2 min-h-6 text-neutral-500 hover:text-cyan-300 transition-colors"
-                    >
-                      Datenschutz
-                    </a>
+                <LegalLinks
+                  linkClassName="inline-flex items-center px-3 py-2 min-h-6 text-neutral-500 hover:text-cyan-300 transition-colors"
+                  separatorClassName="text-neutral-700"
+                />
               </div>
           </main>
       );
@@ -1132,14 +1120,7 @@ function AppComponent() {
           teilen (die Startseite oben hat zusätzlich einen eigenen Hinweis). Es
           sind oeffentliche Server-Seiten ohne Zugangstoken, daher neuer Tab. */}
       <footer className="mt-10 flex items-center justify-center gap-3 text-[9px] font-mono tracking-[0.25em] uppercase text-neutral-400">
-        <a href="/impressum" target="_blank" rel="noopener noreferrer" className="hover:text-cyan-300 transition-colors">
-          Impressum
-        </a>
-        <span aria-hidden="true">·</span>
-        <a href="/datenschutz" target="_blank" rel="noopener noreferrer" className="hover:text-cyan-300 transition-colors">
-          Datenschutz
-        </a>
-        <span aria-hidden="true">·</span>
+        <LegalLinks linkClassName="hover:text-cyan-300 transition-colors" trailing />
         {/* AUDIT-2026-10-30-P1-018: sichtbarer Autosave-Sync-Status. Vorher war
             ein 503 (R2 nicht konfiguriert) im Client unsichtbar; jetzt steht hier,
             ob der Server den letzten Stand bestätigt hat (Grund im Tooltip). */}

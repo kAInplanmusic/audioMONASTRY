@@ -38,7 +38,16 @@
  * Erklärung nach § 36 VSBG.
  */
 
-import type { Express } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
+
+/**
+ * Privatmodus (`STUDIO_PRIVATE_MODE=on`): Das Studio nutzen nur Personen mit Zugang vom Betreiber. Von außen ist
+ * nur die Anmeldung sichtbar; Rechtstexte werden nicht angeboten und nicht verlangt, Suchmaschinen ausgesperrt.
+ * Wird das Angebot öffentlich, Schalter auf `off` und LEGAL_* setzen.
+ */
+export function isPrivateMode(env: Record<string, string | undefined> = {}): boolean {
+  return String(env.STUDIO_PRIVATE_MODE ?? '').trim().toLowerCase() === 'on';
+}
 
 /** Öffentliche Pfade. Bewusst NICHT unter `/api` - dort greift die Token-Sperre. */
 export const LEGAL_PATHS = ['/impressum', '/datenschutz'] as const;
@@ -362,6 +371,7 @@ export function isLegalPath(path: unknown): path is LegalPath {
  * `null`, wenn alles vollstaendig ist.
  */
 export function legalStartupWarning(env: Record<string, string | undefined> = {}): string | null {
+  if (isPrivateMode(env)) return null;
   const missing = missingMandatoryFields(operatorFromEnv(env));
   if (missing.length === 0) return null;
   return `[legal] Impressum unvollstaendig (§ 5 DDG): es fehlen ${missing.join(', ')}. `
@@ -374,7 +384,18 @@ export function legalStartupWarning(env: Record<string, string | undefined> = {}
  * Token-Sperre, und eine unzugängliche Datenschutzerklärung wäre wertlos.
  */
 export function registerLegalRoutes(app: Express, env: Record<string, string | undefined> = {}): void {
+  const privateMode = isPrivateMode(env);
+  if (privateMode) {
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+      next();
+    });
+  }
   app.get([...LEGAL_PATHS], (req, res) => {
+    if (privateMode) {
+      res.status(404).type('text/plain').send('nicht gefunden');
+      return;
+    }
     const html = renderLegalPage(req.path, operatorFromEnv(env));
     if (!html) {
       res.status(404).type('text/plain').send('unbekannte Seite');
