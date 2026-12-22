@@ -3,10 +3,10 @@
  * nach AGENTS 1.4, Eintrag in `docs/LICENSE_EXTERNAL_RESOURCES.md`).
  *
  * Quelle: npm `rubberband-wasm@3.3.0` (Rubber Band Library 3.3.0, Emscripten,
- * STANDALONE_WASM). Das Modul wird im Main-Thread kompiliert
- * (`WebAssembly.compileStreaming`) und als `WebAssembly.Module` an den
- * v2SinkProcessor geschickt; dort wird es im Port-Handler (nie in `process()`)
- * instanziiert. Ohne Modul bleibt der WSOLA-Stretcher (`keyLockStretcher.ts`)
+ * STANDALONE_WASM). Der Main-Thread lädt die Rohdaten und schickt sie an
+ * den v2SinkProcessor; dort werden sie im Port-Handler (nie in `process()`)
+ * übersetzt und instanziiert (ein fertiges `WebAssembly.Module` ist in Chromium
+ * im Worklet nicht lesbar). Ohne Modul bleibt der WSOLA-Stretcher (`keyLockStretcher.ts`)
  * der Rückfall.
  *
  * Betrieb: Echtzeitmodus, R3 („Finer“), ohne Threads, Kanäle gemeinsam.

@@ -588,9 +588,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'keylock-wasm':
           // F2: Rubber Band hier (Port-Handler) instanziieren, nie in process();
           // Fehler → WSOLA-Rückfall bleibt aktiv.
-          if (msg.module instanceof WebAssembly.Module) {
-            void instantiateRubberBand(msg.module)
-              .then((rb) => this.engine.setKeyLockRubberBand(rb))
+          if (msg.wasm instanceof ArrayBuffer) {
+            void WebAssembly.compile(msg.wasm)
+              .then((module) => instantiateRubberBand(module))
+              .then((rb) => { this.engine.setKeyLockRubberBand(rb); this.port.postMessage({ type: 'keylock-ready' }); })
               .catch((err) => console.warn('[v2SinkProcessor] Rubber Band nicht verfügbar, WSOLA bleibt:', err));
           }
           break;

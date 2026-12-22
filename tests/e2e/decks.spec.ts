@@ -229,6 +229,22 @@ test('E2/E3: Tempo-Fader stellt nur sein Deck; SYNC folgt dem Master-Deck, Maste
   await expect(page.getByTestId('deck-master-L')).toHaveCount(0);
 });
 
+test('F2: Key Lock hält die Tonhöhe bei verändertem Tempo, mit Rubber Band im Worklet', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  await play(page, 'L');
+  await settle(page);
+  type Engine = { deckSetKeyLock(side: 'L', on: boolean): void; v2LiveSink: { keyLockEngine: string } };
+  const engine = () => page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine.v2LiveSink.keyLockEngine);
+  await expect.poll(engine).toBe('rubberband');
+  await tempo(page, 'L').fill('0.5');
+  await settle(page);
+  expect((await heard(page, A))?.rate ?? 0, 'ohne Key Lock steigt die Tonhöhe').toBeGreaterThan(1.03);
+  await page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine.deckSetKeyLock('L', true));
+  await settle(page);
+  expect(Math.abs(((await heard(page, A))?.rate ?? 0) - 1), 'mit Key Lock bleibt sie').toBeLessThan(0.01);
+});
+
 test('G1/G2: Loop In/Out, halbieren, verdoppeln, verlassen und Beat Jump sind im Ton zu hören', async ({ page }) => {
   await openStudio(page);
   await twoDecks(page);
