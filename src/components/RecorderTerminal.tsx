@@ -443,9 +443,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
    */
   const bounceThroughChain = useCallback(async () => {
     if (bounceBusy) return;
-    const url = audioEngine.getTrackSampleUrl('channel1');
+    const url = audioEngine.firstTitleUrl();
     if (!url) {
-      setBounceInfo('Kein Lied auf Kanal 1 – erst im Mixer laden.');
+      setBounceInfo('Kein Lied auf dem Mischpult – erst einen Titel laden.');
       return;
     }
     setBounceBusy(true);

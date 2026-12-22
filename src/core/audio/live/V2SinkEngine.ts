@@ -51,6 +51,10 @@ import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVo
 
 export interface V2SinkMessage {
   type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'channel-eq' | 'master-gain' | 'transport' | 'pattern'
+    /** Drum-Kit: mehrstimmiger Einzelklang aus dem Sample-Pool auf einem Bus. */
+    | 'one-shot'
+    /** Busse, auf denen ein Bibliothekstitel liegt (Muster lösen dort nicht den Titel aus). */
+    | 'title-channels'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
@@ -138,6 +142,8 @@ export interface V2SinkMessage {
    * Transfer) gibt es nicht mehr.
    */
   id?: string;
+  /** `title-channels`: Busse mit Bibliothekstitel. */
+  titleChannels?: V2Channel[];
   left?: Float32Array;
   right?: Float32Array | null;
   sourceRate?: number;
@@ -495,6 +501,8 @@ class V2Voice {
   elapsed = 0;
   noiseState = 1;
   noiseHp = 0;
+  /** Kanal, dessen Klangrolle die Stimme spielt (Kick/Bass lösen nur ihre eigene Rolle ab). */
+  roleIdx = 0;
   /** Eigener One-Pole-Lowpass-Zustand (vorher EIN globaler Zustand für alle Stimmen). */
   bassFilter = 0;
   /** Startsample im ersten Block (danach 0). */
@@ -585,6 +593,7 @@ export class V2SinkEngine {
   private readonly pendingStart = new Int32Array(PENDING_TRIGGER_CAPACITY);
   private readonly pendingVelocity = new Float64Array(PENDING_TRIGGER_CAPACITY);
   /** Frequenz des Triggers; NaN = registrierte Quelle bzw. Rollen-Default. */
+  private readonly pendingOutput = new Uint8Array(PENDING_TRIGGER_CAPACITY);
   private readonly pendingFreq = new Float64Array(PENDING_TRIGGER_CAPACITY);
   private pendingHead = 0;
   private pendingCount = 0;
@@ -1197,20 +1206,42 @@ export class V2SinkEngine {
    * fester Kapazität; bei Überlauf wird der älteste ausstehende Trigger
    * verworfen). `freq` weggelassen → registrierte Quelle bzw. Rollen-Default.
    */
-  scheduleSynth(channel: V2Channel, startSample: number, velocity = 1, freq = Number.NaN): void {
-    const idx = V2_CHANNELS.indexOf(channel);
-    if (idx < 0) return;
+  scheduleSynth(channel: V2Channel, startSample: number, velocity = 1, freq = Number.NaN, output: V2Channel = channel): void {
+    const idx = V2_CHANNELS.indexOf(channel), out = V2_CHANNELS.indexOf(output);
+    if (idx < 0 || out < 0) return;
     if (this.pendingCount >= PENDING_TRIGGER_CAPACITY) {
       this.pendingHead = (this.pendingHead + 1) % PENDING_TRIGGER_CAPACITY;
       this.pendingCount--;
     }
     const slot = (this.pendingHead + this.pendingCount) % PENDING_TRIGGER_CAPACITY;
     this.pendingChannel[slot] = idx;
+    this.pendingOutput[slot] = out;
     this.pendingStart[slot] = Number.isFinite(startSample) ? Math.max(0, Math.floor(startSample)) : 0;
     this.pendingVelocity[slot] = Number.isFinite(velocity) ? Math.max(0, Math.min(1, velocity)) : 1;
     this.pendingFreq[slot] = freq;
     this.pendingCount++;
   }
+
+  /** Mehrstimmiger Einzelklang (Drum-Kit) auf einem Bus; bei vollem Pool weicht der älteste. Allokationsfrei. */
+  triggerOneShot(channel: V2Channel, data: Float32Array, sourceRate: number, gain: number): void {
+    const idx = V2_CHANNELS.indexOf(channel);
+    if (idx < 0 || this.mutedChannels.has(channel) || !(sourceRate > 0)) return;
+    let slot = this.oneShots[0];
+    for (let v = 0; v < this.oneShots.length; v++) {
+      const s = this.oneShots[v];
+      if (!s.data) { slot = s; break; }
+      if (s.serial < slot.serial) slot = s;
+    }
+    slot.data = data;
+    slot.sourceRate = sourceRate;
+    slot.gain = Number.isFinite(gain) ? Math.max(0, Math.min(1.5, gain)) : 1;
+    slot.channelIdx = idx;
+    slot.position = 0;
+    slot.serial = ++this.oneShotSerial;
+  }
+
+  private oneShotSerial = 0;
+  private readonly oneShots = Array.from({ length: 24 }, () => ({ data: null as Float32Array | null, sourceRate: 48000, gain: 1, channelIdx: 0, position: 0, serial: 0 }));
 
   /** Übergibt einen extern erzeugten Audio-Block (z. B. SFZ) für den nächsten Render. */
   setExternalSource(channel: V2Channel, block: Float32Array[]): void {
@@ -1317,6 +1348,7 @@ export class V2SinkEngine {
         this.pendingVelocity[slot],
         this.pendingFreq[slot],
         ctx.sampleRate,
+        this.pendingOutput[slot],
       );
       this.pendingHead = (this.pendingHead + 1) % PENDING_TRIGGER_CAPACITY;
       this.pendingCount--;
@@ -1335,6 +1367,29 @@ export class V2SinkEngine {
         this.voiceOnChannel[c] = true;
       }
       this.renderVoice(voice, buffer, length, ctx.sampleRate);
+    }
+    // Drum-Kit-Klänge in denselben Stimmen-Puffer des Busses.
+    for (let v = 0; v < this.oneShots.length; v++) {
+      const shot = this.oneShots[v];
+      const data = shot.data;
+      if (!data) continue;
+      const c = shot.channelIdx;
+      const buffer = this.voiceBuffers[c];
+      if (!this.voiceOnChannel[c]) {
+        buffer.fill(0);
+        this.voiceOnChannel[c] = true;
+      }
+      const step = shot.sourceRate / ctx.sampleRate;
+      let pos = shot.position;
+      for (let i = 0; i < length; i++) {
+        const k = Math.floor(pos);
+        if (k >= data.length) break;
+        const a = data[k], b = k + 1 < data.length ? data[k + 1] : 0;
+        buffer[i] += (a + (b - a) * (pos - k)) * shot.gain;
+        pos += step;
+      }
+      shot.position = pos;
+      if (pos >= data.length) shot.data = null;
     }
     for (let c = 0; c < channelCount; c++) {
       if (!this.voiceOnChannel[c]) continue;
@@ -1591,7 +1646,7 @@ export class V2SinkEngine {
    * (kick, bass) blenden die vorherige Stimme desselben Kanals ab `startSample`
    * in 64 Samples aus; alle anderen Rollen sind polyphon.
    */
-  private startVoice(channelIdx: number, startSample: number, velocity: number, eventFreq: number, sampleRate: number): void {
+  private startVoice(channelIdx: number, startSample: number, velocity: number, eventFreq: number, sampleRate: number, outputIdx = channelIdx): void {
     const channel = V2_CHANNELS[channelIdx];
     // AUDIO-P0-001: Mute – stummgeschaltete Kanäle starten keine Stimmen.
     if (this.mutedChannels.has(channel)) return;
@@ -1605,7 +1660,7 @@ export class V2SinkEngine {
     if (kind === VOICE_KICK || kind === VOICE_BASS) {
       for (let v = 0; v < this.voices.length; v++) {
         const other = this.voices[v];
-        if (other.active && other.channelIdx === channelIdx) this.requestFade(other, startSample);
+        if (other.active && other.roleIdx === channelIdx) this.requestFade(other, startSample);
       }
     }
 
@@ -1625,7 +1680,8 @@ export class V2SinkEngine {
     // Klangparameter exakt wie im früheren renderStepBurst.
     const freq = Number.isFinite(rawFreq) && rawFreq > 0 ? Math.max(20, Math.min(20000, rawFreq)) : ROLE_FREQ[channel] ?? 440;
     voice.active = true;
-    voice.channelIdx = channelIdx;
+    voice.channelIdx = outputIdx;
+    voice.roleIdx = channelIdx;
     voice.kind = kind;
     voice.serial = ++this.voiceSerial;
     voice.freq = freq;

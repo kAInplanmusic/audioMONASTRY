@@ -85,7 +85,7 @@ Der konfigurierte GPU-Provider ist Vast (`deploy/gpu-provider.json`, Dispatcher 
 You are tasked with maintaining, improving, or developing the following plugin ecosystem:
 
 ### #1 Mischpult (DJ Mixer)
-* **Spec:** 5-channel DJ mixer with A/B deck assignment (effectively 10 channels).
+* **Spec:** neutral 8-channel DJ mixer (2 banks of 4). No channel is reserved for a plugin; every channel selects its input freely: a source plugin or a library title (operator 2026-12-22, `src/core/mixer/deskInputs.ts`).
 * **Aesthetics:** Styled after a modern Pioneer DJ hardware mixer.
 * **Control:** Native, zero-configuration Plug & Play mapping for all standard MIDI controllers.
 

@@ -16,7 +16,8 @@ import { audioEngine } from '../../utils/audioEngine';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
 import { readMainLevel } from '../../core/audio/mainLevel';
-import { AmKnob, AmSeg, amColor } from '../am/amUi';
+import { AM_MODULE, AmKnob, AmSeg, amColor } from '../am/amUi';
+import { SOURCE_CHANNEL, type SourcePluginId } from '../../plugins/sourceChannels';
 import type { TrackType } from '../../types';
 import { DESK_PAD_KNOBS, deskPadPatch, type DeskPadField } from '../../core/mixer/deskChannel';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
@@ -64,13 +65,11 @@ export const freshSide = (skin: DeckSkin, ch: number, on = true): DeckSide => ({
   on, skin, ch, cues: Array(8).fill(-1), pitch: 0, cue: 0, loop: null, saved: [], quant: false, keyLock: false, slip: false, scratch: false, page: 'drop', steps: Array(16).fill(false), knobs: Array(6).fill(0.5),
 });
 
-export const CHANNEL_NAMES = ['Drops', 'Song', 'Drums', 'Synth', 'Instru', 'Vox', 'Sound', 'Stems'];
-
-const PAD_PAGES: Record<PadPage, { name: string; ch: number; labels: string[] }> = {
-  drop: { name: 'DROPS', ch: 0, labels: ['Sirene', 'Air Horn', 'Hey!', 'Riser', 'Impact', 'Rewind', 'Laser', 'Sub Drop', 'Loop 1', 'Loop 2', 'Loop 3', 'Loop 4', 'Loop 5', 'Loop 6', 'Loop 7', 'Loop 8'] },
-  drum: { name: 'DRUMS', ch: 2, labels: ['BD', 'SD', 'CP', 'CH', 'OH', 'LT', 'HT', 'CY', 'BD+', 'SD+', 'CP+', 'CH+', 'OH+', 'LT+', 'HT+', 'CY+'] },
-  chord: { name: 'AKKORD', ch: 4, labels: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'V/vi', 'I↑', 'II↑', 'III↑', 'IV↑', 'V↑', 'VI↑', 'VII↑', 'V/vi↑'] },
-  voc: { name: 'VOX', ch: 5, labels: ['A1', 'E1', 'I1', 'O1', 'U1', 'A2', 'E2', 'I2', 'O2', 'U2', 'A3', 'E3', 'I3', 'O3', 'U3', 'A4'] },
+const PAD_PAGES: Record<PadPage, { name: string; src: SourcePluginId; labels: string[] }> = {
+  drop: { name: 'DROPS', src: 'drop', labels: ['Sirene', 'Air Horn', 'Hey!', 'Riser', 'Impact', 'Rewind', 'Laser', 'Sub Drop', 'Loop 1', 'Loop 2', 'Loop 3', 'Loop 4', 'Loop 5', 'Loop 6', 'Loop 7', 'Loop 8'] },
+  drum: { name: 'DRUMS', src: 'drumsampler', labels: ['BD', 'SD', 'CP', 'CH', 'OH', 'LT', 'HT', 'CY', 'BD+', 'SD+', 'CP+', 'CH+', 'OH+', 'LT+', 'HT+', 'CY+'] },
+  chord: { name: 'AKKORD', src: 'instru', labels: ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'V/vi', 'I↑', 'II↑', 'III↑', 'IV↑', 'V↑', 'VI↑', 'VII↑', 'V/vi↑'] },
+  voc: { name: 'VOX', src: 'voice', labels: ['A1', 'E1', 'I1', 'O1', 'U1', 'A2', 'E2', 'I2', 'O2', 'U2', 'A3', 'E3', 'I3', 'O3', 'U3', 'A4'] },
 };
 const PADCOL = ['#b26bff', '#c084fc', '#e879f9', '#f472b6', '#4ade80', '#38bdf8', '#3b82f6', '#60a5fa', '#facc15', '#a3e635', '#4ade80', '#22c55e', '#f87171', '#fb923c', '#f59e0b', '#fdba74'];
 const STEPCOL = ['#c084fc', '#4ade80', '#facc15', '#f87171', '#a78bfa', '#38bdf8', '#fde047', '#fb7185'];
@@ -79,8 +78,12 @@ export interface DeckControllerProps {
   side: 'L' | 'R';
   s: DeckSide;
   set: (p: Partial<DeckSide>) => void;
+  /** Eingang je Pultkanal: Plugin-Kennung oder '' (Titel/frei). */
   sources: string[];
-  tracks: TrackType[];
+  /** Anzeigename des Eingangs je Pultkanal („frei", „Titel", Plugin). */
+  names: string[];
+  /** Quellbus je Pultkanal; frei → null. */
+  tracks: (TrackType | null)[];
   titles: (MusicTrack | null)[];
   info: Record<number, string>;
   /** F3: wirksame Tonart des Decks ("Am · 8A (+1)" oder "–"). */
@@ -110,11 +113,12 @@ const syncTitle = (p: DeckControllerProps) => (p.masterDeck && p.masterDeck !== 
   : `SYNC: Deck auf ${p.bpm.toFixed(1)} BPM`);
 
 /** E3: Uhr des anderen Decks (effektive BPM, Zeit ab erstem Beat) oder null. */
-function deckClockOf(side: DeckId, ch: number | undefined, tracks: TrackType[], titles: (MusicTrack | null)[]) {
+function deckClockOf(side: DeckId, ch: number | undefined, tracks: (TrackType | null)[], titles: (MusicTrack | null)[]) {
   if (ch === undefined || !titles[ch]?.name) return null;
   const player = audioEngine.getDeckPlayer(side);
   if (!player.hasVoice()) return null;
-  const grid = audioEngine.getBeatGrid(tracks[ch]);
+  const t = tracks[ch];
+  const grid = t ? audioEngine.getBeatGrid(t) : null;
   const st = player.getState();
   return {
     trackBpm: grid && grid.bpm > 0 ? grid.bpm : titles[ch]?.bpm,
@@ -257,7 +261,7 @@ function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false }: { b
 /* Kopf eines Controllers                                              */
 /* ------------------------------------------------------------------ */
 
-function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 'side' | 's' | 'set' | 'sources' | 'disabled'>) {
+function CtlHead({ side, s, set, sources, names, disabled }: Pick<DeckControllerProps, 'side' | 's' | 'set' | 'sources' | 'names' | 'disabled'>) {
   return (
     <div className="am-ctlhead">
       <span className="am-lbl">{side}</span>
@@ -270,7 +274,7 @@ function CtlHead({ side, s, set, sources, disabled }: Pick<DeckControllerProps, 
       />
       <select className="am-sel am-chsel" aria-label={`Controller ${side === 'L' ? 'links' : 'rechts'}: Kanal`} value={s.ch} disabled={disabled}
         onChange={(e) => set({ ch: Number(e.target.value) })} style={{ ['--c' as string]: amColor(sources[s.ch]) }}>
-        {CHANNEL_NAMES.map((n, i) => <option key={i} value={i}>K{i + 1} {n}</option>)}
+        {names.map((n, i) => <option key={i} value={i}>K{i + 1} {n}</option>)}
       </select>
       <button type="button" className="am-x" aria-label={`Controller ${side === 'L' ? 'links' : 'rechts'} ausblenden`} title="Controller ausblenden" onClick={() => set({ on: false })}>✕</button>
     </div>
@@ -291,7 +295,8 @@ function useDeckHandlers(p: DeckControllerProps) {
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const ready = () => deckPlayer.hasVoice();
   const loadedTitle = titles[s.ch]?.name;
-  const grid = loadedTitle ? audioEngine.getBeatGrid(tracks[s.ch]) : null;
+  const gridTrack = tracks[s.ch];
+  const grid = loadedTitle && gridTrack ? audioEngine.getBeatGrid(gridTrack) : null;
   const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
   const clock: BeatClock | null = trackBpm && trackBpm > 0
     ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
@@ -311,7 +316,8 @@ function useDeckHandlers(p: DeckControllerProps) {
   const runCue = (event: 'down' | 'up') => {
     if (disabled) return;
     if (!ready()) {
-      if (event === 'down') audioEngine.triggerEvent(tracks[s.ch], 0.9);
+      const t = tracks[s.ch];
+      if (event === 'down' && t) audioEngine.triggerDesk(t, 0.9);
       return;
     }
     const res = cueButton(event, { playing: deckPlayer.getState().playing, previewing: cuePreview.current });
@@ -581,7 +587,7 @@ function CdjSkin(p: DeckControllerProps) {
   const catalog = useMusicCatalog();
   const { s, set, sources, titles, info, bpm, playing, disabled } = p;
   const color = amColor(sources[s.ch]);
-  const title = titles[s.ch]?.name ?? `${CHANNEL_NAMES[s.ch]} – kein Titel`;
+  const title = titles[s.ch]?.name ?? `${p.names[s.ch]} – kein Titel`;
   // Deck-Player für diese Seite (L/R)
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
@@ -681,7 +687,7 @@ function CdjSkin(p: DeckControllerProps) {
       
       {/* Track-Auswahl */}
       <select className="am-sel" value={titles[s.ch]?.url ?? ''} disabled={disabled}
-        aria-label={`Track laden auf Kanal ${s.ch + 1} (${CHANNEL_NAMES[s.ch]})`}
+        aria-label={`Track laden auf Kanal ${s.ch + 1} (${p.names[s.ch]})`}
         onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) p.onLoad(s.ch, t); }}>
         <option value="">{titles[s.ch] ? titles[s.ch]?.name : '+ Titel laden'}</option>
         {catalog.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}
@@ -691,11 +697,12 @@ function CdjSkin(p: DeckControllerProps) {
 }
 
 function PadsSkin(p: DeckControllerProps) {
-  const { s, set, tracks, disabled, bpm } = p;
+  const { s, set, disabled, bpm } = p;
   const page = PAD_PAGES[s.page];
+  const padTrack = SOURCE_CHANNEL[page.src];
   const [hit, setHit] = useState(-1);
   const fire = (k: number) => {
-    audioEngine.triggerEvent(tracks[page.ch], k > 7 ? 1 : 0.8);
+    audioEngine.triggerEvent(padTrack, k > 7 ? 1 : 0.8);
     setHit(k);
     window.setTimeout(() => setHit(-1), 120);
   };
@@ -713,7 +720,7 @@ function PadsSkin(p: DeckControllerProps) {
   return (
     <>
       <div className="am-screen am-padscreen">
-        <div className="am-ttl"><span>PAD · {page.name} → Kanal {page.ch + 1}</span><span>{isMaster ? <b data-testid={`pad-master-${p.side}`} style={{ color: '#fb923c', marginRight: 6 }}>MASTER</b> : null}{CHANNEL_NAMES[page.ch]}</span></div>
+        <div className="am-ttl"><span>PAD · {page.name} → {AM_MODULE[page.src]?.name ?? page.src}</span><span>{isMaster ? <b data-testid={`pad-master-${p.side}`} style={{ color: '#fb923c', marginRight: 6 }}>MASTER</b> : null}</span></div>
         <div className="am-padgrid">
           {page.labels.map((l, k) => <span key={k} style={{ color: PADCOL[k] }}>{l}</span>)}
         </div>
@@ -773,17 +780,17 @@ function PadsSkin(p: DeckControllerProps) {
       <div className="am-pads am-pads-big" aria-label={`Pads: ${page.name}`}>
         {page.labels.map((l, k) => (
           <button key={k} type="button" className={`am-pad ${hit === k ? 'am-hit' : ''}`} style={{ ['--pc' as string]: PADCOL[k] }} disabled={disabled}
-            title={`Pad ${k + 1}: ${l} (Kanal ${page.ch + 1})`} onPointerDown={() => fire(k)}>{l}</button>
+            title={`Pad ${k + 1}: ${l} (${page.name})`} onPointerDown={() => fire(k)}>{l}</button>
         ))}
       </div>
-      <div className="am-steps" aria-label={`Step-Sequenz Kanal ${page.ch + 1}`}>
+      <div className="am-steps" aria-label={`Step-Sequenz ${page.name}`}>
         {s.steps.map((on, i) => (
           <button key={i} type="button" className={on ? 'am-on' : ''} style={{ ['--sc' as string]: STEPCOL[i % 8] }} disabled={disabled}
             aria-pressed={on} aria-label={`Step ${i + 1}`}
             onClick={() => {
               const next = s.steps.map((x, k) => (k === i ? !x : x));
               set({ steps: next });
-              audioEngine.setStep(tracks[page.ch], i, next[i]);
+              audioEngine.setStep(padTrack, i, next[i]);
             }}>{i + 1}</button>
         ))}
       </div>

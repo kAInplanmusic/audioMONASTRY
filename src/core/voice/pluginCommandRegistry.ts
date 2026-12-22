@@ -197,10 +197,11 @@ function registerDefaultVoiceCommands(): void {
   }, ['plan', 'ki', 'ai', 'mache']);
 
   // --- mixerMONK: Fade-in auf MAIN (M-2) -----------------------------------------
-  const parseChannel = (v: unknown): TrackType | null => {
+  // Pult-Module erst beim Befehl laden: statisch zöge das den Audio-Kern in den KI-Baustein (Ladezyklus).
+  const parseChannel = async (v: unknown): Promise<TrackType | null> => {
     const s = String(v ?? '').toLowerCase().replace(/^ch(?:annel)?/, '').trim();
     const n = Number.parseInt(s, 10);
-    if (Number.isFinite(n) && n >= 1 && n <= 10) return `channel${n}` as TrackType;
+    if (Number.isFinite(n) && n >= 1 && n <= 8) return (await import('../../utils/deskTrack')).trackOfDeskChannel(n);
     if (s.includes('kick')) return 'channel1';
     if (s.includes('hat')) return 'channel2';
     if (s.includes('bass')) return 'channel7';
@@ -209,7 +210,7 @@ function registerDefaultVoiceCommands(): void {
   };
   voiceControlService.registerPluginCommand('mixer', 'fade_in_main', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const track = parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track) ?? 'channel1';
+    const track = await parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track) ?? 'channel1';
     const secs = Math.max(1, Number(ctx.intent.parameters.seconds) || 4);
     audioEngine.fadeChannelToMain(track, secs, 0);
   }, ['fade', 'faden', 'einblenden', 'main', 'hochfahren', 'langsam']);
@@ -219,15 +220,19 @@ function registerDefaultVoiceCommands(): void {
     const { audioEngine } = await import('../../utils/audioEngine');
     const { loadMusicCatalog } = await import('../../data/musicCatalog');
     const catalog = await loadMusicCatalog();
-    const track = parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track) ?? 'channel1';
+    const wanted = Number.parseInt(String(ctx.intent.parameters.channel ?? ctx.intent.parameters.track ?? '').replace(/\D+/g, ''), 10);
     const q = String(ctx.intent.parameters.query ?? ctx.intent.parameters.artist ?? ctx.intent.parameters.lied ?? '').toLowerCase();
     const cand = catalog.find((t) => !q || `${t.name} ${t.artist}`.toLowerCase().includes(q))
       ?? catalog[0];
     if (!cand) return;
-    await audioEngine.loadTrackSample(track, cand.url);
+    const { loadTitleOnDesk } = await import('../mixer/deskLoad');
+    const res = loadTitleOnDesk({ track: cand, ...(wanted >= 1 && wanted <= 8 ? { channel: wanted - 1 } : {}) });
+    if (typeof res === 'string') { console.warn('[auto_drop]', res); return; }
+    if (!await res.ready) return;
+    const track = res.bus;
     // PREP-6: Drop beat-synced an der nächsten vollen Bar auslösen + langsam einfaden.
     audioEngine.scheduleAtNextBar(() => {
-      audioEngine.triggerEvent(track, 0.9);
+      audioEngine.triggerDesk(track, 0.9);
       audioEngine.fadeChannelToMain(track, 4, 0);
     });
     controlBus.emit('monk:drop-auto', { track: cand.name, url: cand.url, channel: track });
@@ -353,7 +358,9 @@ function registerDefaultVoiceCommands(): void {
     const { audioEngine } = await import('../../utils/audioEngine');
     const channel = String(ctx.intent.parameters.channel ?? 'channel1');
     if (!CHANNEL_IDS.includes(channel)) return;
-    const track = channel as 'channel1' | 'channel2' | 'channel3' | 'channel4' | 'channel5' | 'channel6' | 'channel7' | 'channel8';
+    const { trackOfDeskChannel } = await import('../../utils/deskTrack');
+    const track = trackOfDeskChannel(CHANNEL_IDS.indexOf(channel) + 1);
+    if (!track) return;
     if (typeof ctx.intent.parameters.gain === 'number') {
       audioEngine.setChannelGain(track, Math.max(0, Math.min(1.5, Number(ctx.intent.parameters.gain))));
     }

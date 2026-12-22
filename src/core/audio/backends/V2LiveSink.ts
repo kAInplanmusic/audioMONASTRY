@@ -442,7 +442,18 @@ export class V2LiveSink {
   async connect(ctx: AudioContext | null | undefined): Promise<boolean> {
     if (!ctx || typeof ctx.audioWorklet?.addModule !== 'function') return false;
     if (this.node && this.context === ctx) return true;
+    // Single-flight (2026-12-22): Zwei gleichzeitige Aufbauten (PLAY doppelt getippt,
+    // Plugin an + PLAY) erzeugten zwei Prozessoren am Ausgang; der erste spielte
+    // weiter und war für STOP unerreichbar.
+    if (this.connecting && this.connecting.ctx === ctx) return this.connecting.done;
+    const entry = { ctx, done: this.buildNode(ctx) };
+    this.connecting = entry;
+    try { return await entry.done; } finally { if (this.connecting === entry) this.connecting = null; }
+  }
 
+  private connecting: { ctx: AudioContext; done: Promise<boolean> } | null = null;
+
+  private async buildNode(ctx: AudioContext): Promise<boolean> {
     this.disconnect();
     try {
       await addVerifiedModule(ctx.audioWorklet, V2_SINK_WORKLET_URL);
@@ -455,6 +466,8 @@ export class V2LiveSink {
       console.warn(`[v2-sink] Worklet-Modul konnte nicht geladen werden (wird als bereits geladen behandelt):`, e);
     }
 
+    // Aufbau für einen anderen Context lief parallel: nie einen Knoten verwaisen lassen.
+    if (this.node) this.disconnect();
     try {
       const node = new AudioWorkletNode(ctx, V2_SINK_PROCESSOR_NAME, {
         numberOfInputs: 0,
@@ -512,6 +525,7 @@ export class V2LiveSink {
       for (const [channel, value] of this.channelSends) {
         if (value !== 0) this.post({ type: 'channel-send', channel, value });
       }
+      if (this.titleChannels.length > 0) this.post({ type: 'title-channels', titleChannels: [...this.titleChannels] });
       if (this.sendMacro !== 0) this.post({ type: 'send-macro', value: this.sendMacro });
       if (this.sendEffect) this.post({ type: 'send-effect', ...this.sendEffect });
       if (this.spatialReturn) this.post({ type: 'spatial-return', ...this.spatialReturn });
@@ -595,7 +609,11 @@ export class V2LiveSink {
 
   /** Phase 4: Ausgabe-Layout setzen (stereo/2.1/N.x). Wirkt live erst nach Reconnect. */
   setOutputLayout(layoutId: string): boolean {
-    this.outputLayoutId = layoutId || 'stereo';
+    const next = layoutId || 'stereo';
+    // Unverändert → nichts tun. Vorher baute jeder Aufruf (jedes Einschalten eines Plugins)
+    // den Prozessor neu auf: Musik riss ab, Quellen fielen aus dem Backend-Main.
+    if (this.isConnected && next === this.outputLayoutId) return true;
+    this.outputLayoutId = next;
     if (this.isConnected && this.context) {
       // Preserve the AudioContext BEFORE disconnect() clears this.context.
       // Otherwise connect(null) silently fails and layout changes kill audio.
@@ -645,13 +663,6 @@ export class V2LiveSink {
   /** Stoppt den V2-Testton. */
   stopTestTone(): boolean {
     return this.post({ type: 'test-tone', active: false });
-  }
-
-  /** Preview a sample on a track (for LibraryTerminal, etc.). */
-  previewSample(track: V2Channel, time?: number, url?: string): void {
-    // For now, just log - the actual preview is handled by SamplePreview component
-    // This maintains API compatibility
-    console.log(`[V2LiveSink] previewSample called for ${track}`, { time, url });
   }
 
   /** Setzt den Kanal-Gain in dB auf der V2-Graph-Instanz im Worklet. */
@@ -1228,6 +1239,25 @@ export class V2LiveSink {
       this.evictUnusedSamples();
     }
     return true;
+  }
+
+  private titleChannels: readonly V2Channel[] = [];
+  /** Busse mit Bibliothekstitel (gilt auch für einen neuen Prozessor). */
+  setTitleChannels(channels: readonly V2Channel[]): void {
+    this.titleChannels = [...channels];
+    this.post({ type: 'title-channels', titleChannels: [...channels] });
+  }
+
+  /** Mehrstimmiger Einzelklang aus dem Pool (Drum-Kit); lädt die Daten nur beim ersten Mal. */
+  playOneShot(channel: V2Channel, id: string, data: () => Float32Array, sourceRate: number, velocity: number): boolean {
+    if (!this.pooledSamples.has(id) && !this.loadSample(id, data(), null, sourceRate)) return false;
+    return this.post({ type: 'one-shot', channel, id, velocity });
+  }
+
+  /** Nimmt das Sample vom Kanal (Titel wurde abgenommen); der Kanal nutzt wieder seine Synth-Quelle. */
+  clearChannelSample(channel: V2Channel): boolean {
+    this.channelSampleIds.delete(channel);
+    return this.post({ type: 'sample-assign', channel, id: '' });
   }
 
   /**

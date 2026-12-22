@@ -87,5 +87,7 @@ export class BackendMainAdapter {
   }
   /** Stop the current connection without preventing a later explicit activation. */
   suspend(): void { if (!this.disposed) { this.stop(); this.authority = null; } }
+  /** Nach einer Wartezeit darf dieselbe Berechtigung neu starten (sonst erst nach einem Moduswechsel). */
+  allowRestart(): void { if (!this.authority) this.key = ''; }
   dispose(): void { if (!this.disposed) { this.disposed = true; this.stop(); this.authority = null; } }
 }

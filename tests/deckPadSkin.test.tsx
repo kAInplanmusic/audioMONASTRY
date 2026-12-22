@@ -28,7 +28,7 @@ const { DeckController, useDeckActionEvents, freshSide } = await import('../src/
 
 function props(disabled = false, extra: Record<string, unknown> = {}) {
   return {
-    side: 'L' as const, s: { ...freshSide('pads', 1), ...extra }, set: vi.fn(), setBpm: vi.fn(), sources: [], tracks: ['channel1', 'channel2'] as never,
+    side: 'L' as const, s: { ...freshSide('pads', 1), ...extra }, set: vi.fn(), setBpm: vi.fn(), sources: [], names: Array(8).fill('Titel'), tracks: ['channel1', 'channel2'] as never,
     titles: [null, { name: 'T', bpm: 120 }] as never, info: {}, onLoad: () => {}, bpm: 120, playing: false, disabled,
   };
 }
