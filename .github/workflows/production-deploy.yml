@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, fleet-wake]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -46,7 +46,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -87,7 +87,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -219,6 +219,20 @@ jobs:
       - name: Oeffentliche Seite pruefen (Privatmodus oder Rechtstexte)
         if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
         run: python3 scripts/production/check-impressum.py
+      - name: Ausgeschaltete Server wieder einschalten (legt nichts an)
+        if: inputs.mode == 'fleet-wake'
+        run: |
+          python3 scripts/production/fleet-wake.py
+          for role in sfu media edge; do
+            ip=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$role-1" \
+              | python3 -c "import sys,json; print(json.load(sys.stdin)['servers'][0]['public_net']['ipv4']['ip'])")
+            SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=8 root@$ip"
+            for i in $(seq 1 30); do $SSH true 2>/dev/null && break; sleep 5; done
+            # Leerlauf entscheidet app-1, nicht der einzelne Knoten.
+            $SSH 'IDLE_CHECK_URL=https://audiomonastry.de/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh' >/dev/null
+            echo "$role: Leerlauf-Signal von app-1; Container:"
+            $SSH "docker ps --format '{{.Names}} {{.Status}}'"
+          done
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
         run: python3 scripts/production/fleet-check.py
