@@ -8,6 +8,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
 import { AmCard, AmKnob } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
+import { friendlyAiError } from '../utils/friendlyAiError';
 
 const STYLE_PRESETS = ['dark techno', 'minimal techno', 'melodic techno', 'tech house', 'ambient', 'breaks', 'acid'];
 const DURATIONS = [4, 6, 8, 12, 16, 20, 30];
@@ -129,7 +130,7 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
       }
       saveGeneratedSong(await resp.blob(), requestedPrompt);
     } catch (err) {
-      pushLog(`✗ ${err instanceof Error ? err.message : String(err)}`);
+      pushLog(`✗ ${friendlyAiError(err instanceof Error ? err.message : String(err))}`);
     } finally {
       generationPending.current=false;
       setBusy(false);

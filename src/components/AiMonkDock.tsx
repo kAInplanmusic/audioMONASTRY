@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { controlBus } from '../core/events/ControlBus';
 import { useMoaRun } from './terminalShared';
+import { MoaHistoryPanel } from './MoaHistoryPanel';
 
 /** Fixed shared entry point, not a plugin or a background automation mode.
  * A request runs only on explicit form submission; mounting and idling do nothing.
@@ -40,6 +41,7 @@ export const AiMonkDock = React.memo(function AiMonkDock() {
           aria-describedby="ai-monk-request-status" readOnly={busy} enterKeyHint="send"
           title={busy ? 'Anforderung wird ausgeführt' : latest || 'Nur abgesendete Anforderungen werden ausgeführt'} />
       </form>
+      <MoaHistoryPanel />
       <span id="ai-monk-request-status" className="sr-only" role="status">{busy ? 'Anforderung wird ausgeführt' : latest}</span>
     </section>
   );

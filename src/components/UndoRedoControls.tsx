@@ -1,6 +1,7 @@
 import React, { useCallback } from 'react';
 import { useUndoRedo } from '../hooks/useUndoRedo';
 import { AmSvg, AM_PATH } from './am/amUi';
+import { undoLabelText } from '../utils/undoLabel';
 import './UndoRedoControls.css';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -33,8 +34,8 @@ export const UndoRedoControls: React.FC<{ pluginId: string }> = ({
   // Peek-Labels für Tooltip / Button-Text
   const undoEntry = peekUndo();
   const redoEntry = peekRedo();
-  const undoLabel = undoEntry?.label;
-  const redoLabel = redoEntry?.label;
+  const undoLabel = undoLabelText(undoEntry?.label);
+  const redoLabel = undoLabelText(redoEntry?.label);
 
   const handleUndo = useCallback(() => {
     if (canUndo()) undo();

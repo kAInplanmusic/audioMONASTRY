@@ -36,7 +36,6 @@ import { APP_VERSION } from './config/appVersion';
 const VoiceGenTerminal = lazyWithRetry(() => import('./components/VoiceGenTerminal'), (m) => m.VoiceGenTerminal, { name: 'VoiceGenTerminal' });
 const VoiceMonkPanel = lazyWithRetry(() => import('./components/VoiceMonkPanel'), (m) => m.VoiceMonkPanel, { name: 'VoiceMonkPanel' });
 const VisualMonkOverlay = lazyWithRetry(() => import('./components/visual/VisualMonkOverlay'), (m) => m.VisualMonkOverlay, { name: 'VisualMonkOverlay' });
-import { MoaHistoryPanel } from './components/MoaHistoryPanel';
 import { AudioActionMenuHost } from './components/AudioActionMenuHost';
 import { MasterRack } from './components/master/MasterRack';
 import { useAudio } from './context/AudioContext';
@@ -961,7 +960,6 @@ function AppComponent() {
               panelOpen={panelOpen}
               summary={pluginSummary(id, mode, owner, me, ownerLabel ?? '')}
               running={mode !== 'OFF' && isPlaying}
-              onCycle={() => cycleMode(id)}
               onModeChange={(mode) => { void selectMode(id, mode); }}
               keepMounted={id === 'mixer' || delegatedByMe}
               playable={isSyncPlugin(id)}
@@ -1033,14 +1031,14 @@ function AppComponent() {
             >
               {isMainProcessor(id) && (panelOpen || id === 'mixer') && <BackendMainProcessorControls pluginId={id} disabled={!ownedByMe} />}
               <MoaAssistant pluginId={id} autoMode={delegations[id]?.delegatedBy === me && mode === 'AI'}
-                onFailure={() => setModeNotice(`${plugin.name}: KI abgebrochen, das Plugin ist jetzt aus. Details im KI-Verlauf unter dem Rack.`)} />
+                onFailure={(_id, kept) => setModeNotice(kept
+                  ? `${plugin.name}: KI abgebrochen. Der letzte Stand läuft weiter, du hast das Plugin wieder.`
+                  : `${plugin.name}: KI abgebrochen, das Plugin ist jetzt aus.`)} />
               {(panelOpen || id === 'mixer' || delegatedByMe) && <SafeModuleBoundary key={delegatedByMe ? delegations[id].generationId : 'manual'} name={plugin.name}>{renderRackContent(plugin)}</SafeModuleBoundary>}
             </RackRow>
           );
         })}
       </div>
-
-      <MoaHistoryPanel />
 
       {/* Einheitliche Audio-Kontextaktion (Click/Touch) – globaler Host. */}
       <AudioActionMenuHost />

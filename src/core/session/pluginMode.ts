@@ -10,7 +10,7 @@
  *   AI   = AUTO_AI, bestehende pluginbezogene KI-Steuerung
  *
  * mixerMONK ist immer ON und hat immer genau einen Halter (Server, UI2-P0-001).
- * Fremde Plugins sind gesperrt: kein Anfragen, kein Übernehmen.
+ * Fremde Plugins sind gesperrt: nur der mixerMONK-Halter (DJ) darf eine Übernahme anfragen.
  * KI gibt den menschlichen Lock nach serverattestierter Delegation frei; ein neuer Halter widerruft die Generation.
  */
 
@@ -46,7 +46,7 @@ export type ModeStep =
 /** Keyboard/cycle fallback: OFF → ON → AI → OFF. Mixer remains continuously on. */
 export function nextModeStep(id: string, mode: PluginMode, owner: string | null, me: string): ModeStep {
   if (id === MIXER_ID) return { kind: 'denied', reason: 'mixerMONK ist nicht schließbar. Der Halter kann ihn nur übergeben.' };
-  if (owner && owner !== me) return { kind: 'denied', reason: `Belegt von ${owner}. Anfragen oder Übernehmen gibt es nicht.` };
+  if (owner && owner !== me) return { kind: 'denied', reason: `Belegt von ${owner}. Übernehmen kann nur der DJ per Anfrage.` };
   if (!owner) return { kind: 'acquire' };
   if (mode === 'OFF') return { kind: 'activate' };
   if (mode === 'ON') return { kind: 'automate' };

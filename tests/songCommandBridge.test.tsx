@@ -51,7 +51,7 @@ describe('song command reaches the actual generation UI',()=>{
   it('shows generation failure and does not invent a successful library entry',async()=>{
     vi.mocked(fetch).mockResolvedValue(new Response('unavailable',{status:503}));
     render(<SongMonkTerminal/>);request();
-    await waitFor(()=>expect(screen.getByText(/Song-API HTTP 503/)).toBeTruthy());
+    await waitFor(()=>expect(screen.getByText(/KI-Dienst antwortet nicht \(503\)/)).toBeTruthy());
     expect(state.addSample).not.toHaveBeenCalled();
   });
 });

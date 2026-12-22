@@ -90,12 +90,9 @@ export function collectErrors(page: Page): { pageErrors: string[]; consoleErrors
   return { pageErrors, consoleErrors };
 }
 
-/**
- * UI2-P0-002: Modus-Button rechts am Plugin-Streifen (OFF → ON → AI → OFF).
- * Ersetzt die alten „Power"/„Menü"-Knöpfe; das Header-Icon navigiert nur noch.
- */
-export function modeButton(page: Page, name: string) {
-  return page.getByRole('button', { name: new RegExp(`^${name} Modus `) });
+/** Aus/An/KI im Plugin-Streifen; das Header-Icon navigiert nur. */
+export function modeButton(page: Page, name: string, mode: 'Aus' | 'An' | 'KI-gesteuert' = 'An') {
+  return page.getByRole('button', { name: `${name} ${mode}`, exact: true });
 }
 
 /** Plugin-Streifen `#rack-<id>`; Zustand über `data-plugin-mode` / `data-plugin-owner`. */

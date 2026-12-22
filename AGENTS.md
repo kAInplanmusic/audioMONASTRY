@@ -45,9 +45,9 @@ Operator correction 2026-11-13: aiMONK is a fixed, always-open bottom module for
 Each regular plugin has exactly three operating choices (spec: `docs/UI_SPEC.md`):
 1. **Aus:** inactive, transparent bypass (`OFF`). The rack action saves settings and releases the lock.
 2. **An:** manually active (`PRO` internally), controlled by its holder.
-3. **KI-gesteuert:** existing per-plugin automation (`AUTO_AI` internally). The holder authorizes a server-attested, expiring generation, then releases the human lock. A new human holder revokes AI authority.
+3. **KI-gesteuert:** existing per-plugin automation (`AUTO_AI` internally). The holder authorizes a server-attested, expiring generation, then releases the human lock. A new human holder revokes AI authority. If the AI fails, the plugin stays on with its last settings and returns to whoever delegated it (operator 2026-12-21).
 * The choices are independent of lock acquisition. A new activation waits for the server's ownership confirmation. There is no visible STBY mode.
-* Foreign plugins remain locked: no request, no takeover. `mixerMONK` remains always ON with exactly one server-enforced holder, who alone may hand it over; this Main-output invariant is unchanged.
+* Foreign plugins remain locked. Only the `mixerMONK` holder (DJ) may request a takeover (operator 2026-12-21): the holder sees a dialog and can refuse; without an answer the DJ takes over after 5 seconds and can give the plugin back. Nobody else can request or take over. `mixerMONK` remains always ON with exactly one server-enforced holder, who alone may hand it over; this Main-output invariant is unchanged.
 * A holder may fold their own plugin view without stopping authorized AI control. The current settings and operating mode remain session state.
 * Every plugin that plays or creates-and-plays audio has a **SYNC** button against Main (default on; `src/core/session/pluginSync.ts`).
 * **Plugins are persistent:** the last settings of every plugin live in the server session (only the holder or a valid server-attested delegation writes; saved on every change and immediately on leaving). Whoever takes a plugin next starts with exactly that state (`src/core/session/pluginSettingsSync.ts`, `src/utils/pluginSettings.ts`). Plugin settings must never live only in local component state or browser storage.

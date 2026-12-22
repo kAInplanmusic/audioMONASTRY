@@ -13,7 +13,7 @@ import { AiMonkTerminal } from '../src/components/AiMonkTerminal';
 afterEach(cleanup);
 describe('Operator UI correction: independent aiMONK and three plugin choices', () => {
   const props = { id: 'eq', name: 'eqMONK', short: 'EQ', icon: () => null, mode: 'AI' as const,
-    ownerLabel: 'me', ownedByMe: true, lockedByOther: false, panelOpen: true, onCycle: vi.fn() };
+    ownerLabel: 'me', ownedByMe: true, lockedByOther: false, panelOpen: true };
   it('offers exactly Aus / An / KI and sends the explicit selected mode', () => {
     const change = vi.fn(); render(<RackRow {...props} onModeChange={change}><div>Eq controls</div></RackRow>);
     const group = screen.getByRole('group', { name: 'eqMONK Betriebsmodus' });

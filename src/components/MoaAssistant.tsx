@@ -12,8 +12,8 @@ interface MoaAssistantProps {
   onActivity?: (active: boolean) => void;
   /** Only enabled by the current holder in AUTO_AI mode. */
   autoMode?: boolean;
-  /** Planung/Ausführung fehlgeschlagen: die Freigabe ist widerrufen, das Plugin steht auf Aus. */
-  onFailure?: (pluginId: string) => void;
+  /** Planung/Ausführung fehlgeschlagen; `kept` = Plugin läuft mit letztem Stand beim Freigebenden weiter. */
+  onFailure?: (pluginId: string, kept: boolean) => void;
 }
 
 /** Existing per-plugin automation; its lifetime follows the holder's mode.
@@ -68,9 +68,9 @@ export function MoaAssistant({ pluginId, onActivity, autoMode = false, onFailure
       } catch (error) {
         const wasCurrent = current();
         controller.abort();
-        void webRTCManager.revokePluginDelegation(delegation).catch(() => {});
+        void webRTCManager.handBackPluginDelegation(delegation).catch(() => false)
+          .then(kept => { if (wasCurrent) failure.current?.(canonicalId, kept); });
         if (wasCurrent) {
-          failure.current?.(canonicalId);
           const msg = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
           moaHistory.add({ pluginId, task: input, provider: 'error', results: [msg], at: Date.now() });
         }

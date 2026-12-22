@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { AuthoritativeSession } from '../src/core/session/authoritativeSession';
+import { PluginDelegationAuthority } from '../server/pluginDelegation';
+import { friendlyAiError } from '../src/utils/friendlyAiError';
+import { undoLabelText } from '../src/utils/undoLabel';
+
+function delegated() {
+  const session = new AuthoritativeSession();
+  session.acquireLock('eq', 'u1');
+  const authority = new PluginDelegationAuthority(() => session, () => true);
+  return { session, authority, record: authority.start('eq', 'u1') };
+}
+
+describe('KI-Abbruch: letzter Stand läuft weiter', () => {
+  it('bleibt an und geht an den Freigebenden zurück', () => {
+    const { session, authority, record } = delegated();
+    expect(session.lockOwner('eq')).toBeNull();
+    expect(authority.handBack(record, 'u1')).toBe(true);
+    expect(session.snapshot().modules.eq?.state).toBe('PRO');
+    expect(session.lockOwner('eq')).toBe('u1');
+    expect(authority.get('eq')).toBeNull();
+    expect(authority.handBack(record, 'u1')).toBe(false);
+  });
+
+  it('fremde Nutzer, alte Freigaben und ein neuer Halter bekommen nichts zurück', () => {
+    const a = delegated();
+    expect(a.authority.handBack(a.record, 'u2')).toBe(false);
+    expect(a.authority.handBack({ pluginId: 'eq', generationId: 'alt' }, 'u1')).toBe(false);
+    expect(a.authority.get('eq')).not.toBeNull();
+    const b = delegated();
+    b.session.acquireLock('eq', 'u2');
+    expect(b.authority.handBack(b.record, 'u1')).toBe(false);
+    expect(b.session.lockOwner('eq')).toBe('u2');
+  });
+});
+
+describe('verständliche Texte', () => {
+  it('zeigt keine Rohantworten und Variablennamen', () => {
+    expect(friendlyAiError('Fehler: AI-API HTTP 502: {"error":"x"}')).toBe('KI-Dienst antwortet nicht (502).');
+    for (const raw of ['Preis für Pod song fehlt (VAST_POD_EUR_PER_HOUR_SONG)', 'VAST_POD_URL_STUDIO fehlt', 'x {"a":1}']) {
+      expect(friendlyAiError(raw)).not.toMatch(/VAST_|\{/);
+    }
+  });
+  it('übersetzt Undo-Felder', () => {
+    expect(undoLabelText('gains, qs …')).toBe('EQ-Bänder, Bandbreite …');
+    expect(undoLabelText('KI: foo, bar')).toBe('KI: Einstellungen');
+    expect(undoLabelText(null)).toBe('');
+  });
+});

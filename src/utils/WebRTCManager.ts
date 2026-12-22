@@ -1166,6 +1166,13 @@ class WebRTCManager {
   public async revokePluginDelegation(record: PluginDelegation): Promise<void> {
     await this.delegationRequest({ action: 'revoke', pluginId: record.pluginId, generationId: record.generationId });
   }
+  /** KI-Fehler: Plugin bleibt an und kommt zum Freigebenden zurück; sonst wird die Freigabe widerrufen. */
+  public async handBackPluginDelegation(record: PluginDelegation): Promise<boolean> {
+    const result = await this.delegationRequest({ action: 'hand-back', pluginId: record.pluginId, generationId: record.generationId });
+    if (result?.ok === true) { this.requestSessionResync(); return true; }
+    await this.revokePluginDelegation(record);
+    return false;
+  }
   public delegationProof(pluginId: string): PluginDelegation | null {
     const execution = this.delegationExecution.get(pluginId), current = this.delegationRecords[pluginId];
     // React settings effects can run after a command returns. They still need

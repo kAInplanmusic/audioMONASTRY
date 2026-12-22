@@ -36,9 +36,7 @@ interface RackRowProps {
   summary?: string;
   /** Modul klingt gerade (Button leuchtet). */
   running?: boolean;
-  /** Modus-Button rechts: OFF → ON → AI → OFF. */
-  onCycle: () => void;
-  /** Gesetzt = Modus-Button gesperrt (Tooltip-Text, z. B. mixerMONK, fremdes Plugin). */
+  /** Gesetzt = Aus/An/KI gesperrt (Tooltip-Text, z. B. mixerMONK, fremdes Plugin). */
   cycleLockedReason?: string;
   /** SYNC gegen Main (UI2-P0-003), nur für spielende Plugins. */
   sync?: { on: boolean; onToggle: () => void; disabled?: boolean };
@@ -84,8 +82,9 @@ const MODES: PluginMode[] = ['OFF', 'ON', 'AI'];
 /**
  * RackRow – ein Plugin-Streifen nach docs/UI_SPEC.md und dem Entwurf
  * docs/design/audioMONASTRY-design.html: Nummer, Name in Modulfarbe,
- * Modus-Anzeige, Schloss mit Halter, SYNC, rechts der Modus-Button.
- * Fremde Plugins sind eingeklappt und gesperrt (kein Anfragen, kein Übernehmen).
+ * Aus/An/KI, Halter, SYNC, ▶/■. Werkzeuge (Zwischenablage, Undo, Automation,
+ * Preset-Datei) stehen nur im aufgeklappten Fenster. Fremde Plugins sind
+ * eingeklappt und gesperrt; nur der mixerMONK-Halter darf eine Übernahme anfragen.
  */
 export const RackRow = React.memo(function RackRow({
   id,
@@ -103,7 +102,6 @@ export const RackRow = React.memo(function RackRow({
   panelOpen,
   summary,
   running = false,
-  onCycle,
   onModeChange,
   cycleLockedReason,
   sync,
@@ -137,12 +135,10 @@ export const RackRow = React.memo(function RackRow({
   const active = mode !== 'OFF';
   // Ein ausgeschaltetes Plugin klingt nicht, auch wenn sein ▶-Stand gemerkt bleibt.
   const sounding = playing && active;
-  const nextHint = mode === 'OFF' ? 'An: Plugin aktivieren' : mode === 'ON' ? 'KI: Steuerung der KI überlassen' : 'Aus: deaktivieren und freigeben';
 
   const color = amColor(id);
   const sub = AM_MODULE[id];
   const locked = lockedByOther || !!cycleLockedReason;
-  const pwClass = locked ? 'am-tk' : mode === 'ON' ? `am-on${running ? ' am-run' : ''}` : mode === 'AI' ? 'am-ai' : '';
 
   return (
     <section
@@ -180,7 +176,7 @@ export const RackRow = React.memo(function RackRow({
           <AmMark />
         </span>
         <div className="am-nm">
-          <h2>
+          <h2 title={sub ? `Vorbild: ${sub.vb}` : undefined}>
             {number && <i>{number}</i>}
             <em style={{ color: 'var(--c)' }}>{name.replace(/MONK$/, '')}</em>MONK
           </h2>
@@ -191,7 +187,7 @@ export const RackRow = React.memo(function RackRow({
                 disabled={locked || !onModeChange}
                 title={cycleLockedReason ?? (m === 'AI' ? 'KI-gesteuert' : PLUGIN_MODE_LABELS[m])}
                 onClick={() => onModeChange?.(m)}
-                className={m === mode ? `am-on ${m === 'AI' ? 'am-ai' : m === 'OFF' ? 'am-off' : ''}` : ''}>
+                className={m === mode ? `am-on ${m === 'AI' ? 'am-ai' : m === 'OFF' ? 'am-off' : running ? 'am-run' : ''}` : ''}>
                 {PLUGIN_MODE_LABELS[m]}
               </button>
             ))}
@@ -200,7 +196,6 @@ export const RackRow = React.memo(function RackRow({
             {ownerLabel || delegateLabel ? <span className="am-udot" style={{ width: 9, height: 9 }} /> : null}
             {ownerLabel ? (ownedByMe ? 'du' : ownerLabel) : delegateLabel ? (delegateLabel === 'du' ? 'KI für dich' : `KI für ${delegateLabel}`) : 'frei'}
           </span>
-          {sub ? <span className="am-vb">Vorbild: {sub.vb}</span> : null}
           {headerExtra}
         </div>
 
@@ -217,14 +212,6 @@ export const RackRow = React.memo(function RackRow({
             ⟲ SYNC
           </button>
         )}
-        {onCopy && ownedByMe && (
-          <button type="button" onClick={onCopy} aria-label={`${name} in Zwischenablage senden`} title="Stand als JSON in die Zwischenablage" className="am-tool">
-            <AmSvg d={AM_PATH.clip} />
-          </button>
-        )}
-        <UndoRedoControls pluginId={id} />
-        <CaptureAutomationControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} />
-        <PluginPresetFileControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} onImported={onPresetImported} />
         {playable && (
           <div className="am-tp" role="group" aria-label={`${name} auf Main`}>
             <button type="button" className={sounding ? 'am-on' : ''} aria-pressed={sounding} disabled={!ownedByMe}
@@ -238,16 +225,6 @@ export const RackRow = React.memo(function RackRow({
         <StripMeter active={mode !== 'OFF' && (!playable || playing)} />
         <button
           type="button"
-          onClick={onCycle}
-          disabled={!!cycleLockedReason}
-          title={cycleLockedReason ?? nextHint}
-          aria-label={`${name} Modus ${mode}`}
-          className={`am-pw ${pwClass}`}
-        >
-          {PLUGIN_MODE_LABELS[mode]}
-        </button>
-        <button
-          type="button"
           className={`am-fold ${showPanel ? 'am-open' : ''}`}
           onClick={() => setExpanded((v) => !v)}
           disabled={!panelOpen}
@@ -258,6 +235,19 @@ export const RackRow = React.memo(function RackRow({
           <AmSvg d="M6 9l6 6 6-6" />
         </button>
       </div>
+
+      {showPanel && ownedByMe ? (
+        <div className="am-stools" role="group" aria-label={`${name} Werkzeuge`}>
+          {onCopy && ownedByMe && (
+            <button type="button" onClick={onCopy} aria-label={`${name} in Zwischenablage senden`} title="Stand als JSON in die Zwischenablage" className="am-tool">
+              <AmSvg d={AM_PATH.clip} />
+            </button>
+          )}
+          <UndoRedoControls pluginId={id} />
+          <CaptureAutomationControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} />
+          <PluginPresetFileControls pluginId={id} name={name} ownedByMe={ownedByMe && !lockedByOther} onImported={onPresetImported} />
+        </div>
+      ) : null}
 
       {children && (showPanel || keepMounted) ? (
         <div className="am-sb" hidden={!showPanel} onPointerDownCapture={onGestureStart}><React.Fragment key={presetRev}>{children}</React.Fragment></div>
