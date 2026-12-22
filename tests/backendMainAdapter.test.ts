@@ -71,5 +71,6 @@ it('cleans up after tap setup fails and can restart after error suspension', asy
   const adapter = new BackendMainAdapter('drop', { openTap, openTransport: async () => ({ send: vi.fn(), close }), onError });
   adapter.updateAuthority(human); await settle(); expect(close).toHaveBeenCalledOnce(); expect(onError).toHaveBeenCalledOnce();
   adapter.suspend(); adapter.updateAuthority(human); await settle(); expect(openTap).toHaveBeenCalledTimes(1);
-  adapter.updateAuthority({ ...human, mode: 'OFF' }); adapter.updateAuthority(human); await settle(); expect(openTap).toHaveBeenCalledTimes(2); adapter.dispose(); expect(close).toHaveBeenCalledTimes(2);
+  adapter.updateAuthority({ ...human, mode: 'OFF' }); adapter.updateAuthority(human); await settle(); expect(openTap).toHaveBeenCalledTimes(2);
+  adapter.suspend(); adapter.allowRestart(); adapter.updateAuthority(human); await settle(); expect(openTap).toHaveBeenCalledTimes(3); adapter.dispose(); expect(close).toHaveBeenCalledTimes(3);
 });

@@ -26,6 +26,7 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
   }, []);
   useEffect(() => {
     if (!enabled) return;
+    const active = adapters.current;
     let sinkReady: Promise<boolean> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null, failures = 0;
     for (const id of Object.keys(BACKEND_MAIN_ADAPTERS) as BackendMainPluginId[]) {
@@ -34,7 +35,7 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
         // Nach einem Hänger (Gerät kurz blockiert) wieder anmelden: 2, 4, 8 … 60 s. Vorher fehlte
         // die Quelle im Hauptmix, bis jemand das Plugin aus- und einschaltete.
         if (retryTimer) return;
-        retryTimer = setTimeout(() => { retryTimer = null; setRetry((n) => n + 1); }, Math.min(60_000, 2000 * 2 ** failures++));
+        retryTimer = setTimeout(() => { retryTimer = null; for (const a of active.values()) a.allowRestart(); setRetry((n) => n + 1); }, Math.min(60_000, 2000 * 2 ** failures++));
       };
       const adapter = new BackendMainAdapter(id, {
         openTransport: async plugin => {
@@ -73,7 +74,6 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
       });
       adapters.current.set(id, adapter);
     }
-    const active = adapters.current;
     return () => { if (retryTimer) clearTimeout(retryTimer); for (const adapter of active.values()) adapter.dispose(); active.clear(); };
   }, [enabled]);
   useEffect(() => {
