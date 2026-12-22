@@ -281,16 +281,16 @@ abgeleitet, nicht aus einer Vorlage:</p>
 <tbody>
 <tr><td>Audioaufnahme (Mikrofon, Instrument, Upload)</td><td>Kernfunktion: Aufnehmen, Mischen, Exportieren</td><td>Browser, eigener Server</td><td>Cloudflare R2 (Objektspeicher)</td></tr>
 <tr><td><strong>Stimme</strong> (Sprachaufnahme, Voice-Generator)</td><td>Sprachfunktionen</td><td>eigener Server → GPU-Endpunkt</td><td>Vast.ai (gemietete GPU-Server)</td></tr>
-<tr><td>Datei-Metadaten (Name, Tags, Tempo, Pfad)</td><td>Bibliothek, Suche</td><td>PostgreSQL</td><td>Supabase (Datenbankdienst)</td></tr>
-<tr><td>Verbindungsdaten, IP-Adresse</td><td>Betrieb, Zugangsschutz, Missbrauchsabwehr</td><td>eigener Server, Protokolle</td><td>Hetzner (Hosting), Cloudflare (Proxy/DNS)</td></tr>
+<tr><td>Datei-Metadaten (Name, Tags, Tempo, Pfad)</td><td>Bibliothek, Suche</td><td>PostgreSQL, Region EU (Irland)</td><td>Supabase (Datenbankdienst)</td></tr>
+<tr><td>Verbindungsdaten, IP-Adresse</td><td>Betrieb, Zugangsschutz, Missbrauchsabwehr</td><td>eigener Server, Protokolle</td><td>Hetzner (Hosting und DNS, Rechenzentrum Nürnberg)</td></tr>
 <tr><td>Anmelde-Cookies (<code>portal</code>, <code>studio</code>)</td><td>Sitzung, Zugangsschutz</td><td>Browser</td><td>— (kein Dritter)</td></tr>
 <tr><td>Eingaben an KI-Funktionen</td><td>KI-Funktionen (Ideen, Presets, Analyse)</td><td>eigener Server → KI-Endpunkt</td><td>Vast.ai (gemietete GPU-Server), ggf. DeepSeek</td></tr>
 <tr><td>Telemetrie (Nutzungs-/Fehlerdaten)</td><td>Stabilität</td><td>eigener Server</td><td>Prometheus/Grafana (eigene Instanz)</td></tr>
-<tr><td>Lokale Zwischenspeicher (OPFS/IndexedDB)</td><td>Arbeiten ohne Netz</td><td><strong>ausschließlich im Browser</strong></td><td>—</td></tr>
 </tbody>
 </table>
-<p><strong>Kernaussage:</strong> Die Audioarbeit bleibt im Browser und auf eigener
-Infrastruktur. Es gibt <strong>keine</strong> Analyse-, Tracking- oder Werbe-Skripte
+<p><strong>Kernaussage:</strong> Studiodaten liegen auf dem Server der Sitzung und in den oben
+genannten Diensten. Im Browser wird außer den Anmelde-Cookies nichts dauerhaft gespeichert;
+Dateien landen nur dann auf dem Gerät, wenn jemand sie ausdrücklich herunterlädt. Es gibt <strong>keine</strong> Analyse-, Tracking- oder Werbe-Skripte
 Dritter. Auch diese Seite lädt keine externe Ressource — keine Schriftart, kein Bild,
 kein Skript von einem anderen Server.</p>
 
@@ -303,7 +303,7 @@ ausdrückliche Einwilligung mit gesonderter Information — nicht nur diese
 Erklärung.</span></p>
 
 <h2>4. Übermittlung in Drittländer</h2>
-<p>Die genannten Dienste (GPU-Server, Objektspeicher, Datenbank, Proxy) können Daten
+<p>Die genannten Dienste (GPU-Server, Objektspeicher, Datenbank) können Daten
 außerhalb der EU verarbeiten. <span class="muted">Welche Länder das im Einzelnen sind und
 worauf die Übermittlung gestützt wird (Angemessenheitsbeschluss oder
 Standardvertragsklauseln), ist noch nicht abschließend geprüft und benannt. Diese
@@ -318,8 +318,9 @@ Angabe fehlt bewusst, statt eine Vermutung zu veröffentlichen.</span></p>
 <h2>6. Speicherdauer</h2>
 <p>Daten werden gelöscht, wenn der Zweck entfällt. Technisch vorhanden sind
 Löschwege für gespeicherte Objekte, ein Zurücksetzen der Datenbank und
-Zugriffsprotokolle. <span class="muted">Konkrete Fristen sind noch nicht festgelegt und
-deshalb hier nicht genannt.</span></p>
+Zugriffsprotokolle. Telemetrie wird nach 15 Tagen gelöscht; Serverprotokolle werden je Dienst
+auf 30 MB begrenzt und fortlaufend überschrieben. <span class="muted">Fristen für Audiodateien,
+Metadaten und Sicherungen sind noch nicht festgelegt und deshalb hier nicht genannt.</span></p>
 
 <h2>7. Ihre Rechte</h2>
 <p>Auskunft (Art. 15), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der

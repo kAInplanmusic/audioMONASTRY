@@ -19,6 +19,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Wie in ci.yml: ohne ffmpeg antwortet /api/audio/encode mit 503, ohne NumPy fallen Python-Tests um.
+      - name: ffmpeg und NumPy installieren
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          python3 -m pip install --disable-pip-version-check "numpy>=1.26,<3"
+
       - name: Typecheck + Tests + Boundary-Scan
         # AM-E6-6: enthält tests/goldenAudio.test.ts als A/B-Regressions-Gate
         # (bit-genauer Fixture-Vergleich + P0-4-Stille-Test). DSP-Regress = FAIL.
