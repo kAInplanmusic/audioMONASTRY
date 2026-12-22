@@ -44,7 +44,7 @@ import type { SfzRegion } from '../../instrument/sfzRegion';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { StemCaptureRing, stemArmChannels, type StemCaptureData } from '../../capture/stemCaptureRing';
 import { CONTROL_OP, ControlRing, sharedMemoryAvailable, type ControlOp } from '../live/controlRing';
-import { METER_LAYOUT, isMainUnderrun } from '../live/V2Meters';
+import { METER_LAYOUT, isMainUnderrun, isSharedBuffer } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
 import type { MonitorRoutingPlan } from '../monitorRouting';
 import { v2OutputChannelCount } from '../V2OutputGraph';
@@ -1409,7 +1409,7 @@ export class V2LiveSink {
     const onPortMessage = (ev: MessageEvent) => {
       if (this.node !== node) return;
       const data = ev?.data as {
-        type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown;
+        type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown; values?: unknown;
         frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; epoch?: unknown;
       } | null | undefined;
       if (!data) return;
@@ -1482,9 +1482,17 @@ export class V2LiveSink {
         return;
       }
       // RT-AUDIT-P0-005: Mess-SAB vom Prozessor übernehmen (geteilt, nicht kopiert).
-      if (data.type === 'meter-sab' && data.sab instanceof SharedArrayBuffer) {
+      if (data.type === 'meter-sab' && isSharedBuffer(data.sab)) {
         this.meterSab = data.sab;
         this.meterView = new Float32Array(data.sab);
+        return;
+      }
+      // Browser ohne geteilten Speicher: Kopie statt Sicht. Den Main-Zähler führt weiter dieser Thread.
+      if (data.type === 'meter-copy' && data.values instanceof Float32Array && data.values.length === METER_LAYOUT.COUNT) {
+        const underrunsMain = this.meterView?.[METER_LAYOUT.UNDERRUNS_MAIN] ?? 0;
+        const values = new Float32Array(data.values);
+        values[METER_LAYOUT.UNDERRUNS_MAIN] = underrunsMain;
+        this.meterView = values;
         return;
       }
       // TODO K1 (a): Zeitbudget je Master-Insert → perforMONK (nur Anzeige).

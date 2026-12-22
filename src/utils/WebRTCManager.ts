@@ -1,3 +1,4 @@
+import { setAudioSession } from '../core/platform/audioSession';
 import { openBrowserWebSocket } from '../core/transport/browserWebSocket';
 import type { PrivateMonitorSignal } from '../core/audio/monitor/privateMonitorTransport';
 import type { PluginDelegation } from '../core/session/pluginDelegation';
@@ -312,6 +313,7 @@ class WebRTCManager {
       const constraints: MediaStreamConstraints = deviceId
         ? { audio: { deviceId: { ideal: deviceId } } }
         : { audio: true };
+      setAudioSession('play-and-record');
       this.localStream = await navigator.mediaDevices.getUserMedia(constraints);
       if (this.sfuMode && this.sfu) {
         this.localStream.getAudioTracks().forEach((track) => {
@@ -319,6 +321,7 @@ class WebRTCManager {
         });
       }
     } catch (err) {
+      setAudioSession('playback');
       console.warn('Mikrofon-Zugriff nicht möglich (iOS/Safari oder blockiert):', err);
     }
   }

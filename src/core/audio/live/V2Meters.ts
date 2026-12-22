@@ -70,8 +70,21 @@ export function isMainUnderrun(elapsedWallMs: number, elapsedContextMs: number, 
   return elapsedWallMs - elapsedContextMs > 1.5 * blockMs;
 }
 
+/** Geteilt, wenn der Browser es erlaubt; sonst privat im Worklet (dann schickt der Prozessor Kopien). */
+export type MeterBuffer = SharedArrayBuffer | ArrayBuffer;
+
+export function isSharedBuffer(value: unknown): value is SharedArrayBuffer {
+  // `typeof` zuerst: Ohne Isolation gibt es den Namen in WebKit gar nicht (ReferenceError).
+  return typeof SharedArrayBuffer !== 'undefined' && value instanceof SharedArrayBuffer;
+}
+
+export function createMeterBuffer(): MeterBuffer {
+  const size = METER_LAYOUT.COUNT * Float32Array.BYTES_PER_ELEMENT;
+  return typeof SharedArrayBuffer !== 'undefined' ? new SharedArrayBuffer(size) : new ArrayBuffer(size);
+}
+
 export class V2Meters {
-  private readonly sab: SharedArrayBuffer;
+  private readonly sab: MeterBuffer;
   private readonly view: Float32Array;
 
   // K-Weighting filters for LUFS (Stage 1: Pre-filter, Stage 2: RLB filter)
@@ -99,9 +112,8 @@ export class V2Meters {
   private readonly peakHoldR: Float32Array;
   private holdPos = 0;
 
-  constructor(private sampleRate: number, sab?: SharedArrayBuffer) {
-    const size = METER_LAYOUT.COUNT * Float32Array.BYTES_PER_ELEMENT;
-    this.sab = sab ?? new SharedArrayBuffer(size);
+  constructor(private sampleRate: number, sab?: MeterBuffer) {
+    this.sab = sab ?? createMeterBuffer();
     this.view = new Float32Array(this.sab);
 
     this.momentaryWindowSamples = Math.round(sampleRate * 0.4);
@@ -228,7 +240,7 @@ export class V2Meters {
     for (let i = 0; i < wl; i++) this.view[wf + i] = left[i];
   }
 
-  getSharedBuffer(): SharedArrayBuffer {
+  getSharedBuffer(): MeterBuffer {
     return this.sab;
   }
 

@@ -556,7 +556,7 @@ for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
   if [ "$ip" = "$APP_IP" ]; then
     ssh_host "$ip" 'bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh'
   else
-    ssh_host "$ip" "IDLE_MINUTES=1440 IDLE_CHECK_URL=$APP_URL/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh"
+    ssh_host "$ip" "sed -i -E '/^[# ]*(IDLE_MINUTES|IDLE_CHECK_URL)=/d' /etc/audiomonastry/idle-check.env 2>/dev/null && printf 'IDLE_MINUTES=1440\nIDLE_CHECK_URL=$APP_URL/api/idle-signal\n' >> /etc/audiomonastry/idle-check.env; IDLE_MINUTES=1440 IDLE_CHECK_URL=$APP_URL/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh"
   fi || echo "  ⚠ Idle-Timer konnte auf $ip nicht installiert werden (Grund oben; Einzelheiten: docs/OPS_RUNBOOK.md Abschnitt 2)."
 done
 # INFRA-HETZNER-025: Nachweis statt Zusage. Gemessen 2026-10-17 fehlte auf app-1
