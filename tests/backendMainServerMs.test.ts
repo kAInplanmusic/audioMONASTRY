@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { attachBackendMainTransport } from '../server/backendMainTransport';
-import { backendMainFrameServerMs, encodeBackendMainInput, type BackendMainChunk } from '../src/core/transport/backendMainProtocol';
+import { backendMainFrameServerMs, encodeBackendMainInput, followBackendMainAnchor, type BackendMainChunk } from '../src/core/transport/backendMainProtocol';
 import { BackendMainPlayback, connectBackendMain } from '../src/core/transport/backendMainClient';
 import { mainClickAlign } from '../src/core/audio/live/followClickAlign';
 
@@ -28,6 +28,21 @@ describe('I1 Backend-Main serverMs', () => {
     expect(backendMainFrameServerMs(1_000_000, 0, 96000)).toBe(1_000_000);
     expect(backendMainFrameServerMs(1_000_000, 9600, 96000)).toBe(1_000_100);
     expect(backendMainFrameServerMs(1_000_000, 4800, 48000)).toBe(1_000_100);
+  });
+
+  it('follows an NTP step of the wall clock smoothly and never lets serverMs run backwards', () => {
+    for (const step of [-250, 250]) {
+      let anchor = 1_000_000, last = -Infinity;
+      for (let block = 1; block <= 3000; block++) { // 30 s in 10-ms-Blöcken, NTP-Sprung nach 1 s
+        const elapsed = block * 10, wall = 1_000_000 + elapsed + (block > 100 ? step : 0);
+        anchor = followBackendMainAnchor(anchor, wall, elapsed, 10);
+        const serverMs = backendMainFrameServerMs(anchor, block * 960, 96000);
+        expect(serverMs).toBeGreaterThan(last); last = serverMs;
+      }
+      expect(Math.abs(anchor - (1_000_000 + step))).toBeLessThanOrEqual(2);
+    }
+    expect(followBackendMainAnchor(1000, 1001, 0, 10)).toBe(1000); // Auflösung von Date.now
+    expect(followBackendMainAnchor(5, NaN, 0, 10)).toBe(5);
   });
 
   it('client parses chunk metadata with and without serverMs (backward compatible)', async () => {

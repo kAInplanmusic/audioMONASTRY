@@ -2,7 +2,7 @@ import { parentPort, workerData } from 'node:worker_threads';
 import { BackendMainMixer } from './backendMainMixer';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { mainThreadCpu } from './backendMainCpu';
-import { backendMainFrameServerMs } from '../src/core/transport/backendMainProtocol';
+import { backendMainFrameServerMs, followBackendMainAnchor } from '../src/core/transport/backendMainProtocol';
 import { BACKEND_MAIN_FADE_SAMPLES, backendMainBlockFrames, parseBackendMainBlockMs } from './backendMainBlock';
 const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
@@ -14,8 +14,9 @@ const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot, { fade
 const blockMs = parseBackendMainBlockMs(workerData.blockMs);
 const frames = backendMainBlockFrames(mixer.sampleRate, blockMs);
 const origin = process.hrtime.bigint();
-// I1: Wanduhr-Anker zum selben Ursprung wie die Frame-Uhr (Frame 0 ↔ origin); Serverzeit = Date.now-Basis wie clock-pong.
-const originWallMs = Date.now();
+// I1: Wanduhr-Anker zum selben Ursprung wie die Frame-Uhr (Frame 0 ↔ origin); Serverzeit = Date.now-Basis wie clock-pong,
+// je Block sanft nachgeführt (NTP-Korrektur, Quarzdrift).
+let originWallMs = Date.now();
 let timer: ReturnType<typeof setTimeout>, stopped = false, pendingBytes = 0, blocks = 0;
 const initialCpu = mainThreadCpu();
 let lastCpuWall = 0;
@@ -36,6 +37,7 @@ function wake() {
       const start = performance.now();
       const result = mixer.mix(frames);
       const renderMs = performance.now() - start;
+      originWallMs = followBackendMainAnchor(originWallMs, Date.now(), elapsed(), blockMs);
       const pcm = new Uint8Array(result.pcm); // Copy into a dedicated transferable; the mixer reuses result.pcm next block.
       pendingBytes += pcm.byteLength;
       const lagMs = Math.max(0, elapsed() - mixer.frame / mixer.sampleRate * 1000);

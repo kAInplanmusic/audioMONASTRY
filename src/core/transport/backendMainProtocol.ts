@@ -13,6 +13,23 @@ export function backendMainFrameServerMs(anchorWallMs: number, frame: number, sa
   return anchorWallMs + frame * 1000 / sampleRate;
 }
 
+/** Größter Nachführschritt des Ankers: 1 % der seit dem letzten Block vergangenen Audiozeit. */
+const ANCHOR_MAX_SLEW = 0.01;
+/** Date.now() löst nur 1 ms auf: kleinere Abweichungen sind Messrauschen und lassen den Anker stehen. */
+const ANCHOR_DEADBAND_MS = 2;
+
+/**
+ * Führt den Wanduhr-Anker der Frame-Uhr nach. Die Frame-Uhr läuft monoton (hrtime), clock-pong
+ * nutzt Date.now(): nach einer NTP-Korrektur oder über lange Sessions liefen beide auseinander.
+ * Der Schritt ist auf 1 % begrenzt, damit `serverMs` stetig wächst und nie zurückspringt.
+ */
+export function followBackendMainAnchor(anchorWallMs: number, wallNowMs: number, elapsedMs: number, blockMs: number): number {
+  const error = wallNowMs - elapsedMs - anchorWallMs;
+  if (!Number.isFinite(error) || Math.abs(error) <= ANCHOR_DEADBAND_MS) return anchorWallMs;
+  const max = blockMs * ANCHOR_MAX_SLEW;
+  return anchorWallMs + Math.max(-max, Math.min(max, error));
+}
+
 /** TODO 3.1 Headroom. BMA2/BMA4 carry PCM24 values shifted down by two bits. */
 export const BACKEND_MAIN_HEADROOM_SHIFT = 2;
 export const BACKEND_MAIN_HEADROOM_MAX = 1 << BACKEND_MAIN_HEADROOM_SHIFT;
