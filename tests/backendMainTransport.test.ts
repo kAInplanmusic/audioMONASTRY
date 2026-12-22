@@ -28,6 +28,8 @@ it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks
   const server = createServer(); let encodes = 0;
   const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', authorize: () => true,
+    // Limiter-aus muss vor dem ersten Block ankommen, sonst bleibt dessen Vorlauf (5 ms) in der Ausgabe.
+    onWorkerCreated: worker => worker.snapshot(limiterOffProvider()()),
     encodeFlac: async () => { encodes++; await new Promise(resolve => setTimeout(resolve, 150)); return Buffer.from('fLaC'); },
   });
   closers.push(() => { transport.close(); server.close(); });
