@@ -169,7 +169,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 von 8 `GPU_VERIFIED` mit den aktuellen Images, 0 von 8 `PRODUCTION_READY`.** Alle acht sind `BUILD_READY`; vis ist zusätzlich nicht in der App verdrahtet. Belegter Stand je Rolle: `deploy/gpu/fleet-status.json` (bei jedem Phase-1-Ergebnis nachziehen; `tests/fleetStatusFile.test.ts`).
 
 ### Phase 0 – Blocker und Ist-Aufnahme (ohne GPU-Kosten, wo möglich)
-- [ ] **[B] R2-Schlüssel erneuern:** Der hinterlegte Zugang liefert 401 (gemessen 2026-12-22, `mode=fleet-check`; Konto und Bucket `audiomonastrysamples` stimmen). Neues R2-Token (Object Read & Write, nur dieser Bucket) in die Secrets `CFS3_ACCESS_KEY` und `CFS3_SECRET_KEY`, danach `mode=app-env` und `mode=fleet-check`.
 - [ ] **[A] 0.3 Ist-Inventur read-only:** `scripts/gpu-lifecycle-preflight.py --check-r2`, `scripts/gpu-pods.py status`, `scripts/vast-fleet-plan.py --region global`. Akzeptanz: Datei mit aktuellen Angeboten, 0 Instanzen bestätigt.
 - [ ] **[B] 0.6 Messort festlegen:** Hetzner-Messserver (`scripts/measure-from-hetzner.py`, `pod_reach_probe.py`) oder GitHub Actions. Nie aus der Sandbox messen. Dort einmal einen einzelnen `audio-brain`-Pod per TLS erreichen (ca. 0,05 €, Obergrenze 0,10 €).
 - [ ] **[B] Zugangsdaten am Messort** (GHCR-Token klassisch mit `read:packages`, R2, Vast, Pod-Token); keine Schlüssel in Chat oder Repo. Pull-Nachweis der privaten GHCR-Images auf Vast steht aus.

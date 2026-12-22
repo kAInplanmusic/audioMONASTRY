@@ -248,7 +248,7 @@ jobs:
           if [ "$STATUS" != running ]; then echo "$TARGET_ROLE-1 ist $STATUS: zuerst mode=fleet-wake"; exit 1; fi
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$IP"
           $SSH 'cat > /opt/audiomonastry/scripts/hetzner/state-backup.sh' < scripts/hetzner/state-backup.sh
-          $SSH 'cat > /opt/audiomonastry/scripts/hetzner/systemd/backup-run.sh' < scripts/hetzner/systemd/backup-run.sh
+          $SSH 'cat > /usr/local/bin/audiomonastry-backup.sh' < scripts/hetzner/systemd/backup-run.sh  # Tagessicherung (Timer)
           $SSH "bash /opt/audiomonastry/scripts/hetzner/state-backup.sh $ACTION"
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
