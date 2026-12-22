@@ -7,14 +7,13 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const PORT = '6391';
-const hasRedis = spawnSync('redis-server', ['--version']).status === 0;
 let root = '', server: ChildProcess | undefined;
-const cli = (...args: string[]) => spawnSync('redis-cli', ['-p', PORT, '--raw', ...args], { encoding: 'utf8' }).stdout.trimEnd();
+const cli = (...args: string[]) => spawnSync('redis-cli', ['-p', PORT, '--raw', ...args], { encoding: 'utf8' }).stdout?.trimEnd();
 const run = (...args: string[]) => spawnSync('bash', [join(root, 'app/scripts/hetzner/state-backup.sh'), ...args], {
   encoding: 'utf8', env: { PATH: `${root}/bin:${process.env.PATH}`, ROOT: root },
 });
 
-describe.skipIf(!hasRedis)('state-backup.sh', () => {
+describe('state-backup.sh', () => {
   beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'state-'));
     for (const dir of ['bin', 'app/scripts/hetzner', 'uploads', 'r2']) mkdirSync(join(root, dir), { recursive: true });
@@ -35,7 +34,9 @@ esac
 `);
     chmodSync(join(root, 'bin/docker'), 0o755);
     server = spawn('redis-server', ['--port', PORT, '--save', '', '--dir', root], { stdio: 'ignore' });
+    server.on('error', () => undefined);
     for (let i = 0; i < 50 && cli('ping') !== 'PONG'; i++) await new Promise((r) => setTimeout(r, 50));
+    if (cli('ping') !== 'PONG') throw new Error('redis-server/redis-cli fehlt (apt-get install redis-server)');
   });
   afterAll(() => { server?.kill(); rmSync(root, { recursive: true, force: true }); });
 
