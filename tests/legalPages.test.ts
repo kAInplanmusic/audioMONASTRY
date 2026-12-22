@@ -84,7 +84,9 @@ describe('Rechtstexte: Inhalt', () => {
     for (const stelle of ['Browser', 'Cloudflare R2', 'Supabase', 'Hetzner', 'Vast.ai']) {
       expect(html, `${stelle} fehlt im Datenfluss`).toContain(stelle);
     }
-    expect(html).toContain('ausschließlich im Browser');
+    // Betreiberregel: nichts auf Nutzergeräten; der alte Hinweis auf OPFS/IndexedDB war überholt.
+    expect(html).toContain('nichts dauerhaft gespeichert');
+    expect(html).not.toMatch(/OPFS|IndexedDB/);
   });
 });
 

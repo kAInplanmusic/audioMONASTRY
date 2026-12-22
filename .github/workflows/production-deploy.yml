@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, legal-check]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -42,7 +42,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'legal-check'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -82,7 +82,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -175,6 +175,9 @@ jobs:
             | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")
           test -n "$APP_IP" || { echo "app-1 laeuft nicht"; exit 1; }
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$APP_IP"
+          LIVE=$(curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))")
+          git fetch -q --unshallow --filter=blob:none origin
+          python3 scripts/production/app-update-scope.py "$LIVE"
           $SSH 'grep -E "^VITE_(SUPABASE_URL|SUPABASE_ANON_PUB|SB_URL|SB_ANON_PUB|V2_AUDIO_MODE|SOCKET_IO_SIGNALING_URL)=" /opt/audiomonastry/.env || true' > vite.env
           set -a; . ./vite.env; set +a
           npm ci --no-audit --no-fund
@@ -185,15 +188,26 @@ jobs:
           scp -i "$DEPLOY_SSH_KEY" -o BatchMode=yes dist.tgz "root@$APP_IP:/tmp/app-update/dist.tgz"
           $SSH "set -e; cd /tmp/app-update && tar -xzf dist.tgz && rm dist.tgz && rm -rf dist/music && \
             printf 'FROM audiomonastry:hetzner\nCOPY --chown=node:node dist /app/dist\nENV AUDIOMONASTRY_COMMIT=$COMMIT\n' > Dockerfile && \
-            docker build -q -t audiomonastry:hetzner . && cd /opt/audiomonastry && \
+            docker image tag audiomonastry:hetzner audiomonastry:hetzner-rollback && docker build -q -t audiomonastry:hetzner . && cd /opt/audiomonastry && \
             { grep -v '^AUDIOMONASTRY_COMMIT=' .env > .env.tmp || true; } && echo AUDIOMONASTRY_COMMIT=$COMMIT >> .env.tmp && mv .env.tmp .env && chmod 600 .env && OVL='' && \
             { [ -f docker-compose.media.yml ] && [ -n \"\$(ls -A media 2>/dev/null)\" ] && OVL='-f docker-compose.media.yml' || true; } && \
             COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml \$OVL up -d --no-build --no-deps --force-recreate audiomonastry && rm -rf /tmp/app-update"
           for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
           echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
           code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/login); echo "login HTTP $code"; test "$code" = 200
+      - name: App auf das gesicherte Vorgaenger-Image zuruecksetzen
+        if: inputs.mode == 'app-rollback'
+        run: |
+          APP_IP=$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-app-1" \
+            | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")
+          test -n "$APP_IP" || { echo "app-1 laeuft nicht"; exit 1; }
+          COMMIT=$(ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=accept-new -o BatchMode=yes "root@$APP_IP" 'bash -s' \
+            < scripts/hetzner/app-rollback.sh | sed -n 's/^ROLLBACK_COMMIT=//p')
+          test -n "$COMMIT"
+          for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
+          echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
       - name: Impressum und Datenschutz auf der oeffentlichen Seite pruefen
-        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update'
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback'
         run: python3 scripts/production/check-impressum.py
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'

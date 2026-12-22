@@ -147,6 +147,8 @@ def main():
                 run(['bash','scripts/hetzner/wire-rtc.sh','app'],env=rt)
             if role=='app' and (ROOT/'media/orchestral').is_dir():
                 compose+=['-f','docker-compose.media.yml']
+            # Vorgaenger sichern (Rueckweg: production-deploy mode=app-rollback). Frischer Knoten: kein Image, kein Fehler.
+            subprocess.run(['docker','image','tag','audiomonastry:hetzner','audiomonastry:hetzner-rollback'],capture_output=True)
             publish('building')
             run(compose+['build','--build-arg','BUILD_COMMIT='+config['commit'],'audiomonastry'],timeout=2400)
             if role=='app':run(compose+['build','master-player'],timeout=1200)
