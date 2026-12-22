@@ -54,6 +54,14 @@ class ProductionFleetEnvTests(unittest.TestCase):
             self.assertIn(f'STUDIO_ACCESS_TOKEN={token}\n', (folder / name).read_text())
         self.assertNotIn(token, result.stdout + result.stderr)
 
+    def test_deploy_prefers_own_secrets_over_the_provider_block(self):
+        source = (SCRIPT.parent / 'deploy.py').read_text()
+        namespace = {'os': os}
+        exec(source[source.index('def apply_own_secrets'):source.index('def main()')], namespace)
+        provider = {'VAST_API_KEY': 'alt', 'STUDIO_ACCESS_TOKEN': 'alt', 'CFS3_BUCKET': 'b'}
+        namespace['apply_own_secrets'](provider, {'VAST_API_KEY': ' neu\n', 'STUDIO_ACCESS_TOKEN': ''})
+        self.assertEqual(provider, {'VAST_API_KEY': 'neu', 'STUDIO_ACCESS_TOKEN': 'alt', 'CFS3_BUCKET': 'b'})
+
     def test_missing_short_or_unsafe_studio_token_stops_before_any_server(self):
         self.assertIn('FLEET_ENV_MISSING:STUDIO_ACCESS_TOKEN', self.run_main()[0].stderr)
         for bad in ('zu-kurz', 'x' * 40 + ' leer', 'x' * 40 + '$HOME'):
