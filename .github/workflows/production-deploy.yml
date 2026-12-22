@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -46,7 +46,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -88,7 +88,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -123,7 +123,7 @@ jobs:
         if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py
       - name: Abhaengigkeiten fuer Smoke-/RTP-Tests
-        if: inputs.mode == 'fleet-up'
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-check'
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps chromium
@@ -214,8 +214,19 @@ jobs:
           for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
           echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
       - name: Oeffentliche Seite pruefen (Privatmodus oder Rechtstexte)
-        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback'
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check'
         run: python3 scripts/production/check-impressum.py
+      - name: Laufende Flotte pruefen (nur lesend)
+        if: inputs.mode == 'fleet-check'
+        env:
+          CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
+          CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
+          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+          CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
+        run: python3 scripts/production/fleet-check.py
+      - name: Echter Ton-Weg ueber den SFU-Knoten
+        if: always() && inputs.mode == 'fleet-check'
+        run: BASE_URL=https://sfu.audiomonastry.de node scripts/hetzner/sfu-rtp-run.mjs
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
