@@ -355,7 +355,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 - [ ] **[A] Frontier-Modelle** (`deploy/gpu/frontier-candidates.json`): Kandidaten bleiben draußen, bis Dateien und Hashes, Lizenz/Zugang, R2-Integrität, Handler, VRAM unter Last, Stem-A/B, Executor-Prüfung, Rollback und Kostenlimit belegt sind. Kein STT/Mikrofon-Weg.
 
 **Freigabe**
-- [ ] **[B] Release-Umfang festlegen (AM-14/32):** ein Koordinator oder mehrere Knoten (heute technisch nur einer freigegeben), angebotene Spatial-Formate und Geräte (32 Satelliten + 2 Subs brauchen 34 Ausgänge), aktive KI-Modelle.
 - [ ] **[A] Freigabeprüfung (AM-31):** je Plugin eine Zeile mit Revision und Beleg für alle 16, Go/No-Go mit Datum; CI, Ersatz-Flotte und Staging auf derselben Revision, geübter Rollback.
 - [ ] **[A/B] Veröffentlichen (AM-33):** Tag, Versionshinweise, Digests, Wiederherstellungspunkt; danach Smoke mit Login, Projekt laden, Stereo-Main, Zusammenarbeit, KI-Start.
 
@@ -367,7 +366,7 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 ## 9. Offene Entscheidungen für den Betreiber
 
-Offen ist der Release-Umfang (7b). Getroffene Entscheidungen stehen in `SSOT.md` Kapitel 2.
+Getroffene Entscheidungen, auch der Release-Umfang v1.0.0, stehen in `SSOT.md` Kapitel 2.
 
 ### 9a. Rack-Design
 
