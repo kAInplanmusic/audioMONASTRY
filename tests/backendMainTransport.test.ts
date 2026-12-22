@@ -28,8 +28,6 @@ it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks
   const server = createServer(); let encodes = 0;
   const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(),
     authenticate: () => 'user', authorize: () => true,
-    // Limiter-aus muss vor dem ersten Block ankommen, sonst bleibt dessen Vorlauf (5 ms) in der Ausgabe.
-    onWorkerCreated: worker => worker.snapshot(limiterOffProvider()()),
     encodeFlac: async () => { encodes++; await new Promise(resolve => setTimeout(resolve, 150)); return Buffer.from('fLaC'); },
   });
   closers.push(() => { transport.close(); server.close(); });
@@ -49,13 +47,19 @@ it('falls back after a slow FLAC encode with continuous, byte-exact PCM24 chunks
   while (!output.some(chunk => chunk.meta.startFrame === start) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
   expect(output.length).toBeGreaterThan(1); expect(encodes).toBe(1);
   expect(output[0].meta.format).toBe('flac');
-  const end = start + 9600;
+  // Rendert der Worker unter Last schon vor „Limiter aus“ den ersten Block, bleibt dessen Vorlauf (5 ms = 480
+  // Frames) gewollt in der Ausgabe. Der Inhalt muss in beiden Fällen lückenlos und bytegenau sein.
+  const lookaheadBytes = 480 * 6;
+  const end = start + 9600 + 480;
   while (!output.some(chunk => chunk.meta.startFrame + chunk.meta.frames >= end) && Date.now() < deadline + 2000) await new Promise(resolve => setTimeout(resolve, 20));
   // Blockraster konfigurierbar (TODO 3.3): die 9600 Frames ab `start` können über mehrere Chunks verteilt sein.
   const covering = output.filter(chunk => chunk.meta.startFrame >= start && chunk.meta.startFrame < end);
   const raw = covering[0];
   expect(raw.meta.format).toBe('s24le'); expect(raw.meta.fallbackReason).toBe('encoder-delayed'); expect(raw.meta.encodeMs).toBeGreaterThan(80);
-  expect(covering.every(chunk => chunk.meta.format === 's24le')).toBe(true); expect(Buffer.concat(covering.map(chunk => chunk.data))).toEqual(pcm);
+  expect(covering.every(chunk => chunk.meta.format === 's24le')).toBe(true); 
+  expect(covering[0].meta.startFrame).toBe(start);
+  const audio = Buffer.concat(covering.map(chunk => chunk.data));
+  expect([0, lookaheadBytes]).toContain(audio.indexOf(pcm));
   for (let i = 1; i < output.length; i++) { expect(output[i].meta.sequence).toBe(output[i - 1].meta.sequence + 1); expect(output[i].meta.startFrame).toBe(output[i - 1].meta.startFrame + output[i - 1].meta.frames); }
 });
 

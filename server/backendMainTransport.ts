@@ -244,6 +244,13 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     }
     client.ws.close(1008, reason);
   }
+  /** Late or overlapping input of a still authorized source: drop only this source, Main keeps running. */
+  function dropSource(session: Session<P>, client: Client<P>, reason: string): void {
+    authCache.delete(client.access);
+    if (!session.clients.delete(client)) return;
+    session.mixer.removeTrack(client.access.plugin!);
+    client.ws.close(1008, reason);
+  }
   const upgrade = (req: IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
     const url = new URL(req.url ?? '/', 'http://localhost'); if (url.pathname !== BACKEND_MAIN_PATH) return;
     const role = url.searchParams.get('role'), id = url.searchParams.get('session'), plugin = url.searchParams.get('plugin') ?? undefined;
@@ -330,7 +337,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
               const decoded = decodeBackendMainInput(next);
               if (!decoded) { evict(session, client, 'Invalid Main packet'); return; }
               void session.mixer.enqueue(plugin!, decoded.sequence, decoded.startFrame, decoded.pcm, client.streamId, decoded.shift)
-                .catch(() => evict(session, client, `Main input rejected: frame ${decoded.startFrame}, mixer ${session.mixer.frame}`))
+                .catch(() => dropSource(session, client, `Main input rejected: frame ${decoded.startFrame}, mixer ${session.mixer.frame}`))
                 .finally(() => { if (client.inFlight.delete(next)) client.pendingBytes -= next.byteLength; });
             }
           })().catch(() => evict(session, client)).finally(() => { client.pendingBytes -= client.pending.reduce((sum, item) => sum + item.byteLength, 0); client.pending = []; client.processing = false; });

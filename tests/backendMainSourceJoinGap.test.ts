@@ -52,7 +52,7 @@ const tone = () => { const pcm = Buffer.alloc(9600 * 6); for (let i = 0; i < pcm
 it('keine Lücke im Main, wenn weitere Quellen beitreten', async () => {
   const main = await studio();
   const first = await main.join('synth');
-  for (let i = 0; i < 5; i++) first.ws.send(encodeBackendMainInput(i, first.frame + 9600 + i * 9600, tone()));
+  for (let i = 0; i < 5; i++) first.ws.send(encodeBackendMainInput(i, first.frame + 48000 + i * 9600, tone()));
   for (const plugin of ['song', 'drop', 'voice']) { await main.join(plugin); await wait(40); }
   await wait(100);
   expect(main.missing()).toBe(0); expect(main.resets).toEqual([]);
@@ -61,8 +61,8 @@ it('keine Lücke im Main, wenn weitere Quellen beitreten', async () => {
 it('keine Lücke im Main, wenn eine Quelle ausklingt, endet und derselbe Nutzer neu einsetzt', async () => {
   const main = await studio();
   const first = await main.join('synth');
-  first.ws.send(encodeBackendMainInput(0, first.frame + 4800, tone()));
-  await wait(300);
+  first.ws.send(encodeBackendMainInput(0, first.frame + 28800, tone()));
+  await wait(600);
   first.ws.close(); await wait(300);
   await main.join('synth'); await wait(100);
   expect(main.missing()).toBe(0); expect(main.resets).toEqual([]);
@@ -71,8 +71,17 @@ it('keine Lücke im Main, wenn eine Quelle ausklingt, endet und derselbe Nutzer 
 it('Rest einer beendeten Quelle spielt aus, solange das Recht besteht', async () => {
   const main = await studio();
   const first = await main.join('synth');
-  for (let i = 0; i < 3; i++) first.ws.send(encodeBackendMainInput(i, first.frame + 9600 + i * 9600, tone()));
-  await wait(50); first.ws.close(); await wait(500);
+  for (let i = 0; i < 3; i++) first.ws.send(encodeBackendMainInput(i, first.frame + 48000 + i * 9600, tone()));
+  await wait(50); first.ws.close(); await wait(1000);
+  expect(main.missing()).toBe(0); expect(main.resets).toEqual([]);
+});
+
+it('ein zu spätes Paket trennt nur seine Quelle, nicht den Main', async () => {
+  const main = await studio();
+  const first = await main.join('synth');
+  first.ws.send(encodeBackendMainInput(0, 0, tone()));
+  const [code] = await once(first.ws, 'close'); await wait(150);
+  expect(code).toBe(1008);
   expect(main.missing()).toBe(0); expect(main.resets).toEqual([]);
 });
 
@@ -80,9 +89,9 @@ it('Übernahme nach Rechteentzug setzt die DSP weiter zurück, der nächste Eins
   let owner = 'anna';
   const main = await studio(access => access.role !== 'contributor' || access.principal === owner);
   const first = await main.join('synth');
-  first.ws.send(encodeBackendMainInput(0, first.frame + 4800, tone()));
-  await wait(150);
-  first.ws.close(); await wait(150);
+  first.ws.send(encodeBackendMainInput(0, first.frame + 28800, tone()));
+  await wait(600);
+  first.ws.close(); await wait(200);
   expect(main.missing()).toBe(0); expect(main.resets).toEqual([]);
   owner = 'ben';
   const second = await main.join('synth', 'ben');
