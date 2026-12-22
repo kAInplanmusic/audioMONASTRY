@@ -163,6 +163,14 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
     }
   });
 
+  // Der Navigationsklick scrollt weich zum Streifen; der nächste Klick träfe sonst eine fahrende Leiste.
+  await page.addInitScript(() => {
+    const scroll = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (options) {
+      scroll.call(this, typeof options === 'object' ? { ...options, behavior: 'instant' } : options);
+    };
+  });
+
   // --- 1) Boot ---
   const t0 = Date.now();
   await page.goto('/');
