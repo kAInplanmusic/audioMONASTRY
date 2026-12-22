@@ -18,7 +18,7 @@
 	# SFU-Signalisierung: hier gibt es keine SFU auf diesem Knoten (ENABLE_SFU=0, F6).
 	# Die SFU-Socket.IO-Pfade werden separat behandelt.
 	@sfuSignaling path /sfu-signaling/*
-	respond @sfuSignaling "{\"error\":\"sfu-signaling-nicht-auf-diesem-knoten\",\"sfu\":\"{$SFU_SIGNALING_URL}\",\"hinweis\":\"SFU_SIGNALING_URL zeigt auf den SFU-Knoten\}" 404
+	respond @sfuSignaling "{\"error\":\"sfu-signaling-nicht-auf-diesem-knoten\",\"sfu\":\"{$SFU_SIGNALING_URL}\",\"hinweis\":\"SFU_SIGNALING_URL zeigt auf den SFU-Knoten\"}" 404
 	@sfuPreflight {
 		method OPTIONS
 		path /sfu-signaling/*
@@ -55,8 +55,12 @@
 # HTTPS: Zertifikat per ACME (HTTP-01/TLS-ALPN). DNS liegt seit 2026-12-13 im
 # Hetzner-Cloud-DNS ohne Proxy davor, 80/443 sind offen - kein DNS-Plugin noetig.
 # HTTP leitet Caddy automatisch auf HTTPS um.
-{$DOMAIN:audiomonastry.de}, www.{$DOMAIN:audiomonastry.de} {
+{$DOMAIN:audiomonastry.de} {
 	import app_rumpf
+}
+
+www.{$DOMAIN:audiomonastry.de} {
+	redir https://{$DOMAIN:audiomonastry.de}{uri} permanent
 }
 
 # SFU-TKnoten: Socket.IO Signaling

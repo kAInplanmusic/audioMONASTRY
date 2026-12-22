@@ -87,3 +87,10 @@
 	# Muss NACH der generischen /api-Regel stehen, sonst gewinnt no-store.
 	header /api/ai/vision/bank/* Cache-Control "public, max-age=31536000, immutable"
 }
+
+# www.-Adresse: eigenes Zertifikat und Weiterleitung auf die Hauptdomain. WWW_DOMAIN setzt
+# scripts/production/fleet-env.py. Ohne sie (Testaufbau per IP) steht hier ein nie aufgerufener
+# HTTP-Name, damit Caddy kein Zertifikat anfragt.
+{$WWW_DOMAIN:http://www.invalid} {
+	redir https://{$DOMAIN}{uri} permanent
+}
