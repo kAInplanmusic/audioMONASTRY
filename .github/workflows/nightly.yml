@@ -25,6 +25,7 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg zstd
           python3 -m pip install --disable-pip-version-check "numpy>=1.26,<3" fastapi httpx aiohttp soundfile playwright
+          python3 -m playwright install --with-deps chromium
 
       - name: Typecheck + Tests + Boundary-Scan
         # AM-E6-6: enthält tests/goldenAudio.test.ts als A/B-Regressions-Gate
