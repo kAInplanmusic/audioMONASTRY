@@ -24,7 +24,7 @@
  */
 import { deskChannelGain } from '../../core/mixer/deskChannel';
 import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
@@ -299,7 +299,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const { moduleStates } = useModuleState();
   const modesRef = useRef(moduleStates);
   useLayoutEffect(() => { modesRef.current = moduleStates; });
-  const isOn = useCallback((id: string) => (modesRef.current[id] || 'OFF') !== 'OFF', []);
+  const isOn = (id: string) => (modesRef.current[id] || 'OFF') !== 'OFF';
   useSyncExternalStore(subscribePluginSync, pluginSyncVersion, pluginSyncVersion);
 
   const [isHolder, setIsHolder] = useState(() => webRTCManager.isMainOutOwner);
