@@ -47,7 +47,8 @@ def probe(url):
 
 # Pfad -> (erlaubter Status, Beginn des Weiterleitungsziels)
 PRIVATE = {'/login': (200, ''), '/': (302, '/login'), '/index.html': (302, '/login'), '/impressum': (404, ''),
-           '/datenschutz': (404, ''), '/api/library': (401, '')}
+           '/datenschutz': (404, ''), '/api/library': (401, ''),
+           '/gibt-es-nicht.txt': (302, '/login'), '/socket.io/': (302, '/login')}
 
 
 def private_main(base, attempts=30, pause=5, get=probe, sleep=time.sleep):

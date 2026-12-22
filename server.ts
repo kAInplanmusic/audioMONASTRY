@@ -1205,7 +1205,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
 
   // Studio-Anmeldung am App-Server (vorher nur im Portal-Worker, der seit dem
   // Domainwechsel keine Route mehr hat). Details: server/studioLogin.ts.
-  registerStudioLoginRoutes(app, {
+  const requireStudioLogin = registerStudioLoginRoutes(app, {
     disabled: studioAuthOpen || studioTokenMissing,
     secureCookie: isProductionEnv,
     legalLinks: !isPrivateMode(process.env as Record<string, string | undefined>),
@@ -1336,7 +1336,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
         }
       }
     }));
-    app.get('*', (_req, res) => {
+    app.get('*', requireStudioLogin, (_req, res) => {
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });

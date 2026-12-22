@@ -108,9 +108,12 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
       expect(pods.every(pod => pod.wakeWanted && typeof pod.wakeRequestedAt === 'number')).toBe(true);
     }, { interval: 5, timeout: 2400 });
     const report = await pending;
-    expect(report.pods.every(pod => pod.state === 'failed' && pod.startRequested)).toBe(true);
-    const after = (fleetStatus().podStartTriggers as { pods: Array<{ wakeWanted: boolean }> }).pods;
-    expect(after.every(pod => !pod.wakeWanted)).toBe(true);
+    // vis ist Tier 2: der Start wartet absichtlich nicht darauf, der Bericht darf dort noch `starting` zeigen.
+    expect(report.pods.filter(pod => pod.pod !== 'vis').every(pod => pod.state === 'failed' && pod.startRequested)).toBe(true);
+    await vi.waitFor(() => {
+      const after = (fleetStatus().podStartTriggers as { pods: Array<{ state: string; wakeWanted: boolean }> }).pods;
+      expect(after.every(pod => pod.state === 'failed' && !pod.wakeWanted)).toBe(true);
+    }, { interval: 5, timeout: 5000 });
     expect(calls.every(call => call.method === 'GET' && call.url.endsWith('/ready'))).toBe(true);
   }, 15_000); // 400 ms reichten unter Last nicht einmal für die erste Probe jeder Rolle
   it('the wake signal clears as soon as the worker-resumed pod answers /ready', async () => {

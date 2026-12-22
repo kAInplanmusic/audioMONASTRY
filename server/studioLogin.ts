@@ -24,7 +24,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import express from 'express';
-import type { Express, Request, Response, NextFunction } from 'express';
+import type { Express, Request, Response, NextFunction, RequestHandler } from 'express';
 
 export interface StudioLoginDeps {
   /** Ist die Anfrage bereits angemeldet (Master-Token oder gültige Session)? */
@@ -64,7 +64,7 @@ export function isGuardedPageRequest(req: Pick<Request, 'method' | 'path' | 'hea
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
   const p = req.path;
   if (PUBLIC_PAGE_PATHS.has(p)) return false;
-  if (p.startsWith('/api/') || p === '/api' || p.startsWith('/socket.io')) return false;
+  if (p.startsWith('/api/') || p === '/api') return false;
   // Dateien mit Endung (Skripte, Bilder, Worklets, Modelle) sind keine Seiten.
   // Ausnahme: index.html selbst.
   const last = p.split('/').pop() ?? '';
@@ -116,7 +116,11 @@ function cookieHeader(value: string, maxAgeS: number, secure: boolean): string {
   return `studio=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? '; Secure' : ''}`;
 }
 
-export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): void {
+/**
+ * Liefert die Sperre für den SPA-Rückfall zurück: Er antwortet auf JEDEN unbekannten Pfad mit der App-Hülle,
+ * auch auf erfundene Dateinamen, die die Seiten-Weiche nicht als Seite erkennt.
+ */
+export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): RequestHandler {
   const ttlS = Math.max(60, Math.floor(deps.ttlS ?? STUDIO_LOGIN_DEFAULT_TTL_S));
   const now = deps.now ?? Date.now;
   const failures = new Map<string, { count: number; since: number }>();
@@ -191,11 +195,13 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
   });
 
   // Weiche: Seitenaufrufe ohne Zugang landen auf /login (mit Rücksprungziel).
-  app.use(async (req: Request, res: Response, next: NextFunction) => {
-    if (deps.disabled || !isGuardedPageRequest(req)) return next();
+  const requireLogin: RequestHandler = async (req, res, next) => {
+    if (deps.disabled) return next();
     if (await deps.isAuthenticated(req)) return next();
     res.setHeader('Cache-Control', 'no-store');
     const target = safeNextPath(req.originalUrl);
     res.redirect(302, target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`);
-  });
+  };
+  app.use((req: Request, res: Response, next: NextFunction) => (isGuardedPageRequest(req) ? requireLogin(req, res, next) : next()));
+  return requireLogin;
 }
