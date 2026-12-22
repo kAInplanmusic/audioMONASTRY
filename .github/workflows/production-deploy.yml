@@ -25,6 +25,7 @@ on:
         default: ''
 permissions:
   contents: read
+  checks: read
 env:
   # Privates Studio: nur die Anmeldung ist oeffentlich. Vor einer Veroeffentlichung die
   # Repo-Variable STUDIO_PRIVATE_MODE auf `off` setzen, dann sind Impressum-Angaben wieder Pflicht.
@@ -63,6 +64,11 @@ jobs:
       GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Pflicht-Checks des Commits muessen gruen sein (nur beim Ausrollen)
+        if: inputs.mode == 'deploy' || inputs.mode == 'full'
+        run: python3 scripts/production/require-green-checks.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: python3 -u scripts/production/deploy.py --mode '${{ inputs.mode }}'
       - name: Collect sanitized immutable-run evidence
         if: always() && inputs.mode == 'full'
@@ -113,6 +119,11 @@ jobs:
       TARGET_ROLE: ${{ inputs.target || 'app' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Pflicht-Checks des Commits muessen gruen sein (nur beim Ausrollen)
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update'
+        run: python3 scripts/production/require-green-checks.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - name: SSH-Schluessel bereitstellen
         run: |
           install -d -m 700 ~/.ssh

@@ -102,13 +102,22 @@ it('serializes packets while authorization is asynchronous', async () => {
   expect(ws.readyState).toBe(WebSocket.OPEN); expect(calls).toBeGreaterThanOrEqual(4);
 });
 
-it('closes output connections on worker crash and refuses a silent new epoch', async () => {
+it('closes output connections on worker crash, restarts Main for the next connection and stops a crash loop', async () => {
   const server=createServer();let crash: (()=>void)|undefined;
   const transport=attachBackendMainTransport(server,{ processorSnapshot: limiterOffProvider(),authenticate:()=> 'alice',authorize:()=>true,encoding:'pcm24',onWorkerCreated:w=>{crash=()=>w.testCrash();}});
   closers.push(()=>{transport.close();server.close();});server.listen(0,'127.0.0.1');await once(server,'listening');
   const url=`ws://127.0.0.1:${(server.address() as {port:number}).port}/api/main-audio?session=crash&role=pa`;
   const ws=new WebSocket(url);ws.on('error',()=>{});closers.push(()=>ws.terminate());await once(ws,'message');
-  const closed=once(ws,'close');crash!();const [code]=await closed;expect(code).toBe(1011);
+  let current=ws;
+  for(let restart=1;restart<=3;restart++){
+    const closed=once(current,'close');crash!();const [code]=await closed;expect(code).toBe(1011);
+    // Quelle und Empfänger kommen ohne Server-Neustart zurück, die neue Epoche nennt ihren Frame.
+    current=new WebSocket(url);current.on('error',()=>{});const live=current;closers.push(()=>live.terminate());
+    const chunk=new Promise<{sequence:number}>(resolve=>live.on('message',(data,binary)=>{if(!binary){const m=JSON.parse(data.toString());if(m.type==='chunk')resolve(m);}}));
+    expect((await chunk).sequence).toBe(0);
+  }
+  // Vierter Absturz im Zeitfenster: gesperrt statt Endlosschleife.
+  const closed=once(current,'close');crash!();await closed;
   const again=new WebSocket(url);again.on('error',()=>{});await new Promise<void>(resolve=>again.on('close',()=>resolve()));expect(again.readyState).toBe(WebSocket.CLOSED);
 });
 

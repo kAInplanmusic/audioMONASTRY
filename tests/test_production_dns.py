@@ -23,6 +23,21 @@ class ProductionDnsTests(unittest.TestCase):
         self.assertFalse(any(row['changed'] for row in dns.plan(self.nodes,records)))
         self.assertEqual(set(dns.HOSTS), {row['name'] for row in initial})
 
+    def test_www_gets_a_certificate_and_redirects_on_every_app_caddyfile(self):
+        # fleet-up installiert das Repo-Caddyfile (DEPLOY_INSTALL_CADDYFILE=1), mode=deploy den ersten Teil von dns01.
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn("'DEPLOY_INSTALL_CADDYFILE': '1'", (root / 'scripts/production/fleet-env.py').read_text())
+        self.assertIn("'WWW_DOMAIN': f'www.{DOMAIN}'", (root / 'scripts/production/fleet-env.py').read_text())
+        self.assertIn('WWW_DOMAIN: ${WWW_DOMAIN:-http://www.invalid}', (root / 'docker-compose.hetzner.yml').read_text())
+        dns01 = (root / 'scripts/hetzner/Caddyfile.dns01').read_text().split('# SFU-TKnoten:')[0]
+        for text in ((root / 'Caddyfile').read_text(), dns01):
+            for name in ('WWW_DOMAIN:http://www.invalid', 'WWW_DOMAIN'):
+                text = text.replace('{$' + name + '}', 'www.audiomonastry.de')
+            text = text.replace('{$DOMAIN:audiomonastry.de}', 'audiomonastry.de').replace('{$DOMAIN}', 'audiomonastry.de')
+            self.assertRegex(text, r'(?m)^www\.audiomonastry\.de \{\n\tredir https://audiomonastry\.de\{uri\} permanent\n\}$')
+            self.assertRegex(text, r'(?m)^audiomonastry\.de \{$')
+            self.assertEqual(text.count('{'), text.count('}'))
+
     def test_apex_and_www_follow_app_node(self):
         self.nodes[0]['public_net']['ipv4']['ip'] = '5.9.9.9'
         rows = {row['name']: row for row in dns.plan(self.nodes, [])}

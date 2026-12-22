@@ -107,6 +107,8 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const [livePositions, setLivePositions] = useState<Record<string, SpatialVec2>>({});
   const [soloSpeaker, setSoloSpeaker] = useState('');
   const [demoPeriod, setDemoPeriod] = useState(8);
+  const setupRef = useRef(state.setup);
+  setupRef.current = state.setup;
   const roomRef = useRef(room);
   roomRef.current = room;
   const enabledRef = useRef(state.enabled);
@@ -156,7 +158,14 @@ export const SpatialRack = React.memo(function SpatialRack() {
       setPlayRecorded(false);
       const parsed=parseState((settings ?? null) as Record<string, unknown> | null, loadSpatialRoom());
       setRoom(parsed.room);
-      setState(prev=>({...prev,enabled:parsed.state.enabled,recordedPaths:parsed.state.recordedPaths}));
+      // Ganzer Stand inkl. Raumformat und Modus: sonst schriebe der nächste Halter seine alten Werte zurück.
+      setState(parsed.state);
+      try {
+        // Nur bei echtem Wechsel: das Raumformat baut den Spatial-Bus neu auf (kurze Ausblendung).
+        if (parsed.state.setup !== setupRef.current) audioEngine.setSpatialSetup(parsed.state.setup);
+        audioEngine.setSpatialMode(parsed.state.mode);
+      } catch { /* Engine noch nicht bereit */ }
+      CHANNELS.forEach((c) => applyToEngine(c.id, parsed.room, parsed.state.enabled[c.id] ? parsed.room.sources[c.id] ?? null : null));
       setDemo(normalizeDemoMotion(readPluginSettings('spatial', { section: DEMO_SECTION })));
     });
     const timer=window.setInterval(()=>{
@@ -279,6 +288,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
       const rec=recordingRef.current;
       recordingRef.current=null;
       setRecording(false);
+      if(!isPluginSettingsHolder('spatial'))return; // Lock seit der letzten Halterabfrage verloren: verwerfen
       const duration=Math.max(0,(performance.now()-rec.started)/1000);
       const path=normalizeMotionPath({version:1,duration:Math.min(duration,3600),points:rec.points});
       if(path)setState(prev=>({...prev,recordedPaths:{...prev.recordedPaths,[rec.channel]:path}}));

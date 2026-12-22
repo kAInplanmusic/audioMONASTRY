@@ -37,8 +37,11 @@ export interface BackendMainTransportOptions<P> {
 }
 export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
 const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
+/** Nach einem Worker-Absturz startet die nächste Verbindung Main neu – höchstens so oft je Zeitfenster. */
+const MAIN_RESTART_LIMIT = 3;
+const MAIN_RESTART_WINDOW_MS = 10 * 60_000;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
-interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; withheldBlocks: number; taintUntilFrame: number; resetAudioSource: (plugin: string) => Promise<number>; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
+interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; /** Zeitpunkte der Neustarts nach Absturz (performance.now). */ restarts: number[]; withheldBlocks: number; taintUntilFrame: number; resetAudioSource: (plugin: string) => Promise<number>; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
 /** Produces one complete, independently decodable FLAC stream with 24-bit samples (in-process, no ffmpeg spawn). */
 export function encodeMainFlac(pcm: Buffer, sampleRate: BackendMainRate): Promise<Buffer> {
@@ -75,15 +78,24 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     return false;
   };
   function sessionFor(id: string): Session<P> {
-    const existing = sessions.get(id); if (existing) return existing;
+    const existing = sessions.get(id); if (existing && !existing.failed) return existing;
+    const restarts = (existing?.restarts ?? []).filter(at => performance.now() - at < MAIN_RESTART_WINDOW_MS);
+    if (existing) {
+      // Absturz: Alle alten Verbindungen sind bereits mit 1011 geschlossen. Die neue Verbindung
+      // bekommt eine frische Epoche und erfährt deren Frame über `ready`; Quellen und Empfänger
+      // werden wie beim ersten Verbinden neu geprüft. Eine Absturzschleife bleibt gesperrt.
+      if (restarts.length >= MAIN_RESTART_LIMIT) return existing;
+      restarts.push(performance.now()); sessions.delete(id);
+      console.warn(`[backend-main] Mixer nach Absturz neu gestartet (${restarts.length}/${MAIN_RESTART_LIMIT})`);
+    }
     if (sessions.size >= 32) throw new Error('Main session limit');
-    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, withheldBlocks: 0, taintUntilFrame: 0, resetAudioSource: async () => 0, playback: new Map(), sources: new Map() };
+    const session: Session<P> = { mixer: undefined as unknown as BackendMainWorkerClient, clients: new Set(), sequence: 0, idleTicks: 0, raw: options.encoding === 'pcm24', timer: undefined as unknown as ReturnType<typeof setInterval>, output: Promise.resolve(), queuedBytes: 0, renderedFrames: 0, sentFrames: 0, failed: false, restarts, withheldBlocks: 0, taintUntilFrame: 0, resetAudioSource: async () => 0, playback: new Map(), sources: new Map() };
     const fail = (error: Error) => {
       if (session.failed || closed) return; session.failed = true;
       if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-FATAL '+JSON.stringify({wall:Date.now(),error:String(error)}));
       clearInterval(session.timer); session.mixer.close();
       for (const client of session.clients) client.ws.close(1011, 'Main audio worker/output failed');
-      // Keep the failed epoch as a tombstone: reconnect cannot silently create frame zero.
+      // Keep the failed epoch: sessionFor() decides whether a new connection may restart it (bounded).
     };
     /** Active processor in the rendered snapshot whose current authority (active + epoch) differs. */
     const staleProcessor = (rendered: MainProcessorSnapshot): string | null => {

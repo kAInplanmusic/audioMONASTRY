@@ -7,6 +7,7 @@ import {
   isPodInRotation,
   podHealthFailureThreshold,
   podHealthIntervalMs,
+  podHealthStatus,
   runPodHealthTick,
 } from '../src/core/ai/orchestrator/podHealthMonitor';
 import type { PodRoleId } from '../src/core/ai/orchestrator/podRouting';
@@ -70,6 +71,32 @@ describe('podHealthMonitor (TODO 2.3)', () => {
     expect(requestReplacement).toHaveBeenCalledTimes(1);
     expect(requestReplacement.mock.calls[0][0]).toBe('voice');
     expect(JSON.stringify(requestReplacement.mock.calls)).not.toContain(TOKEN);
+  });
+
+  it('flatternde Rolle löst binnen einer Stunde nur eine Ersatzmiete aus, ein Dauerausfall danach wieder', async () => {
+    const requestReplacement = vi.fn();
+    const state: Partial<Record<PodRoleId, Pod>> = { voice: 'down' };
+    let now = 1_000_000;
+    const { d } = deps(state, { requestReplacement, now: () => now });
+    const roles = () => podHealthStatus().roles as Record<string, { inRotation: boolean; replacementRequestedAt: number | null }>;
+    for (let i = 0; i < 4; i++) { // Ausfall, Erholung, Ausfall … alle 10 min
+      state.voice = 'down';
+      await runPodHealthTick(d); await runPodHealthTick(d);
+      expect(isPodInRotation('voice')).toBe(false);
+      // Nur der erste Ausfall steht dem Lifecycle-Worker als Mietauftrag offen.
+      expect(roles().voice.replacementRequestedAt).toBe(i === 0 ? 1_000_000 : null);
+      state.voice = healthy;
+      await runPodHealthTick(d);
+      expect(isPodInRotation('voice')).toBe(true);
+      now += 600_000;
+    }
+    expect(requestReplacement).toHaveBeenCalledTimes(1);
+    state.voice = 'down';
+    await runPodHealthTick(d); await runPodHealthTick(d);
+    now = 1_000_000 + 3_600_000;
+    await runPodHealthTick(d);
+    expect(requestReplacement).toHaveBeenCalledTimes(2);
+    expect(roles().voice.replacementRequestedAt).toBe(now);
   });
 
   it('nimmt erst nach /ready UND /models wieder auf', async () => {

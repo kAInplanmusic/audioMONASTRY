@@ -197,7 +197,7 @@ def main():
             generated[key] = secrets.token_hex(32)
             mask(generated[key])
 
-    node = {'NODE_ENV': 'production', 'PORT': '8080', 'DOMAIN': DOMAIN,
+    node = {'NODE_ENV': 'production', 'PORT': '8080', 'DOMAIN': DOMAIN, 'WWW_DOMAIN': f'www.{DOMAIN}',
             'AI_MODE': 'off', 'STUDIO_SESSION_MODE': 'session',
             # 127.0.0.1:8123 = Origin der lokalen SFU-RTP-Testseite (sfu-rtp-run.mjs);
             # der Handshake bleibt token-pflichtig.

@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # Pflicht-Checks fuer einen Branch ohne PR (production-deploy verlangt sie)
 
 jobs:
   weight-assets:
@@ -91,6 +92,15 @@ jobs:
 
       - name: Production-Build
         run: npm run build
+
+      - name: Bundle-Budget (Startlast)
+        run: npm run check:bundle
+
+      - name: React.memo-Audit
+        run: npm run check:memo
+
+      - name: Tote Dateien und Abhaengigkeiten (knip)
+        run: npm run check:deadfiles
 
   browser-audio-smoke:
     runs-on: ubuntu-latest

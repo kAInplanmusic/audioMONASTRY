@@ -71,7 +71,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
       const next: Readout = {
         seconds: q(audioEngine.getTransportSeconds(), 0.05),
         lufs: q(audioEngine.getLufsValue(), 0.05),
-        lufsM: mv ? q(mv.lufsM, 0.05) : 0,
+        lufsM: mv ? q(mv.lufsM, 0.05) : -Infinity,
         truePeak: mv ? q(Math.max(mv.truePeakL, mv.truePeakR), 0.001) : 0,
         l: live ? q(live.peakL, 0.005) : 0,
         r: live ? q(live.peakR, 0.005) : 0,
@@ -140,7 +140,7 @@ export const StudioMastergraph = React.memo(function StudioMastergraph({ bpm, is
           <div><dt>POSITION</dt><dd>{r.position}</dd></div>
           <div><dt>TONART</dt><dd>{key}</dd></div>
           <div><dt>LUFS S</dt><dd>{lufsLabel(lufs)}</dd></div>
-          <div><dt>LUFS M</dt><dd>{lufsM < -70 ? '–' : lufsM.toFixed(1)}</dd></div>
+          <div><dt>LUFS M</dt><dd>{lufsLabel(lufsM)}</dd></div>
           <div><dt>TRUE PEAK</dt><dd>{truePeak <= 0 ? '–' : `${(20 * Math.log10(truePeak)).toFixed(1)} dB`}</dd></div>
         </dl>
         <div className="am-lrw" aria-label="Pegel Main L/R (getrennt)">
