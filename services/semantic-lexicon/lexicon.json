@@ -1,0 +1,9 @@
+{
+  "source": "minishlab/potion-multilingual-128M",
+  "revision": "73908c3438cf03b6a01bcb9611d62b23d0726f08",
+  "license": "MIT",
+  "pieces": 38983,
+  "dimensions": 256,
+  "bytes": 10698013,
+  "sha256": "d83958d5685627353d176f77e767888e9621b5211fa944874b412ffcd19d6a0f"
+}

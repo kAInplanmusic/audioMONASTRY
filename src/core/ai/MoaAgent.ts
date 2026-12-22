@@ -314,6 +314,8 @@ export class MoaAgent {
         `[{"pluginId":"string","command":"string","prompt":"string"}] . ` +
         (context ? `Kontext (Session-/Projektzustand): ${context.slice(0, 2000)}. ` : '') +
         `Aufgabe: ` + task,
+      // Die Simulation kennt nur Plugin-Befehle, nicht die Server-Werkzeuge eines eigenen Katalogs.
+      ...(this.planCatalog?.trim() ? {} : { task }),
       complexity: 'moderate',
       // 1536 statt 1024: ein Reasoning-Modell verbraucht Tokens fuers Denken,
       // bevor die JSON-Antwort kommt. Live belegt (2026-09-18): bei 1024 kam

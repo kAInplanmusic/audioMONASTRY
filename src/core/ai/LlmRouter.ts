@@ -22,7 +22,8 @@
  */
 import { VastProvider } from './orchestrator/vastProvider';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
-import { aiQualityTier, isRoleAllowed } from './aiGate';
+import { aiQualityTier, isPseudoGpuFallback, isRoleAllowed } from './aiGate';
+import { SIMULATION_MODEL, SimulationQuestionError, simulationEngine } from './simulation/simulationEngine';
 import { aiLogger } from './orchestrator/aiLogger';
 import { CircuitBreaker, type BreakerState } from './orchestrator/circuitBreaker';
 import { CostTracker } from './orchestrator/costTracker';
@@ -38,7 +39,8 @@ const EXTERNAL_LLM_PROVIDERS = ['deepseek-pro', 'deepseek-flash'] as const;
 export type ExternalLlmProviderId = (typeof EXTERNAL_LLM_PROVIDERS)[number];
 
 export interface LlmCompletion {
-  provider: LlmProviderId;
+  /** `simulation`: auf der eigenen CPU verstanden (Vast aus), kein Sprachmodell-Aufruf. */
+  provider: LlmProviderId | 'simulation';
   text: string;
   latencyMs: number;
   /**
@@ -56,6 +58,11 @@ export interface LlmCompletion {
 export interface LlmRequest {
   /** Explicit typed DAW path; general text completion keeps the Brain model. */
   execution?: 'daw-commands';
+  /**
+   * Reiner Auftragstext ohne Prompt-Rahmen. Nur damit kann die KI-Simulation (Vast aus) einen Befehl
+   * verstehen; ohne ihn bleibt sie außen vor.
+   */
+  task?: string;
   prompt: string;
   complexity: LlmComplexity;
   maxTokens?: number;
@@ -619,6 +626,7 @@ export class LlmRouter {
   private recordCost(completion: LlmCompletion, complexity: LlmComplexity): void {
     this.costCounter += 1;
     const provider = completion.provider;
+    if (provider === 'simulation') return;
     const model = completion.model ?? provider;
     try {
       llmCostTracker.record({
@@ -643,12 +651,33 @@ export class LlmRouter {
     return llmCostTracker.summary();
   }
 
+  /** Befehl aus der KI-Simulation; `question` = verstanden, aber nicht sicher genug für einen Befehl. */
+  private simulate(req: LlmRequest): { completion?: LlmCompletion; question?: string } {
+    const engine = req.task && isPseudoGpuFallback() ? simulationEngine() : null;
+    if (!engine) return {};
+    const started = performance.now();
+    try {
+      const result = engine.understand(req.task!);
+      if (!result.ok) return { question: result.question };
+      const steps = req.execution === 'daw-commands'
+        ? { commands: result.commands }
+        : result.commands.map((command) => ({ ...command, prompt: req.task }));
+      return { completion: { provider: 'simulation', model: SIMULATION_MODEL, text: JSON.stringify(steps), latencyMs: performance.now() - started } };
+    } catch (error) {
+      aiLogger.warn('ai simulation failed', { error: (error as Error).message });
+      return {};
+    }
+  }
+
   async complete(req: LlmRequest): Promise<LlmCompletion> {
+    const simulated = this.simulate(req);
+    if (simulated.completion) return simulated.completion;
     const timeoutMs = req.timeoutMs ?? llmTimeoutMs();
     const { signal, dispose } = combineSignals(timeoutMs, req.signal);
     const request: LlmRequest = signal === req.signal ? req : { ...req, signal };
     try {
       const ranked = this.rankProviders(req.complexity);
+      if (ranked.length === 0 && simulated.question) throw new SimulationQuestionError(simulated.question);
       if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (Keys fehlen).');
       let lastError: unknown;
       for (const provider of ranked) {

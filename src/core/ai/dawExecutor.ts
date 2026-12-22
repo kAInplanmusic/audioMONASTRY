@@ -27,6 +27,7 @@
  * das Modul läuft nur in der Planungsstrecke, nie in `process()`.
  */
 import type { LlmCompletion, LlmRequest } from './LlmRouter';
+import { SimulationQuestionError } from './simulation/simulationEngine';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
 
 /** Ein schema-gültiges Plugin-Kommando. */
@@ -387,6 +388,7 @@ export class DawExecutor {
         completion = await this.complete({
           prompt: buildExecutorPrompt(clean, correction),
           execution: 'daw-commands',
+          task: clean,
           // `simple` → Executor-Modell (qwen3-4b) im LlmRouter.
           complexity: 'simple',
           maxTokens: 256,
@@ -396,7 +398,7 @@ export class DawExecutor {
           ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
         });
       } catch (error) {
-        const reason = `Modellaufruf fehlgeschlagen: ${(error as Error).message}`;
+        const reason = error instanceof SimulationQuestionError ? error.message : `Modellaufruf fehlgeschlagen: ${(error as Error).message}`;
         return { ok: false, commands: [], errors: [reason], repairs: [], json: canonicalJson([]), attempts: attempt, raw: '' };
       }
       const validation = validateExecutorOutput(completion.text);
