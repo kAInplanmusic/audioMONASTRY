@@ -39,6 +39,8 @@ export interface StudioLoginDeps {
   secureCookie: boolean;
   ttlS?: number;
   now?: () => number;
+  /** Rechtslinks auf der Anmeldeseite; im Privatmodus aus. */
+  legalLinks?: boolean;
 }
 
 export const STUDIO_LOGIN_DEFAULT_TTL_S = 12 * 60 * 60;
@@ -75,7 +77,7 @@ export function isGuardedPageRequest(req: Pick<Request, 'method' | 'path' | 'hea
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-export function renderLoginPage(opts: { next: string; error?: string }): string {
+export function renderLoginPage(opts: { next: string; error?: string; legalLinks?: boolean }): string {
   const error = opts.error
     ? `<p class="err" role="alert">${escapeHtml(opts.error)}</p>`
     : '';
@@ -106,7 +108,7 @@ ${error}
 <input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
 <button type="submit">Anmelden</button>
 </form>
-<footer><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></footer>
+${opts.legalLinks === false ? '' : '<footer><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></footer>'}
 </main></body></html>`;
 }
 
@@ -139,7 +141,7 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
     res.status(status);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(renderLoginPage({ next, error }));
+    res.send(renderLoginPage({ next, error, legalLinks: deps.legalLinks }));
   };
 
   app.get('/login', async (req, res) => {

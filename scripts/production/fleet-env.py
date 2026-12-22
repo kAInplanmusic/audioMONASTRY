@@ -54,6 +54,14 @@ LEGAL_KEYS = ('LEGAL_NAME', 'LEGAL_STREET', 'LEGAL_CITY', 'LEGAL_COUNTRY', 'LEGA
               'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY')
 
 
+def private_mode():
+    """Privatmodus: nur die Anmeldung ist oeffentlich, Impressum-Angaben sind nicht noetig."""
+    value = os.environ.get('STUDIO_PRIVATE_MODE', '').strip().lower()
+    if value not in ('', 'on', 'off'):
+        raise SystemExit('FLEET_ENV_INVALID:STUDIO_PRIVATE_MODE (on oder off)')
+    return value
+
+
 def legal_values():
     """Impressum-Angaben aus vorhandener Provider-Env und Workflow-Input, nur LEGAL_*-Schluessel."""
     provider = json.loads(os.environ.get('AUDIO_PROD_PROVIDER_ENV') or '{}')
@@ -116,6 +124,8 @@ def main():
             raise SystemExit('FLEET_ENV_MISSING:LEGAL_JSON/APP_ENV_FILE')
         if '--require-legal' in sys.argv:
             require_complete_legal(values)
+        if private_mode():
+            values['STUDIO_PRIVATE_MODE'] = private_mode()
         write('app.env', values)
         print(json.dumps({'appEnvKeys': sorted(values)}), flush=True)
         return
@@ -126,6 +136,9 @@ def main():
         print(json.dumps({'legalKeys': sorted(values)}), flush=True)
         return
     if '--require-legal' in sys.argv:
+        if private_mode() == 'on':
+            print(json.dumps({'privateMode': True}), flush=True)
+            return
         require_complete_legal(app_env_values())
         print(json.dumps({'legalKeys': list(REQUIRED_LEGAL_KEYS)}), flush=True)
         return
@@ -160,8 +173,10 @@ def main():
             # 127.0.0.1:8123 = Origin der lokalen SFU-RTP-Testseite (sfu-rtp-run.mjs);
             # der Handshake bleibt token-pflichtig.
             'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN},http://127.0.0.1:8123'}
+    if private_mode():
+        node['STUDIO_PRIVATE_MODE'] = private_mode()
     for key, value in provider.items():
-        if key in NOT_ON_NODES or key in LEGAL_KEYS or value in (None, ''):
+        if key == 'STUDIO_PRIVATE_MODE' or key in NOT_ON_NODES or key in LEGAL_KEYS or value in (None, ''):
             continue
         node[key] = str(value).strip()
         for alias in ALIASES.get(key, ()):

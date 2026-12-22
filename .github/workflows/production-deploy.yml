@@ -25,6 +25,10 @@ on:
         default: ''
 permissions:
   contents: read
+env:
+  # Privates Studio: nur die Anmeldung ist oeffentlich. Vor einer Veroeffentlichung die
+  # Repo-Variable STUDIO_PRIVATE_MODE auf `off` setzen, dann sind Impressum-Angaben wieder Pflicht.
+  STUDIO_PRIVATE_MODE: ${{ vars.STUDIO_PRIVATE_MODE || 'on' }}
 concurrency:
   group: audiomonastry-production-deploy
   cancel-in-progress: false
@@ -112,7 +116,7 @@ jobs:
           printf '%s\n' "$AUDIO_PROD_SSH_KEY" > "$DEPLOY_SSH_KEY"
           chmod 600 "$DEPLOY_SSH_KEY"
           ssh-keygen -y -f "$DEPLOY_SSH_KEY" > "$SSH_KEY_PATH"
-      - name: Impressum-Pflichtangaben vor dem Fleet-up validieren
+      - name: Privatmodus oder vollstaendiges Impressum vor dem Fleet-up
         if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py --require-legal
       - name: Env-Dateien aus Secrets bauen
@@ -209,7 +213,7 @@ jobs:
           test -n "$COMMIT"
           for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
           echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
-      - name: Impressum und Datenschutz auf der oeffentlichen Seite pruefen
+      - name: Oeffentliche Seite pruefen (Privatmodus oder Rechtstexte)
         if: inputs.mode == 'fleet-up' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback'
         run: python3 scripts/production/check-impressum.py
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
