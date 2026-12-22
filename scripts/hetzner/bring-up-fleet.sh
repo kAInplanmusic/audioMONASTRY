@@ -602,6 +602,9 @@ echo "  Smoke-Test $APP_URL …"
 bash scripts/hetzner/smoke-test.sh "$APP_URL" || echo "  ⚠ Smoke-Test fehlgeschlagen (prüfen!)"
 echo "  Stresstest gegen $APP_URL …"
 BASE_URL="$APP_URL" node scripts/hetzner/stress-test.mjs || echo "  ⚠ Stresstest fehlgeschlagen (prüfen!)"
+# GEMESSEN 2026-12-22: Der Stresstest loest absichtlich die Zugriffsbremse aus (429). Ohne Pause
+# scheiterten SFU-Ticket und TLS-Pruefung daran und der Start meldete faelschlich "nicht erreichbar".
+sleep "${STRESS_COOLDOWN_SECONDS:-70}"
 echo "  SFU-RTP-Echtpfad gegen sfu-1 ($SFU_IP) …"
 # INFRA-HETZNER-027: Der SFU-Handshake ist fail-closed. Der Studio-Token aus
 # .env.deploy (oben mit set -a gesourced) wird explizit an den Runner gereicht;

@@ -56,7 +56,7 @@ def api(method, path, body=None):
 
 def apply_own_secrets(provider, env=os.environ):
     """Eigene GitHub-Secrets gehen vor dem gepackten Provider-Block (dort ist kein Einzelwert aenderbar)."""
-    for name in ('STUDIO_ACCESS_TOKEN', 'VAST_API_KEY'):
+    for name in ('STUDIO_ACCESS_TOKEN', 'VAST_API_KEY', 'CFS3_ENDPOINT', 'CFS3_BUCKET', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY'):
         if (env.get(name) or '').strip():
             provider[name] = env[name].strip()
 
