@@ -80,7 +80,7 @@ import {
   ControlRing,
   portSeqReached,
 } from '../../core/audio/live/controlRing';
-import { V2Meters, METER_LAYOUT, isWorkletUnderrun } from '../../core/audio/live/V2Meters';
+import { V2Meters, METER_LAYOUT, createMeterBuffer, isSharedBuffer, isWorkletUnderrun, type MeterBuffer } from '../../core/audio/live/V2Meters';
 
 const DEFAULT_STEP_VELOCITY = 0.8;
 /** Kapazität der vorallokierten Clock-Ausgabe pro Block (128er-Block: max. 1 Step). */
@@ -298,7 +298,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    * `processorOptions.meterSab` hereingereicht) und übergibt ihn EINMAL per
    * `meter-sab` an den Main-Thread.
    */
-  private readonly meterSab: SharedArrayBuffer;
+  private readonly meterSab: MeterBuffer;
+  /** Ohne geteilten Speicher: Blöcke bis zur nächsten Kopie der Messwerte (~30 Hz). */
+  private meterCopyIn = 0;
   private meterSabSent = false;
   /** Float32View on the meter Sab for direct write access (RT-AUDIT-P1-017). */
   private readonly view: Float32Array;
@@ -376,9 +378,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // erzeugt). Er wird NICHT im Konstruktor gepostet (s. Hinweis unten),
     // sondern im ersten process()-Block per `meter-sab` übergeben.
     const meterSab = opts.meterSab;
-    this.meterSab = meterSab instanceof SharedArrayBuffer
-      ? meterSab
-      : new SharedArrayBuffer(METER_LAYOUT.COUNT * Float32Array.BYTES_PER_ELEMENT);
+    this.meterSab = isSharedBuffer(meterSab) ? meterSab : createMeterBuffer();
     this.meters = new V2Meters(sampleRate, this.meterSab);
     this.view = new Float32Array(this.meterSab);
     // WICHTIG (live gemessen 2026-09-11): NICHT im Konstruktor posten. Ein
@@ -1060,7 +1060,12 @@ class V2SinkProcessor extends AudioWorkletProcessor {
    * RT-AUDIT-P1-017: erweiterte per-Kanal-Messung statt Approximation.
    */
   private updateMeters(inputs: Float32Array[][], output: Float32Array[], length: number): void {
-    if (!this.meterSabSent) {
+    if (!isSharedBuffer(this.meterSab)) {
+      if (--this.meterCopyIn <= 0) {
+        this.meterCopyIn = Math.max(1, Math.round(sampleRate / (30 * length)));
+        try { this.port.postMessage({ type: 'meter-copy', values: this.view }); } catch { /* Port weg */ }
+      }
+    } else if (!this.meterSabSent) {
       this.meterSabSent = true;
       try { this.port.postMessage({ type: 'meter-sab', sab: this.meterSab }); } catch { /* Port weg */ }
     }

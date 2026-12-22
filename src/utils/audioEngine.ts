@@ -1,3 +1,4 @@
+import { setAudioSession } from '../core/platform/audioSession';
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { startRenderLoadProbe, type RenderLoadContext } from '../core/audio/renderLoadProbe';
 import type { StemCaptureData } from '../core/capture/stemCaptureRing';
@@ -765,6 +766,7 @@ class AudioEngine {
     // AUDIO-P1-012: Gespeicherte AudioContext-Optionen (sampleRate, latencyHint)
     // anwenden, bevor der Context erzeugt oder reaktiviert wird.
     applyAudioContextSettings();
+    setAudioSession('playback');
 
     // Stellt sicher, dass ein AudioContext existiert (Browser-Autoplay-Gate):
     // Ohne Tone.start() ist Tone.context ggf. nicht lauffähig, wodurch
