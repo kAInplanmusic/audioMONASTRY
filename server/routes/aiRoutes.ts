@@ -50,7 +50,7 @@ import { fetchVisualStyleRanking, insertVisualFeedback } from '../cloudAutomatio
 import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrator/fleetWake';
 import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
 import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
-import { checkFleetWorkerSecret, FLEET_WORKER_SECRET_HEADER } from '../fleetWorkerAuth';
+import { checkFleetWorkerReport } from '../fleetWorkerAuth';
 import { aiStartModeStatus, noteWorkerCredit, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
@@ -959,10 +959,11 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // meldet hier das Kontoguthaben; die App fragt Vast nie selbst. Nur ein Zahlenwert,
   // kein Schlüssel; Prüfung fail-closed in aiStartMode (Mindestguthaben, Höchstalter).
   app.post('/api/ai/fleet/worker-report', async (req, res) => {
-    // Eigene Worker-Berechtigung (zeitkonstant, fail-closed); Studio-Token allein reicht nicht.
-    const auth = checkFleetWorkerSecret(req.headers?.[FLEET_WORKER_SECRET_HEADER]);
+    // Eigene Worker-Berechtigung (HMAC mit Zeitstempel, zeitkonstant, fail-closed); Studio-Token allein reicht nicht.
+    const reported = (req.body as { creditUsd?: unknown } | undefined)?.creditUsd;
+    const auth = checkFleetWorkerReport(req.headers, reported);
     if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
-    const creditUsd = Number((req.body as { creditUsd?: unknown } | undefined)?.creditUsd);
+    const creditUsd = Number(reported);
     if (!(await noteWorkerCredit(creditUsd))) {
       return res.status(422).json({ error: 'creditUsd muss eine Zahl >= 0 sein' });
     }

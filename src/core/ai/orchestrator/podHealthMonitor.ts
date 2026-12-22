@@ -11,6 +11,9 @@
  *     Lifecycle-Weg `scripts/gpu-pods.py`/`vast-pods.py`). Er fordert den Ersatz
  *     einmal je Ausfall über den Hook `requestReplacement` an (server.ts →
  *     bestehende Alarmzustellung).
+ *     Flattert eine Rolle (Ausfall, Erholung, Ausfall), gilt eine Abkühlzeit von
+ *     1 h seit der letzten Anforderung; danach wird ein noch bestehender Ausfall
+ *     erneut gemeldet.
  *   * Wiederaufnahme: erst wenn `/ready` = 200 UND `/models` die erwarteten
  *     Modelle geladen meldet (ohne Erwartungsliste: mindestens ein geladenes
  *     Modell). Ein einzelnes erfolgreiches `/ready` reicht nicht.
@@ -39,8 +42,13 @@ interface PodHealthEntry {
   lastOkAt: number | null;
   lastError: string | null;
   removedAt: number | null;
+  /** Offene Anforderung des laufenden Ausfalls (der Lifecycle-Worker mietet darauf nach). */
   replacementRequestedAt: number | null;
+  /** Letzte Anforderung überhaupt; überlebt die Erholung und trägt die Abkühlzeit. */
+  lastReplacementAt: number | null;
 }
+
+const REPLACEMENT_COOLDOWN_MS = 60 * 60_000;
 
 const entries = new Map<PodRoleId, PodHealthEntry>();
 let hooks: Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels'> = {};
@@ -53,7 +61,7 @@ function env(name: string): string {
 function entry(pod: PodRoleId): PodHealthEntry {
   let e = entries.get(pod);
   if (!e) {
-    e = { inRotation: true, consecutiveFailures: 0, lastCheckAt: null, lastOkAt: null, lastError: null, removedAt: null, replacementRequestedAt: null };
+    e = { inRotation: true, consecutiveFailures: 0, lastCheckAt: null, lastOkAt: null, lastError: null, removedAt: null, replacementRequestedAt: null, lastReplacementAt: null };
     entries.set(pod, e);
   }
   return e;
@@ -143,8 +151,9 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
       report.removed.push(pod);
       aiLogger.warn('pod health: role removed from router', { pod, failures: e.consecutiveFailures, error: result.error });
     }
-    if (!e.inRotation && e.replacementRequestedAt === null) {
-      e.replacementRequestedAt = e.lastCheckAt;
+    const cooling = e.lastReplacementAt !== null && e.lastCheckAt - e.lastReplacementAt < REPLACEMENT_COOLDOWN_MS;
+    if (!e.inRotation && e.replacementRequestedAt === null && !cooling) {
+      e.replacementRequestedAt = e.lastReplacementAt = e.lastCheckAt;
       report.replacementRequested.push(pod);
       const request = deps.requestReplacement ?? hooks.requestReplacement;
       try {

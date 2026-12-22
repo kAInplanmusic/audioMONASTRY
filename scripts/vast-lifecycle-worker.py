@@ -25,14 +25,21 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
     -> `gpu-pods.py stop --yes --role R` (gestoppt, nicht gelöscht). Bedarf
     (Auftrag läuft/wartet, Pod-Zustand `starting` oder App-Weckwunsch `wakeWanted`)
     -> `resume --yes --role R`. Die App ruft Vast nie selbst auf; ihr "AI on" prüft das
-    Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`, mit eigenem
-    Geheimnis `AI_FLEET_WORKER_SECRET` im Header `x-fleet-worker-secret`).
+    Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`, Zeitstempel und
+    HMAC-SHA256 mit eigenem Geheimnis `AI_FLEET_WORKER_SECRET`; das Geheimnis selbst wird nie gesendet).
     Unbekannte Aktivität = kein Stopp; always-on-Rollen bleiben provisioniert.
   * App-Leerlauf (`idle`/`unknown`): der Worker stoppt und startet nichts. Das
     Gesamt-Löschen auf 0 EUR macht allein `fleet-idle-teardown.py` (`down` der
     ganzen Flotte, einschließlich gestoppter Rollen) - eine Zuständigkeit.
+  * Ersatzmiete nur bei App `active`: sonst sieht der Worker die vom Idle-Teardown
+    gelöschten Pods als Ausfall und mietet die Flotte wieder an. Während der Miete hält er
+    die Deploy-Sperre, die auch der Idle-Teardown prüft (wirkt nur auf demselben Rechner).
 """
 import argparse
+import contextlib
+import hashlib
+import hmac
+import importlib.util
 import json
 import os
 import re
@@ -195,7 +202,6 @@ def fetch_idle(app_url: str, token: str, timeout=15) -> dict:
 def fetch_credit():
     """Vast-Guthaben wie `vast-pods.py` (balance + credit); Fehler -> None (fail-safe: nichts löschen)."""
     try:
-        import importlib.util
         spec = importlib.util.spec_from_file_location('vast_pods', ROOT / 'scripts/vast-pods.py')
         vp = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(vp)
@@ -215,10 +221,13 @@ def post_credit(app_url: str, token: str, credit, timeout=15) -> None:
     if not secret:  # ohne eigenes Worker-Geheimnis lehnt die App ohnehin ab (fail-closed)
         print('[worker] AI_FLEET_WORKER_SECRET fehlt: Guthabenbericht nicht gesendet', file=sys.stderr, flush=True)
         return
-    headers = {'Content-Type': 'application/json', 'x-fleet-worker-secret': secret,
+    stamp, value = str(int(time.time() * 1000)), str(credit)
+    signature = hmac.new(secret.encode(), f'{stamp}|{value}'.encode(), hashlib.sha256).hexdigest()
+    headers = {'Content-Type': 'application/json', 'x-fleet-worker-timestamp': stamp,
+               'x-fleet-worker-signature': signature,
                **({'x-studio-token': token} if token else {})}
     req = urllib.request.Request(app_url.rstrip('/') + '/api/ai/fleet/worker-report', method='POST',
-                                 data=json.dumps({'creditUsd': credit}).encode(), headers=headers)
+                                 data=json.dumps({'creditUsd': value}).encode(), headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout):
             pass
@@ -242,6 +251,33 @@ def write_state(path: Path, state: dict) -> None:
     os.replace(tmp, path)
 
 
+def _teardown_module():
+    spec = importlib.util.spec_from_file_location('fleet_idle_teardown', ROOT / 'scripts/fleet-idle-teardown.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@contextlib.contextmanager
+def fleet_lock(module=None):
+    """Gemeinsame Sperre mit Deploy und Idle-Teardown (eine Prüfung: `deploy_running`).
+    Liefert False, wenn ein lebender Prozess sie hält - dann nicht mieten."""
+    mod = module or _teardown_module()
+    fd = None
+    if not mod.deploy_running():
+        with contextlib.suppress(FileExistsError):
+            fd = os.open(mod.DEPLOY_LOCK, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    if fd is None:
+        yield False
+        return
+    with os.fdopen(fd, 'w') as f:
+        f.write(str(os.getpid()))
+    try:
+        yield True
+    finally:
+        mod.DEPLOY_LOCK.unlink(missing_ok=True)
+
+
 def rent(role: str) -> int:
     env = {**os.environ, 'VAST_ONLY_ROLES': role}
     return subprocess.call([sys.executable, str(ROOT / 'scripts/gpu-pods.py'), 'up', '--yes'], env=env)
@@ -261,7 +297,7 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
             credit_fn=fetch_credit, idle_fn=fetch_idle, tiering=None, timeout_s=None, downer=teardown,
             pods=gpu_pods, reporter=None) -> dict:
     """Guthaben 0 / Zeitüberschreitung: löschen; Rollen-Leerlauf bei laufender App: stoppen, bei Bedarf fortsetzen.
-    Liefert {'all': bool, 'roles': [vom Mieten ausgenommen]}."""
+    Liefert {'all': bool, 'roles': [vom Mieten ausgenommen], 'appActive': bool (sonst keine Miete)}."""
     roles = (fleet.get('podHealth') or {}).get('roles') or {}
     state = read_state(state_path)
     note = '' if apply else ' (Trockenlauf, --apply fehlt)'
@@ -276,7 +312,7 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
             print(f'[worker] gpu-pods down -> Exit {exit_code}', flush=True)
             if exit_code != 0:
                 print('[worker] WARNUNG: Flottenabbau nicht bestätigt; unabhängige Kostenkontrolle erforderlich', file=sys.stderr, flush=True)
-        return {'all': True, 'roles': []}
+        return {'all': True, 'roles': [], 'appActive': False}
     timeout_s = hard_ready_timeout_s() if timeout_s is None else timeout_s
     timed_out = decide_timeouts(roles, state, now, timeout_s)
     try:
@@ -323,11 +359,11 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         state['idleStops'] = stops
         write_state(state_path, state)
     targets = sorted(set(timed_out) | set(stops) | set(resumed))
-    return {'all': False, 'roles': targets}
+    return {'all': False, 'roles': targets, 'appActive': bool(idle) and idle.get('verdict') == 'active'}
 
 
 def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_status, renter=rent,
-         cleaner=None) -> list:
+         cleaner=None, lock=fleet_lock) -> list:
     now = time.time() if now is None else now
     fleet = fetch(app_url, token)
     roles = (fleet.get('podHealth') or {}).get('roles') or {}
@@ -335,6 +371,8 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
         cleaned = cleaner(app_url, token, state_path, apply, now, fleet)
         if cleaned['all']:
             return []  # kein Guthaben: nie mieten
+        if not cleaned['appActive']:
+            return []  # App im Leerlauf/unklar: der Teardown löscht gerade oder gleich - nicht nachmieten
         roles = {r: e for r, e in roles.items() if r not in cleaned['roles']}
     state = read_state(state_path)
     todo = decide(roles, state, now)[:1]  # höchstens eine Miete je Durchlauf
@@ -342,9 +380,13 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
         print(f'[worker] {role}: Ersatz nötig' + ('' if apply else ' (Trockenlauf, --apply fehlt)'), flush=True)
         if not apply:
             continue
-        state.setdefault('rents', {}).setdefault(role, []).append(now)  # vor der Miete: auch Fehlversuche zählen
-        write_state(state_path, state)
-        code = renter(role)
+        with lock() as free:
+            if not free:
+                print(f'[worker] {role}: Deploy/Abbau läuft (Sperre aktiv) - keine Miete', flush=True)
+                return []
+            state.setdefault('rents', {}).setdefault(role, []).append(now)  # vor der Miete: auch Fehlversuche zählen
+            write_state(state_path, state)
+            code = renter(role)
         print(f'[worker] {role}: gpu-pods up -> Exit {code}', flush=True)
     return todo
 
