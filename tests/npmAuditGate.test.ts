@@ -26,13 +26,17 @@ describe('Sicherheits-Gate (scripts/npm-audit.mjs)', () => {
         'node_modules/a/node_modules/nested': { version: '3.1.0' },
         'node_modules/a/node_modules/@other/x': { version: '9.9.9' },
         'node_modules/ohne-version': {},
+        // Zweite, ältere Version desselben Pakets: darf nicht verschwinden.
+        'node_modules/a/node_modules/express': { version: '3.0.0' },
+        'node_modules/alias': { name: 'echt', version: '1.0.0' },
       },
     });
     expect(dependenciesFromLock(lock)).toEqual({
-      express: '4.18.2',
-      '@scope/pkg': '2.0.0',
-      nested: '3.1.0',
-      '@other/x': '9.9.9',
+      express: ['4.18.2', '3.0.0'],
+      '@scope/pkg': ['2.0.0'],
+      nested: ['3.1.0'],
+      '@other/x': ['9.9.9'],
+      echt: ['1.0.0'],
     });
   });
 
@@ -42,46 +46,40 @@ describe('Sicherheits-Gate (scripts/npm-audit.mjs)', () => {
     expect(packageNameFromPath('irgendwas')).toBe('');
   });
 
-  it('MELDET Befunde vom bulk-Endpunkt', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        status: 200,
-        text: async () =>
-          JSON.stringify({
-            lodash: [
-              { severity: 'high', title: 'Command Injection', vulnerable_versions: '<4.17.21', url: 'https://x' },
-            ],
-          }),
-      })),
-    );
+  const HIGH = { severity: 'high', title: 'Command Injection', vulnerable_versions: '<4.17.21', url: 'https://x' };
+  /** Antwort je Endpunkt; zeichnet die gesendeten Bodies auf. */
+  const stubRegistry = (bulk: [number, unknown], full: [number, unknown]) => {
+    const bodies: { url: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init: { body: string }) => {
+      bodies.push({ url, body: JSON.parse(init.body) });
+      const [status, data] = url.endsWith('/bulk') ? bulk : full;
+      return { status, text: async () => JSON.stringify(data) };
+    }));
+    return bodies;
+  };
 
-    const result = await collectAdvisories({ lodash: '4.17.20' });
-    expect(result.source).toBe('bulk');
+  it('MELDET Befunde vom bulk-Endpunkt und sendet Versionslisten', async () => {
+    const bodies = stubRegistry([200, { lodash: [HIGH] }], [200, { advisories: {} }]);
+    const result = await collectAdvisories({ lodash: ['4.17.20', '3.0.0'] });
+    expect(result.source).toBe('bulk+full');
     expect(result.findings).toHaveLength(1);
     expect(result.findings[0]).toMatchObject({ module: 'lodash', severity: 'high' });
+    expect(bodies.find((b) => b.url.endsWith('/bulk'))?.body).toEqual({ lodash: ['4.17.20', '3.0.0'] });
+    // full kennt je Paket nur eine Version: jede Version bekommt einen eigenen Durchgang.
+    expect(bodies.filter((b) => b.url.endsWith('/audits')).map((b) => b.body.requires)).toEqual([{ lodash: '4.17.20' }, { lodash: '3.0.0' }]);
   });
 
-  it('weicht bei bulk-503 auf den full-Endpunkt aus und sagt das auch', async () => {
-    let call = 0;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => {
-        call += 1;
-        if (call === 1) return { status: 503, text: async () => JSON.stringify({ error: 'service unavailable' }) };
-        return {
-          status: 200,
-          text: async () =>
-            JSON.stringify({
-              advisories: {
-                '42': { module_name: 'foo', severity: 'moderate', title: 'Problem', vulnerable_versions: '<2.0.0' },
-              },
-            }),
-        };
-      }),
-    );
+  it('ein leerer Endpunkt verdeckt den Befund des anderen nicht (Vereinigung, ohne Doppel)', async () => {
+    const adv = { '42': { module_name: 'vite', severity: 'critical', title: 'RCE', vulnerable_versions: '<7', url: 'https://v' } };
+    stubRegistry([200, {}], [200, { advisories: adv }]);
+    expect((await collectAdvisories({ vite: ['6.0.0'] })).findings).toMatchObject([{ module: 'vite', severity: 'critical' }]);
+    stubRegistry([200, { vite: [{ severity: 'critical', title: 'RCE', url: 'https://v' }] }], [200, { advisories: adv }]);
+    expect((await collectAdvisories({ vite: ['6.0.0'] })).findings).toHaveLength(1);
+  });
 
-    const result = await collectAdvisories({ foo: '1.0.0' });
+  it('wertet bei bulk-503 den full-Endpunkt und sagt das auch', async () => {
+    stubRegistry([503, { error: 'service unavailable' }], [200, { advisories: { '42': { module_name: 'foo', severity: 'moderate', title: 'Problem', vulnerable_versions: '<2.0.0' } } }]);
+    const result = await collectAdvisories({ foo: ['1.0.0'] });
     expect(result.source).toBe('full');
     expect(result.bulkStatus).toBe(503);
     expect(result.findings[0]).toMatchObject({ module: 'foo', severity: 'moderate' });
@@ -93,7 +91,7 @@ describe('Sicherheits-Gate (scripts/npm-audit.mjs)', () => {
       vi.fn(async () => ({ status: 500, text: async () => 'kaputt' })),
     );
 
-    const result = await collectAdvisories({ foo: '1.0.0' });
+    const result = await collectAdvisories({ foo: ['1.0.0'] });
     expect(result.source).toBeNull();
     expect(result.findings).toEqual([]);
     expect(result.error).toContain('500');
