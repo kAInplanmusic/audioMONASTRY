@@ -552,10 +552,11 @@ IDLE_FEHLER=()
 # GEMESSEN 2026-12-22: Jeder Knoten fragte nur seine EIGENE App. sfu-1 hat keine eigenen Nutzer und
 # schaltete sich nach 30 Minuten ab, waehrend das Studio lief (Ton-Weg tot). Massgeblich ist app-1.
 for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
-  IDLE_URL_ARG=""
-  if [ "$ip" != "$APP_IP" ]; then IDLE_URL_ARG="IDLE_CHECK_URL=$APP_URL/api/idle-signal "; fi
-  ssh_host "$ip" "${IDLE_URL_ARG}bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh" \
-    || echo "  ⚠ Idle-Timer konnte auf $ip nicht installiert werden (Grund oben; Einzelheiten: docs/OPS_RUNBOOK.md Abschnitt 2)."
+  if [ "$ip" = "$APP_IP" ]; then
+    ssh_host "$ip" 'bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh'
+  else
+    ssh_host "$ip" "IDLE_CHECK_URL=$APP_URL/api/idle-signal bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh"
+  fi || echo "  ⚠ Idle-Timer konnte auf $ip nicht installiert werden (Grund oben; Einzelheiten: docs/OPS_RUNBOOK.md Abschnitt 2)."
 done
 # INFRA-HETZNER-025: Nachweis statt Zusage. Gemessen 2026-10-17 fehlte auf app-1
 # die Unit KOMPLETT ("could not be found") und auf allen vier Knoten standen die
