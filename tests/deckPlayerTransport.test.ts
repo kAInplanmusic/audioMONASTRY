@@ -243,4 +243,22 @@ describe('DeckPlayer-Transport über die V2-Stimme', () => {
     expect(d.getEffectiveKey()).toBe('3A');
     expect(d.getEffectiveNote()).toBe('A#m');
   });
+
+  it('nach mehreren Umläufen: halbieren, verdoppeln und Exit behalten die hörbare Stelle', () => {
+    const { d } = makeDeck();
+    d.play(); advance(10);
+    d.restoreLoop({ start: 8, end: 12, enabled: true });
+    advance(15); // 10 → 25, im Loop 8–12: 9
+    expect(d.getPosition()).toBeCloseTo(9, 6);
+    d.restoreLoop({ start: 8, end: 10, enabled: true });
+    expect(d.getPosition()).toBeCloseTo(9, 6);
+    advance(4);
+    d.restoreLoop({ start: 8, end: 12, enabled: true });
+    expect(d.getPosition()).toBeCloseTo(9, 6);
+    advance(8);
+    d.restoreLoop({ start: 8, end: 12, enabled: false });
+    expect(d.getPosition()).toBeCloseTo(9, 6);
+    d.beatJump(16, 120);
+    expect(d.getPosition()).toBeCloseTo(17, 6);
+  });
 });

@@ -1240,6 +1240,12 @@ export class V2SinkEngine {
     slot.serial = ++this.oneShotSerial;
   }
 
+  /** Hält die Einzelklänge eines Busses an (STOP, ■ am Kanal). */
+  stopOneShots(channel: V2Channel): void {
+    const idx = V2_CHANNELS.indexOf(channel);
+    for (let v = 0; v < this.oneShots.length; v++) if (this.oneShots[v].channelIdx === idx) this.oneShots[v].data = null;
+  }
+
   private oneShotSerial = 0;
   private readonly oneShots = Array.from({ length: 24 }, () => ({ data: null as Float32Array | null, sourceRate: 48000, gain: 1, channelIdx: 0, position: 0, serial: 0 }));
 

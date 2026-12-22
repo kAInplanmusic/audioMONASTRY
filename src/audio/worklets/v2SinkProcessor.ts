@@ -578,7 +578,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'sample-stop':
           if (typeof msg.deck === 'number') this.engine.stopDeck(msg.deck);
-          else if (msg.channel) this.engine.stopSample(msg.channel);
+          else if (msg.channel) { this.engine.stopSample(msg.channel); this.engine.stopOneShots(msg.channel); }
           break;
         case 'sample-rate':
           if (typeof msg.rate !== 'number') break;
@@ -821,6 +821,13 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         this.faults.onMessageError(err, (e?.data as { type?: unknown } | null | undefined)?.type, this.port);
       }
     };
+    // Nicht deserialisierbare Nachrichten (z. B. ein WebAssembly.Module) kommen hier statt in
+    // `onmessage` an. Der Sink hat sie gezählt: ohne Mitzählen wartete danach JEDER Ring-Datensatz
+    // (Fader, ▶ am Kanal) auf die nächste Port-Nachricht – ■ löste dann das ▶ davor aus.
+    this.port.onmessageerror = () => {
+      this.portSeqSeen = (this.portSeqSeen + 1) | 0;
+      this.faults.onMessageError(new Error('Nachricht nicht lesbar'), 'messageerror', this.port);
+    };
   }
 
   /**
@@ -991,7 +998,9 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           // Stimme im persistenten Voice-Pool der Engine (RT-AUDIT-P0-001).
           // Kick, Bass und Lead des Schlagzeug-Musters gehören zur Drum-Quelle, nicht zu
           // Drop/Song/Sound/Stem: ein Eingang am Pult = das ganze Muster.
-          this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel);
+          const output: V2Channel = DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel;
+          // Auf diesem Bus liegt ein Titel: kein Muster-Klang in dessen Kanalzug.
+          if (!this.titleChannels.has(output)) this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, output);
         }
       }
     }

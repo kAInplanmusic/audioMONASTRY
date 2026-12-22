@@ -193,6 +193,15 @@ export class DeckPlayer {
     return Math.min(this.state.duration, pos);
   }
 
+  /**
+   * Vor jeder Loop-Änderung: Position noch mit dem bisherigen Loop festhalten. Sonst zählt
+   * die Anzeige alle Umläufe als gerade Strecke weiter, und Beat Jump, Hot Cue setzen und
+   * SYNC rechnen mit einer Stelle, die gar nicht zu hören ist.
+   */
+  private holdPosition(): void {
+    if (this.state.playing) this.anchor(this.computePosition());
+  }
+
   /** Überträgt die aktive Loop auf die laufende Stimme (sample-genau im Worklet). */
   private applyLoop(): void {
     // G3: Loop an → Schatten starten; Loop aus → am Schatten weiterspielen.
@@ -367,6 +376,7 @@ export class DeckPlayer {
     if (this.state.currentLoop) {
       const at = this.currentPosition();
       if (at <= this.state.currentLoop.start) return;
+      this.holdPosition();
       this.state.currentLoop.end = at;
       this.state.currentLoop.enabled = true;
       this.applyLoop();
@@ -378,6 +388,7 @@ export class DeckPlayer {
    * Läuft das Deck, geht der Bereich sofort sample-genau an die Stimme.
    */
   restoreLoop(loop: { start: number; end: number; enabled: boolean } | null): void {
+    this.holdPosition();
     this.state.currentLoop = loop ? { start: loop.start, end: loop.end, enabled: loop.enabled && loop.end > loop.start } : null;
     this.applyLoop();
   }
@@ -386,7 +397,7 @@ export class DeckPlayer {
   toggleLoop(): void {
     if (this.state.currentLoop && this.state.currentLoop.enabled) {
       // Vor dem Abschalten ankern: die Anzeige behält die Stelle im Umlauf.
-      if (this.state.playing) this.anchor(this.computePosition());
+      this.holdPosition();
       this.state.currentLoop.enabled = false;
     } else if (this.state.currentLoop) {
       this.state.currentLoop.enabled = true;
@@ -397,6 +408,7 @@ export class DeckPlayer {
   /** Loop Größe halbieren (wenn aktiv). */
   loopHalf(): void {
     if (!this.state.currentLoop?.enabled) return;
+    this.holdPosition();
     const duration = this.state.currentLoop.end - this.state.currentLoop.start;
     const half = duration / 2;
     this.state.currentLoop.end = this.state.currentLoop.start + half;
@@ -406,6 +418,7 @@ export class DeckPlayer {
   /** Loop-Länge verdoppeln (wenn aktiv, höchstens bis Trackende). */
   loopDouble(): void {
     if (!this.state.currentLoop?.enabled) return;
+    this.holdPosition();
     const currentDuration = this.state.currentLoop.end - this.state.currentLoop.start;
     const maxDuration = this.state.duration * 2;
     const newDuration = Math.min(currentDuration * 2, maxDuration);
@@ -436,6 +449,7 @@ export class DeckPlayer {
     const endPos = beatPositions[startIdx + beats];
     if (endPos <= startPos) return;
 
+    this.holdPosition();
     this.state.currentLoop = { start: startPos, end: endPos, enabled: true };
     this.applyLoop();
   }

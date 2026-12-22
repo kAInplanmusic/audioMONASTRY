@@ -20,7 +20,8 @@ function fallbackGrid(sampleRate: number): BeatGridInfo {
 export class BeatWorkerBridge {
   private worker: Worker | null = null;
   private resolved: BeatGridInfo | null = null;
-  private pending: ((result: BeatGridInfo) => void) | null = null;
+  /** Der Worker rechnet der Reihe nach: jede Antwort gehört zur ältesten offenen Anfrage. */
+  private readonly pending: ((result: BeatGridInfo) => void)[] = [];
 
   private ensureWorker(): Worker | null {
     if (this.worker) return this.worker;
@@ -34,9 +35,7 @@ export class BeatWorkerBridge {
 
   private settle(result: BeatGridInfo): void {
     this.resolved = result;
-    const resolve = this.pending;
-    this.pending = null;
-    resolve?.(result);
+    this.pending.shift()?.(result);
   }
 
   private onWorkerMessage = (event: MessageEvent) => {
@@ -75,7 +74,7 @@ export class BeatWorkerBridge {
       return Promise.resolve(grid);
     }
     return new Promise<BeatGridInfo>((resolve) => {
-      this.pending = resolve;
+      this.pending.push(resolve);
       // Kopie: der Aufrufer behält sein Array, der Worker bekommt eine eigene.
       worker.postMessage({
         type: 'analyze',

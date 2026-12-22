@@ -79,4 +79,19 @@ describe('AUDIO-P0-BEATMATCH-B1 · Bridge (Worker-Fallback in Node)', () => {
     expect(bridge.getGrid()).toEqual(grid);
     expect(bridge.getBpm()).toBe(120);
   });
+
+  it('zwei Titel kurz nacheinander: jeder bekommt sein eigenes Raster', async () => {
+    const posted: { sampleRate: number }[] = [];
+    const worker = { onmessage: null as null | ((e: { data: unknown }) => void), postMessage: (m: { sampleRate: number }) => { posted.push(m); } };
+    const bridge = new BeatWorkerBridge();
+    (bridge as unknown as { ensureWorker: () => unknown }).ensureWorker = () => {
+      worker.onmessage = (bridge as unknown as { onWorkerMessage: (e: { data: unknown }) => void }).onWorkerMessage;
+      return worker;
+    };
+    const a = bridge.analyzeBuffer(new Float32Array(8), 44100), b = bridge.analyzeBuffer(new Float32Array(8), 48000);
+    const answer = (bpm: number) => worker.onmessage?.({ data: { type: 'result', beatGrid: { bpm, sampleRate: 48000, firstBeatOffsetSamples: 0 } } });
+    answer(120); answer(126);
+    expect((await b).bpm).toBe(126);
+    expect((await a).bpm).toBe(120);
+  }, 2000);
 });
