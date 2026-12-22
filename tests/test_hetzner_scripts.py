@@ -5146,6 +5146,8 @@ case "$url" in
   *"/images?type=snapshot") printf '{"images":[{"id":9001,"status":"available"}]}' ;;
   *"/servers/"*[0-9]*) printf '{"action":{"status":"success"}}' ;;
   *"/servers") printf '{"servers":[]}' ;;
+  *"?type=snapshot&per_page=50"|*"_ips?per_page=50"|*"/volumes?per_page=50"|*"/load_balancers?per_page=50")
+    printf '%s' "${FAKE_RESTE_JSON:-{\}}" ;;
   *"/floating_ips") printf '{"floating_ips":[]}' ;;
   *"/firewalls?per_page=50") printf '%s' "${FAKE_FIREWALLS_JSON:?}" ;;
   *) printf '{}' ;;
@@ -5226,6 +5228,40 @@ class FleetFirewallLebenszyklusTest(unittest.TestCase):
         self.assertIn("Schritt 3/9", result.stdout)
         # 4. Der Token der Datei steht nirgends in der Ausgabe.
         self.assertNotIn("nur-ein-testwert", combined)
+
+    def test_reste_bleiben_ohne_ausdrueckliche_option_und_purge_trifft_nur_eigene(self) -> None:
+        eigen = {"labels": {"app": "audiomonastry"}, "name": "eigen"}
+        snap = {"type": "snapshot", "status": "available"}
+        reste = {
+            "images": [{**snap, "id": 100 + tag, "created": f"2026-12-0{tag}T00:00:00Z",
+                        "description": f"audiomonastry-snapshot-app-1-2026-12-0{tag}"} for tag in (1, 2, 3, 4)]
+            + [{**snap, "id": 110, "created": "2026-01-01T00:00:00Z", "description": "privat"},
+               {**snap, "id": 111, "created": "2026-01-01T00:00:00Z",
+                "description": "audiomonastry-snapshot-sfu-1-2026-01-01"}],
+            "floating_ips": [{"id": 201, **eigen, "server": None}, {"id": 202, "name": "fremd", "labels": {}, "server": None}],
+            "volumes": [{"id": 301, **eigen, "server": None}, {"id": 302, **eigen, "server": 4242},
+                        {"id": 303, **eigen, "server": None, "protection": {"delete": True}}],
+            "load_balancers": [{"id": 401, **eigen}, {"id": 402, "name": "fremd"}],
+        }
+        alt = os.environ.get("FAKE_RESTE_JSON")
+        os.environ["FAKE_RESTE_JSON"] = json.dumps(reste)
+        try:
+            laeufe = {}
+            for args in (("--yes",), ("--yes", "--purge-extras")):
+                with tempfile.TemporaryDirectory(prefix="delfleet-reste-") as tmpdir:
+                    result, log = self._run(pathlib.Path(tmpdir), args=args)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                laeufe[args] = [line.rsplit("/v1/", 1)[1] for line in log.splitlines()
+                                if "-X DELETE" in line and "/v1/servers/" not in line]
+            with tempfile.TemporaryDirectory(prefix="delfleet-reste-nein-") as tmpdir:
+                nein, log = self._run(pathlib.Path(tmpdir), args=("--purge-extras",), eingabe="n\n")
+        finally:
+            os.environ.pop("FAKE_RESTE_JSON") if alt is None else os.environ.__setitem__("FAKE_RESTE_JSON", alt)
+        self.assertEqual(laeufe[("--yes",)], [])
+        self.assertEqual(sorted(laeufe[("--yes", "--purge-extras")]),
+                         ["floating_ips/201", "images/101", "images/102", "load_balancers/401", "volumes/301"])
+        self.assertEqual(log, "", "ohne Bestaetigung kein API-Aufruf")
+        self.assertIn("unwiederbringlich", nein.stdout)
 
     def test_rueckfrage_mit_nein_erzeugt_keinen_api_aufruf(self) -> None:
         with tempfile.TemporaryDirectory(prefix="delfleet-nein-") as tmpdir:
