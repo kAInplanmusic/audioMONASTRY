@@ -131,7 +131,7 @@ Konfiguration, keine Aussage zu vorhandenen Hosts. Quellen:
 
 | Rolle | Knotenname | Typ-Override (Env) | Fallback CLI | Fallback Portal-Worker | Zweck |
 |---|---|---|---|---|---|
-| `app` | `audiomonastry-app-1` | `FLEET_TYPE_APP` | `cx43` | `cx43` | Caddy + API + Signaling + master-player + TURN, Floating IP |
+| `app` | `audiomonastry-app-1` | `FLEET_TYPE_APP` | `cx43` | `cx43` | Caddy + API + Signaling + master-player + TURN (keine Floating-IP; die letzte wurde am 2026-12-23 freigegeben) |
 | `sfu` | `audiomonastry-sfu-1` | `FLEET_TYPE_SFU` | `cx33` | `cx33` | mediasoup-SFU (RTP 40000–40099) |
 | `media` | `audiomonastry-media-1` | `FLEET_TYPE_MEDIA` | `cx43` | `cx43` | R2-Sync-Worker + Audio-Streaming-Cache + Mediendaten auf lokaler NVMe |
 | `edge` | `audiomonastry-edge-1` | `FLEET_TYPE_EDGE` | `cx23` | `cx23` | Monitoring-Stack (nur der Stack)
