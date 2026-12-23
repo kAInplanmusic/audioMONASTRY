@@ -63,8 +63,10 @@ export function computeSpectralFlux(
   sampleRate: number,
   frameSize = 2048,
   hopSize = 512,
+  /** Optional: bekommt denselben Flux nur für den Bassbereich (Kick) – für die Beat-Phase. */
+  bassOut?: Float32Array,
 ): Float32Array {
-  void sampleRate;
+  const bassBins = Math.max(2, Math.round((160 * frameSize) / sampleRate));
   if (buffer.length < frameSize || frameSize < 2 || hopSize < 1) return new Float32Array(0);
   const n = frameSize;
   const numFrames = Math.floor((buffer.length - n) / hopSize) + 1;
@@ -86,14 +88,15 @@ export function computeSpectralFlux(
       im[i] = 0;
     }
     fftMagnitudes(re, im, n, mag);
-    let fluxVal = 0;
+    let fluxVal = 0, bassVal = 0;
     if (f > 0) {
       for (let k = 1; k <= n / 2; k++) {
         const d = mag[k] - prev[k];
-        if (d > 0) fluxVal += d;
+        if (d > 0) { fluxVal += d; if (k <= bassBins) bassVal += d; }
       }
     }
     flux[f] = fluxVal;
+    if (bassOut) bassOut[f] = bassVal;
     prev.set(mag);
   }
   return flux;
@@ -200,8 +203,10 @@ export function refineTempo(onset: Float32Array, frameRate: number, bpm: number)
   const f0 = bpm / 60;
   // Rasterfehler: ein halber Schritt um den gefundenen Lag, etwas Reserve.
   const half = (0.6 * f0 * f0) / frameRate;
-  const coarse = best(f0, half, 1 / (6 * duration), energy);
-  const fine = best(coarse, 1 / (8 * duration), 1 / (64 * duration), (f) => energy(f) + energy(2 * f) + energy(4 * f));
+  // Mit Oberwellen: Offbeat-Hi-Hats im Break heben die Grundwelle der Kick auf, die 2. nicht.
+  const score = (f: number) => energy(f) + energy(2 * f) + energy(4 * f);
+  const coarse = best(f0, half, 1 / (12 * duration), score);
+  const fine = best(coarse, 1 / (8 * duration), 1 / (64 * duration), score);
   return Math.abs(fine - f0) <= half * 1.2 ? fine * 60 : bpm;
 }
 
@@ -245,8 +250,12 @@ export function beatPhase(
     if (sum > bestScore) { bestScore = sum; bestOffset = offset; bestHits = hits; }
   }
   const confidence = bestHits > 0 ? Math.min(1, bestScore / bestHits) : 0;
+  // Zwischen den Frames: Schwerpunkt der Nachbarn (ein Frame sind gut 10 ms).
+  const at = (o: number) => { let sum = 0; for (let k = 0; ; k++) { const i = Math.round(o + k * periodFrames); if (i >= onset.length) return sum; if (i >= 0) sum += onset[i]; } };
+  const a = at(bestOffset - 1), c = at(bestOffset + 1), w = a + bestScore + c;
+  const exact = bestOffset + (w > 0 ? (c - a) / w : 0);
   // Fensterzentrierung zurückrechnen und in [0, Beat-Länge) falten.
-  const beatSample = bestOffset * hopSize + frameSize / 2;
+  const beatSample = exact * hopSize + frameSize / 2;
   const wrapped = ((beatSample % periodSamples) + periodSamples) % periodSamples;
   return { firstBeatOffsetSamples: Math.round(wrapped), beatsPerBar, confidence };
 }
@@ -258,15 +267,18 @@ export function analyzeBeatGrid(
   frameSize = 2048,
   hopSize = 512,
 ): BeatGridInfo {
-  const flux = computeSpectralFlux(buffer, sampleRate, frameSize, hopSize);
+  const bass = new Float32Array(Math.max(0, Math.floor((buffer.length - frameSize) / hopSize) + 1));
+  const flux = computeSpectralFlux(buffer, sampleRate, frameSize, hopSize, bass);
   const onset = onsetEnvelope(flux);
   const frameRate = sampleRate / hopSize;
   const rough = detectTempo(onset, frameRate);
   const tempo = { ...rough, bpm: refineTempo(onset, frameRate, rough.bpm) };
-  // Phase nur auf den ersten 4 s schätzen – so akkumuliert ein kleiner
-  // BPM-Fehler nicht über die ganze Datei und der Offset bleibt stabil.
-  const limit = Math.min(onset.length, Math.round(4 * frameRate));
-  const phase = beatPhase(onset.subarray(0, limit), tempo.bpm, frameRate, hopSize, sampleRate, frameSize, 4);
+  // Phase über den ganzen Titel (das Tempo ist dafür genau genug): ein Intro ohne Beat darf sie nicht
+  // bestimmen. Die Kick entscheidet; nur ohne Bass zählen alle Anschläge.
+  const kick = onsetEnvelope(bass);
+  let bassSum = 0, allSum = 0;
+  for (let i = 0; i < flux.length; i++) { bassSum += bass[i]; allSum += flux[i]; }
+  const phase = beatPhase(bassSum > allSum * 0.02 ? kick : onset, tempo.bpm, frameRate, hopSize, sampleRate, frameSize, 4);
   return {
     version: 1,
     sampleRate,

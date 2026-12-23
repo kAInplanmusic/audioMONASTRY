@@ -49,10 +49,11 @@ import { personColor, personLabel, useSessionPeople } from '../../core/session/s
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { sanitizeMasterDeck } from '../../core/mixer/deckControls';
-import { DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
+import { DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckControllerProps, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
+import { DjView } from './DjView';
 import { TempoMapEditor } from './TempoMapEditor';
 
 /* ------------------------------------------------------------------ */
@@ -81,6 +82,8 @@ interface DeskState {
   left: DeckSide; right: DeckSide;
   /** E3: Tempo-Master-Deck (nur der Halter schreibt). */
   deckMaster: 'L' | 'R' | null;
+  /** Stand kennt schon zwei volle Decks (seit 2026-12-23); ältere Stände zeigen rechts einmalig das Deck statt der Pads. */
+  djLayout: true;
 }
 
 const TRACKS: TrackType[] = ALL_TRACKS.slice(0, 8);
@@ -97,8 +100,8 @@ const freshState = (): DeskState => ({
   unpatched: [],
   xfd: 0.5, curve: 'smooth', master: 0.8, bank: 'A', fxLock: false, keyLock: false, key: 'A-Moll', timeSig: '4/4',
   macros: { flt: 0, fx: 0, build: 0 },
-  left: freshSide('cdj', 0), right: freshSide('pads', 2),
-  deckMaster: null,
+  left: freshSide('cdj', 0), right: freshSide('cdj', 1),
+  deckMaster: null, djLayout: true,
 });
 
 function restoreSide(base: DeckSide, saved: unknown): DeckSide {
@@ -155,7 +158,7 @@ export function restoreState(saved: unknown): DeskState {
     bank: desk.bank === 'B' ? 'B' : 'A',
     macros: mergeKnown(base.macros, desk.macros),
     left: restoreSide(base.left, desk.left),
-    right: restoreSide(base.right, desk.right),
+    right: { ...restoreSide(base.right, desk.right), ...(desk.djLayout !== true && desk.right?.skin === 'pads' ? { skin: 'cdj' as const } : {}) },
     deckMaster: sanitizeMasterDeck(desk.deckMaster),
     unpatched: Array.isArray(desk.unpatched) ? desk.unpatched.filter(isDeskSource) : [],
     channels,
@@ -284,7 +287,7 @@ function ChannelStrip({ i, c, level, src, inputs, title, catalog, onInput, onTit
           title={canSync ? 'SYNC gegen Main: Start auf dem nächsten Takt' : 'SYNC stellt der Halter der Quelle'} disabled={!canSync} onClick={onSync}>
           ⟲ SYNC
         </button>
-        <button type="button" className="am-play" aria-label={`Kanal ${n} auf Main spielen`} title={free ? 'Erst einen Eingang wählen' : isTitle ? 'Titel von vorn spielen' : mode === 'OFF' ? `Quelle ${m?.name ?? src} ist OFF` : 'Auf Main spielen'} disabled={disabled || c.mute || free || (isTitle && !title)} onClick={onPlay}>▶</button>
+        <button type="button" className="am-play" aria-label={`Kanal ${n} auf Main spielen`} title={free ? 'Erst einen Eingang wählen' : isTitle ? 'Titel spielen' : mode === 'OFF' ? `Quelle ${m?.name ?? src} ist OFF` : 'Auf Main spielen'} disabled={disabled || c.mute || free || (isTitle && !title)} onClick={onPlay}>▶</button>
         <button type="button" className="am-play" aria-label={`Kanal ${n} stoppen`} title="Diesen Kanal anhalten" disabled={disabled || free} onClick={onStop}>■</button>
       </div>
     </div>
@@ -625,17 +628,49 @@ export const MixerDesk = React.memo(function MixerDesk() {
     setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey } : null);
   }, [onAirTrack, onAirKey]);
 
+  /* ---- DJ-Ansicht ---- */
+  const [djOpen, setDjOpen] = useState(false);
+  /** Titel auf ein Deck: nie ein laufendes Plugin oder das andere Deck verdrängen, dann nimmt das Deck einen freien Kanal. */
+  const loadToDeck = (side: 'L' | 'R', t: MusicTrack) => {
+    if (disabled) return;
+    const key = side === 'L' ? 'left' as const : 'right' as const;
+    const other = sRef.current[side === 'L' ? 'right' : 'left'].ch;
+    const cur = sRef.current.channels;
+    let ch = sRef.current[key].ch;
+    if (isDeskSource(cur[ch].input) || ch === other) {
+      const free = cur.findIndex((c, i) => i !== other && !isDeskSource(c.input) && !titlesRef.current[i]);
+      if (free < 0) return;
+      ch = free;
+    }
+    // Neuer Titel: Cue, Hot Cues und Loop gehören zum alten.
+    patchSide(key, { ch, cue: 0, cues: Array(8).fill(-1), loop: null, saved: [], pitch: 0 });
+    loadTitle(ch, t);
+  };
+  /** Der Crossfader der DJ-Ansicht blendet immer zwischen den beiden Decks. */
+  const setDjXfd = (v: number) => update((prev) => ({
+    ...prev, xfd: v,
+    channels: prev.channels.map((c, i) => (i === prev.left.ch ? { ...c, xf: 'A' as Xf } : i === prev.right.ch ? { ...c, xf: 'B' as Xf } : c)),
+  }), 'all');
+
   const ownerOf = (src: string) => pluginOwnerOf(pluginLocks[src]);
   const modeOfSrc = (src: string) => pluginModeOf(src, moduleStates[src], pluginLocks[src]);
   const bankLevel = (bank: number[]) => Math.max(0, ...bank.map((i) => levels[i]));
 
   // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
   // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
-  useDeckActionEvents({ side: 'L', s: s.left, set: (p) => patchSide('left', p), masterDeck: s.deckMaster, setMasterDeck, otherCh: s.right.ch, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
-  useDeckActionEvents({ side: 'R', s: s.right, set: (p) => patchSide('right', p), masterDeck: s.deckMaster, setMasterDeck, otherCh: s.left.ch, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled });
+  const deckShared = { masterDeck: s.deckMaster, setMasterDeck, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
+  const deckL: DeckControllerProps = { ...deckShared, side: 'L', s: s.left, set: (p) => patchSide('left', p), otherCh: s.right.ch, keyText: formatDeckKey(deckKeyL), channelStrip: s.channels[s.left.ch], patchChannelStrip: (v) => patchChannel(s.left.ch, v) };
+  const deckR: DeckControllerProps = { ...deckShared, side: 'R', s: s.right, set: (p) => patchSide('right', p), otherCh: s.left.ch, keyText: formatDeckKey(deckKeyR), channelStrip: s.channels[s.right.ch], patchChannelStrip: (v) => patchChannel(s.right.ch, v) };
+  useDeckActionEvents(deckL);
+  useDeckActionEvents(deckR);
 
   return (
     <div className="am-mixer" data-testid="mixer-desk">
+      {djOpen ? (
+        <DjView left={deckL} right={deckR} strips={{ L: s.channels[s.left.ch], R: s.channels[s.right.ch] }}
+          patchStrip={(side, v) => patchChannel(side === 'L' ? s.left.ch : s.right.ch, v)} xfd={s.xfd} setXfd={setDjXfd} loadToDeck={loadToDeck}
+          holderName={personLabel(webRTCManager.mainOutOwnerId, people)} onStopAll={() => { if (webRTCManager.isMainOutOwner) audioEngine.stop(); }} onClose={() => setDjOpen(false)} />
+      ) : null}
       {/* Kopfleiste: Tempo, Tonart, Transport, Autoload, Controller ein/aus */}
       <div className="am-mxbar">
         <span className="am-lbl">Tempo</span>
@@ -664,6 +699,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
             void _old;
             return { ...rest, ...tempoMapField(next) };
           })} />
+        <button type="button" className="am-btn am-pri am-djopen" style={{ ['--c' as string]: 'var(--cue)' }} onClick={() => setDjOpen(true)} title="Zwei Decks im Vollbild: Wellenformen, Crossfader, Titelsuche">DJ-ANSICHT</button>
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>
@@ -725,7 +761,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       </div>
 
       <div className="am-desk am-desk3">
-        {s.left.on && <DeckController side="L" channelStrip={s.channels[s.left.ch]} patchChannelStrip={(v) => patchChannel(s.left.ch, v)} keyText={formatDeckKey(deckKeyL)} keyMatch={keyMatch} s={s.left} set={(p) => patchSide('left', p)} masterDeck={s.deckMaster} setMasterDeck={setMasterDeck} otherCh={s.right.ch} sources={chSrc} names={chNames} tracks={chTracks} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.left.on && <DeckController {...deckL} />}
 
         <div className="am-center">
           {/* Sprungleiste + Locks */}
@@ -837,7 +873,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
           </div>
         </div>
 
-        {s.right.on && <DeckController side="R" channelStrip={s.channels[s.right.ch]} patchChannelStrip={(v) => patchChannel(s.right.ch, v)} keyText={formatDeckKey(deckKeyR)} keyMatch={keyMatch} s={s.right} set={(p) => patchSide('right', p)} masterDeck={s.deckMaster} setMasterDeck={setMasterDeck} otherCh={s.left.ch} sources={chSrc} names={chNames} tracks={chTracks} titles={titles} info={analysis} onLoad={loadTitle} bpm={curBpm} setBpm={setBpm} playing={playing} disabled={disabled} />}
+        {s.right.on && <DeckController {...deckR} />}
       </div>
     </div>
   );

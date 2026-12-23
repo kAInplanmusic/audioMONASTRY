@@ -130,6 +130,13 @@ let hintDismissed = false;
  * verweist auf die Home-Bildschirm-App (Manifest display: fullscreen).
  */
 let fullscreenBreaksCopy = false;
+/** DJ-Ansicht: zeichnet in echter Bildschirmbreite statt der verkleinerten Studio-Kopie (große Tasten am Handy). */
+let nativeViewport = false;
+export function setNativeViewport(on: boolean): void {
+  if (nativeViewport === on) return;
+  nativeViewport = on;
+  if (hasWindow()) compute();
+}
 
 function compute(): void {
   const base = classifyDevice(readDeviceSignals());
@@ -138,7 +145,7 @@ function compute(): void {
   // Jeder Wechsel IN ein Vollbild-Format schärft die Anforderung neu.
   if (base.fullscreenPreferred && !lastPreferred) armed = true;
   lastPreferred = base.fullscreenPreferred;
-  if (active && base.device !== 'desktop' && Math.abs(base.resolution.cssWidth - DESIGN_WIDTH) > 4) {
+  if (active && !nativeViewport && base.device !== 'desktop' && Math.abs(base.resolution.cssWidth - DESIGN_WIDTH) > 4) {
     fullscreenBreaksCopy = true;
     exitAppFullscreen();
   }
@@ -153,7 +160,9 @@ function compute(): void {
   // Gleiche Kopie auf jedem Gerät: Handy/Pad zeichnen die Referenzbreite und
   // der Browser verkleinert sie (nur ändern, wenn nötig – sonst Neu-Layout).
   const meta = document.querySelector('meta[name="viewport"]');
-  const content = viewportContentFor(next.device);
+  const content = nativeViewport
+    ? 'width=device-width, initial-scale=1.0, minimum-scale=1.0, viewport-fit=cover'
+    : viewportContentFor(next.device);
   if (meta && meta.getAttribute('content') !== content) meta.setAttribute('content', content);
 
   const root = document.documentElement;

@@ -95,3 +95,22 @@ describe('AUDIO-P0-BEATMATCH-B1 · Bridge (Worker-Fallback in Node)', () => {
     expect((await a).bpm).toBe(120);
   }, 2000);
 });
+
+describe('Beat-Raster bei Club-Titeln', () => {
+  it('Intro ohne Beat und Break mit Offbeat-Hi-Hats: Tempo genau, Raster liegt auf der Kick', () => {
+    const sr = 22050, bpm = 128, first = 0.21, len = 60 / bpm, buf = new Float32Array(sr * 80);
+    let seed = 1;
+    const noise = () => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * 2 - 1; };
+    for (let i = 0; i < buf.length; i++) {
+      const t = i / sr, k = (((t - first) % len) + len) % len, h = (k + len / 2) % len;
+      const part = t < 12 ? 0 : t < 30 ? 1 : t < 48 ? 2 : 3; // Fläche · Kick · nur Hats · beides
+      buf[i] = 0.1 * Math.sin(2 * Math.PI * 330 * t)
+        + (part === 1 || part === 3 ? 0.6 * Math.exp(-k * 18) * Math.sin(2 * Math.PI * 55 * k) : 0)
+        + (part >= 2 ? 0.2 * Math.exp(-h * 60) * noise() : 0);
+    }
+    const g = analyzeBeatGrid(buf, sr);
+    expect(Math.abs(g.bpm - bpm)).toBeLessThan(0.03);
+    const off = (((g.firstBeatOffsetSamples / sr - first) % len) + len) % len;
+    expect(Math.min(off, len - off)).toBeLessThan(0.025);
+  });
+});
