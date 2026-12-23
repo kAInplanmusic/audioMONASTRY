@@ -9,6 +9,7 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
   const [status, setStatus] = useState<'waiting' | 'receiving' | 'sending' | 'error'>('waiting');
   const controller = useRef<PrivateMonitorTransport | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
+  const [connected, setConnected] = useState(false);
   useEffect(() => {
     if (userId !== ownerId) { queueMicrotask(() => setStream(null)); return; }
     let destination: MediaStreamAudioDestinationNode | null = null;
@@ -32,7 +33,8 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
       sendSignal: signal => webRTCManager.sendMonitorSignal(signal),
       subscribeSignals: listener => webRTCManager.addMonitorSignalListener(listener),
       getRtcConfiguration: () => rtcConfig,
-      onAudioStream: stream => { void audioEngine.setPrivateMainMonitorStream(stream).then(() => setStatus(stream ? 'receiving' : 'waiting')).catch(() => setStatus('error')); },
+      onAudioStream: stream => { void audioEngine.setPrivateMainMonitorStream(stream).then(() => { if (!stream) setConnected(false); setStatus(stream ? 'receiving' : 'waiting'); }).catch(() => setStatus('error')); },
+      onConnected: value => { setConnected(value); if (value) setStatus('receiving'); },
       onError: () => setStatus('error'),
     });
     controller.current = transport;
@@ -56,5 +58,6 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
   useEffect(() => {
     controller.current?.update({ userId, ownerId, stream, memberIds: members ? members.split('\n') : [] });
   }, [userId, ownerId, stream, members]);
-  return userId === ownerId ? (stream ? 'sending' : 'waiting') : status;
+  // Erst mit stehender Verbindung ist wirklich etwas zu hören.
+  return userId === ownerId ? (stream ? 'sending' : 'waiting') : status === 'receiving' && !connected ? 'waiting' : status;
 }

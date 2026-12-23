@@ -20,7 +20,9 @@ class FakePeer {
  constructor() { FakePeer.peers.push(this); }
  addTransceiver(track: any, options: any) { this.transceivers.push({ track, direction: options.direction }); }
  getTransceivers() { return this.transceivers; }
- async createOffer() { return FakePeer.delayedOffer ?? { type: 'offer' as const, sdp }; }
+ configs: any[] = []; offerOptions: any[] = [];
+ setConfiguration(c: any) { this.configs.push(c); }
+ async createOffer(o?: any) { this.offerOptions.push(o); return FakePeer.delayedOffer ?? { type: 'offer' as const, sdp }; }
  async createAnswer() { return { type: 'answer' as const, sdp }; }
  async setLocalDescription(value: RTCSessionDescriptionInit) { this.localDescription = value; this.calls.push('local'); }
  async setRemoteDescription(value: RTCSessionDescriptionInit) { this.remoteDescription = value; this.calls.push('remote'); if (!this.transceivers.length) this.transceivers.push({ direction: 'sendrecv' }); }
@@ -30,10 +32,10 @@ class FakePeer {
 const tick = () => new Promise(r => setTimeout(r, 0));
 function fixture() {
  let receive: (signal: PrivateMonitorSignal) => void = () => {};
- const send = vi.fn(), audio = vi.fn(), error = vi.fn(), unsubscribe = vi.fn();
+ const send = vi.fn(), audio = vi.fn(), error = vi.fn(), connected = vi.fn(), unsubscribe = vi.fn();
  const transport = new PrivateMonitorTransport({ sendSignal: send, subscribeSignals: cb => { receive = cb; return unsubscribe; },
-  getRtcConfiguration: () => ({ iceServers: [] }), onAudioStream: audio, onError: error });
- return { transport, send, audio, error, unsubscribe, signal: (signal: PrivateMonitorSignal) => receive(signal) };
+  getRtcConfiguration: () => ({ iceServers: [{ urls: 'turn:relay' }] }), onAudioStream: audio, onError: error, onConnected: connected });
+ return { transport, send, audio, error, connected, unsubscribe, signal: (signal: PrivateMonitorSignal) => receive(signal) };
 }
 beforeEach(() => { FakePeer.peers = []; FakePeer.delayedOffer = undefined; vi.stubGlobal('RTCPeerConnection', FakePeer); vi.stubGlobal('MediaStream', FakeStream); });
 afterEach(() => vi.unstubAllGlobals());
@@ -74,4 +76,23 @@ it('owner change while offer is pending prevents stale description or signaling;
  resolveOffer({ type: 'offer', sdp }); await tick();
  expect(old.closed).toBe(true); expect(old.localDescription).toBeNull(); expect(f.send).not.toHaveBeenCalled();
  f.transport.dispose(); f.transport.dispose(); expect(f.unsubscribe).toHaveBeenCalledOnce(); expect(stop).not.toHaveBeenCalled();
+});
+
+it('Halter handelt eine nicht zustande gekommene Verbindung neu aus, ab dem zweiten Mal nur über das Relay', async () => {
+ vi.useFakeTimers();
+ try {
+  const f = fixture(); f.transport.update({ userId: 'owner', ownerId: 'owner', memberIds: ['owner', 'a'], stream: new FakeStream([{ kind: 'audio', id: 'x' }]) as unknown as MediaStream });
+  const pc = FakePeer.peers[0]; await vi.advanceTimersByTimeAsync(8100);
+  expect(pc.offerOptions).toEqual([undefined, { iceRestart: true }]); expect(pc.configs[0].iceTransportPolicy).toBe('all');
+  await vi.advanceTimersByTimeAsync(8100); expect(pc.configs[1].iceTransportPolicy).toBe('relay');
+  pc.connectionState = 'connected'; pc.onconnectionstatechange!(); await vi.advanceTimersByTimeAsync(60000);
+  expect(pc.offerOptions).toHaveLength(3); f.transport.dispose();
+ } finally { vi.useRealTimers(); }
+});
+it('Mithörer meldet Empfang erst bei stehender Verbindung', async () => {
+ const f = fixture(); f.transport.update({ userId: 'a', ownerId: 'owner', memberIds: ['owner', 'a'] });
+ f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'offer', sdp }); await tick();
+ const pc = FakePeer.peers[0]; expect(f.connected).not.toHaveBeenCalled();
+ pc.connectionState = 'connected'; pc.onconnectionstatechange!(); expect(f.connected).toHaveBeenLastCalledWith(true);
+ pc.connectionState = 'failed'; pc.onconnectionstatechange!(); expect(f.connected).toHaveBeenLastCalledWith(false); f.transport.dispose();
 });

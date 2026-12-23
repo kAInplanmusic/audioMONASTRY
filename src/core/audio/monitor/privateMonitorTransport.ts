@@ -13,9 +13,15 @@ export interface PrivateMonitorDeps {
   getRtcConfiguration(): RTCConfiguration;
   onAudioStream(stream: MediaStream | null): void;
   onError?(error: Error): void;
+  /** Mithörer: steht die Verbindung zum Halter wirklich? Ein Track allein beweist noch keinen Ton. */
+  onConnected?(connected: boolean): void;
 }
+/** So lange darf der Aufbau dauern, bevor der Halter die Verbindung neu aushandelt. */
+const CONNECT_TIMEOUT_MS = 8000;
+const MAX_RESTARTS = 5;
 interface Peer {
   pc: RTCPeerConnection; pending: (RTCIceCandidateInit | null)[]; incoming: Promise<void>;
+  restarts: number; timer: ReturnType<typeof setTimeout> | null;
 }
 const audioSdp = (sdp: string | undefined) => {
   if (typeof sdp !== 'string') return false;
@@ -68,7 +74,7 @@ export class PrivateMonitorTransport {
   }
   private create(id: string, epoch: number): Peer {
     const pc = new RTCPeerConnection(this.deps.getRtcConfiguration());
-    const peer: Peer = { pc, pending: [], incoming: Promise.resolve() }; this.peers.set(id, peer);
+    const peer: Peer = { pc, pending: [], incoming: Promise.resolve(), restarts: 0, timer: null }; this.peers.set(id, peer);
     pc.onicecandidate = event => {
       if (!this.active(id, peer, epoch)) return;
       this.deps.sendSignal({ targetUserId: id, type: 'candidate', candidate: event.candidate?.toJSON() ?? null });
@@ -79,13 +85,36 @@ export class PrivateMonitorTransport {
       this.deps.onAudioStream(new MediaStream(tracks));
     };
     pc.onconnectionstatechange = () => {
-      if (this.active(id, peer, epoch) && pc.connectionState === 'failed') this.deps.onError?.(new Error('Private monitor audio connection failed'));
+      if (!this.active(id, peer, epoch)) return;
+      const owner = this.state.userId === this.state.ownerId;
+      if (!owner && id === this.state.ownerId) this.deps.onConnected?.(pc.connectionState === 'connected');
+      if (pc.connectionState === 'connected') {
+        peer.restarts = 0;
+        if (peer.timer) { clearTimeout(peer.timer); peer.timer = null; }
+        return;
+      }
+      if (owner && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) this.watch(id, peer, epoch, pc.connectionState === 'failed' ? 0 : CONNECT_TIMEOUT_MS);
+      if (pc.connectionState === 'failed') this.deps.onError?.(new Error('Private monitor audio connection failed'));
     };
     return peer;
   }
-  private async offer(id: string, peer: Peer, epoch: number) {
+  /** Halter: kommt die Verbindung nicht zustande, neu aushandeln – ab dem zweiten Mal nur über das Relay (Mobilfunk/strenge Router). */
+  private watch(id: string, peer: Peer, epoch: number, delayMs = CONNECT_TIMEOUT_MS) {
+    if (peer.timer) clearTimeout(peer.timer);
+    peer.timer = setTimeout(() => {
+      peer.timer = null;
+      if (!this.active(id, peer, epoch) || peer.pc.connectionState === 'connected' || peer.restarts >= MAX_RESTARTS) return;
+      peer.restarts += 1;
+      const config = this.deps.getRtcConfiguration();
+      const relay = (config.iceServers ?? []).some(s => [s.urls].flat().some(u => /^turns?:/.test(u)));
+      try { peer.pc.setConfiguration?.({ ...config, iceTransportPolicy: relay && peer.restarts > 1 ? 'relay' : 'all' }); } catch { /* Browser lehnt Änderung ab: alte Einstellung bleibt */ }
+      void this.offer(id, peer, epoch, true);
+    }, delayMs);
+  }
+  private async offer(id: string, peer: Peer, epoch: number, iceRestart = false) {
+    this.watch(id, peer, epoch);
     try {
-      const offer = await peer.pc.createOffer();
+      const offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       if (!this.active(id, peer, epoch)) return;
       await peer.pc.setLocalDescription(offer);
       if (!this.active(id, peer, epoch)) return;
@@ -130,7 +159,7 @@ export class PrivateMonitorTransport {
   private error(error: unknown) { this.deps.onError?.(error instanceof Error ? error : new Error('Private monitor negotiation failed')); }
   private reset() {
     this.epoch++;
-    for (const peer of this.peers.values()) { peer.pc.ontrack = null; peer.pc.onicecandidate = null; peer.pc.onconnectionstatechange = null; peer.pc.close(); }
+    for (const peer of this.peers.values()) { if (peer.timer) clearTimeout(peer.timer); peer.pc.ontrack = null; peer.pc.onicecandidate = null; peer.pc.onconnectionstatechange = null; peer.pc.close(); }
     this.peers.clear(); this.deps.onAudioStream(null);
   }
   dispose() {

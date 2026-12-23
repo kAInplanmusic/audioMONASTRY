@@ -1,4 +1,5 @@
 import { createMainOutputAudioContext } from '../../utils/audioContextFactory';
+import { keepAwake } from '../platform/audioWake';
 import { mainClickAlign } from '../audio/live/followClickAlign';
 import { BACKEND_MAIN_PATH, type BackendMainChunk, type BackendMainReady, type BackendMainRole } from './backendMainProtocol';
 
@@ -42,6 +43,7 @@ export function connectBackendMain(ticket: MainTransportTicket, callbacks: {
 /** Playback receives only server-rendered FLAC, never a peer's MediaStream. */
 export class BackendMainPlayback {
   private context: AudioContext | null = null;
+  private release: () => void = () => {};
   private nextTime = 0;
   private nextFrame: number | null = null;
   private nextSequence: number | null = null;
@@ -50,12 +52,16 @@ export class BackendMainPlayback {
   /** TODO I1: optionale Serveruhr (Serverzeit − performance.now()) für die Ausspiel-Messung. */
   constructor(private readonly serverOffsetMs?: () => number) {}
   async activate(sampleRate: number): Promise<void> {
-    if (!this.context) this.context = createMainOutputAudioContext(sampleRate);
+    if (!this.context) { this.context = createMainOutputAudioContext(sampleRate); this.release = keepAwake(this.context); }
     if (this.context.sampleRate !== sampleRate) throw new Error('Output AudioContext does not support the Main sample rate');
     await this.context.resume();
   }
   async play(meta: BackendMainChunk, flac: ArrayBuffer): Promise<boolean> {
-    if (!this.context || this.context.state !== 'running') return false;
+    if (!this.context || this.context.state !== 'running') {
+      // Angehalten (z. B. App-Wechsel am iPhone): danach neu ansetzen statt wegen der Lücke abzubrechen.
+      this.nextTime = 0; this.nextFrame = null; this.nextSequence = null; this.timeline = null;
+      return false;
+    }
     if ((this.nextFrame !== null && meta.startFrame !== this.nextFrame) || (this.nextSequence !== null && meta.sequence !== this.nextSequence)) throw new Error('Main transport discontinuity');
     const context = this.context;
     let buffer: AudioBuffer;
@@ -98,6 +104,7 @@ export class BackendMainPlayback {
       active: context.state === 'running' && context.currentTime >= timeline.startTime && timeline.playedFrame < end };
   }
   async close(): Promise<void> {
+    this.release();
     for (const source of this.sources) { try { source.stop(); } catch { /* already ended */ } source.disconnect(); }
     this.nextTime = 0; this.nextFrame = null; this.nextSequence = null; this.timeline = null;
     this.sources.clear(); await this.context?.close(); this.context = null;
