@@ -454,6 +454,7 @@ class FrameSink:
         self.stats: Dict[str, float] = {}      # gleitende Mittel in ms: recvMs (Frame lesen), unmaskMs, writeMs
         self._closed = threading.Event()
         self._busy = threading.Lock()
+        self._holder: Optional[socket.socket] = None     # Verbindung, die den Platz haelt
         self._server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self._server.bind(('127.0.0.1', 0))
@@ -511,6 +512,12 @@ class FrameSink:
         if headers.get('upgrade', '').lower() != 'websocket' or not key:
             self._reply(conn, '400 Bad Request')
             return False
+        # Erst nach bestandener Pruefung den einzigen Platz vergeben: vorher belegte ihn auch eine
+        # unberechtigte Anfrage (bis zu 30 s) und die Szene bekam 409.
+        if not self._busy.acquire(blocking=False):
+            self._reply(conn, '409 Conflict')
+            return False
+        self._holder = conn
         accept = base64.b64encode(hashlib.sha1((key + self.GUID).encode()).digest()).decode()
         conn.sendall(('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n'
                       'Sec-WebSocket-Accept: %s\r\n\r\n' % accept).encode())
@@ -563,10 +570,6 @@ class FrameSink:
             return False
 
     def _serve(self, conn: socket.socket) -> None:
-        if not self._busy.acquire(blocking=False):
-            self._reply(conn, '409 Conflict')
-            conn.close()
-            return
         try:
             conn.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             conn.settimeout(30)
@@ -634,10 +637,11 @@ class FrameSink:
         except (OSError, EOFError, struct.error):
             pass
         finally:
-            self._conn = None
-            if self.connected:
-                self.ended = True
-            self._busy.release()
+            if self._holder is conn:
+                self._conn = self._holder = None
+                if self.connected:
+                    self.ended = True
+                self._busy.release()
             try:
                 conn.close()
             except OSError:

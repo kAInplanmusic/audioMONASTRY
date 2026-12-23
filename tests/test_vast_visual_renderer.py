@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -398,6 +399,22 @@ class FrameSinkTests(unittest.TestCase):
         self.assertIn('101', status)
         second, status = ws_connect(sink)
         second.close()
+        self.assertIn('409', status)
+
+    def test_unauthorised_connection_never_takes_the_only_slot(self):
+        sink, _ = self.sink()
+        host_port = sink.url.split('/')[2].split(':')
+        idle = socket.create_connection((host_port[0], int(host_port[1])), timeout=5)   # sagt nichts, haelt offen
+        self.addCleanup(idle.close)
+        time.sleep(0.1)
+        conn, status = ws_connect(sink)
+        self.addCleanup(conn.close)
+        self.assertIn('101', status)
+        fremd, status = ws_connect(sink, path='/f/guess')
+        fremd.close()
+        self.assertIn('403', status)
+        zweite, status = ws_connect(sink)                  # der Platz gehoert weiter der ersten
+        zweite.close()
         self.assertIn('409', status)
 
     def test_write_failure_is_reported_as_close_1011(self):
