@@ -9,6 +9,7 @@
  *
  * NUR Server-seitig verwenden (interne Keys im `.env`; niemals client-seitig).
  */
+import { dropLibraryCache } from './libraryCache.ts';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
 import { PRESET_SAMPLE_DATABASE, AudioSample } from '../src/data/samples';
@@ -175,6 +176,7 @@ export async function syncCloudDatabase() {
     if (error) return { ok: false, error: error.message, report };
     report.music = musicRows.length;
   }
+  dropLibraryCache();
 
   return { ok: true, report };
 }
@@ -243,6 +245,7 @@ export async function pushSampleToCloud(sample: AudioSample, extras: SampleMetaE
     }
   }
 
+  dropLibraryCache();
   return { ok: true, id: sample.id };
 }
 
@@ -270,6 +273,7 @@ export async function pushMusicTrackToCloud(
     console.error('[cloud] pushMusicTrackToCloud fehlgeschlagen:', error);
     return { ok: false, error: 'cloud-upload-failed' };
   }
+  dropLibraryCache();
   return { ok: true, id: track.id };
 }
 

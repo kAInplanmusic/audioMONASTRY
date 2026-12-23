@@ -57,7 +57,7 @@ export function TitleShelf({ disabled, quick, loadedUrls, sources }: TitleShelfP
   const input = useRef<HTMLInputElement | null>(null);
   // Lieder der anderen auftauchen lassen, ohne die Seite neu zu laden.
   useEffect(() => {
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshMusicCatalog(true); }, 60_000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void refreshMusicCatalog(true); }, 120_000);
     return () => window.clearInterval(id);
   }, []);
   const list = useMemo(() => {

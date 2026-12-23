@@ -11,6 +11,13 @@ describe('MusicBufferCache', () => {
     expect(cache.size).toBe(1);
   });
 
+  it('lädt einen Titel nur einmal, wenn zwei Decks ihn gleichzeitig wollen', async () => {
+    const create = vi.fn((_url: string, onload: (b: string) => void) => { setTimeout(() => onload('x'), 5); });
+    const cache = new MusicBufferCache<string>({ create });
+    expect(await Promise.all([cache.get('a'), cache.get('a')])).toEqual(['x', 'x']);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it('wirft einen sprechenden Fehler weiter', async () => {
     const cache = new MusicBufferCache<string>({ create: (_u, _ok, onerror) => onerror?.() });
     await expect(cache.get('kaputt.mp3')).rejects.toThrow(/Audio-Decode fehlgeschlagen: kaputt\.mp3/);

@@ -85,11 +85,11 @@ export function DjView(p: DjViewProps) {
   const root = useRef<HTMLDivElement | null>(null);
   const disabled = p.left.disabled;
   useEffect(() => {
-    setNativeViewport(true);
+    setNativeViewport('dj', true);
     const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     root.current?.focus();
-    return () => { document.body.style.overflow = overflow; setNativeViewport(false); };
+    return () => { document.body.style.overflow = overflow; setNativeViewport('dj', false); };
   }, []);
   // Am Handy liegt die Titelliste unter den Decks: hin beim Antippen des Titels, nach dem Laden zurück.
   const pick = () => root.current?.querySelector('.dj-lib')?.scrollIntoView({ block: 'end' });

@@ -1527,12 +1527,16 @@ class AudioEngine {
 
   /** Lokaler Summenpegel (dB) für Idle-Stille/`setMasterVolume`; neutral 0 dB (Pult-Master separat). */
   private lastMasterVolumeDb = 0;
+  private idleSilent = false;
 
   /** P0-4: Silence-Gate – bei 0 aktiven Plugins wird der Master weich stummgeschaltet. */
   public setIdleSilence(silent: boolean): void {
     this.ensureInitialized();
+    this.idleSilent = silent;
     if (!this.masterVolume) return;
-    const db = silent ? -Infinity : this.lastMasterVolumeDb;
+    // Titel am Pult sind selbst eine Quelle: sonst verstummte die Musik, sobald jemand das letzte Plugin
+    // ausschaltet oder die Verbindung neu aufgebaut wird (Testlauf 2026-12-23).
+    const db = silent && this.titleTracks.size === 0 ? -Infinity : this.lastMasterVolumeDb;
     this.masterVolume.volume.setTargetAtTime(db, Tone.now(), 0.05);
   }
 
@@ -1918,11 +1922,13 @@ class AudioEngine {
       // Lädt das Plugin gerade noch, wartet dieses Sample – nicht das vorherige.
       this.parkedSampleUrl.set(track, this.pendingSampleUrl.has(track) ? this.pendingSampleUrl.get(track) ?? null : this.trackSampleUrl[track] ?? null);
       this.titleTracks.add(track);
+      if (this.idleSilent && this.titleTracks.size === 1) this.setIdleSilence(true);
       this.dropTrackSample(track);
     }
     for (const track of [...this.titleTracks]) {
       if (titles.includes(track)) continue;
       this.titleTracks.delete(track);
+      if (this.idleSilent && this.titleTracks.size === 0) this.setIdleSilence(true);
       this.dropTrackSample(track);
       const parked = this.parkedSampleUrl.get(track) ?? null;
       this.parkedSampleUrl.delete(track);
@@ -1947,17 +1953,21 @@ class AudioEngine {
     if (!this.titleTracks.has(track) || !this.canLoadTrack(track)) return false;
     const load = (this.titleLoad.get(track) ?? 0) + 1;
     this.titleLoad.set(track, load);
-    // Erst dekodieren (Cache), dann prüfen, ob der Bus noch diesem Titel gehört.
     this.titlesLoading += 1;
-    try { await this.getMusicBuffer(url); } finally { this.titlesLoading -= 1; }
-    if (this.titleLoad.get(track) !== load || !this.titleTracks.has(track)) return false;
-    this.stripRuns.delete(track);
-    await this.samplePreview.loadTrackSample(track, url);
-    if (this.titleLoad.get(track) !== load) return false;
-    this.rebindDecks(track);
-    // Ein Titel belegt dekodiert gut 20 MB je Minute: was auf keinem Kanal mehr liegt, wird frei.
-    if (this.titlesLoading === 0) this.musicBuffers.keepOnly(new Set([...Object.values(this.trackSampleUrl), ...this.parkedSampleUrl.values()]), (b) => (b.get()?.duration ?? 0) > 60);
-    return true;
+    try {
+      // Erst dekodieren (Cache), dann prüfen, ob der Bus noch diesem Titel gehört.
+      await this.getMusicBuffer(url);
+      if (this.titleLoad.get(track) !== load || !this.titleTracks.has(track)) return false;
+      this.stripRuns.delete(track);
+      await this.samplePreview.loadTrackSample(track, url);
+      if (this.titleLoad.get(track) !== load) return false;
+      this.rebindDecks(track);
+      return true;
+    } finally {
+      this.titlesLoading -= 1;
+      // Ein Titel belegt dekodiert gut 20 MB je Minute: was auf keinem Kanal mehr liegt, wird frei.
+      if (this.titlesLoading === 0) this.musicBuffers.keepOnly(new Set([...Object.values(this.trackSampleUrl), ...this.parkedSampleUrl.values()]), (b) => (b.get()?.duration ?? 0) > 60);
+    }
   }
 
   private titlesLoading = 0;

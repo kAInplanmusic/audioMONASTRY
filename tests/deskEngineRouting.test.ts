@@ -191,3 +191,19 @@ describe('Hörprobe bleibt privat', () => {
     audioEngine.stopPreview();
   });
 });
+
+describe('Ruhe-Stummschaltung', () => {
+  it('schaltet laufende Titel nicht stumm, wenn das letzte Plugin ausgeht oder die Sitzung neu geladen wird', () => {
+    const set = vi.fn(), had = e.masterVolume;
+    e.masterVolume = { volume: { setTargetAtTime: set } };
+    audioEngine.setIdleSilence(true);
+    expect(set.mock.lastCall?.[0]).toBe(-Infinity);
+    audioEngine.setDeskRouting(['channel1'], ['channel1']);
+    expect(set.mock.lastCall?.[0]).toBeGreaterThan(-60);
+    audioEngine.setIdleSilence(true);
+    expect(set.mock.lastCall?.[0]).toBeGreaterThan(-60);
+    audioEngine.setDeskRouting([], []);
+    expect(set.mock.lastCall?.[0]).toBe(-Infinity);
+    e.masterVolume = had;
+  });
+});

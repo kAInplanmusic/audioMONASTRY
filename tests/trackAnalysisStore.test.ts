@@ -46,6 +46,8 @@ describe('G5 gespeicherte Analyse – Server-Prüfung', () => {
     expect(s.storeSet(trackAnalysisStoreKey('https://other/x.wav'), JSON.stringify(record()), 'u1')).toEqual({ ok: false, reason: 'invalid' });
     expect(s.storeSet(key, JSON.stringify({ ...record(), url: URL_A + 'x'.repeat(100_000) }), 'u1')).toEqual({ ok: false, reason: 'too-large' });
     expect(s.storeAll()[key]).toBeUndefined();
+    // So schickt es der Browser: Text noch einmal als JSON verpackt (studioStoreSync).
+    expect(s.storeSet(key, JSON.stringify(JSON.stringify(record())), 'u1')).toEqual({ ok: true });
   });
 });
 
