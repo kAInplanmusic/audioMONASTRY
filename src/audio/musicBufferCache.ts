@@ -13,6 +13,8 @@ export interface MusicBufferCacheDeps<TBuffer> {
 
 export class MusicBufferCache<TBuffer> {
   private readonly cache = new Map<string, TBuffer>();
+  /** Laufende Downloads: zwei Decks mit demselben Titel laden ihn nur einmal. */
+  private readonly loading = new Map<string, Promise<TBuffer>>();
 
   constructor(private readonly deps: MusicBufferCacheDeps<TBuffer>) {}
 
@@ -20,6 +22,14 @@ export class MusicBufferCache<TBuffer> {
   async get(url: string): Promise<TBuffer> {
     const cached = this.cache.get(url);
     if (cached) return cached;
+    const running = this.loading.get(url);
+    if (running) return running;
+    const job = this.load(url).finally(() => this.loading.delete(url));
+    this.loading.set(url, job);
+    return job;
+  }
+
+  private async load(url: string): Promise<TBuffer> {
     const buffer = await new Promise<TBuffer>((resolve, reject) => {
       this.deps.create(
         url,

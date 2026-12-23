@@ -27,6 +27,8 @@ interface PeopleState {
 
 let state: PeopleState = { me: '', people: [] };
 const listeners = new Set<() => void>();
+/** Letzter bekannter Name je Kennung: wer kurz die Verbindung verliert, heißt weiter so. */
+const lastNames = new Map<string, string>();
 
 function computePeople(me: string, others: readonly string[], slots: Readonly<Record<string, number>>, names: Readonly<Record<string, string>>): SessionPerson[] {
   const ids = Array.from(new Set([me, ...others].filter(Boolean))).sort();
@@ -57,6 +59,7 @@ export function setSessionPeople(me: string, others: readonly string[], slots: R
   const same = state.me === me
     && state.people.length === people.length
     && state.people.every((p, i) => p.userId === people[i].userId && p.no === people[i].no && p.name === people[i].name);
+  for (const p of people) lastNames.set(p.userId, p.name);
   if (same) return;
   state = { me, people };
   listeners.forEach((l) => l());
@@ -80,7 +83,7 @@ export function personLabel(userId: string | null | undefined, s: PeopleState = 
   if (!userId) return 'frei';
   if (userId === s.me) return 'du';
   const p = s.people.find((x) => x.userId === userId);
-  return p ? p.name : userId.replace(/^user-/, 'u');
+  return p ? p.name : lastNames.get(userId) ?? userId.replace(/^user-/, 'u');
 }
 
 export function personColor(userId: string | null | undefined, s: PeopleState = state): string {

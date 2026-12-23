@@ -130,11 +130,13 @@ let hintDismissed = false;
  * verweist auf die Home-Bildschirm-App (Manifest display: fullscreen).
  */
 let fullscreenBreaksCopy = false;
-/** DJ-Ansicht: zeichnet in echter Bildschirmbreite statt der verkleinerten Studio-Kopie (große Tasten am Handy). */
+/** Startseite und DJ-Ansicht: zeichnen in echter Bildschirmbreite statt der verkleinerten Studio-Kopie (große Tasten am Handy). */
+const nativeScreens = new Set<string>();
 let nativeViewport = false;
-export function setNativeViewport(on: boolean): void {
-  if (nativeViewport === on) return;
-  nativeViewport = on;
+export function setNativeViewport(screen: 'start' | 'dj', on: boolean): void {
+  if (on) nativeScreens.add(screen); else nativeScreens.delete(screen);
+  if (nativeViewport === nativeScreens.size > 0) return;
+  nativeViewport = nativeScreens.size > 0;
   if (hasWindow()) compute();
 }
 

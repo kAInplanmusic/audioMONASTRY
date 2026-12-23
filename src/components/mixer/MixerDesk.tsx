@@ -25,6 +25,8 @@
 import { deskChannelGain } from '../../core/mixer/deskChannel';
 import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { useDeviceLayout } from '../../hooks/useDeviceLayout';
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
@@ -315,6 +317,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const isOn = (id: string) => (modesRef.current[id] || 'OFF') !== 'OFF';
   useSyncExternalStore(subscribePluginSync, pluginSyncVersion, pluginSyncVersion);
 
+  const phone = useDeviceLayout().device === 'phone';
   const [isHolder, setIsHolder] = useState(() => webRTCManager.isMainOutOwner);
   const [playing, setPlaying] = useState(() => audioEngine.getIsPlaying());
   const [bpm, setBpmState] = useState(() => audioEngine.getBpm());
@@ -755,6 +758,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
             return { ...rest, ...tempoMapField(next) };
           })} />
         <button type="button" className="am-btn am-pri am-djopen" style={{ ['--c' as string]: 'var(--cue)' }} onClick={() => setDjOpen(true)} title="Zwei Decks im Vollbild: Wellenformen, Crossfader, Titelsuche">DJ-ANSICHT</button>
+        {phone && !djOpen && createPortal(<button type="button" className="am am-djphone" onClick={() => setDjOpen(true)}>▶ DJ-Ansicht öffnen</button>, document.body)}
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>

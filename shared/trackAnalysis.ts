@@ -90,7 +90,9 @@ export function validateTrackAnalysis(value: unknown, key?: string): StoredTrack
 export function validateTrackAnalysisEntry(key: string, json: string): boolean {
   if (json.length > TRACK_ANALYSIS_MAX_CHARS) return false;
   try {
-    return validateTrackAnalysis(JSON.parse(json), key) !== null;
+    // Der Studio-Speicher verpackt Text noch einmal als JSON; beide Formen sind derselbe Eintrag.
+    const outer: unknown = JSON.parse(json);
+    return validateTrackAnalysis(typeof outer === 'string' ? JSON.parse(outer) : outer, key) !== null;
   } catch {
     return false;
   }

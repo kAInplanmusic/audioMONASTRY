@@ -13,6 +13,7 @@
  * (scripts/route-dependency-graph.py --plan /api/generate-voice,/api/library,/api/stem,/api/webrtc-config).
  * Der Code wurde 1:1 verschoben; die Einrueckung ist die einzige Aenderung.
  */
+import { cachedLibrary, keepLibrary, libraryStamp } from '../libraryCache.ts';
 import { listLocalSamples } from '../localMediaStore.ts';
 import { rp5StemAvailable, RP5_STEM_MODEL } from '../stemSeparation.ts';
 import { supabaseServerKey, supabaseUrl } from '../../src/config/supabaseKeys';
@@ -309,6 +310,10 @@ export function registerMediaRoutes(app: Express): void {
         music: [],
       });
     }
+    res.setHeader('Cache-Control', 'no-store');
+    const kept = cachedLibrary();
+    if (kept) return res.json(kept);
+    const asOf = libraryStamp();
     try {
       const db = createClient(url, key, { auth: { persistSession: false } });
       const [samples, stored, local] = await Promise.all([
@@ -320,8 +325,9 @@ export function registerMediaRoutes(app: Express): void {
       const music = [...stored, ...local.filter((x) => x.type === 'music').map((x) => ({
         id: x.id, name: x.name, artist: String(x.parameters?.artist ?? '') || 'Unknown', url: x.url, bpm: null, duration_seconds: Number(x.parameters?.duration) || null,
       }))];
-      res.setHeader('Cache-Control', 'no-store');
-      return res.json({ ok: true, samples, music, counts: { samples: samples.length, music: music.length } });
+      const payload = { ok: true, samples, music, counts: { samples: samples.length, music: music.length } };
+      keepLibrary(payload, asOf);
+      return res.json(payload);
     } catch (e) {
       console.warn('[library] Lesen fehlgeschlagen:', (e as Error).message);
       return res.status(502).json({ ok: false, error: 'library-read-failed', samples: [], music: [] });

@@ -164,11 +164,12 @@ export async function processSampleUpload(
   }
 
   const kind = UPLOAD_KINDS.has(fields.kind) ? fields.kind : 'sample';
-  const name = (fields.name || input.filename.replace(/\.[^.]+$/, '')).trim() || 'Upload';
+  if (kind === 'music' && ext === 'mid') return { httpStatus: 415, body: { status: 'error', message: 'MIDI-Dateien enthalten keinen Ton und lassen sich nicht auflegen.' } };
+  const name = (fields.name || input.filename.replace(/\.[^.]+$/, '')).trim().slice(0, 200) || 'Upload';
   const tags = (fields.tags || '').split(',').map((t) => t.trim()).filter(Boolean);
   const bpm = Number(fields.bpm);
   const style = (fields.style || '').trim();
-  const artist = (fields.artist || '').trim();
+  const artist = (fields.artist || '').trim().slice(0, 200);
   const key = (fields.key || '').trim();
   const type = (fields.type || kind).trim();
 
@@ -185,7 +186,7 @@ export async function processSampleUpload(
   } catch { /* master-player optional */ }
 
   // --- Ablage: Audio nach R2, Metadaten nach Supabase ---
-  const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'audio';
+  const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'audio';
   const objectKey = `uploads/${kind === 'music' ? 'music' : `${kind}s`}/${Date.now()}-${safeName}.${ext || 'wav'}`;
   // Der Typ kommt aus der Endung, NICHT aus der Anfrage (Angriff 5).
   // Betreiber 2026-10-06: nichts auf den Geräten – ohne R2 legt der SERVER die

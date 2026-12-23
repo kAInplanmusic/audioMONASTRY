@@ -114,6 +114,7 @@ export interface StudioStoreEntry {
   updatedAt: number;
 }
 const MAX_STORE_KEY_CHARS = 128;
+const MAX_STORED_ANALYSES = 80;
 const MAX_STORE_VALUE_CHARS = 512 * 1024;
 const MAX_STORE_TOTAL_CHARS = 16 * 1024 * 1024;
 export type StudioStoreResult = { ok: true } | { ok: false; reason: 'invalid' | 'too-large' | 'full' };
@@ -470,6 +471,9 @@ export class AuthoritativeSession {
     if (isTrackAnalysisKey(key)) {
       if (value.length > TRACK_ANALYSIS_MAX_CHARS) return { ok: false, reason: 'too-large' };
       if (!validateTrackAnalysisEntry(key, value)) return { ok: false, reason: 'invalid' };
+      // Nur die zuletzt gespielten Titel: der ganze Speicher wird bei jeder Änderung gesichert.
+      const known = [...this.studioStore].filter(([k]) => k !== key && isTrackAnalysisKey(k)).sort((a, b) => a[1].updatedAt - b[1].updatedAt);
+      for (const [k] of known.slice(0, Math.max(0, known.length - MAX_STORED_ANALYSES + 1))) this.studioStore.delete(k);
     }
     let total = value.length;
     for (const [k, e] of this.studioStore) if (k !== key) total += e.value.length;

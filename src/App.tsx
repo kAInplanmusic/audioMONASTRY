@@ -44,7 +44,7 @@ import { useSamples } from './context/SampleContext';
 import { SettingsDialog } from './components/SettingsDialog';
 import { OutputsPanel } from './components/OutputsPanel';
 import { Gauge } from 'lucide-react';
-import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstallHint } from './hooks/useDeviceLayout';
+import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstallHint, setNativeViewport } from './hooks/useDeviceLayout';
 import { flushPluginSettings, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
 import { subscribePluginSettings } from './utils/pluginSettingsEvents';
 import { parseSharedClock, SHARED_CLOCK_SECTION } from './core/audio/live/sharedTransportClock';
@@ -132,6 +132,8 @@ function AppComponent() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [bpm, setBpm] = useState(128);
   const [isStarted, setIsStarted] = useState(false);
+  // Die Startseite ist am Handy in echter Größe lesbar; erst das Studio ist die verkleinerte Kopie.
+  useEffect(() => { setNativeViewport('start', !isStarted); return () => setNativeViewport('start', false); }, [isStarted]);
   useBackendMainAdapters(isStarted, moduleStates, pluginLocks);
   useMonitorSendEffect(isStarted, moduleStates, pluginLocks);
   useMonitorMasterLimiter(isStarted, moduleStates, pluginLocks);

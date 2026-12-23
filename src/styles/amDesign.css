@@ -704,7 +704,7 @@
 .am-toasts{position:fixed;right:16px;bottom:16px;z-index:72;display:grid;gap:6px;max-width:min(420px,calc(100vw - 32px))}
 .am-toast{margin:0;padding:10px 14px;background:var(--pn3);border:1px solid var(--cue);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.6);color:var(--tx);font-size:13px}
 .am-toast-error{border-color:var(--hot);background:#2a0f18;color:#ffd5d5}
-.am-toast-mode{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:72;max-width:min(560px,calc(100vw - 32px))}
+.am-toast-mode{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:72;max-width:min(560px,calc(100vw - 32px))}
 
 /* ---- Größere Bedienflächen (Betreiber 2026-12-21): eine Kopie für PC, Tablet und Handy ---- */
 .am-sh{min-height:56px;padding:7px 12px}
@@ -736,13 +736,13 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .am-wave{display:block;width:100%;background:#04070d;border-radius:4px}
 .am-screen canvas.am-wave-all{height:22px;cursor:pointer}
 .am-padtransport{display:flex;gap:12px;justify-content:center}
-.dj-view{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;gap:6px;background:#070a11;color:var(--tx);font:500 13px var(--f-disp);outline:0;overflow:hidden;
+.dj-view{--th:36px;position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;gap:6px;background:#070a11;color:var(--tx);font:500 13px var(--f-disp);outline:0;overflow:hidden;
   padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
 .dj-view button{border-radius:7px;background:#151a24;border:1px solid #2b3548;color:var(--tx);font:700 12px var(--f-disp);min-width:0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .dj-view button:disabled{opacity:.38}
 .dj-view button:focus-visible,.dj-view input:focus-visible{outline:2px solid #fff;outline-offset:1px}
 .dj-top{display:flex;align-items:center;gap:8px}
-.dj-top button{height:36px;padding:0 11px;flex:none}
+.dj-top button{height:var(--th);padding:0 11px;flex:none}
 .dj-who{flex:1;min-width:0;text-align:center;color:var(--dm);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dj-view .dj-stop{border-color:var(--hot);color:#ff8d8d}
 .dj-waves{display:flex;flex-direction:column;gap:2px;flex:none}
@@ -766,12 +766,12 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .dj-view .dj-play{border-color:var(--ok);color:var(--ok);font-size:20px}
 .dj-view .dj-play.am-on{background:var(--ok);color:#04130a}
 .dj-view .dj-sync{border-color:var(--cue);color:var(--cue)}
-.dj-pitch{display:grid;grid-template-columns:36px minmax(0,1fr) 36px auto;gap:5px;align-items:center}
-.dj-pitch button{height:36px;font-size:17px;padding:0}
-.dj-pitch input{width:100%;min-width:0;height:32px;accent-color:var(--dc)}
+.dj-pitch{display:grid;grid-template-columns:var(--th) minmax(0,1fr) var(--th) auto;gap:5px;align-items:center}
+.dj-pitch button{height:var(--th);font-size:17px;padding:0}
+.dj-pitch input{width:100%;min-width:0;height:var(--th);accent-color:var(--dc)}
 .dj-view .dj-pct{font:600 11px var(--f-mono);padding:0 6px}
 .dj-view .am-hotcues{gap:4px}
-.dj-view .am-hotcues button{height:36px;font-size:12px;color:var(--tx);padding:0}
+.dj-view .am-hotcues button{height:var(--th);font-size:12px;color:var(--tx);padding:0}
 .dj-view .am-hotcues button.am-on{color:#04070d}
 .dj-view .dj-loops{grid-template-columns:repeat(5,1fr);--hc:var(--ok)}
 .dj-eq{display:grid;grid-template-columns:repeat(4,1fr);justify-items:center}
@@ -791,6 +791,23 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .dj-bpm{font:600 12px var(--f-mono);color:var(--dm);text-align:right}
 .dj-lib li.dj-none button{width:100%}
 .dj-lib li.dj-none{display:block;padding:14px;color:var(--dm)}
+.dj-view .am-kn b{font-size:12px}.dj-view .am-kn i{font-size:11px}
+/* Finger statt Maus: Tasten und Regler groß genug zum Treffen */
+@media (pointer:coarse){
+  .dj-view{--th:44px}
+  .dj-view .am-kn.am-s{width:56px}.dj-view .am-kn.am-s svg{width:44px;height:44px}
+  .dj-mid{grid-template-columns:minmax(0,1fr) 44px}.dj-vol{width:44px}.dj-vol .am-fd{width:44px}
+  .dj-vol .am-fd .am-fdt{left:20px}.dj-vol .am-fd .am-fdk{left:2px;width:40px;height:24px;bottom:calc(var(--n,0) * (100% - 24px))}.dj-vol .am-fd .am-fdk::after{top:11px}
+  .dj-xf .am-fh::before{content:"";position:absolute;inset:-6px 0}
+  .dj-view .dj-lib li button,.dj-view .dj-libbar button,.dj-view .dj-libbar input{height:44px}
+}
+/* Tablet: Decks flacher, damit die Titelliste immer zu sehen ist */
+@media (max-height:900px) and (min-width:641px){
+  .dj-view{overflow-y:auto}
+  .dj-waves canvas{height:46px!important}
+  .dj-mid .am-jog.am-jog-s{max-width:112px}.dj-vol{height:112px}
+  .dj-lib{flex:1 0 190px}
+}
 /* Handy hochkant: alles Wichtige ohne Zoomen, der Rest scrollt mit der Titelliste */
 @media (max-width:640px){
   .dj-view{overflow-y:auto}
@@ -811,13 +828,17 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 @media (max-height:520px) and (min-width:641px){
   .dj-view{overflow-y:auto}
   .dj-waves canvas{height:38px!important}
-  .dj-mid{display:contents}.dj-deck .am-jog{display:none}.dj-vol{display:none}
+  .dj-mid{display:contents}.dj-deck .am-jog{display:none}
+  .dj-deck{position:relative;padding-right:56px}.dj-vol{position:absolute;right:6px;top:52px;bottom:8px;height:auto;max-height:190px}
   .dj-main button{height:46px}
   .dj-xf{position:sticky;bottom:-6px;z-index:2;background:#070a11}
   .dj-lib{flex:none;height:80vh}
 }
 
 /* ---- Titelliste am Pult, Hochladen und Ziehen (Betreiber 2026-12-23) ---- */
+/* Handy: das Studio ist eine verkleinerte Kopie, dieser Knopf bleibt fingergroß */
+.am.am-djphone{position:fixed;top:auto;min-height:0;left:4vw;right:4vw;bottom:4vw;z-index:64;height:15vw;border-radius:3vw;border:.5vw solid var(--cue);background:#0b1a24;color:var(--tx);font:700 5vw var(--f-disp);box-shadow:0 2vw 6vw rgba(0,0,0,.7)}
+@media (orientation:landscape){.am.am-djphone{left:auto;right:2vw;bottom:2vw;width:34vw;height:7vw;font-size:2.4vw;border-radius:1.5vw;border-width:.25vw}}
 .am-dropover{outline:3px dashed var(--ok,#3ddc84)!important;outline-offset:-2px;background-color:rgba(61,220,132,.14)!important}
 .am-dragghost{position:fixed;left:0;top:0;z-index:90;pointer-events:none;max-width:280px;padding:9px 13px;border-radius:9px;background:#3ddc84;color:#04130a;font:700 14px system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.6)}
 .am-dragging,.am-dragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}

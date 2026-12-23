@@ -150,6 +150,8 @@ export interface RealtimeDeps {
   addServerAudit: (userId: string, role: string, action: string, ok: boolean, target?: string) => void;
   resolveSessionMainOutUserId: () => string;
   pluginLockTtlMs: number;
+  /** So lange behält ein Halter nach einem Verbindungsabriss seine Plugins (Standard 25 s, 0 = sofort frei). */
+  reconnectGraceMs?: number;
   studioTokenMissing: boolean;
   studioAuthOpen: boolean;
   studioAccessToken: string;
@@ -214,6 +216,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     addServerAudit,
     resolveSessionMainOutUserId,
     pluginLockTtlMs,
+    reconnectGraceMs = 25_000,
     studioTokenMissing,
     studioAuthOpen,
     studioAccessToken,
@@ -432,6 +435,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     // per pattern-request, bevor sie ihn ändern oder Main damit spielen.
     let lastCapturePattern: CapturePatternStateMessage | null = null;
 
+    /** Halter mit gerade abgerissener Verbindung → Ablauf ihrer Nachfrist. */
+    const reconnecting = new Map<string, ReturnType<typeof setTimeout>>();
     io.on('connection', (socket: any) => {
       // F8-Fix: EIN Ort für die Liveness je Socket. Den Idle-Timer PRO Verbindung
       // gibt es nicht mehr — der Sweep trennt idle Sockets zentral (und räumt
@@ -628,6 +633,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
 
         socket.data.sessionUserId = userId;
         socket.data.sessionRoom = SESSION_ROOM_ID;
+        clearTimeout(reconnecting.get(userId));
+        reconnecting.delete(userId);
         // Die serverautoritative Kennung (sub-Claim) sofort an den Client: jede
         // Halterpruefung im Browser vergleicht mit seiner eigenen Kennung. Ohne
         // diese Meldung hielt der Browser seine eigenen Plugins fuer fremd
@@ -697,6 +704,14 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         socket.to(room).emit('peer-joined', { roomId: SESSION_ROOM_ID, socketId: socket.id, userId });
         broadcastSessionMembers(room);
         notifyPresence(sessionMembers(room, '').length);
+        // Leeres Studio: hier läuft nichts mehr, was eine Nachfrist schützt (z. B. PC zu, am Handy weiter).
+        if (sessionMembers(room, socket.id).length === 0) {
+          for (const [gone, timer] of [...reconnecting]) {
+            clearTimeout(timer);
+            reconnecting.delete(gone);
+            await endEditor(SESSION_ROOM_ID, gone).catch((e) => warn('[signaling] Locks nach Trennung nicht freigegeben:', (e as Error).message));
+          }
+        }
         void ensureMixerHolder(room).catch((e) => warn('[signaling] mixerMONK-Halter nicht vergeben:', (e as Error).message));
         broadcastEndpoints(room);
       });
@@ -809,7 +824,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       // Lease ab), geht er an das am laengsten anwesende Mitglied. Die Raumliste
       // ist in Beitrittsreihenfolge (Socket.IO-Set), aeltester zuerst.
       const ensureMixerHolder = async (room: string, excludeSocketId = ''): Promise<void> => {
-        const memberIds = sessionMembers(room, excludeSocketId).map((m) => m.userId);
+        // Wer nur kurz weg ist, bleibt Halter (steht hinten: neu bekommt den Mixer ein Anwesender).
+        const memberIds = [...sessionMembers(room, excludeSocketId).map((m) => m.userId), ...reconnecting.keys()];
         // P1-007: mit REDIS_URL vergibt der geteilte Store den Halter; ohne
         // bleibt es bei der Session im eigenen Prozess (unveraendert).
         const assigned = await sessionRuntime.ensureLockHolder('mixer', memberIds);
@@ -824,6 +840,16 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           reason: 'auto-holder',
         });
         broadcastMainOutOwner(room);
+      };
+      /** Endgültig weg: Übernahmen zurück, Locks frei, Mixer neu vergeben. */
+      const endEditor = async (roomId: string, userId: string): Promise<void> => {
+        try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
+        const released = await sessionRuntime.releaseUserLocks(userId);
+        for (const pluginId of released) io.to(`session:${roomId}`).emit('plugin-unlock', { pluginId, userId, reason: 'disconnect' });
+        sessionRuntime.persist();
+        if (!released.includes('mixer')) return;
+        broadcastMainOutOwner(`session:${roomId}`);
+        await ensureMixerHolder(`session:${roomId}`);
       };
       socket.on('plugin-unlock', async (data: any) => {
         markSocketActivity();
@@ -1427,7 +1453,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
       });
 
-      socket.on('disconnect', async () => {
+      socket.on('disconnect', async (reason: string) => {
         const roomId = socket.data?.sessionRoom;
         if (!roomId) return;
         endpointReports.delete(socket.id);
@@ -1435,6 +1461,23 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const userId = String(socket.data?.sessionUserId ?? '');
         // R17: a disconnect ends DJ claims – pending asks are void and taken plugins
         // go back to their original holder (or become free).
+        // Abgerissene Verbindung (WLAN-Aussetzer, App-Wechsel am iPhone): kurz warten, sonst verliert der DJ den
+        // Mixer mitten im Set. Wer selbst geht (Abmelden, Tab bewusst getrennt), gibt sofort frei.
+        const lost = !/namespace disconnect/.test(String(reason)) && !isListenerMode(normalizeSessionMode(socket.data?.sessionMode))
+          && reconnectGraceMs > 0 && sessionRuntime.session.userHoldsAnyLock(userId);
+        if (lost) {
+          socket.to(`session:${roomId}`).emit('peer-left', { roomId, socketId: socket.id, userId });
+          broadcastSessionMembers(`session:${roomId}`);
+          notifyPresence(sessionMembers(`session:${roomId}`, socket.id).length);
+          clearTimeout(reconnecting.get(userId));
+          reconnecting.set(userId, setTimeout(() => {
+            reconnecting.delete(userId);
+            if (sessionMembers(`session:${roomId}`, '').some((m) => m.userId === userId)) return;
+            void endEditor(roomId, userId).catch((e) => warn('[signaling] Locks nach Trennung nicht freigegeben:', (e as Error).message));
+          }, reconnectGraceMs));
+          reconnecting.get(userId)?.unref?.();
+          return;
+        }
         try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
         // K-5: Locks des getrennten Users sofort freigeben und verteilen.
         // A passive output using the same client-supplied ID must never

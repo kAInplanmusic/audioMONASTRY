@@ -21,6 +21,7 @@ import path from 'node:path';
 import express from 'express';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { cachedLibrary, dropLibraryCache, keepLibrary, libraryStamp } from '../server/libraryCache';
 
 /** Steuerung des Supabase-Stubs (wird von den vi.mock-Factories gelesen). */
 const stub = {
@@ -76,7 +77,7 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-beforeEach(() => {
+beforeEach(() => { dropLibraryCache();
   stub.url = 'https://stub.supabase.co';
   stub.key = 'service-role-stub-key';
   stub.failTable = '';
@@ -164,5 +165,18 @@ describe('statische Zusicherung: kein anon-PostgREST-Leser mehr im Browser', () 
     expect(migration).toContain('for select to anon using (is_public = true)');
     // Die alte Freigabe darf im ausgefuehrten SQL nirgends wieder auftauchen.
     expect(migration).not.toMatch(/to anon using \(true\)/);
+  });
+});
+
+describe('Zwischenspeicher der Bibliothek', () => {
+  it('liefert bis zum Ablauf, wird geleert und nimmt keine überholte Antwort an', () => {
+    dropLibraryCache();
+    keepLibrary({ n: 1 }, libraryStamp(), 0);
+    expect(cachedLibrary(1000)).toEqual({ n: 1 });
+    expect(cachedLibrary(10 * 60_000)).toBeNull();
+    const before = libraryStamp();
+    dropLibraryCache(); // ein Upload, während noch gelesen wird
+    keepLibrary({ n: 1 }, before, 0);
+    expect(cachedLibrary(1000)).toBeNull();
   });
 });
