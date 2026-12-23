@@ -1,4 +1,5 @@
 import { setAudioSession } from '../core/platform/audioSession';
+import { keepAwake, wakeAudio } from '../core/platform/audioWake';
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { startRenderLoadProbe, type RenderLoadContext } from '../core/audio/renderLoadProbe';
 import type { StemCaptureData } from '../core/capture/stemCaptureRing';
@@ -840,6 +841,7 @@ class AudioEngine {
     // in `src/core/audio/live/contextRecovery.ts` und ist dort getestet; hier
     // steht nur der Effekt.
     try {
+      keepAwake(this.ctx);
       this.ctx.onstatechange = () => {
         const state = this.ctx?.state;
         const action = decideContextRecovery(state, this.isPlaying, this.wasPlayingBeforeSuspend);
@@ -2365,6 +2367,7 @@ class AudioEngine {
   public async play() {
     // MAIN-Schutz: Transport startet nur beim mixerMONK-Halter.
     if (!this.monitor.isMainHolderActive()) return;
+    wakeAudio();
     const request = ++this.playRequest;
     this.idleDetector.activity(); // AM-E6-5: Play beendet Idle-Suspend
     // Phase 9: V2-Transport läuft über den sample-genauen AudioWorklet-
