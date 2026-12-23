@@ -164,6 +164,48 @@ export function detectTempo(
 }
 
 /**
+ * Feinbestimmung des Tempos über die ganze Datei. `detectTempo` kennt nur ganze
+ * Autokorrelations-Schritte (126 → 125,0 BPM bei 48 kHz); zwei gesyncte Titel liefen
+ * damit auseinander. Hier entscheidet die Phase aller Schläge: gesucht wird im
+ * Rasterfehler um `bpm` die Schlagfrequenz mit der größten Fourier-Summe der
+ * Onset-Envelope, danach verfeinern die Oberwellen (2., 4.) die Lage.
+ */
+export function refineTempo(onset: Float32Array, frameRate: number, bpm: number): number {
+  const duration = onset.length / frameRate;
+  if (!(bpm > 0) || !(duration >= 8)) return bpm;
+  const energy = (freq: number): number => {
+    const w = (2 * Math.PI * freq) / frameRate;
+    let re = 0, im = 0;
+    for (let i = 0; i < onset.length; i++) {
+      if (onset[i] === 0) continue;
+      re += onset[i] * Math.cos(w * i);
+      im += onset[i] * Math.sin(w * i);
+    }
+    return Math.hypot(re, im);
+  };
+  const best = (center: number, half: number, step: number, score: (f: number) => number): number => {
+    const n = Math.max(1, Math.ceil(half / step));
+    let at = 0, top = -1;
+    const values: number[] = [];
+    for (let k = -n; k <= n; k++) {
+      const v = score(center + k * step);
+      values.push(v);
+      if (v > top) { top = v; at = k; }
+    }
+    // Scheitel zwischen den Stützstellen; am Rand gibt es keinen.
+    const a = values[at + n - 1], b = values[at + n], c = values[at + n + 1];
+    const curve = a === undefined || c === undefined ? 0 : a - 2 * b + c;
+    return center + (at + (curve < 0 ? (0.5 * (a - c)) / curve : 0)) * step;
+  };
+  const f0 = bpm / 60;
+  // Rasterfehler: ein halber Schritt um den gefundenen Lag, etwas Reserve.
+  const half = (0.6 * f0 * f0) / frameRate;
+  const coarse = best(f0, half, 1 / (6 * duration), energy);
+  const fine = best(coarse, 1 / (8 * duration), 1 / (64 * duration), (f) => energy(f) + energy(2 * f) + energy(4 * f));
+  return Math.abs(fine - f0) <= half * 1.2 ? fine * 60 : bpm;
+}
+
+/**
  * Beat-Phase: der Offset (in Frames), an dem die Summe der Onset-Energie über
  * das Beat-Raster maximal ist. Liefert den ersten Beat in Samples (mod Beat-
  * Länge). Die STFT-Zentrierung (`+ frameSize/2`) wird herausgerechnet, damit der
@@ -219,7 +261,8 @@ export function analyzeBeatGrid(
   const flux = computeSpectralFlux(buffer, sampleRate, frameSize, hopSize);
   const onset = onsetEnvelope(flux);
   const frameRate = sampleRate / hopSize;
-  const tempo = detectTempo(onset, frameRate);
+  const rough = detectTempo(onset, frameRate);
+  const tempo = { ...rough, bpm: refineTempo(onset, frameRate, rough.bpm) };
   // Phase nur auf den ersten 4 s schätzen – so akkumuliert ein kleiner
   // BPM-Fehler nicht über die ganze Datei und der Offset bleibt stabil.
   const limit = Math.min(onset.length, Math.round(4 * frameRate));

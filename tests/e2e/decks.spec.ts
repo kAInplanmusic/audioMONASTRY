@@ -210,8 +210,8 @@ test('E2/E3: Tempo-Fader stellt nur sein Deck; SYNC folgt dem Master-Deck, Maste
   expect(a?.rate ?? 0, 'Deck L klingt 4 % schneller').toBeGreaterThan(1.03);
   expect(a?.rate ?? 9).toBeLessThan(1.05);
   expect(Math.abs((b?.rate ?? 0) - 1), 'Deck R unverändert').toBeLessThan(0.003);
-  expect(await deckBpm(page, 'L')).toBeCloseTo(A.bpm * 1.04, 0);
-  expect(await deckBpm(page, 'R')).toBeCloseTo(B.bpm, 0);
+  expect(await deckBpm(page, 'L')).toBeCloseTo(A.bpm * 1.04, 1);
+  expect(await deckBpm(page, 'R')).toBeCloseTo(B.bpm, 1);
   await expect(deck(page, 'L').getByText('+4.0%')).toBeVisible();
   await expect(project).toHaveText(projectBpm);
 
@@ -220,7 +220,7 @@ test('E2/E3: Tempo-Fader stellt nur sein Deck; SYNC folgt dem Master-Deck, Maste
   await deck(page, 'R').getByRole('button', { name: 'SYNC', exact: true }).click();
   await settle(page);
   const target = await deckBpm(page, 'L');
-  expect(Math.abs(await deckBpm(page, 'R') - target), 'R übernimmt die BPM von L').toBeLessThan(0.3);
+  expect(Math.abs(await deckBpm(page, 'R') - target), 'R übernimmt die BPM von L').toBeLessThan(0.11);
   expect(Math.abs(((await heard(page, B))?.rate ?? 0) - target / B.bpm), 'und klingt auch so').toBeLessThan(0.004);
   await expect(project).toHaveText(projectBpm);
 
