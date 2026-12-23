@@ -21,9 +21,12 @@
  * Jede Anmeldung bekommt eine eigene zufällige Kennung (`sub`). Der Server
  * nutzt sie als Nutzeridentität der Signalisierung (DB-003). So bleiben vier
  * Browser vier getrennte Nutzer, obwohl alle denselben Zugang eintippen.
+ * Der Name dazu ist nur Anzeige; er liegt in einem eigenen, lesbaren Cookie und
+ * füllt das Feld beim nächsten Mal vor.
  */
 import { randomBytes } from 'node:crypto';
 import express from 'express';
+import { STUDIO_NAME_COOKIE, cleanStudioName, studioNameFromCookies } from '../src/core/session/studioName';
 import type { Express, Request, Response, NextFunction, RequestHandler } from 'express';
 
 export interface StudioLoginDeps {
@@ -77,10 +80,11 @@ export function isGuardedPageRequest(req: Pick<Request, 'method' | 'path' | 'hea
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
-export function renderLoginPage(opts: { next: string; error?: string; legalLinks?: boolean }): string {
+export function renderLoginPage(opts: { next: string; error?: string; legalLinks?: boolean; name?: string }): string {
   const error = opts.error
     ? `<p class="err" role="alert">${escapeHtml(opts.error)}</p>`
     : '';
+  const name = cleanStudioName(opts.name);
   return `<!doctype html>
 <html lang="de"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -92,6 +96,7 @@ main{width:min(92vw,380px);padding:32px;border:1px solid #2a2836;border-radius:1
 h1{margin:0 0 4px;font-size:22px;letter-spacing:.08em}
 p.sub{margin:0 0 24px;color:#9a97ab;font-size:13px}
 label{display:block;font-size:13px;color:#b9b6c8;margin-bottom:6px}
+#name{margin-bottom:16px}
 input{box-sizing:border-box;width:100%;padding:12px;border-radius:8px;border:1px solid #3a3848;background:#15141d;color:#fff;font-size:16px}
 button{margin-top:16px;width:100%;padding:12px;border:0;border-radius:8px;background:#7c5cff;color:#fff;font-size:16px;font-weight:600;cursor:pointer}
 .err{color:#ff7a7a;font-size:14px}
@@ -104,8 +109,10 @@ footer a{color:#9a97ab}
 ${error}
 <form method="post" action="/login">
 <input type="hidden" name="next" value="${escapeHtml(opts.next)}">
+<label for="name">Dein Name (sehen die anderen)</label>
+<input id="name" name="name" type="text" maxlength="24" autocomplete="username" autocapitalize="words" spellcheck="false" value="${escapeHtml(name)}" required${name ? '' : ' autofocus'}>
 <label for="token">Studio-Zugang</label>
-<input id="token" name="token" type="password" autocomplete="current-password" required autofocus>
+<input id="token" name="token" type="password" autocomplete="current-password" required${name ? ' autofocus' : ''}>
 <button type="submit">Anmelden</button>
 </form>
 ${opts.legalLinks === false ? '' : '<footer><a href="/impressum">Impressum</a> · <a href="/datenschutz">Datenschutz</a></footer>'}
@@ -114,6 +121,11 @@ ${opts.legalLinks === false ? '' : '<footer><a href="/impressum">Impressum</a> �
 
 function cookieHeader(value: string, maxAgeS: number, secure: boolean): string {
   return `studio=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? '; Secure' : ''}`;
+}
+
+/** Bewusst ohne HttpOnly: Der Browser braucht den Namen als Schlüssel der persönlichen Einstellungen. */
+function nameCookieHeader(name: string, secure: boolean): string {
+  return `${STUDIO_NAME_COOKIE}=${encodeURIComponent(name)}; Path=/; SameSite=Lax; Max-Age=31536000${secure ? '; Secure' : ''}`;
 }
 
 /**
@@ -141,11 +153,11 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
     if (failures.size > 10_000) failures.clear();
   };
 
-  const sendPage = (res: Response, status: number, next: string, error?: string): void => {
+  const sendPage = (res: Response, status: number, next: string, name: string, error?: string): void => {
     res.status(status);
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
-    res.send(renderLoginPage({ next, error, legalLinks: deps.legalLinks }));
+    res.send(renderLoginPage({ next, error, name, legalLinks: deps.legalLinks }));
   };
 
   app.get('/login', async (req, res) => {
@@ -154,7 +166,7 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
       res.redirect(303, next);
       return;
     }
-    sendPage(res, 200, next);
+    sendPage(res, 200, next, studioNameFromCookies(req.headers.cookie));
   });
 
   app.post('/login', express.urlencoded({ extended: false, limit: '4kb' }), async (req, res) => {
@@ -163,16 +175,17 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
       res.redirect(303, next);
       return;
     }
+    const name = cleanStudioName(req.body?.name);
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? 'unknown');
     if (blocked(ip)) {
       res.setHeader('Retry-After', String(Math.ceil(FAILURE_WINDOW_MS / 1000)));
-      sendPage(res, 429, next, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.');
+      sendPage(res, 429, next, name, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.');
       return;
     }
     const candidate = String(req.body?.token ?? '').trim();
     if (!candidate || !deps.checkAccessToken(candidate)) {
       noteFailure(ip);
-      sendPage(res, 401, next, 'Der Studio-Zugang stimmt nicht.');
+      sendPage(res, 401, next, name, 'Der Studio-Zugang stimmt nicht.');
       return;
     }
     failures.delete(ip);
@@ -180,10 +193,12 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
     if (!session) {
       // Ohne SESSION_SECRET kein kurzlebiges Token. Den Master-Token ins Cookie
       // zu legen, wäre der alte Befund F-1 (dauerhafter Zugang im Browser).
-      sendPage(res, 503, next, 'Der Server ist nicht vollständig eingerichtet (SESSION_SECRET fehlt).');
+      sendPage(res, 503, next, name, 'Der Server ist nicht vollständig eingerichtet (SESSION_SECRET fehlt).');
       return;
     }
-    res.setHeader('Set-Cookie', cookieHeader(session, ttlS, deps.secureCookie));
+    const cookies = [cookieHeader(session, ttlS, deps.secureCookie)];
+    if (name) cookies.push(nameCookieHeader(name, deps.secureCookie));
+    res.setHeader('Set-Cookie', cookies);
     res.setHeader('Cache-Control', 'no-store');
     res.redirect(303, next);
   });

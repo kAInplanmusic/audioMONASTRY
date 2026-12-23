@@ -1,3 +1,4 @@
+import { personLabel, useSessionPeople } from '../core/session/sessionPeople';
 import React, { useState } from 'react';
 import { Link2, MonitorSpeaker, Monitor, Radio, UserRound } from 'lucide-react';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -58,6 +59,7 @@ export const OutputsPanel: React.FC = () => {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<string>('');
   const { slots } = useSessionEndpoints();
+  const people = useSessionPeople();
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const me = webRTCManager.userId;
   const usersOn = slots.users.filter(Boolean).length;
@@ -113,7 +115,7 @@ export const OutputsPanel: React.FC = () => {
                 </span>
                 <UserRound className={`w-3.5 h-3.5 shrink-0 ${u ? 'text-neutral-300' : 'text-neutral-700'}`} aria-hidden="true" />
                 <span className="text-[10px] font-mono text-neutral-200 w-14 truncate">
-                  {u ? (u.userId === me ? 'du' : u.userId.replace(/^user-/, 'u')) : '—'}
+                  {u ? (u.userId === me ? 'du' : personLabel(u.userId, people)) : '—'}
                 </span>
                 <span className={`flex-1 min-w-0 truncate text-[10px] ${u ? 'text-neutral-300' : 'text-neutral-600'}`}>{endpointLabel(u)}</span>
               </li>

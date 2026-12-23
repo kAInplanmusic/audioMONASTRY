@@ -1,3 +1,4 @@
+import { storageGetJson, storageSetJson } from '../utils/storage';
 import React, { useCallback, useEffect, useState } from 'react';
 import { AM_MODULE, AM_PATH, AmMark, AmMeter, AmSvg, amColor } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
@@ -10,6 +11,12 @@ import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDra
 import { UndoRedoControls } from './UndoRedoControls';
 import { beginPluginGesture, endPluginGesture } from '../utils/pluginSettings';
 import { CaptureAutomationControls } from './CaptureAutomationControls';
+
+const VIEW_KEY = 'audiomonastry_view';
+function readFolded(): string[] {
+  const folded = storageGetJson<{ folded?: unknown }>(VIEW_KEY)?.folded;
+  return Array.isArray(folded) ? folded.filter((x): x is string => typeof x === 'string') : [];
+}
 
 interface RackRowProps {
   id: string;
@@ -113,7 +120,14 @@ export const RackRow = React.memo(function RackRow({
   children,
 }: RackRowProps) {
   // Aufklapp-Pfeil: nur die eigene Ansicht (andere sehen fremde Plugins ohnehin eingeklappt).
-  const [expanded, setExpanded] = useState(true);
+  // Persönliche Einstellung: bleibt je Anmeldename im Browser.
+  const [expanded, setExpanded] = useState(() => !readFolded().includes(id));
+  const toggleExpanded = () => {
+    const next = !expanded;
+    setExpanded(next);
+    const others = readFolded().filter((x) => x !== id);
+    storageSetJson(VIEW_KEY, { folded: next ? others : [...others, id] });
+  };
   // STORE-P1-001: nach einem Preset-Import die Bedienfläche neu einhängen, damit
   // sie den importierten Session-Stand (readPluginSettings) als Einstieg liest.
   const [presetRev, setPresetRev] = useState(0);
@@ -226,7 +240,7 @@ export const RackRow = React.memo(function RackRow({
         <button
           type="button"
           className={`am-fold ${showPanel ? 'am-open' : ''}`}
-          onClick={() => setExpanded((v) => !v)}
+          onClick={toggleExpanded}
           disabled={!panelOpen}
           aria-expanded={showPanel}
           aria-label={`${name} ${showPanel ? 'zuklappen' : 'aufklappen'}`}

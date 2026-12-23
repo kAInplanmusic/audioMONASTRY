@@ -21,7 +21,7 @@ import {
 } from '../core/transport/connectionRecovery';
 
 type SessionPeer = { socketId: string; userId: string };
-type SessionInfo = { members: SessionPeer[]; full: boolean; joined: boolean; slots?: Record<string, number> };
+type SessionInfo = { members: SessionPeer[]; full: boolean; joined: boolean; slots?: Record<string, number>; names?: Record<string, string> };
 // T-0009/AD-N3 (Tropfen 1): Socket.io-Session-Payloads typisiert (statt `any`).
 // Server-Quelle: server.ts join-session/peer-joined/peer-left/session-full-Handler.
 type SessionMembersPayload = {
@@ -29,6 +29,8 @@ type SessionMembersPayload = {
   mainOutUserId?: string;
   /** Fester Platz 1..4 je Nutzer (Nummer/Farbe), vom Server vergeben. */
   slots?: Record<string, number>;
+  /** Name aus der Anmeldung je Nutzer (nur Anzeige). */
+  names?: Record<string, string>;
   max?: number;
 };
 type PeerJoinedPayload = {
@@ -527,6 +529,7 @@ class WebRTCManager {
    */
   private lastSessionInfo: SessionInfo | null = null;
   private sessionSlots: Record<string, number> = {};
+  private sessionNames: Record<string, string> = {};
   private onSessionUpdateCallback: (info: SessionInfo) => void = () => {};
 
   set onSessionUpdate(cb: (info: SessionInfo) => void) {
@@ -544,6 +547,7 @@ class WebRTCManager {
       full: this.sessionFull,
       joined: this.sessionJoined,
       slots: this.sessionSlots,
+      names: this.sessionNames,
     };
     this.lastSessionInfo = info;
     this.onSessionUpdateCallback({ ...info, members: [...info.members] });
@@ -583,6 +587,7 @@ class WebRTCManager {
       // Main-Out-Owner (mixerMONK-Lock-Owner) ist für Listener relevant.
       if (typeof data?.mainOutUserId === 'string') this.mainOutUserId = data.mainOutUserId;
       if (data?.slots && typeof data.slots === 'object') this.sessionSlots = data.slots;
+      this.sessionNames = data?.names && typeof data.names === 'object' ? data.names : {};
       this.peerConnections.forEach((pc, id) => this.addMainTracksToPeer(pc, id));
       this.emitSessionUpdate();
       if (isListenerMode(this.sessionMode())) {

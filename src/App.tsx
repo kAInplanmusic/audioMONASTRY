@@ -423,7 +423,7 @@ function AppComponent() {
     webRTCManager.onSessionUpdate = info => {
       setSessionMembers(info.members.length);
       setSessionPeers(info.members.map(m => ({socketId:m.socketId,userId:m.userId})));
-      setSessionPeople(webRTCManager.userId, info.members.map(m => m.userId), info.slots);
+      setSessionPeople(webRTCManager.userId, info.members.map(m => m.userId), info.slots, info.names);
       setSessionFull(info.full);
     };
     return () => { webRTCManager.onSessionUpdate = () => {}; };
@@ -832,7 +832,7 @@ function AppComponent() {
                     key={k}
                     className={`am-uav ${p ? '' : 'am-away'}`}
                     style={{ ['--u' as string]: p?.color ?? '#445a82' }}
-                    title={p ? `Nutzer ${p.no}${p.me ? ' · du' : ''}` : 'Platz frei'}
+                    title={p ? `${p.name}${p.me ? ' · du' : ''}` : 'Platz frei'}
                   >
                     {p ? p.no : ''}
                   </span>
@@ -843,7 +843,7 @@ function AppComponent() {
               </span>
               {Object.entries(remoteNav).slice(0, 3).map(([userId, nav]) => (
                 <span key={userId} className="am-hint" style={{ marginLeft: 4, color: personColor(userId, people), fontSize: 10 }} title="Wo die anderen gerade sind">
-                  {userId.replace(/^user-/, 'u')}→{nav.pluginId}
+                  {personLabel(userId, people)}→{nav.pluginId}
                 </span>
               ))}
             </div>
@@ -863,6 +863,12 @@ function AppComponent() {
                   <button type="button" className="am-mi" onClick={() => { setSettingsOpen(true); setMenuOpen(false); }} aria-label="Audio / I-O Einstellungen öffnen">
                     <AmSvg d={AM_PATH.gear} /> Einstellungen · Audio / I-O
                   </button>
+                  <div className="am-mi am-mi-info am-people" aria-label="In der Session">
+                    {people.people.map((p) => (
+                      <span key={p.userId}><i aria-hidden="true" style={{ ['--u' as string]: p.color }} />{p.name}{p.me ? ' (du)' : ''}</span>
+                    ))}
+                  </div>
+                  <a className="am-mi" href="/logout">Name ändern oder abmelden</a>
                   <div className="am-mi am-mi-row"><OutputsPanel /> <span>Ausgänge (Main Audio, Main Visual, Nutzer)</span></div>
                   <div className="am-mi am-mi-row"><Scratchpad /> <span>Projekt-Clipboard</span></div>
                   <button type="button" className={`am-mi ${scratchOpen ? 'am-on' : ''}`} onClick={() => { setScratchOpen((v) => !v); setMenuOpen(false); }} aria-label="Zwischenspeicher" aria-pressed={scratchOpen}>
