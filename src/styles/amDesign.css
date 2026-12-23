@@ -726,3 +726,8 @@
 .am-cs .am-csin{width:100%;min-width:0;font-size:11px;padding:4px 2px;text-overflow:ellipsis}
 .am-cs .am-pp .am-syncb{grid-column:1/-1}
 .am-cs .am-r3 button{min-width:0;width:20px;padding-inline:0}
+/* Namen der Session im Menü (Betreiber 2026-12-23) */
+.am-people{flex-wrap:wrap;gap:6px 14px}
+.am-people span{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
+.am-people i{width:9px;height:9px;border-radius:50%;background:var(--u);flex:none}
+a.am-mi{text-decoration:none;box-sizing:border-box}

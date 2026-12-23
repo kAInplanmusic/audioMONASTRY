@@ -22,6 +22,7 @@
  * `/api/online` nach abgebrochenen Verbindungen nicht mehr bei 3 stehen bleiben,
  * waehrend 1 Client verbunden ist.
  */
+import { studioNameFromCookies } from '../src/core/session/studioName';
 import http from 'node:http';
 import { registerMonitorSignaling } from './monitorSignaling';
 import { PluginTakeoverCoordinator } from './pluginTakeover';
@@ -515,10 +516,21 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
        * zuhörte (Modul-Init vor React-Mount), blieb dauerhaft auf einem alten
        * Zähler stehen (live nachgestellt 2026-09-13).
        */
+      /** Namen aus der Anmeldung, je Nutzerkennung (nur Anzeige). */
+      const sessionNames = (room: string): Record<string, string> => {
+        const names: Record<string, string> = {};
+        for (const { socketId, userId } of sessionMembers(room, '')) {
+          const name = studioNameFromCookies(io.sockets.sockets.get(socketId)?.handshake.headers.cookie);
+          if (name) names[userId] = name;
+        }
+        return names;
+      };
+
       const broadcastSessionMembers = (room: string): void => {
         const sockets = io.sockets.adapter.rooms.get(room);
         if (!sockets) return;
         const slots = Object.fromEntries(assignSessionSlots(sessionSlots, sessionMembers(room, '').map((m) => m.userId)));
+        const names = sessionNames(room);
         for (const sid of sockets) {
           const s = io.sockets.sockets.get(sid);
           if (!s?.data?.sessionUserId) continue;
@@ -529,6 +541,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             selfMode,
             mainOutUserId: resolveSessionMainOutUserId(),
             slots,
+            names,
           });
         }
       };

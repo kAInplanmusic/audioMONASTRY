@@ -158,4 +158,23 @@ describe('studioLogin', () => {
     expect(html).not.toMatch(/https?:\/\//);
     expect(html).toContain('&lt;b&gt;');
   });
+
+  it('merkt sich den Namen getrennt vom Zugang und füllt ihn sicher vor', async () => {
+    const app = await startApp();
+    try {
+      const res = await fetch(`${app.base}/login`, form({ token: MASTER, name: ' "><b>Jörg ' }));
+      const [session, name] = res.headers.getSetCookie();
+      expect(session).toMatch(/^studio=v1\..*HttpOnly/);
+      expect(name).toMatch(/^studio-name=/);
+      expect(name).not.toContain('HttpOnly');
+      const page = await (await fetch(`${app.base}/login`, { headers: { cookie: name.split(';')[0] } })).text();
+      expect(page).toContain('value="&quot;&gt;&lt;b&gt;Jörg"');
+      const wrong = await fetch(`${app.base}/login`, form({ token: 'falsch', name: 'Jörg' }));
+      expect(wrong.status).toBe(401);
+      expect(wrong.headers.getSetCookie()).toEqual([]);
+      expect(await wrong.text()).toContain('value="Jörg"');
+    } finally {
+      await app.close();
+    }
+  });
 });

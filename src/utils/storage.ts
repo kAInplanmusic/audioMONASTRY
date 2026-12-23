@@ -5,7 +5,7 @@
  * Keine Sounds, keine Audio, nichts."
  *
  * Dieser Adapter berührt deshalb KEINEN Browser-Speicher mehr (kein
- * localStorage/sessionStorage). Die Schnittstelle bleibt gleich und synchron;
+ * localStorage/sessionStorage) – mit einer Ausnahme, siehe „Persönlich". Die Schnittstelle bleibt gleich und synchron;
  * dahinter liegen zwei Ziele:
  *
  *   Studio-Speicher (Server) – Studio-Daten: Presets, Favoriten, Autoload,
@@ -15,9 +15,27 @@
  *   Arbeitsspeicher – Protokolle, Zwischenspeicher, gerätebezogene Dinge
  *     (Audio-Eingang, Name/Farbe, Undo-Punkt). Weg nach dem Neuladen.
  *
+ *   Persönlich (Betreiber 2026-12-23) – die Schlüssel in PERSONAL_KEYS liegen je
+ *     Anmeldename im Browser und kommen nach dem Neuladen zurück. Nur Bedien-
+ *     Vorlieben, nie Audio, Projekte, Presets oder Zugangsdaten.
+ *
  * Neue Schlüssel gehen standardmäßig auf den Server; nur die Liste unten
  * bleibt im Arbeitsspeicher.
  */
+
+import { studioNameFromCookies } from '../core/session/studioName';
+
+/** Persönliche Vorlieben: je Anmeldename in diesem Browser, nie in der Session. */
+const PERSONAL_KEYS: readonly string[] = [
+  'audiomonastry_audio_settings', // Ein-/Ausgabegerät, eigene Abhörlautstärke, MIDI
+  'audiomonastry_metronome', // Metronom an/aus + Lautstärke
+  'audiomonastry_binaural_volume', // Lautstärke „Kopfhörer 3D“
+  'audiomonastry_view', // eingeklappte Plugins
+];
+/** Der einzige Eintrag, den die App im Browser anlegt: { v, users: { name: { key: value } } }. */
+const PERSONAL_STORE = 'audiomonastry_personal';
+const MAX_PERSONAL_VALUE = 20_000;
+const MAX_PERSONAL_USERS = 12;
 
 /** Schlüssel (oder Präfixe mit `*`), die nur im Arbeitsspeicher leben. */
 const MEMORY_ONLY_KEYS: readonly string[] = [
@@ -26,10 +44,8 @@ const MEMORY_ONLY_KEYS: readonly string[] = [
   'audiomonastry_error_log', // Fehler-Warteschlange für die Telemetrie
   'audiomonastry_usage', // Nutzungszähler (Telemetrie)
   'am_analysis', // Analyse-Zwischenspeicher
-  'audiomonastry_audio_settings', // gewählter Audio-Eingang – gilt nur für dieses Gerät
   'audiomonastry_user_*', // Name/Farbe/ID dieses Fensters
   'audiomonastry_module_states', // Modul-Zustände – Wahrheit ist die Session
-  'audiomonastry_metronome', // Metronom an/aus + Lautstärke – privat, nur dieses Gerät (TODO 2.6 I1)
   // AUDIT-2026-10-30-P0-002: `audiomonastry_local_presets`/`dropmonk_presets`
   // standen hier (DA-2026-09-29-034, Kollisionen im Multi-User-Mirroring).
   // Folge: die Legacy-Migration hat die Schluessel nie uebernommen, aber das
@@ -40,8 +56,9 @@ const MEMORY_ONLY_KEYS: readonly string[] = [
   // damit parallele Geraete ihre Listen nicht blind ueberschreiben.
 ];
 
+/** Nie an den Server: Arbeitsspeicher und persönliche Schlüssel. */
 export function isMemoryOnlyKey(key: string): boolean {
-  return MEMORY_ONLY_KEYS.some((k) => (k.endsWith('*') ? key.startsWith(k.slice(0, -1)) : key === k));
+  return PERSONAL_KEYS.includes(key) || MEMORY_ONLY_KEYS.some((k) => (k.endsWith('*') ? key.startsWith(k.slice(0, -1)) : key === k));
 }
 
 export interface StudioStoreTransport {
@@ -52,6 +69,57 @@ export interface StudioStoreTransport {
 const memory = new Map<string, string>();
 const server = new Map<string, string>();
 let transport: StudioStoreTransport | null = null;
+
+type PersonalUsers = Record<string, Record<string, string>>;
+
+/** Name beim Laden der Seite; meldet sich in einem anderen Tab jemand anders an, bleibt dieser Tab bei seinem. */
+let personalUser: string | null = null;
+function personalOwner(): string {
+  personalUser ??= typeof document === 'undefined' ? '' : studioNameFromCookies(document.cookie).toLowerCase();
+  return personalUser;
+}
+
+function readPersonalUsers(): PersonalUsers {
+  const users: PersonalUsers = Object.create(null);
+  try {
+    const parsed = JSON.parse(globalThis.localStorage?.getItem(PERSONAL_STORE) ?? 'null') as { users?: unknown } | null;
+    if (!parsed || typeof parsed.users !== 'object' || !parsed.users) return users;
+    for (const [name, entries] of Object.entries(parsed.users)) {
+      if (!entries || typeof entries !== 'object') continue;
+      const clean: Record<string, string> = {};
+      for (const key of PERSONAL_KEYS) {
+        const value = (entries as Record<string, unknown>)[key];
+        if (typeof value === 'string' && value.length <= MAX_PERSONAL_VALUE) clean[key] = value;
+      }
+      users[name] = clean;
+    }
+  } catch { /* gesperrt oder beschädigt – dann gelten die Standardwerte */ }
+  return users;
+}
+
+let personalLoaded = false;
+function loadPersonal(): void {
+  if (personalLoaded) return;
+  personalLoaded = true;
+  const owner = personalOwner();
+  if (!owner) return;
+  for (const [key, value] of Object.entries(readPersonalUsers()[owner] ?? {})) if (!memory.has(key)) memory.set(key, value);
+}
+
+function savePersonal(key: string, value: string | null): void {
+  const owner = personalOwner();
+  if (!owner || (value !== null && value.length > MAX_PERSONAL_VALUE)) return;
+  try {
+    const users = readPersonalUsers();
+    const mine = { ...users[owner] };
+    if (value === null) delete mine[key];
+    else mine[key] = value;
+    // Zuletzt geänderter Name steht hinten; der älteste fällt zuerst heraus.
+    delete users[owner];
+    const rest = Object.entries(users).slice(-(MAX_PERSONAL_USERS - 1));
+    globalThis.localStorage?.setItem(PERSONAL_STORE, JSON.stringify({ v: 1, users: Object.fromEntries([...rest, [owner, mine]]) }));
+  } catch { /* privater Modus/voll – gilt dann nur bis zum Neuladen */ }
+}
 
 /** Verbindung zum Server-Speicher (src/utils/studioStoreSync.ts). */
 export function setStudioStoreTransport(t: StudioStoreTransport | null): void {
@@ -67,11 +135,15 @@ export function applyServerStore(entries: Record<string, string | null>): void {
 }
 
 export function storageGet(key: string): string | null {
+  if (PERSONAL_KEYS.includes(key)) loadPersonal();
   return (isMemoryOnlyKey(key) ? memory.get(key) : server.get(key)) ?? null;
 }
 
 export function storageSet(key: string, value: string): void {
   if (isMemoryOnlyKey(key)) {
+    const personal = PERSONAL_KEYS.includes(key);
+    if (personal) loadPersonal();
+    if (personal && memory.get(key) !== value) savePersonal(key, value);
     memory.set(key, value);
     return;
   }
@@ -83,6 +155,7 @@ export function storageSet(key: string, value: string): void {
 export function storageRemove(key: string): void {
   if (isMemoryOnlyKey(key)) {
     memory.delete(key);
+    if (PERSONAL_KEYS.includes(key)) savePersonal(key, null);
     return;
   }
   if (!server.has(key)) return;
@@ -141,7 +214,7 @@ export function readLegacyLocalStorage(): LegacyLocalStorageRead {
     const keys: string[] = [];
     for (let i = 0; i < ls.length; i += 1) {
       const key = ls.key(i);
-      if (key) keys.push(key);
+      if (key && key !== PERSONAL_STORE) keys.push(key);
     }
     for (const key of keys) {
       const value = ls.getItem(key);
@@ -178,4 +251,6 @@ export function resetStorageForTests(): void {
   memory.clear();
   server.clear();
   transport = null;
+  personalUser = null;
+  personalLoaded = false;
 }
