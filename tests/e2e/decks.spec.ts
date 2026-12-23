@@ -116,7 +116,7 @@ async function twoDecks(page: Page): Promise<void> {
   await expect(rackRow(page, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
   await expect(page.getByTestId('mixer-desk')).toBeVisible();
   await load(page, 'L', 1, A);
-  await load(page, 'R', 3, B);
+  await load(page, 'R', 2, B);
   // Das Beat-Raster kommt aus der Analyse; erst dann stehen BPM und Phase.
   await expect.poll(() => deckBpm(page, 'L'), { timeout: 20_000 }).toBeCloseTo(A.bpm, 0);
   await expect.poll(() => deckBpm(page, 'R'), { timeout: 20_000 }).toBeCloseTo(B.bpm, 0);
@@ -128,7 +128,7 @@ test('D1: zwei Titel auf zwei Decks mit eigenem Abspielkopf; Pause trifft nur ei
   await openStudio(page);
   await twoDecks(page);
   await expect(page.getByLabel('Eingang Kanal 1')).toHaveValue('title');
-  await expect(page.getByLabel('Eingang Kanal 3')).toHaveValue('title');
+  await expect(page.getByLabel('Eingang Kanal 2')).toHaveValue('title');
 
   await play(page, 'L');
   await page.waitForTimeout(4000);
@@ -370,7 +370,7 @@ test('D4: Deck-Stand übersteht die Übergabe des Mixers an einen zweiten Browse
     if (await unfold.isVisible()) await unfold.click();
     const L2 = deck(two, 'L');
     await expect(two.getByLabel('Eingang Kanal 1')).toHaveValue('title');
-    await expect(two.getByLabel('Eingang Kanal 3')).toHaveValue('title');
+    await expect(two.getByLabel('Eingang Kanal 2')).toHaveValue('title');
     await expect(tempo(two, 'L')).toHaveValue('0.5');
     await expect(L2.getByTitle(/^Hot Cue A anspielen/)).toBeVisible();
     await expect(L2.getByTitle(/^Loop 1 abrufen/)).toBeVisible();
@@ -392,4 +392,35 @@ test('D4: Deck-Stand übersteht die Übergabe des Mixers an einen zweiten Browse
     await ctxA.close();
     await ctxB.close();
   }
+});
+
+test('DJ-Ansicht: laden, spielen, anhalten, Crossfader, ALLES STOPP', async ({ page }) => {
+  await openStudio(page);
+  await expect(rackRow(page, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+  await page.getByRole('button', { name: 'DJ-ANSICHT' }).click();
+  const view = page.getByRole('dialog', { name: 'DJ-Ansicht' });
+  await view.getByRole('button', { name: /Testtitel A auf Deck 1 laden/ }).click();
+  await view.getByRole('button', { name: /Testtitel B auf Deck 2 laden/ }).click();
+  await view.getByRole('button', { name: 'Deck 1 abspielen' }).click({ timeout: 20_000 });
+  await view.getByRole('button', { name: 'Deck 2 abspielen' }).click({ timeout: 20_000 });
+  await settle(page);
+  expect(await heard(page, A)).not.toBeNull();
+  expect(await heard(page, B)).not.toBeNull();
+  await view.getByRole('button', { name: 'Deck 2 anhalten' }).click();
+  await settle(page);
+  expect(await heard(page, B), 'Deck 2 steht').toBeNull();
+  expect(await heard(page, A), 'Deck 1 läuft').not.toBeNull();
+  const xf = (await view.getByRole('slider', { name: /Crossfader/ }).boundingBox())!;
+  await page.mouse.move(xf.x + xf.width / 2, xf.y + xf.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(xf.x + xf.width - 2, xf.y + xf.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await settle(page);
+  expect(await heard(page, A), 'Crossfader ganz auf Deck 2').toBeNull();
+  await view.getByRole('button', { name: 'Deck 2 abspielen' }).click();
+  await settle(page);
+  expect(await heard(page, B)).not.toBeNull();
+  await view.getByRole('button', { name: 'ALLES STOPP' }).click();
+  await settle(page);
+  expect(await heard(page, B)).toBeNull();
 });

@@ -78,7 +78,9 @@ describe('Titel gegen Plugin-Sample', () => {
     await title('channel1', 'song.mp3');
     audioEngine.bindDeck('L', 'channel1');
     audioEngine.deckPlay('L');
+    // ▶ am Kanal steuert dasselbe Deck: kein zweiter Start neben der laufenden Wiedergabe.
     audioEngine.triggerDesk('channel1'); await flush();
+    expect(sent.filter((x) => /^(start|trigger)/.test(x))).toEqual(['start channel1 0.0 deck0']);
     clock = 12;
     const resume = audioEngine.carryTitle('channel1');
     audioEngine.setDeskRouting(['channel1', 'channel2'], ['channel2']);
@@ -86,10 +88,47 @@ describe('Titel gegen Plugin-Sample', () => {
     expect(await audioEngine.loadTitle('channel2', 'song.mp3')).toBe(true);
     sent.length = 0;
     resume('channel2');
-    expect(sent).toContain('start channel2 12.0');
-    expect(sent).toContain('start channel2 12.0 deck0');
+    expect(sent.filter((x) => x.startsWith('start'))).toEqual(['start channel2 12.0 deck0']);
     expect(audioEngine.getDeckPlayer('L').getState().playing).toBe(true);
     audioEngine.stop();
+    audioEngine.bindDeck('L', null);
+  });
+});
+
+describe('Ein Titel, eine Wiedergabe', () => {
+  it('ohne Deck: ▶ am Kanal zieht mit um; PLAY am Deck übernimmt, statt doppelt zu spielen', async () => {
+    audioEngine.setDeskRouting(['channel1'], ['channel1']);
+    await title('channel1', 'song.mp3');
+    audioEngine.triggerDesk('channel1'); await flush();
+    clock = 5;
+    const resume = audioEngine.carryTitle('channel1');
+    audioEngine.setDeskRouting(['channel2'], ['channel2']);
+    await audioEngine.loadTitle('channel2', 'song.mp3');
+    resume('channel2');
+    expect(sent.at(-1)).toBe('start channel2 5.0');
+    audioEngine.bindDeck('R', 'channel2');
+    audioEngine.deckPlay('R');
+    expect(sent.at(-1)).toContain('deck1');
+    expect(sent).toContain('stop channel2');
+    audioEngine.stopDesk('channel2');
+    expect(audioEngine.getDeckPlayer('R').getState().playing).toBe(false);
+    audioEngine.bindDeck('R', null);
+  });
+
+  it('■ direkt nach ▶ und die Abgabe des Mixers lassen nichts weiterlaufen', async () => {
+    audioEngine.setDeskRouting(['channel1'], ['channel1']);
+    await title('channel1', 'song.mp3');
+    let open: (v: boolean) => void = () => {};
+    e.connectV2LiveOutput = () => new Promise<boolean>((r) => { open = r; });
+    audioEngine.triggerDesk('channel1');
+    audioEngine.stopDesk('channel1');
+    sent.length = 0;
+    open(true); await flush();
+    expect(sent).toEqual([]);
+    audioEngine.bindDeck('L', 'channel1');
+    audioEngine.deckPlay('L');
+    audioEngine.setMainHolderActive(false);
+    expect(audioEngine.getDeckPlayer('L').getState().playing).toBe(false);
     audioEngine.bindDeck('L', null);
   });
 });

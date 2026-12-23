@@ -1895,6 +1895,8 @@ class AudioEngine {
   private readonly pendingSampleUrl = new Map<TrackType, string | null>();
   /** Mit ▶ am Kanalzug gestartete Titel: Startzeit (Audio-Uhr) und Dauer in Sekunden. */
   private readonly stripRuns = new Map<TrackType, { at: number; duration: number }>();
+  /** Laufende Startnummer je Bus: ■ verwirft auch einen noch ausstehenden Start. */
+  private readonly stripStart = new Map<TrackType, number>();
   /** Zählt STOPs: was davor angefordert wurde, startet danach nicht mehr. */
   private stopSerial = 0;
 
@@ -1984,9 +1986,13 @@ class AudioEngine {
   public triggerDesk(track: TrackType, velocity = 1): void {
     if (!this.titleTracks.has(track)) { this.triggerEvent(track, velocity); return; }
     if (!this.trackSampleUrl[track]) return;
-    const stops = this.stopSerial;
+    // Liegt der Titel auf einem Deck, spielt das Deck: eine Wiedergabe, die ▶/❚❚, CUE und ■ gemeinsam steuern.
+    const side = (['L', 'R'] as const).find((d) => this.deckBindings[d]?.track === track && this.deckPlayers[d].hasVoice());
+    if (side) { this.deckPlayers[side].play(); return; }
+    const stops = this.stopSerial, run = (this.stripStart.get(track) ?? 0) + 1;
+    this.stripStart.set(track, run);
     void this.connectV2LiveOutput().then((ok) => {
-      if (!ok || stops !== this.stopSerial || !this.titleTracks.has(track)) return;
+      if (!ok || stops !== this.stopSerial || this.stripStart.get(track) !== run || !this.titleTracks.has(track)) return;
       this.triggerBus(track, velocity);
       const duration = this.samplePlayers[track]?.buffer?.get?.()?.duration ?? 0;
       this.stripRuns.set(track, { at: this.v2LiveSink.getAudioContext()?.currentTime ?? 0, duration });
@@ -1996,7 +2002,12 @@ class AudioEngine {
   /** ■ am Pultkanal: Titel/Sample dieses Kanals und ein dort laufendes Deck anhalten. */
   public stopDesk(track: TrackType): void {
     if (!this.monitor.isMainHolderActive()) return;
+    this.haltTitle(track);
+  }
+
+  private haltTitle(track: TrackType): void {
     this.stripRuns.delete(track);
+    this.stripStart.set(track, (this.stripStart.get(track) ?? 0) + 1);
     this.v2LiveSink.stopSample(track);
     for (const side of ['L', 'R'] as const) {
       if (this.deckBindings[side]?.track === track && this.deckPlayers[side].getState().playing) this.deckPlayers[side].pause();
@@ -2123,6 +2134,10 @@ class AudioEngine {
 
   /** Deck-Play/Pause. */
   public deckPlay(side: 'L' | 'R'): void {
+    wakeAudio();
+    // Lief der Titel schon über ▶ am Kanal, übernimmt ihn das Deck – nie zweimal gleichzeitig.
+    const track = this.deckBindings[side]?.track;
+    if (track && this.stripRuns.delete(track)) this.v2LiveSink.stopSample(track);
     this.deckPlayers[side].play();
   }
 
@@ -2304,7 +2319,11 @@ class AudioEngine {
   }
 
   /** MAIN-Berechtigung setzen (App ruft das je Lock-Status des mixerMONK-Halters). */
-  public setMainHolderActive(active: boolean): void { this.monitor.setMainHolderActive(active); }
+  public setMainHolderActive(active: boolean): void {
+    // Wer den Mixer abgibt, kann seine Titel nicht mehr anhalten: sie enden hier, sonst liefen sie auf diesem Gerät weiter.
+    if (!active && this.monitor.isMainHolderActive()) for (const track of this.titleTracks) this.haltTitle(track);
+    this.monitor.setMainHolderActive(active);
+  }
   public isMainHolderActive(): boolean { return this.monitor.isMainHolderActive(); }
 
   /** DJ gibt einen MAIN-Kanal frei (andere User dürfen hineinladen). */

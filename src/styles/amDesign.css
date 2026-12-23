@@ -731,3 +731,87 @@
 .am-people span{display:inline-flex;align-items:center;gap:6px;overflow-wrap:anywhere}
 .am-people i{width:9px;height:9px;border-radius:50%;background:var(--u);flex:none}
 a.am-mi{text-decoration:none;box-sizing:border-box}
+
+/* ---- DJ-Ansicht (Vollbild, Betreiber 2026-12-23): zwei Decks, Wellenformen, Crossfader, Titelsuche ---- */
+.am-wave{display:block;width:100%;background:#04070d;border-radius:4px}
+.am-screen canvas.am-wave-all{height:22px;cursor:pointer}
+.am-padtransport{display:flex;gap:12px;justify-content:center}
+.dj-view{position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;gap:6px;background:#070a11;color:var(--tx);font:500 13px var(--f-disp);outline:0;overflow:hidden;
+  padding:max(6px,env(safe-area-inset-top)) max(6px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}
+.dj-view button{border-radius:7px;background:#151a24;border:1px solid #2b3548;color:var(--tx);font:700 12px var(--f-disp);min-width:0;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.dj-view button:disabled{opacity:.38}
+.dj-view button:focus-visible,.dj-view input:focus-visible{outline:2px solid #fff;outline-offset:1px}
+.dj-top{display:flex;align-items:center;gap:8px}
+.dj-top button{height:36px;padding:0 11px;flex:none}
+.dj-who{flex:1;min-width:0;text-align:center;color:var(--dm);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dj-view .dj-stop{border-color:var(--hot);color:#ff8d8d}
+.dj-waves{display:flex;flex-direction:column;gap:2px;flex:none}
+.dj-decks{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;flex:none}
+.dj-deck{display:flex;flex-direction:column;gap:6px;height:100%;padding:6px;border-radius:9px;background:#0e131c;border:1px solid #232c3d;border-top:3px solid var(--dc)}
+.dj-deck header{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px;align-items:center}
+.dj-no{display:grid;place-items:center;width:24px;height:24px;border-radius:5px;background:var(--dc);color:#05080e;font-size:14px}
+.dj-ttl,.dj-time{display:flex;flex-direction:column;min-width:0;line-height:1.25}
+.dj-ttl strong,.dj-ttl small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dj-view button.dj-ttl{background:none;border:0;padding:4px 0;text-align:left;font-size:13px;cursor:pointer}
+.dj-deck small{font-weight:500;color:var(--dm);font-size:11px}
+.dj-time{text-align:right;font-family:var(--f-mono)}
+.dj-time strong{font-size:16px}
+.dj-mid{display:grid;grid-template-columns:minmax(0,1fr) 34px;gap:6px;align-items:center;justify-items:center}
+.dj-mid .am-jog.am-jog-s{max-width:190px}
+.dj-vol{height:130px;width:34px;display:grid;justify-items:center}
+.dj-vol .am-fd{height:100%}
+.dj-main{display:grid;grid-template-columns:1fr 1.5fr 1fr;gap:5px}
+.dj-main button{height:54px;border-width:2px;padding:0}
+.dj-view .dj-cue{border-color:#ff9f43;color:#ff9f43}
+.dj-view .dj-play{border-color:var(--ok);color:var(--ok);font-size:20px}
+.dj-view .dj-play.am-on{background:var(--ok);color:#04130a}
+.dj-view .dj-sync{border-color:var(--cue);color:var(--cue)}
+.dj-pitch{display:grid;grid-template-columns:36px minmax(0,1fr) 36px auto;gap:5px;align-items:center}
+.dj-pitch button{height:36px;font-size:17px;padding:0}
+.dj-pitch input{width:100%;min-width:0;height:32px;accent-color:var(--dc)}
+.dj-view .dj-pct{font:600 11px var(--f-mono);padding:0 6px}
+.dj-view .am-hotcues{gap:4px}
+.dj-view .am-hotcues button{height:36px;font-size:12px;color:var(--tx);padding:0}
+.dj-view .am-hotcues button.am-on{color:#04070d}
+.dj-view .dj-loops{grid-template-columns:repeat(5,1fr);--hc:var(--ok)}
+.dj-eq{display:grid;grid-template-columns:repeat(4,1fr);justify-items:center}
+.dj-xf{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:2px 10px;flex:none}
+.dj-xf .am-fh{width:100%;touch-action:none}
+.dj-lib{flex:1;min-height:120px;display:flex;flex-direction:column;gap:4px}
+.dj-libbar{display:flex;gap:6px}
+.dj-libbar input{flex:1;min-width:0;height:38px;padding:0 10px;border-radius:7px;background:#0a0f18;border:1px solid #2b3548;color:var(--tx);font-size:16px}
+.dj-libbar button{padding:0 10px}
+.dj-libbar button.am-on{border-color:var(--cue);color:var(--cue)}
+.dj-lib ul{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
+.dj-lib li{display:grid;grid-template-columns:44px minmax(0,1fr) 34px 44px;gap:8px;align-items:center;padding:3px 2px;border-bottom:1px solid #151c29}
+.dj-lib li.am-on{background:#141d2e}
+.dj-lib li button{height:38px;font-size:15px}
+.dj-view .dj-l1{border-color:#4cc9f0;color:#4cc9f0}.dj-view .dj-l2{border-color:#ff9f43;color:#ff9f43}
+.dj-tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dj-bpm{font:600 12px var(--f-mono);color:var(--dm);text-align:right}
+.dj-lib li.dj-none{display:block;padding:14px;color:var(--dm)}
+/* Handy hochkant: alles Wichtige ohne Zoomen, der Rest scrollt mit der Titelliste */
+@media (max-width:640px){
+  .dj-view{overflow-y:auto}
+  .dj-waves{position:sticky;top:0;z-index:2}
+  .dj-deck header{grid-template-columns:auto minmax(0,1fr)}
+  .dj-time{grid-column:1/-1;flex-direction:row;justify-content:space-between;align-items:baseline}
+  .dj-mid .am-jog.am-jog-s{max-width:124px}
+  .dj-vol{height:112px}
+  .dj-main{grid-template-columns:1fr 1fr}.dj-main .dj-play{grid-column:1/-1;grid-row:1}
+  .dj-pitch{grid-template-columns:1fr 1fr 1.3fr}.dj-pitch input{grid-column:1/-1;grid-row:1}
+  .dj-view .dj-cues{grid-template-columns:repeat(4,1fr)}
+  .dj-view .dj-loops{grid-template-columns:repeat(3,1fr)}
+  .dj-eq{grid-template-columns:repeat(2,1fr)}
+  .dj-xf{position:sticky;bottom:-6px;z-index:2;background:#070a11;padding-block:8px}
+  .dj-lib{flex:none;height:62vh}
+}
+/* Handy quer: niedrig – Decks links/rechts, Liste darunter erreichbar */
+@media (max-height:520px) and (min-width:641px){
+  .dj-view{overflow-y:auto}
+  .dj-waves canvas{height:38px!important}
+  .dj-mid{display:contents}.dj-deck .am-jog{display:none}.dj-vol{display:none}
+  .dj-main button{height:46px}
+  .dj-xf{position:sticky;bottom:-6px;z-index:2;background:#070a11}
+  .dj-lib{flex:none;height:80vh}
+}
