@@ -28,6 +28,7 @@ const ROOT_MEDIA_EXT = new Set([
 const MIME_BY_EXT: Record<string, string> = {
   mp3: 'audio/mpeg', flac: 'audio/flac', wav: 'audio/wav', aiff: 'audio/aiff',
   aif: 'audio/aiff', m4a: 'audio/mp4', ogg: 'audio/ogg', opus: 'audio/ogg',
+  oga: 'audio/ogg', aac: 'audio/aac', weba: 'audio/webm',
   mp4: 'video/mp4', webm: 'video/webm', jpg: 'image/jpeg', jpeg: 'image/jpeg',
   png: 'image/png', webp: 'image/webp', json: 'application/json', mid: 'audio/midi',
 };

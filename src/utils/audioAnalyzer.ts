@@ -10,6 +10,7 @@
  * im Fenster nur ein Arbeitsspeicher-Zwischenspeicher.
  */
 
+import { fetchTitleData } from '../core/audio/titleSource';
 import { createAnalysisAudioContext } from './audioContextFactory';
 import { storageGetJson, storageSet } from './storage';
 import { runToEnd, throttleAnalysis, waitUntilAnalysisAllowed } from './analysisThrottle';
@@ -87,9 +88,7 @@ export function writeStoredAnalysis(url: string, a: TrackAnalysis): boolean {
 
 /** Lädt und dekodiert eine Audio-Datei (offline, ohne Wiedergabe). */
 async function fetchAudioBuffer(url: string): Promise<AudioBuffer | null> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Audio nicht lesbar: ${url}`);
-  const ab = await res.arrayBuffer();
+  const ab = await fetchTitleData(url);
   // Wir nutzen einen normalen AudioContext nur zum Offline-Dekodieren
   // (decodeAudioData) und schliessen ihn danach – keine sichtbare Wiedergabe.
   const dec = createAnalysisAudioContext();
@@ -369,7 +368,7 @@ export function analyzeSamplesSync(ch: Float32Array, sr: number, duration: numbe
  * G6: Warten vor dem Dekodieren, Mono-Mischung und Analyse in Stücken mit
  * Pause bei Wiedergabe/Aufnahme.
  */
-export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
+export async function analyzeMusic(url: string, decoded?: AudioBuffer | null): Promise<TrackAnalysis | null> {
   const stored = readStoredAnalysis(url);
   if (stored) { analysisCache[url] = stored; return stored; }
   if (analysisCache[url]) return analysisCache[url];
@@ -378,7 +377,7 @@ export async function analyzeMusic(url: string): Promise<TrackAnalysis | null> {
   const job = (async () => {
     try {
       await waitUntilAnalysisAllowed();
-      const buf = await fetchAudioBuffer(url);
+      const buf = decoded ?? await fetchAudioBuffer(url);
       if (!buf) return null;
       const analysis = await throttleAnalysis((function* () {
         const { ch, sr, duration } = yield* toMonoChunked(buf);

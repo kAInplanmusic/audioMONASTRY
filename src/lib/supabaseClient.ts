@@ -36,6 +36,7 @@ export interface CloudMusicRow {
   artist: string;
   url: string;
   bpm: number | null;
+  duration_seconds?: number | null;
 }
 
 /** Antwortform von `GET /api/library` (server/routes/mediaRoutes.ts). */
@@ -50,6 +51,8 @@ interface LibraryResponse {
 const LIBRARY_CACHE_MS = 15_000;
 
 let libraryCache: { at: number; payload: Promise<LibraryResponse> } | null = null;
+/** Nächster Abruf fragt den Server (z. B. nach einem Upload). */
+export const resetLibraryCache = (): void => { libraryCache = null; };
 
 /**
  * Ein Abruf fuer beide Listen: `/api/library` liefert `samples` und `music`

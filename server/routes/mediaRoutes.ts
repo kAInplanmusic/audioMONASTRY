@@ -13,6 +13,7 @@
  * (scripts/route-dependency-graph.py --plan /api/generate-voice,/api/library,/api/stem,/api/webrtc-config).
  * Der Code wurde 1:1 verschoben; die Einrueckung ist die einzige Aenderung.
  */
+import { listLocalSamples } from '../localMediaStore.ts';
 import { rp5StemAvailable, RP5_STEM_MODEL } from '../stemSeparation.ts';
 import { supabaseServerKey, supabaseUrl } from '../../src/config/supabaseKeys';
 import { normalizeForSpeech } from '../../src/core/audio/speechNormalization';
@@ -56,7 +57,7 @@ import {
  * Was nicht abgefragt wird, kann auch nicht im Netz landen.
  */
 const LIBRARY_SAMPLE_COLUMNS = 'id,name,category,type,url,description,tags,parameters';
-const LIBRARY_MUSIC_COLUMNS = 'id,name,artist,url,bpm';
+const LIBRARY_MUSIC_COLUMNS = 'id,name,artist,url,bpm,duration_seconds';
 
 /** PostgREST liefert ohne Range hoechstens 1000 Zeilen; wir blaettern explizit. */
 const LIBRARY_PAGE_SIZE = 1000;
@@ -310,10 +311,15 @@ export function registerMediaRoutes(app: Express): void {
     }
     try {
       const db = createClient(url, key, { auth: { persistSession: false } });
-      const [samples, music] = await Promise.all([
+      const [samples, stored, local] = await Promise.all([
         readLibraryTable(db, 'samples', LIBRARY_SAMPLE_COLUMNS),
-        readLibraryTable(db, 'music_tracks', LIBRARY_MUSIC_COLUMNS),
+        readLibraryTable<Record<string, unknown>>(db, 'music_tracks', LIBRARY_MUSIC_COLUMNS),
+        listLocalSamples().catch(() => []),
       ]);
+      // Ohne R2 liegen eigene Lieder auf dem Server selbst; sie gehören in dieselbe Titelliste.
+      const music = [...stored, ...local.filter((x) => x.type === 'music').map((x) => ({
+        id: x.id, name: x.name, artist: String(x.parameters?.artist ?? '') || 'Unknown', url: x.url, bpm: null, duration_seconds: Number(x.parameters?.duration) || null,
+      }))];
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ ok: true, samples, music, counts: { samples: samples.length, music: music.length } });
     } catch (e) {

@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, fleet-wake, backup-now, state-restore, ip-release]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -46,8 +46,24 @@ jobs:
         env:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
+  # Laedt jeden Titel aus R2 und dekodiert ihn einmal ganz. Nur lesend, kein Zugriff auf die Server.
+  library-check:
+    if: inputs.mode == 'library-check'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - run: python3 scripts/production/library-check.py
+        env:
+          STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
+          AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
+          CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
+          CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
+          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+          CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release'
+    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:

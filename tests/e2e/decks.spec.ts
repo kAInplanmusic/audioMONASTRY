@@ -109,7 +109,9 @@ const tempo = (page: Page, side: 'L' | 'R') => deck(page, side).getByLabel('Temp
 
 async function load(page: Page, side: 'L' | 'R', channel: number, t: Title): Promise<void> {
   if (side === 'R') await deck(page, 'R').getByRole('button', { name: 'CDJ', exact: true }).click();
-  await deck(page, side).getByLabel(new RegExp(`^Track laden auf Kanal ${channel} `)).selectOption(t.url);
+  const pick = deck(page, side).getByLabel(new RegExp(`^Track laden auf Kanal ${channel} `));
+  await pick.focus();
+  await pick.selectOption(t.url);
   await expect(deck(page, side).getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });
 }
 async function twoDecks(page: Page): Promise<void> {

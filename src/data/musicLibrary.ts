@@ -10,6 +10,8 @@ export interface MusicTrack {
   artist: string;     // Interpret (aus Dateiname extrahiert)
   url: string;        // Web-Pfad unter /public -> z.B. "/music/....mp3"
   bpm?: number;       // optional
+  duration?: number;  // Sekunden, wenn bekannt
+  own?: boolean;      // selbst hochgeladen
 }
 
 const L = (file: string): MusicTrack => {

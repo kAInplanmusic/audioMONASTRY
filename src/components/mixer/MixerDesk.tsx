@@ -54,6 +54,11 @@ import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
 import { DjView } from './DjView';
+import { TitleSelect, TitleShelf, uploadSongs } from './TitleShelf';
+import { DESK_DROP_EVENT, type DeskDragItem, type DeskDropTarget } from './deskDrag';
+import { titleErrorText } from '../../core/audio/titleSource';
+import { DECK_NOTICE_EVENT } from '../../core/input/shortcuts';
+import { readMonkDragItem } from '../../core/session/sessionScratchpad';
 import { TempoMapEditor } from './TempoMapEditor';
 
 /* ------------------------------------------------------------------ */
@@ -228,7 +233,10 @@ const goTo = (id: string) => document.getElementById(`rack-${id}`)?.scrollIntoVi
 /* Kanalzug                                                            */
 /* ------------------------------------------------------------------ */
 
-function ChannelStrip({ i, c, level, src, inputs, title, catalog, onInput, onTitle, onStop, owner, mode, synced, canSync, stopped, onPatch, onCue, onPlay, onSync, disabled }: {
+const notice = (text: string) => window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: text }));
+
+function ChannelStrip({ i, c, level, src, inputs, title, loading, catalog, onDropData, onInput, onTitle, onStop, owner, mode, synced, canSync, stopped, onPatch, onCue, onPlay, onSync, disabled }: {
+  loading: boolean; onDropData: (e: React.DragEvent) => void;
   inputs: string[]; title: MusicTrack | null; catalog: MusicTrack[]; onInput: (v: string) => void; onTitle: (t: MusicTrack) => void; onStop: () => void;
   i: number; c: DeskChannel; level: number; src: string; owner: string; mode: string; synced: boolean; canSync: boolean; stopped: boolean;
   onPatch: (p: Partial<DeskChannel>) => void; onCue: () => void; onPlay: () => void; onSync: () => void; disabled: boolean;
@@ -238,8 +246,11 @@ function ChannelStrip({ i, c, level, src, inputs, title, catalog, onInput, onTit
   const isTitle = titleBus(c.input) !== null;
   const free = c.input === '';
   return (
-    <div className="am-cs" style={{ ['--c' as string]: free ? '#5b6579' : amColor(src) }} data-channel={n}>
-      <div className="am-chd">{n}</div>
+    <div className="am-cs" style={{ ['--c' as string]: free ? '#5b6579' : amColor(src) }} data-channel={n} data-desk-drop={`ch:${i}`}
+      onDragOver={(e) => { if (!disabled) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; e.currentTarget.classList.add('am-dropover'); } }}
+      onDragLeave={(e) => e.currentTarget.classList.remove('am-dropover')}
+      onDrop={(e) => { e.currentTarget.classList.remove('am-dropover'); onDropData(e); }}>
+      <div className="am-chd">{n}{loading ? ' · lädt …' : ''}</div>
       <select className="am-sel am-csin" aria-label={`Eingang Kanal ${n}`} title={`Eingang für Kanal ${n} frei wählen`} disabled={disabled}
         value={isTitle ? 'title' : c.input} onChange={(e) => onInput(e.target.value)}>
         <option value="">– frei –</option>
@@ -250,12 +261,7 @@ function ChannelStrip({ i, c, level, src, inputs, title, catalog, onInput, onTit
         })}
       </select>
       {isTitle ? (
-        <select className="am-sel am-csin" aria-label={`Titel Kanal ${n}`} title={title ? `${title.artist} – ${title.name}` : 'Titel aus der Bibliothek laden'} disabled={disabled}
-          value={title?.url ?? ''} onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) onTitle(t); }}>
-          <option value="">+ Titel laden</option>
-          {title && !catalog.some((t) => t.url === title.url) ? <option value={title.url}>{title.name}</option> : null}
-          {catalog.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}
-        </select>
+        <TitleSelect className="am-sel am-csin" aria-label={`Titel Kanal ${n}`} disabled={disabled} title={title} catalog={catalog} onTitle={onTitle} />
       ) : (
         <span className="am-own">{free ? 'Eingang wählen' : <><b>{owner}</b> · {mode}{stopped ? ' · ■' : ''}</>}</span>
       )}
@@ -332,6 +338,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [autoload, setAutoload] = useState<AutoloadSong | null>(() => autoloadSong);
   const [titles, setTitles] = useState<(MusicTrack | null)[]>(() => Array<MusicTrack | null>(8).fill(null));
   const titlesRef = useRef(titles);
+  const [loading, setLoading] = useState<boolean[]>(() => Array<boolean>(8).fill(false));
+  const [shelf, setShelf] = useState(true);
   const loadTitleRef = useRef<(i: number, t: MusicTrack) => { bus: TrackType; ready: Promise<boolean> } | null>(() => null);
   /** Belegung, mit der die Engine zuletzt geladen wurde (Ausgangspunkt für jeden Umzug). */
   const routedInputs = useRef<string[]>(Array<string>(8).fill(''));
@@ -553,6 +561,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     });
   };
   const setTitle = (i: number, t: MusicTrack | null) => {
+    if (!t) setBusy(i, false);
     titlesRef.current = titlesRef.current.map((x, k) => (k === i ? t : x));
     setTitles(titlesRef.current);
     if (!t) {
@@ -560,6 +569,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       setCamelots((p) => ({ ...p, [i]: '' }));
     }
   };
+  const setBusy = (i: number, on: boolean) => setLoading((p) => (p[i] === on ? p : p.map((x, k) => (k === i ? on : x))));
   const chooseInput = (i: number, want: string) => {
     if (disabled) return;
     const before = sRef.current.channels.map((c) => c.input);
@@ -573,11 +583,15 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const track = trackOf(sRef.current.channels[i].input);
     if (!track || titleBus(sRef.current.channels[i].input) === null) return null;
     setTitle(i, t);
-    const ready = audioEngine.loadTitle(track, t.url).catch(() => {
+    setBusy(i, true);
+    const ready = audioEngine.loadTitle(track, t.url).then((ok) => { if (titlesRef.current[i]?.url === t.url) setBusy(i, false); return ok; }).catch((e: unknown) => {
       if (titlesRef.current[i]?.url === t.url) setTitle(i, null);
+      console.warn('[pult] Titel nicht geladen:', e);
+      notice(`„${t.name}“ läuft nicht: ${titleErrorText(e)}`);
       return false;
     });
-    void analyzeMusic(t.url).then((a) => {
+    // Erst laden, dann analysieren – mit den schon dekodierten Daten statt einem zweiten Download.
+    void ready.then((ok) => (ok ? analyzeMusic(t.url, audioEngine.decodedTitle(track)) : null)).then((a) => {
       // Inzwischen liegt ein anderer (oder kein) Titel auf dem Kanal.
       if (titlesRef.current[i]?.url !== t.url) return;
       if (a) setAnalysis((p) => ({ ...p, [i]: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
@@ -646,6 +660,47 @@ export const MixerDesk = React.memo(function MixerDesk() {
     patchSide(key, { ch, cue: 0, cues: Array(8).fill(-1), loop: null, saved: [], pitch: 0 });
     loadTitle(ch, t);
   };
+  /** Ziehen aufs Pult: Titel oder Plugin-Ausgang auf einen Kanal bzw. ein Deck. */
+  const dropItem = (item: DeskDragItem, target: DeskDropTarget) => {
+    if (disabled) { notice('Nur wer den Mixer hält, legt etwas auf die Kanäle.'); return; }
+    if (item.kind === 'title') {
+      if ('deck' in target) loadToDeck(target.deck, item.track);
+      else loadTitle(target.channel, item.track);
+      return;
+    }
+    if ('deck' in target) { notice('Plugins liegen auf Pultkanälen, nicht auf Decks.'); return; }
+    chooseInput(target.channel, item.id);
+    if (!isOn(item.id)) notice(`${AM_MODULE[item.id]?.name ?? item.id} liegt auf Kanal ${target.channel + 1}, ist aber noch aus.`);
+  };
+  /** Ziehen aus dem Browser heraus: Dateien vom Rechner, Rack-Module, Bibliothekseinträge. */
+  const dropData = (i: number, e: React.DragEvent) => {
+    const files = Array.from(e.dataTransfer.files);
+    const module = readMonkDragItem(e);
+    e.preventDefault();
+    e.stopPropagation();
+    if (files.length) {
+      if (disabled) { notice('Nur wer den Mixer hält, legt etwas auf die Kanäle.'); return; }
+      void uploadSongs(files, (text) => notice(text)).then((done) => { if (done[0] && webRTCManager.isMainOutOwner) loadTitleRef.current(i, done[0]); });
+      return;
+    }
+    if (module) {
+      if (isDeskSource(module.id)) dropItem({ kind: 'source', id: module.id }, { channel: i });
+      else notice('Dieses Plugin hat keinen eigenen Klang-Ausgang für einen Kanal.');
+      return;
+    }
+    try {
+      const s = JSON.parse(e.dataTransfer.getData('application/json')) as { id?: string; name?: string; artist?: string; url?: string };
+      if (s.url && s.name) dropItem({ kind: 'title', track: { id: s.id ?? s.url, name: s.name, artist: s.artist ?? '', url: s.url } }, { channel: i });
+      else notice('Dieser Eintrag hat keine Audiodatei.');
+    } catch { /* etwas anderes gezogen */ }
+  };
+  const dropRef = useRef(dropItem);
+  useLayoutEffect(() => { dropRef.current = dropItem; });
+  useEffect(() => {
+    const on = (e: Event) => { const d = (e as CustomEvent<{ item: DeskDragItem; target: DeskDropTarget }>).detail; dropRef.current(d.item, d.target); };
+    window.addEventListener(DESK_DROP_EVENT, on);
+    return () => window.removeEventListener(DESK_DROP_EVENT, on);
+  }, []);
   /** Der Crossfader der DJ-Ansicht blendet immer zwischen den beiden Decks. */
   const setDjXfd = (v: number) => update((prev) => ({
     ...prev, xfd: v,
@@ -805,6 +860,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
                   src={src}
                   inputs={inputs}
                   title={titles[i]}
+                  loading={loading[i]}
+                  onDropData={(e) => dropData(i, e)}
                   catalog={musicCatalog}
                   onInput={(v) => chooseInput(i, v)}
                   onTitle={(t) => loadTitle(i, t)}
@@ -841,7 +898,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
             </div>
             <div className="am-rowbtns am-chjump" aria-label="Kanäle 1–8">
               {chSrc.map((src, k) => (
-                <button key={k} type="button" style={{ ['--pc' as string]: src ? amColor(src) : '#5b6579' }} className={idx.includes(k) ? 'am-on' : ''}
+                <button key={k} type="button" data-desk-drop={`ch:${k}`} style={{ ['--pc' as string]: src ? amColor(src) : '#5b6579' }} className={idx.includes(k) ? 'am-on' : ''}
                   title={`Kanal ${k + 1}: ${chNames[k]}`} onClick={() => update((p) => ({ ...p, bank: k < 4 ? 'A' : 'B' }))}>{k + 1}</button>
               ))}
             </div>
@@ -874,6 +931,12 @@ export const MixerDesk = React.memo(function MixerDesk() {
         </div>
 
         {s.right.on && <DeckController {...deckR} />}
+      </div>
+      <div className="am-shelf am">
+        <button type="button" className="am-btn" aria-expanded={shelf} onClick={() => setShelf(!shelf)}>{shelf ? '▾' : '▸'} Titel und Plugins auf die Kanäle ziehen</button>
+        {shelf && !djOpen ? <TitleShelf disabled={disabled} loadedUrls={titles.map((t) => t?.url)}
+          sources={{ channelOf: (id) => inputs.indexOf(id) + 1, isOn }}
+          quick={[{ label: 'Deck 1', name: 'auf Deck 1 laden', load: (t) => loadToDeck('L', t) }, { label: 'Deck 2', name: 'auf Deck 2 laden', load: (t) => loadToDeck('R', t) }]} /> : null}
       </div>
     </div>
   );

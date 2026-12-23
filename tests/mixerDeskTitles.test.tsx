@@ -17,7 +17,7 @@ vi.mock('../src/utils/audioEngine', () => {
   const deck = new Proxy({}, { get: (_t, k) => (k === 'getState' ? () => ({ playing: false, rate: 1, currentLoop: null, hotCues: [], duration: 0 }) : k === 'getPosition' ? () => 0 : k === 'getSlipPosition' ? () => null : () => false) });
   h.resume = vi.fn();
   const own: Record<string, ReturnType<typeof vi.fn>> = {
-    loadTitle: vi.fn(async () => true), carryTitle: vi.fn(() => h.resume), setDeskRouting: vi.fn(),
+    loadTitle: vi.fn(async () => true), decodedTitle: vi.fn(() => null), carryTitle: vi.fn(() => h.resume), setDeskRouting: vi.fn(),
     getPflTracks: vi.fn(() => [...h.pfl]), setChannelPfl: vi.fn((t: string, on: boolean) => { if (on) h.pfl.add(t); else h.pfl.delete(t); }),
     getDeckPlayer: vi.fn(() => deck), getBpm: vi.fn(() => 120), getIsPlaying: vi.fn(() => false), getBeatGrid: vi.fn(() => null),
     readMeterValues: vi.fn(() => null), getPreviewTrack: vi.fn(() => null), getTransportSeconds: vi.fn(() => 0), getTransportTempoNow: vi.fn(() => null),
@@ -89,12 +89,44 @@ describe('MixerDesk: Titel folgen der Belegung', () => {
 
   it('die späte Analyse des alten Titels gilt nicht für den neuen', async () => {
     render(<MixerDesk />);
-    act(() => { loadTitleOnDesk({ track: T[0], channel: 0 }); });
-    act(() => { loadTitleOnDesk({ track: T[1], channel: 0 }); });
+    await act(async () => { loadTitleOnDesk({ track: T[0], channel: 0 }); });
+    await act(async () => { loadTitleOnDesk({ track: T[1], channel: 0 }); });
     await act(async () => { h.analysis['b.mp3']({ bpm: 140, key: 'Am' }); });
     await act(async () => { h.analysis['a.mp3']({ bpm: 99, key: 'C' }); });
     expect(screen.getAllByText(/140 BPM/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/99 BPM/)).toBeNull();
+  });
+});
+
+describe('MixerDesk: Ziehen auf die Kanäle', () => {
+  const drop = (item: unknown, target: unknown) => act(async () => { window.dispatchEvent(new CustomEvent('am:desk-drop', { detail: { item, target } })); });
+
+  it('Titel und Plugin-Ausgang landen genau auf dem Zielkanal', async () => {
+    render(<MixerDesk />);
+    await drop({ kind: 'title', track: T[0] }, { channel: 3 });
+    expect(input(4)).toBe('title');
+    expect(h.engine.loadTitle).toHaveBeenLastCalledWith(expect.any(String), 'a.mp3');
+    await drop({ kind: 'source', id: 'drumsampler' }, { channel: 1 });
+    expect(input(2)).toBe('drumsampler');
+    await drop({ kind: 'source', id: 'drumsampler' }, { channel: 0 });
+    expect(input(1)).toBe('drumsampler');
+    expect(input(2)).toBe('');
+  });
+
+  it('ohne Mixer passiert nichts außer einem Hinweis; ein Ladefehler wird gemeldet', async () => {
+    const notes: string[] = [];
+    const on = (e: Event) => { notes.push((e as CustomEvent<string>).detail); };
+    window.addEventListener('am:deck-notice', on);
+    render(<MixerDesk />);
+    h.engine.loadTitle.mockRejectedValueOnce(new Error('x'));
+    await drop({ kind: 'title', track: T[0] }, { channel: 0 });
+    expect(notes.at(-1)).toContain('läuft nicht');
+    h.engine.loadTitle.mockClear(); h.rtc.isMainOutOwner = false;
+    act(() => { vi.advanceTimersByTime(700); });
+    await drop({ kind: 'title', track: T[0] }, { channel: 0 });
+    expect(notes.at(-1)).toContain('Nur wer den Mixer hält');
+    expect(h.engine.loadTitle).not.toHaveBeenCalled();
+    window.removeEventListener('am:deck-notice', on);
   });
 });
 

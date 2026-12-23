@@ -107,7 +107,7 @@ describe('GET /api/library', () => {
   it('fragt nur die UI-Spalten ab (kein select *)', async () => {
     await getLibrary();
     expect(stub.selects).toContain('samples:id,name,category,type,url,description,tags,parameters');
-    expect(stub.selects).toContain('music_tracks:id,name,artist,url,bpm');
+    expect(stub.selects).toContain('music_tracks:id,name,artist,url,bpm,duration_seconds');
     expect(stub.selects.some((s) => s.endsWith(':*'))).toBe(false);
     // Metadaten, die NICHT ins Browser-JSON gehoeren:
     const sampleCols = stub.selects.find((s) => s.startsWith('samples:')) ?? '';
