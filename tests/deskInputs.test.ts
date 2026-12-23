@@ -56,13 +56,17 @@ describe('freie Eingangswahl des 8-Kanal-Pults', () => {
     expect(p.sources.song.gain).toBe(0);
   });
 
-  it('einen Titel liefert nur der Mixer-Halter, und nur auf dem Bus einer freien, ausgeschalteten Quelle', async () => {
+  it('einen Titel liefert nur der Mixer-Halter – auch wenn jemand die Quelle hält, deren Bus er geliehen hat', async () => {
     const r = createSessionRuntime();
     await r.acquirePluginLock('mixer', 'a');
     r.session.setPluginSettings('mixer', 'a', { desk: { channels: [channel('title:1'), ...Array.from({ length: 7 }, () => channel(''))] } });
     expect(deskTitleContributor(r.session, 'drop')).toBe('a');
     expect(deskTitleContributor(r.session, 'song')).toBeNull();
+    // Alle acht Busse belegt: 'drop' ist an, liegt aber auf keinem Kanal. Vorher spielte dann
+    // im Hauptmix der Drop von b im Kanalzug des Titels, der Titel selbst fehlte.
     await r.acquirePluginLock('drop', 'b');
+    expect(deskTitleContributor(r.session, 'drop')).toBe('a');
+    r.session.setPluginSettings('mixer', 'a', { desk: { channels: Array.from({ length: 8 }, () => channel('')) } });
     expect(deskTitleContributor(r.session, 'drop')).toBeNull();
   });
 });

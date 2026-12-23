@@ -12,6 +12,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { v2MasteringLookaheadSamples } from '../src/core/audio/live/v2Pdc';
 import { V2SampleClock, type V2ScheduledStep } from '../src/core/audio/live/V2SampleClock';
+import { CONTROL_OP, ControlRing } from '../src/core/audio/live/controlRing';
 import { METER_LAYOUT } from '../src/core/audio/live/V2Meters';
 import { planClubSpeakers } from '../src/core/spatial/v2/clubPlanner';
 import { assignSpatialOutputChannels } from '../src/core/spatial/v2/channelMapping';
@@ -400,4 +401,42 @@ it('publishes source PCM to the selected Spatial speaker while preserving the st
   const dry = runBlock(processor, 16 * QUANTUM);
   expect(Math.max(...dry[0].map(Math.abs))).toBeGreaterThan(0.01);
   expect(reader.consume().every(channel => channel.every(sample => sample === 0))).toBe(true);
+});
+
+describe('Pult-Titel und Einzelklänge (2026-12-22)', () => {
+  const render = (p: ProcessorInstance, from: number, blocks: number): number => {
+    let peak = 0;
+    for (let b = from; b < from + blocks; b++) for (const v of runBlock(p, b * QUANTUM)[0]) peak = Math.max(peak, Math.abs(v));
+    return peak;
+  };
+
+  it('ein Step-Muster klingt nie in den Kanalzug eines Titels', () => {
+    const p = createProcessor();
+    p.port.onmessage?.({ data: { type: 'title-channels', titleChannels: ['channel3'] } });
+    for (const channel of ['channel1', 'channel3']) p.port.onmessage?.({ data: { type: 'pattern', channel, steps: Array(16).fill(true) } });
+    p.port.onmessage?.({ data: { type: 'transport', playing: true, bpm: 120, swing: 0, gate: 0.9, stepCount: 16 } });
+    expect(render(p, 0, 120)).toBeLessThan(1e-6);
+  });
+
+  it('STOP hält auch einen laufenden Drum-Kit-Klang an', () => {
+    const p = createProcessor();
+    p.port.onmessage?.({ data: { type: 'sample-load', id: 'drum:x', left: new Float32Array(SR).fill(0.4), right: null, sourceRate: SR } });
+    p.port.onmessage?.({ data: { type: 'one-shot', channel: 'channel3', id: 'drum:x', velocity: 1 } });
+    expect(render(p, 0, 40)).toBeGreaterThan(0.05);
+    p.port.onmessage?.({ data: { type: 'sample-stop', channel: 'channel3' } });
+    render(p, 40, 60);
+    expect(render(p, 100, 40)).toBeLessThan(1e-3);
+  });
+
+  it('▶ über den Steuer-Ring wartet nicht, wenn eine Port-Nachricht unlesbar ankam', () => {
+    const p = createProcessor();
+    const ring = ControlRing.create(16);
+    p.port.onmessage?.({ data: { type: 'control-ring', ring: ring.buffers } });
+    p.port.onmessage?.({ data: { type: 'sample-load', id: 't', left: new Float32Array(SR).fill(0.4), right: null, sourceRate: SR } });
+    p.port.onmessage?.({ data: { type: 'sample-assign', channel: 'channel1', id: 't' } });
+    // Vierte Nachricht: der Sink hat sie gezählt, der Prozessor kann sie nicht lesen (WebAssembly.Module).
+    (p.port as unknown as { onmessageerror?: () => void }).onmessageerror?.();
+    ring.push(CONTROL_OP.SAMPLE_TRIGGER, 0, 4, 1, 0, 0);
+    expect(render(p, 0, 40)).toBeGreaterThan(0.05);
+  });
 });

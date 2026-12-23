@@ -190,6 +190,8 @@ function pushBus(s: DeskState, i: number, t: TrackType, stopped: boolean[]): voi
   audioEngine.setChannelFilter(t, c.filter);
   audioEngine.setChannelPan(t, c.pan);
   audioEngine.setChannelSend(t, c.send);
+  // CUE folgt dem Stand (Undo, Umzug, Halterwechsel), sonst leuchtet die Taste ohne Vorhören.
+  if (audioEngine.getPflTracks().includes(t) !== c.cue) audioEngine.setChannelPfl(t, c.cue);
 }
 function pushAll(s: DeskState, stopped: boolean[], modes: Record<string, string | undefined>): void {
   const used = s.channels.map((c) => trackOf(c.input));
@@ -200,14 +202,16 @@ function pushAll(s: DeskState, stopped: boolean[], modes: Record<string, string 
   // Was auf keinem Kanal liegt, ist nicht im Mix (die Hörprobe läuft nur auf diesem Gerät).
   for (const t of TRACKS) {
     if (used.includes(t)) continue;
-    audioEngine.setChannelPfl(t, false);
     if (audioEngine.getPreviewTrack() === t) continue;
     // Die Sampler-Pads spielen mehrstimmig über weitere Busse: ist deren Quelle aus, gehören sie zum Sampler-Kanal.
     const bus = TRACKS.indexOf(t);
     const src = sourceOfBus(bus);
     const sampler = s.channels.findIndex((c) => c.input === 'syntisampler');
     if (sampler >= 0 && src && (modes[src] || 'OFF') === 'OFF') pushBus(s, sampler, t, stopped);
-    else audioEngine.setChannelGain(t, 0);
+    else {
+      if (audioEngine.getPflTracks().includes(t)) audioEngine.setChannelPfl(t, false);
+      audioEngine.setChannelGain(t, 0);
+    }
   }
   for (let i = 0; i < 8; i += 1) pushChannel(s, i, stopped);
 }
@@ -326,6 +330,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [titles, setTitles] = useState<(MusicTrack | null)[]>(() => Array<MusicTrack | null>(8).fill(null));
   const titlesRef = useRef(titles);
   const loadTitleRef = useRef<(i: number, t: MusicTrack) => { bus: TrackType; ready: Promise<boolean> } | null>(() => null);
+  /** Belegung, mit der die Engine zuletzt geladen wurde (Ausgangspunkt für jeden Umzug). */
+  const routedInputs = useRef<string[]>(Array<string>(8).fill(''));
+  const routeRef = useRef<(restoreTitles: boolean) => void>(() => {});
+  /** Zuletzt vom Kanal genommener Titel (für Undo). */
+  const lostTitles = useRef<(MusicTrack | null)[]>(Array<MusicTrack | null>(8).fill(null));
   const [analysis, setAnalysis] = useState<Record<number, string>>({});
   // F3: erkannte Camelot-Tonart je Kanal (aus dem vorhandenen Analyseergebnis).
   const [camelots, setCamelots] = useState<Record<number, string>>({});
@@ -359,7 +368,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = restoreState({ desk });
     sRef.current = next;
     setS(next);
-    if (webRTCManager.isMainOutOwner) pushAll(next, stoppedRef.current, modesRef.current);
+    if (webRTCManager.isMainOutOwner) routeRef.current(true);
   }, { section: 'desk' });
 
   // Halterwechsel, Transport, Tempo und ▶/■ der Plugins im UI-Takt nachziehen.
@@ -371,7 +380,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         const restored = restoreState(readPluginSettings('mixer'));
         sRef.current = restored;
         setS(restored);
-        pushAll(restored, stoppedRef.current, modesRef.current);
+        routeRef.current(false);
       }
       // COLLAB-P1-005: verlorenes main-out-update nachziehen. Das Event ist
       // einmalig und kein Snapshot traegt masterVolume (server/realtime.ts:
@@ -423,6 +432,9 @@ export const MixerDesk = React.memo(function MixerDesk() {
   useEffect(() => {
     if (!autoloadTrack) return;
     if (!isHolder) return;
+    // Nie eine laufende Quelle oder einen hier geladenen Titel von Kanal 1 werfen (z. B. bei der Übernahme).
+    const on1 = sRef.current.channels[0].input;
+    if (titlesRef.current[0] || (isDeskSource(on1) && (modesRef.current[on1] || 'OFF') !== 'OFF')) return;
     loadTitleRef.current(0, autoloadTrack);
   }, [autoloadTrack, isHolder]);
   useEffect(() => {
@@ -506,25 +518,35 @@ export const MixerDesk = React.memo(function MixerDesk() {
    * wird der Titel dort neu bereitgelegt; verlässt er den Kanal, ist er weg.
    */
   const applyInputs = (next: string[], removed?: string[]) => {
-    const before = sRef.current.channels.map((c) => c.input);
-    if (next.every((v, i) => v === before[i]) && !removed) return;
+    if (next.every((v, i) => v === sRef.current.channels[i].input) && !removed) return;
     update((prev) => ({
       ...prev,
       unpatched: removed ?? prev.unpatched,
       channels: prev.channels.map((c, i) => (c.input === next[i] ? c : { ...c, input: next[i], cue: false })),
     }), 'none');
-    before.forEach((v, i) => { const t = trackOf(v); if (t && v !== next[i]) audioEngine.setChannelPfl(t, false); });
+    routeInputs(false);
+  };
+  /** Engine auf die Belegung in `sRef` bringen; Titel ziehen mit und laufen auf dem neuen Bus weiter. */
+  const routeInputs = (restoreTitles: boolean) => {
+    const before = routedInputs.current;
+    const next = sRef.current.channels.map((c) => c.input);
+    routedInputs.current = next;
+    const carried = before.map((v, i) => {
+      const from = v !== next[i] && titleBus(v) !== null && titleBus(next[i]) !== null ? trackOf(v) : null;
+      return from && titlesRef.current[i] ? audioEngine.carryTitle(from) : null;
+    });
     const nextStopped = stoppedOf(sRef.current);
     stoppedRef.current = nextStopped;
     setStopped(nextStopped);
     pushAll(sRef.current, nextStopped, modesRef.current);
     next.forEach((v, i) => {
       if (v === before[i]) return;
-      const t = titlesRef.current[i];
-      if (!t) return;
       const track = titleBus(v) !== null ? trackOf(v) : null;
-      if (track) void audioEngine.loadTitle(track, t.url).catch(() => setTitle(i, null));
-      else setTitle(i, null);
+      const t = titlesRef.current[i];
+      if (!track) { if (t) { lostTitles.current[i] = t; setTitle(i, null); } return; }
+      if (!t) { const lost = lostTitles.current[i]; if (restoreTitles && lost) loadTitle(i, lost); return; }
+      void audioEngine.loadTitle(track, t.url).then((ok) => { if (ok) carried[i]?.(track); })
+        .catch(() => { if (titlesRef.current[i]?.url === t.url) setTitle(i, null); });
     });
   };
   const setTitle = (i: number, t: MusicTrack | null) => {
@@ -553,12 +575,15 @@ export const MixerDesk = React.memo(function MixerDesk() {
       return false;
     });
     void analyzeMusic(t.url).then((a) => {
+      // Inzwischen liegt ein anderer (oder kein) Titel auf dem Kanal.
+      if (titlesRef.current[i]?.url !== t.url) return;
       if (a) setAnalysis((p) => ({ ...p, [i]: `${a.bpm ?? '–'} BPM · ${a.key ?? a.camelot ?? '–'}` }));
       setCamelots((p) => ({ ...p, [i]: camelotFromAnalysis(a) ?? '' }));
     });
     return { bus: track, ready };
   };
-  useEffect(() => { loadTitleRef.current = loadTitle; });
+  // Vor allen anderen Effekten: Autoload läuft in demselben Durchgang, in dem der Halter wechselt.
+  useLayoutEffect(() => { loadTitleRef.current = loadTitle; routeRef.current = routeInputs; });
   // Bibliothek, Aktionsmenü und Befehle legen Titel auf einen Pultkanal (ohne Angabe: der erste freie).
   useEffect(() => onDeskLoadTitle((req) => {
     if (!webRTCManager.isMainOutOwner) return 'Nur wer den Mixer hält, kann Titel laden.';

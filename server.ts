@@ -1399,7 +1399,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     confirmAuthority: principal => {
       const plugin = principal.plugin;
       if (!plugin) return false;
-      if (!principal.delegation && deskTitleContributor(sessionRuntime.session, plugin) === principal.userId) return true;
+      const titleHolder = deskTitleContributor(sessionRuntime.session, plugin);
+      if (titleHolder !== null) return !principal.delegation && titleHolder === principal.userId;
       const mode = sessionRuntime.session.snapshot().modules[plugin]?.state;
       return mode === 'PRO' && !principal.delegation
         ? sessionRuntime.session.lockOwner(plugin) === principal.userId

@@ -217,7 +217,8 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
           : [];
       Object.entries(data.stems ?? {}).forEach(([key, url]) => {
         if (!url || (five && key === 'melody' && data.melodyAvailable === false)) return;
-        channels[key] = routeStemToMixer(key, url);
+        const ch = routeStemToMixer(key, url);
+        if (ch) channels[key] = ch;
       });
       // Server-URLs: addSample lädt NICHT erneut hoch (nur blob:-URLs würden hochgeladen).
       entries.forEach((e) => addSample({ id: e.id, name: e.name, category: e.category, type: 'Stem', description: e.description, url: e.url, tags: "tags" in e ? e.tags : undefined, parameters: {} }));
@@ -237,7 +238,8 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
         if (!real) return null;
         const channels: Record<string, TrackType> = {};
         (['vocals', 'drums', 'bass', 'other'] as const).forEach((stem) => {
-          channels[stem] = routeStemToMixer(stem, real[stem]);
+          const ch = routeStemToMixer(stem, real[stem]);
+          if (ch) channels[stem] = ch;
           addSample({
             id: `stem-${stamp}-${stem}`,
             name: `${sourceName.split('.')[0]}_${stem}`,
@@ -299,7 +301,8 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
     }
     const channels: Record<string, TrackType> = {};
     fiveStemLibraryEntries(sourceName, { stems: bands }).forEach((entry) => {
-      channels[entry.key] = routeStemToMixer(entry.key, entry.url);
+      const ch = routeStemToMixer(entry.key, entry.url);
+      if (ch) channels[entry.key] = ch;
       addSample({
         id: `stem-${stamp}-${entry.key}`,
         name: `${entry.name}_dsp`,

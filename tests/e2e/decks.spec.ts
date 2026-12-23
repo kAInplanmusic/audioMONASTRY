@@ -1,0 +1,395 @@
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { newStudioContext, resetSession } from './helpers/studioAuth';
+import { entryButton, modeButton, rackRow } from './helpers/studioNav';
+
+/**
+ * Abnahme der DJ-Decks im Browser (TODO D1, D4, E2, E3, G1, G2, K3).
+ *
+ * Geprüft wird, was wirklich aus dem Ausgang kommt: Beide Testtitel tragen ihre
+ * Stelle im Klang. Ein Pilotton verrät die Rate (Tonhöhe = Tempo), ein zweiter Ton
+ * steigt je Sekunde um 20 Hz und verrät die Position. Titel A liegt tief, Titel B
+ * hoch – so sind zwei gleichzeitig laufende Decks im Spektrum getrennt lesbar.
+ */
+test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Autoplay-Schalter und Mehrkontext-Session');
+test.use({ viewport: { width: 1920, height: 1080 }, launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}) } });
+test.setTimeout(180_000);
+
+const STEP_HZ = 20;
+const A = { name: 'Testtitel A', url: '/api/media/r2/a.wav', bpm: 120, pilot: 200, base: 300 };
+const B = { name: 'Testtitel B', url: '/api/media/r2/b.wav', bpm: 126, pilot: 2500, base: 3000 };
+type Title = typeof A;
+
+/** 60 s Mono-WAV: Kick auf jedem Beat, Pilotton, Positionston. */
+function wav(t: Title): Buffer {
+  const sr = 24_000, n = sr * 60, out = Buffer.alloc(44 + n * 2);
+  out.write('RIFF', 0); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVEfmt ', 8);
+  out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(sr, 24); out.writeUInt32LE(sr * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
+  out.write('data', 36); out.writeUInt32LE(n * 2, 40);
+  let phase = 0;
+  for (let i = 0; i < n; i++) {
+    const s = i / sr, beat = s % (60 / t.bpm);
+    phase += (2 * Math.PI * (t.base + STEP_HZ * Math.floor(s))) / sr;
+    const v = 0.08 * Math.sin(2 * Math.PI * t.pilot * s) + 0.08 * Math.sin(phase) + 0.4 * Math.exp(-beat * 40) * Math.sin(2 * Math.PI * 60 * beat);
+    out.writeInt16LE(Math.round(v * 32767), 44 + i * 2);
+  }
+  return out;
+}
+const AUDIO: Record<string, Buffer> = { 'a.wav': wav(A), 'b.wav': wav(B) };
+
+async function openStudio(page: Page): Promise<void> {
+  // Jeden Anschluss an den Ausgang mithören (ohne ihn zu verändern).
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect as (...a: unknown[]) => unknown;
+    const taps: AnalyserNode[] = [];
+    (window as unknown as { __taps: AnalyserNode[] }).__taps = taps;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      const res = connect.apply(this, args);
+      if (args[0] === this.context.destination && !(this.context instanceof OfflineAudioContext)) {
+        const tap = this.context.createAnalyser();
+        tap.fftSize = 32768; tap.smoothingTimeConstant = 0;
+        connect.call(this, tap);
+        taps.push(tap);
+      }
+      return res;
+    } as typeof AudioNode.prototype.connect;
+  });
+  await page.route('**/api/media/r2/**', (r) => {
+    const body = AUDIO[new URL(r.request().url()).pathname.split('/').pop() ?? ''];
+    return r.fulfill(body ? { status: 200, contentType: 'audio/wav', headers: { 'cross-origin-resource-policy': 'same-origin' }, body } : { status: 404 });
+  });
+  const rows = [A, B].map((t) => ({ id: t.url, key: t.url, name: t.name, title: t.name, artist: 'Test', url: t.url, bpm: t.bpm, category: 'Techno', genre: 'Techno' }));
+  await page.route('**/api/library*', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, music: rows, musicTracks: rows, tracks: rows, samples: [], items: rows }) }));
+  await page.goto('/');
+  await entryButton(page).click();
+  await expect(rackRow(page, 'mixer')).toBeVisible({ timeout: 30_000 });
+}
+
+/** Rate und Position (s) eines Titels im Ausgangssignal; null = nicht zu hören. */
+async function heard(page: Page, t: Title): Promise<{ rate: number; pos: number } | null> {
+  return page.evaluate(({ pilot, base, step }) => {
+    for (const tap of (window as unknown as { __taps: AnalyserNode[] }).__taps) {
+      if (tap.context.state !== 'running') continue;
+      const f = new Float32Array(tap.frequencyBinCount);
+      tap.getFloatFrequencyData(f);
+      const hz = tap.context.sampleRate / tap.fftSize;
+      const peak = (lo: number, hi: number) => {
+        let k = Math.ceil(lo / hz);
+        for (let i = k; i <= hi / hz; i++) if (f[i] > f[k]) k = i;
+        return { hz: k * hz, db: f[k] };
+      };
+      const p = peak(pilot * 0.915, pilot * 1.085);
+      if (p.db < -60) continue;
+      const rate = p.hz / pilot;
+      const q = peak((base - step / 2) * rate, (base + step * 59.5) * rate);
+      return { rate, pos: (q.hz / rate - base) / step };
+    }
+    return null;
+  }, { pilot: t.pilot, base: t.base, step: STEP_HZ });
+}
+const pos = async (page: Page, t: Title): Promise<number> => (await heard(page, t))?.pos ?? -1;
+/** Das Messfenster ist 0,7 s lang: erst danach ist ein Sprung oder STOP vollständig im Bild. */
+const settle = (page: Page) => page.waitForTimeout(900);
+/** Kleinste und größte gehörte Position über `ms`. */
+async function range(page: Page, t: Title, ms: number): Promise<{ lo: number; hi: number }> {
+  let lo = Infinity, hi = -Infinity;
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    const p = await pos(page, t);
+    if (p >= 0) { lo = Math.min(lo, p); hi = Math.max(hi, p); }
+    await page.waitForTimeout(120);
+  }
+  return { lo, hi };
+}
+
+const deck = (page: Page, side: 'L' | 'R'): Locator => page.getByTestId(`deck-${side}`);
+const play = (page: Page, side: 'L' | 'R') => deck(page, side).getByTitle('PLAY/PAUSE (Deck)').click();
+const deckBpm = async (page: Page, side: 'L' | 'R'): Promise<number> =>
+  Number(await deck(page, side).locator('.am-cdjinfo div').filter({ hasText: 'DECK BPM' }).locator('b').innerText());
+const tempo = (page: Page, side: 'L' | 'R') => deck(page, side).getByLabel('Tempo-Fader ±8 %');
+
+async function load(page: Page, side: 'L' | 'R', channel: number, t: Title): Promise<void> {
+  if (side === 'R') await deck(page, 'R').getByRole('button', { name: 'CDJ', exact: true }).click();
+  await deck(page, side).getByLabel(new RegExp(`^Track laden auf Kanal ${channel} `)).selectOption(t.url);
+  await expect(deck(page, side).getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });
+}
+async function twoDecks(page: Page): Promise<void> {
+  await expect(rackRow(page, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+  await expect(page.getByTestId('mixer-desk')).toBeVisible();
+  await load(page, 'L', 1, A);
+  await load(page, 'R', 3, B);
+  // Das Beat-Raster kommt aus der Analyse; erst dann stehen BPM und Phase.
+  await expect.poll(() => deckBpm(page, 'L'), { timeout: 20_000 }).toBeCloseTo(A.bpm, 0);
+  await expect.poll(() => deckBpm(page, 'R'), { timeout: 20_000 }).toBeCloseTo(B.bpm, 0);
+}
+
+test.beforeEach(async () => { await resetSession(); });
+
+test('D1: zwei Titel auf zwei Decks mit eigenem Abspielkopf; Pause trifft nur ein Deck, STOP beide', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  await expect(page.getByLabel('Eingang Kanal 1')).toHaveValue('title');
+  await expect(page.getByLabel('Eingang Kanal 3')).toHaveValue('title');
+
+  await play(page, 'L');
+  await page.waitForTimeout(4000);
+  await play(page, 'R');
+  await settle(page);
+  const a = await pos(page, A), b = await pos(page, B);
+  expect(a - b, `Decks laufen versetzt (A ${a.toFixed(1)} s, B ${b.toFixed(1)} s)`).toBeGreaterThan(3);
+  expect(b).toBeGreaterThanOrEqual(-0.2);
+
+  await play(page, 'L');
+  await settle(page);
+  expect(await heard(page, A), 'Deck L ist in Pause').toBeNull();
+  const b1 = await pos(page, B);
+  await page.waitForTimeout(3000);
+  expect(await pos(page, B) - b1, 'Deck R läuft weiter').toBeGreaterThan(1.5);
+
+  // L nimmt an seiner eigenen Stelle wieder auf.
+  await play(page, 'L');
+  await settle(page);
+  expect(Math.abs(await pos(page, A) - a)).toBeLessThan(4);
+
+  await page.getByRole('button', { name: '■ STOP' }).first().click();
+  await settle(page);
+  expect(await heard(page, A)).toBeNull();
+  expect(await heard(page, B)).toBeNull();
+});
+
+test('Pult: ein eingeschaltetes Plugin reißt den laufenden Titel nicht ab, ▶/■ am Kanal und Undo wirken', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  await play(page, 'L');
+  await page.waitForTimeout(4000);
+  const before = await pos(page, A);
+  // Der Titel auf Kanal 1 nutzt den Bus von dropMONK und zieht jetzt um.
+  await modeButton(page, 'dropMONK').click();
+  await expect(rackRow(page, 'drop')).toHaveAttribute('data-plugin-mode', 'ON');
+  await expect.poll(() => page.getByLabel(/^Eingang Kanal/).evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).value))).toContain('drop');
+  await settle(page);
+  await expect(page.getByLabel('Eingang Kanal 1')).toHaveValue('title');
+  const after = await pos(page, A);
+  expect(after, 'Deck L läuft an derselben Stelle weiter').toBeGreaterThan(before);
+  expect(after - before).toBeLessThan(12);
+  await page.getByRole('button', { name: '■ STOP' }).first().click();
+  await settle(page);
+  expect(await heard(page, A)).toBeNull();
+
+  await page.getByLabel('Kanal 1 auf Main spielen').click();
+  await settle(page);
+  expect(await pos(page, A)).toBeGreaterThanOrEqual(-0.2);
+  await page.getByLabel('Kanal 1 stoppen').click();
+  await settle(page);
+  expect(await heard(page, A)).toBeNull();
+
+  // Eingang abnehmen und zurücknehmen: der Titel liegt wieder bereit und klingt.
+  await page.waitForTimeout(1500);
+  await page.getByLabel('Eingang Kanal 1').selectOption('');
+  await page.waitForTimeout(1500);
+  await page.getByTestId('mixer-desk').getByText('mixerMONK · 8 CH').click();
+  await page.keyboard.press('Control+KeyZ');
+  await expect(page.getByLabel('Titel Kanal 1')).toHaveValue(A.url);
+  await page.waitForTimeout(1000);
+  await page.getByLabel('Kanal 1 auf Main spielen').click();
+  await settle(page);
+  expect(await heard(page, A)).not.toBeNull();
+});
+
+test('E2/E3: Tempo-Fader stellt nur sein Deck; SYNC folgt dem Master-Deck, Master geht beim Stopp über', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  const project = page.getByLabel('Tempo', { exact: true });
+  const projectBpm = await project.innerText();
+  await play(page, 'L'); await play(page, 'R');
+  await settle(page);
+  expect((await heard(page, A))?.rate).toBeCloseTo(1, 1);
+
+  await tempo(page, 'L').fill('0.5');
+  await settle(page);
+  const [a, b] = [await heard(page, A), await heard(page, B)];
+  expect(a?.rate ?? 0, 'Deck L klingt 4 % schneller').toBeGreaterThan(1.03);
+  expect(a?.rate ?? 9).toBeLessThan(1.05);
+  expect(Math.abs((b?.rate ?? 0) - 1), 'Deck R unverändert').toBeLessThan(0.003);
+  expect(await deckBpm(page, 'L')).toBeCloseTo(A.bpm * 1.04, 0);
+  expect(await deckBpm(page, 'R')).toBeCloseTo(B.bpm, 0);
+  await expect(deck(page, 'L').getByText('+4.0%')).toBeVisible();
+  await expect(project).toHaveText(projectBpm);
+
+  await page.getByTestId('deck-master-btn-L').click();
+  await expect(page.getByTestId('deck-master-L')).toBeVisible();
+  await deck(page, 'R').getByRole('button', { name: 'SYNC', exact: true }).click();
+  await settle(page);
+  const target = await deckBpm(page, 'L');
+  expect(Math.abs(await deckBpm(page, 'R') - target), 'R übernimmt die BPM von L').toBeLessThan(0.3);
+  expect(Math.abs(((await heard(page, B))?.rate ?? 0) - target / B.bpm), 'und klingt auch so').toBeLessThan(0.004);
+  await expect(project).toHaveText(projectBpm);
+
+  await play(page, 'L');
+  await expect(page.getByTestId('deck-master-R')).toBeVisible();
+  await expect(page.getByTestId('deck-master-L')).toHaveCount(0);
+});
+
+test('F2: Key Lock hält die Tonhöhe bei verändertem Tempo, mit Rubber Band im Worklet', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  await play(page, 'L');
+  await settle(page);
+  type Engine = { deckSetKeyLock(side: 'L', on: boolean): void; v2LiveSink: { keyLockEngine: string } };
+  const engine = () => page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine.v2LiveSink.keyLockEngine);
+  await expect.poll(engine).toBe('rubberband');
+  await tempo(page, 'L').fill('0.5');
+  await settle(page);
+  expect((await heard(page, A))?.rate ?? 0, 'ohne Key Lock steigt die Tonhöhe').toBeGreaterThan(1.03);
+  await page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine.deckSetKeyLock('L', true));
+  await settle(page);
+  expect(Math.abs(((await heard(page, A))?.rate ?? 0) - 1), 'mit Key Lock bleibt sie').toBeLessThan(0.01);
+});
+
+test('G1/G2: Loop In/Out, halbieren, verdoppeln, verlassen und Beat Jump sind im Ton zu hören', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  const L = deck(page, 'L');
+  await play(page, 'L'); await play(page, 'R');
+  await page.waitForTimeout(2000);
+  await L.getByTitle('Loop In', { exact: true }).click();
+  await page.waitForTimeout(4000);
+  await L.getByTitle(/^Loop Out/).click();
+  await settle(page);
+  const b0 = await pos(page, B);
+  const full = await range(page, A, 8000);
+  expect(full.hi - full.lo, 'Loop über rund 4 s').toBeGreaterThan(2.5);
+  expect(full.hi - full.lo).toBeLessThan(6);
+  expect(await pos(page, B) - b0, 'das andere Deck läuft ohne Loop weiter').toBeGreaterThan(5);
+
+  await L.getByTitle(/^Loop halbieren/).click();
+  await L.getByTitle(/^Loop halbieren/).click();
+  await page.waitForTimeout(1500);
+  const quarter = await range(page, A, 4000);
+  expect(quarter.hi - quarter.lo, 'zweimal halbiert: rund 1 s').toBeLessThan(2.2);
+  expect(quarter.lo).toBeGreaterThan(full.lo - 1.1);
+
+  await L.getByTitle(/^Loop verdoppeln/).click();
+  await L.getByTitle(/^Loop verdoppeln/).click();
+  await page.waitForTimeout(1500);
+  const again = await range(page, A, 8000);
+  expect(again.hi - again.lo, 'zweimal verdoppelt: wieder rund 4 s').toBeGreaterThan(2.5);
+
+  await L.getByRole('button', { name: 'EXIT', exact: true }).click();
+  await page.waitForTimeout(6000);
+  expect(await pos(page, A), 'nach EXIT läuft es über das Loop-Ende hinaus').toBeGreaterThan(again.hi + 0.5);
+  const shown = (await L.locator('.am-cdjinfo div').filter({ hasText: 'ZEIT' }).locator('b').innerText()).split(':').map(Number);
+  expect(Math.abs(shown[0] * 60 + shown[1] - await pos(page, A)), 'die Anzeige zeigt die Stelle, die klingt').toBeLessThan(3);
+
+  const before = await pos(page, A);
+  await L.getByTitle('Beat Jump +16').click(); // 16 Beats bei 120 BPM = 8 s
+  await settle(page);
+  const after = await pos(page, A);
+  expect(after - before).toBeGreaterThan(7);
+  expect(after - before).toBeLessThan(11);
+  await L.getByTitle('Beat Jump -16').click();
+  await settle(page);
+  expect(await pos(page, A) - after).toBeLessThan(-5);
+});
+
+test('K3: Hot Cues, Loops und Undo/Redo per Tastatur; Textfelder behalten ihr eigenes Undo', async ({ page }) => {
+  await openStudio(page);
+  await twoDecks(page);
+  const L = deck(page, 'L');
+  await play(page, 'L');
+  await page.waitForTimeout(2500);
+  await page.keyboard.press('Digit1'); // setzt Hot Cue A
+  await expect(L.getByTitle(/^Hot Cue A anspielen/)).toBeVisible();
+  await settle(page);
+  const cueAt = await pos(page, A);
+  await page.waitForTimeout(5000);
+  await page.keyboard.press('Digit1'); // springt zurück
+  await settle(page);
+  expect(Math.abs(await pos(page, A) - cueAt), 'Hot Cue A springt an die gesetzte Stelle').toBeLessThan(2.1);
+  await expect(deck(page, 'R').getByTitle(/^Hot Cue A setzen/)).toBeVisible();
+
+  await page.keyboard.press('KeyI');
+  await page.waitForTimeout(2000);
+  await page.keyboard.press('KeyO');
+  await expect(L.getByRole('button', { name: 'EXIT', exact: true })).toBeVisible();
+  await page.keyboard.press('KeyL');
+  await expect(L.getByRole('button', { name: 'RELOOP', exact: true })).toBeVisible();
+
+  // Undo trifft das zuletzt bediente Plugin (Mixer).
+  const quant = L.getByTitle(/^Quantisieren/);
+  await page.waitForTimeout(1500);
+  await quant.click();
+  await expect(quant).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Control+KeyZ');
+  await expect(quant).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+Shift+KeyZ');
+  await expect(quant).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Control+KeyZ');
+  await expect(quant).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('Control+KeyY');
+  await expect(quant).toHaveAttribute('aria-pressed', 'true');
+
+  // Im Textfeld gehört Strg+Z dem Browser.
+  const field = page.locator('textarea:visible, input[type="text"]:visible, input:not([type]):visible').first();
+  await field.click();
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Control+KeyZ');
+  await expect(field).not.toHaveValue('abc');
+  await expect(quant).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('D4: Deck-Stand übersteht die Übergabe des Mixers an einen zweiten Browser', async ({ browser }) => {
+  const options = { viewport: { width: 1920, height: 1080 } };
+  const ctxA = await newStudioContext(browser, options), ctxB = await newStudioContext(browser, options);
+  try {
+    const one = await ctxA.newPage(), two = await ctxB.newPage();
+    await openStudio(one);
+    await twoDecks(one);
+    await openStudio(two);
+    const L = deck(one, 'L');
+    await play(one, 'L');
+    await one.waitForTimeout(5000);
+    await L.getByTitle(/^Hot Cue A setzen/).click();
+    await settle(one);
+    const cueAt = await pos(one, A);
+    await L.getByTitle('Auto-Loop 4 Beats').click();
+    await L.getByRole('button', { name: 'SAVE', exact: true }).click();
+    await L.getByRole('button', { name: 'EXIT', exact: true }).click();
+    await L.getByTitle(/^Quantisieren/).click();
+    await tempo(one, 'L').fill('0.5');
+    await one.getByTestId('deck-master-btn-L').click();
+    await one.waitForTimeout(1500);
+
+    const transfer = one.getByLabel('mixerMONK übergeben');
+    await transfer.selectOption(await transfer.locator('option').nth(1).getAttribute('value') as string);
+    await expect(rackRow(two, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 15_000 });
+    await expect(L.getByTitle('PLAY/PAUSE (Deck)')).toBeDisabled();
+
+    // Beim Nicht-Halter ist das Pult zugeklappt.
+    const unfold = two.getByRole('button', { name: 'mixerMONK aufklappen' });
+    if (await unfold.isVisible()) await unfold.click();
+    const L2 = deck(two, 'L');
+    await expect(two.getByLabel('Eingang Kanal 1')).toHaveValue('title');
+    await expect(two.getByLabel('Eingang Kanal 3')).toHaveValue('title');
+    await expect(tempo(two, 'L')).toHaveValue('0.5');
+    await expect(L2.getByTitle(/^Hot Cue A anspielen/)).toBeVisible();
+    await expect(L2.getByTitle(/^Loop 1 abrufen/)).toBeVisible();
+    await expect(L2.getByTitle(/^Quantisieren/)).toHaveAttribute('aria-pressed', 'true');
+    await expect(two.getByTestId('deck-master-L')).toBeVisible();
+
+    // Den Titel selbst lädt der neue Halter neu; Cue, Rate und Loop gelten sofort.
+    await load(two, 'L', 1, A);
+    await L2.getByTitle(/^Hot Cue A anspielen/).click();
+    await settle(two);
+    const h = await heard(two, A);
+    expect(Math.abs((h?.pos ?? -9) - cueAt), 'Hot Cue sitzt an derselben Stelle').toBeLessThan(2.1);
+    expect(h?.rate ?? 0, 'Rate von Deck L übernommen').toBeGreaterThan(1.03);
+    await L2.getByTitle(/^Loop 1 abrufen/).click();
+    await two.waitForTimeout(1500);
+    const loop = await range(two, A, 5000);
+    expect(loop.hi - loop.lo, 'gespeicherter Loop über 4 Beats = 2 s').toBeLessThan(3.2);
+  } finally {
+    await ctxA.close();
+    await ctxB.close();
+  }
+});

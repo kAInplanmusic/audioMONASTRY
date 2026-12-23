@@ -486,7 +486,7 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
             </div>
             <div className="am-bibact">
               <button type="button" className="am-btn" onClick={(e) => openAudioActionMenu(musicToContent(previewMusic), e.currentTarget)} title="Aktionen öffnen">⋮</button>
-              <button type="button" className="am-btn" onClick={() => audioEngine.previewSample('channel5', undefined, previewMusic.url)} title="Nur auf diesem Gerät vorhören (Ende mit STOP am Pult)">▶ VORHÖREN</button>
+              <button type="button" className="am-btn" onClick={() => { if (audioEngine.isPreviewing(previewMusic.url)) audioEngine.stopPreview(); else audioEngine.previewSample('channel5', undefined, previewMusic.url); }} title="Nur auf diesem Gerät vorhören (noch einmal tippen: Ende)">▶ VORHÖREN</button>
               <button type="button" className="am-btn" onClick={() => { void handlePushMusic(previewMusic); }} disabled={cloudBusy} title="In externe Musik-Datenbank (Supabase) pushen">PUSH</button>
               <button type="button" className="am-btn am-pri" onClick={() => putOnDesk(previewMusic.id, previewMusic.name, previewMusic.url, previewMusic.artist)} title="Auf den ersten freien Mischpult-Kanal legen">AUF PULT</button>
             </div>

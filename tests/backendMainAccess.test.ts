@@ -113,3 +113,18 @@ it('checks current authority synchronously after an asynchronous owner or genera
   generation = 'g2'; hold!(); expect(await pendingAi).toBe(false);
   access.close();
 });
+it('Titel auf dem Bus einer Quelle: nur der Mixer-Halter, nie der Plugin-Halter, nie eine Delegation', async () => {
+  const io = new EventEmitter(); const alice = new FakeSocket(), bob = new FakeSocket();
+  bob.data = { ...bob.data, sessionUserId: 'bob' };
+  let title: string | null = 'alice';
+  const access = attachBackendMainAccess(io as unknown as Server, { resolveLockOwner: () => 'bob', resolveMode: () => 'PRO', titleContributor: () => title });
+  io.emit('connection', alice); io.emit('connection', bob);
+  expect((await issue(alice, 'contributor', 'drop')).ok).toBe(true);
+  expect((await issue(bob, 'contributor', 'drop')).ok).toBe(false);
+  const proof = await new Promise<Record<string, any>>(resolve => alice.emit('backend-main-ticket', { role: 'contributor', plugin: 'drop', delegation: { pluginId: 'drop', generationId: 'g' } }, resolve));
+  expect(proof.ok).toBe(false);
+  title = null;
+  expect((await issue(alice, 'contributor', 'drop')).ok).toBe(false);
+  expect((await issue(bob, 'contributor', 'drop')).ok).toBe(true);
+  access.close();
+});

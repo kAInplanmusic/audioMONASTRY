@@ -81,26 +81,24 @@ import { sanitizeTempoMap, tempoMapMessage, type TempoChange } from '../live/met
 import rubberBandWasmUrl from 'rubberband-wasm/dist/rubberband.wasm?url';
 
 /**
- * F2 Key Lock: Rubber-Band-WASM einmal im Main-Thread kompilieren (nie im
- * Audio-Thread laden); der Prozessor instanziiert das Modul im Port-Handler.
+ * F2 Key Lock: Rubber-Band-WASM einmal laden; der Prozessor übersetzt es im
+ * Port-Handler. Bewusst Rohdaten statt `WebAssembly.Module`: Chromium kann ein Modul
+ * im Worklet nicht lesen (`messageerror`), dort lief deshalb immer der WSOLA-Rückfall.
  * Fehler → `null`, der Prozessor bleibt beim WSOLA-Rückfall.
  */
-let rubberBandModule: Promise<WebAssembly.Module | null> | null = null;
-function compileRubberBand(): Promise<WebAssembly.Module | null> {
-  rubberBandModule ??= (async () => {
+let rubberBandBytes: Promise<ArrayBuffer | null> | null = null;
+function loadRubberBand(): Promise<ArrayBuffer | null> {
+  rubberBandBytes ??= (async () => {
     try {
       const res = await fetch(rubberBandWasmUrl);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      if (typeof WebAssembly.compileStreaming === 'function') {
-        try { return await WebAssembly.compileStreaming(res.clone()); } catch { /* ArrayBuffer-Rückfall */ }
-      }
-      return await WebAssembly.compile(await res.arrayBuffer());
+      return await res.arrayBuffer();
     } catch (e) {
       console.warn('[v2-sink] Rubber Band (Key Lock) nicht geladen – WSOLA bleibt aktiv:', e);
       return null;
     }
   })();
-  return rubberBandModule;
+  return rubberBandBytes;
 }
 
 /** TODO 2.6 I2: Count-in-Meldung des Prozessors (Frames = hörbarer Frame). */
@@ -451,6 +449,9 @@ export class V2LiveSink {
     try { return await entry.done; } finally { if (this.connecting === entry) this.connecting = null; }
   }
 
+  /** Welcher Stretcher im aktuellen Prozessor für Key Lock bereitsteht. */
+  keyLockEngine: 'wsola' | 'rubberband' = 'wsola';
+
   private connecting: { ctx: AudioContext; done: Promise<boolean> } | null = null;
 
   private async buildNode(ctx: AudioContext): Promise<boolean> {
@@ -532,8 +533,9 @@ export class V2LiveSink {
       if (this.sourceDsp) this.post({ type: 'source-dsp', ...this.sourceDsp });
       if (this.macroFilter !== 0) this.post({ type: 'master-macro-filter', value: this.macroFilter });
       if (this.deskMaster !== null) this.post({ type: 'desk-master', value: this.deskMaster });
-      void compileRubberBand().then((module) => {
-        if (module && this.node === node) this.post({ type: 'keylock-wasm', module });
+      this.keyLockEngine = 'wsola';
+      void loadRubberBand().then((wasm) => {
+        if (wasm && this.node === node) this.post({ type: 'keylock-wasm', wasm });
       });
       return true;
     } catch (e) {
@@ -1481,6 +1483,7 @@ export class V2LiveSink {
         return;
       }
       // TODO J2: Punch-out-Marke erreicht.
+      if (data.type === 'keylock-ready') { this.keyLockEngine = 'rubberband'; return; }
       if (data.type === 'frame-mark') {
         const listener = this.frameMarkListener;
         this.frameMarkListener = null;

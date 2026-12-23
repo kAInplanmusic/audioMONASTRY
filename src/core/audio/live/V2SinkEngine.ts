@@ -58,7 +58,7 @@ export interface V2SinkMessage {
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
-    /** F2: kompiliertes Rubber-Band-WASM für Key Lock (Instanziierung im Port-Handler). */
+    /** F2: Rubber-Band-WASM (Rohdaten) für Key Lock (Instanziierung im Port-Handler). */
     | 'keylock-wasm'
     | 'sfz-regions' | 'sfz-note-on' | 'sfz-note-off' | 'sfz-control' | 'monitor-plan' | 'output-layout'
     /** TODO 2.1: FX-Send/Return wie Backend-Main (Pult-Send je Kanal, Makro 2, effectMONK). */
@@ -152,8 +152,8 @@ export interface V2SinkMessage {
   offset?: number;
   /** F2: Key Lock einer Deck-Stimme (`sample-keylock`). */
   keyLock?: boolean;
-  /** F2: `keylock-wasm` – kompiliertes Rubber-Band-Modul. */
-  module?: WebAssembly.Module;
+  /** F2: `keylock-wasm` – Rohdaten des Rubber-Band-Moduls. */
+  wasm?: ArrayBuffer;
   /**
    * D1: Deck-Stimme (0 = links, 1 = rechts) für `sample-trigger`/`-stop`/
    * `-rate`/`-loop`/`-keylock`. Ohne Angabe gilt die Kanal-Sample-Stimme.
@@ -1238,6 +1238,12 @@ export class V2SinkEngine {
     slot.channelIdx = idx;
     slot.position = 0;
     slot.serial = ++this.oneShotSerial;
+  }
+
+  /** Hält die Einzelklänge eines Busses an (STOP, ■ am Kanal). */
+  stopOneShots(channel: V2Channel): void {
+    const idx = V2_CHANNELS.indexOf(channel);
+    for (let v = 0; v < this.oneShots.length; v++) if (this.oneShots[v].channelIdx === idx) this.oneShots[v].data = null;
   }
 
   private oneShotSerial = 0;

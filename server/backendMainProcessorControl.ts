@@ -44,14 +44,14 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
 }
 
 /**
- * Mixer-Halter, wenn auf dem Bus dieser Quelle gerade ein Titel liegt und niemand das Plugin hält:
- * Dann liefert sein Gerät den Bus an den Backend-Main. Sonst null.
+ * Mixer-Halter, wenn auf dem Bus dieser Quelle gerade ein Titel liegt: Dann liefert NUR sein
+ * Gerät den Bus an den Backend-Main – auch wenn jemand das Plugin hält oder eingeschaltet hat
+ * (es liegt dann auf keinem Kanal und wäre sonst im Kanalzug des Titels zu hören). Sonst null.
  */
 export function deskTitleContributor(session: AuthoritativeSession, pluginId: string): string | null {
   const id = DESK_SOURCES.find((x) => x === pluginId);
-  if (!id || session.lockOwner(id)) return null;
+  if (!id) return null;
   const snapshot = session.snapshot();
-  if ((snapshot.modules[id]?.state ?? 'OFF') !== 'OFF') return null;
   const inputs = deskInputs(rec(snapshot.pluginSettings.mixer?.settings).desk);
   return inputs.some((v) => titleBus(v) === busOfSource(id)) ? session.lockOwner('mixer') ?? null : null;
 }
