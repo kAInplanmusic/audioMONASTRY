@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, fleet-wake, backup-now, state-restore]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, fleet-wake, backup-now, state-restore, ip-release]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       target:
-        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu)"
+        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu); ip-release: die freizugebende IPv4-Adresse"
         required: false
         default: app
       legal_json:
@@ -47,7 +47,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           LEGAL_JSON: ${{ secrets.AUDIO_PROD_LEGAL_JSON }}
   production:
-    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore'
+    if: inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -93,7 +93,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -274,6 +274,9 @@ jobs:
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
+      - name: Reservierte IP-Adresse freigeben (unwiederbringlich)
+        if: inputs.mode == 'ip-release'
+        run: python3 scripts/production/release-floating-ip.py "$TARGET_ROLE"
       - name: Env-Dateien entfernen
         if: always()
         run: rm -f .env .env.deploy legal.env sealed.env app.env vite.env dist.tgz ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub
