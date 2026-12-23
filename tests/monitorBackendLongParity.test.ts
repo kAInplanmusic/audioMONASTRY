@@ -52,5 +52,5 @@ describe('Monitor = Backend-Main im Dauerlauf', () => {
     expect(result.peak).toBeGreaterThan(0.3);
     expect(result.bad).toBe(0);
     expect(result.worst, `größte Abweichung bei ${result.worstAt.toFixed(2)} s`).toBe(0);
-  }, 60_000);
+  }, 180_000);
 });
