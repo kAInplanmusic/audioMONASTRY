@@ -6,6 +6,9 @@
 #
 #   state-backup.sh save              sichern, in R2 ablegen, zurueckladen und vergleichen
 #   state-backup.sh restore [key]     Stand einspielen (Default: neuester); die App wird dafuer kurz gestoppt
+#                                     STATE_BEFORE=<JJJJMMTTTHHMMSSZ>: nur Staende von davor. fleet-up setzt hier die
+#                                     Geburtszeit des Servers: die Tagessicherung laeuft beim Einrichten sofort und
+#                                     legte am 2026-12-23 den leeren Server als neuesten Stand ab.
 #
 # Nicht gesichert: Schluessel mit Ablaufzeit (Locks) - ein alter Halter darf nach dem Einspielen nichts sperren.
 set -euo pipefail
@@ -49,7 +52,8 @@ save() {
 restore() {
   local remote="${1:-}" name
   if [[ -z "$remote" ]]; then
-    remote="$(storage list "$PREFIX" | awk '$1 ~ /state_[0-9TZ]+\.tar\.gz$/ {print $1}' | sort | tail -1)"
+    remote="$(storage list "$PREFIX" \
+      | awk -v before="state_${STATE_BEFORE:-99999999T999999Z}" '$1 ~ /state_[0-9TZ]+\.tar\.gz$/ { n = $1; sub(/.*\//, "", n); if (n < before) print $1 }' | sort | tail -1)"
     [[ -n "$remote" ]] || { echo "[state] keine Sicherung vorhanden - nichts eingespielt."; return 0; }
   fi
   storage restore "$remote" "$WORK/state.tar.gz" >/dev/null

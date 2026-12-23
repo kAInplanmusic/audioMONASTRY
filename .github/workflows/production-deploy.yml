@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       target:
-        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu); ip-release: die freizugebende IPv4-Adresse"
+        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu); state-restore auch app:state_<Zeit>.tar.gz fuer einen bestimmten Stand; ip-release: die freizugebende IPv4-Adresse"
         required: false
         default: app
       legal_json:
@@ -253,9 +253,13 @@ jobs:
         run: |
           # fleet-down: vor dem Loeschen sichern, sonst Abbruch. fleet-up: neuesten Stand einspielen.
           case '${{ inputs.mode }}' in fleet-up|state-restore) ACTION=restore ;; *) ACTION=save; TARGET_ROLE=app ;; esac
+          KEY=
+          if [ $ACTION = restore ] && [[ "$TARGET_ROLE" =~ ^(app|sfu):(state_[0-9TZ]+\.tar\.gz)$ ]]; then
+            TARGET_ROLE="${BASH_REMATCH[1]}"; KEY="backups/state/${BASH_REMATCH[2]}"
+          fi
           case "$TARGET_ROLE" in app|sfu) ;; *) echo "unbekanntes Ziel $TARGET_ROLE"; exit 1;; esac
-          read -r IP STATUS <<< "$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$TARGET_ROLE-1" \
-            | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else 'keiner', s[0]['status'] if s else '-')")"
+          read -r IP STATUS CREATED <<< "$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$TARGET_ROLE-1" \
+            | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else 'keiner', s[0]['status'] if s else '-', s[0]['created'] if s else '-')")"
           if [ "$IP" = keiner ]; then
             if [ '${{ inputs.mode }}' = fleet-down ]; then echo "Kein $TARGET_ROLE-1 vorhanden, nichts zu sichern."; exit 0; fi
             echo "$TARGET_ROLE-1 laeuft nicht"; exit 1
@@ -264,7 +268,10 @@ jobs:
           SSH="ssh -i $DEPLOY_SSH_KEY -o StrictHostKeyChecking=accept-new -o BatchMode=yes root@$IP"
           $SSH 'cat > /opt/audiomonastry/scripts/hetzner/state-backup.sh' < scripts/hetzner/state-backup.sh
           $SSH 'cat > /usr/local/bin/audiomonastry-backup.sh' < scripts/hetzner/systemd/backup-run.sh  # Tagessicherung (Timer)
-          $SSH "bash /opt/audiomonastry/scripts/hetzner/state-backup.sh $ACTION"
+          # fleet-up: nur Staende von VOR diesem Server (seine erste Tagessicherung ist leer).
+          BEFORE=
+          if [ '${{ inputs.mode }}' = fleet-up ]; then BEFORE="$(date -u -d "$CREATED" +%Y%m%dT%H%M%SZ)"; fi
+          $SSH "STATE_BEFORE=$BEFORE bash /opt/audiomonastry/scripts/hetzner/state-backup.sh $ACTION $KEY"
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
         run: python3 scripts/production/fleet-check.py

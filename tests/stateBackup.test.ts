@@ -1,7 +1,7 @@
 // @vitest-environment node
 /** Arbeitsstand sichern und zuruecksichern - mit echtem Redis, Attrappen nur fuer Docker und den Speicher. */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -10,8 +10,9 @@ const PORT = '6391';
 let root = '', server: ChildProcess | undefined;
 const cli = (...args: string[]) => spawnSync('redis-cli', ['-p', PORT, '--raw', ...args], { encoding: 'utf8' }).stdout?.trimEnd();
 const run = (...args: string[]) => spawnSync('bash', [join(root, 'app/scripts/hetzner/state-backup.sh'), ...args], {
-  encoding: 'utf8', env: { PATH: `${root}/bin:${process.env.PATH}`, ROOT: root },
+  encoding: 'utf8', env: { PATH: `${root}/bin:${process.env.PATH}`, ROOT: root, ...extra },
 });
+let extra: Record<string, string> = {};
 
 describe('state-backup.sh', () => {
   beforeAll(async () => {
@@ -57,6 +58,29 @@ esac
     expect(cli('exists', 'audiomonastry:plugin-lock:eq')).toBe('0');
     expect(readFileSync(join(root, 'uploads/kick 1.wav'))).toEqual(Buffer.from([0, 255, 10, 13]));
     expect(readFileSync(join(root, 'docker.log'), 'utf8')).toBe('stop\nstart\n');
+  });
+
+  it('neuer Server: seine eigene leere Erstsicherung verdraengt den alten Stand nicht', () => {
+    const dir = join(root, 'r2/backups/state');
+    const real = 'state_20260101T000000Z.tar.gz'; // fester Name: zwei Sicherungen in derselben Sekunde hiessen gleich
+    renameSync(join(dir, readdirSync(dir)[0]), join(dir, real));
+    const state = cli('get', 'audiomonastry:session-state');
+    cli('flushall');
+    cli('set', 'audiomonastry:session-state', 'leer');
+    expect(run('save').status).toBe(0);
+    const own = readdirSync(dir).filter((f) => f !== real)[0];
+    cpSync(join(dir, own), join(dir, 'state_20990101T000100Z.tar.gz'));
+    rmSync(join(dir, own));
+    try {
+      extra = { STATE_BEFORE: '20990101T000000Z' };
+      expect(run('restore').stdout).toContain(real);
+      expect(cli('get', 'audiomonastry:session-state')).toBe(state);
+      extra = { STATE_BEFORE: '20000101T000000Z' };
+      expect(run('restore').stdout).toContain('keine Sicherung vorhanden');
+      extra = { STATE_BEFORE: '' };
+      expect(run('restore').stdout).toContain('state_20990101T000100Z');
+      expect(run('restore', `backups/state/${real}`).stdout).toContain(real);
+    } finally { extra = {}; }
   });
 
   it('meldet einen Fehler, wenn der Speicher nicht annimmt', () => {
