@@ -26,6 +26,7 @@ import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAct
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
+import { TitleSelect } from './TitleShelf';
 import { DeckWaveOverview, DeckWaveScroll } from './DeckWaves';
 import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 
@@ -700,12 +701,8 @@ function CdjSkin(p: DeckControllerProps) {
       </div>
       
       {/* Track-Auswahl */}
-      <select className="am-sel" value={titles[s.ch]?.url ?? ''} disabled={disabled}
-        aria-label={`Track laden auf Kanal ${s.ch + 1} (${p.names[s.ch]})`}
-        onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) p.onLoad(s.ch, t); }}>
-        <option value="">{titles[s.ch] ? titles[s.ch]?.name : '+ Titel laden'}</option>
-        {catalog.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}
-      </select>
+      <TitleSelect className="am-sel" disabled={disabled} title={titles[s.ch]} catalog={catalog} onTitle={(t) => p.onLoad(s.ch, t)}
+        aria-label={`Track laden auf Kanal ${s.ch + 1} (${p.names[s.ch]})`} />
     </>
   );
 }

@@ -2,15 +2,15 @@
  * DJ-Ansicht des mixerMONK: Vollbild mit zwei Decks, laufenden Wellenformen, Crossfader und Titelsuche.
  * Nur eine zweite Oberfläche: Stand, Rechte und Ton sind dieselben wie am Pult (Mixer-Session, Halter-Sperre).
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { audioEngine } from '../../utils/audioEngine';
-import { useMusicCatalog } from '../../data/musicCatalog';
 import type { MusicTrack } from '../../data/musicLibrary';
 import { setNativeViewport } from '../../hooks/useDeviceLayout';
 import { AmFader, AmHFader, AmKnob } from '../am/amUi';
 import { pitchPercent } from '../../core/mixer/deckTempo';
 import { HotCueButtons, Jog, useDeckHandlers, useDeckStatus, type DeckControllerProps } from './DeckControllers';
+import { TitleShelf } from './TitleShelf';
 import { DECK_COLOR, DeckWaveOverview, DeckWaveScroll } from './DeckWaves';
 
 type Strip = { trim: number; hi: number; mid: number; low: number; filter: number; fader: number; cue: boolean };
@@ -81,38 +81,7 @@ function DjDeck({ p, strip, patchStrip, onPick }: { p: DeckControllerProps; stri
   );
 }
 
-function DjBrowser({ left, right, loadToDeck, disabled }: Pick<DjViewProps, 'left' | 'right' | 'loadToDeck'> & { disabled: boolean }) {
-  const catalog = useMusicCatalog();
-  const [q, setQ] = useState('');
-  const [byBpm, setByBpm] = useState(false);
-  const list = useMemo(() => {
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    const hit = catalog.filter((t) => { const hay = `${t.name} ${t.artist} ${t.bpm ? Math.round(t.bpm) : ''}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
-    return (byBpm ? [...hit].sort((a, b) => (a.bpm ?? 999) - (b.bpm ?? 999)) : hit).slice(0, 300);
-  }, [q, catalog, byBpm]);
-  const on = [left.titles[left.s.ch]?.url, right.titles[right.s.ch]?.url];
-  return (
-    <section className="dj-lib" aria-label="Titel">
-      <div className="dj-libbar">
-        <input type="search" placeholder="Titel, Interpret oder BPM suchen" aria-label="Titel suchen" value={q} onChange={(e) => setQ(e.target.value)} />
-        <button type="button" className={byBpm ? 'am-on' : ''} aria-pressed={byBpm} onClick={() => setByBpm(!byBpm)}>BPM ↑</button>
-      </div>
-      <ul>
-        {list.map((t) => (
-          <li key={t.id} className={on.includes(t.url) ? 'am-on' : ''} draggable={!disabled} onDragStart={(e) => e.dataTransfer.setData('text/x-am-title', t.url)}>
-            <button type="button" className="dj-l1" disabled={disabled} aria-label={`${t.name} auf Deck 1 laden`} onClick={() => loadToDeck('L', t)}>1</button>
-            <span className="dj-tn">{t.name}</span><span className="dj-bpm">{t.bpm ? Math.round(t.bpm) : '–'}</span>
-            <button type="button" className="dj-l2" disabled={disabled} aria-label={`${t.name} auf Deck 2 laden`} onClick={() => loadToDeck('R', t)}>2</button>
-          </li>
-        ))}
-        {list.length === 0 ? <li className="dj-none">Nichts gefunden.</li> : null}
-      </ul>
-    </section>
-  );
-}
-
 export function DjView(p: DjViewProps) {
-  const catalog = useMusicCatalog();
   const root = useRef<HTMLDivElement | null>(null);
   const disabled = p.left.disabled;
   useEffect(() => {
@@ -126,10 +95,6 @@ export function DjView(p: DjViewProps) {
   const pick = () => root.current?.querySelector('.dj-lib')?.scrollIntoView({ block: 'end' });
   const load = (side: 'L' | 'R', t: MusicTrack) => { p.loadToDeck(side, t); root.current?.scrollTo({ top: 0 }); };
   const l = useDeckHandlers(p.left), r = useDeckHandlers(p.right);
-  const drop = (side: 'L' | 'R') => ({
-    onDragOver: (e: React.DragEvent) => { if (!disabled && e.dataTransfer.types.includes('text/x-am-title')) e.preventDefault(); },
-    onDrop: (e: React.DragEvent) => { const t = catalog.find((x) => x.url === e.dataTransfer.getData('text/x-am-title')); if (t && !disabled) { e.preventDefault(); p.loadToDeck(side, t); } },
-  });
   return createPortal(
     <div ref={root} className="am dj-view" role="dialog" aria-modal="true" aria-label="DJ-Ansicht" tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') p.onClose(); }}>
       <div className="dj-top">
@@ -138,14 +103,15 @@ export function DjView(p: DjViewProps) {
         <button type="button" className="dj-stop" disabled={disabled} onClick={p.onStopAll}>■ ALLES STOPP</button>
       </div>
       <div className="dj-waves">
-        <DeckWaveScroll side="L" cues={p.left.s.cues} loop={p.left.s.loop} clock={l.clock} height={64} disabled={disabled} />
-        <DeckWaveScroll side="R" cues={p.right.s.cues} loop={p.right.s.loop} clock={r.clock} height={64} disabled={disabled} />
+        <div data-desk-drop="deck:L"><DeckWaveScroll side="L" cues={p.left.s.cues} loop={p.left.s.loop} clock={l.clock} height={64} disabled={disabled} /></div>
+        <div data-desk-drop="deck:R"><DeckWaveScroll side="R" cues={p.right.s.cues} loop={p.right.s.loop} clock={r.clock} height={64} disabled={disabled} /></div>
       </div>
       <div className="dj-decks">
-        <div {...drop('L')}><DjDeck p={p.left} strip={p.strips.L} patchStrip={(v) => p.patchStrip('L', v)} onPick={pick} /></div>
-        <div {...drop('R')}><DjDeck p={p.right} strip={p.strips.R} patchStrip={(v) => p.patchStrip('R', v)} onPick={pick} /></div>
+        <div data-desk-drop="deck:L"><DjDeck p={p.left} strip={p.strips.L} patchStrip={(v) => p.patchStrip('L', v)} onPick={pick} /></div>
+        <div data-desk-drop="deck:R"><DjDeck p={p.right} strip={p.strips.R} patchStrip={(v) => p.patchStrip('R', v)} onPick={pick} /></div>
       </div>
       <div className="dj-xf"><b style={{ color: DECK_COLOR.L }}>1</b><AmHFader value={p.xfd} def={0.5} label="Crossfader Deck 1 – Deck 2" disabled={disabled} onChange={p.setXfd} /><b style={{ color: DECK_COLOR.R }}>2</b></div>
-      <DjBrowser left={p.left} right={p.right} loadToDeck={load} disabled={disabled} />
+      <TitleShelf disabled={disabled} loadedUrls={[p.left.titles[p.left.s.ch]?.url, p.right.titles[p.right.s.ch]?.url]}
+        quick={[{ label: '1', name: 'auf Deck 1 laden', load: (t) => load('L', t) }, { label: '2', name: 'auf Deck 2 laden', load: (t) => load('R', t) }]} />
     </div>, document.body);
 }

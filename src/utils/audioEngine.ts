@@ -1,3 +1,4 @@
+import { decodeTitle, fetchTitleData } from '../core/audio/titleSource';
 import { setAudioSession } from '../core/platform/audioSession';
 import { keepAwake, wakeAudio } from '../core/platform/audioWake';
 import * as Tone from '../core/audio/compat/nativeAudioKit';
@@ -516,7 +517,14 @@ class AudioEngine {
   });
   // AUDIO-P1-002: Decode-Cache in eigener Fassade (Tone-Erzeugung injiziert).
   private readonly musicBuffers = new MusicBufferCache<Tone.ToneAudioBuffer>({
-    create: (url, onload, onerror) => { const _b = new Tone.ToneAudioBuffer(url, onload, onerror); void _b; },
+    create: (url, onload, onerror) => {
+      void (async () => {
+        const data = await fetchTitleData(url);
+        await this.ensureInitialized();
+        if (!this.ctx) throw new Error('kein AudioContext');
+        onload(new Tone.ToneAudioBuffer().set(await decodeTitle(data, this.ctx)));
+      })().catch(onerror);
+    },
   });
   private trackSampleUrl: Record<TrackType, string | null> = {
     channel1: null, channel2: null, channel3: null, channel4: null,
@@ -1940,13 +1948,22 @@ class AudioEngine {
     const load = (this.titleLoad.get(track) ?? 0) + 1;
     this.titleLoad.set(track, load);
     // Erst dekodieren (Cache), dann prüfen, ob der Bus noch diesem Titel gehört.
-    await this.getMusicBuffer(url);
+    this.titlesLoading += 1;
+    try { await this.getMusicBuffer(url); } finally { this.titlesLoading -= 1; }
     if (this.titleLoad.get(track) !== load || !this.titleTracks.has(track)) return false;
     this.stripRuns.delete(track);
     await this.samplePreview.loadTrackSample(track, url);
     if (this.titleLoad.get(track) !== load) return false;
     this.rebindDecks(track);
+    // Ein Titel belegt dekodiert gut 20 MB je Minute: was auf keinem Kanal mehr liegt, wird frei.
+    if (this.titlesLoading === 0) this.musicBuffers.keepOnly(new Set([...Object.values(this.trackSampleUrl), ...this.parkedSampleUrl.values()]), (b) => (b.get()?.duration ?? 0) > 60);
     return true;
+  }
+
+  private titlesLoading = 0;
+  /** Dekodierter Titel auf einem Bus (Analyse ohne zweites Laden). */
+  public decodedTitle(track: TrackType): AudioBuffer | null {
+    return this.samplePlayers[track]?.buffer?.get?.() ?? null;
   }
 
   /**
@@ -3013,7 +3030,7 @@ class AudioEngine {
       this.beatGrids.delete(track);
       let grid = this.gridCache.get(audioBuffer);
       if (!grid) {
-        grid = beatWorkerBridge.analyzeBuffer(audioBuffer.getChannelData(0).slice(), audioBuffer.sampleRate);
+        grid = beatWorkerBridge.analyzeBuffer(audioBuffer.getChannelData(0), audioBuffer.sampleRate);
         this.gridCache.set(audioBuffer, grid);
         grid.catch(() => this.gridCache.delete(audioBuffer));
       }

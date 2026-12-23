@@ -27,7 +27,7 @@
  */
 import { AudioSample } from '../../src/data/samples';
 import { random } from '../../src/utils/random';
-import { pushSampleToCloud, uploadSampleToR2 } from '../cloud.ts';
+import { pushMusicTrackToCloud, pushSampleToCloud, uploadSampleToR2 } from '../cloud.ts';
 import { logR2Once, r2ProblemHint, toR2WriteError } from '../r2Health.ts';
 import { addLocalSample, assertLocalMediaWritable, listLocalSamples, localMediaStorageHealth, LOCAL_STORAGE_ERROR_CODE, LocalStorageError, readLocalMedia, saveLocalMedia } from '../localMediaStore.ts';
 import {
@@ -48,7 +48,7 @@ export interface UploadDeps {
 }
 
 const UPLOAD_MAX_MB = Number(process.env.UPLOAD_MAX_MB || 100);
-const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice']);
+const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice', 'music']);
 const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|oga|opus|weba|m4a|aac|aiff|aif|mid)$/i;
 
 /**
@@ -174,7 +174,8 @@ export async function processSampleUpload(
 
   // --- Scan (best effort über master-player, fällt bei Ausfall weich aus) ---
   let scan: any = null;
-  try {
+  // Ganze Lieder nicht: 100 MB als Base64 an den Player zu schicken bremst den Main-Mix.
+  if (kind !== 'music') try {
     const scanResp = await fetch(deps.getMasterPlayerUrl() + '/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -185,7 +186,7 @@ export async function processSampleUpload(
 
   // --- Ablage: Audio nach R2, Metadaten nach Supabase ---
   const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'audio';
-  const objectKey = `uploads/${kind}s/${Date.now()}-${safeName}.${ext || 'wav'}`;
+  const objectKey = `uploads/${kind === 'music' ? 'music' : `${kind}s`}/${Date.now()}-${safeName}.${ext || 'wav'}`;
   // Der Typ kommt aus der Endung, NICHT aus der Anfrage (Angriff 5).
   // Betreiber 2026-10-06: nichts auf den Geräten – ohne R2 legt der SERVER die
   // Datei selbst ab (data/uploads), statt den Client lokal speichern zu lassen.
@@ -218,8 +219,18 @@ export async function processSampleUpload(
     url: uploaded.url,
     description: `Upload (${kind}) – gescannt am ${new Date().toISOString()}`,
     tags: [...tags, kind],
-    parameters: {},
+    parameters: kind === 'music' ? ({ artist, duration: Number(fields.duration) || 0 } as unknown as AudioSample['parameters']) : {},
   };
+  // Eigene Lieder gehören in die Titelliste (Decks, Pultkanäle), nicht zu den Samples.
+  const duration = Number(fields.duration);
+  const track = kind === 'music'
+    ? { id: sampleId, name, artist: artist || 'Unknown', url: uploaded.url, ...(Number.isFinite(bpm) && bpm > 0 ? { bpm } : {}), ...(duration > 0 && duration < 86_400 ? { duration_seconds: duration } : {}) }
+    : null;
+  if (track && storageKind === 'r2') {
+    const saved = await pushMusicTrackToCloud(track, { key: key || null, style: style || null, tags: ['upload'], duration_seconds: track.duration_seconds ?? null });
+    if (!saved.ok) return { httpStatus: 502, body: { status: 'error', message: 'Titelliste nicht aktualisiert: ' + (saved.error ?? 'unbekannt') } };
+    return { httpStatus: 200, body: { status: 'ok', track, storage: uploaded } };
+  }
   if (storageKind === 'server') {
     try {
       await addLocalSample({ ...sample, url: uploaded.url, tags: sample.tags ?? [], parameters: sample.parameters ?? {}, description: sample.description ?? '', createdAt: new Date().toISOString() });
@@ -231,7 +242,7 @@ export async function processSampleUpload(
     }
     return {
       httpStatus: 200,
-      body: { status: 'ok', sample, scan, storage: { ...uploaded, kind: 'server' } },
+      body: { status: 'ok', sample, ...(track ? { track } : {}), scan, storage: { ...uploaded, kind: 'server' } },
     };
   }
   const db = await pushSampleToCloud(sample, {

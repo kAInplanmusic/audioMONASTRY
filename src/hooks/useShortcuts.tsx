@@ -24,7 +24,7 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; noti
       const msg = (e as CustomEvent<string>).detail;
       setNotice(typeof msg === 'string' && msg ? msg : DENIED_NOTICE);
       window.clearTimeout(t);
-      t = window.setTimeout(() => setNotice(null), 2500);
+      t = window.setTimeout(() => setNotice(null), Math.max(2500, (typeof msg === 'string' ? msg.length : 0) * 75));
     };
     window.addEventListener(DECK_NOTICE_EVENT, on);
     return () => { window.removeEventListener(DECK_NOTICE_EVENT, on); window.clearTimeout(t); };

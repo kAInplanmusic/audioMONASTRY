@@ -701,10 +701,10 @@
 .am-modal-backdrop{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:16px;background:rgba(2,6,14,.72)}
 .am-modal{width:100%;padding:18px 20px;background:var(--pn3);border:1px solid var(--cue);border-radius:var(--r);box-shadow:0 18px 60px rgba(0,0,0,.7);color:var(--tx)}
 .am-btn.am-primary{background:var(--cue);border-color:var(--cue);color:#06101c}
-.am-toasts{position:fixed;right:16px;bottom:16px;z-index:60;display:grid;gap:6px;max-width:min(420px,calc(100vw - 32px))}
+.am-toasts{position:fixed;right:16px;bottom:16px;z-index:72;display:grid;gap:6px;max-width:min(420px,calc(100vw - 32px))}
 .am-toast{margin:0;padding:10px 14px;background:var(--pn3);border:1px solid var(--cue);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.6);color:var(--tx);font-size:13px}
 .am-toast-error{border-color:var(--hot);background:#2a0f18;color:#ffd5d5}
-.am-toast-mode{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:61;max-width:min(560px,calc(100vw - 32px))}
+.am-toast-mode{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:72;max-width:min(560px,calc(100vw - 32px))}
 
 /* ---- Größere Bedienflächen (Betreiber 2026-12-21): eine Kopie für PC, Tablet und Handy ---- */
 .am-sh{min-height:56px;padding:7px 12px}
@@ -783,12 +783,13 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .dj-libbar button{padding:0 10px}
 .dj-libbar button.am-on{border-color:var(--cue);color:var(--cue)}
 .dj-lib ul{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;margin:0;padding:0;list-style:none}
-.dj-lib li{display:grid;grid-template-columns:44px minmax(0,1fr) 34px 44px;gap:8px;align-items:center;padding:3px 2px;border-bottom:1px solid #151c29}
+.dj-lib li{display:grid;grid-template-columns:44px minmax(0,1fr) auto 30px 44px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab;gap:8px;align-items:center;padding:3px 2px;border-bottom:1px solid #151c29}
 .dj-lib li.am-on{background:#141d2e}
 .dj-lib li button{height:38px;font-size:15px}
 .dj-view .dj-l1{border-color:#4cc9f0;color:#4cc9f0}.dj-view .dj-l2{border-color:#ff9f43;color:#ff9f43}
 .dj-tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dj-bpm{font:600 12px var(--f-mono);color:var(--dm);text-align:right}
+.dj-lib li.dj-none button{width:100%}
 .dj-lib li.dj-none{display:block;padding:14px;color:var(--dm)}
 /* Handy hochkant: alles Wichtige ohne Zoomen, der Rest scrollt mit der Titelliste */
 @media (max-width:640px){
@@ -815,3 +816,23 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
   .dj-xf{position:sticky;bottom:-6px;z-index:2;background:#070a11}
   .dj-lib{flex:none;height:80vh}
 }
+
+/* ---- Titelliste am Pult, Hochladen und Ziehen (Betreiber 2026-12-23) ---- */
+.am-dropover{outline:3px dashed var(--ok,#3ddc84)!important;outline-offset:-2px;background-color:rgba(61,220,132,.14)!important}
+.am-dragghost{position:fixed;left:0;top:0;z-index:90;pointer-events:none;max-width:280px;padding:9px 13px;border-radius:9px;background:#3ddc84;color:#04130a;font:700 14px system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-shadow:0 10px 30px rgba(0,0,0,.6)}
+.am-dragging,.am-dragging *{cursor:grabbing!important;user-select:none!important;-webkit-user-select:none!important}
+.am-shelf{padding:8px 10px 10px;display:flex;flex-direction:column;gap:6px;background:none}
+.am-shelf>.am-btn{align-self:flex-start}
+.am-shelf .dj-lib ul{max-height:330px}
+.am-shelf .dj-lib li{grid-template-columns:66px minmax(0,1fr) auto 34px 66px}
+.dj-lib button{border-radius:7px;background:#151a24;border:1px solid #2b3548;color:var(--tx);font:700 12px var(--f-disp)}
+.dj-lib .dj-l1{border-color:#4cc9f0;color:#4cc9f0}.dj-lib .dj-l2{border-color:#ff9f43;color:#ff9f43}
+.dj-libbar{flex-wrap:wrap}
+.dj-libbar input[type=search]{flex:1 1 180px}
+.dj-libbar button{height:38px}
+.dj-libbar .dj-up{border-color:var(--ok);color:var(--ok)}
+.dj-upstate{margin:0;padding:7px 10px;border-radius:7px;background:#101b2c;color:var(--tx);font-size:13px}
+.dj-src{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.dj-chip{display:inline-flex;gap:6px;align-items:center;padding:9px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--c) 40%,#2b3548);color:var(--dm);font:700 13px var(--f-disp);cursor:grab;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dj-chip.am-on{color:var(--tx);border-color:var(--c);box-shadow:0 0 8px -3px var(--c)}
+.dj-chip b{padding:1px 5px;border-radius:4px;background:var(--c);color:#05080e;font-size:11px}

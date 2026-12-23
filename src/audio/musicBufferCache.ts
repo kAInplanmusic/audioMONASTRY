@@ -31,6 +31,11 @@ export class MusicBufferCache<TBuffer> {
     return buffer;
   }
 
+  /** Gibt Buffer frei, die `droppable` sind und nicht in `urls` stehen. */
+  keepOnly(urls: ReadonlySet<string | null>, droppable: (buffer: TBuffer) => boolean): void {
+    for (const [url, buffer] of this.cache) if (!urls.has(url) && droppable(buffer)) this.cache.delete(url);
+  }
+
   /** Anzahl gecachter Buffers (Diagnose/Tests). */
   get size(): number {
     return this.cache.size;
