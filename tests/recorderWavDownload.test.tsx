@@ -57,10 +57,10 @@ afterEach(() => {
 });
 
 describe('recordMONK – WAV-Download', () => {
-  it('Take ohne Server-Adresse: Download gesperrt', () => {
+  it('zeigt vor der ersten Aufnahme keine erfundenen Takes', () => {
     render(<RecorderTerminal />);
-    const btn = screen.getByLabelText('Als WAV herunterladen: Main_Mix_Take_01.wav') as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
+    expect(screen.getByText('Noch keine Aufnahme.')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Als WAV herunterladen/)).toBeNull();
   });
 
   it('Bounce-Take geht in die Bibliothek und wird vom Server als WAV gespeichert', async () => {

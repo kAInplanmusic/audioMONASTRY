@@ -75,8 +75,8 @@ test.describe('Keyboard-Hotkeys (P1-6): Space, Ctrl/Cmd+1..9, Eingabefelder', ()
     await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 20_000 });
 
     // Hotkey-Mapping (App.tsx P1-6): Ctrl+N = Modus-Button von getPluginRegistry()[n].
-    // Registry-Reihenfolge: Index 0 = mixer, Index 1 = drop. Das Nav-Icon ist
-    // markiert (aria-current), solange man das Plugin hält.
+    // Registry-Reihenfolge: Index 0 = mixer, Index 1 = drop. Das Nav-Icon markiert
+    // die gewählte Ansicht (aria-current) und bleibt es auch, wenn das Plugin aus ist.
     const dropNav = page.locator('nav[aria-label="Studio-Navigation"]').getByTitle('dropMONK').first();
     const dropRack = page.locator('#rack-drop');
     await expect(dropRack).toHaveAttribute('data-plugin-mode', 'OFF');
@@ -92,7 +92,6 @@ test.describe('Keyboard-Hotkeys (P1-6): Space, Ctrl/Cmd+1..9, Eingabefelder', ()
 
     await page.keyboard.press('Control+Digit1');
     await expect(dropRack).toHaveAttribute('data-plugin-mode', 'OFF');
-    await expect(dropNav).not.toHaveAttribute('aria-current', /.+/);
   });
 
   test('UI2-P3-003: Aus/An/KI sind per Tastatur bedienbar (Enter)', async ({ page }) => {

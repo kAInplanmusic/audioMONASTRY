@@ -65,7 +65,7 @@ export const PadParamControls = memo(function PadParamControls({
         return (
           <div key={param} className="flex flex-col gap-0.5">
             <label className="text-[8px] text-neutral-500 uppercase tracking-wider">
-              {config.label} <span className="text-neutral-400">{config.unit}</span>
+              {config.label}{config.unit ? <span className="text-neutral-400"> ({config.unit})</span> : null}
             </label>
             <input
               type="range"
@@ -74,7 +74,8 @@ export const PadParamControls = memo(function PadParamControls({
               step={config.step}
               value={value}
               onChange={(e) => onChange(category, padIndex, param, Number.parseFloat(e.target.value))}
-              className="w-full accent-cyan-400"
+              aria-label={`Pad ${config.label}`}
+              className="w-full" style={{ accentColor: 'var(--c)' }}
             />
             <span className="text-[8px] text-neutral-400 text-right">{formatValue(param, value)}</span>
           </div>

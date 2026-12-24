@@ -184,7 +184,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
         <div className="am-a-inline">
           <button type="button" className="am-tg am-on" onClick={playResult} disabled={!hasResult} aria-label="Take abspielen">▶</button>
           <div className="am-a-ell">
-            <b className="am-mono">vocal_take_01.wav</b>
+            <b>{hasResult ? 'Letzter Take' : 'Noch kein Take'}</b>
             <div className="am-hint am-a-ell">{style} • {voice} · → biblioMONK</div>
           </div>
         </div>

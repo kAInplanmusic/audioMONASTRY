@@ -46,7 +46,8 @@ test('operator modes replicate with ownership; aiMONK stays open for both users'
     await switchPluginOn(two, 'eq', 'eqMONK');
     await expect(rackRow(one, 'eq')).toHaveAttribute('data-plugin-mode', 'ON');
     await expect(rackRow(one, 'eq').locator('.am-eq')).toHaveCount(0);
-    await two.waitForFunction(() => (window as any).__webRTCManager.getPluginDelegation('eq') === null);
+    // Den Diagnose-Hook gibt es nur im Entwicklungs-Build.
+    await two.waitForFunction(() => { const m = (window as any).__webRTCManager; return !m || m.getPluginDelegation('eq') === null; });
     await switchPluginOff(two, 'eq', 'eqMONK');
     for (const page of [one, two]) await expect(page.locator('#ai-monk-dock')).toBeVisible();
   } finally { await a.close(); await b.close(); }

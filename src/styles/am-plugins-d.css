@@ -112,5 +112,6 @@
 .am-rectn{display:flex;flex-direction:column;min-width:0}
 .am-rectn b{font:600 11px var(--f-body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .am-rectn em{font-style:normal;font-size:9px;color:var(--dm)}
-.am-recfmt{display:flex;justify-content:space-between;align-items:center;gap:6px}
+.am-recfmt{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0}
+.am-recfmt select{flex:1 1 0;min-width:0}
 .am-rec .am-btn{font:700 10px var(--f-disp);letter-spacing:.06em}

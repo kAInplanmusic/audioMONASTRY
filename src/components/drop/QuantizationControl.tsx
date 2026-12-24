@@ -21,15 +21,6 @@ const QUANTIZATION_LABELS: Record<QuantizationLevel, string> = {
   '4bar': '4 Takte',
 };
 
-const QUANTIZATION_SYMBOLS: Record<QuantizationLevel, string> = {
-  instant: 'i',
-  '1/4': '¼',
-  '1/2': '½',
-  '1bar': '1',
-  '2bar': '2',
-  '4bar': '4',
-};
-
 export const QuantizationControl = memo(function QuantizationControl({
   value,
   onChange,
@@ -39,12 +30,13 @@ export const QuantizationControl = memo(function QuantizationControl({
       <label className="text-[9px] text-neutral-400 uppercase tracking-wider">QUANT</label>
       <select
         value={value}
+        aria-label="Quantisierung"
         onChange={(e) => onChange(e.target.value as QuantizationLevel)}
-        className="bg-neutral-800 border border-neutral-700 rounded px-2 py-0.5 text-xs text-neutral-200 focus:outline-none focus:ring-2 focus:ring-cyan-400"
+        className="am-sel"
       >
         {(['instant', '1/4', '1/2', '1bar', '2bar', '4bar'] as QuantizationLevel[]).map((level) => (
           <option key={level} value={level}>
-            {QUANTIZATION_SYMBOLS[level]} {QUANTIZATION_LABELS[level]}
+            {QUANTIZATION_LABELS[level]}
           </option>
         ))}
       </select>

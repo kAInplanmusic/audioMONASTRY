@@ -1453,6 +1453,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
       });
 
+      // Seite geschlossen oder neu geladen: ein Neuladen ist in Sekunden zurück, ein Schließen kommt nicht wieder.
+      socket.on('leaving', () => { socket.data.leaving = true; });
       socket.on('disconnect', async (reason: string) => {
         const roomId = socket.data?.sessionRoom;
         if (!roomId) return;
@@ -1474,7 +1476,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             reconnecting.delete(userId);
             if (sessionMembers(`session:${roomId}`, '').some((m) => m.userId === userId)) return;
             void endEditor(roomId, userId).catch((e) => warn('[signaling] Locks nach Trennung nicht freigegeben:', (e as Error).message));
-          }, reconnectGraceMs));
+          }, socket.data?.leaving ? Math.min(8000, reconnectGraceMs) : reconnectGraceMs));
           reconnecting.get(userId)?.unref?.();
           return;
         }

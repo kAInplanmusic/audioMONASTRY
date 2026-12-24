@@ -16,8 +16,8 @@
 
 /* dropMONK: 2×8 Pads + Parameter-Verlauf */
 .am-a-padrow{display:flex;gap:10px;align-items:stretch;min-width:0}
-.am-pads.am-a-pads8{grid-template-columns:repeat(8,44px);gap:5px;padding:6px;flex:none}
-.am-a-pads8 .am-pad{width:44px;height:44px;font-size:8px;overflow:hidden;word-break:break-word}
+.am-pads.am-a-pads8{grid-template-columns:repeat(8,58px);gap:5px;padding:6px;flex:none}
+.am-a-pads8 .am-pad{width:58px;height:48px;font-size:9px;letter-spacing:0;padding:2px;overflow:hidden;overflow-wrap:break-word}
 .am-a-pads8 .am-pad.am-a-empty{background:#0a0f19;border-style:dashed;border-color:#1b2538;box-shadow:none}
 .am-a-envcol{flex:1;min-width:180px;display:flex;flex-direction:column;gap:4px}
 .am-a-env{width:100%;height:64px;display:block;background:#040912;border:1px solid #10204a;border-radius:7px}

@@ -82,7 +82,7 @@ export function CountInControl(props: {
 }): React.ReactElement {
   return (
     <div className="am-countin" data-testid="count-in">
-      <span className="am-mono">COUNT-IN</span>
+      <span className="am-lbl">COUNT-IN</span>
       <AmSeg
         label="Count-in"
         options={OPTIONS}

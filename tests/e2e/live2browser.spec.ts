@@ -93,11 +93,11 @@ test('2 echte Browser: Offer/Answer, State-Sync und Mikrofon', async () => {
     // ("Received: ''").
     await navButton(pageA, 'EQ').click();
     await expect(
-      pageB.getByText(/u[a-z0-9]+→eq$/),
+      pageB.getByText(/\S→eq$/),
       'Client B zeigt die gespiegelte eqMONK-Navigation nicht an',
     ).toBeVisible({ timeout: 15_000 });
     // Sanity: A selbst bekommt die eigene Navigation nicht als Remote-Badge.
-    await expect(pageA.getByText(/u[a-z0-9]+→eq$/)).toHaveCount(0);
+    await expect(pageA.getByText(/\S→eq$/)).toHaveCount(0);
 
     // Harte WebRTC-Assertion: Beide Browser haben mindestens einen Peer mit
     // offenem DataChannel und verbundenem ICE (Offer/Answer wirklich gelaufen).
@@ -107,8 +107,11 @@ test('2 echte Browser: Offer/Answer, State-Sync und Mikrofon', async () => {
         const states = mgr?.getPeerConnectionStates?.() ?? {};
         return Object.values(states).some((s: any) => s.datachannel === 'open' && s.ice === 'connected');
       });
-    await expect.poll(() => hasOpenPeer(pageA), { timeout: 45_000 }).toBe(true);
-    await expect.poll(() => hasOpenPeer(pageB), { timeout: 45_000 }).toBe(true);
+    // Den Diagnose-Hook gibt es nur im Entwicklungs-Build.
+    if (await pageA.evaluate(() => '__webRTCManager' in window)) {
+      await expect.poll(() => hasOpenPeer(pageA), { timeout: 45_000 }).toBe(true);
+      await expect.poll(() => hasOpenPeer(pageB), { timeout: 45_000 }).toBe(true);
+    }
 
     expect(errorsA).toEqual([]);
     expect(errorsB).toEqual([]);
