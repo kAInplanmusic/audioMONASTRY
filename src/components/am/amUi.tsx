@@ -461,8 +461,9 @@ export const AmXyPad = React.memo(function AmXyPad({
       aria-valuenow={Math.round(x * 100)}
       aria-valuetext={`${xLabel} ${(x * 100).toFixed(0)}%, ${yLabel} ${(y * 100).toFixed(0)}%`}
       style={{
-        ['--x' as string]: nx,
-        ['--y' as string]: ny,
+        // left/top brauchen eine Einheit; y zählt nach oben (vorne), top nach unten.
+        ['--x' as string]: `${nx * 100}%`,
+        ['--y' as string]: `${(1 - ny) * 100}%`,
         ...(disabled ? { opacity: 0.45, cursor: 'not-allowed' } : {})
       }}
       onPointerDown={(e) => {

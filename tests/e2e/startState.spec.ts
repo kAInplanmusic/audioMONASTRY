@@ -62,12 +62,7 @@ test('P0-1: Studio-Start zeigt 0 Plugin-Terminals und nur gedimmte Icons', async
     if (FIXED_SECTIONS.has(`rack-${id}`)) continue;
     const rack = page.locator(`#rack-${id}`);
     if ((await rack.count()) === 0) continue; // dieses Plugin hat kein Rack
-    // Nicht .first() allein: das trifft das versteckte <option value="OFF"> eines
-    // Auswahlfelds und kann nie sichtbar sein (live nachgestellt 2026-09-17).
-    await expect(
-      rack.getByText('OFF', { exact: true }).filter({ visible: true }).first(),
-      `Rack ${id} muss beim Start ein sichtbares OFF zeigen`,
-    ).toBeVisible();
+    await expect(rack, `Rack ${id} muss beim Start aus sein`).toHaveAttribute('data-plugin-mode', 'OFF');
   }
 
   // Nav-Icons: `aria-current` markiert die gewaehlte ANSICHT

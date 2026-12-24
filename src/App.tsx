@@ -337,7 +337,8 @@ function AppComponent() {
     audioEngine.setMonitorSource(mainHolder || monitorMix === 'MAIN' ? 'MAIN' : monitorMix === 'MIX' ? 'MIX' : 'PLUGIN', monitorUser, tracks);
   }, [mainHolder, monitorMix, monitorUser, moduleStates, pluginLocks]);
   const toggleVisuals = () => {
-    const next = !visualsOn;
+    // Nach Neuladen oder Mixer-Übergabe ist die Show gemerkt an, das Fenster hier aber zu: dann öffnen statt ausschalten.
+    const next = !visualsOn || !visualOpen;
     storageSetJson(VISUALS_KEY, next);
     setVisualsOn(next);
     setVisualOpen(next);

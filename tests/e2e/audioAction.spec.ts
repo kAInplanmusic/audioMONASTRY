@@ -60,13 +60,13 @@ test('Library-Sample → Action Menu → Project Clipboard → Send to Track', a
   const menu2 = page.getByRole('menu', { name: 'Audio-Aktionen' });
   await expect(menu2).toBeVisible();
   await menu2.getByRole('menuitem', { name: /Send to Track/ }).click();
-  await expect(menu2.getByRole('menuitem', { name: /CH 1 · DROP/ })).toBeVisible();
+  await expect(menu2.getByRole('menuitem', { name: /^Kanal 1/ })).toBeVisible();
 
   // P0-1: Kanaele darf NUR der DJ (mixerMONK-Halter) belegen. UI2-P0-001: der
   // Mixer hat immer genau einen Halter - in dieser Einzelsitzung ist das der
   // einzige Nutzer, die Ziele sind also frei und der Send geht durch.
   await expect(page.locator('#rack-mixer')).toHaveAttribute('data-plugin-owner', 'me');
-  const channels = menu2.getByRole('menuitem').filter({ hasText: /^CH \d+ ·/ });
+  const channels = menu2.getByRole('menuitem').filter({ hasText: /^Kanal \d/ });
   await expect(channels.first()).toBeVisible();
   expect(await channels.count()).toBeGreaterThan(0);
   await expect(channels.first()).toBeEnabled();
@@ -82,6 +82,7 @@ test.describe('Touch', () => {
     await openStudio(page);
     await openLibrary(page);
 
+    await page.getByPlaceholder('Suche Samples & Musik…').fill(''); // die Suche bleibt in der Sitzung stehen
     await page.getByRole('heading', { name: 'TR-909 Classic Kick' }).first().tap();
     await expect(page.getByRole('menu', { name: 'Audio-Aktionen' })).toBeVisible();
   });

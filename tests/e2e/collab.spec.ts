@@ -72,13 +72,13 @@ test('COLLAB-P1-004: aktive Plugin-Navigation wird an den anderen Client gespieg
     // Der Header-Badge auf Client B zeigt die Remote-Navigation als
     // "<userId>→eq" (fuchsia, nur ab xl-Viewport sichtbar).
     await expect(
-      pageB.getByText(/u[a-z0-9]+→eq$/),
+      pageB.getByText(/\S→eq$/),
       'Client B zeigt die gespiegelte eqMONK-Navigation nicht an',
     ).toBeVisible({ timeout: 15_000 });
 
     // Sanity: Client A selbst bekommt die eigene Navigation nicht als
     // Remote-Badge (der Server relayt nur an die anderen Sockets).
-    await expect(pageA.getByText(/u[a-z0-9]+→eq$/)).toHaveCount(0);
+    await expect(pageA.getByText(/\S→eq$/)).toHaveCount(0);
   } finally {
     await ctxA.close();
     await ctxB.close();
@@ -193,9 +193,10 @@ test('UI2-P0-001: mixerMONK hat immer genau einen Halter, Übergabe nur durch de
     await expect(rack(pageB, 'mixer')).toHaveAttribute('data-plugin-mode', 'ON');
     await expect(modeButton(pageB, 'mixerMONK')).toBeDisabled();
 
-    // Verlässt der Halter die Sitzung, geht der Mixer an das verbliebene Mitglied.
-    await ctxB.close();
+    // Schließt der Halter die Seite, geht der Mixer nach kurzer Frist (Neuladen) an das verbliebene Mitglied.
+    await pageB.goto('about:blank');
     await expect(rack(pageA, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+    await ctxB.close();
   } finally {
     await ctxA.close();
     await ctxB.close().catch(() => undefined);

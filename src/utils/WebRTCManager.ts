@@ -819,6 +819,7 @@ class WebRTCManager {
       this.reportConnectionError('Verbindung zum Studio fehlgeschlagen.');
     });
 
+    if (typeof window !== 'undefined') window.addEventListener?.('pagehide', () => { this.socket?.emit('leaving'); });
     this.socket.on('disconnect', () => {
       this.setDelegations([]);
       this.delegationExecution.clear();

@@ -66,7 +66,7 @@ test.describe('Netzwerk', () => {
     // Den Chunk hier gezielt scheitern zu lassen nimmt das Race aus dem Befund
     // ("haengt davon ab, welcher Chunk gerade laedt") - es ist derselbe Pfad
     // wie ein Netz-Aussetzer mitten im Import.
-    const CHUNK = '**/components/PerformanceMonitorTerminal*';
+    const CHUNK = '**/PerformanceMonitorTerminal*';
     await page.route(CHUNK, (route) => route.abort('internetdisconnected'));
 
     await enterStudio(page);
@@ -197,10 +197,12 @@ test.describe('Visual-Lifecycle', () => {
 
     const toggle = page.getByLabel('Visual-Liveshow öffnen');
     await expect(toggle).toBeEnabled({ timeout: 30_000 });
-    await toggle.click();
-
+    // Die Sitzung merkt sich die Show des vorigen Tests; der Stand kann nach dem Eintritt noch umspringen.
     const dialog = page.getByRole('dialog', { name: 'Visual-Liveshow' });
-    await expect(dialog).toBeVisible({ timeout: 20_000 });
+    await expect(async () => {
+      if (!(await dialog.isVisible())) await toggle.click({ timeout: 1000 });
+      await expect(dialog).toBeVisible({ timeout: 3000 });
+    }).toPass({ timeout: 25_000 });
 
     // Die Show startet selbsttaetig (Bank geladen) - der Knopf zeigt STOP.
     await expect(dialog.getByRole('button', { name: /SHOW STOP/i })).toBeVisible({ timeout: 30_000 });
@@ -224,6 +226,7 @@ test.describe('Visual-Lifecycle', () => {
     await enterStudio(page);
     const toggle = page.getByLabel('Visual-Liveshow öffnen');
     await expect(toggle).toBeEnabled({ timeout: 30_000 });
+    // Der vorige Test ließ die Show gemerkt an: ein Klick öffnet sie trotzdem.
     await toggle.click();
 
     const dialog = page.getByRole('dialog', { name: 'Visual-Liveshow' });

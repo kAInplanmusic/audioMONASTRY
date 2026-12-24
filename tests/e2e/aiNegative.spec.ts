@@ -98,7 +98,7 @@ test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
       if (status === 400) {
         test.info().annotations.push({ type: 'remission', description: `${route.path}: 400 (Schema vor Gate) – kein Gate-Beweis` });
       } else {
-        expect(status === 401 || status === 403 || status === 405 || status === 503,
+        expect(status === 401 || status === 403 || status === 405 || status === 410 || status === 503,
           `${route.path}: fail-closed (401/403/503) erwartet, erhalten: HTTP ${status}`).toBe(true);
       }
       expect([200, 201, 202, 204], `${route.path} ohne Token antwortete erfolgreich!`).not.toContain(status);
@@ -112,6 +112,7 @@ test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
     for (const route of VISION_ROUTES) {
       const res = await request.post(`${BASE}${route.path}`, { data: route.body, headers });
       const status = res.status();
+      if (status === 410) continue; // abgeschaffte Erzeugung (VISUAL_GENERATION_RETIRED)
       // aiRoutes.ts: code AI_DISABLED/NO_ENDPOINT/NO_KEY -> httpStatus 503.
       expect(status, `${route.path}: 503 AI_DISABLED erwartet, erhalten ${status}`).toBe(503);
       let code = '';

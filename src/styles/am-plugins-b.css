@@ -31,7 +31,8 @@ button.am-fxbox:disabled,button.am-dspbox:disabled{opacity:.5;cursor:not-allowed
 .am-fxxy-y{left:2px;bottom:6px;writing-mode:vertical-rl;transform:rotate(180deg)}
 
 /* ---- eqMONK ---- */
-.am-eqrow{display:flex;gap:6px;align-items:center}
+.am-eqrow{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.am-eqrow .am-seg{flex:0 0 auto}
 .am-eqflat{padding:4px 10px;font:700 10px var(--f-disp);letter-spacing:.06em}
 .am-eqcv{height:120px;cursor:crosshair}
 .am-eqbank{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;height:46px} /* 12 Bänder, SSOT shared/eqBands.ts */

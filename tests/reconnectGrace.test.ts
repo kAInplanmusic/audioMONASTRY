@@ -104,4 +104,16 @@ describe('Nachfrist für den Mixer-Halter', () => {
     await wait(100);
     expect(holder()).toBe('gast00000002');
   });
+
+  it('hält auch nach dem Schließen der Seite kurz (Neuladen) und gibt dann frei', async () => {
+    const dj = await join('dj0000000001');
+    await join('gast00000002');
+    dj.emit('leaving');
+    await wait(50);
+    cut(dj);
+    await wait(150);
+    expect(holder()).toBe('dj0000000001');
+    await wait(500);
+    expect(holder()).toBe('gast00000002');
+  });
 });

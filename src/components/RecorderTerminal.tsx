@@ -167,9 +167,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const { lockStatus } = usePluginState('record', 'PRO');
   const [isRecording, setIsRecording] = useState(false);
   const [recordTime, setRecordTime] = useState(0);
-  const [takes, setTakes] = useState<Take[]>([
-    { id: 1, name: 'Main_Mix_Take_01.wav', duration: '03:45', size: '38 MB', date: '2026-07-18' }
-  ]);
+  const [takes, setTakes] = useState<Take[]>([]);
   // Beständige Plugins: gewählte Aufnahmequelle bleibt für den nächsten Halter
   // (Aufnahmen selbst sind Audiodaten und gehen in die Bibliothek).
   const [inputSource, setInputSource] = useState(() => mergeKnown(RECORD_DEFAULTS, readPluginSettings('record')).inputSource);
@@ -767,6 +765,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
 
       <AmCard title="Takes" style={{ width: 300 }} right={<span className="am-vb">{takes.length}</span>}>
         <div className="am-recl-list">
+          {takes.length === 0 && <span className="am-hint">Noch keine Aufnahme.</span>}
           {takes.map((take) => (
             <div
               key={take.id}
