@@ -95,7 +95,8 @@ jobs:
         with:
           name: functional-source
           path: /tmp/source
-      - run: tar -xzf /tmp/source/source.tar.gz -C "$GITHUB_WORKSPACE"
+      # Die Attestierung liest die Quellliste per `git ls-files`; der Index entsteht aus genau diesem Archiv.
+      - run: tar -xzf /tmp/source/source.tar.gz -C "$GITHUB_WORKSPACE" && git init -q . && git add -A -f
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
