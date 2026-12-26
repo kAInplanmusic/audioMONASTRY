@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackendMainPlayback, connectBackendMain } from '../core/transport/backendMainClient';
+import { createReconnector } from '../core/transport/reconnector';
 import { recordBackendMainGaps } from '../core/audio/backendMainGapStats';
 import { recordBackendMainLeads } from '../core/audio/backendMainLatency';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -18,8 +19,8 @@ export function shouldUseBackendMainMonitor(input: {
 
 /**
  * Listens to the finished backend Main (mastering included). There is deliberately no
- * local fallback: if the ticket is refused or the stream breaks, the status is 'error'
- * and the caller shows it.
+ * local fallback: if the ticket is refused or the stream breaks, the status is 'error',
+ * the caller shows it and the hook reconnects on its own.
  */
 export function useBackendMainMonitor(enabled: boolean): { status: BackendMonitorStatus; error: string } {
   const [status, setStatus] = useState<BackendMonitorStatus>('off');
@@ -31,27 +32,41 @@ export function useBackendMainMonitor(enabled: boolean): { status: BackendMonito
     let cancelled = false;
     const playback = new BackendMainPlayback(() => masterClock.getServerOffsetMs());
     playbackRef.current = playback;
-    let socket: WebSocket | null = null;
-    void (async () => {
-      setStatus('connecting'); setError('');
+    let current: { socket: WebSocket | null; failed: boolean } | null = null;
+    const connect = async (): Promise<void> => {
+      if (cancelled || current) return;
+      const link: { socket: WebSocket | null; failed: boolean } = { socket: null, failed: false };
+      current = link;
+      setStatus('connecting');
+      const live = (): boolean => !cancelled && !link.failed;
+      const fail = (cause: unknown, fallback: string): void => {
+        if (!live()) return;
+        link.failed = true; current = null;
+        setError(cause instanceof Error ? cause.message : fallback); setStatus('error');
+        try { link.socket?.close(); } catch { /* already closed */ }
+        playback.reset(); reconnect.lost();
+      };
       try {
         const ticket = await webRTCManager.requestBackendMainTicket('monitor');
-        if (cancelled) return;
-        socket = connectBackendMain(ticket, {
+        if (!live()) return;
+        link.socket = connectBackendMain(ticket, {
           ready: async (format) => {
-            try { await playback.activate(format.sampleRate); if (!cancelled) setStatus('playing'); }
-            catch (err) { if (!cancelled) { setError(err instanceof Error ? err.message : 'Main monitor failed'); setStatus('error'); } }
+            if (!live()) return;
+            reconnect.connected();
+            try { await playback.activate(format.sampleRate); if (live()) { setError(''); setStatus('playing'); } }
+            catch (err) { fail(err, 'Main monitor failed'); }
           },
-          chunk: async (metadata, payload) => { recordBackendMainGaps(metadata); recordBackendMainLeads(metadata); await playback.play(metadata, payload); },
-          error: (err) => { if (!cancelled) { setError(err.message); setStatus('error'); } },
+          chunk: async (metadata, payload) => { if (!live()) return; recordBackendMainGaps(metadata); recordBackendMainLeads(metadata); await playback.play(metadata, payload); },
+          error: (err) => fail(err, 'Main monitor failed'),
         }, url => new WebSocket(url));
-      } catch (err) {
-        if (!cancelled) { setError(err instanceof Error ? err.message : 'Main monitor access denied'); setStatus('error'); }
-      }
-    })();
+        link.socket.onclose = () => fail(new Error('Backend Main connection closed'), '');
+      } catch (err) { fail(err, 'Main monitor access denied'); }
+    };
+    const reconnect = createReconnector(() => { void connect(); });
+    void connect();
     return () => {
-      cancelled = true;
-      try { socket?.close(); } catch { /* already closed */ }
+      cancelled = true; reconnect.stop();
+      try { current?.socket?.close(); } catch { /* already closed */ }
       void playback.close();
       playbackRef.current = null;
     };

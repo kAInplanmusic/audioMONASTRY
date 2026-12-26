@@ -1,0 +1,31 @@
+# Secret-Scan (gitleaks, Job "secret-scan" in .github/workflows/ci.yml).
+# Ausnahmen nur für nachweislich erfundene Werte und Bezeichner, jeweils als ganzer Wert.
+# Kein `paths`: das nimmt bei globalen Ausnahmen die ganze Datei aus, auch mit condition = "AND".
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Attrappen in Tests und Anleitungen"
+regexes = [
+  '''^(hf_|sk-|r8_)abcdef123456$''',
+  '''^(0123456789abcdef){1,4}$''',
+  '''^scrape-geheim-2026$''',
+  '''^geheim-vram-123$''',
+  '''^rev-1[\w-]{0,12}$''',
+  '''^ghcr-canary-nur-fuer-den-test-0000$''',
+  '''^cfat_nurtestwert_0123456789abcdef$''',
+  # Supabase-JWT mit der erfundenen Projekt-Referenz "abc"
+  '''^eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFiYyIsInJvbGUiOi''',
+  '''^(old-token-A|new-token-B|turnproofsecret\w{0,4})$''',
+]
+
+[[allowlists]]
+description = "Bezeichner und Variablennamen im Code, keine Werte"
+regexes = [
+  '''^env\.CF[A-Z0-9_]+$''',
+  '''^mod\+shift\+''',
+  '''^(synth|fm-dx)[a-z0-9-]*$''',
+  # Kennung der stillgelegten RunPod-Registry-Anbindung (eine ID, kein Schlüssel)
+  '''^cmvae16im0013wtg4cw2pbp3j$''',
+  '''^finish_reason=length$''',
+]

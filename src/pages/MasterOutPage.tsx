@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Radio, Volume2 } from 'lucide-react';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { BackendMainPlayback, connectBackendMain } from '../core/transport/backendMainClient';
+import { createReconnector } from '../core/transport/reconnector';
 
 /** Dedicated PA output: server-rendered FLAC; Socket.IO retains endpoint membership only. */
 export const MasterOutPage = () => {
@@ -18,24 +19,28 @@ export const MasterOutPage = () => {
   useEffect(() => {webRTCManager.sendEndpointReport({state,sampleRate:format.sampleRate,channels:format.channels});}, [state,format]);
   useEffect(() => {
     const player=playback.current;
-    let socket:WebSocket|null=null, cancelled=false, connecting=false, failed=false;
-    const fail=(cause:Error)=>{if(cancelled||failed)return;failed=true;setError(cause.message);setState('error');socket?.close();void player.close();};
+    let cancelled=false, current:{socket:WebSocket|null;failed:boolean}|null=null;
+    // Bricht die Verbindung ab (z. B. Neustart des Mixers), verbindet die PA-Seite selbst neu.
     const connect=async()=>{
-      if(connecting||socket||cancelled)return;connecting=true;
+      if(cancelled||current)return;
+      const link:{socket:WebSocket|null;failed:boolean}={socket:null,failed:false};current=link;
+      const live=()=>!cancelled&&!link.failed;
+      const fail=(cause:Error)=>{if(!live())return;link.failed=true;current=null;setError(cause.message);setState('error');link.socket?.close();player.reset();reconnect.lost();};
       try {
         const ticket=await webRTCManager.requestBackendMainTicket('pa');
-        if(cancelled)return;
-        socket=connectBackendMain(ticket,{
-          ready: info=>{if(failed||cancelled)return;rateRef.current=info.sampleRate;setFormat({sampleRate:info.sampleRate,channels:info.channels});setState('waiting');if(activeRef.current)void player.activate(info.sampleRate).catch(fail);},
-          chunk:async(meta,flac)=>{setCodec(meta.format==='s24le'?'PCM':'FLAC');if(!activeRef.current||failed||cancelled)return;const played=await player.play(meta,flac);if(played&&!cancelled&&!failed)setState('live');},
+        if(!live())return;
+        link.socket=connectBackendMain(ticket,{
+          ready: info=>{if(!live())return;reconnect.connected();rateRef.current=info.sampleRate;setFormat({sampleRate:info.sampleRate,channels:info.channels});setError('');setState('waiting');if(activeRef.current)void player.activate(info.sampleRate).catch(fail);},
+          chunk:async(meta,flac)=>{setCodec(meta.format==='s24le'?'PCM':'FLAC');if(!activeRef.current||!live())return;const played=await player.play(meta,flac);if(played&&live())setState('live');},
           error:fail,
         }, url=>webRTCManager.createBackendMainSocket(url));
-        socket.onclose=()=>{if(!cancelled)fail(new Error('Backend Main connection closed'));};
-      }catch(cause){fail(cause instanceof Error?cause:new Error(String(cause)));}finally{connecting=false;}
+        link.socket.onclose=()=>fail(new Error('Backend Main connection closed'));
+      }catch(cause){fail(cause instanceof Error?cause:new Error(String(cause)));}
     };
-    const progressTimer=setInterval(()=>{const report=player.progress();if(!failed&&!cancelled&&report&&socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<1024)socket.send(JSON.stringify(report));},100);
-    webRTCManager.onSessionUpdate=info=>{if(info.joined)void connect();};
-    return()=>{clearInterval(progressTimer);cancelled=true;webRTCManager.onSessionUpdate=()=>{};socket?.close();void player.close();};
+    const reconnect=createReconnector(()=>void connect());
+    const progressTimer=setInterval(()=>{const report=player.progress(),socket=current?.socket;if(!cancelled&&report&&socket?.readyState===WebSocket.OPEN&&socket.bufferedAmount<1024)socket.send(JSON.stringify(report));},100);
+    webRTCManager.onSessionUpdate=info=>{if(info.joined)reconnect.now();};
+    return()=>{clearInterval(progressTimer);cancelled=true;reconnect.stop();webRTCManager.onSessionUpdate=()=>{};current?.socket?.close();void player.close();};
   }, []);
   const activate=async()=>{
     activeRef.current=true;setActivated(true);
@@ -48,5 +53,6 @@ export const MasterOutPage = () => {
     {format.sampleRate>0&&<p>{format.sampleRate/1000} kHz · {format.channels} Kanäle · {codec} 24 Bit</p>}
     {!activated&&<button onClick={()=>void activate()} className="px-6 py-3 rounded bg-cyan-700"><Volume2/>Main-Ausgabe aktivieren</button>}
     {error&&<p role="alert">{error}</p>}
+    {state==='error'&&<p>Verbindet automatisch neu …</p>}
   </main>;
 };

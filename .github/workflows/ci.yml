@@ -45,6 +45,12 @@ jobs:
       - name: Lint (ESLint, 0 Errors/Warnings)
         run: npm run lint
 
+      - name: Keine Google-/Firebase-Importe
+        run: |
+          if grep -rnE "(from|import|require)[ (]*['\"](@google|firebase|google-genai)" src server shared server.ts --include='*.ts' --include='*.tsx' --include='*.js'; then
+            echo "Google-/Firebase-Import gefunden"; exit 1
+          fi
+
       - name: ffmpeg installieren (Audio-Gate PROD-P1-002)
         # Die GitHub-Runner bringen ffmpeg NICHT mit; ohne diese Zeile faellt
         # tests/audioGate.test.ts mit 'spawnSync ffmpeg ENOENT' um.
@@ -101,6 +107,42 @@ jobs:
 
       - name: Tote Dateien und Abhaengigkeiten (knip)
         run: npm run check:deadfiles
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
+      - name: Install gitleaks (pinned version and checksum)
+        run: |
+          curl -fsSL -o /tmp/gitleaks.tar.gz https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  /tmp/gitleaks.tar.gz" | sha256sum -c -
+          tar xzf /tmp/gitleaks.tar.gz -C /tmp gitleaks
+      - name: Scan the current tree
+        run: /tmp/gitleaks dir --no-banner --redact -v .
+      - name: Scan every new commit
+        # Auch ein im naechsten Commit wieder geloeschter Schluessel ist veroeffentlicht.
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if ! git cat-file -e "$BASE^{commit}" 2>/dev/null; then echo "Kein Vergleichsstand - nur der aktuelle Baum ist geprueft."; exit 0; fi
+          /tmp/gitleaks git --no-banner --redact -v --log-opts="$BASE..$HEAD" .
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Validate every compose file and overlay
+        run: bash scripts/validate-compose.sh
 
   browser-audio-smoke:
     runs-on: ubuntu-latest

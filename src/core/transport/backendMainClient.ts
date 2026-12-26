@@ -47,6 +47,7 @@ export class BackendMainPlayback {
   private nextTime = 0;
   private nextFrame: number | null = null;
   private nextSequence: number | null = null;
+  private epoch = 0;
   private sources = new Set<AudioBufferSourceNode>();
   private timeline: { startFrame: number; startTime: number; sampleRate: number; playedFrame: number } | null = null;
   /** TODO I1: optionale Serveruhr (Serverzeit − performance.now()) für die Ausspiel-Messung. */
@@ -63,7 +64,7 @@ export class BackendMainPlayback {
       return false;
     }
     if ((this.nextFrame !== null && meta.startFrame !== this.nextFrame) || (this.nextSequence !== null && meta.sequence !== this.nextSequence)) throw new Error('Main transport discontinuity');
-    const context = this.context;
+    const context = this.context, epoch = this.epoch;
     let buffer: AudioBuffer;
     if (meta.format === 's24le') {
       if (flac.byteLength !== meta.frames * 6) throw new Error('Raw Main frame length mismatch');
@@ -77,6 +78,7 @@ export class BackendMainPlayback {
         right[frame] = (r & 0x800000 ? r - 0x1000000 : r) / 8388608;
       }
     } else buffer = await context.decodeAudioData(flac.slice(0));
+    if (epoch !== this.epoch) return false; // Paket einer inzwischen beendeten Verbindung.
     if (buffer.sampleRate !== meta.sampleRate || context.sampleRate !== meta.sampleRate || buffer.numberOfChannels !== 2 || buffer.length !== meta.frames) throw new Error('Decoded Main format mismatch');
     if (this.nextTime === 0) this.nextTime = context.currentTime + 0.5;
     if (this.nextTime < context.currentTime) throw new Error('Main playback underrun; output stopped');
@@ -103,10 +105,14 @@ export class BackendMainPlayback {
       scheduledEndFrame: end, sampleRate: timeline.sampleRate,
       active: context.state === 'running' && context.currentTime >= timeline.startTime && timeline.playedFrame < end };
   }
-  async close(): Promise<void> {
-    this.release();
+  /** Neue Verbindung: Zeitachse neu beginnen. Der AudioContext bleibt, sonst bräuchte er am Gerät wieder ein Antippen. */
+  reset(): void {
+    this.epoch += 1;
     for (const source of this.sources) { try { source.stop(); } catch { /* already ended */ } source.disconnect(); }
     this.nextTime = 0; this.nextFrame = null; this.nextSequence = null; this.timeline = null;
-    this.sources.clear(); await this.context?.close(); this.context = null;
+    this.sources.clear();
+  }
+  async close(): Promise<void> {
+    this.release(); this.reset(); await this.context?.close(); this.context = null;
   }
 }

@@ -49,9 +49,9 @@ ersten Fehler).
 | Stresstest (Playwright, FPS/Heap) | `npm run test:stress` | `nightly.yml` Job `stress-longtest` ✅, `live-stress.yml` (manuell) ✅ | keine; FPS-Gate läuft jetzt **während** der Last (P2-005) | – |
 | Übrige E2E-Specs (`smoke`, `audio-smoke`, `aiNegative`, `responsive`, `a11y`, `collab`, `performance`) | `npm run test:e2e*` | **nirgends automatisch** (nur lokal / manuell); `ci.yml` fährt nur `audio-smoke` | – | `STUDIO_ACCESS_TOKEN` (lokal aus `.env`) |
 | Bundle/`dist`-Build | `npm run build` | `ci.yml` ✅, `nightly.yml` ✅, `spatial-monk.yml` ✅ | keine | – |
-| Secret-Scan | – | **nirgends** (lief früher in `build.yml`) | – | – |
-| Compose-Validierung (Deploy-Manifeste) | `docker compose config` je Datei/Overlay | **nirgends** (lief früher in `build.yml`) | keine | – |
-| Google-/Firebase-Importverbot | `grep` über `src`, `server.ts` | **nirgends** (lief früher in `build.yml`) | keine | – |
+| Secret-Scan | gitleaks 8.30.1 (Version und Prüfsumme gepinnt), Ausnahmen in `.gitleaks.toml` | `ci.yml` Job `secret-scan` ✅ (aktueller Baum + jeder neue Commit; die alte Historie nicht) | keine | – |
+| Compose-Validierung (Deploy-Manifeste) | `bash scripts/validate-compose.sh` | `ci.yml` Job `compose` ✅ | keine | – |
+| Google-/Firebase-Importverbot | `grep` über `src`, `server`, `shared`, `server.ts` | `ci.yml` Job `verify` ✅ | keine | – |
 | KI-Eval je Plugin | `npm run eval:ai` | nur `nightly.yml` | **ohne erreichbares Modell: „UNCHECKED“, Exit 0**; mit `AI_EVAL_REQUIRE_MODEL=1` wird daraus ein Fehler | Provider-Keys der Flotte (falls vorhanden) |
 | Prompt-Iteration | `npm run iterate:prompts` | nur `nightly.yml` | Konvergenz-Gate; ohne Modell kein echter Lauf | dito |
 | Coverage/Sonar | `npm run test:coverage` | `sonarcloud.yml` ✅ | keine | `SONAR_TOKEN` (Repo-Secret) |

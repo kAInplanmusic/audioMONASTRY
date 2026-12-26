@@ -108,7 +108,7 @@ grep -rh 'uses:' .github/workflows/*.yml | sed 's/.*uses: *//' | sort -u
 
 ```bash
 # Secrets im Repo
-npx gitleaks detect --no-banner           # in CI: Job in .github/workflows/build.yml
+npx gitleaks detect --no-banner           # in CI: Job in .github/workflows/ci.yml (secret-scan)
 # Header/Cookie-Attribute im Worker
 grep -n "HttpOnly" services/portal-worker/src/index.js
 # Fail-closed-Auth im Server

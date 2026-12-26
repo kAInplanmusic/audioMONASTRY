@@ -27,6 +27,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 - [ ] **[B] Nur vor einer Veröffentlichung – Impressum:** Das Studio läuft im Privatmodus (`STUDIO_PRIVATE_MODE`, Standard `on`, siehe `SSOT.md`), Angaben sind dafür nicht nötig. Soll es öffentlich werden: Repo-Variable `STUDIO_PRIVATE_MODE=off` und Secret `AUDIO_PROD_LEGAL_JSON` setzen, `mode=legal-check` starten.
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
+- [ ] **[B] Zugangsschlüssel erneuern (dringend):** Supabase `service_role`/`anon`, R2 (`CFS3_*`), Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen, alte widerrufen, dann Portal-Bindings, GitHub-Secrets und App-`.env` nachziehen. Neue Funde verhindert der CI-Job `secret-scan`.
 - [ ] **[B] Toten-Mann-Schalter in Betrieb nehmen:** `scripts/vast-deadman.py` samt Installer und Timer ist fertig (`tests/test_vast_deadman.py`), wirkt aber erst auf einem eigenen Rechner. Schritte in `docs/OPS_RUNBOOK.md` „Toten-Mann-Schalter der Vast-Flotte“; danach einmal live nachweisen (eine billige Instanz mit Präfix `audiomonastry-vast-`, App aus, Löschung nach der Karenz).
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
@@ -125,7 +126,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ### 3.2 Funktion und Stabilität
 
-- [ ] **[A] Main-Ausgabe verbindet nach einem Absturz des Mixer-Workers nicht von selbst neu.** Seit 2026-12-22 startet der Server den Mixer bei der nächsten Verbindung neu (höchstens 3× in 10 min, `server/backendMainTransport.ts`), Quellen melden sich selbst wieder an. Offen: `/master-out` (`MasterOutPage.tsx`) und der private Main-Monitor (`useBackendMainMonitor.ts`) bleiben auf „Fehler“, bis man die Seite neu lädt bzw. den Monitor neu wählt.
 
 ### 3.3 Latenz
 - Stand 2026-12-15: Blockraster konfigurierbar (`server/backendMainBlock.ts`, ENV `BACKEND_MAIN_BLOCK_MS` = 10/20/50/100, sonst Startfehler), **Standard 10 ms** = Paketgröße. Messung (96 kHz, 4 Quellen, 20 s Audio, ein Kern, Mix im Worker + FLAC im Hauptthread; CPU-ms je s Audio):
@@ -166,7 +166,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
 - [ ] **[A] vis und NVENC auf geteilten Rechnern:** Host 102319 (1 von 8 Karten) hatte kein NVENC, Host 17898 (ganzer Rechner) schon. Mit weiteren Hosts klären, ob die Aufteilung die Ursache ist, dann im Planer filtern.
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
-- [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht.
+- [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht. Die Begrenzung gehört in `services/audiomonastry-ai-runtime/sonic_engine.py` (Ausgabe vor dem Schreiben); das ändert den Quell-Fingerabdruck des studio-Images, also zusammen mit dem nächsten Image-Neubau.
 - [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** Das vorhandene klassische Token liest alle acht gepinnten Images (geprüft 2026-12-26); `vast-lifecycle-worker.py --check` prüft es bei der Installation. Offen: Wert als `GHCR_USERNAME`/`GHCR_PASSWORD` in `/etc/audiomonastry-lifecycle/worker.env` eintragen, sobald der Knoten steht. Keine Schlüssel in Chat oder Repo.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
@@ -177,7 +177,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** Code, Installer (`scripts/hetzner/install-vast-lifecycle-worker.sh`, Standard Trockenlauf), Portal-Rolle `lifecycle` und Runbook (`docs/OPS_RUNBOOK.md`) sind fertig. Offen, braucht den Betreiber: eigenen Knoten anlegen und `worker.env` füllen; App mit dem neuen Stand deployen und `.env` neu erzeugen (`AI_FLEET_WORKER_SECRET`); danach Trockenlauf, dann `--apply` mit Live-Nachweis (kostet Geld): Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart, Abbau auf 0 €.
-- [ ] **[A] CI-Reste:** `main` hat keinen Branch-Schutz (geprüft 2026-12-22, direkter Push möglich) – **Betreiber:** in den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `browser-audio-smoke`, `Verify Summary` verlangen. Ohne Workflow sind außerdem Secret-Scan (gitleaks), `docker compose config` und Firebase-Importverbot (liefen früher in `build.yml`, siehe `docs/VERIFY_MATRIX.md`).
+- [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 
 - [ ] **[A] 3.2 Dynamische Endpunkte:** fertig für ersetzte und fortgesetzte Rollen sowie nach App-Neustart (`server/podEndpoints.ts`, `tests/podEndpoints.test.ts`). Offen: Live-Nachweis zusammen mit 3.1.
@@ -284,10 +284,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 
 
-- [ ] **[A] Zwei veraltete Browser-Tests** (schon vor dem Rack-Umbau rot, nicht in der CI): `startState.spec.ts` sucht den Text „OFF“ statt „Aus“, `keyboard.spec.ts` (Strg+1) erwartet bei `aria-current` den Halter statt der gewählten Ansicht.
-- [ ] **[A] VERIFY_MATRIX.md nennt nicht existierende Workflows.** `docs/VERIFY_MATRIX.md` Tabelle A/B: `build.yml`, `audioflow.yml`, `ai.yml` für gitleaks, Bundle-Budget, check:memo, Compose-Validierung, Firebase-Importverbot — **alle drei fehlen**. `grep gitleaks .github/workflows/` → keine Treffer. Entweder Workflows anlegen oder Matrix bereinigen.
-- [ ] **[A] gitleaks in keinem Workflow.** Secret-Scan fehlt komplett. `gitleaks-action` in `ci.yml` (PR + push main) und `nightly.yml` einbauen.
-- [ ] **[A] Branch-Schutz main fehlt.** `gh api repos/kAInplanmusic/audioMONASTRY/branches/main/protection` → 404. `required_status_checks` auf `ci.yml` Job `verify`, Push auf main nur via PR.
 
 
 ## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)

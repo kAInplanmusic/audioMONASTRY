@@ -4,12 +4,12 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 const { manager, transport } = vi.hoisted(() => ({
   manager: { onSessionUpdate: (_info: any) => {}, onOutputBusy: vi.fn(() => () => {}), sendEndpointReport: vi.fn(), requestBackendMainTicket: vi.fn(async () => ({ ticket: 'ticket', session: 'studio', role: 'pa' })), createBackendMainSocket: vi.fn() },
-  transport: { callbacks: null as any, socket: { onclose: null as null | (() => void), close: vi.fn() }, activate: vi.fn(async () => {}), play: vi.fn(async () => true), close: vi.fn(async () => {}) },
+  transport: { callbacks: null as any, socket: { onclose: null as null | (() => void), close: vi.fn() }, activate: vi.fn(async () => {}), play: vi.fn(async () => true), reset: vi.fn(), connects: 0, close: vi.fn(async () => {}) },
 }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: manager }));
 vi.mock('../src/core/transport/backendMainClient', () => ({
-  BackendMainPlayback: class { activate = transport.activate; play = transport.play; close = transport.close; },
-  connectBackendMain: (_ticket: unknown, callbacks: unknown) => { transport.callbacks = callbacks; return transport.socket; },
+  BackendMainPlayback: class { activate = transport.activate; play = transport.play; reset = transport.reset; progress = () => null; close = transport.close; },
+  connectBackendMain: (_ticket: unknown, callbacks: unknown) => { transport.connects += 1; transport.callbacks = callbacks; return transport.socket; },
 }));
 import { MasterOutPage } from '../src/pages/MasterOutPage';
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -41,4 +41,27 @@ it('does not let stale backend ready or delayed playback clear an error', async 
   expect(div.textContent).toContain('Main underrun'); expect(div.textContent).toContain('Ausgabe gestoppt');
   expect(div.textContent).not.toContain('Backend-Main aktiv');
   await act(async () => root.unmount());
+});
+it('verbindet nach einem Abbruch von selbst neu und spielt ohne neues Antippen weiter', async () => {
+  vi.useFakeTimers();
+  try {
+    const { div, root } = await setup();
+    const ready = () => act(async () => { transport.callbacks.ready({ sampleRate: 96000, channels: 2 }); });
+    await ready();
+    await act(async () => { div.querySelector('button')!.click(); });
+    const connects = transport.connects; transport.reset.mockClear(); transport.close.mockClear(); transport.activate.mockClear();
+    await act(async () => { transport.socket.onclose?.(); });
+    expect(div.textContent).toContain('Verbindet automatisch neu');
+    expect(transport.reset).toHaveBeenCalledTimes(1); expect(transport.close).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(999); }); expect(transport.connects).toBe(connects);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); }); expect(transport.connects).toBe(connects + 1);
+    await ready();
+    expect(transport.activate).toHaveBeenCalledWith(96000);
+    await act(async () => { await transport.callbacks.chunk({ sampleRate: 96000 }, new ArrayBuffer(0)); });
+    expect(div.textContent).toContain('Backend-Main aktiv');
+    expect(div.textContent).not.toContain('connection closed');
+    await act(async () => { transport.socket.onclose?.(); root.unmount(); });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(transport.connects).toBe(connects + 1);
+  } finally { vi.useRealTimers(); }
 });
