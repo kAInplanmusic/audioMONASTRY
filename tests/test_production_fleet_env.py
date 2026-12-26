@@ -90,6 +90,27 @@ class ProductionFleetEnvTests(unittest.TestCase):
             self.assertIn(f'CFS3_ENDPOINT={want}\n', (folder / '.env').read_text())
             self.assertNotIn('geheimer', result.stdout + result.stderr)
 
+    def test_worker_env_for_edge_lies_outside_the_repo_and_its_vast_key_reaches_no_node(self):
+        with tempfile.TemporaryDirectory() as home:
+            target = Path(home) / 'worker.env'
+            own = {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40, 'LIFECYCLE_ENV_SOURCE': str(target)}
+            with unittest.mock.patch.dict(os.environ, own):
+                os.environ.pop('VAST_API_KEY', None)
+                self.assertEqual(self.run_env([], provider={}, private='on')[0].returncode, 0)
+                self.assertFalse(target.exists())                          # ohne Vast-Schlüssel kein Worker
+                os.environ['VAST_API_KEY'] = 'vast-geheim'
+                result, folder = self.run_env([], provider={'AI_POD_TOKEN': 'pod-geheim', 'CFS3_BUCKET': 'b'}, private='on')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            worker = dict(line.split('=', 1) for line in target.read_text().splitlines())
+            node = dict(line.split('=', 1) for line in (folder / '.env').read_text().splitlines())
+            self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+            self.assertEqual((worker['VAST_API_KEY'], worker['AI_POD_TOKEN'], worker['CFS3_BUCKET']), ('vast-geheim', 'pod-geheim', 'b'))
+            self.assertEqual(worker['VAST_APP_TOKEN'], node['STUDIO_ACCESS_TOKEN'])
+            self.assertEqual(worker['AI_FLEET_WORKER_SECRET'], node['AI_FLEET_WORKER_SECRET'])  # beide Seiten müssen passen
+            self.assertGreaterEqual(len(worker['AI_FLEET_WORKER_SECRET']), 32)
+            for text in ((folder / '.env').read_text(), (folder / '.env.deploy').read_text(), result.stdout + result.stderr):
+                self.assertNotIn('vast-geheim', text)
+
     def test_own_studio_token_secret_wins_and_is_never_printed(self):
         token = 'neu-' + 'a' * 40
         result, folder = self.run_main(token, {'STUDIO_ACCESS_TOKEN': 'alt-' + 'b' * 40})

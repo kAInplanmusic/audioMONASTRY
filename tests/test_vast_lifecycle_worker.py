@@ -656,6 +656,37 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(len(problems), 2)
         self.assertNotIn('geheim', ' '.join(problems))
 
+    def test_unreachable_app_is_a_hint_but_a_refused_token_is_an_error(self):
+        import urllib.error
+        from types import SimpleNamespace
+        provider = SimpleNamespace(shared=SimpleNamespace(s3lite=SimpleNamespace(S3Target=SimpleNamespace(from_r2_env=lambda: None))),
+                                   verify_registry_access=lambda _: None)
+
+        def check(error):
+            with unittest.mock.patch.dict(w.os.environ, self.ENV):
+                return w.check_setup(fetch=unittest.mock.Mock(side_effect=error), credit_fn=lambda: 5.0, provider=provider)
+        self.assertEqual(check(urllib.error.URLError('refused')), [])     # edge-1 ist vor app-1 fertig
+        self.assertIn('HTTP 401', check(urllib.error.HTTPError('u', 401, 'x', {}, None))[0])
+
+    def test_externally_deleted_fleet_is_reset_instead_of_rented_again(self):
+        with tempfile.TemporaryDirectory() as root:
+            root, calls = Path(root), []
+            path = root / 'lifecycle-worker.json'
+            fleet = {'promoted': True, 'instances': {'voice': {'id': 7}, 'music': {'id': 8}}}
+            reset = lambda live, apply=True: w.reset_gone_fleet(path, apply, lambda: [{'id': i} for i in live],
+                                                                lambda role: calls.append(role) or 0)
+            self.assertFalse(reset([]))                                   # keine Flotte verbucht
+            (root / 'state.json').write_text(json.dumps({**fleet, 'promoted': False}))
+            self.assertFalse(reset([]))                                   # `up` läuft gerade
+            (root / 'state.json').write_text(json.dumps(fleet))
+            w.write_state(path, {'rents': {'voice': [1]}, 'idleStops': {'music': 2}, 'pendingRents': {'voice': 1}})
+            self.assertFalse(reset([8]))                                  # nur eine Rolle weg: normale Ersatzmiete
+            self.assertTrue(reset([99], apply=False))
+            self.assertEqual(calls, [])
+            self.assertTrue(reset([99]))
+            self.assertEqual(calls, [None])
+            self.assertEqual(w.read_state(path), {'rents': {'voice': [1]}})
+
     def test_registry_access_refuses_fine_grained_token_before_any_request(self):
         vp = w._vast_pods()
         with unittest.mock.patch.dict(vp.os.environ, {'GHCR_USERNAME': 'u', 'GHCR_PASSWORD': 'github_pat_x'}):
@@ -668,7 +699,7 @@ class SetupTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             root = Path(root)
             env_file, unit = root / 'worker.env', root / 'units/audiomonastry-vast-lifecycle.service'
-            env = {**os.environ, 'LIFECYCLE_ENV_FILE': str(env_file), 'LIFECYCLE_UNIT_DIR': str(root / 'units'),
+            env = {**os.environ, 'LIFECYCLE_HOST': 'audiomonastry-edge-1', 'LIFECYCLE_ENV_FILE': str(env_file), 'LIFECYCLE_UNIT_DIR': str(root / 'units'),
                    'LIFECYCLE_APP_DIR': str(root / 'app'), 'LIFECYCLE_SKIP_SYSTEMD': '1'}
             run = lambda *a: subprocess.run(['bash', str(ROOT / 'scripts/hetzner/install-vast-lifecycle-worker.sh'), *a],
                                             env=env, capture_output=True, text=True).returncode
@@ -681,8 +712,11 @@ class SetupTests(unittest.TestCase):
             self.assertIn(f'{ROOT}/scripts/vast-lifecycle-worker.py\n', unit.read_text())
             self.assertEqual(run('--apply'), 0)
             self.assertIn('vast-lifecycle-worker.py --apply\n', unit.read_text())
-            (root / 'units/audiomonastry-vast-deadman.timer').write_text('')
-            self.assertEqual(run(), 3)
+            (root / 'app').mkdir()                               # Flotten-Knoten: nur edge-1 darf den Schlüssel halten
+            self.assertEqual(run(), 0)
+            for host in ('audiomonastry-app-1', 'audiomonastry-sfu-1', 'audiomonastry-media-1'):
+                env['LIFECYCLE_HOST'] = host
+                self.assertEqual(run(), 3)
 
 
 if __name__ == '__main__':

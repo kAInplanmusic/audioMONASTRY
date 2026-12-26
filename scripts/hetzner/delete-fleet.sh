@@ -5,6 +5,9 @@
 # Löscht alle 5 Server. Die Floating-IP (3 €/Monat) bleibt bewusst erhalten,
 # damit die DNS (audiomonastry.de) weiterhin auf die feste IP zeigen kann.
 #
+# Zuerst werden die Vast-GPUs geloescht (VAST_API_KEY noetig): mit edge-1 verschwindet der
+# Lifecycle-Worker. Ohne Schluessel raeumt sie der GPU-Waechter im Portal ab.
+#
 # WICHTIG: Nur LÖSCHEN stoppt die Hetzner-Kosten – ausgeschaltete Server
 # werden weiter berechnet (Ressourcen bleiben reserviert).
 #
@@ -169,6 +172,14 @@ if [[ "${1:-}" != "--yes" ]]; then
   [[ "$ans" == "j" || "$ans" == "J" ]] || { echo "Abgebrochen."; exit 0; }
 fi
 
+GPU_REST=0
+if [[ -n "${VAST_API_KEY:-}" ]]; then
+  echo "== Zuerst die GPUs =="
+  python3 scripts/fleet-teardown.py --only-pods --yes || true  # massgeblich ist die Schlusspruefung unten
+else
+  echo "GPUs: kein VAST_API_KEY hier - der GPU-Waechter im Portal loescht vorhandene GPUs in hoechstens 50 Minuten."
+fi
+
 for name in "${ALL_NAMES[@]}"; do
   id=$(api GET "/servers?name=$name" \
     | python3 -c "import sys,json; d=json.load(sys.stdin); s=d['servers'][0] if d['servers'] else None; print(s['id'] if s else '')")
@@ -219,3 +230,11 @@ echo
 echo "✅ Flotte gelöscht – es fallen keine Server-Kosten mehr an."
 echo "   Firewalls bleiben bestehen (kostenlos, Namens-Wiederverwendung beim naechsten Aufbau)."
 echo "   Wieder hochfahren:  bash scripts/hetzner/bring-up-fleet.sh"
+# Schlusspruefung: bis edge-1 weg war, konnte der Lifecycle-Worker noch nachmieten.
+if [[ -n "${VAST_API_KEY:-}" ]]; then
+  python3 scripts/fleet-teardown.py --only-pods --yes || GPU_REST=1
+fi
+if [[ "$GPU_REST" == 1 ]]; then
+  echo "❌ GPUs: Loeschen NICHT bestaetigt - sie kosten weiter. Bitte in der Vast-Konsole pruefen." >&2
+  exit 4
+fi

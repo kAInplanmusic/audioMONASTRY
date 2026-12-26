@@ -65,6 +65,6 @@ Aufgeräumt: Vast 0 Instanzen, Hetzner 0 Server/0 IPs, Snapshot 457927664 unver�
 ## 5. Stand „komplette App" (offene Arbeit: `TODO.md` 4 und 6)
 1. DNS: neue IP nach dem Restore; Cloudflare-Tokens dieser Umgebung sind ungültig → Betreiber stellt um.
 2. I10: vis-Pod ist nicht mit der App verdrahtet (siehe Matrix).
-3. I11: Die App hält keinen `VAST_API_KEY` und steuert Vast nicht; Starten/Fortsetzen/Stoppen macht der Lifecycle-Worker, Löschen `fleet-idle-teardown.py`. Offen: Worker-Betrieb mit Key auf eigenem Knoten, Live-Nachweis.
+3. I11: Die App hält keinen `VAST_API_KEY` und steuert Vast nicht; Starten/Fortsetzen/Stoppen macht der Lifecycle-Worker, Löschen `fleet-idle-teardown.py`. Der Worker läuft auf edge-1, vergessene GPUs löscht der GPU-Wächter im Portal. Offen: Live-Nachweis.
 4. Live-Beleg der Fixes für ears und voice steht aus; brain/song nach Lauf #18.
 5. Browser-Betrieb der App (4 Nutzer, Main-Out) ist hier nicht geprüft.

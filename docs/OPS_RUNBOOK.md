@@ -74,48 +74,31 @@ Rollback-Tag, Medien-Overlay und Build-Stempel sind in beiden Wegen identisch
 
 ## Lifecycle-Worker der Vast-Flotte
 
-`scripts/vast-lifecycle-worker.py` ist der einzige Dauerprozess mit `VAST_API_KEY`. Er ersetzt ausgefallene Rollen
-(`gpu-pods.py replace --role R`, die sieben anderen laufen weiter), meldet der App neue Pod-Adressen und das Guthaben und
-löscht die Flotte bei 0 € Guthaben. Die erste Miete aller acht Rollen (`gpu-pods.py up`) bleibt ein Betreiberschritt und
-läuft auf demselben Knoten mit demselben `VAST_STATE_DIR`. Eigener Knoten: kein Flotten-Knoten, nicht der des
-Toten-Mann-Schalters, bei Hetzner **ohne** das Label `app=audiomonastry`.
+`scripts/vast-lifecycle-worker.py` läuft auf **edge-1** und ersetzt ausgefallene Rollen (`gpu-pods.py replace --role R`, die
+sieben anderen laufen weiter), meldet der App neue Pod-Adressen und das Guthaben und löscht die Flotte bei 0 € Guthaben.
+
+`mode=fleet-up` installiert ihn automatisch: `fleet-env.py` baut `worker.env` aus den GitHub-Secrets `VAST_API_KEY`,
+`GHCR_USERNAME`/`GHCR_PASSWORD` (klassisches Token mit `read:packages`, kein `github_pat_…`) und dem Provider-Block
+(`AI_POD_TOKEN`, `HF_TOKEN`, `CFS3_*`), `bring-up-fleet.sh` legt sie nur auf edge-1 ab. Ohne `VAST_API_KEY` wird er übersprungen.
+Standard ist der Trockenlauf; scharf mit der Repo-Variable `LIFECYCLE_APPLY=1` oder von Hand auf edge-1:
 
 ```bash
-git clone --depth 1 https://github.com/kAInplanmusic/audiomonastry /opt/audiomonastry-lifecycle
-sudo install -d -m 700 /etc/audiomonastry-lifecycle
-sudo nano /etc/audiomonastry-lifecycle/worker.env
-#   VAST_API_KEY, VAST_APP_URL=https://audiomonastry.de, VAST_APP_TOKEN (Studio-Token),
-#   AI_FLEET_WORKER_SECRET und AI_POD_TOKEN (gleich wie in der App), GHCR_USERNAME,
-#   GHCR_PASSWORD (klassisches Token mit read:packages, kein github_pat_…), HF_TOKEN, CFS3_* bzw. CFR2_* (R2)
-sudo bash /opt/audiomonastry-lifecycle/scripts/hetzner/install-vast-lifecycle-worker.sh            # Trockenlauf
-sudo bash /opt/audiomonastry-lifecycle/scripts/hetzner/install-vast-lifecycle-worker.sh --apply    # mietet/löscht wirklich
+sudo bash /opt/audiomonastry/scripts/hetzner/install-vast-lifecycle-worker.sh            # Trockenlauf
+sudo bash /opt/audiomonastry/scripts/hetzner/install-vast-lifecycle-worker.sh --apply    # mietet/löscht wirklich
 journalctl -u audiomonastry-vast-lifecycle -n 20
 ```
 
-Die Installation prüft vorher alles mit `--check` (Pflichtwerte, GHCR-Zugang zu allen acht Images, R2, Guthaben, App) und
-bricht mit Klartext ab. Die Schlüsselliste steht als Rolle `lifecycle` in `ROLE_ENV_KEYS` (`services/portal-worker/src/index.js`).
-Vor `gpu-pods.py up|down` von Hand den Dienst stoppen (`systemctl stop`), danach wieder starten. Nach einem Abbau durch den
-Idle-Teardown vor dem nächsten `up` einmal `gpu-pods.py down --yes` ausführen: das gleicht den lokalen Zustand ab.
+Die Installation prüft vorher alles mit `--check` (Pflichtwerte, GHCR-Zugang zu allen acht Images, R2, Guthaben, Token der App)
+und bricht mit Klartext ab; eine noch nicht erreichbare App ist nur ein Hinweis. Die erste Miete aller acht Rollen
+(`gpu-pods.py up`) bleibt ein Betreiberschritt auf edge-1 mit `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen
+(`systemctl stop`), danach wieder starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
 
-## Toten-Mann-Schalter der Vast-Flotte
+## GPU-Wächter im Portal
 
-`scripts/vast-deadman.py` löscht alle Instanzen mit dem Präfix `audiomonastry-vast-`, wenn die App 45 Minuten nicht
-erreichbar ist oder nach dem Leerlauf der normale Abbau ausbleibt. Bei aktiver App löscht er nie. Er braucht einen
-eigenen Rechner: kein Flotten-Knoten, nicht der Knoten des Lifecycle-Workers, und bei Hetzner **ohne** das Label
-`app=audiomonastry` (sonst löscht ihn der Flottenabbau mit).
-
-```bash
-git clone --depth 1 https://github.com/kAInplanmusic/audiomonastry /opt/audiomonastry-deadman
-sudo install -d -m 700 /etc/audiomonastry-deadman
-sudo nano /etc/audiomonastry-deadman/deadman.env   # VAST_API_KEY=…  VAST_APP_URL=https://audiomonastry.de  DEADMAN_SCRAPE_TOKEN=…
-sudo bash /opt/audiomonastry-deadman/scripts/hetzner/install-vast-deadman.sh
-journalctl -u audiomonastry-vast-deadman -n 20     # „0 Instanzen, nichts zu tun“ = Zugang funktioniert
-```
-
-Exit 3 (Inventar oder Zustand nicht lesbar) und 4 (Löschen nicht bestätigt) erscheinen als fehlgeschlagene Unit und,
-falls `DEADMAN_ALERT_URL` gesetzt ist, als Alarm. Dann sofort in der Vast-Konsole nachsehen. Der Schalter selbst wird
-nicht überwacht: nach jeder Änderung `systemctl list-timers audiomonastry-vast-deadman.timer` prüfen.
-Vor geplanten Arbeiten an der App bei laufender Flotte `sudo systemctl stop audiomonastry-vast-deadman.timer`, danach wieder starten.
+Letzte Sicherung, wenn edge-1 schon gelöscht ist (Regeln: `SSOT.md` Kapitel 5, 1c). Letztes Ergebnis lesen: Cloudflare → KV
+`audiomonastry-gpu-guard` → `state`. `checkedAt` darf höchstens 10 Minuten alt sein (KV braucht bis zu einer Minute), `result` und `fleet` dürfen kein `FEHLER`
+enthalten. GPU-Test ohne App über 45 Minuten: vorher `pause` auf einen ISO-Zeitpunkt setzen, höchstens 6 Stunden voraus.
+Veröffentlichen: `npx wrangler deploy` in `services/portal-worker` (Secrets bleiben erhalten).
 
 ## 4. Supabase
 - Migrationen live: `npm run supabase:apply`

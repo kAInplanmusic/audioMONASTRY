@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Installiert den Vast-Lifecycle-Worker (scripts/vast-lifecycle-worker.py) als Dienst.
 #
-# Auf einem eigenen Knoten ausführen: nicht app-1, sfu-1, media-1, edge-1 und nicht der
-# Rechner des Toten-Mann-Schalters. Bei Hetzner OHNE das Label app=audiomonastry, sonst
-# löscht ihn der reguläre Flottenabbau mit.
+# Läuft auf edge-1 (Betreiber 2026-12-26: vier Server reichen), nie auf app-1. bring-up-fleet.sh
+# und der Portal-Start installieren ihn dort automatisch. edge-1 wird nach der Nutzung gelöscht:
+# die GPUs räumt dann der Wächter im Portal ab (services/portal-worker/src/gpuGuard.js).
 #
 #   sudo install -d -m 700 /etc/audiomonastry-lifecycle
 #   sudo nano /etc/audiomonastry-lifecycle/worker.env    # Werte: Portal-Rolle `lifecycle`, siehe docs/OPS_RUNBOOK.md
@@ -27,8 +27,8 @@ case "${1:-}" in
   *) echo "Unbekannte Option: $1" >&2; exit 2 ;;
 esac
 
-if [[ -d "$APP_DIR" || -e "$UNIT_DIR/audiomonastry-idle-shutdown.timer" || -e "$UNIT_DIR/audiomonastry-vast-deadman.timer" ]]; then
-  echo "FEHLER: Flotten-Knoten oder Rechner des Toten-Mann-Schalters. Der Worker braucht einen eigenen Knoten." >&2
+if [[ -d "$APP_DIR" && "${LIFECYCLE_HOST:-$(hostname)}" != audiomonastry-edge-* ]]; then
+  echo "FEHLER: Flotten-Knoten, aber nicht edge-1. Der Vast-Schlüssel darf nur auf edge-1 liegen." >&2
   exit 3
 fi
 [[ -f "$ENV_FILE" ]] || { echo "FEHLER: $ENV_FILE fehlt (siehe Kopf dieses Skripts)." >&2; exit 2; }

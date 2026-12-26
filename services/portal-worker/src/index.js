@@ -11,9 +11,12 @@
 //   POST /api/stop      -> zieht je Knoten einen Snapshot und löscht DANN die
 //                          Flotte (Kosten stoppen); ohne bestätigten Snapshot
 //                          bleibt der Knoten stehen (INFRA-HETZNER-008)
-//   Cron */5 * * * *    -> löscht die Flotte, sobald app-1 nach 20 min Idle
-//                          (Idle-Auto-Shutdown) ausgeschaltet wurde.
+//   Cron */5 * * * *    -> löscht zuerst die GPUs, dann die Flotte, sobald app-1
+//                          (Idle-Auto-Shutdown) ausgeschaltet wurde; löscht vergessene
+//                          GPUs auch ohne Flotte (gpuGuard.js).
 // ============================================================================
+
+import { destroyOwnedGpus, runGpuGuard } from './gpuGuard.js';
 
 const HETZNER = 'https://api.hetzner.cloud/v1';
 
@@ -141,8 +144,10 @@ const hzGet = (env, path) => hz(env, 'GET', path);
 const hzPost = (env, path, payload) => hz(env, 'POST', path, payload);
 const hzDelete = (env, path) => hz(env, 'DELETE', path);
 
-async function fleetServers(env) {
+/** `strict`: ein abgelehnter Schlüssel darf nicht wie "0 Server" aussehen. */
+async function fleetServers(env, { strict = false } = {}) {
   const data = await hzGet(env, '/servers?per_page=50');
+  if (strict && !Array.isArray(data.servers)) throw new Error(`Hetzner-Inventar unlesbar (HTTP ${data.__http ?? '5xx'})`);
   const map = {};
   for (const s of data.servers ?? []) {
     // Schluessel ist der kanonische Name. (Die fruehere Abbildung von
@@ -954,7 +959,8 @@ const ROLE_ENV_KEYS = {
   master: [],
   edge: ['GF_SECURITY_ADMIN_PASSWORD'],
   ai: ['STEM_AI_URL'],
-  // Vast-Lifecycle-Worker (scripts/hetzner/install-vast-lifecycle-worker.sh): einziger Knoten mit VAST_API_KEY.
+  // Vast-Lifecycle-Worker (scripts/hetzner/install-vast-lifecycle-worker.sh). Läuft auf edge-1 mit eigener
+  // Datei /etc/audiomonastry-lifecycle/worker.env, nie auf app-1; die .env von edge-1 bleibt ohne VAST_API_KEY.
   // Keine Supabase-, Studio- oder Cloud-AI-Schlüssel außer dem Studio-Token für den Status-Abruf (envFile).
   lifecycle: ['VAST_API_KEY', 'AI_FLEET_WORKER_SECRET', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD', 'HF_TOKEN'],
 };
@@ -1206,7 +1212,15 @@ if [ "${role}" = "app" ]; then
   bash /opt/audiomonastry/scripts/hetzner/install-idle-shutdown.sh \
     || echo "[portal] WARNUNG: Idle-Shutdown-Timer konnte auf dem App-Knoten nicht installiert werden (Grund oben)."
 fi
-touch /root/.audiomonastry-bootstrap-done
+${role === 'edge' && env.VAST_API_KEY ? `# Lifecycle-Worker der GPUs (Trockenlauf; scharf erst mit --apply)
+install -d -m 700 /etc/audiomonastry-lifecycle
+(umask 077; cat > /etc/audiomonastry-lifecycle/worker.env <<'ENVEOF'
+${envFile(env, 'lifecycle')}
+ENVEOF
+)
+bash /opt/audiomonastry/scripts/hetzner/install-vast-lifecycle-worker.sh \\
+  || echo "[portal] WARNUNG: Lifecycle-Worker konnte auf edge-1 nicht installiert werden (Grund oben)."
+` : ''}touch /root/.audiomonastry-bootstrap-done
 `;
 }
 
@@ -1865,7 +1879,9 @@ function serverRole(server) {
 async function waitForAction(env, actionId, deadline) {
   // Bewusst begrenzt: der Stop-Pfad wird auch aus dem Cron aufgerufen, ein
   // unbegrenztes Warten wuerde den Lauf dort abschneiden (Worker-Wall-Clock).
-  const pollMs = Number(env.SNAPSHOT_POLL_MS ?? 5000);
+  // 45 s: der Free-Plan erlaubt 50 Aufrufe je Lauf. Mit 5 s brach der Lauf nach gut drei
+  // Minuten ab, löschte nichts und legte beim nächsten Cron neue Snapshots an.
+  const pollMs = Number(env.SNAPSHOT_POLL_MS ?? 45_000);
   for (;;) {
     const data = await hzGet(env, `/actions/${actionId}`);
     const status = String(data?.action?.status ?? 'unknown');
@@ -2224,7 +2240,13 @@ export default {
 
       if (url.pathname === '/api/stop' && request.method === 'POST') {
         if (!(await checkSession(env, request))) return json({ error: 'nicht eingeloggt' }, 401);
-        return json(await stopFleet(env));
+        // Zuerst die GPUs: sie kosten am meisten, und mit edge-1 verschwindet der Lifecycle-Worker.
+        // Danach noch einmal: bis edge-1 weg ist, kann er bei laufender App nachmieten.
+        const sweep = () => destroyOwnedGpus(env).catch((e) => ({ deleted: 0, left: null, error: e.message }));
+        const first = await sweep();
+        const stopped = await stopFleet(env);
+        const last = await sweep();
+        return json({ ...stopped, gpus: { ...last, deleted: first.deleted + last.deleted } });
       }
 
       // FLEET-MAP: liefert die öffentlichen IPv4-Adressen aller Flotten-Knoten.
@@ -2325,20 +2347,31 @@ export default {
   },
 
   async scheduled(event, env) {
-    // P-3-Fix: ohne Konfiguration nichts tun.
-    if (portalConfigProblems(env).length > 0) return;
+    // P-3-Fix: ohne Konfiguration keine Server anfassen. Der GPU-Wächter läuft trotzdem.
+    let servers = {};
+    let note;
+    try {
+      const problems = portalConfigProblems(env);
+      if (problems.length > 0) throw new Error(problems.join('; '));
+      servers = await fleetServers(env, { strict: true });
+      note = `${Object.keys(servers).length} Server`;
+    } catch (e) {
+      note = `FEHLER: ${e.message}`;
+      console.error(`[portal] ${note}`);
+    }
 
-    // Auto-Stopp: Sobald app-1 (nach 20 min Idle) ausgeschaltet wurde, löschen.
-    const servers = await fleetServers(env);
+    // Auto-Stopp: Sobald app-1 (Idle-Auto-Shutdown) ausgeschaltet wurde, löschen.
     const app = servers['audiomonastry-app-1'];
     const existing = Object.keys(servers);
+    const teardown = existing.length > 0 && (!app || app.status === 'off');
 
-    if (existing.length === 0) return;
+    // Reihenfolge: zuerst die GPUs, dann die Server. Wurden eben GPUs gelöscht, folgen die
+    // Server im nächsten Lauf (Aufruf-Limit). Klemmt das GPU-Löschen, werden die Server
+    // trotzdem gelöscht; der Wächter hier versucht es alle 5 Minuten weiter.
+    const gpus = await runGpuGuard(env, { fleetGone: teardown, note });
+    if (!teardown || (gpus.deleted > 0 && gpus.left === 0)) return;
 
-    const shouldDeleteAll = !app || app.status === 'off';
-    if (shouldDeleteAll) {
-      await stopFleet(env);
-      console.log(`[portal] Flotte gelöscht (${existing.length} Server).`);
-    }
+    await stopFleet(env);
+    console.log(`[portal] Flotte gelöscht (${existing.length} Server).`);
   },
 };

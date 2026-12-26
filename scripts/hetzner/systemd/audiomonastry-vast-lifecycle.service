@@ -1,6 +1,6 @@
 # audioMONASTRY · Vast-Lifecycle-Worker (Quelle im Repo, installiert von
 # scripts/hetzner/install-vast-lifecycle-worker.sh). Einziger Dauerprozess mit VAST_API_KEY;
-# eigener Knoten. Logik und Regeln: scripts/vast-lifecycle-worker.py.
+# läuft auf edge-1. Logik und Regeln: scripts/vast-lifecycle-worker.py.
 [Unit]
 Description=audioMONASTRY Vast lifecycle worker
 After=network-online.target

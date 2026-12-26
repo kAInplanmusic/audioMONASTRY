@@ -9,6 +9,7 @@
  *    und löscht alte Snapshots (Auto-Retention: letzte 2 je Rolle).
  *  - Routen sind nur mit signiertem Session-Cookie nutzbar.
  */
+import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Cloudflare-Worker ist plain JS (ESM) – Typen sind hier nicht nötig.
@@ -344,6 +345,28 @@ describe('Portal-Worker OPS-Snapshot', () => {
       expect(payload.image).toBe('ubuntu-24.04');
       expect(typeof payload.user_data).toBe('string');
       expect((payload.user_data as string).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('installiert den Lifecycle-Worker nur auf edge-1 und legt den Vast-Schlüssel nur dort in eine eigene Datei', async () => {
+    const { serverPayloads } = setupFetchMock({ images: [] });
+    const env: ReturnType<typeof createEnv> = { ...createEnv(), VAST_API_KEY: 'vast-test-only' };
+    const cookie = await makeSessionCookie(String(env.SESSION_SECRET));
+    await worker.fetch(new Request('https://audiomonastry.de/api/wake', { method: 'POST', headers: { cookie } }), env);
+    expect(serverPayloads).toHaveLength(FLEET_ROLES.length);
+    for (const payload of serverPayloads) {
+      const data = payload.user_data as string;
+      expect(data.length).toBeLessThan(32 * 1024); // Hetzner-Grenze
+      expect(spawnSync('bash', ['-n'], { input: data }).status).toBe(0);
+      const role = (payload.labels as Record<string, string>).role;
+      const [node, worker] = data.split('/etc/audiomonastry-lifecycle/worker.env');
+      expect(node).not.toContain('vast-test-only');
+      expect(Boolean(worker), role).toBe(role === 'edge');
+      if (worker) {
+        expect(worker).toContain('\nVAST_API_KEY=vast-test-only\n');
+        expect(data).toContain('install-vast-lifecycle-worker.sh \\\n  || echo'); // Fehler darf den Knotenstart nicht abbrechen
+        expect(data).not.toContain('--apply\n');
+      }
     }
   });
 

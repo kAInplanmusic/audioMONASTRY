@@ -18,6 +18,10 @@ import tempfile
 from pathlib import Path
 
 DOMAIN = 'audiomonastry.de'
+# worker.env fuer edge-1 (Lifecycle-Worker der GPUs); Werte aus eigenen Secrets oder dem Provider-Block.
+LIFECYCLE_KEYS = ('VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD', 'HF_TOKEN', 'AI_FLEET_WORKER_SECRET',
+                  'CFS3_ENDPOINT', 'CFS3_BUCKET', 'CFS3_ACCESS_KEY', 'CFS3_SECRET_KEY',
+                  'CFR2_ACCOUNT_ID', 'CFR2_BUCKET', 'CFR2_ACCESS_KEY_ID', 'CFR2_SECRET_ACCESS_KEY')
 NOT_ON_NODES = {'VAST_API_KEY', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD'}
 ALIASES = {
     'SUPABASE_URL': ('SB_URL', 'VITE_SB_URL'),
@@ -145,6 +149,27 @@ def app_env_values():
     return values
 
 
+def lifecycle_path():
+    """Ausserhalb des Repos: der Flottenstart kopiert das Repo auf alle Knoten."""
+    return Path(os.environ.get('LIFECYCLE_ENV_SOURCE') or Path.home() / '.audiomonastry-lifecycle.env')
+
+
+def lifecycle_values(provider, node):
+    """Umgebung des Lifecycle-Workers auf edge-1; ohne Vast-Schluessel leer (dann kein Worker)."""
+    values = {}
+    for key in LIFECYCLE_KEYS:
+        value = (os.environ.get(key) if key in ('VAST_API_KEY', 'GHCR_USERNAME', 'GHCR_PASSWORD') else '') \
+            or provider.get(key) or node.get(key) or ''
+        if str(value).strip():
+            values[key] = str(value).strip()
+    if 'VAST_API_KEY' not in values:
+        return {}
+    for key in ('VAST_API_KEY', 'GHCR_PASSWORD', 'AI_POD_TOKEN'):
+        if key in values:
+            mask(values[key])
+    return {'VAST_APP_URL': f'https://{DOMAIN}', 'VAST_APP_TOKEN': node['STUDIO_ACCESS_TOKEN'], **values}
+
+
 def main():
     if '--app-env' in sys.argv:
         values = app_env_values()
@@ -192,7 +217,7 @@ def main():
                           'studioTokenSealed': seal(provider['STUDIO_ACCESS_TOKEN'], recipient)}), flush=True)
 
     generated = {}
-    for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET'):
+    for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET', 'AI_FLEET_WORKER_SECRET'):
         if not str(provider.get(key) or '').strip():
             generated[key] = secrets.token_hex(32)
             mask(generated[key])
@@ -232,8 +257,12 @@ def main():
     }
     write('.env', node)
     write('.env.deploy', deploy)
+    lifecycle = lifecycle_values(provider, node)
+    if lifecycle:
+        write(lifecycle_path(), lifecycle)
     print(json.dumps({'nodeEnvKeys': sorted(node), 'deployEnvKeys': sorted(deploy),
-                      'generated': sorted(generated)}), flush=True)
+                      'generated': sorted(generated),
+                      'lifecycleEnvKeys': sorted(lifecycle)}), flush=True)
 
 
 if __name__ == '__main__':

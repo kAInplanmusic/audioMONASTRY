@@ -48,7 +48,7 @@ afterEach(() => {
 
 describe('Pod-Adressen zur Laufzeit (TODO 3.2)', () => {
   it('übernimmt Adresse, Preis und Zertifikat ohne Neustart und ersetzt das alte Zertifikat der Rolle', () => {
-    const before = tls.getCACertificates('default').length;
+    const before = new Set(tls.getCACertificates('default')).size; // die Umgebung kann ein Zertifikat doppelt mitbringen
     expect(applyPodEndpoints(JSON.stringify([endpoint()]))).toEqual({ ok: true, roles: ['voice'] });
     expect(podBaseUrl('voice')).toBe(`https://${IP}:4321`);
     expect(process.env.VAST_POD_EUR_PER_HOUR_VOICE).toBe('0.4');

@@ -28,7 +28,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[B] Nur vor einer Veröffentlichung – Impressum:** Das Studio läuft im Privatmodus (`STUDIO_PRIVATE_MODE`, Standard `on`, siehe `SSOT.md`), Angaben sind dafür nicht nötig. Soll es öffentlich werden: Repo-Variable `STUDIO_PRIVATE_MODE=off` und Secret `AUDIO_PROD_LEGAL_JSON` setzen, `mode=legal-check` starten.
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
 - [ ] **[B] Zugangsschlüssel erneuern (dringend):** Supabase `service_role`/`anon`, R2 (`CFS3_*`), Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen, alte widerrufen, dann Portal-Bindings, GitHub-Secrets und App-`.env` nachziehen. Neue Funde verhindert der CI-Job `secret-scan`.
-- [ ] **[B] Toten-Mann-Schalter in Betrieb nehmen:** `scripts/vast-deadman.py` samt Installer und Timer ist fertig (`tests/test_vast_deadman.py`), wirkt aber erst auf einem eigenen Rechner. Schritte in `docs/OPS_RUNBOOK.md` „Toten-Mann-Schalter der Vast-Flotte“; danach einmal live nachweisen (eine billige Instanz mit Präfix `audiomonastry-vast-`, App aus, Löschung nach der Karenz).
+- [ ] **[A] GPU-Wächter im Portal live nachweisen (kostet Geld, nur mit Ja des Betreibers):** eine billige Instanz mit Präfix `audiomonastry-vast-` ohne App; Löschung nach 45 Minuten. Beim ersten Flottenstart in KV `state` prüfen, dass `App aktiv` steht (Token passt) und nach dem Leerlauf erst GPUs, dann Server verschwinden.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -167,7 +167,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] vis und NVENC auf geteilten Rechnern:** Host 102319 (1 von 8 Karten) hatte kein NVENC, Host 17898 (ganzer Rechner) schon. Mit weiteren Hosts klären, ob die Aufteilung die Ursache ist, dann im Planer filtern.
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 - [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht. Die Begrenzung gehört in `services/audiomonastry-ai-runtime/sonic_engine.py` (Ausgabe vor dem Schreiben); das ändert den Quell-Fingerabdruck des studio-Images, also zusammen mit dem nächsten Image-Neubau.
-- [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** Das vorhandene klassische Token liest alle acht gepinnten Images (geprüft 2026-12-26); `vast-lifecycle-worker.py --check` prüft es bei der Installation. Offen: Wert als `GHCR_USERNAME`/`GHCR_PASSWORD` in `/etc/audiomonastry-lifecycle/worker.env` eintragen, sobald der Knoten steht. Keine Schlüssel in Chat oder Repo.
+- [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** Das vorhandene klassische Token liest alle acht gepinnten Images (geprüft 2026-12-26). Offen: als GitHub-Secret `GHCR_PASSWORD` (mit `GHCR_USERNAME`) hinterlegt? Der Flottenstart prüft es und nennt den Fehler. Keine Schlüssel in Chat oder Repo.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
@@ -176,7 +176,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** Code, Installer (`scripts/hetzner/install-vast-lifecycle-worker.sh`, Standard Trockenlauf), Portal-Rolle `lifecycle` und Runbook (`docs/OPS_RUNBOOK.md`) sind fertig. Offen, braucht den Betreiber: eigenen Knoten anlegen und `worker.env` füllen; App mit dem neuen Stand deployen und `.env` neu erzeugen (`AI_FLEET_WORKER_SECRET`); danach Trockenlauf, dann `--apply` mit Live-Nachweis (kostet Geld): Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart, Abbau auf 0 €.
+- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** fertig; `mode=fleet-up` installiert ihn auf edge-1 (Trockenlauf, `docs/OPS_RUNBOOK.md`). Offen (kostet Geld): Flotte mit dem neuen Stand starten, Trockenlauf ansehen, dann Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart, Abbau auf 0 €.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 

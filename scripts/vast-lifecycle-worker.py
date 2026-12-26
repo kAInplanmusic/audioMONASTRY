@@ -38,8 +38,11 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
   * Ersatzmiete nur bei App `active`: sonst sieht der Worker die vom Idle-Teardown
     gelöschten Pods als Ausfall und mietet die Flotte wieder an. Während der Miete hält er
     die Deploy-Sperre, die auch der Idle-Teardown prüft (wirkt nur auf demselben Rechner).
-    Auf einem eigenen Knoten schützt die Nachprüfung: ist die App direkt nach der Miete
+    Auf edge-1 schützt die Nachprüfung: ist die App direkt nach der Miete
     nicht mehr `active`, löscht der Worker die eben gemietete Rolle wieder.
+  * Flotte von außen gelöscht (GPU-Wächter im Portal, `services/portal-worker/src/gpuGuard.js`,
+    oder edge-1 startet aus einem alten Snapshot): lebt keine einzige verbuchte Instanz mehr,
+    setzt der Worker den Zustand zurück, statt alte Adressen zu melden und alles nachzumieten.
 
 `--check` prüft nur die Einrichtung (Pflichtwerte, GHCR-Zugang, Guthaben, App) und mietet nichts.
 """
@@ -56,6 +59,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -477,6 +481,29 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
     return todo
 
 
+def fleet_gone(state_dir: Path, instances=None) -> bool:
+    """True, wenn eine fertige Flotte verbucht ist, aber keine Instanz davon bei Vast noch existiert."""
+    recorded = read_state(state_dir / 'state.json')
+    if not recorded.get('promoted'):  # `up` läuft gerade oder es gibt keine Flotte
+        return False
+    ids = {str(item['id']) for kind in ('instances', 'hedges') for item in (recorded.get(kind) or {}).values()}
+    if not ids:
+        return False
+    return not ids & {str(x['id']) for x in (instances or _vast_pods().instances)()}
+
+
+def reset_gone_fleet(state_path: Path, apply: bool, instances=None, downer=teardown) -> bool:
+    """Verbuchten Zustand einer gelöschten Flotte leeren. `down` löscht nur verbuchte IDs, hier also nichts."""
+    if not fleet_gone(state_path.parent, instances):
+        return False
+    print('[worker] verbuchte Flotte existiert nicht mehr -> Zustand zurücksetzen, keine Neumiete'
+          + ('' if apply else ' (Trockenlauf, --apply fehlt)'), flush=True)
+    if apply and downer(None) == 0:
+        state = read_state(state_path)
+        write_state(state_path, {'rents': state.get('rents', {})})  # Tageslimit der Mieten bleibt
+    return True
+
+
 def app_is_active(app_url: str, token: str) -> bool:
     try:
         return fetch_idle(app_url, token).get('verdict') == 'active'
@@ -509,8 +536,10 @@ def check_setup(fetch=fetch_status, credit_fn=fetch_credit, provider=None) -> li
         problems.append('Vast-Guthaben nicht lesbar (VAST_API_KEY prüfen)')
     try:
         fetch(os.environ['VAST_APP_URL'], os.environ.get('VAST_APP_TOKEN', ''))
-    except Exception as exc:  # noqa: BLE001
-        problems.append(f'App-Status nicht lesbar (VAST_APP_URL/VAST_APP_TOKEN prüfen): {type(exc).__name__}')
+    except urllib.error.HTTPError as exc:
+        problems.append(f'App lehnt den Status-Abruf ab (VAST_APP_TOKEN prüfen): HTTP {exc.code}')
+    except Exception as exc:  # noqa: BLE001 - edge-1 kann vor app-1 fertig sein; der Dienst fragt jede Minute erneut
+        print(f'[worker] Hinweis: App noch nicht erreichbar ({type(exc).__name__})', file=sys.stderr, flush=True)
     return problems
 
 
@@ -537,8 +566,9 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: stop.set())  # laufende Miete zu Ende verbuchen, dann beenden
     while not stop.is_set():
         try:
-            tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit),
-                 syncer=sync_endpoints, still_active=app_is_active)
+            if not reset_gone_fleet(sp, a.apply):
+                tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit),
+                     syncer=sync_endpoints, still_active=app_is_active)
         except Exception as exc:  # App kurz weg: nie abbrechen, nicht mieten
             print(f'[worker] Status nicht lesbar: {exc}', file=sys.stderr, flush=True)
         if a.once:

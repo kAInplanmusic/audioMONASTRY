@@ -15,6 +15,7 @@
 #   7. RTC-Verdrahtung (F6): SFU-Rolle + coturn/TURN auf sfu-1, TURN- und
 #      SFU-Adresse in die App-.env (wire-rtc.sh; oeffentliche IP zur Laufzeit)
 #   8. Idle-Auto-Shutdown + Backup-Timer + Watchdog installieren
+#      + Lifecycle-Worker der GPUs auf edge-1 (Trockenlauf; LIFECYCLE_APPLY=1 = scharf)
 #   9. Smoke-Test + Stresstest + SFU-RTP-Echtpfad-Test
 #   (danach: Browser/URL öffnen, sobald alles bereit ist)
 #
@@ -138,6 +139,7 @@ if [[ "${1:-}" == "--print-config" || "${1:-}" == "--help" || "${1:-}" == "-h" ]
   echo "  app-1:     RTC: SFU_PUBLIC_IP=<sfu-1> bash scripts/hetzner/wire-rtc.sh app  ->  SFU_SIGNALING_URL=http://<sfu-1>, TURN_URLS=$(rtc_turn_urls "<sfu-1>"), ENABLE_SFU=0"
   echo "  TURN:      Secret aus TURN_STATIC_AUTH_SECRET (.env.deploy/Umgebung); fehlt es, wird EINES erzeugt und laut gemeldet"
   echo "             Ports der Rolle sfu: ${RTC_TURN_PORT}/udp+tcp (TURN) und ${RTC_TURN_MIN_PORT}-${RTC_TURN_MAX_PORT}/udp+tcp (Relay) + RTP 40000-40099"
+  echo "             Lifecycle-Worker der GPUs: ${LIFECYCLE_ENV_SOURCE:-$HOME/.audiomonastry-lifecycle.env} -> /etc/audiomonastry-lifecycle/worker.env (LIFECYCLE_APPLY=${LIFECYCLE_APPLY:-0}; 0 = Trockenlauf)"
   echo "  Grafana:   ssh -L 3000:127.0.0.1:3000 root@<edge-1-ip>  ->  http://127.0.0.1:3000"
   # INFRA-HETZNER-014: der Soll-Zustand des Firewall-Abgleichs ist selbst ohne
   # Netz pruefbar - das Werkzeug druckt Rolle -> Firewall -> Ports und den Pfad
@@ -601,6 +603,18 @@ for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
   ssh_host "$ip" 'bash /opt/audiomonastry/scripts/hetzner/install-auto-repair.sh' 2>/dev/null \
     || echo "  ⚠ Watchdog konnte auf $ip nicht installiert werden (prüfen!)."
 done
+
+# Lifecycle-Worker der GPUs: nur auf edge-1, eigene Datei, nie auf app-1. Die Quelle liegt
+# ausserhalb des Repos, damit rsync_repo den Vast-Schluessel nicht auf alle Knoten kopiert.
+LIFECYCLE_ENV_SOURCE="${LIFECYCLE_ENV_SOURCE:-$HOME/.audiomonastry-lifecycle.env}"
+if [[ -s "$LIFECYCLE_ENV_SOURCE" ]]; then
+  echo "  Lifecycle-Worker auf edge-1 installieren …"
+  ssh_host_stdin "$EDGE_IP" 'install -d -m 700 /etc/audiomonastry-lifecycle && umask 077 && cat > /etc/audiomonastry-lifecycle/worker.env' < "$LIFECYCLE_ENV_SOURCE" \
+    && ssh_host "$EDGE_IP" "bash /opt/audiomonastry/scripts/hetzner/install-vast-lifecycle-worker.sh $([[ "${LIFECYCLE_APPLY:-0}" == 1 ]] && echo --apply)" \
+    || echo "  ⚠ Lifecycle-Worker laeuft NICHT auf edge-1 (Grund oben): ausgefallene GPU-Rollen werden nicht ersetzt."
+else
+  echo "  Lifecycle-Worker: uebersprungen ($LIFECYCLE_ENV_SOURCE fehlt, siehe docs/OPS_RUNBOOK.md)."
+fi
 
 # --- 9. Tests -----------------------------------------------------------------
 step "9/9 Smoke-, Stress- und SFU-RTP-Echtpfad-Tests"

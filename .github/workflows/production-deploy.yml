@@ -152,6 +152,10 @@ jobs:
       - name: Env-Dateien aus Secrets bauen
         if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py
+        env:  # nur fuer worker.env auf edge-1, nie in der Knoten-.env
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
+          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
+          GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
       - name: Abhaengigkeiten fuer Smoke-/RTP-Tests
         if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-check'
         run: |
@@ -161,6 +165,8 @@ jobs:
       - name: Flotte hochfahren
         if: inputs.mode == 'fleet-up'
         run: bash scripts/hetzner/bring-up-fleet.sh --yes
+        env:
+          LIFECYCLE_APPLY: ${{ vars.LIFECYCLE_APPLY || '0' }} # 1 = Worker mietet Ersatz wirklich nach
       - name: DNS-Kontrolle (nur lesend)
         if: always() && inputs.mode == 'fleet-up'
         run: python3 scripts/production/dns-preflight.py
@@ -297,9 +303,11 @@ jobs:
       - name: Flotte loeschen (0 EUR, ohne Snapshot)
         if: inputs.mode == 'fleet-down'
         run: bash scripts/hetzner/delete-fleet.sh --yes --no-snapshot
+        env:
+          VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
       - name: Reservierte IP-Adresse freigeben (unwiederbringlich)
         if: inputs.mode == 'ip-release'
         run: python3 scripts/production/release-floating-ip.py "$TARGET_ROLE"
       - name: Env-Dateien entfernen
         if: always()
-        run: rm -f .env .env.deploy legal.env sealed.env app.env vite.env dist.tgz ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub
+        run: rm -f .env .env.deploy legal.env sealed.env app.env vite.env dist.tgz ~/.audiomonastry-lifecycle.env ~/.ssh/audiomonastry_ci ~/.ssh/audiomonastry_ci.pub

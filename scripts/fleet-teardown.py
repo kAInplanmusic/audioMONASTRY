@@ -216,10 +216,24 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="Fleet sichern und komplett auf 0 EUR bringen")
     ap.add_argument("--yes", action="store_true", help="wirklich sichern und loeschen")
     ap.add_argument("--no-snapshot", action="store_true", help="ohne Sicherung loeschen (Notfall)")
+    ap.add_argument("--only-pods", action="store_true", help="nur die GPUs loeschen und am Inventar bestaetigen")
     ap.add_argument("--keep-pods", action="store_true", help="RunPod-Pods nicht anfassen")
     args = ap.parse_args()
 
     env = load_env()
+    if args.only_pods:
+        if not args.yes:
+            log("--only-pods braucht --yes")
+            return 3
+        for k, v in env.items():
+            os.environ.setdefault(k, v)
+        try:
+            gone = pods_down()
+        except Exception as exc:  # noqa: BLE001 - Antworttexte koennen Geheimnisse enthalten
+            log(f"GPU-Inventar nicht lesbar: {type(exc).__name__}")
+            gone = False
+        log("GPUs: 0 bestaetigt" if gone else "GPUs: Loeschen NICHT bestaetigt")
+        return 0 if gone else 4
     token = env.get("HCLOUD_TOKEN", "").strip() or os.environ.get("HCLOUD_TOKEN", "").strip()
     if not token:
         log("FEHLER: HCLOUD_TOKEN fehlt in .env.deploy")

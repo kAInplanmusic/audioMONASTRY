@@ -1227,6 +1227,9 @@ CONTROLLED_ENV = (
     # (wire-rtc.sh). Ohne diese Eintraege haengen die Tests an der Shell des
     # Rechners und die Warnung waere nicht isoliert pruefbar.
     "DELETE_FLEET_ENV_FILE", "CADDYFILE",
+    # 2026-12-26: delete-fleet.sh loescht zuerst die GPUs; ein echter Schluessel in der
+    # Shell duerfte im Test nie dorthin gelangen.
+    "VAST_API_KEY", "LIFECYCLE_ENV_SOURCE", "LIFECYCLE_APPLY",
 )
 
 
@@ -5177,7 +5180,7 @@ class FleetFirewallLebenszyklusTest(unittest.TestCase):
         self.bash = bash_path()
 
     def _run(self, tmp: pathlib.Path, args: tuple[str, ...] = ("--yes",),
-             server_vorhanden: bool = True, eingabe: str | None = None) -> tuple[subprocess.CompletedProcess, str]:
+             server_vorhanden: bool = True, eingabe: str | None = None, **extra: str) -> tuple[subprocess.CompletedProcess, str]:
         fake_bin = tmp / "bin"
         fake_bin.mkdir(parents=True, exist_ok=True)
         curl = fake_bin / "curl"
@@ -5192,7 +5195,7 @@ class FleetFirewallLebenszyklusTest(unittest.TestCase):
             FAKE_CURL_LOG=str(log),
             FAKE_FIREWALLS_JSON=FAKE_FIREWALLS_JSON,
             FAKE_SERVER_VORHANDEN="1" if server_vorhanden else "0",
-            DELETE_FLEET_ENV_FILE=str(env_file),
+            DELETE_FLEET_ENV_FILE=str(env_file), **extra,
         )
         result = subprocess.run(
             [self.bash, str(DELETE_FLEET), *args],
@@ -5228,6 +5231,28 @@ class FleetFirewallLebenszyklusTest(unittest.TestCase):
         self.assertIn("Schritt 3/9", result.stdout)
         # 4. Der Token der Datei steht nirgends in der Ausgabe.
         self.assertNotIn("nur-ein-testwert", combined)
+
+    def test_gpus_werden_vor_den_servern_geloescht_und_ein_rest_ist_kein_erfolg(self) -> None:
+        for gpu_exit, erwartet in ((0, 0), (4, 4)):
+            with tempfile.TemporaryDirectory(prefix="delfleet-gpu-") as tmpdir:
+                tmp = pathlib.Path(tmpdir)
+                fake_bin = tmp / "bin"
+                fake_bin.mkdir()
+                python = fake_bin / "python3"
+                python.write_text('#!/usr/bin/env bash\nif [[ "$1" == scripts/fleet-teardown.py ]]; then\n'
+                                  f'  echo "GPU $*" >> "$FAKE_CURL_LOG"; exit {gpu_exit}\nfi\n'
+                                  f'exec {sys.executable} "$@"\n', encoding="utf-8")
+                python.chmod(0o755)
+                result, log = self._run(tmp, VAST_API_KEY="nur-ein-testwert")
+            self.assertEqual(result.returncode, erwartet, result.stdout + result.stderr)
+            zeilen = log.splitlines()
+            gpu = next(i for i, z in enumerate(zeilen) if z.startswith("GPU"))
+            self.assertIn("--only-pods --yes", zeilen[gpu])
+            self.assertLess(gpu, next(i for i, z in enumerate(zeilen) if "create_image" in z or "-X DELETE" in z))
+            server = [i for i, z in enumerate(zeilen) if "-X DELETE" in z]
+            self.assertTrue(server)  # Server werden trotzdem geloescht
+            # Bis edge-1 weg ist, kann der Worker nachmieten: danach nochmals pruefen.
+            self.assertGreater(max(i for i, z in enumerate(zeilen) if z.startswith("GPU")), server[-1])
 
     def test_reste_bleiben_ohne_ausdrueckliche_option_und_purge_trifft_nur_eigene(self) -> None:
         eigen = {"labels": {"app": "audiomonastry"}, "name": "eigen"}

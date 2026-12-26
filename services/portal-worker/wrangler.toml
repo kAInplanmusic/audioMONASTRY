@@ -5,8 +5,9 @@
 #   - Flotte AUS  -> Login-Seite + „Flotte starten"
 #   - Start läuft -> Ladebildschirm mit großer Zeit + Status-Schritten
 #   - Flotte AN   -> Reverse-Proxy auf app-1 (App/API/WebSocket)
-#   - Cron alle 5 min -> löscht die Flotte, sobald app-1 (Idle-Auto-Shutdown)
-#                        nach 20 min ohne Nutzung ausgeschaltet wurde.
+#   - Cron alle 5 min -> löscht zuerst die GPUs, dann die Flotte, sobald app-1
+#                        (Idle-Auto-Shutdown) ausgeschaltet wurde. Löscht vergessene
+#                        GPUs auch ohne Flotte (src/gpuGuard.js; braucht VAST_API_KEY).
 #
 # Secrets (wrangler secret put / .dev.vars):
 #   ADMIN_USER, ADMIN_PASSWORD, SESSION_SECRET
@@ -35,6 +36,11 @@ routes = []
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Zustand des GPU-Wächters (Schlüssel `state`, optional `pause`); enthält keine Geheimnisse.
+[[kv_namespaces]]
+binding = "GPU_GUARD"
+id = "a0faacc8613e45ce98f6e844196695e8"
 
 # ---------------------------------------------------------------------------
 # PROD-P1-F4 - Staleness-Gate (Commit-Paritaet)
