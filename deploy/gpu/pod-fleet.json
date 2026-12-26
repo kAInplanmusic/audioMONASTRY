@@ -816,7 +816,7 @@
       "minRamPerGpu": 64,
       "minVcpuCountPerGpu": 4,
       "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:56caced54b97dad35fbd6cfe25709c37c852a834e2d438ac4b31078ac01b439d",
-      "minDownloadMbps": 800,
+      "minDownloadMbps": 1000,
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
@@ -861,7 +861,8 @@
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
-      }
+      },
+      "minDownloadMbps": 1000
     },
     {
       "startTrigger": "always",
@@ -898,7 +899,8 @@
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
-      }
+      },
+      "minDownloadMbps": 1000
     },
     {
       "startTrigger": "always",
@@ -933,7 +935,8 @@
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
-      }
+      },
+      "minDownloadMbps": 1000
     },
     {
       "startTrigger": "always",
@@ -972,7 +975,8 @@
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
-      }
+      },
+      "minDownloadMbps": 1000
     },
     {
       "startTrigger": "always",
@@ -1003,7 +1007,7 @@
       "minVcpuCountPerGpu": 4,
       "imageEnv": "VAST_EXECUTOR_IMAGE",
       "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:24c9494c13df0fd36bbc00a32a28e803a86e08ad2cd75469eadad73c2d62b655",
-      "minDownloadMbps": 800,
+      "minDownloadMbps": 1000,
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
@@ -1040,7 +1044,8 @@
       "tiering": {
         "startMode": "always-on",
         "measuredReadySeconds": null
-      }
+      },
+      "minDownloadMbps": 1000
     }
   ],
   "visPod": {
@@ -1086,7 +1091,8 @@
     "tiering": {
       "startMode": "always-on",
       "measuredReadySeconds": null
-    }
+    },
+    "minDownloadMbps": 1000
   },
   "retiredRoles": [
     "audio-gen",
