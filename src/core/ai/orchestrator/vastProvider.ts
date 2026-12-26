@@ -12,6 +12,19 @@ import { effectivePodRoute } from './podRoleRouting';
 import { ensurePodForJob, markPodStale, notePodActivity, PodWakeBlockedError } from './podStartTriggers';
 import { classifyPodJob, isPreemptionError, podQueue } from './podJobQueue';
 import { podTaskDeadlineMs, sonicmasterInputViolation } from './manifestLimits';
+import { aiLogger } from './aiLogger';
+
+const CONNECTION_DROP_CODES = new Set(['ECONNRESET', 'ECONNREFUSED', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_CONNECT_TIMEOUT']);
+
+function connectionCause(error: unknown): string {
+  const cause = (error as { cause?: { code?: unknown } } | undefined)?.cause;
+  return typeof cause?.code === 'string' ? cause.code : '';
+}
+
+/** Netzabriss (fetch wirft), nie eine Antwort des Workers: nur dann ist ein zweites Absenden vertretbar. */
+function isConnectionDrop(error: unknown): boolean {
+  return !(error instanceof AiProviderError) && CONNECTION_DROP_CODES.has(connectionCause(error));
+}
 
 export interface WarmupResult {
   role: GpuRoleId;
@@ -158,7 +171,20 @@ export class VastProvider implements IAiProvider {
     };
     try {
       signal.throwIfAborted();
-      let job = await request(`${base}/${forceAsync || LONG_RUNNING_TASKS.has(task) ? 'run' : 'runsync'}`, { method: 'POST', body: JSON.stringify({ input: { task, model, input } }) });
+      const submit = () => request(`${base}/${forceAsync || LONG_RUNNING_TASKS.has(task) ? 'run' : 'runsync'}`, { method: 'POST', body: JSON.stringify({ input: { task, model, input } }) });
+      const submittedAt = Date.now();
+      let job: Record<string, unknown>;
+      try {
+        job = await submit();
+      } catch (error) {
+        // Miete 2026-12-26: eine abgerissene Verbindung direkt beim Absenden kostete den ganzen Auftrag. Genau ein zweiter
+        // Versuch, und nur bei sofortigem Abriss: spaeter rechnet der Pod vermutlich schon, ein Doppelauftrag waere teuer.
+        if (signal.aborted || !isConnectionDrop(error) || Date.now() - submittedAt > 5_000) throw error;
+        aiLogger.warn('connection dropped on submit, retrying once', { pod, task, model, cause: connectionCause(error) });
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        signal.throwIfAborted();
+        job = await submit();
+      }
       jobId = typeof job.id === 'string' && job.id ? job.id : undefined;
       signal.addEventListener('abort', cancel, { once: true });
       if (signal.aborted) { cancel(); signal.throwIfAborted(); }

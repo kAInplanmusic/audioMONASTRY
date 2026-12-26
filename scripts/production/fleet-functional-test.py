@@ -471,7 +471,7 @@ def app_cases(run, role):
             ('app-tts', lambda s: app_audio(run, '/api/voice/tts', {'text': 'Am 17.09. um 20:30 Uhr startet das Set mit 128 BPM.', 'language': 'German'}, s, 1.5)),
             ('app-voicedesign', via('tts', 'qwen3-tts-voicedesign', {'text': 'Hands up, here comes the drop!', 'language': 'English', 'instruct': 'Energetic young female festival MC.'}, lambda r, s: check_audio(r, s, 0.8))),
             ('app-sound', lambda s: app_audio(run, '/api/sound/generate', {'kind': 'oneshot', 'prompt': 'Analog clap one-shot, dry and tight', 'durationSeconds': 3}, s, 1.0)),
-            ('app-acestep-lego', via('song', 'acestep-v15-xl-base', {'aceTask': 'complete', 'contextAudio': [{'id': 'ctx', 'audioBase64': small['audioBase64']}], 'prompt': 'add warm strings'}, lambda r, s: check_audio(r, s, 3.0))),
+            ('app-acestep-lego', via('song', 'acestep-v15-xl-base', {'aceTask': 'complete', 'tracks': ['strings'], 'contextAudio': [{'id': 'ctx', 'audioBase64': small['audioBase64']}], 'prompt': 'add warm strings'}, lambda r, s: check_audio(r, s, 3.0))),
         ],
         'music': [
             ('app-voice-sing', lambda s: app_audio(run, '/api/voice/sing', {'text': 'Wir tanzen durch die Nacht, bis der Morgen erwacht'}, s, 3.0)),

@@ -231,6 +231,15 @@ function normalizeArg(param: string, value: string, repairs: string[], label: st
   const range = NUMERIC_PARAM_RANGES[param];
   if (!value) return { error: `${label}: Parameter '${param}' ist leer` };
   if (!range) {
+    // Kleine Modelle schreiben den Variablennamen mit ("prompt: dunkler Dub") oder statt des Werts ("speak(text)").
+    const named = new RegExp(`^${param}\\s*[:=]\\s*`, 'i');
+    if (named.test(value)) {
+      value = stripQuotes(value.replace(named, ''));
+      repairs.push(`${label}: Variablenname '${param}' vor dem Wert entfernt`);
+    }
+    if (!value || value.toLowerCase() === param.toLowerCase()) {
+      return { error: `${label}: '${param}' ist nur der Variablenname, der Wert aus der Aufgabe fehlt` };
+    }
     if (value.length > MAX_TEXT_ARG) return { error: `${label}: Parameter '${param}' länger als ${MAX_TEXT_ARG} Zeichen` };
     return { value };
   }
@@ -331,6 +340,18 @@ export function validateExecutorOutput(raw: unknown): ExecutorValidation {
   return { ok, commands, errors, repairs, json: canonicalJson(commands) };
 }
 
+/**
+ * Beispiele für das kleine Executor-Modell. Kein Beispiel stammt aus den Testsätzen (executorEvalSet, Holdout),
+ * sonst mäße der Test nur das Abschreiben (Wächter: tests/dawExecutorPrompt.test.ts).
+ */
+export const EXECUTOR_PROMPT_EXAMPLES: ReadonlyArray<readonly [string, ReadonlyArray<ExecutorCommand>]> = [
+  ['Sag: Schön, dass ihr da seid', [{ pluginId: 'voice', command: 'speak(Schön dass ihr da seid)' }]],
+  ['Sing: silver rain', [{ pluginId: 'voice', command: 'sing(silver rain)' }]],
+  ['Generiere einen Track: heller Garage mit 131 BPM', [{ pluginId: 'song', command: 'generate(heller Garage mit 131 BPM)' }]],
+  ['Finde in der Bibliothek cowbell', [{ pluginId: 'biblio', command: 'search(cowbell)' }]],
+  ['Tempo 118 und Aufnahme stoppen', [{ pluginId: 'transport', command: 'set_tempo(118)' }, { pluginId: 'record', command: 'stop' }]],
+];
+
 /** Executor-Prompt: Aufgabe + Katalog + Ausgabeformat. */
 function buildExecutorPrompt(task: string, correction?: string[]): string {
   const catalog = Object.entries(PLUGIN_COMMAND_CATALOG).map(([id, cmds]) => `${id}: ${cmds}`).join('\n');
@@ -343,11 +364,13 @@ function buildExecutorPrompt(task: string, correction?: string[]): string {
     'Routing: Sample ohne Drum-Bezug → syntisampler. Drumkit/Drumpad → drumsampler. Vocal-Song/Gesangstext → voice.song; kompletter Instrumentaltrack → song.generate. Lautsprecherlayout → spatial.setup, Raum-Modus → spatial.mode. Four-on-the-floor → pattern_four, Breakbeat → pattern_break; Zufall → pattern_random.',
     `Zahlenbereiche: ${Object.entries(NUMERIC_PARAM_RANGES).map(([p, r]) => `${p} ${r.min}..${r.max}`).join(', ')}.`,
     'Antworte NUR mit JSON, ohne Markdown: {"commands":[{"pluginId":"…","command":"…"}]}',
+    'Beispiele:',
+    ...EXECUTOR_PROMPT_EXAMPLES.map(([example, commands]) => `Aufgabe: ${example}\n${JSON.stringify({ commands })}`),
   ];
   if (correction && correction.length > 0) {
     lines.push(`Deine letzte Antwort war ungültig: ${correction.slice(0, 5).map(reason=>reason.slice(0,120)).join('; ')}. Korrigiere sie.`);
   }
-  lines.push(`Aufgabe: ${task}`);
+  lines.push('Jetzt die echte Aufgabe:', `Aufgabe: ${task}`);
   return lines.join('\n');
 }
 

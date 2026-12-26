@@ -59,6 +59,32 @@ describe('native Vast jobs preserve worker completion contracts', () => {
     await expect(new VastProvider('ears').runLong('audio.embed', 'clap-music', {})).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE', retryable: false });
   });
 
+  const dropped = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+
+  it('submits once more when the connection drops immediately (rental 2026-12-26)', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(dropped('UND_ERR_SOCKET'))
+      .mockResolvedValueOnce(response({ id: 'again', status: 'COMPLETED', output }));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new VastProvider('ears').run('audio.embed', 'clap-music', {})).resolves.toEqual(output);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up after the second drop and never resubmits after an HTTP or TLS error', async () => {
+    const twice = vi.fn().mockRejectedValue(dropped('ECONNRESET'));
+    vi.stubGlobal('fetch', twice);
+    await expect(new VastProvider('ears').run('audio.embed', 'clap-music', {})).rejects.toThrow('fetch failed');
+    expect(twice).toHaveBeenCalledTimes(2);
+    const http = vi.fn().mockResolvedValue(response({}, 503));
+    vi.stubGlobal('fetch', http);
+    await expect(new VastProvider('ears').run('audio.embed', 'clap-music', {})).rejects.toMatchObject({ code: 'HTTP_503' });
+    expect(http).toHaveBeenCalledTimes(1);
+    const tls = vi.fn().mockRejectedValue(dropped('DEPTH_ZERO_SELF_SIGNED_CERT'));
+    vi.stubGlobal('fetch', tls);
+    await expect(new VastProvider('ears').run('audio.embed', 'clap-music', {})).rejects.toThrow('fetch failed');
+    expect(tls).toHaveBeenCalledTimes(1);
+  });
+
   it('retries a transient status failure without creating another paid job', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(response({ id: 'retry', status: 'IN_QUEUE' }))
