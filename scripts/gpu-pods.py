@@ -1,10 +1,12 @@
 """Active-provider dispatcher. Legacy Runpod remains explicit, not a fallback.
 
-Commands: plan | preflight | capacity | up | status | stop | resume | down | weights
+Commands: plan | preflight | capacity | up | status | stop | resume | down | replace | sync | weights
   up      fresh rental of all eight roles (image pull + weight download)
   stop    shutdown with snapshot: GPUs stopped, disks kept (disk still billed)
   resume  warm start from the snapshot (no image pull, cached weights reused)
   down    delete everything (0 EUR/h); `down|stop|resume --yes --role R` acts on role R only
+  replace --yes --role R   rent a substitute for one failed role while the other seven keep running
+  sync    one non-blocking check of roles that are not ready yet (port, model inventory, /ready)
 With VAST_APP_ENV set, up/resume wire the ready pod URLs into the app env.
 """
 import json
@@ -29,11 +31,15 @@ def main():
         raise RuntimeError('Unknown GPU provider')
     state = Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet'))
     plan = state / 'plan.json'
+    inventory = state / 'transfer-inventory.json'
+    if command == 'replace':  # eine Rolle: kein Acht-Rollen-Plan, nur der Mengennachweis
+        code = subprocess.call([sys.executable, str(ROOT / 'scripts/vast-transfer-inventory.py'), '--output', str(inventory)])
+        if code:
+            return code
     if command in ('plan', 'preflight', 'up', 'capacity'):
         state.mkdir(parents=True, exist_ok=True, mode=0o700)
         extra = []
         if command == 'up':
-            inventory = state / 'transfer-inventory.json'
             code = subprocess.call([sys.executable, str(ROOT / 'scripts/vast-transfer-inventory.py'), '--output', str(inventory)])
             if code:
                 return code
@@ -49,10 +55,12 @@ def main():
     if '--yes' in args:
         forwarded += ['--yes']
     roles = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '--role']
-    if command in ('down', 'stop', 'resume'):  # per-role (lifecycle worker): --role <rolle>, repeatable
+    if command in ('down', 'stop', 'resume', 'replace'):  # per-role (lifecycle worker): --role <rolle>, repeatable
         for role in roles:
             forwarded += ['--role', role]
-    if command == 'up' or (command == 'resume' and not roles):
+    if command == 'replace':
+        forwarded += ['--transfer-inventory', str(inventory)]
+    if command in ('up', 'replace') or (command == 'resume' and not roles):
         forwarded += ['--images', os.environ.get('VAST_IMAGES_FILE', str(ROOT / 'deploy/vast/images.json'))]
     code = subprocess.call(forwarded)
     if code == 0 and command in ('up', 'resume') and not roles:  # Promotion verlangt acht bereite Rollen

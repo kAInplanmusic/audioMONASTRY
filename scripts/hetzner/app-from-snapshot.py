@@ -26,10 +26,11 @@ new = {}
 for line in open('/root/vast-runtime.env', encoding='utf-8'):
     if '=' in line:
         key, value = line.rstrip('\\n').split('=', 1)
-        new[key] = value
+        if key != 'VAST_API_KEY':  # der App-Server haelt nie einen Vast-Schluessel
+            new[key] = value
 kept = []
 if os.path.exists(env_path):
-    kept = [l for l in open(env_path, encoding='utf-8').read().splitlines() if l.partition('=')[0] not in new]
+    kept = [l for l in open(env_path, encoding='utf-8').read().splitlines() if l.partition('=')[0] not in {**new, 'VAST_API_KEY': ''}]
 tmp = env_path + '.vast-new'
 with open(tmp, 'w', encoding='utf-8') as fh:
     fh.write('\\n'.join(kept + [k + '=' + v for k, v in new.items()]) + '\\n')

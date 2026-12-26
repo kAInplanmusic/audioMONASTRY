@@ -519,8 +519,8 @@ function podAutoStopIdleMs(): number {
   return envNumber('AI_POD_AUTOSTOP_IDLE_MS', POD_AUTOSTOP_IDLE_DEFAULT_MS);
 }
 
-/** Aktivitaet fuer einen Pod vermerken (Wecken oder laufender Auftrag). */
-function markPodActivity(pod: PodRoleId, atMs: number = Date.now()): void {
+/** Aktivitaet fuer einen Pod vermerken (Wecken, laufender Auftrag, laufende Visuals); nie fuer blosse Anwesenheit. */
+export function markPodActivity(pod: PodRoleId, atMs: number = Date.now()): void {
   rt(pod).lastActivityAt = atMs;
 }
 

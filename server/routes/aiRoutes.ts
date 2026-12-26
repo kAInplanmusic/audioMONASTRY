@@ -51,6 +51,7 @@ import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrat
 import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
 import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
 import { checkFleetWorkerReport } from '../fleetWorkerAuth';
+import { applyPodEndpoints, podEndpointStatus } from '../podEndpoints';
 import { aiStartModeStatus, noteWorkerCredit, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
@@ -845,7 +846,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // Warmup-Job, der die Preload-Modelle in VRAM lädt); beim Session-Ende bzw.
   // Idle-Timeout wird sie wieder schlafen gelegt. Statusabfrage ohne Netzwerk.
   app.get('/api/ai/fleet/status', (_req, res) => {
-    return res.json({ ...fleetStatus(), podHealth: podHealthStatus(), roleRouting: podRoleRoutingStatus() });
+    return res.json({ ...fleetStatus(), podHealth: podHealthStatus(), roleRouting: podRoleRoutingStatus(), podEndpoints: podEndpointStatus() });
   });
 
   app.post('/api/ai/fleet/wake', async (req, res) => {
@@ -968,6 +969,18 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       return res.status(422).json({ error: 'creditUsd muss eine Zahl >= 0 sein' });
     }
     return res.json({ ok: true, startMode: aiStartModeStatus() });
+  });
+
+  // TODO 3.2: Adresse, Zertifikat und Preis ersetzter oder fortgesetzter Pods (gleiche Worker-Berechtigung).
+  app.post('/api/ai/fleet/pod-endpoints', (req, res) => {
+    const payload = (req.body as { payload?: unknown } | undefined)?.payload;
+    if (typeof payload !== 'string') return res.status(422).json({ error: 'payload fehlt' });
+    const auth = checkFleetWorkerReport(req.headers, `pod-endpoints|${payload}`);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const result = applyPodEndpoints(payload);
+    if (!result.ok) return res.status(422).json({ error: result.error });
+    console.log(`[ai-fleet] Pod-Adressen übernommen: ${result.roles.join(', ')}`);
+    return res.json(result);
   });
 
   app.post('/api/ai/fleet/sleep', async (_req, res) => {

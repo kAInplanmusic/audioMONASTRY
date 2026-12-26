@@ -401,5 +401,289 @@ class RoleStopResumeTests(unittest.TestCase):
             st.assert_not_called()
 
 
+class EndpointSyncTests(unittest.TestCase):
+    CERT = '-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\n'
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.cert = self.dir / 'c.crt'
+        self.cert.write_text(self.CERT)
+
+    def write(self, promoted=True, stopped=(), **roles):
+        items = {r: {'id': 7, 'cert': str(self.cert), 'eurPerHour': 0.4, **extra} for r, extra in roles.items()}
+        (self.dir / 'state.json').write_text(json.dumps(
+            {'promoted': promoted, 'instances': items, 'stoppedRoles': {r: {} for r in stopped}}))
+
+    def sync(self, fl=None, apply=True, on_sync=lambda: None):
+        calls, posts = [], []
+        failed = w.sync_endpoints('u', 't', self.dir, fl or {}, apply, pods=lambda c, r=None: calls.append(c) or on_sync(),
+                                  poster=lambda u, t, e: posts.append(e) or True)
+        return failed, calls, posts
+
+    def test_reports_only_ready_endpoints_the_app_does_not_know(self):
+        url = 'https://203.0.113.5:1234'
+        self.write(brain={'readyAt': 1, 'url': url}, voice={'readyAt': 1, 'url': url}, stopped=('voice',))
+        failed, calls, posts = self.sync()
+        self.assertEqual((failed, calls), ([], []))
+        self.assertEqual(posts, [[{'role': 'brain', 'url': url, 'certPem': self.CERT, 'podId': '7', 'eurPerHour': 0.4}]])
+        known = {'podEndpoints': {'brain': w.endpoint_fingerprint(url, self.CERT)}}
+        self.assertEqual(self.sync(known)[2], [])           # bekannt: nichts senden
+        self.assertEqual(len(self.sync({'podEndpoints': {}})[2]), 1)  # App neu gestartet: erneut senden
+        self.assertEqual(self.sync(apply=False)[2], [])
+
+    def test_unready_role_is_checked_then_reported(self):
+        url = 'https://203.0.113.5:1234'
+        self.write(brain={})
+        failed, calls, posts = self.sync(on_sync=lambda: self.write(brain={'readyAt': 1, 'url': url}))
+        self.assertEqual((failed, calls, [e['role'] for e in posts[0]]), ([], ['sync'], ['brain']))
+        self.write(brain={})
+        self.assertEqual(self.sync(apply=False)[1], [])     # Trockenlauf ruft nichts auf
+        self.write(promoted=False, brain={})
+        self.assertEqual(self.sync(), ([], [], []))         # `up` läuft noch: nicht einmischen
+
+    def test_endpoint_post_signs_the_exact_payload(self):
+        sent = []
+        class Resp:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        with unittest.mock.patch.object(w.urllib.request, 'urlopen', side_effect=lambda r, timeout: sent.append(r) or Resp()), \
+                unittest.mock.patch.dict(w.os.environ, {'AI_FLEET_WORKER_SECRET': 's' * 40}):
+            self.assertTrue(w.post_endpoints('https://app.example', '', [{'role': 'vis'}]))
+        payload = json.loads(sent[0].data)['payload']
+        stamp = sent[0].headers['X-fleet-worker-timestamp']
+        self.assertEqual(sent[0].headers['X-fleet-worker-signature'],
+                         hmac.new(b's' * 40, f'{stamp}|pod-endpoints|{payload}'.encode(), hashlib.sha256).hexdigest())
+
+    def tick(self, now=1000, state=None, syncer=None, still_active=lambda *_: True, code=0, health=None):
+        sp, rents, downs = self.dir / 's.json', [], []
+        if state is not None:
+            w.write_state(sp, state)
+        w.tick('u', 't', sp, True, now, lambda *_: {'podHealth': {'roles': {'brain': health or DOWN}}},
+               lambda r: rents.append(r) or code, syncer=syncer, still_active=still_active, downer=lambda r: downs.append(r) or 0)
+        return rents, downs, w.read_state(sp)
+
+    def test_loading_substitute_is_not_replaced_again(self):
+        self.assertEqual(self.tick()[0], ['brain'])
+        rents, downs, state = self.tick(now=1000 + w.COOLDOWN_S + 1)   # lädt noch: keine zweite Miete
+        self.assertEqual((rents, downs, state['pendingRents']), ([], [], {'brain': 1000}))
+        rents, downs, state = self.tick(now=5000, syncer=lambda *_: ['brain', 'ears'])   # endgültiger Fehler
+        self.assertEqual((downs, rents, state['pendingRents']), (['brain'], ['brain'], {'brain': 5000}))
+        self.assertEqual(state['timeoutDowns'], {'brain': 1000})
+
+    def test_failed_rent_is_retried_after_cooldown(self):
+        self.assertEqual(self.tick(code=4)[2].get('pendingRents', {}), {})
+        self.assertEqual(self.tick(now=1000 + w.COOLDOWN_S)[0], ['brain'])
+
+    def test_app_idle_after_rent_deletes_the_new_instance(self):
+        rents, downs, state = self.tick(still_active=lambda *_: False)
+        self.assertEqual((rents, downs, state.get('pendingRents', {})), (['brain'], ['brain'], {}))
+
+    def test_short_outage_does_not_rent(self):
+        recent = {'inRotation': False, 'replacementRequestedAt': (1_800_000_000 - w.MIN_OUTAGE_S + 1) * 1000}
+        self.assertEqual(self.tick(now=1_800_000_000, health=recent)[0], [])
+        self.assertEqual(self.tick(now=1_800_000_001, health=recent)[0], ['brain'])
+
+    def test_ready_substitute_leaves_pending(self):
+        sp = self.dir / 's.json'
+        for ok_at, expected in ((999, {'brain': 1000}), (1001, {})):
+            w.write_state(sp, {'rents': {'brain': [1000]}, 'pendingRents': {'brain': 1000}})
+            w.cleanup('u', 't', sp, True, 1100, fleet(health={'brain': {'lastOkAt': ok_at}}), credit_fn=lambda: 5,
+                      idle_fn=lambda *_: ACTIVE, tiering=TIERING, timeout_s=1800, downer=lambda r: 0, pods=lambda c, r: 0)
+            self.assertEqual(w.read_state(sp)['pendingRents'], expected)
+
+
+class ReplaceRoleTests(unittest.TestCase):
+    ROLES = ['brain', 'ears', 'voice', 'music', 'studio', 'audio-brain', 'song', 'vis']
+    QUOTE = {'machineId': 900, 'usdPerHourIncludingDisk': 0.3, 'grossEurPerHourIncludingDisk': 0.33, 'ingressUsdPerGb': 0.001,
+             'egressUsdPerGb': 0.001, 'downloadReported': 2000, 'gpu': 'RTX 4090'}
+
+    def setUp(self):
+        spec5 = importlib.util.spec_from_file_location('vp3', ROOT / 'scripts/vast-pods.py')
+        self.vp = vp = importlib.util.module_from_spec(spec5)
+        spec5.loader.exec_module(vp)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.items = {r: {'id': 100 + i, 'label': f'audiomonastry-vast-{r}-1', 'machineId': i, 'host': '8.8.8.8',
+                          'cert': str(self.dir / 'old.crt'), 'eurPerHour': 0.5, 'readyAt': 1, 'url': 'https://8.8.8.8:1'}
+                      for i, r in enumerate(self.ROLES)}
+        (self.dir / 'old.crt').write_text('ALT')
+        self.live = [{'id': x['id'], 'label': x['label']} for x in self.items.values()]
+        self.log, self.offers, self.create = [], [({'id': 55, 'public_ipaddr': '8.8.4.4'}, self.QUOTE)], [{'success': True, 'new_contract': 777}]
+        (self.dir / 'inventory.json').write_text('{}')
+
+        def api(method, path, body=None):
+            if path == '/api/v0/users/current/':
+                return {'balance': 5}
+            self.log.append((method, path, body))
+            result = self.create.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+
+        def destroy(ident):
+            self.log.append(('destroy', ident))
+            self.live = [x for x in self.live if x['id'] != ident]
+
+        def certificate(directory, role, host):
+            for name in ('n.crt', 'n.key'):
+                (directory / name).write_text('NEU')
+            return directory / 'n.crt', directory / 'n.key'
+        for target, name, value in (
+                (vp, 'api', api), (vp, 'destroy', destroy), (vp, 'certificate', certificate), (vp, 'instances', lambda: list(self.live)),
+                (vp, 'verify_registry_access', lambda images: ('u', 'p')), (vp, 'attested_images', lambda args: {r: 'img@' + r for r in self.ROLES}),
+                (vp, 'fresh_offer', lambda *a, **k: self.taken.append(set(a[4])) or self.offers.pop(0)),
+                (vp.shared.s3lite.S3Target, 'from_r2_env', lambda *a: None), (vp.shared, 'weight_entries', lambda *a: ([], [])),
+                (vp.shared, 'pod_body', lambda *a: {'env': {}}), (vp.time, 'sleep', lambda s: None)):
+            patcher = unittest.mock.patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        env = unittest.mock.patch.dict(vp.os.environ, {'AI_POD_TOKEN': 't' * 40})
+        env.start()
+        self.addCleanup(env.stop)
+        import vast_transfer_budget
+        pay = unittest.mock.patch.object(vast_transfer_budget, 'payloads', lambda e, i: {r: 10.0 for r in self.ROLES})
+        pay.start()
+        self.addCleanup(pay.stop)
+        self.taken = []
+        self.write()
+
+    def write(self, **extra):
+        (self.dir / 'state.json').write_text(json.dumps({
+            'instances': self.items, 'promoted': True, 'tokenSha256': hashlib.sha256(b't' * 40).hexdigest(),
+            'manifestSha256': hashlib.sha256(self.vp.shared.MANIFEST_PATH.read_bytes()).hexdigest(), **extra}))
+
+    def state(self):
+        return json.loads((self.dir / 'state.json').read_text())
+
+    def run_cmd(self, command, role=('voice',)):
+        from types import SimpleNamespace
+        inventory = self.dir / 'inventory.json'
+        return self.vp.run(SimpleNamespace(command=command, yes=True, state_dir=self.dir, role=list(role), images=None,
+                                           transfer_inventory=inventory, image_sizes=inventory))
+
+    def test_replaces_only_the_failed_role_while_seven_keep_running(self):
+        self.assertEqual(self.run_cmd('replace'), 0)
+        self.assertEqual([x[:2] for x in self.log], [('destroy', 102), ('PUT', '/api/v0/asks/55/')])
+        state = self.state()
+        self.assertEqual({r: i['id'] for r, i in state['instances'].items()},
+                         {**{r: i['id'] for r, i in self.items.items()}, 'voice': 777})
+        self.assertNotIn('readyAt', state['instances']['voice'])
+        self.assertEqual((state['promoted'], state['pendingLabels']), (True, []))
+        self.assertIn(2, self.taken[0])                          # nie wieder derselbe Rechner
+
+    def test_no_deletion_before_every_guard_passed(self):
+        dear = {**self.QUOTE, 'usdPerHourIncludingDisk': 9.0}
+        for change, message in ((lambda: self.offers.__setitem__(0, ({'id': 1, 'public_ipaddr': '8.8.4.4'}, dear)), 'hourly ceiling'),
+                                (lambda: self.live.append({'id': 5, 'label': 'fremd'}), 'unrecorded'),
+                                (lambda: self.write(promoted=False), 'use up'), (lambda: self.write(tokenSha256='x'), 'AI_POD_TOKEN')):
+            change()
+            with self.assertRaisesRegex(RuntimeError, message):
+                self.run_cmd('replace')
+            self.assertEqual(self.log, [])
+        with self.assertRaisesRegex(RuntimeError, 'exactly one'):
+            self.run_cmd('replace', ('voice', 'brain'))
+
+    def test_vanished_offer_uses_another_host_and_unclear_purchase_is_cleaned(self):
+        self.offers.append(({'id': 56, 'public_ipaddr': '8.8.4.4'}, {**self.QUOTE, 'machineId': 901}))
+        self.create.insert(0, RuntimeError('Vast API no_such_ask'))
+        self.assertEqual(self.run_cmd('replace'), 0)
+        self.assertIn(900, self.taken[1])
+        self.assertEqual(self.state()['instances']['voice']['machineId'], 901)
+
+        self.offers.append(({'id': 57, 'public_ipaddr': '8.8.4.4'}, {**self.QUOTE, 'machineId': 902}))
+        self.live = [{'id': i['id'], 'label': i['label']} for i in self.state()['instances'].values()]
+        self.log.clear()
+
+        def lost(method, path, body=None):                       # gekauft, aber Antwort verloren
+            if path == '/api/v0/users/current/':
+                return {'balance': 5}
+            self.live.append({'id': 999, 'label': body['label']})
+            raise RuntimeError('timeout')
+        with unittest.mock.patch.object(self.vp, 'api', lost), self.assertRaisesRegex(RuntimeError, 'timeout'):
+            self.run_cmd('replace')
+        self.assertIn(('destroy', 999), self.log)
+        self.assertEqual(len(self.state()['pendingLabels']), 1)  # `down` gleicht zusätzlich ab
+
+    def test_sync_marks_ready_writes_runtime_env_without_account_key(self):
+        self.items['voice'] = {**self.items['voice'], 'id': 777}
+        del self.items['voice']['readyAt']
+        self.write()
+        self.live = [{'id': x['id'], 'label': x['label']} for x in self.items.values()]
+
+        def ready(item, role, *_):
+            item.update(readyAt=5, url='https://8.8.4.4:4321')
+            return True
+        with unittest.mock.patch.object(self.vp, 'probe_role', side_effect=ready) as probe, \
+                unittest.mock.patch.dict(self.vp.os.environ, {'VAST_API_KEY': 'konto-schluessel'}):
+            self.assertEqual(self.run_cmd('sync'), 0)
+        self.assertEqual([c.args[1] for c in probe.call_args_list], ['voice'])
+        text = (self.dir / 'runtime.env').read_text()
+        self.assertIn('VAST_POD_URL_VOICE=https://8.8.4.4:4321', text)
+        self.assertNotIn('konto-schluessel', text)               # App-Server hält nie einen Vast-Schlüssel
+
+    def test_sync_records_terminal_failure_and_skips_stopped_roles(self):
+        for role in ('voice', 'music'):
+            del self.items[role]['readyAt']
+        self.write(stoppedRoles={'music': {}})
+        with unittest.mock.patch.object(self.vp, 'probe_role', side_effect=RuntimeError('Terminal instance status: voice')) as probe:
+            self.assertEqual(self.run_cmd('sync'), 0)
+        self.assertEqual(probe.call_count, 1)
+        self.assertEqual(list(self.state()['roleFailures']), ['voice'])
+
+
+class SetupTests(unittest.TestCase):
+    ENV = {'VAST_API_KEY': 'geheim-vast', 'VAST_APP_URL': 'https://app.invalid', 'AI_FLEET_WORKER_SECRET': 'geheim' * 8,
+           'AI_POD_TOKEN': 'geheim' * 8, 'GHCR_USERNAME': 'u', 'GHCR_PASSWORD': 'geheim-ghcr', 'HF_TOKEN': 'geheim-hf'}
+
+    def check(self, registry=None, credit=5.0, **env):
+        from types import SimpleNamespace
+        def verify(images):
+            if registry:
+                raise registry
+        target = SimpleNamespace(from_r2_env=lambda: None)
+        provider = SimpleNamespace(shared=SimpleNamespace(s3lite=SimpleNamespace(S3Target=target)), verify_registry_access=verify)
+        with unittest.mock.patch.dict(w.os.environ, {**self.ENV, **env}):
+            return w.check_setup(fetch=lambda *_: {}, credit_fn=lambda: credit, provider=provider)
+
+    def test_reports_every_gap_without_secret_values(self):
+        self.assertEqual(self.check(), [])
+        self.assertEqual(self.check(GHCR_PASSWORD=''), ['GHCR_PASSWORD fehlt oder ist zu kurz'])
+        self.assertIn('https', self.check(VAST_APP_URL='http://app.invalid')[0])
+        problems = self.check(registry=RuntimeError('GHCR_PASSWORD is a fine-grained token'), credit=None)
+        self.assertEqual(len(problems), 2)
+        self.assertNotIn('geheim', ' '.join(problems))
+
+    def test_registry_access_refuses_fine_grained_token_before_any_request(self):
+        vp = w._vast_pods()
+        with unittest.mock.patch.dict(vp.os.environ, {'GHCR_USERNAME': 'u', 'GHCR_PASSWORD': 'github_pat_x'}):
+            with self.assertRaisesRegex(RuntimeError, 'classic'):
+                vp.verify_registry_access({})
+
+    def test_installer_is_dry_run_by_default_and_refuses_other_nodes(self):
+        import os
+        import subprocess
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            env_file, unit = root / 'worker.env', root / 'units/audiomonastry-vast-lifecycle.service'
+            env = {**os.environ, 'LIFECYCLE_ENV_FILE': str(env_file), 'LIFECYCLE_UNIT_DIR': str(root / 'units'),
+                   'LIFECYCLE_APP_DIR': str(root / 'app'), 'LIFECYCLE_SKIP_SYSTEMD': '1'}
+            run = lambda *a: subprocess.run(['bash', str(ROOT / 'scripts/hetzner/install-vast-lifecycle-worker.sh'), *a],
+                                            env=env, capture_output=True, text=True).returncode
+            self.assertEqual(run(), 2)
+            env_file.write_text('VAST_API_KEY=x\n')
+            self.assertEqual(run('--aply'), 2)
+            self.assertFalse(unit.exists())
+            self.assertEqual(run(), 0)
+            self.assertEqual(env_file.stat().st_mode & 0o777, 0o600)
+            self.assertIn(f'{ROOT}/scripts/vast-lifecycle-worker.py\n', unit.read_text())
+            self.assertEqual(run('--apply'), 0)
+            self.assertIn('vast-lifecycle-worker.py --apply\n', unit.read_text())
+            (root / 'units/audiomonastry-vast-deadman.timer').write_text('')
+            self.assertEqual(run(), 3)
+
+
 if __name__ == '__main__':
     unittest.main()

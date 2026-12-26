@@ -20,6 +20,18 @@ describe('Portal cold start uses the migrated application configuration', () => 
       for (const key of Object.keys(input)) expect(other[key]).toBeUndefined();
     }
   });
+  it('gives the Vast account key to the lifecycle worker only, with everything that worker needs and nothing else', () => {
+    const secrets = { VAST_API_KEY: 'vast-test-only', AI_FLEET_WORKER_SECRET: 'worker-test-only', AI_POD_TOKEN: 'pod-test-only',
+      GHCR_USERNAME: 'registry-user', GHCR_PASSWORD: 'registry-test-only', HF_TOKEN: 'hf-test-only' };
+    const input = { ...secrets, STUDIO_ACCESS_TOKEN: 'studio-test-only', SUPABASE_SERVICE_ROLE: 'no', DEEPSEEK_API_KEY: 'no',
+      CFR2_ACCOUNT_ID: 'acc', CFR2_ACCESS_KEY_ID: 'r2-id', CFR2_SECRET_ACCESS_KEY: 'r2-key', CFR2_BUCKET: 'bucket' };
+    const lifecycle = parsed(input, 'lifecycle');
+    expect(lifecycle).toMatchObject({ ...secrets, VAST_APP_URL: 'https://audiomonastry.de', VAST_APP_TOKEN: 'studio-test-only' });
+    expect(Object.values(lifecycle)).toContain('r2-key');
+    expect(Object.values(lifecycle)).not.toContain('no');
+    expect(lifecycle.DOMAIN).toBeUndefined();
+    for (const role of ['app', 'sfu', 'media', 'master', 'edge', 'ai']) expect(parsed(input, role).VAST_API_KEY).toBeUndefined();
+  });
   it('passes only the public Supabase values into the frontend build and retains the SFU URL', () => {
     const env = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_ANON_PUB: 'public-anon',
       SUPABASE_SERVICE_ROLE: 'private-service-role', SFU_SIGNALING_URL: 'https://sfu.audiomonastry.de' };

@@ -954,6 +954,9 @@ const ROLE_ENV_KEYS = {
   master: [],
   edge: ['GF_SECURITY_ADMIN_PASSWORD'],
   ai: ['STEM_AI_URL'],
+  // Vast-Lifecycle-Worker (scripts/hetzner/install-vast-lifecycle-worker.sh): einziger Knoten mit VAST_API_KEY.
+  // Keine Supabase-, Studio- oder Cloud-AI-Schlüssel außer dem Studio-Token für den Status-Abruf (envFile).
+  lifecycle: ['VAST_API_KEY', 'AI_FLEET_WORKER_SECRET', 'AI_POD_TOKEN', 'GHCR_USERNAME', 'GHCR_PASSWORD', 'HF_TOKEN'],
 };
 
 /**
@@ -1038,6 +1041,11 @@ export function envFile(env, role) {
       lines.push('TRUST_PROXY=1');
     }
   }
+  if (role === 'lifecycle') {
+    lines.length = 0; // weder Site noch Signalisierung
+    lines.push(`VAST_APP_URL=https://${env.APP_DOMAIN || 'audiomonastry.de'}`);
+    if (env.STUDIO_ACCESS_TOKEN) lines.push(`VAST_APP_TOKEN=${env.STUDIO_ACCESS_TOKEN}`);
+  }
   for (const key of ROLE_ENV_KEYS[role] ?? []) {
     // F2: R2 kommt NICHT aus der starren Schlüsselliste, sondern aus
     // `r2EnvLines()` – eine Herkunft, konsistente Namen (siehe dort).
@@ -1045,7 +1053,7 @@ export function envFile(env, role) {
     const v = env[key];
     if (v && String(v).trim()) lines.push(`${key}=${String(v).trim()}`);
   }
-  if (role === 'app') {
+  if (role === 'app' || role === 'lifecycle') {
     const r2Lines = r2EnvLines(env);
     if (r2Lines.length === 0) {
       // Ohne R2 im Portal-Secret bleibt der Knoten bewusst unkonfiguriert – laut,

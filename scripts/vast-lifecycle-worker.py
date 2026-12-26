@@ -4,7 +4,11 @@
 Nur dieser Prozess hält den Vast-Schlüssel (Umgebung des Workers, nie auf dem
 App-Server). Er fragt den Pod-Gesundheitsstatus der App (`/api/ai/fleet/status`,
 `podHealth.roles.<rolle>`) ab und mietet eine ausgefallene, aus dem Router
-genommene Rolle selbst neu (`gpu-pods.py up` mit `VAST_ONLY_ROLES=<rolle>`).
+genommene Rolle selbst neu (`gpu-pods.py replace --role <rolle>`; die sieben anderen
+Rollen laufen weiter). Die Miete wartet nicht auf den Kaltstart: jeder Durchlauf ruft für
+noch nicht bereite Rollen `gpu-pods.py sync` auf und meldet der App danach Adresse und
+Zertifikat der bereiten Rollen (`POST /api/ai/fleet/pod-endpoints`, HMAC wie unten). Nach
+einem App-Neustart fehlen sie dort, der nächste Durchlauf meldet sie erneut.
 
 Schutz gegen Kostenlauf: ohne `--apply` nur Entscheidung (Trockenlauf), Abkühlzeit
 je Rolle, höchstens N Mieten je Rolle/24 h, höchstens eine Miete gleichzeitig.
@@ -34,6 +38,10 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
   * Ersatzmiete nur bei App `active`: sonst sieht der Worker die vom Idle-Teardown
     gelöschten Pods als Ausfall und mietet die Flotte wieder an. Während der Miete hält er
     die Deploy-Sperre, die auch der Idle-Teardown prüft (wirkt nur auf demselben Rechner).
+    Auf einem eigenen Knoten schützt die Nachprüfung: ist die App direkt nach der Miete
+    nicht mehr `active`, löscht der Worker die eben gemietete Rolle wieder.
+
+`--check` prüft nur die Einrichtung (Pflichtwerte, GHCR-Zugang, Guthaben, App) und mietet nichts.
 """
 import argparse
 import contextlib
@@ -43,14 +51,17 @@ import importlib.util
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 COOLDOWN_S = 600
+MIN_OUTAGE_S = 120  # kurze Netzstörung: die App nimmt die Rolle selbst wieder auf, nicht löschen und neu mieten
 MAX_RENTS_PER_ROLE_DAY = 3
 
 
@@ -175,6 +186,10 @@ def decide(roles: dict, state: dict, now: float, cooldown_s=COOLDOWN_S, max_day=
             continue
         if role in state.get('idleStops', {}):  # absichtlich gestoppt: Wiederaufnahme statt Neumiete
             continue
+        if role in state.get('pendingRents', {}):  # Ersatz lädt noch; ein Fehlschlag löscht ihn vorher
+            continue
+        if now - (_sec(e['replacementRequestedAt']) or 0) < MIN_OUTAGE_S:
+            continue
         times = [t for t in history.get(role, []) if now - t < 86400]
         if times and now - max(times) < cooldown_s:
             continue
@@ -199,40 +214,89 @@ def fetch_idle(app_url: str, token: str, timeout=15) -> dict:
         return json.load(r)
 
 
+def _vast_pods():
+    spec = importlib.util.spec_from_file_location('vast_pods', ROOT / 'scripts/vast-pods.py')
+    vp = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vp)
+    return vp
+
+
 def fetch_credit():
     """Vast-Guthaben wie `vast-pods.py` (balance + credit); Fehler -> None (fail-safe: nichts löschen)."""
     try:
-        spec = importlib.util.spec_from_file_location('vast_pods', ROOT / 'scripts/vast-pods.py')
-        vp = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(vp)
-        account = vp.api('GET', '/api/v0/users/current/')
-        return float(account.get('balance') or 0) + float(account.get('credit') or 0)
+        return _vast_pods().account_credit()
     except Exception as exc:  # noqa: BLE001 - Antworttexte enthalten ggf. Geheimnisse
         print(f'[worker] Guthaben nicht lesbar: {type(exc).__name__}', file=sys.stderr, flush=True)
         return None
 
 
-def post_credit(app_url: str, token: str, credit, timeout=15) -> None:
-    """Guthaben an die App melden (`POST /api/ai/fleet/worker-report`). Die App hält keinen
-    Vast-Schlüssel; "AI on" prüft nur diesen Bericht (fail-closed bei fehlendem/veraltetem)."""
-    if credit is None:
-        return
+def _post_signed(app_url: str, token: str, path: str, signed: str, body: dict, what: str, timeout=15) -> bool:
+    """POST mit Zeitstempel und HMAC-SHA256(`<Zeitstempel>|<signed>`); das Geheimnis geht nie über die Leitung."""
     secret = os.environ.get('AI_FLEET_WORKER_SECRET', '')
     if not secret:  # ohne eigenes Worker-Geheimnis lehnt die App ohnehin ab (fail-closed)
-        print('[worker] AI_FLEET_WORKER_SECRET fehlt: Guthabenbericht nicht gesendet', file=sys.stderr, flush=True)
-        return
-    stamp, value = str(int(time.time() * 1000)), str(credit)
-    signature = hmac.new(secret.encode(), f'{stamp}|{value}'.encode(), hashlib.sha256).hexdigest()
+        print(f'[worker] AI_FLEET_WORKER_SECRET fehlt: {what} nicht gesendet', file=sys.stderr, flush=True)
+        return False
+    stamp = str(int(time.time() * 1000))
+    signature = hmac.new(secret.encode(), f'{stamp}|{signed}'.encode(), hashlib.sha256).hexdigest()
     headers = {'Content-Type': 'application/json', 'x-fleet-worker-timestamp': stamp,
                'x-fleet-worker-signature': signature,
                **({'x-studio-token': token} if token else {})}
-    req = urllib.request.Request(app_url.rstrip('/') + '/api/ai/fleet/worker-report', method='POST',
-                                 data=json.dumps({'creditUsd': value}).encode(), headers=headers)
+    req = urllib.request.Request(app_url.rstrip('/') + path, method='POST',
+                                 data=json.dumps(body).encode(), headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=timeout):
-            pass
+            return True
     except Exception as exc:  # noqa: BLE001 - Melden ist best effort, nie Abbruch
-        print(f'[worker] Guthabenbericht an App fehlgeschlagen: {type(exc).__name__}', file=sys.stderr, flush=True)
+        print(f'[worker] {what} an App fehlgeschlagen: {type(exc).__name__}', file=sys.stderr, flush=True)
+        return False
+
+
+def post_credit(app_url: str, token: str, credit) -> None:
+    """Guthaben an die App melden (`POST /api/ai/fleet/worker-report`). Die App hält keinen
+    Vast-Schlüssel; "AI on" prüft nur diesen Bericht (fail-closed bei fehlendem/veraltetem)."""
+    if credit is not None:
+        _post_signed(app_url, token, '/api/ai/fleet/worker-report', str(credit), {'creditUsd': str(credit)}, 'Guthabenbericht')
+
+
+def post_endpoints(app_url: str, token: str, endpoints: list) -> bool:
+    """Adresse, Zertifikat und Preis bereiter Rollen an die App melden (`POST /api/ai/fleet/pod-endpoints`)."""
+    payload = json.dumps(endpoints)
+    return _post_signed(app_url, token, '/api/ai/fleet/pod-endpoints', 'pod-endpoints|' + payload,
+                        {'payload': payload}, 'Pod-Adressen')
+
+
+def endpoint_fingerprint(url: str, cert_pem: str) -> str:
+    """Wie `endpointFingerprint` in server/podEndpoints.ts."""
+    return hashlib.sha256(f'{url}|{cert_pem}'.encode()).hexdigest()[:16]
+
+
+def sync_endpoints(app_url, token, state_dir: Path, fleet: dict, apply: bool, pods=None, poster=post_endpoints) -> list:
+    """Noch nicht bereite Rollen prüfen und der App jede Adresse melden, die sie noch nicht kennt.
+    Liefert die Rollen, deren Pod endgültig fehlgeschlagen ist."""
+    path = state_dir / 'state.json'
+    recorded = read_state(path)
+    if not recorded.get('promoted'):
+        return []
+    stopped = recorded.get('stoppedRoles', {})
+    if apply and any(not item.get('readyAt') and role not in stopped for role, item in recorded['instances'].items()):
+        (pods or gpu_pods)('sync')
+        recorded = read_state(path)
+    known = fleet.get('podEndpoints') or {}
+    news = []
+    for role, item in sorted(recorded.get('instances', {}).items()):
+        if role in stopped or not item.get('readyAt') or not item.get('url'):
+            continue
+        cert = Path(item['cert']).read_text()
+        if known.get(role) != endpoint_fingerprint(item['url'], cert):
+            news.append({'role': role, 'url': item['url'], 'certPem': cert, 'podId': str(item['id']),
+                         'eurPerHour': float(item['eurPerHour'])})
+    if news:
+        roles = ', '.join(e['role'] for e in news)
+        if not apply:
+            print(f'[worker] neue Pod-Adresse für {roles} (Trockenlauf, --apply fehlt)', flush=True)
+        elif poster(app_url, token, news):
+            print(f'[worker] Pod-Adresse an App gemeldet: {roles}', flush=True)
+    return sorted(recorded.get('roleFailures') or {})
 
 
 def read_state(path: Path) -> dict:
@@ -279,12 +343,11 @@ def fleet_lock(module=None):
 
 
 def rent(role: str) -> int:
-    env = {**os.environ, 'VAST_ONLY_ROLES': role}
-    return subprocess.call([sys.executable, str(ROOT / 'scripts/gpu-pods.py'), 'up', '--yes'], env=env)
+    return gpu_pods('replace', role)
 
 
 def gpu_pods(command: str, role=None) -> int:
-    """`gpu-pods.py <down|stop|resume> --yes` (ganze Flotte) bzw. `--role R` (nur diese Rolle)."""
+    """`gpu-pods.py <down|stop|resume|sync> --yes` (ganze Flotte) bzw. `--role R` (nur diese Rolle; `replace` immer so)."""
     cmd = [sys.executable, str(ROOT / 'scripts/gpu-pods.py'), command, '--yes']
     return subprocess.call(cmd + (['--role', role] if role else []))
 
@@ -315,6 +378,12 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         return {'all': True, 'roles': [], 'appActive': False}
     timeout_s = hard_ready_timeout_s() if timeout_s is None else timeout_s
     timed_out = decide_timeouts(roles, state, now, timeout_s)
+    pending = state.get('pendingRents', {})
+    done = [r for r, at in pending.items() if r in timed_out or (_sec((roles.get(r) or {}).get('lastOkAt')) or 0) >= at]
+    if apply and done:
+        for role in done:
+            pending.pop(role)
+        write_state(state_path, state)
     try:
         idle = idle_fn(app_url, token)
     except Exception as exc:  # App-Signal unlesbar: kein Leerlauf-Löschen
@@ -363,7 +432,7 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
 
 
 def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_status, renter=rent,
-         cleaner=None, lock=fleet_lock) -> list:
+         cleaner=None, lock=fleet_lock, *, syncer=None, still_active=None, downer=teardown) -> list:
     now = time.time() if now is None else now
     fleet = fetch(app_url, token)
     roles = (fleet.get('podHealth') or {}).get('roles') or {}
@@ -375,6 +444,15 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
             return []  # App im Leerlauf/unklar: der Teardown löscht gerade oder gleich - nicht nachmieten
         roles = {r: e for r, e in roles.items() if r not in cleaned['roles']}
     state = read_state(state_path)
+    for role in (syncer(app_url, token, state_path.parent, fleet, apply) if syncer else []):
+        if role not in state.get('pendingRents', {}):
+            continue  # nur eigene Ersatzmieten; alles andere entscheidet der Gesundheitsstatus der App
+        print(f'[worker] {role}: Ersatz endgültig fehlgeschlagen, löschen' + ('' if apply else ' (Trockenlauf, --apply fehlt)'), flush=True)
+        if apply:
+            state['pendingRents'].pop(role)
+            state.setdefault('timeoutDowns', {})[role] = max(state['rents'][role])
+            write_state(state_path, state)
+            print(f'[worker] {role}: gpu-pods down --role -> Exit {downer(role)}', flush=True)
     todo = decide(roles, state, now)[:1]  # höchstens eine Miete je Durchlauf
     for role in todo:
         print(f'[worker] {role}: Ersatz nötig' + ('' if apply else ' (Trockenlauf, --apply fehlt)'), flush=True)
@@ -387,8 +465,53 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
             state.setdefault('rents', {}).setdefault(role, []).append(now)  # vor der Miete: auch Fehlversuche zählen
             write_state(state_path, state)
             code = renter(role)
-        print(f'[worker] {role}: gpu-pods up -> Exit {code}', flush=True)
+            print(f'[worker] {role}: gpu-pods replace -> Exit {code}', flush=True)
+            if code != 0:
+                continue
+            if still_active is not None and not still_active(app_url, token):
+                # App fiel während der Miete in den Leerlauf: der Teardown hat den Pod womöglich nicht mehr gesehen
+                print(f'[worker] {role}: App nicht mehr aktiv, eben gemietete Rolle löschen -> Exit {downer(role)}', flush=True)
+                continue
+            state.setdefault('pendingRents', {})[role] = now
+            write_state(state_path, state)
     return todo
+
+
+def app_is_active(app_url: str, token: str) -> bool:
+    try:
+        return fetch_idle(app_url, token).get('verdict') == 'active'
+    except Exception:  # noqa: BLE001 - nicht erreichbar = wahrscheinlich schon abgebaut
+        return False
+
+
+REQUIRED_ENV = {'VAST_API_KEY': 1, 'VAST_APP_URL': 1, 'AI_FLEET_WORKER_SECRET': 32, 'AI_POD_TOKEN': 32,
+                'GHCR_USERNAME': 1, 'GHCR_PASSWORD': 1, 'HF_TOKEN': 1}
+
+
+def check_setup(fetch=fetch_status, credit_fn=fetch_credit, provider=None) -> list:
+    """Einrichtung prüfen, ohne zu mieten. Liefert die Fehler im Klartext, nie Werte von Schlüsseln."""
+    problems = [f'{key} fehlt oder ist zu kurz' for key, length in REQUIRED_ENV.items()
+                if len(os.environ.get(key, '').strip()) < length]
+    if not os.environ.get('VAST_APP_URL', '').startswith('https://'):
+        problems.append('VAST_APP_URL muss mit https:// beginnen')
+    if problems:
+        return problems
+    vp = provider or _vast_pods()
+    try:
+        vp.shared.s3lite.S3Target.from_r2_env()
+    except SystemExit as exc:
+        problems.append(str(exc))
+    try:
+        vp.verify_registry_access(json.loads((ROOT / 'deploy/vast/images.json').read_text()))
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f'GHCR: {exc}' if isinstance(exc, RuntimeError) else f'GHCR nicht erreichbar: {type(exc).__name__}')
+    if credit_fn() is None:
+        problems.append('Vast-Guthaben nicht lesbar (VAST_API_KEY prüfen)')
+    try:
+        fetch(os.environ['VAST_APP_URL'], os.environ.get('VAST_APP_TOKEN', ''))
+    except Exception as exc:  # noqa: BLE001
+        problems.append(f'App-Status nicht lesbar (VAST_APP_URL/VAST_APP_TOKEN prüfen): {type(exc).__name__}')
+    return problems
 
 
 def main() -> int:
@@ -396,21 +519,32 @@ def main() -> int:
     ap.add_argument('--apply', action='store_true', help='wirklich mieten/löschen (kostet bzw. löscht)')
     ap.add_argument('--once', action='store_true')
     ap.add_argument('--interval', type=int, default=60)
+    ap.add_argument('--check', action='store_true', help='nur Einrichtung prüfen (Exit 2 bei Fehlern)')
     a = ap.parse_args()
+    if a.check:
+        problems = check_setup()
+        for problem in problems:
+            print(f'[worker] FEHLER: {problem}', file=sys.stderr)
+        print('[worker] Einrichtung unvollständig' if problems else '[worker] Einrichtung vollständig')
+        return 2 if problems else 0
     url = os.environ.get('VAST_APP_URL', '')
     if not url:
         print('VAST_APP_URL fehlt', file=sys.stderr)
         return 2
     token = os.environ.get('VAST_APP_TOKEN', '')
     sp = Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')) / 'lifecycle-worker.json'
-    while True:
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())  # laufende Miete zu Ende verbuchen, dann beenden
+    while not stop.is_set():
         try:
-            tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit))
+            tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit),
+                 syncer=sync_endpoints, still_active=app_is_active)
         except Exception as exc:  # App kurz weg: nie abbrechen, nicht mieten
             print(f'[worker] Status nicht lesbar: {exc}', file=sys.stderr, flush=True)
         if a.once:
             return 0
-        time.sleep(a.interval)
+        stop.wait(a.interval)
+    return 0
 
 
 if __name__ == '__main__':

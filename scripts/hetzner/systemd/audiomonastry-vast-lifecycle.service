@@ -1,0 +1,29 @@
+# audioMONASTRY · Vast-Lifecycle-Worker (Quelle im Repo, installiert von
+# scripts/hetzner/install-vast-lifecycle-worker.sh). Einziger Dauerprozess mit VAST_API_KEY;
+# eigener Knoten. Logik und Regeln: scripts/vast-lifecycle-worker.py.
+[Unit]
+Description=audioMONASTRY Vast lifecycle worker
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/audiomonastry-lifecycle/worker.env
+Environment=VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 @REPO@/scripts/vast-lifecycle-worker.py@APPLY@
+Restart=always
+RestartSec=30
+# Nur der Worker bekommt SIGTERM und beendet den laufenden Durchlauf: sonst bliebe eine halbe Miete unverbucht.
+KillMode=mixed
+TimeoutStopSec=10min
+StateDirectory=audiomonastry-lifecycle
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+# Kein PrivateTmp: die Deploy-Sperre in /tmp muss für andere Prozesse sichtbar sein.
+
+[Install]
+WantedBy=multi-user.target

@@ -50,6 +50,8 @@ export interface VisPodBridgeDeps {
   createTranscoder?: (onFrame: (jpeg: Buffer) => void, onExit: () => void) => VisTranscoder;
   timeoutMs?: number;
   now?: () => number;
+  /** Echte Nutzung des vis-Pods (Sitzung, Steuerung, Bilder): sonst gilt die Rolle trotz laufender Visuals als untätig. */
+  onActivity?: () => void;
 }
 
 export type VisPodResult = { ok: true; [key: string]: unknown } | { ok: false; reason: string; status?: number };
@@ -208,6 +210,7 @@ export class VisPodBridge {
       return { ok: false, reason: 'VIS_POD_UNCONFIGURED' };
     }
     this.stopStream();
+    this.deps.onActivity?.();
     this.state = 'starting';
     const result = await this.call('POST', '/visual/session', config);
     if (!result.ok) {
@@ -235,6 +238,7 @@ export class VisPodBridge {
     if (!(VIS_CONTROL_KINDS as readonly string[]).includes(kind)) return { ok: false, reason: 'VIS_CONTROL_UNKNOWN' };
     if (!body || typeof body !== 'object') return { ok: false, reason: 'VIS_CONTROL_BODY' };
     if (this.state !== 'running') return { ok: false, reason: 'VIS_POD_NOT_RUNNING' };
+    this.deps.onActivity?.();
     return this.call('POST', `/visual/${kind}`, body);
   }
 
@@ -277,6 +281,7 @@ export class VisPodBridge {
       (jpeg) => {
         if (abort.signal.aborted) return;
         this.framesFromPod += 1;
+        this.deps.onActivity?.();
         this.deps.hub.publish(jpeg, 'image/jpeg');
       },
       () => { if (!abort.signal.aborted) this.fail('VIS_TRANSCODER_EXIT'); },

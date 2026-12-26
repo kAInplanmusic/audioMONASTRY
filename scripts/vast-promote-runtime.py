@@ -40,6 +40,7 @@ def promote(state_dir, app_env, ca_dir):
     if not app_env.is_file():
         raise RuntimeError('Existing complete application env required; refusing replacement with partial configuration')
     entries = dict(line.split('=', 1) for line in (state_dir / 'runtime.env').read_text().splitlines() if '=' in line)
+    entries.pop('VAST_API_KEY', None)  # aeltere runtime.env: der App-Server haelt nie einen Vast-Schluessel
     if entries.get('AI_GPU_PROVIDER') != 'vast':
         raise RuntimeError('Not a Vast runtime environment')
     expected = expected_inventory()
@@ -61,7 +62,7 @@ def promote(state_dir, app_env, ca_dir):
     ca.chmod(0o644)  # Public certificates only; never mount controller keys/state.
     entries['NODE_EXTRA_CA_CERTS'] = '/etc/audiomonastry-vast/ca.pem'
     original = app_env.read_text()
-    retained = [line for line in original.splitlines() if line.partition('=')[0] not in entries]
+    retained = [line for line in original.splitlines() if line.partition('=')[0] not in entries and not line.startswith('VAST_API_KEY=')]
     replacement = app_env.with_name(app_env.name + '.vast-new')
     replacement.touch(mode=0o600)
     replacement.chmod(0o600)

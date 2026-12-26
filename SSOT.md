@@ -385,11 +385,13 @@ Lifecycle-Worker/Teardown, nie auf dem App-Server (Betreiber 2026-12-16); `AI_PO
 | `stop` | Snapshot-Stopp: alle acht Instanzen gestoppt, Disks (Image + geprüfte Gewichte) bleiben | nur Disk |
 | `resume` | Warmstart aus dem Snapshot: kein Image-Pull, Gewichte aus dem Cache; gleiche Digest-, Attestierungs-, Token- und Manifestprüfung wie `up` | GPU + Disk |
 | `down` | alles löschen | 0 EUR/h |
+| `replace --role R` | eine ausgefallene Rolle ersetzen, die sieben anderen laufen weiter; alle Prüfungen vor dem Löschen der alten Instanz, wartet nicht auf den Kaltstart | GPU + Disk |
+| `sync` | ein nicht wartender Prüflauf für noch nicht bereite Rollen (Port, Modellinventar, `/ready`); schreibt neue Adressen | unverändert |
 
 Schlägt `resume` fehl, wird wieder gestoppt statt gelöscht. Fehlt eine Snapshot-Instanz (z. B. durch den
 Auto-Stop der App, der weiterhin löscht), gilt `down` + `up`. Mit `VAST_APP_ENV` (optional `VAST_CA_DIR`)
-übernehmen `up`/`resume` die geprüften Pod-URLs per `scripts/vast-promote-runtime.py` in die App-Umgebung;
-danach Node neu starten. GPU-Auswahl: 5–6 Typen je Rolle (`gpuPriority` in `deploy/gpu/pod-fleet.json`).
+übernehmen `up`/`resume` (ohne `--role`) die geprüften Pod-URLs per `scripts/vast-promote-runtime.py` in die App-Umgebung;
+danach Node neu starten. Einzelne Rollen (`replace`, `resume --role`) meldet der Lifecycle-Worker signiert an die laufende App (`server/podEndpoints.ts`), ohne Neustart. GPU-Auswahl: 5–6 Typen je Rolle (`gpuPriority` in `deploy/gpu/pod-fleet.json`).
 Nicht auf echter Vast-Hardware geprüft.
 
 #### Kosten Snapshot-Stopp vs. Neustart (Vast-Doku + Angebotsdaten 2026-11-12)

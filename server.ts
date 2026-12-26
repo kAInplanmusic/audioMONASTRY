@@ -40,7 +40,7 @@ import { ResumableAgentRunner } from './src/core/ai/agentRuns';
 import { MoaAgent } from './src/core/ai/MoaAgent';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
-import { adoptRunningPods, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
+import { adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
@@ -916,7 +916,7 @@ registerRecordExportRoutes(app);
 const visualFrameHub = new VisualFrameHub();
 // V3 (Betreiber 2026-12-16): Renderer im vis-Pod. Die App kennt nur die gegebene
 // Pod-URL; der Token bleibt hier. Nicht verdrahtet = Browser-Renderer bleibt Fallback.
-const visPodBridge = new VisPodBridge({ hub: visualFrameHub, baseUrl: () => podBaseUrl('vis'), token: podToken });
+const visPodBridge = new VisPodBridge({ hub: visualFrameHub, baseUrl: () => podBaseUrl('vis'), token: podToken, onActivity: () => markPodActivity('vis') });
 registerVisualRoutes(app, {
   hub: visualFrameHub,
   tokenFromRequest: studioTokenFromRequest,

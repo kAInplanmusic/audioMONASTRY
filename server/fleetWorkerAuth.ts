@@ -4,7 +4,9 @@
  * `POST /api/ai/fleet/worker-report` verlangt zusätzlich zur normalen API-Auth eine
  * Signatur mit dem Worker-Geheimnis `AI_FLEET_WORKER_SECRET`: Header
  * `x-fleet-worker-timestamp` (ms) und `x-fleet-worker-signature` =
- * HMAC-SHA256(`<timestamp>|<creditUsd>`), hex. Das Geheimnis selbst wird nie gesendet.
+ * HMAC-SHA256(`<timestamp>|<signierter Text>`), hex. Das Geheimnis selbst wird nie gesendet.
+ * Signierter Text: `creditUsd` beim Guthabenbericht, `pod-endpoints|<payload>` bei
+ * `POST /api/ai/fleet/pod-endpoints` (der Vorsatz verhindert, dass ein Bericht als der andere gilt).
  * Schutz gegen Wiedereinspielen: höchstens 30 s Abweichung und je Bericht ein neuerer
  * Zeitstempel als beim zuletzt angenommenen. Der Studio-Token allein reicht nicht.
  * Fail-closed: ohne (oder mit zu kurzem) Geheimnis wird jeder Bericht abgewiesen.
@@ -22,7 +24,7 @@ let lastAcceptedAt = 0;
 
 export function checkFleetWorkerReport(
   headers: Record<string, unknown> | undefined,
-  creditUsd: unknown,
+  signed: unknown,
   configured: string | undefined = process.env.AI_FLEET_WORKER_SECRET,
   nowMs: number = Date.now(),
 ): FleetWorkerAuth {
@@ -32,7 +34,7 @@ export function checkFleetWorkerReport(
   }
   const stamp = String(headers?.[TIMESTAMP_HEADER] ?? '');
   const signature = String(headers?.[SIGNATURE_HEADER] ?? '');
-  const expected = createHmac('sha256', secret).update(`${stamp}|${String(creditUsd)}`, 'utf8').digest();
+  const expected = createHmac('sha256', secret).update(`${stamp}|${String(signed)}`, 'utf8').digest();
   if (!/^\d{1,16}$/.test(stamp) || !/^[0-9a-f]{64}$/.test(signature) || !timingSafeEqual(Buffer.from(signature, 'hex'), expected)) {
     return { ok: false, status: 401, error: 'Worker-Berechtigung fehlt oder ist falsch' };
   }

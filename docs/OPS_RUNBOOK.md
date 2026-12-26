@@ -72,6 +72,31 @@ Basis-Images): `DEPLOY_REMOTE_BUILD=0 bash scripts/hetzner/bring-up-fleet.sh --y
 Rollback-Tag, Medien-Overlay und Build-Stempel sind in beiden Wegen identisch
 (details: `docs/HETZNER_DEPLOY.md`, Abschnitt „Deploy-Wege“).
 
+## Lifecycle-Worker der Vast-Flotte
+
+`scripts/vast-lifecycle-worker.py` ist der einzige Dauerprozess mit `VAST_API_KEY`. Er ersetzt ausgefallene Rollen
+(`gpu-pods.py replace --role R`, die sieben anderen laufen weiter), meldet der App neue Pod-Adressen und das Guthaben und
+löscht die Flotte bei 0 € Guthaben. Die erste Miete aller acht Rollen (`gpu-pods.py up`) bleibt ein Betreiberschritt und
+läuft auf demselben Knoten mit demselben `VAST_STATE_DIR`. Eigener Knoten: kein Flotten-Knoten, nicht der des
+Toten-Mann-Schalters, bei Hetzner **ohne** das Label `app=audiomonastry`.
+
+```bash
+git clone --depth 1 https://github.com/kAInplanmusic/audiomonastry /opt/audiomonastry-lifecycle
+sudo install -d -m 700 /etc/audiomonastry-lifecycle
+sudo nano /etc/audiomonastry-lifecycle/worker.env
+#   VAST_API_KEY, VAST_APP_URL=https://audiomonastry.de, VAST_APP_TOKEN (Studio-Token),
+#   AI_FLEET_WORKER_SECRET und AI_POD_TOKEN (gleich wie in der App), GHCR_USERNAME,
+#   GHCR_PASSWORD (klassisches Token mit read:packages, kein github_pat_…), HF_TOKEN, CFS3_* bzw. CFR2_* (R2)
+sudo bash /opt/audiomonastry-lifecycle/scripts/hetzner/install-vast-lifecycle-worker.sh            # Trockenlauf
+sudo bash /opt/audiomonastry-lifecycle/scripts/hetzner/install-vast-lifecycle-worker.sh --apply    # mietet/löscht wirklich
+journalctl -u audiomonastry-vast-lifecycle -n 20
+```
+
+Die Installation prüft vorher alles mit `--check` (Pflichtwerte, GHCR-Zugang zu allen acht Images, R2, Guthaben, App) und
+bricht mit Klartext ab. Die Schlüsselliste steht als Rolle `lifecycle` in `ROLE_ENV_KEYS` (`services/portal-worker/src/index.js`).
+Vor `gpu-pods.py up|down` von Hand den Dienst stoppen (`systemctl stop`), danach wieder starten. Nach einem Abbau durch den
+Idle-Teardown vor dem nächsten `up` einmal `gpu-pods.py down --yes` ausführen: das gleicht den lokalen Zustand ab.
+
 ## Toten-Mann-Schalter der Vast-Flotte
 
 `scripts/vast-deadman.py` löscht alle Instanzen mit dem Präfix `audiomonastry-vast-`, wenn die App 45 Minuten nicht

@@ -46,6 +46,9 @@ const IDLE_MONITORING_PATHS: readonly string[] = [
   '/api/audit',
   '/api/security/csp-report',
   '/api/alerts/webhook',
+  // Lifecycle-Worker, jede Minute: sonst ginge die App nie in den Leerlauf und die Flotte nie auf 0 EUR.
+  '/api/ai/fleet/worker-report',
+  '/api/ai/fleet/pod-endpoints',
 ];
 
 /** Ist dieser Request eine echte App-Nutzung? (Pfadvergleich ohne Query.) */

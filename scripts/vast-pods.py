@@ -634,6 +634,21 @@ def write_cold_start_report(state, state_dir, outcome):
     return report
 
 
+def write_runtime_env(state, state_dir, token, eur_by_role):
+    """Adressen, Preise und CA aller Rollen privat ablegen (Eingabe von vast-promote-runtime.py).
+    Ohne VAST_API_KEY: die Datei wird in die App-.env uebernommen, und die App haelt nie einen Vast-Schluessel."""
+    ca = state_dir / 'ca.pem'
+    private_write(ca, ''.join(Path(v['cert']).read_text() for v in state['instances'].values()))
+    output = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=8',
+        'AI_MAX_FLEET_EUR_PER_HOUR=8', 'NODE_EXTRA_CA_CERTS=' + str(ca), 'AI_POD_TOKEN=' + token]
+    for role, item in state['instances'].items():
+        name = role.upper().replace('-', '_')
+        output += ['VAST_POD_URL_' + name + '=' + item['url'],
+                   'VAST_POD_ID_' + name + '=' + str(item['id']),
+                   'VAST_POD_EUR_PER_HOUR_' + name + '=' + str(eur_by_role[role])]
+    private_write(state_dir / 'runtime.env', '\n'.join(output) + '\n')
+
+
 def wait_ready(state, state_dir, state_path, token, models, expected_models, eur_by_role, deadline, grace_until=0.0,
                allow_encoder_fallback=False, soft_deadline=None, late_hedge=None, late_hedge_after=0.0, replace=None, retry=None):
     """Poll all recorded roles until model identity and /ready pass, then write runtime.env.
@@ -720,17 +735,7 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
         verdict = csr.decision(pending, time.time(), soft_deadline, deadline)
         if good and verdict == 'ready':
             enforce_vis_encoder(state, state_dir, allow_encoder_fallback)
-            ca = state_dir / 'ca.pem'
-            private_write(ca, ''.join(Path(v['cert']).read_text() for v in state['instances'].values()))
-            output = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=8',
-                'AI_MAX_FLEET_EUR_PER_HOUR=8', 'NODE_EXTRA_CA_CERTS=' + str(ca), 'AI_POD_TOKEN=' + token,
-                'VAST_API_KEY=' + os.environ['VAST_API_KEY']]
-            for role, item in state['instances'].items():
-                name = role.upper().replace('-', '_')
-                output += ['VAST_POD_URL_' + name + '=' + item['url'],
-                           'VAST_POD_ID_' + name + '=' + str(item['id']),
-                           'VAST_POD_EUR_PER_HOUR_' + name + '=' + str(eur_by_role[role])]
-            private_write(state_dir / 'runtime.env', '\n'.join(output) + '\n')
+            write_runtime_env(state, state_dir, token, eur_by_role)
             state['promoted'] = True
             private_write(state_path, json.dumps(state))
             write_cold_start_report(state, state_dir, 'ready')
@@ -803,6 +808,38 @@ def cold_start_deadline(state, policy):
     return state['startedAt'] + cold_start_target_minutes(policy) * 60
 
 
+def attested_images(args):
+    """Digest-gepinnte Image-Liste, nur mit gueltigem Build-Nachweis."""
+    if not args.images or not args.images.exists():
+        raise RuntimeError('Digest-pinned Vast TLS image map missing')
+    images = json.loads(args.images.read_text())
+    from vast_image_attestation import verify as verify_image_attestation
+    attestation_path = args.images.with_name('image-attestation.json')
+    if not attestation_path.exists():
+        raise RuntimeError('Seven-image source/digest attestation missing; no GPU allocation authorized')
+    verify_image_attestation(images, json.loads(attestation_path.read_text()))
+    return images
+
+
+def account_credit():
+    account = api('GET', '/api/v0/users/current/')
+    return float(account.get('balance') or 0) + float(account.get('credit') or 0)
+
+
+def verify_registry_access(images):
+    """GHCR-Zugang vor jeder Miete: klassisches Token, alle acht gepinnten Images lesbar. Liefert (Benutzer, Token)."""
+    username, password = shared.require('GHCR_USERNAME'), shared.require('GHCR_PASSWORD')
+    problem = ghcr_token_problem(password)
+    if problem:
+        raise RuntimeError(problem)
+    registry_spec = importlib.util.spec_from_file_location('ghcr_probe', ROOT / 'scripts/ghcr-registry-probe.py')
+    registry_probe = importlib.util.module_from_spec(registry_spec)
+    registry_spec.loader.exec_module(registry_probe)
+    if not registry_probe.probe(username, password, images).get('allEightImagesReadable'):
+        raise RuntimeError('Registry image preflight failed; no GPU allocation authorized')
+    return username, password
+
+
 def snapshot_stop(args, state_dir, state_path):
     """Shutdown with snapshot: stop (not destroy) every recorded role.
 
@@ -866,21 +903,13 @@ def snapshot_resume(args, policy, state_dir, state_path):
         raise RuntimeError('No complete stopped snapshot; use up')
     if state.get('manifestSha256') != hashlib.sha256(shared.MANIFEST_PATH.read_bytes()).hexdigest():
         raise RuntimeError('Model identity manifest changed since snapshot; use down + up')
-    if not args.images or not args.images.exists():
-        raise RuntimeError('Digest-pinned Vast TLS image map missing')
-    images = json.loads(args.images.read_text())
-    from vast_image_attestation import verify as verify_image_attestation
-    attestation_path = args.images.with_name('image-attestation.json')
-    if not attestation_path.exists():
-        raise RuntimeError('Seven-image source/digest attestation missing; no GPU allocation authorized')
-    verify_image_attestation(images, json.loads(attestation_path.read_text()))
+    images = attested_images(args)
     if any(item.get('image') != images.get(role) for role, item in recorded.items()):
         raise RuntimeError('Snapshot image differs from attested image map; use down + up')
     token = shared.require('AI_POD_TOKEN', 32)
     if state.get('tokenSha256') != hashlib.sha256(token.encode()).hexdigest():
         raise RuntimeError('AI_POD_TOKEN differs from the snapshot environment; use down + up')
-    account = api('GET', '/api/v0/users/current/')
-    credit = float(account.get('balance') or 0) + float(account.get('credit') or 0)
+    credit = account_credit()
     if not math.isfinite(credit) or credit <= 0:
         raise RuntimeError('Vast account balance is zero; resume blocked')
     live = {str(x['id']): x for x in instances()}
@@ -1023,8 +1052,7 @@ def resume_roles(state_dir, state_path, roles):
         raise RuntimeError('Role not stopped by stop --role; use up')
     if state.get('manifestSha256') != hashlib.sha256(shared.MANIFEST_PATH.read_bytes()).hexdigest():
         raise RuntimeError('Model identity manifest changed since stop; use down --role + up')
-    account = api('GET', '/api/v0/users/current/')
-    credit = float(account.get('balance') or 0) + float(account.get('credit') or 0)
+    credit = account_credit()
     if not math.isfinite(credit) or credit <= 0:
         raise RuntimeError('Vast account balance is zero; resume blocked')
     items = _owned_role_items(state, roles, {str(x['id']): x for x in instances()}, 'resume')
@@ -1046,8 +1074,159 @@ def resume_roles(state_dir, state_path, roles):
         raise RuntimeError('GPU not regained after resume: ' + ','.join(waiting))
     for role in items:
         stopped.pop(role, None)
+        for key in ('readyAt', 'url', 'portSeenAt'):      # Port kann sich aendern: `sync` prueft neu
+            state['instances'][role].pop(key, None)
     private_write(state_path, json.dumps(state))
     print(json.dumps({'roleResumed': sorted(items)}), flush=True)
+    return 0
+
+
+REPLACE_OFFER_ATTEMPTS = 3
+
+
+def replace_fleet_role(args, policy, state_dir, state_path, role):
+    """Eine ausgefallene Rolle bei laufender Flotte ersetzen (Lifecycle-Worker).
+
+    `up` verlangt ein leeres Konto und eignet sich dafuer nicht. Hier bleiben die sieben anderen Rollen unberuehrt.
+    Alle Pruefungen (Manifest, Image-Nachweis, Registry, Guthaben, Gewichte, Angebot, Stundenobergrenze) laufen, bevor die
+    alte Instanz geloescht wird. Der Aufruf wartet nicht auf den Kaltstart: `sync` stellt die Bereitschaft fest.
+    """
+    if not args.yes:
+        raise RuntimeError('--yes required')
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    if not state.get('promoted') or state.get('snapshot'):
+        raise RuntimeError('No running verified deployment recorded; use up')
+    if state.get('manifestSha256') != hashlib.sha256(shared.MANIFEST_PATH.read_bytes()).hexdigest():
+        raise RuntimeError('Model identity manifest changed since up; use down + up')
+    token = shared.require('AI_POD_TOKEN', 32)
+    if state.get('tokenSha256') != hashlib.sha256(token.encode()).hexdigest():
+        raise RuntimeError('AI_POD_TOKEN differs from the running fleet; use down + up')
+    fleet, models = shared.load_fleet(), shared.load_models()
+    pods = {pod['role']: pod for pod in fleet['pods'] + [fleet['visPod']]}
+    if role not in pods:
+        raise RuntimeError('Unknown role: ' + role)
+    images = attested_images(args)
+    username, password = verify_registry_access(images)
+    credit = account_credit()
+    if not math.isfinite(credit) or credit <= 0:
+        raise RuntimeError('Vast account balance is zero; rental blocked')
+    recorded = [(r, item) for kind in ('instances', 'hedges') for r, item in state.get(kind, {}).items()]
+    own = {str(item['id']) for _, item in recorded}
+    if any(str(x['id']) not in own for x in instances()):
+        raise RuntimeError('Account has unrecorded instances; reconcile costs before replacement')
+    entries, missing = shared.weight_entries(pods[role], models, shared.s3lite.S3Target.from_r2_env(),
+                                             fleet['weights']['prefix'], int(fleet['weights']['urlTtlSeconds']))
+    if missing:
+        raise RuntimeError('Existing R2 weights missing: ' + role)
+    from vast_transfer_budget import payloads, transfer_minutes, transfer_deadline_minutes
+    evidence = {'inventory': json.loads(args.transfer_inventory.read_text()), 'images': json.loads(args.image_sizes.read_text())}
+    gb = payloads(evidence, images)[role]
+    budget = fleet['budget']
+    factor = budget['usdToEur'] * budget['taxMultiplier']
+    others = sum(float(item['eurPerHour']) for r, item in recorded if r != role)
+    reserve = budget['unbilledEurPerHourReserve'] + policy['otherServicesEurPerHourReserve']
+
+    def accept(quote):
+        rates = (quote.get('ingressUsdPerGb'), quote.get('egressUsdPerGb'))
+        return all(isinstance(rate, (int, float)) for rate in rates) and transfer_minutes(gb, quote) < transfer_deadline_minutes(role)
+
+    def first_hour(quote):
+        return quote['usdPerHourIncludingDisk'] + gb * quote['ingressUsdPerGb'] * 1.10
+
+    taken = {item.get('machineId') for _, item in recorded}      # auch der ausgefallene Rechner scheidet aus
+
+    def choose():
+        offer, quote = fresh_offer(pods[role], models, fleet, {'machineId': None, 'gpu': None}, taken,
+                                   accept=accept, rank=first_hour, alternatives_only=True)
+        total = others + first_hour(quote) * factor + .01 + reserve
+        if not math.isfinite(total) or total >= policy['maxTotalEurPerHour']:
+            raise RuntimeError('Replacement exceeds the authorized hourly ceiling')
+        return offer, quote, total
+
+    offer, quote, total = choose()
+    if role in state['instances'] or role in state.get('hedges', {}):
+        down_roles(state_dir, state_path, {role})
+        state = json.loads(state_path.read_text())
+    label = PREFIX + role + '-' + str(int(time.time()))
+    state.setdefault('pendingLabels', []).append(label)         # `down` findet auch einen unklaren Kauf
+    private_write(state_path, json.dumps(state))
+    for attempt in range(REPLACE_OFFER_ATTEMPTS):
+        host = offer['public_ipaddr']
+        cert, key = certificate(state_dir, role, host)
+        env = shared.pod_body(fleet, pods[role], images[role], token, entries)['env']
+        env.update({'HF_HOME': '/data/hf-cache', 'AI_WEIGHTS_TMP': '/data/weights-tmp',
+                    'VAST_TLS_CERT_B64': base64.b64encode(cert.read_bytes()).decode(),
+                    'VAST_TLS_KEY_B64': base64.b64encode(key.read_bytes()).decode()})
+        body = create_body(images[role], pods[role]['containerDiskGb'], label, env, username, password)
+        time.sleep(max(0, 5.0 - (time.monotonic() - _LAST_CREATE_REQUEST)))
+        try:
+            result = api('PUT', '/api/v0/asks/' + str(offer['id']) + '/', body)
+        except RuntimeError as exc:
+            if 'no_such_ask' in str(exc) and attempt + 1 < REPLACE_OFFER_ATTEMPTS:      # nachweislich nichts gekauft
+                taken.add(quote['machineId'])
+                offer, quote, total = choose()
+                continue
+            _destroy_label(label)
+            raise
+        break
+    ident = result.get('new_contract')
+    if not result.get('success') or not ident:
+        _destroy_label(label)
+        raise RuntimeError('Allocation failed: ' + role)
+    state['instances'][role] = {'id': ident, 'machineId': quote['machineId'], 'label': label, 'host': host, 'cert': str(cert),
+        'image': images[role], 'eurPerHour': quote['grossEurPerHourIncludingDisk'], 'gpu': quote.get('gpu'),
+        'downloadReported': quote.get('downloadReported'), 'rentedAt': time.time()}
+    state['pendingLabels'].remove(label)
+    state['allocationsEverCreated'] = state.get('allocationsEverCreated', 0) + 1
+    state.setdefault('allocationHistory', []).append({'role': role, 'id': ident, 'machineId': quote['machineId']})
+    state.get('roleFailures', {}).pop(role, None)
+    private_write(state_path, json.dumps(state))
+    print(json.dumps({'roleReplaced': role, 'estimatedFirstHourEur': round(total, 4)}), flush=True)
+    return 0
+
+
+def _destroy_label(label):
+    """Nach unklarem Kauf: eine Instanz mit genau diesem Label kann trotz Fehlerantwort existieren."""
+    try:
+        for instance in instances():
+            if instance.get('label') == label:
+                _destroy_quietly(instance['id'])
+    except RuntimeError:
+        pass          # Label steht in pendingLabels; `down` gleicht es ab
+
+
+def sync_roles(state_dir, state_path):
+    """Ein nicht wartender Durchlauf: Port, Modellinventar und /ready aller noch nicht bereiten Rollen pruefen.
+
+    Bereite Rollen bekommen `readyAt` und `url`; endgueltige Fehler stehen in `roleFailures` (der Worker loescht diese Rolle).
+    Sind alle acht bereit, wird runtime.env neu geschrieben, damit auch ein App-Neustart die neuen Adressen bekommt.
+    """
+    state = json.loads(state_path.read_text()) if state_path.exists() else {}
+    if not state.get('promoted'):
+        raise RuntimeError('No running verified deployment recorded; nothing to sync')
+    pending = [r for r, item in state['instances'].items() if not item.get('readyAt') and r not in state.get('stoppedRoles', {})]
+    failures = {}
+    if pending:
+        token = shared.require('AI_POD_TOKEN', 32)
+        fleet, models = shared.load_fleet(), shared.load_models()
+        expected = {pod['role']: pod['models'] for pod in fleet['pods'] + [fleet['visPod']]}
+        live = {str(x['id']): x for x in instances()}
+        for role in pending:
+            item = state['instances'][role]
+            try:
+                if str(item['id']) not in live:
+                    raise RuntimeError('Instance gone: ' + role)
+                if probe_role(item, role, live, token, models, expected, 0.0) and role == 'vis':
+                    enforce_vis_encoder(state, state_dir)
+            except RuntimeError as exc:
+                item.pop('readyAt', None)
+                failures[role] = str(exc)[:200]
+    state['roleFailures'] = failures
+    private_write(state_path, json.dumps(state))
+    ready = sorted(r for r, item in state['instances'].items() if item.get('readyAt'))
+    if pending and len(ready) == 8:
+        write_runtime_env(state, state_dir, token, {r: item['eurPerHour'] for r, item in state['instances'].items()})
+    print(json.dumps({'ready': ready, 'pending': sorted(set(pending) - set(ready) - set(failures)), 'failed': sorted(failures)}), flush=True)
     return 0
 
 
@@ -1108,14 +1287,19 @@ def run(args):
         return snapshot_stop(args, state_dir, state_path)
     if args.command == 'resume':
         return snapshot_resume(args, policy, state_dir, state_path)
+    if args.command == 'sync':
+        return sync_roles(state_dir, state_path)
+    if args.command == 'replace':
+        if len(getattr(args, 'role', None) or []) != 1:
+            raise RuntimeError('replace needs exactly one --role')
+        return replace_fleet_role(args, policy, state_dir, state_path, args.role[0])
     plan = json.loads(args.plan.read_text())
     # Plan freshness is checked again per host immediately before any allocation.
-    account = api('GET', '/api/v0/users/current/')
+    credit = account_credit()
     existing = instances()
     if existing:
         raise RuntimeError('Account already has instances; reconcile all storage and transfer costs first')
     choice, total = cost_check(plan, policy)
-    credit = float(account.get('balance') or 0) + float(account.get('credit') or 0)
     summary = {'provider': 'vast', 'estimatedTotalEurPerHour': round(total, 4),
                'hourlyCeiling': policy['maxTotalEurPerHour'], 'positiveCredit': credit > 0,
                'instancesCreated': 0, 'modelsChanged': False, 'r2ObjectsModified': False}
@@ -1127,25 +1311,9 @@ def run(args):
         return 0
     if not args.yes:
         raise RuntimeError('--yes required')
-    if not args.images or not args.images.exists():
-        raise RuntimeError('Digest-pinned Vast TLS image map missing')
-    images = json.loads(args.images.read_text())
-    from vast_image_attestation import verify as verify_image_attestation
-    attestation_path = args.images.with_name('image-attestation.json')
-    if not attestation_path.exists():
-        raise RuntimeError('Seven-image source/digest attestation missing; no GPU allocation authorized')
-    verify_image_attestation(images, json.loads(attestation_path.read_text()))
+    images = attested_images(args)
     token = shared.require('AI_POD_TOKEN', 32)
-    username, password = shared.require('GHCR_USERNAME'), shared.require('GHCR_PASSWORD')
-    problem = ghcr_token_problem(password)
-    if problem:
-        raise RuntimeError(problem)
-    registry_spec = importlib.util.spec_from_file_location('ghcr_probe', ROOT / 'scripts/ghcr-registry-probe.py')
-    registry_probe = importlib.util.module_from_spec(registry_spec)
-    registry_spec.loader.exec_module(registry_probe)
-    access = registry_probe.probe(username, password, images)
-    if not access.get('allEightImagesReadable'):
-        raise RuntimeError('Registry image preflight failed; no GPU allocation authorized')
+    username, password = verify_registry_access(images)
     print(json.dumps({'registryManifestsVerified': 8, 'instancesCreated': 0}), flush=True)
     fleet, models = shared.load_fleet(), shared.load_models()
     target = shared.s3lite.S3Target.from_r2_env()
@@ -1378,12 +1546,14 @@ def run(args):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command', choices=['preflight', 'up', 'status', 'stop', 'resume', 'down'])
+    p.add_argument('command', choices=['preflight', 'up', 'status', 'stop', 'resume', 'down', 'replace', 'sync'])
     p.add_argument('--plan', type=Path, default=ROOT / 'vast-plan.json')
     p.add_argument('--images', type=Path)
     p.add_argument('--state-dir', type=Path, default=Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')))
     p.add_argument('--yes', action='store_true')
-    p.add_argument('--role', action='append', help='down/stop/resume: only this role (repeatable)')
+    p.add_argument('--role', action='append', help='down/stop/resume: only this role (repeatable); replace: exactly one')
+    p.add_argument('--transfer-inventory', type=Path, help='replace: observed weight sizes (vast-transfer-inventory.py)')
+    p.add_argument('--image-sizes', type=Path, default=ROOT / 'deploy/vast/image-sizes.json')
     args = p.parse_args()
     try:
         return run(args)

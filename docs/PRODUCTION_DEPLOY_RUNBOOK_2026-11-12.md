@@ -15,7 +15,7 @@ Benötigte GitHub-Actions-Secrets: `HETZNER_PRODUCTION_TOKEN`, `AUDIO_PROD_SSH_K
 `VAST_API_KEY` dient nur den Runner-Schritten (z. B. Cleanup) und dem
 Lifecycle-Worker/Teardown; er wird **nie** in die `.env` des App-Servers geschrieben
 (Betreiber 2026-12-16). Worker und App teilen zusätzlich `AI_FLEET_WORKER_SECRET`
-(nur für `POST /api/ai/fleet/worker-report`; fehlt es, bleibt „AI on“ gesperrt).
+(nur für `POST /api/ai/fleet/worker-report` und `/pod-endpoints`; fehlt es, bleibt „AI on“ gesperrt).
 Werte gehören ausschließlich in die privaten Bindings. Der gepackte Provider-Block
 enthält die bestehenden Produktionsbindungen für R2, Supabase und Studio-Zugang.
 Quellcode-Download und GHCR-Package-Lesezugang besitzen getrennte Berechtigungen;
