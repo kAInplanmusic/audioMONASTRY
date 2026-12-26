@@ -12,3 +12,37 @@ python3 scripts/cold-start-report.py <state-dir>/cold-start-report.json
 ```
 
 Betrieb und Freigabegates stehen im [Fleet-Runbook](FLEET_RUNBOOK.md).
+
+## 2026-12-26: Miete 2, Lauf 51979757166, alle 8 Rollen
+
+Summe Mietzeit 14.2 min, gebucht 5.56 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| audio-brain | 2.94 | RTX 3090 |  | Zweit-Host |
+| brain | 10.05 | RTX PRO 5000 | 1864.4 | Erst-Host |
+| ears | 6.23 | RTX A6000 | 2356.0 | Erst-Host |
+| music | 13.47 | A100 PCIE |  | Zweit-Host |
+| song | 4.21 | RTX A6000 | 835.5 | Erst-Host |
+| studio | 5.67 | A100 PCIE |  | Zweit-Host |
+| vis | 3.91 | RTX A6000 | 1316.5 | Erst-Host |
+| voice | 8.86 | A40 | 8620.6 | Erst-Host |
+
+Direkt am Pod 22/22, ueber die App 18/26. Die App-Fehler kamen vom Router (falscher Pod geprueft), seither behoben.
+
+## 2026-12-26: Miete 3, Lauf 51982606349, 6 von 8 Rollen
+
+Summe Mietzeit 17.9 min, gebucht 5.87 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| audio-brain | 15.67 | RTX 3090 | 853.9 | Erst-Host |
+| brain | 6.88 | RTX PRO 5000 | 1917.2 | Erst-Host |
+| ears | 3.65 | RTX A6000 | 2181.2 | Erst-Host |
+| music | 13.01 | A100 PCIE | 1964.6 | Erst-Host |
+| song | nicht bereit | RTX 5000Ada | 661.7 | - |
+| studio | 6.8 | A100 SXM4 | 782.6 | Erst-Host |
+| vis | nicht bereit | RTX 4090 | 855.4 | - |
+| voice | 10.8 | A40 | 8620.6 | Erst-Host |
+
+Direkt am Pod 19/19, ueber die App 20/23. song: Host ohne DNS, vis: Image-Download abgebrochen; beide Hosts gesperrt.

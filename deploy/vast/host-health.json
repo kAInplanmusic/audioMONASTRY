@@ -56,6 +56,13 @@
       "reason": "image-pull-registry-connection-failed",
       "sourceRun": 51982606349,
       "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 153415,
+      "role": "audio-brain",
+      "reason": "image-pull-13-minutes",
+      "sourceRun": 51982606349,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
     }
   ]
 }
