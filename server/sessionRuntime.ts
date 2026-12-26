@@ -76,7 +76,7 @@ export interface RedisLikeClient {
 
 export interface SessionRuntime {
   readonly delegations: PluginDelegationAuthority;
-  /** Paket H: Undo/Redo-Verlauf je Plugin (flüchtig, nicht persistiert). */
+  /** Paket H: Undo/Redo-Verlauf je Plugin (gekürzt mit der Session gesichert). */
   readonly undoHistory: PluginUndoHistory;
   /** J4: Capture-Automation-Ring je Plugin (flüchtig, nicht persistiert). */
   readonly captureAutomation: ParameterCaptureStore;
@@ -235,8 +235,17 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
 
   let snapshotStore = createSnapshotStore(createMemoryKeyValueStore());
 
+  const serializeState = (): SerializedAuthoritativeSession => ({ ...session.serialize(), pluginUndo: undoHistory.serialize() });
+  /** Wiederherstellung: Zustand und Undo-Verlauf; Delegationen und Capture-Ring beginnen leer. */
+  const restoreState = (state: SerializedAuthoritativeSession): void => {
+    delegations.clear(); captureAutomation.clear();
+    const next = AuthoritativeSession.restore(state, { lockTtlMs });
+    undoHistory.restore(state.pluginUndo, (pluginId) => next.getPluginSettings(pluginId)?.settings ?? null);
+    replaceSession(next);
+  };
+
   const persistSnapshotNow = (): void => {
-    const serialized = session.serialize();
+    const serialized = serializeState();
     void snapshotStore.write(serialized, serialized.revision)
       .then(() => snapshotStore.prune())
       .catch((err) => console.warn('[snapshot] persistieren fehlgeschlagen:', (err as Error).message));
@@ -258,7 +267,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
       if (saveTimer) return;
       saveTimer = setTimeout(() => {
         saveTimer = null;
-        void persistence.save(session.serialize()).catch(() => { /* best effort */ });
+        void persistence.save(serializeState()).catch(() => { /* best effort */ });
         // P1-2: Snapshot gleich mitziehen (debounced, kein Extra-Timer noetig).
         persistSnapshotNow();
       }, 250);
@@ -401,7 +410,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         },
       };
       const restoredState = await redisPersistence.load();
-      if (restoredState) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(AuthoritativeSession.restore(restoredState, { lockTtlMs })); }
+      if (restoredState) restoreState(restoredState);
       persistence = redisPersistence;
       // PERSIST-P1-003: Snapshots ueberleben den Prozess-Neustart, weil der
       // Store jetzt auf Redis schreibt (vorher nur In-Memory).
@@ -412,8 +421,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
         // fehlt, den neuesten GUELTIGEN Snapshot wiederherstellen.
         const snapshot = await snapshotStore.restore('latest');
         if (snapshot?.payload) {
-          delegations.clear(); undoHistory.clear(); captureAutomation.clear();
-          replaceSession(AuthoritativeSession.restore(snapshot.payload, { lockTtlMs }));
+          restoreState(snapshot.payload);
           snapshotRestored = true;
           log(`Session aus Snapshot wiederhergestellt (id=${snapshot.id}, rev=${session.revision}).`);
         }
@@ -422,21 +430,21 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     },
     async restoreFromPersistence(next) {
       const state = await next.load().catch(() => null);
-      if (state) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(AuthoritativeSession.restore(state, { lockTtlMs })); }
+      if (state) restoreState(state);
       persistence = next;
       return { restored: Boolean(state) };
     },
     async flush() {
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
       try {
-        await persistence.save(session.serialize());
+        await persistence.save(serializeState());
       } catch (err) {
         log(`[session] Speichern beim Herunterfahren fehlgeschlagen: ${(err as Error).message}`);
       }
     },
     async checkpoint() {
       if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-      const serialized = session.serialize();
+      const serialized = serializeState();
       // 1. aktive Persistenz (Redis bzw. Datei-Rückfall) – Fehler werfen.
       await persistence.save(serialized);
       // 2. Snapshot mit Prüfsumme + Retention.

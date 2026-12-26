@@ -127,3 +127,44 @@ describe('ARCH-P2-002 · Session-Laufzeit', () => {
     expect(runtime.session.revision).toBe(0);
   });
 });
+
+describe('6b · Neustart', () => {
+  async function restarted(prepare: (runtime: ReturnType<typeof createSessionRuntime>) => void) {
+    const before = createSessionRuntime();
+    prepare(before);
+    await before.flush();
+    const after = createSessionRuntime();
+    expect((await after.restoreFromPersistence(before.getPersistence())).restored).toBe(true);
+    return after;
+  }
+
+  it('lässt kein Plugin ohne gültige Delegation KI-gesteuert zurück', async () => {
+    const after = await restarted((runtime) => {
+      runtime.session.acquireLock('eq', 'dj');
+      runtime.delegations.start('eq', 'dj');
+      expect(runtime.session.snapshot().modules.eq.state).toBe('AUTO_AI');
+    });
+    expect(after.delegations.all()).toEqual([]);
+    expect(after.session.snapshot().modules.eq.state).toBe('OFF');
+  });
+
+  it('behält den Undo-Verlauf zusammen mit den Einstellungen', async () => {
+    const after = await restarted((runtime) => {
+      runtime.session.acquireLock('eq', 'dj');
+      for (const v of [1, 2]) {
+        const old = runtime.session.getPluginSettings('eq')?.settings ?? null;
+        runtime.session.setPluginSettings('eq', 'dj', { v });
+        runtime.undoHistory.record('eq', old, { v }, 'dj', v * 10_000);
+      }
+    });
+    expect(after.undoHistory.peekUndo('eq')?.before).toEqual({ v: 1 });
+    expect(after.undoHistory.summary('eq').undoCount).toBe(2);
+  });
+
+  it('gibt den Mixer beim ersten Beitritt weiter, wenn der alte Halter nicht mehr da ist', async () => {
+    const after = await restarted((runtime) => { runtime.session.acquireLock('mixer', 'weg'); });
+    expect(after.session.lockOwner('mixer')).toBe('weg');
+    expect(await after.ensureLockHolder('mixer', ['neu'])).toBe('neu');
+    expect(after.session.lockOwner('mixer')).toBe('neu');
+  });
+});

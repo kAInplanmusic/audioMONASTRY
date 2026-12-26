@@ -621,6 +621,8 @@ class WebRTCManager {
     this.socket.on('clock-pong', (data: any) => this.clockPongListeners.forEach((l) => l(data)));
     this.socket.on('monitor-signal', (signal: PrivateMonitorSignal) => { this.monitorSignalListeners.forEach(listener => listener(signal)); });
     this.socket.on('plugin-lock', (data: any) => this.pluginLockListeners.forEach((l) => l(data)));
+    // Ein zweites Gerät will diese Main-Ausgangsadresse: Lebenszeichen, sonst gibt der Server sie frei.
+    this.socket.on('output-probe', (ack?: () => void) => { ack?.(); });
     this.socket.on('output-busy', () => this.outputBusyListeners.forEach((l) => l()));
     this.socket.on('worklet-watchdog', (data: unknown) => this.workletWatchdogListeners.forEach((l) => l(data)));
     this.socket.on('worklet-watchdog-reset', (data: unknown) => this.workletWatchdogResetListeners.forEach((l) => l(data)));

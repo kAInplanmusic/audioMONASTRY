@@ -129,6 +129,11 @@ export interface AuthoritativeSessionSnapshot {
   pluginSettings: Record<string, PluginSettingsEntry>;
 }
 
+/** JSON-Reviver: Schlüssel, die beim späteren Zusammenführen den Prototyp treffen könnten, gehören in keinen Plugin-Stand. */
+function dropPrototypeKeys(key: string, value: unknown): unknown {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype' ? undefined : value;
+}
+
 export interface SerializedAuthoritativeSession {
   version: 1;
   revision: number;
@@ -140,6 +145,8 @@ export interface SerializedAuthoritativeSession {
   pluginSettings?: Array<[string, PluginSettingsEntry]>;
   /** Ab 2026-10-06 (Studio-Speicher statt Browser-Speicher). */
   studioStore?: Array<[string, StudioStoreEntry]>;
+  /** Undo/Redo-Verlauf je Plugin; schreibt und liest die Session-Laufzeit (`server/pluginUndoHistory.ts`). */
+  pluginUndo?: unknown;
 }
 
 export interface AuthoritativeSessionOptions {
@@ -419,7 +426,11 @@ export class AuthoritativeSession {
     if (this.locks.ownerOf(pluginId, now) !== userId && !authorizeDelegation?.()) return { ok: false, reason: 'not-owner' };
     let json: string;
     try {
-      json = JSON.stringify(settings);
+      // NaN/Infinity würden als `null` gespeichert: ablehnen statt still verfälschen.
+      json = JSON.stringify(settings, (_key, value: unknown) => {
+        if (typeof value === 'number' && !Number.isFinite(value)) throw new TypeError('non-finite number');
+        return value;
+      });
     } catch {
       return { ok: false, reason: 'invalid' };
     }
@@ -432,7 +443,7 @@ export class AuthoritativeSession {
       return { ok: false, reason: 'stale' };
     }
     this.revisionCounter += 1;
-    const parsed = JSON.parse(json) as Record<string, unknown>;
+    const parsed = JSON.parse(json, dropPrototypeKeys) as Record<string, unknown>;
     // SP-P2-03: spatialMONK-Raumrevision vergibt der Server (monoton, = Session-Revision).
     if (pluginId === 'spatial' && parsed.room && typeof parsed.room === 'object' && !Array.isArray(parsed.room)) {
       (parsed.room as Record<string, unknown>).revision = this.revisionCounter;
@@ -531,7 +542,9 @@ export class AuthoritativeSession {
     for (const [pluginId, moduleState] of Array.isArray(data.modules) ? data.modules : []) {
       if (typeof pluginId === 'string' && moduleState && typeof moduleState.state === 'string') {
         session.modules.set(pluginId, {
-          state: moduleState.state,
+          // KI-Delegationen überleben keinen Neustart (AGENTS.md, Runde 5): ohne gültige Generation
+          // darf kein Plugin weiter als KI-gesteuert gelten – wie beim Widerruf wird es ausgeschaltet.
+          state: moduleState.state === 'AUTO_AI' ? 'OFF' : moduleState.state,
           revision: Number.isFinite(moduleState.revision) ? moduleState.revision : 0,
           updatedBy: typeof moduleState.updatedBy === 'string' ? moduleState.updatedBy : '',
         });

@@ -561,6 +561,30 @@ export interface PluginLockStoreFromEnvOptions {
   createClient?: (url: string) => Promise<LockRedisClient>;
 }
 
+/** Mehrere App-Instanzen ohne gemeinsamen Lock-Speicher: der Start muss abbrechen. */
+export class SharedLockStoreRequiredError extends Error {
+  constructor(instances: number) {
+    super(`APP_INSTANCES=${instances} braucht einen erreichbaren Redis (REDIS_URL): sonst vergibt jede Instanz denselben Plugin-Lock.`);
+    this.name = 'SharedLockStoreRequiredError';
+  }
+}
+
+/**
+ * Fail-closed bei Mehrinstanzbetrieb: mit `APP_INSTANCES` > 1 gibt es statt des
+ * stillen Rückfalls auf Memory einen `SharedLockStoreRequiredError`.
+ */
+export async function createPluginLockStoreFromEnv(
+  options: PluginLockStoreFromEnvOptions = {},
+): Promise<PluginLockStoreHandle> {
+  const instances = Math.floor(Number((options.env ?? process.env).APP_INSTANCES ?? 1));
+  const handle = await openPluginLockStore(options);
+  if (instances > 1 && handle.store.kind !== 'redis') {
+    await handle.close();
+    throw new SharedLockStoreRequiredError(instances);
+  }
+  return handle;
+}
+
 /**
  * Default (kein `REDIS_URL`): reiner Memory-Store - der Betrieb ist exakt wie
  * vor diesem Ticket, inklusive der Session als autoritativem Lock-Halter.
@@ -569,8 +593,8 @@ export interface PluginLockStoreFromEnvOptions {
  * Session-Persistenz mitbenutzt. Schlaegt Verbindung/Ping fehl, gibt es eine
  * Warnzeile und Memory - nie einen Startabbruch.
  */
-export async function createPluginLockStoreFromEnv(
-  options: PluginLockStoreFromEnvOptions = {},
+async function openPluginLockStore(
+  options: PluginLockStoreFromEnvOptions,
 ): Promise<PluginLockStoreHandle> {
   const env = options.env ?? process.env;
   const log = options.log ?? ((message: string) => console.log(message));

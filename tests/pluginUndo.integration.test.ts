@@ -87,6 +87,28 @@ describe('Paket H — Undo/Redo je Plugin über Socket.IO', () => {
     }
   }
 
+  it('Main-Ausgang: ein lebendiger Halter bleibt, ein verstummter gibt die Adresse an das Ersatzgerät ab', async () => {
+    const outputs = () => [...hub.io.sockets.sockets.values()].filter((s: any) => s.data?.sessionMode === 'master-out').map((s: any) => s.data.sessionUserId);
+    const apply = async (userId: string) => {
+      const socket = ioClient(baseUrl, { path: '/webrtc-signaling', transports: ['websocket'], reconnection: false, forceNew: true });
+      clients.push(socket);
+      let busy = false;
+      socket.on('output-busy', () => { busy = true; });
+      await waitFor(() => socket.connected);
+      socket.emit('join-session', { userId, mode: 'master-out' });
+      await waitFor(() => busy || outputs().includes(userId), 6_000);
+      return busy;
+    };
+    const pa = await join('pa', 'master-out');
+    pa.on('output-probe', (ack: () => void) => ack());
+    expect(await apply('zweites')).toBe(true);
+    expect(outputs()).toEqual(['pa']);
+    pa.off('output-probe');
+    expect(await apply('ersatz')).toBe(false);
+    expect(outputs()).toEqual(['ersatz']);
+    expect(pa.connected).toBe(false);
+  }, 20_000);
+
   it('Undo an Plugin A ändert B–D nicht und erreicht alle vier Nutzer', async () => {
     const users = ['u1', 'u2', 'u3', 'u4'];
     const plugins = ['effect', 'eq', 'dsp', 'drop'];

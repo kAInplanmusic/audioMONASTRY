@@ -38,7 +38,7 @@ export interface StudioLoginDeps {
   signSession: (opts: { ttlS: number; sub: string }) => Promise<string | null>;
   /** Anmeldung abgeschaltet (Dev-/Test-Modus ohne Token oder fehlender Token). */
   disabled: boolean;
-  /** Secure-Flag am Cookie (Produktion hinter TLS). */
+  /** Secure-Flag am Cookie (Produktion hinter TLS). Ohne: nur lokale Entwicklung, dort nie über ein fremdes Netz anmelden. */
   secureCookie: boolean;
   ttlS?: number;
   now?: () => number;
@@ -119,6 +119,22 @@ ${opts.legalLinks === false ? '' : '<footer><a href="/impressum">Impressum</a> �
 </main></body></html>`;
 }
 
+/**
+ * Login-CSRF: eine fremde Seite darf den Browser nicht unbemerkt an diesem Studio anmelden.
+ * `Sec-Fetch-Site` setzt der Browser selbst; ältere Browser schicken nur `Origin`.
+ */
+function isCrossSiteForm(req: Request): boolean {
+  const site = req.get('sec-fetch-site');
+  if (site) return site !== 'same-origin' && site !== 'none';
+  const origin = req.get('origin');
+  if (!origin || origin === 'null') return false;
+  try {
+    return new URL(origin).hostname !== req.hostname;
+  } catch {
+    return true;
+  }
+}
+
 function cookieHeader(value: string, maxAgeS: number, secure: boolean): string {
   return `studio=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeS}${secure ? '; Secure' : ''}`;
 }
@@ -176,6 +192,10 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
       return;
     }
     const name = cleanStudioName(req.body?.name);
+    if (isCrossSiteForm(req)) {
+      sendPage(res, 403, next, name, 'Bitte direkt auf dieser Seite anmelden.');
+      return;
+    }
     const ip = String(req.ip ?? req.socket?.remoteAddress ?? 'unknown');
     if (blocked(ip)) {
       res.setHeader('Retry-After', String(Math.ceil(FAILURE_WINDOW_MS / 1000)));

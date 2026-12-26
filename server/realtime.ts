@@ -48,7 +48,7 @@ import {
 } from "../shared/schemas";
 import { createRedisKeyValueStore } from '../src/core/persistence/redisKeyValueStore';
 import { attachRedisSocketAdapter, type SocketAdapterHandle } from './socketAdapter.ts';
-import { createPluginLockStoreFromEnv, type PluginLockStoreHandle } from './lockStore.ts';
+import { createPluginLockStoreFromEnv, SharedLockStoreRequiredError, type PluginLockStoreHandle } from './lockStore.ts';
 import { FileSessionPersistence, resolveSessionStateFile } from './fileSessionPersistence';
 import { normalizeEndpointMode, sanitizeEndpointReport, type EndpointReport } from '../src/core/session/sessionEndpoints';
 import type { SessionRuntime } from './sessionRuntime.ts';
@@ -207,6 +207,18 @@ export interface RealtimeHub {
    */
   close(): Promise<void>;
 }
+
+/** So lange darf ein belegter Main-Ausgang für seine Antwort brauchen, wenn ein zweites Gerät die Adresse will. */
+const OUTPUT_PROBE_TIMEOUT_MS = 3_000;
+
+const answersOutputProbe = async (holder: any): Promise<boolean> => {
+  try {
+    await holder.timeout(OUTPUT_PROBE_TIMEOUT_MS).emitWithAck('output-probe');
+    return true;
+  } catch {
+    return false;
+  }
+};
 
 export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps): Promise<RealtimeHub> {
   const sfuHealth = { enabled: process.env.ENABLE_SFU?.trim() === '1', ready: false, scope: 'local worker/router; WAN media reachability not attested' };
@@ -390,6 +402,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     try {
       lockStoreHandle = await createPluginLockStoreFromEnv({ log, warn });
     } catch (e) {
+      if (e instanceof SharedLockStoreRequiredError) throw e;
       // Darf den Socket-Aufbau nie verhindern: ohne Store bleiben die Locks
       // prozesslokal (wie vor diesem Ticket), aber sichtbar gemeldet.
       warn('[locks] Lock-Store nicht aufgebaut – Plugin-Locks bleiben prozesslokal:', (e as Error).message);
@@ -617,14 +630,25 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
 
         // Main-Ausgänge (Betreiber 2026-10-06): genau EINE Adresse für Ton und
         // EINE für Bild; die erste Verbindung hält sie, jede weitere wird
-        // abgewiesen (wie die 4-Nutzer-Grenze: vor Raum und Zustand).
+        // abgewiesen (wie die 4-Nutzer-Grenze: vor Raum und Zustand). Meldet
+        // sich der Halter nicht mehr (Gerät weg, Verbindung halb offen), wird
+        // er getrennt, damit das Ersatzgerät die Adresse sofort bekommt.
         if (isListenerMode(mode)) {
-          const taken = [...(io.sockets.adapter.rooms.get(room) ?? [])].some((sid) => {
-            if (sid === socket.id) return false;
-            const other = io.sockets.sockets.get(sid);
-            return !!other?.data?.sessionUserId && normalizeSessionMode(other.data.sessionMode) === mode;
-          });
-          if (taken) {
+          const outputHolder = (): any => [...(io.sockets.adapter.rooms.get(room) ?? [])]
+            .map((sid) => (sid === socket.id ? null : io.sockets.sockets.get(sid)))
+            .find((other) => !!other?.data?.sessionUserId && normalizeSessionMode(other.data.sessionMode) === mode);
+          const holder = outputHolder();
+          if (holder && !(await answersOutputProbe(holder))) {
+            addServerAudit(String(holder.data?.sessionUserId ?? ''), 'member', 'OUTPUT_HOLDER_LOST', true, mode);
+            holder.disconnect(true);
+          }
+          if (!socket.connected) return;
+          // Während der Rückfrage kann sich etwas geändert haben: neu prüfen.
+          if (!canJoinSessionSocket(socket.data)) {
+            socket.emit('session-join-denied', { roomId: SESSION_ROOM_ID, reason: 'already-joined' });
+            return;
+          }
+          if (outputHolder()) {
             addServerAudit(userId, 'member', 'OUTPUT_BUSY', false, mode);
             socket.emit('output-busy', { roomId: SESSION_ROOM_ID, mode });
             return;
@@ -1722,6 +1746,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       }
     }
   } catch (e) {
+    if (e instanceof SharedLockStoreRequiredError) throw e;
     warn('Socket.io signaling disabled:', (e as Error).message);
   }
 

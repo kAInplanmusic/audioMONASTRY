@@ -43,6 +43,26 @@ const form = (body: Record<string, string>) => ({
 });
 
 describe('studioLogin', () => {
+  it('nimmt keine Anmeldung von einer fremden Seite an (Login-CSRF)', async () => {
+    const app = await startApp();
+    const login = async (headers: Record<string, string>) => {
+      const init = form({ token: MASTER, name: 'Test' });
+      const res = await fetch(`${app.base}/login`, { ...init, headers: { ...init.headers, ...headers } });
+      return [res.status, Boolean(res.headers.get('set-cookie'))];
+    };
+    try {
+      expect(await login({ 'sec-fetch-site': 'cross-site' })).toEqual([403, false]);
+      expect(await login({ 'sec-fetch-site': 'same-site' })).toEqual([403, false]);
+      expect(await login({ origin: 'https://fremd.example' })).toEqual([403, false]);
+      expect(await login({ 'sec-fetch-site': 'same-origin' })).toEqual([303, true]);
+      expect(await login({ origin: app.base })).toEqual([303, true]);
+      expect(await login({ origin: 'null' })).toEqual([303, true]);
+      expect(await login({})).toEqual([303, true]);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('leitet Seitenaufrufe ohne Zugang auf /login um', async () => {
     const app = await startApp();
     try {

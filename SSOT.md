@@ -510,6 +510,7 @@ Quelle ist `model_manifest.json`; Runtime und Server lesen dieselben Felder (`sr
 | `SESSION_HOST_USER` | `SESSION_HOST_USER` | .env | empfohlen | erster Join | non-empty String | server.ts `roleForSessionUser` | nein |
 | `SESSION_ROLE` | `SESSION_ROLE` | .env | nein | `guest` | admin/producer/engineer/guest | server.ts `roleForSessionUser` | nein |
 | `REDIS_URL` | `REDIS_URL` | .env | nein | – | URL | server.ts (Socket-Adapter + Session-Persistenz) | **ja** |
+| `APP_INSTANCES` | `APP_INSTANCES` | .env | bei mehr als einer App-Instanz | `1` | Nummer | server/lockStore.ts (> 1 ohne erreichbaren Redis: Start bricht ab) | nein |
 | `SIGNALING_ALLOWED_ORIGINS` | `SIGNALING_ALLOWED_ORIGINS` | .env | nein | alle | CSV-URLs | server.ts (Origin-Check) | nein |
 | `SIGNALING_IDLE_TIMEOUT_MS` | `SIGNALING_IDLE_TIMEOUT_MS` | .env | nein | 300000 | Nummer | server.ts | nein |
 | `SIGNALING_SOCKET_SWEEP_MS` | `SIGNALING_SOCKET_SWEEP_MS` | .env | nein | 30000 | Nummer (min. 1000) | server/realtime.ts + server/socketLiveness.ts (F8: Sweep toter/idle Sockets) | nein |

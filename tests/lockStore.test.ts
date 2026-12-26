@@ -376,6 +376,22 @@ describe('P1-007 · Default ohne REDIS_URL ist Memory', () => {
     await expect(handle.close()).resolves.toBeUndefined();
   });
 
+  it('bricht bei mehreren App-Instanzen ohne erreichbaren Redis ab statt still auf Memory zu fallen', async () => {
+    const quiet = { log: vi.fn(), warn: vi.fn() };
+    await expect(createPluginLockStoreFromEnv({ env: { APP_INSTANCES: '2' }, ...quiet })).rejects.toThrow('REDIS_URL');
+    await expect(createPluginLockStoreFromEnv({
+      env: { APP_INSTANCES: '2', REDIS_URL: 'redis://127.0.0.1:6399' }, ...quiet,
+      createClient: async () => { throw new Error('ECONNREFUSED'); },
+    })).rejects.toThrow('APP_INSTANCES=2');
+    const shared = await createPluginLockStoreFromEnv({
+      env: { APP_INSTANCES: '2', REDIS_URL: 'redis://redis:6379' }, ...quiet, createClient: async () => fakeRedis(),
+    });
+    expect(shared.store.kind).toBe('redis');
+    for (const one of ['', '1', 'unsinn']) {
+      expect((await createPluginLockStoreFromEnv({ env: { APP_INSTANCES: one }, ...quiet })).store.kind).toBe('memory');
+    }
+  });
+
   it('akzeptiert nur redis:// und rediss://', async () => {
     expect(normalizeRedisUrl('redis://redis:6379')).toBe('redis://redis:6379');
     expect(normalizeRedisUrl(' rediss://redis:6379 ')).toBe('rediss://redis:6379');

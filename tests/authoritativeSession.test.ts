@@ -152,7 +152,7 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
   it('Memory-Persistenz: Serverneustart verliert keinen State', async () => {
     const persistence = new MemorySessionPersistence();
     const before = new AuthoritativeSession({ lockTtlMs: 60_000 });
-    before.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 1, pluginId: 'eq', state: 'AUTO_AI' }), T0);
+    before.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 1, pluginId: 'eq', state: 'PRO' }), T0);
     before.acquireLock('effect', 'u1', T0);
     await persistence.save(before.serialize(T0));
 
@@ -160,7 +160,7 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
     const loaded = await persistence.load();
     const after = AuthoritativeSession.restore(loaded!, { lockTtlMs: 60_000 });
     expect(after.revision).toBe(1);
-    expect(after.snapshot(T0).modules.eq?.state).toBe('AUTO_AI');
+    expect(after.snapshot(T0).modules.eq?.state).toBe('PRO');
     expect(after.lockOwner('effect', T0)).toBe('u1');
   });
 
@@ -270,5 +270,23 @@ describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit
     expect(stale).toEqual({ accepted: false, reason: 'stale-base-revision', revision: 1 });
     // Mit der zurueckgegebenen Revision geht es weiter.
     expect(s.applyEvent(ev({ id: 'h3', senderUserId: 'u2', pluginId: 'eq', baseRevision: stale.revision }), T0).accepted).toBe(true);
+  });
+});
+
+describe('6b · Plugin-Einstellungen: ungültige Zahlen und Prototyp-Schlüssel', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])('lehnt %s ab, auch verschachtelt, und behält den alten Stand', (bad) => {
+    const session = new AuthoritativeSession();
+    session.acquireLock('eq', 'u1');
+    session.setPluginSettings('eq', 'u1', { gain: 1 });
+    expect(session.setPluginSettings('eq', 'u1', { bands: [{ gain: bad }] })).toEqual({ ok: false, reason: 'invalid' });
+    expect(session.getPluginSettings('eq')?.settings).toEqual({ gain: 1 });
+  });
+
+  it('speichert __proto__, constructor und prototype nicht', () => {
+    const session = new AuthoritativeSession();
+    session.acquireLock('eq', 'u1');
+    const hostile = JSON.parse('{"gain":1,"__proto__":{"admin":true},"a":{"constructor":{"x":1},"prototype":2,"b":3}}');
+    expect(session.setPluginSettings('eq', 'u1', hostile).ok).toBe(true);
+    expect(JSON.stringify(session.getPluginSettings('eq')?.settings)).toBe('{"gain":1,"a":{"b":3}}');
   });
 });

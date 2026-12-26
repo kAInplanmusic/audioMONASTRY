@@ -1,8 +1,9 @@
 /**
- * Paket H: serverseitiger Undo/Redo-Verlauf je Plugin (flüchtig wie die übrige
- * Session-Laufzeit). Einträge entstehen aus den angenommenen Plugin-Settings
- * (vorher/nachher). Der Verlauf hängt am Plugin, nicht am Nutzer: ein
- * Halterwechsel behält ihn. Wer undo/redo darf, prüft der Aufrufer (Halter
+ * Paket H: serverseitiger Undo/Redo-Verlauf je Plugin. Er wird gekürzt mit der
+ * Session gesichert und überlebt einen Neustart. Einträge entstehen aus den
+ * angenommenen Plugin-Settings (vorher/nachher). Der Verlauf hängt am Plugin,
+ * nicht am Nutzer: ein Halterwechsel behält ihn, der neue Halter kann also auch
+ * Schritte des vorigen zurücknehmen (gewollt, mit Redo umkehrbar). Wer undo/redo darf, prüft der Aufrufer (Halter
  * oder gültige Delegation, wie beim Settings-Schreiben).
  */
 
@@ -28,15 +29,30 @@ export interface PluginUndoSummary {
   redoLabel: string | null;
 }
 
-const PLUGIN_UNDO_MAX_DEPTH = 100;
+export const PLUGIN_UNDO_MAX_DEPTH = 100;
 /** Schreibvorgänge desselben Nutzers innerhalb dieses Fensters = ein Schritt. */
-const PLUGIN_UNDO_COALESCE_MS = 600;
+export const PLUGIN_UNDO_COALESCE_MS = 600;
 /** H4: eine Geste ohne Ende (Abbruch, Verbindungsverlust) verfällt nach dieser Zeit ohne Schreibvorgang. */
 export const PLUGIN_UNDO_GESTURE_IDLE_MS = 30_000;
 
+/** Gesicherter Verlauf je Plugin: höchstens so viele Zeichen JSON, die neuesten Schritte zuerst. */
+export const PLUGIN_UNDO_PERSIST_CHARS = 20_000;
+
 interface PluginHistory { past: PluginUndoStep[]; future: PluginUndoStep[] }
 
+type SerializedPluginUndo = Array<[string, PluginHistory]>;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const isStep = (v: unknown): v is PluginUndoStep => isRecord(v) && isRecord(v.before) && isRecord(v.after)
+  && typeof v.userId === 'string' && (v.kind === 'user' || v.kind === 'ai-delegation') && typeof v.label === 'string';
+
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** Der Server zählt `room.revision` (spatialMONK) bei jedem Schreiben hoch, auch beim Undo. */
+const sameState = (a: unknown, b: unknown): boolean => {
+  const text = (v: unknown): string => JSON.stringify(v, (key, value: unknown) => (key === 'revision' ? undefined : value));
+  return text(a) === text(b);
+};
 
 function changedKeysLabel(before: Record<string, unknown>, after: Record<string, unknown>): string {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
@@ -85,7 +101,7 @@ export class PluginUndoHistory {
     const g = this.gestures.get(pluginId);
     if (!g) return false;
     if (g.userId !== userId || now - g.lastAt > PLUGIN_UNDO_GESTURE_IDLE_MS) {
-      if (now - g.lastAt > PLUGIN_UNDO_GESTURE_IDLE_MS) this.gestures.delete(pluginId);
+      if (now - g.lastAt > PLUGIN_UNDO_GESTURE_IDLE_MS) { this.gestures.delete(pluginId); this.seal(pluginId); }
       return false;
     }
     g.lastAt = now;
@@ -156,7 +172,7 @@ export class PluginUndoHistory {
   /** Verhindert, dass der nächste Schreibvorgang mit dem letzten Schritt verschmilzt. */
   seal(pluginId: string): void {
     const last = this.peekUndo(pluginId);
-    if (last) last.updatedAt = Number.NEGATIVE_INFINITY;
+    if (last) { last.gesture = false; last.updatedAt = Number.NEGATIVE_INFINITY; }
   }
 
   summary(pluginId: string): PluginUndoSummary {
@@ -172,6 +188,48 @@ export class PluginUndoHistory {
 
   all(): PluginUndoSummary[] {
     return [...this.histories.keys()].map((id) => this.summary(id));
+  }
+
+  /** JSON-sicherer, gekürzter Verlauf für die Session-Sicherung. */
+  serialize(maxChars = PLUGIN_UNDO_PERSIST_CHARS): SerializedPluginUndo {
+    const out: SerializedPluginUndo = [];
+    for (const [pluginId, h] of this.histories) {
+      let left = maxChars;
+      const newest = (steps: PluginUndoStep[], reserve: number): PluginUndoStep[] => {
+        const kept: PluginUndoStep[] = [];
+        for (let i = steps.length - 1; i >= 0; i -= 1) {
+          const size = JSON.stringify(steps[i]).length;
+          if (left - size < reserve) break;
+          left -= size;
+          kept.unshift(steps[i]);
+        }
+        return kept;
+      };
+      // Redo höchstens die Hälfte, damit Undo immer Platz hat.
+      const future = newest(h.future, maxChars / 2);
+      const past = newest(h.past, 0);
+      if (past.length || future.length) out.push([pluginId, { past, future }]);
+    }
+    return out;
+  }
+
+  /**
+   * Ersetzt den Verlauf durch einen gesicherten. `current` liefert den wiederhergestellten
+   * Plugin-Stand: passt er nicht zum Verlauf, wird der Verlauf verworfen. Alle Schritte sind
+   * versiegelt, offene Gesten gibt es nach einem Neustart nicht.
+   */
+  restore(data: unknown, current: (pluginId: string) => Record<string, unknown> | null): void {
+    this.clear();
+    for (const entry of Array.isArray(data) ? data : []) {
+      const [pluginId, saved] = Array.isArray(entry) ? entry as [unknown, { past?: unknown; future?: unknown } | null] : [null, null];
+      if (typeof pluginId !== 'string' || !pluginId || !saved) continue;
+      const steps = (raw: unknown): PluginUndoStep[] => (Array.isArray(raw) ? raw : []).filter(isStep).slice(-this.maxDepth)
+        .map((s) => ({ ...s, gesture: false, updatedAt: Number.NEGATIVE_INFINITY }));
+      const past = steps(saved.past);
+      const future = steps(saved.future);
+      const expected = past.at(-1)?.after ?? future.at(-1)?.before;
+      if (expected && sameState(expected, current(pluginId))) this.histories.set(pluginId, { past, future });
+    }
   }
 
   clear(): void { this.histories.clear(); this.gestures.clear(); }
