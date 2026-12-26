@@ -149,6 +149,8 @@ describe('generateDropAudio (Einheit)', () => {
   it('Kein Audio (lokaler Text-Fallback) -> 503 POD_NOT_READY; Konfig-Fehler -> AI_NOT_CONFIGURED', async () => {
     const text = deps({ runTask: async () => ({ provider: 'local', text: 'x' }) });
     expect((await generateDropAudio(BODY, HOLDER, text.d)).body.code).toBe('POD_NOT_READY');
+    const gone = deps({ runTask: async () => { throw new AiProviderError('local', 'NO_PROVIDER', 'kein Provider für Task song', false); } });
+    expect((await generateDropAudio(BODY, HOLDER, gone.d)).body).toMatchObject({ code: 'POD_NOT_READY', retryable: true });
     const cfg = deps({ runTask: async () => { throw new AiProviderError('vast-music', 'POD_NOT_CONFIGURED', 'RP_POD_ID_MUSIC fehlt', false); } });
     const res = await generateDropAudio(BODY, HOLDER, cfg.d);
     expect(res.body).toMatchObject({ code: 'AI_NOT_CONFIGURED', retryable: false });

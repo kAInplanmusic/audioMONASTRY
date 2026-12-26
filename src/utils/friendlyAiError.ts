@@ -4,6 +4,7 @@ export function friendlyAiError(raw: string): string {
   if (/Preis für Pod|VAST_POD_EUR_PER_HOUR/.test(text)) return 'KI startet nicht: Für diese Rolle ist kein Stundenpreis hinterlegt.';
   if (/AI_MAX_AI_EUR_PER_HOUR|AI-Budget/.test(text)) return 'KI startet nicht: Das Stundenbudget wäre überschritten.';
   if (/VAST_POD_URL|VAST_|nicht konfiguriert|NO_PROVIDER/.test(text)) return 'KI-Server für diese Aufgabe ist nicht gestartet.';
+  if (/POD_UNAVAILABLE/.test(text)) return 'KI-Server für diese Aufgabe ist nicht erreichbar. Bitte gleich noch einmal versuchen.';
   if (/AI_DISABLED/.test(text)) return 'KI ist ausgeschaltet.';
   const status = /HTTP (\d{3})/.exec(text)?.[1];
   if (status === '401' || status === '403') return `KI-Dienst hat den Zugriff abgelehnt (${status}).`;

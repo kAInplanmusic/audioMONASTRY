@@ -145,6 +145,19 @@ describe('/api/ai/*-Routen (Integration)', () => {
     expect(body.summary?.evaluators).toBeGreaterThanOrEqual(1);
   });
 
+  it('fehlender Pod: orchestrate antwortet mit 503 POD_UNAVAILABLE statt mit einem Platzhalter', async () => {
+    const { getAiOperatingMode, setAiOperatingMode } = await import('../src/core/ai/aiGate');
+    const modeBefore = getAiOperatingMode();
+    setAiOperatingMode('on-no-visuals', { source: 'test' });
+    const res = await fetch(`${baseUrl}/api/ai/orchestrate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId: 'u1', task: 'stem.separate', model: 'demucs', input: { probe: 'pod-missing' } }),
+    }).finally(() => setAiOperatingMode(modeBefore, { source: 'test' }));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'POD_UNAVAILABLE', error: 'KI-Server für diese Aufgabe ist nicht erreichbar.' });
+  });
+
   it('INFRA-AI-007: MOS-Gate wechselt das TTS-Modell, wenn das angeforderte durchgefallen ist', async () => {
     // Drei VERSCHIEDENE Hörer, Score 1 → `qwen3-tts-17b` fällt durch das Gate.
     for (const hearer of ['h1', 'h2', 'h3']) {
@@ -156,11 +169,15 @@ describe('/api/ai/*-Routen (Integration)', () => {
       expect(rated.status).toBe(201);
     }
 
+    // Ohne Pod liefert nur die ausdrueckliche "AI simulation" ein Ergebnis.
+    const { getAiOperatingMode, setAiOperatingMode } = await import('../src/core/ai/aiGate');
+    const modeBefore = getAiOperatingMode();
+    setAiOperatingMode('pseudo-gpu', { source: 'test' });
     const res = await fetch(`${baseUrl}/api/ai/orchestrate`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ userId: 'u1', task: 'tts', model: 'qwen3-tts-17b', input: { text: 'Hallo' } }),
-    });
+    }).finally(() => setAiOperatingMode(modeBefore, { source: 'test' }));
 
     expect(res.status).toBe(200);
     const body = await res.json() as {

@@ -82,16 +82,13 @@ describe('AI-Failure-Suite', () => {
       .rejects.toThrow(/kein Provider für Task image.generate/);
   });
 
-  it('Vast-Pod-Modus ohne GPU: stem.separate endet sofort im markierten Pseudo-GPU-Fallback', async () => {
+  it('Vast-Pod-Modus ohne GPU: stem.separate meldet sofort einen klaren Fehler statt eines Platzhalters', async () => {
     // Seit gpu-provider=vast ist die Flotte im Pod-Modus; ohne erreichbare Pods
-    // uebernimmt der lokale Pseudo-GPU-Provider ("AI simulation"). Er liefert
-    // keinen Stem, sondern einen ausdruecklich markierten Platzhalter - kein
-    // Haenger, kein stiller Erfolg ohne Kennzeichnung.
+    // gibt es keinen lokalen Ersatz mehr (Betreiber 2026-12-26): der Auftrag
+    // endet sofort mit NO_PROVIDER - kein Haenger, kein Schein-Erfolg.
     const router = new ProviderRouter();
-    const { provider, result } = await router.run('stem.separate', 'demucs', { audioDataUri: 'data:audio/wav;base64,AA' });
-    expect(provider).toBe('local');
-    expect(result).toMatchObject({ provider: 'local', task: 'stem.separate' });
-    expect(String((result as { hint?: string }).hint)).toMatch(/Fallback/);
+    await expect(router.run('stem.separate', 'demucs', { audioDataUri: 'data:audio/wav;base64,AA' }))
+      .rejects.toMatchObject({ code: 'NO_PROVIDER' });
   });
 
   // -------------------------------------------------------------- GPU down

@@ -45,7 +45,7 @@ describe('Pseudo-GPU nur im Simulationsmodus', () => {
     const ids = new ProviderRouter().candidates('song').map((p) => p.id);
     expect(ids).not.toContain('pseudoGpu');
     expect(ids.some((id) => id.startsWith('vast-'))).toBe(true);
-    expect(ids.at(-1)).toBe('local');
+    expect(ids).not.toContain('local');
   });
 
   it('"AI simulation": Pseudo-GPU uebernimmt, Vast-Rollen sind aus', () => {

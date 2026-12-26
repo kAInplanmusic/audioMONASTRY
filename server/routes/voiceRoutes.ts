@@ -27,7 +27,9 @@ import type { AiTask } from '../../src/core/ai/orchestrator/types';
 import { MANIFEST_MODEL_IDS, manifestTimeoutMs, yue2MaxSemanticTokens } from '../../src/core/ai/orchestrator/manifestLimits';
 import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../../src/core/ai/outboundUrl';
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
-import { UpstreamError, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { isGpuTrafficAllowed } from '../../src/core/ai/aiGate';
+import { fleetMode } from '../../src/core/ai/orchestrator/podRouting';
+import { POD_UNAVAILABLE, UpstreamError, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
 
 // ===========================================================================
 // VoiceMONK / soundMONK / songMONK: serverseitige Proxy-Endpunkte
@@ -161,6 +163,13 @@ function roleTaskModel(task: AiTask): string | undefined {
   return task === 'song' && envTrim('AI_FLEET_MODE') === 'pods' ? 'yue2-3b' : ROLE_TASK_MODEL[task];
 }
 
+/** Flotte ist eingeschaltet, aber keine Rolle kann den Task bedienen. */
+function podMissing(task: AiTask): boolean {
+  return fleetMode() === 'pods' && isGpuTrafficAllowed() && !roleCanRun(task);
+}
+
+const podUnavailable = (task: AiTask) => new UpstreamError(POD_UNAVAILABLE, `kein Pod fuer ${task} erreichbar`);
+
 function roleCanRun(task: AiTask): boolean {
   if (!roleTaskModel(task)) return false;
   return aiOrchestrator.providers.candidates(task).some((p) => p.id !== 'local');
@@ -226,6 +235,7 @@ async function voiceTaskBuffer(
 ): Promise<Buffer> {
   const viaRole = allowRole ? await voiceRoleBuffer(task, roleInput) : null;
   if (viaRole) return viaRole;
+  if (!voiceRuntimeUrl() && podMissing(task)) throw podUnavailable(task);
   // YuE2 is the explicitly selected song generator. Never masquerade a different fallback as YuE2.
   if (task === 'song' && runtimeModel === 'yue2-3b' && envTrim('AI_FLEET_MODE') === 'pods') {
     throw new UpstreamError('NO_AUDIO', 'YuE2-3B nicht bereit', 'YuE2 GPU handler/weights not ready; no silent MusicGen substitution');
@@ -590,6 +600,7 @@ export function registerVoiceRoutes(app: Express): void {
     const modelChoice = resolveVoiceRuntimeModel('tts', model);
     if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
     if (!voiceRuntimeUrl() && !roleCanRun('tts')) {
+      if (podMissing('tts')) return sendUpstreamFailure(res, 'tts', podUnavailable('tts'));
       return res.status(503).json({ error: 'tts: keine Voice-Runtime konfiguriert', hint: NO_RUNTIME_HINT });
     }
     const runtimeModel = modelChoice.model;
@@ -631,6 +642,7 @@ export function registerVoiceRoutes(app: Express): void {
     const modelChoice = resolveVoiceRuntimeModel('sing', model);
     if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
     if (!voiceRuntimeUrl() && !roleCanRun('sing')) {
+      if (podMissing('sing')) return sendUpstreamFailure(res, 'sing', podUnavailable('sing'));
       return res.status(503).json({ error: 'sing: keine Voice-Runtime konfiguriert', hint: NO_RUNTIME_HINT });
     }
     const runtimeModel = modelChoice.model;
@@ -662,6 +674,7 @@ export function registerVoiceRoutes(app: Express): void {
     const modelChoice = resolveVoiceRuntimeModel('song', model);
     if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
     if (!voiceRuntimeUrl() && !roleCanRun('song')) {
+      if (podMissing('song')) return sendUpstreamFailure(res, 'song', podUnavailable('song'));
       return res.status(503).json({ error: 'song: keine Voice-Runtime konfiguriert', hint: NO_RUNTIME_HINT });
     }
     const runtimeModel = modelChoice.model;
@@ -710,6 +723,7 @@ export function registerVoiceRoutes(app: Express): void {
     }
 
     if (!voiceRuntimeUrl() && !roleCanRun('audio.generate')) {
+      if (podMissing('audio.generate')) return sendUpstreamFailure(res, 'soundMONK', podUnavailable('audio.generate'));
       return res.status(503).json({ error: 'soundMONK: keine AI-Runtime konfiguriert', hint: 'VOICE_AI_RUNTIME_URL (eigene Runtime) oder SONG_AI_ACE_STEP_URL setzen' });
     }
     try {
@@ -729,7 +743,7 @@ export function registerVoiceRoutes(app: Express): void {
     } catch (err) {
       // DA-2026-10-17-014: kein `detail` mehr an den Client; Grund im Log.
       console.warn('[sound] AI-Generierung fehlgeschlagen:', err instanceof Error ? err.message : err);
-      return sendUpstreamFailure(res, 'sound generation', err);
+      return sendUpstreamFailure(res, 'sound generation', !voiceRuntimeUrl() && podMissing('audio.generate') ? podUnavailable('audio.generate') : err);
     }
   });
 
@@ -814,6 +828,7 @@ export function registerVoiceRoutes(app: Express): void {
     }
 
     if (!aceStepBaseUrl() && !diffRhythmBaseUrl() && !voiceRuntimeUrl() && !roleCanRun('song')) {
+      if (podMissing('song')) return sendUpstreamFailure(res, 'songMONK', podUnavailable('song'));
       return res.status(503).json({ error: 'songMONK: kein Song-Backend konfiguriert', hint: `${NO_RUNTIME_HINT} oder SONG_AI_ACE_STEP_URL/SONG_AI_DIFF_RHYTHM_URL` });
     }
     // DA-2026-10-17-014: `lastError` bleibt im Log (oben), nicht in der Antwort.

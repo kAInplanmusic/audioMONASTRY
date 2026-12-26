@@ -10,8 +10,9 @@ import { assertGpuEndpointBudget } from '../../../config/aiInfrastructure';
 import { CircuitBreaker } from './circuitBreaker';
 import { GPU_ROLE_LIST, auditRoleEndpointIds } from './endpointRegistry';
 import { isPreemptionError } from './podJobQueue';
+import { fleetMode } from './podRouting';
 import { VastProvider } from './vastProvider';
-import { isPseudoGpuFallback } from '../aiGate';
+import { isGpuTrafficAllowed, isPseudoGpuFallback } from '../aiGate';
 import { describeMeasurement, SIMULATION_MODEL, simulationEngine, type MeasuredAudio } from '../simulation/simulationEngine';
 import { anyPodRoutedToSim, taskRoutedToSim } from './podRoleRouting';
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
@@ -27,6 +28,9 @@ class LocalProvider implements IAiProvider {
   }
 
   canRun(task: AiTask): boolean {
+    // Betreiber 2026-12-26: fehlt bei eingeschalteter KI ein Pod, kommt ein klarer
+    // Fehler (NO_PROVIDER) statt eines als erledigt gemeldeten Text-Platzhalters.
+    if (fleetMode() === 'pods' && isGpuTrafficAllowed()) return false;
     // Pseudogpuinstanz: Unterstuetzt alle CPU-faehigen Tasks
     // Visual-Tasks (image.generate, video.generate, video.abstract) benoetigen GPU
     const cpuOnlyTasks: AiTask[] = [

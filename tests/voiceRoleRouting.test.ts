@@ -133,6 +133,7 @@ describe('RT-AUDIT-P1-014-F2 · Rollen-Weg ohne VOICE_AI_RUNTIME_URL', () => {
     for (const path of ['/api/voice/tts', '/api/voice/sing', '/api/voice/song', '/api/sound/generate']) {
       const res = await postJson(path, { text: 'x', prompt: 'x' });
       expect(res.status, path).toBe(503);
+      expect(await res.json(), path).toMatchObject({ code: 'POD_UNAVAILABLE', error: 'KI-Server für diese Aufgabe ist nicht erreichbar.' });
     }
     expect(roleCalls).toHaveLength(0);
   });

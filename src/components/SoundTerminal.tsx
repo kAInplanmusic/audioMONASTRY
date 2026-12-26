@@ -6,6 +6,7 @@ import { controlBus } from '../core/events/ControlBus';
 import { APPLY_PATTERNS_EVENT } from '../core/audio/sequencerPatternApply';
 import { generateRhythmicPattern } from '../utils/aiRhythmGenerator';
 import { random } from '../utils/random';
+import { friendlyAiError } from '../utils/friendlyAiError';
 import { isPluginSettingsHolder, mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -138,6 +139,7 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
       } else {
         const sample = synthesizeSample(k, text);
         let usedAi = false;
+        let podError = false;
         try {
           // soundMONK Server-AI (audiomonastry-ai / MusicGen) zuerst, lokale Synthese als Fallback.
           const resp = await fetch('/api/sound/generate', {
@@ -155,11 +157,15 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
               sample.url = URL.createObjectURL(blob);
             }
             usedAi = true;
+          } else {
+            // Eingeschaltete KI ohne erreichbaren Pod: klarer Fehler statt lokaler Ersatzsynthese (Betreiber 2026-12-26).
+            podError = /POD_UNAVAILABLE/.test(await resp.text().catch(() => ''));
           }
         } catch {
           // Netzwerk-/Runtime-Fehler → lokale Synthese.
         }
 
+        if (podError) throw new Error(friendlyAiError('POD_UNAVAILABLE'));
         addSample(sample);
         preview(sample);
         pushLog(`✓ ${KIND_LABEL[k]} erzeugt → biblioMONK (${sample.name}${usedAi ? ', Server-AI' : ', lokal'})`);

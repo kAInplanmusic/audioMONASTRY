@@ -91,7 +91,7 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 D1 Image gebaut und Digest attestiert · D2 Gewichte in R2 mit SHA256 · D3 Start-Inferenz auf echter Vast-GPU · D4 `/ready` + `/models` auf Vast ok, alle Modelle geladen · D5 in der App verdrahtet und aufrufbar · D6 im gemeinsamen Lauf live erreichbar.
 Status: `PLANNED` → `BUILD_READY` (D1+D2) → `GPU_VERIFIED` (D3+D4) → `APP_CONNECTED` (D5) → `PRODUCTION_READY` (D6 + Produktionstest). Aktueller Stand je Rolle: `TODO.md`, Abschnitt 4.
 
-**Leitplanken der KI-Flotte** (aus `vasttodo.md` §7): keine neuen Modelle oder Rollen vor stabilem Betrieb; keine Modellwechsel oder Pin-Änderungen ohne dokumentierte Identität; kein Hugging-Face-Inference-Endpoint; CPU-Fallback zählt nie als GPU-Nachweis; keine Schlüssel in Chat oder Repo; TLS-Prüfung nie abschalten; keine Live-Läufe ohne ausdrückliche Betreiberfreigabe.
+**Leitplanken der KI-Flotte** (aus `vasttodo.md` §7): keine neuen Modelle oder Rollen vor stabilem Betrieb; keine Modellwechsel oder Pin-Änderungen ohne dokumentierte Identität; kein Hugging-Face-Inference-Endpoint; CPU-Fallback zählt nie als GPU-Nachweis; fehlt bei eingeschalteter KI ein Pod, meldet die App einen klaren Fehler (`POD_UNAVAILABLE`, HTTP 503) und nie einen Platzhalter als Erfolg (Betreiber 2026-12-26; Platzhalter nur in „AI simulation“); keine Schlüssel in Chat oder Repo; TLS-Prüfung nie abschalten; keine Live-Läufe ohne ausdrückliche Betreiberfreigabe.
 
 
 ---

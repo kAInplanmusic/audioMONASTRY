@@ -223,7 +223,7 @@ describe('Server API', () => {
     expect(res.status).toBe(400);
   });
 
-  it('POST /api/voice/tts ohne eigene Voice-Runtime → 503 mit Hinweis (RT-AUDIT-P1-014)', async () => {
+  it('POST /api/voice/tts ohne eigene Voice-Runtime → 503 mit klarem Fehler (RT-AUDIT-P1-014)', async () => {
     delete process.env.VOICE_AI_RUNTIME_URL;
     const res = await fetch(`${baseUrl}/api/voice/tts`, {
       method: 'POST',
@@ -232,7 +232,9 @@ describe('Server API', () => {
     });
     expect(res.status).toBe(503);
     const body = await res.json();
-    expect(body.hint).toMatch(/VOICE_AI_RUNTIME_URL/);
+    // Flotte im Pod-Modus ohne erreichbaren Pod: klarer Fehler (Betreiber 2026-12-26).
+    expect(body.code).toBe('POD_UNAVAILABLE');
+    expect(body.error).toMatch(/nicht erreichbar/);
   });
 
   it('POST /api/voice/tts: HF_API_KEY allein löst KEINEN Cloud-Aufruf aus', async () => {

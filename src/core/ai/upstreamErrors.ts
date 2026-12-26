@@ -29,6 +29,15 @@ export class UpstreamError extends Error {
   }
 }
 
+/** Kein Pod fuer diese Aufgabe erreichbar (nicht gestartet oder vom Health-Check herausgenommen). */
+export const POD_UNAVAILABLE = 'POD_UNAVAILABLE';
+export const POD_UNAVAILABLE_MESSAGE = 'KI-Server für diese Aufgabe ist nicht erreichbar.';
+
+export function isPodUnavailable(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  return code === POD_UNAVAILABLE || code === 'NO_PROVIDER';
+}
+
 let correlationSeq = 0;
 
 /** Kurze, nicht erratbare Correlation-ID fuer Client + Log. */
@@ -61,17 +70,18 @@ export interface UpstreamFailure {
  */
 export function upstreamFailure(label: string, err: unknown): UpstreamFailure {
   const correlationId = newCorrelationId();
-  const code = err instanceof UpstreamError ? err.code : 'UPSTREAM_FAILED';
+  const unavailable = isPodUnavailable(err);
+  const code = unavailable ? POD_UNAVAILABLE : err instanceof UpstreamError ? err.code : 'UPSTREAM_FAILED';
   const status = err instanceof UpstreamError && err.upstreamStatus ? ` status=${err.upstreamStatus}` : '';
   console.error(`[ai] ${label} fehlgeschlagen (${correlationId}) code=${code}${status}: ${logDetail(err)}`);
-  return { error: `${label} fehlgeschlagen`, code, correlationId };
+  return { error: unavailable ? POD_UNAVAILABLE_MESSAGE : `${label} fehlgeschlagen`, code, correlationId };
 }
 
 /**
- * Antwortet mit 502 und der generischen Nutzlast. Der `detail`-Block der alten
+ * Antwortet mit 502 (fehlender Pod: 503) und der generischen Nutzlast. Der `detail`-Block der alten
  * Routen entfaellt ersatzlos (DA-2026-10-17-014).
  */
 export function sendUpstreamFailure(res: Response, label: string, err: unknown): void {
   const payload = upstreamFailure(label, err);
-  res.status(502).json(payload);
+  res.status(payload.code === POD_UNAVAILABLE ? 503 : 502).json(payload);
 }
