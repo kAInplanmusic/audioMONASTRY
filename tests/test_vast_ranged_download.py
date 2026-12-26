@@ -83,8 +83,9 @@ class BandwidthFilterTests(unittest.TestCase):
         # Mieten 2026-12-26: unter 1000 Mbit/s riss der Download der groessten Image-Schicht regelmaessig ab.
         fleet = json.loads((ROOT / 'deploy/gpu/pod-fleet.json').read_text())
         required = {p['role']: p.get('minDownloadMbps') for p in fleet['pods'] + [fleet['visPod']]}
+        self.assertEqual(800, required.pop('studio'))            # nur A100: ab 1000 Mbit/s zu wenige Rechner
         self.assertEqual({1000}, set(required.values()))
-        self.assertEqual(8, len(required))
+        self.assertEqual(7, len(required))
         pod = next(p for p in fleet['pods'] if p['role'] == 'audio-brain')
         with patch.object(planner, 'memory_required', return_value=19):
             self.assertEqual({'gte': 1000.0}, planner.query(pod, {})['inet_down'])

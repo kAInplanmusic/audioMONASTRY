@@ -82,6 +82,8 @@ def memory_required(pod, models):
 
 
 MIN_UPLOAD_MBPS = 200.0
+# Rollen, deren Image auf Blackwell-Karten real gelaufen ist (Mieten 2026-12-26). Neue Rollen erst nach Nachweis.
+BLACKWELL_PROVEN_ROLES = frozenset({'brain', 'song'})
 
 
 def query(pod, models, region='global'):
@@ -174,8 +176,9 @@ def candidate(offer, pod, fleet, models):
     factor = fleet['budget']['usdToEur'] * fleet['budget']['taxMultiplier']
     if float(hourly) * factor > fleet['budget']['maxGpuGrossEurPerHour']:
         return None
-    # Existing Vis image lacks sm_120. Do not claim Blackwell portability yet.
-    if pod['role'] == 'vis' and ('Blackwell' in canonical or offer['gpu_name'] == 'RTX 5090'):
+    # Das Basis-Image (torch 2.8, CUDA 12.6) hat keine Kernel fuer Blackwell (sm_120): studio lud dort kein Modell.
+    if pod['role'] not in BLACKWELL_PROVEN_ROLES and ('Blackwell' in canonical or offer['gpu_name'].startswith('RTX 50')
+                                                     and not offer['gpu_name'].startswith('RTX 5000')):
         return None
     return {
         'offerId': offer['id'], 'machineId': offer['machine_id'],

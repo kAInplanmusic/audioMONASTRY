@@ -34,12 +34,15 @@ class VastPlanTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 vast.minimum_reliability()
 
-    def test_native_max_q_name_keeps_already_selected_96gb_studio_alternative(self):
-        offer = self.offer(gpu_name='RTX PRO 6000 Max-Q', gpu_ram=96 * 1024,
-                           cpu_ram=256 * 1024)
-        candidate = vast.candidate(offer, self.roles['studio'], self.fleet, self.models)
-        self.assertIsNotNone(candidate)
+    def test_blackwell_only_for_roles_whose_image_ran_there(self):
+        # Miete 6 (2026-12-26): studio konnte auf RTX PRO 6000 Max-Q kein Modell laden (torch ohne sm_120).
+        offer = self.offer(gpu_name='RTX PRO 6000 Max-Q', gpu_ram=96 * 1024, cpu_ram=256 * 1024)
+        for role in ('studio', 'ears', 'voice', 'music', 'audio-brain', 'vis'):
+            self.assertIsNone(vast.candidate(offer, self.roles[role], self.fleet, self.models), role)
+        candidate = vast.candidate(offer, self.roles['brain'], self.fleet, self.models)
         self.assertEqual('NVIDIA RTX PRO 6000 Blackwell Max-Q Workstation Edition', candidate['canonicalGpu'])
+        a100 = self.offer(gpu_name='A100 PCIE', gpu_ram=80 * 1024, cpu_ram=256 * 1024)
+        self.assertIsNotNone(vast.candidate(a100, self.roles['studio'], self.fleet, self.models))
 
     def test_resource_requirements_follow_current_model_manifest(self):
         # Exact totals from the complete runtime manifest, including each
