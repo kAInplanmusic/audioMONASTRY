@@ -63,6 +63,27 @@
       "reason": "image-pull-13-minutes",
       "sourceRun": 51982606349,
       "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 57960,
+      "role": "ears",
+      "reason": "model-load-never-finished-11-minutes",
+      "sourceRun": 51988344243,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 24739,
+      "role": "voice",
+      "reason": "image-8-minutes-then-weights-never-ready",
+      "sourceRun": 51988344243,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 153869,
+      "role": "song",
+      "reason": "upload-130-kbyte-per-second",
+      "sourceRun": 51988344243,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
     }
   ]
 }

@@ -59,6 +59,45 @@ describe('native Vast jobs preserve worker completion contracts', () => {
     await expect(new VastProvider('ears').runLong('audio.embed', 'clap-music', {})).rejects.toMatchObject({ code: 'MODEL_UNAVAILABLE', retryable: false });
   });
 
+  /** Antwort, die in Stuecken eintrifft; ohne `finish` bleibt sie mittendrin stehen. */
+  const trickle = (body: unknown, signal: AbortSignal, stepMs: number, finish = true) => {
+    const bytes = new TextEncoder().encode(JSON.stringify(body));
+    return new Response(new ReadableStream<Uint8Array>({
+      async start(controller) {
+        signal.addEventListener('abort', () => { try { controller.error(signal.reason); } catch { /* schon zu */ } }, { once: true });
+        const size = Math.ceil(bytes.length / 6);
+        for (let i = 0; i < (finish ? 6 : 2) && !signal.aborted; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, stepMs));
+          if (!signal.aborted) controller.enqueue(bytes.slice(i * size, (i + 1) * size));
+        }
+        if (finish && !signal.aborted) controller.close();
+      },
+    }));
+  };
+
+  it('keeps a slow but steady result download beyond the stall limit (rental 2026-12-26)', async () => {
+    vi.stubEnv('VAST_STALL_TIMEOUT_MS', '150');
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => (url.endsWith('/run')
+      ? response({ id: 'slow', status: 'IN_QUEUE' })
+      : trickle({ id: 'slow', status: 'COMPLETED', output }, init.signal as AbortSignal, 50)));
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new VastProvider('ears').runLong('audio.embed', 'clap-music', {})).resolves.toEqual(output);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up on a result download that stalls and fetches it again', async () => {
+    vi.stubEnv('VAST_STALL_TIMEOUT_MS', '100');
+    let polls = 0;
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/run')) return response({ id: 'stall', status: 'IN_QUEUE' });
+      polls += 1;
+      return trickle({ id: 'stall', status: 'COMPLETED', output }, init.signal as AbortSignal, 5, polls > 1);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(new VastProvider('ears').runLong('audio.embed', 'clap-music', {})).resolves.toEqual(output);
+    expect(polls).toBe(2);
+  });
+
   const dropped = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
 
   it('submits once more when the connection drops immediately (rental 2026-12-26)', async () => {

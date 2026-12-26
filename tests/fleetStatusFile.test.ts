@@ -43,8 +43,11 @@ describe('fleet-status.json', () => {
     }
   });
 
-  it('ehrlicher Ist-Stand: 8 BUILD_READY, 0 GPU_VERIFIED', () => {
+  it('ehrlicher Ist-Stand (Mieten 2026-12-26): alle 8 GPU_VERIFIED, 6 APP_CONNECTED, keine PRODUCTION_READY', () => {
+    const at = (stage: string) => status.roles.filter((r: { status: string }) => r.status === stage).map((r: { role: string }) => r.role).sort();
     expect(status.roles).toHaveLength(8);
-    expect(status.roles.every((r: { status: string }) => r.status === 'BUILD_READY')).toBe(true);
+    expect(at('GPU_VERIFIED')).toEqual(['song', 'voice']);
+    expect(at('APP_CONNECTED')).toHaveLength(6);
+    expect(at('PRODUCTION_READY')).toEqual([]);
   });
 });

@@ -159,30 +159,19 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
-Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte): **0 von 8 `GPU_VERIFIED` mit den aktuellen Images, 0 von 8 `PRODUCTION_READY`.** Alle acht sind `BUILD_READY`; vis ist zusätzlich nicht in der App verdrahtet. Belegter Stand je Rolle: `deploy/gpu/fleet-status.json` (bei jedem Phase-1-Ergebnis nachziehen; `tests/fleetStatusFile.test.ts`).
+Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten vom 2026-12-26: **8 von 8 `GPU_VERIFIED`, 6 von 8 `APP_CONNECTED`, 0 von 8 `PRODUCTION_READY`.** Belege je Rolle: `deploy/gpu/fleet-status.json`, Zeiten: `docs/COLD_START_LOG.md`. Funktionstest: `vast-http-fleet-qa.yml` mit `production_mode=functional`.
 
-### Phase 0 – Blocker und Ist-Aufnahme (ohne GPU-Kosten, wo möglich)
-- [ ] **[A] 0.3 Ist-Inventur read-only:** `scripts/gpu-lifecycle-preflight.py --check-r2`, `scripts/gpu-pods.py status`, `scripts/vast-fleet-plan.py --region global`. Akzeptanz: Datei mit aktuellen Angeboten, 0 Instanzen bestätigt.
-- [ ] **[B] 0.6 Messort festlegen:** Hetzner-Messserver (`scripts/measure-from-hetzner.py`, `pod_reach_probe.py`) oder GitHub Actions. Nie aus der Sandbox messen. Dort einmal einen einzelnen `audio-brain`-Pod per TLS erreichen (ca. 0,05 €, Obergrenze 0,10 €).
-- [ ] **[B] Zugangsdaten am Messort** (GHCR-Token klassisch mit `read:packages`, R2, Vast, Pod-Token); keine Schlüssel in Chat oder Repo. Pull-Nachweis der privaten GHCR-Images auf Vast steht aus.
-- [ ] **[A] Preflight grün:** Kosten ≤ Limit, Registry-Digests, Gewichts-Links; Abbruchregeln (30 min Höchstzeit, `down` bei jedem Fehler, Kostenobergrenze aus dem Preflight).
-- [ ] **[A] Images neu bauen und attestieren.** Neue Dateien im Image-Kontext (u. a. `visual-src/podScene.ts`, UniverSR-Entfernung). Keine Provisionierung ohne passende Attestierung.
-
-### Phase 1 – Einzelrollen auf echter Vast-GPU (staged)
-Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start-Inferenz, `/ready` + `/models` von außen messen, Zeiten in `docs/COLD_START_LOG.md`, danach `down` mit bestätigten 0 Instanzen. Akzeptanz: D3 + D4 mit Datum und Beleg.
-- [ ] **[A] 1. audio-brain** (+ Executor-Probe mit 50 echten Befehlen)
-- [ ] **[A] 2. song**
-- [ ] **[A] 3. ears** (SongFormer-Importe live bestätigen)
-- [ ] **[A] 4. vis** (NVENC-Host, ≥ 29 fps bei 1080p30)
-- [ ] **[A] 5. brain** (gcc, brotli, `max_num_seqs=1`; Kompilier- und OOM-Risiko)
-- [ ] **[A] 6. voice** (`OfflineModeIsEnabled`-Fix, MOSS-SFX/Inductor mit gcc, Qwen3-TTS-Lader)
-- [ ] **[A] 7. music** (Pull-Hänger; Hedge/Late-Hedge testen)
-- [ ] **[A] 8. studio** (SonicMaster-venv, Blackwell-sm_120-Prüfung, Host-Knappheit)
+### Phase 1 – Rest aus den Mieten vom 2026-12-26
+- [ ] **[A] song über die App live bestätigen:** Abholen großer Ergebnisse bricht seit 2026-12-26 nur noch bei Stillstand ab (`StallGuard`, `vastProvider.ts`); lokal getestet, nicht auf Vast.
+- [ ] **[A] voice: ACE-Step `complete` über die App live bestätigen** (Testfall schickt jetzt `tracks`).
+- [ ] **[A] Kaltstart ears/voice:** Hosts mit 300–500 Mbit/s luden in Miete 4 über 11 Minuten ohne Ergebnis. Zweit-Host ist im Funktionstest jetzt für alle Rollen an; entscheiden, ob `minDownloadMbps` auch für ears und voice gelten soll.
+- [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht.
+- [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** klassisches Token mit `read:packages` (in GitHub Actions vorhanden); keine Schlüssel in Chat oder Repo.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Health-Check, Router-Abnahme/-Wiederaufnahme und Ersatz-Anforderung per Alarm stehen (`podHealthMonitor.ts`); die Anforderung muss der Lifecycle-Worker (3.1) tatsächlich in eine Neumiete umsetzen (App-Server mietet nie selbst). Retry beim Start (2.2) live auf Vast bestätigen.
-- [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf** (Test-Gate): alle `/ready` + `/models` ok, echte Inferenz je Modell, Audio endlich und nicht leer, Zeiten und Kosten protokolliert, `down` bestätigt 0 Instanzen. Höchstens 28 min ab erster Buchung, unabhängiger Cleanup-Wächter.
+- [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf ohne Fehler:** 2026-12-26 waren einmal alle 8 Rollen gleichzeitig bereit (Miete 2, 13,5 min), aber noch kein Lauf war über Pod **und** App vollständig grün. Danach `down` mit bestätigten 0 Instanzen.
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
@@ -193,7 +182,6 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 
 - [ ] **[A] 3.2 Dynamische Endpunkte** statt fester `VAST_POD_URL_*`; Wiederverbindung nach Neustart; `vast-promote-runtime.py` und CA-Übernahme nutzen.
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
-- [ ] **[A/B] 3.4 vis verdrahten (I10) oder bewusst aus dem Start nehmen** und als Tier 2 führen. Heute ruft kein App-Code die Pod-Endpunkte `/visual/*` auf; ein nicht verdrahteter Dienst darf den gemeinsamen Start nie blockieren.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
 - [ ] **[A] 4.1 Tier-Strategie umsetzen** (Betreiber 2026-12-15): **Klärung 2026-12-16 (Betreiber): nach der Benutzung werden alle Instanzen komplett gelöscht (0 €, wenn die App nicht läuft). Nur während der Nutzung dürfen generierende Rollen gestoppt werden, und nur wenn sie schnell wieder abrufbar sind; sonst bleiben sie provisioniert.** generierende Rollen dürfen bei Bedarf nachgestartet werden; während die App im Standby läuft, auf Abruf starten statt dauerhaft mieten, wenn das günstiger ist – präzisiert 2026-12-16: alle Rollen bleiben provisioniert; eine generierende Rolle darf im Standby gestoppt gehalten werden, wenn sie aus dem gestoppten Zustand in höchstens 60 s (Ziel 30–60 s) bereit ist (in Phase 1 messen), sonst always-on. Regel `ON_DEMAND_MAX_READY_SECONDS = 60` (inklusiv) in `fleetTiering.ts`. Vorbereitet: `pods[].tiering` in `pod-fleet.json` (`startMode`, `measuredReadySeconds`, heute überall `null` → always-on) und Regel `fleetTiering.ts`. Offen: Bereitzeiten aus Phase 1 eintragen und die Entscheidung im Lifecycle-Worker (3.1) tatsächlich anwenden.
@@ -204,9 +192,9 @@ Je Rolle mieten (`VAST_ONLY_ROLES=<rolle>`), Image ziehen, Gewichte laden, Start
 - [ ] **[A] 4.8 Belegung je Plugin prüfen:** bis zu vier Nutzer gleichzeitig, jeder mit einem anderen Plugin samt Modell; Ausnahme aiMONK.
 
 ### Phase V – Visuals (vis), parallel
-- [ ] **[A] V1 Messung am gebauten vis-Image:** 1080p@30 und 1440p@30 auf 4090 und A40/L40/5090 mit VRAM-Spitze, GPU-Auslastung, NVENC. Akzeptanz ≥ 29 fps bei 1080p30. Werkzeug fertig: `scripts/vis-gpu-selftest.py`. Lieferweg des Bündels über SSH oder Download-URL (Vast lehnt `onstart` > 16 KB ab); verifizierte Hosts nehmen.
+- [ ] **[A] V1 Rest:** im Pod gerendert 1080p30 mit 30,0 fps (RTX A6000 und RTX 4090, NVENC), 1440p30 mit 29,9 fps (4090) bzw. 28,4 fps (A6000); beim Empfänger 28,8–28,9 fps über das Messfenster samt Anlauf. Offen: VRAM-Spitze und GPU-Auslastung.
 - [ ] **[A] V2 Hostwahl vis:** NVENC-Prüfung und Hostwechsel bei `encoderFallback` live bestätigen.
-- [ ] **[A] V3 Renderer im Pod** (Betreiber 2026-12-16 entschieden): *Seit 2026-12-16:* Server-Brücke `server/visPodBridge.ts` + `/api/visual/pod/*` (Pod-Token bleibt serverseitig), H.264/MPEG-TS vom Pod per ffmpeg → JPEG → `VisualFrameHub` → MJPEG-`/visual-out` (Browser-Bilder dann 409), Start/Stopp/Look aus dem Visuals-Schalter, Feature-Sender 30 Hz aus `VisualFeatureBus` (`src/visuals/visPodClient.ts`), Pod nicht da ⇒ sofort Browser-Rückfall, nichts blockiert Audio/Start (Tests `visPodBridge`, `visPodClient`). Seit 2026-12-16 zusätzlich: Pod-Routen nur für den mixerMONK-Halter (403 sonst), `beatPhase`/`barPhase` aus der Transport-Uhr, vis beim gemeinsamen Start Tier 2 (blockiert nie), Pod-fps bis 30 durchgereicht; keine Visual-Bedienelemente (Betreiber: vollautomatisch). Offen: SFU-Weg fürs Pod-Video; ffmpeg auf dem App-Server; Lauf gegen echten Pod. Ursprünglicher Auftrag: Übernahme des H.264/MPEG-TS-Stroms in `/visual-out` (SFU oder MJPEG-Fallback), Steuerung aus der App und Feature-Sender aus dem Main-Mix (30–60 Hz) bauen.
+- [ ] **[A] V3 Renderer im Pod** (Betreiber 2026-12-16 entschieden): *Seit 2026-12-16:* Server-Brücke `server/visPodBridge.ts` + `/api/visual/pod/*` (Pod-Token bleibt serverseitig), H.264/MPEG-TS vom Pod per ffmpeg → JPEG → `VisualFrameHub` → MJPEG-`/visual-out` (Browser-Bilder dann 409), Start/Stopp/Look aus dem Visuals-Schalter, Feature-Sender 30 Hz aus `VisualFeatureBus` (`src/visuals/visPodClient.ts`), Pod nicht da ⇒ sofort Browser-Rückfall, nichts blockiert Audio/Start (Tests `visPodBridge`, `visPodClient`). Seit 2026-12-16 zusätzlich: Pod-Routen nur für den mixerMONK-Halter (403 sonst), `beatPhase`/`barPhase` aus der Transport-Uhr, vis beim gemeinsamen Start Tier 2 (blockiert nie), Pod-fps bis 30 durchgereicht; keine Visual-Bedienelemente (Betreiber: vollautomatisch). Lauf gegen echten Pod 2026-12-26 bestätigt (Produktions-Image, ffmpeg enthalten). Offen: SFU-Weg fürs Pod-Video. Ursprünglicher Auftrag: Übernahme des H.264/MPEG-TS-Stroms in `/visual-out` (SFU oder MJPEG-Fallback), Steuerung aus der App und Feature-Sender aus dem Main-Mix (30–60 Hz) bauen.
 - [ ] **[A] V4 Feature-Schnittstelle:** ob Songstruktur (`songformer`) und Beat-Grid (`beat-this`) aus ears in `/visual/features` ankommen, ist nicht belegt.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
 - [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.

@@ -81,6 +81,9 @@ def memory_required(pod, models):
             + (pod.get('estimatedVRAM', 0) if pod['role'] == 'vis' else 0))
 
 
+MIN_UPLOAD_MBPS = 200.0
+
+
 def query(pod, models, region='global'):
     result = {
         'limit': max(1, min(1000, int(os.environ.get('VAST_PLAN_OFFER_LIMIT','100')))), 'type': 'ondemand', 'allocated_storage': pod['containerDiskGb'],
@@ -91,6 +94,8 @@ def query(pod, models, region='global'):
         'cuda_max_good': {'gte': float(pod['minCudaVersion'])},
         'reliability': {'gte': minimum_reliability()}, 'direct_port_count': {'gte': 1},
         'disk_space': {'gte': pod['containerDiskGb']},
+        # Ergebnisse (Songs, Stems) muessen auch wieder vom Host herunter (Miete 2026-12-26: 130 KB/s).
+        'inet_up': {'gte': MIN_UPLOAD_MBPS},
         'order': [['dph_total', 'asc']],
     }
     if pod.get('minDownloadMbps'):

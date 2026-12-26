@@ -26,6 +26,32 @@ function isConnectionDrop(error: unknown): boolean {
   return !(error instanceof AiProviderError) && CONNECTION_DROP_CODES.has(connectionCause(error));
 }
 
+/** Bricht ab, wenn `ms` lang nichts mehr ankommt; jeder Datenblock setzt die Frist zurueck. */
+class StallGuard {
+  private readonly controller = new AbortController();
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  constructor(private readonly ms: number) { this.progress(); }
+  get signal(): AbortSignal { return this.controller.signal; }
+  progress(): void {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.controller.abort(new DOMException('no data received', 'TimeoutError')), this.ms);
+  }
+  stop(): void { clearTimeout(this.timer); }
+}
+
+async function readText(response: Response, stall: StallGuard): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  const reader = response.body?.getReader();
+  if (!reader) return '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    stall.progress();
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 export interface WarmupResult {
   role: GpuRoleId;
   ok: boolean;
@@ -157,13 +183,22 @@ export class VastProvider implements IAiProvider {
       }).catch(() => {});
     };
     const request = async (url: string, init: RequestInit = {}): Promise<Record<string, unknown>> => {
-      const requestSignal = !init.method || init.method === 'GET'
-        ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : signal;
+      // Statusabfragen brechen nur bei Stillstand ab. Miete 2026-12-26: ein fertiger Song (13 MB) brauchte bei langsamem
+      // Upload des Hosts laenger als eine feste 30-s-Frist und ging viermal verloren. Die Gesamtfrist setzt `signal`.
+      const polling = !init.method || init.method === 'GET';
+      const stall = polling ? new StallGuard(envNumber('VAST_STALL_TIMEOUT_MS', 30_000)) : undefined;
+      try {
+        return await exchange(url, init, stall ? AbortSignal.any([signal, stall.signal]) : signal, stall);
+      } finally {
+        stall?.stop();
+      }
+    };
+    const exchange = async (url: string, init: RequestInit, requestSignal: AbortSignal, stall?: StallGuard): Promise<Record<string, unknown>> => {
       const response = await fetch(url, { ...init, headers, signal: requestSignal });
       if (!response.ok) {
         throw new AiProviderError(this.id, `HTTP_${response.status}`, `worker HTTP ${response.status}`, response.status >= 500);
       }
-      const body: unknown = await response.json();
+      const body: unknown = stall ? JSON.parse(await readText(response, stall)) : await response.json();
       if (!body || typeof body !== 'object' || Array.isArray(body)) {
         throw new AiProviderError(this.id, 'INVALID_RESPONSE', 'worker response must be an object', false);
       }

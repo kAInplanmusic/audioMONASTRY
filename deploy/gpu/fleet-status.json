@@ -11,151 +11,193 @@
   "roles": [
     {
       "role": "brain",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-brain-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349, 51988344243; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: complete, stream, generate, describe"
         }
       ]
     },
     {
       "role": "ears",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-ears-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51982606349: alle 6 Modelle"
         }
       ]
     },
     {
       "role": "voice",
-      "status": "BUILD_READY",
+      "status": "GPU_VERIFIED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-voice-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
           "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "date": "2026-12-26",
+          "evidence": "Lauf 51982606349: tts, voicedesign, sound ok; ACE-Step complete ueber die App noch ohne gruenen Lauf (Testfall korrigiert)"
         }
       ]
     },
     {
       "role": "music",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804; teilt das Image mit voice (Audit-ID R5-IMAGE-voice-2509042c9d52)"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349, 51988344243; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: singen, song, planner"
         }
       ]
     },
     {
       "role": "studio",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-studio-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349, 51988344243; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: alle 5 Modelle"
         }
       ]
     },
     {
       "role": "audio-brain",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-audio-brain-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51982606349, 51988344243; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: Executor 26 von 26 Befehlen"
         }
       ]
     },
     {
       "role": "song",
-      "status": "BUILD_READY",
+      "status": "GPU_VERIFIED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-song-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166; Zeiten in docs/COLD_START_LOG.md"
+        },
+        {
+          "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
           "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: Song gerechnet, Abholen riss an der festen 30-s-Frist ab; behoben, live noch nicht bestaetigt"
         }
       ]
     },
     {
       "role": "vis",
-      "status": "BUILD_READY",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
           "result": "erreicht",
-          "date": "2026-11-13",
-          "evidence": "Runde5-Imagelauf 43487555348, Artefaktcommit 3760804, Audit-ID R5-IMAGE-vis-2509042c9d52"
+          "date": "2026-12-26",
+          "evidence": "Imagelauf 51978065440, Attestierungscommit cc63a6b3"
         },
         {
           "criterion": "GPU_VERIFIED (D3 Start-Inferenz auf echter Vast-GPU, D4 /ready + /models von aussen ok)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein Phase-1-Lauf auf Vast (TODO.md Abschnitt 4, Phase 1); keine Messung in docs/COLD_START_LOG.md"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "alle Modelle direkt am Pod geprueft, Laeufe 51979757166, 51988344243; Zeiten in docs/COLD_START_LOG.md"
         },
         {
           "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
-          "result": "nicht erreicht",
-          "date": "2026-12-15",
-          "evidence": "kein App-Code ruft /visual/* auf (TODO.md Abschnitt 4, 3.4)"
+          "result": "erreicht",
+          "date": "2026-12-26",
+          "evidence": "Lauf 51988344243: 236 Pod-Bilder in /visual-out, 332 Merkmale gesendet"
         }
       ]
     }
