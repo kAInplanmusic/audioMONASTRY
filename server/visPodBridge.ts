@@ -27,6 +27,8 @@ export type VisControlKind = (typeof VIS_CONTROL_KINDS)[number];
 const DEFAULT_TIMEOUT_MS = 4_000;
 /** Obergrenze des Feature-Takts (Auftrag: 30–60 Hz). */
 const MAX_FEATURE_HZ = 60;
+/** Gleichzeitig laufende Feature-POSTs: hält 30 Hz auch bei ~250 ms Umlaufzeit (Miete 2026-12-26: mit einem nur 6 Hz). */
+const MAX_FEATURES_IN_FLIGHT = 8;
 
 export type VisPodState = 'unconfigured' | 'idle' | 'starting' | 'running' | 'failed';
 
@@ -139,7 +141,7 @@ export class VisPodBridge {
   private lastError = '';
   private streamAbort: AbortController | null = null;
   private transcoder: VisTranscoder | null = null;
-  private featureInFlight = false;
+  private featuresInFlight = 0;
   private lastFeatureAt = 0;
   private featuresSent = 0;
   private featuresDropped = 0;
@@ -237,7 +239,7 @@ export class VisPodBridge {
   }
 
   /**
-   * Feature-Set an den Pod. Fire-and-forget: kein Stau (läuft noch ein POST, wird verworfen),
+   * Feature-Set an den Pod. Fire-and-forget: kein Stau (höchstens MAX_FEATURES_IN_FLIGHT offen, sonst verworfen),
    * höchstens 60 Hz. Rückgabe sagt nur, ob gesendet wurde.
    */
   pushFeatures(raw: unknown): 'sent' | 'dropped' | 'invalid' | 'inactive' {
@@ -245,15 +247,15 @@ export class VisPodBridge {
     const features = sanitizeVisFeatures(raw);
     if (!features) return 'invalid';
     const at = this.now();
-    if (this.featureInFlight || (this.lastFeatureAt > 0 && at - this.lastFeatureAt < 1000 / MAX_FEATURE_HZ)) {
+    if (this.featuresInFlight >= MAX_FEATURES_IN_FLIGHT || (this.lastFeatureAt > 0 && at - this.lastFeatureAt < 1000 / MAX_FEATURE_HZ)) {
       this.featuresDropped += 1;
       return 'dropped';
     }
-    this.featureInFlight = true;
+    this.featuresInFlight += 1;
     this.lastFeatureAt = at;
     this.featuresSent += 1;
     void this.call('POST', '/visual/features', features, Math.min(this.timeoutMs, 1_000))
-      .finally(() => { this.featureInFlight = false; });
+      .finally(() => { this.featuresInFlight -= 1; });
     return 'sent';
   }
 

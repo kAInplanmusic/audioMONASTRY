@@ -716,8 +716,14 @@ def first_ready(run, vast, role, candidates, live, row):
     while run.remaining() > 45:
         for cand in list(alive):
             inst = live.get(str(cand['item']['id'])) or {}
+            status = str(inst.get('actual_status') or inst.get('cur_state') or 'unbekannt')
+            if status == 'geloescht':
+                note(cand, status)
+                if len(alive) == 1:
+                    raise CheckFailed('Vast-Instanz nicht mehr im Bestand')
+                alive.remove(cand)
+                continue
             if not cand['pod']:
-                status = str(inst.get('actual_status') or inst.get('cur_state') or 'unbekannt')
                 note(cand, status)
                 failure = vast.provider_failure(inst) if inst else None
                 if failure or status in ('exited', 'offline'):
@@ -837,12 +843,19 @@ def main():
         run.roles.update({role: {'eurPerHour': item.get('eurPerHour')} for role, item in state['instances'].items()})
         run.report['hedges'] = {r: {k: i.get(k) for k in ('id', 'machineId', 'gpu', 'eurPerHour')} for r, i in hedges.items()}
         run.log(rented=sorted(state['instances']), secondHosts=sorted(hedges))
-        live = {}
+        live, missing = {}, {}
 
         def poll():
             while not done.is_set():
                 try:
-                    live.update({str(x['id']): x for x in vast.instances()})
+                    now = {str(x['id']): x for x in vast.instances()}
+                    for ident in set(live) - set(now):      # erst nach zwei fehlenden Abfragen als weg werten
+                        missing[ident] = missing.get(ident, 0) + 1
+                        if missing[ident] >= 2:
+                            live[ident] = {'actual_status': 'geloescht'}
+                    for ident in now:
+                        missing.pop(ident, None)
+                    live.update(now)
                 except Exception:      # noqa: BLE001 - naechster Takt
                     pass
                 done.wait(8)

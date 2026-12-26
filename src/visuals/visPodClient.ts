@@ -59,7 +59,8 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
   const now = options.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   const minInterval = 1000 / Math.min(60, Math.max(1, options.featureHz ?? VIS_FEATURE_HZ));
   let active = false;
-  let inFlight = false;
+  /** Offene Feature-POSTs; mehrere, damit die Umlaufzeit den Takt nicht bremst. */
+  let inFlight = 0;
   let lastSent = -Infinity;
   let generation = 0;
 
@@ -109,11 +110,11 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       }
     },
     pushFeatures(features, extra) {
-      if (!active || inFlight) return false;
+      if (!active || inFlight >= 4) return false;
       const at = now();
       if (at - lastSent < minInterval) return false;
       lastSent = at;
-      inFlight = true;
+      inFlight += 1;
       const payload = {
         bass: features.bass, mid: features.mid, treble: features.treble,
         rms: features.rms, onset: features.onset, energy: features.energy, bpm: features.bpm,
@@ -123,7 +124,7 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
         } : {}),
         ...(extra ?? {}),
       };
-      void post('/api/visual/pod/features', payload).finally(() => { inFlight = false; });
+      void post('/api/visual/pod/features', payload).finally(() => { inFlight -= 1; });
       return true;
     },
   };

@@ -19,7 +19,7 @@ describe('visPodClient', () => {
     const c = createVisPodClient({ fetchImpl, now: () => t });
     expect(await c.start()).toBe(true);
     expect(c.pushFeatures(IDLE_AUDIO_FEATURES)).toBe(true);
-    expect(c.pushFeatures(IDLE_AUDIO_FEATURES)).toBe(false); // in flight
+    expect(c.pushFeatures(IDLE_AUDIO_FEATURES)).toBe(false); // gleicher Zeitpunkt, < 33 ms
     await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
     t = 10;
     expect(c.pushFeatures(IDLE_AUDIO_FEATURES)).toBe(false); // < 33 ms

@@ -42,6 +42,20 @@
       "reason": "image-pull-12-minutes-and-slow-responses",
       "sourceRun": 51973945779,
       "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 140066,
+      "role": "song",
+      "reason": "dns-resolution-broken-weights-fetch-failed",
+      "sourceRun": 51982606349,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 160609,
+      "role": "vis",
+      "reason": "image-pull-registry-connection-failed",
+      "sourceRun": 51982606349,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
     }
   ]
 }

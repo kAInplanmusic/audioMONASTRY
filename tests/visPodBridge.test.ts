@@ -11,7 +11,7 @@ function streamOf(chunks: Uint8Array[]): ReadableStream<Uint8Array> {
   return new ReadableStream({ start(c) { for (const x of chunks) c.enqueue(x); c.close(); } });
 }
 
-function makeBridge(opts: { base?: string; fetchImpl?: typeof fetch } = {}) {
+function makeBridge(opts: { base?: string; fetchImpl?: typeof fetch; now?: () => number } = {}) {
   const hub = new VisualFrameHub({ maxFps: 1000, now: (() => { let t = 0; return () => (t += 10); })() });
   const written: Uint8Array[] = [];
   let emit: (b: Buffer) => void = () => {};
@@ -27,7 +27,7 @@ function makeBridge(opts: { base?: string; fetchImpl?: typeof fetch } = {}) {
     return new Response(JSON.stringify({ running: true }), { status: 200 });
   }) as unknown as typeof fetch);
   const bridge = new VisPodBridge({
-    hub, baseUrl: () => opts.base ?? 'https://vis.example', token: () => TOKEN, fetchImpl, createTranscoder, timeoutMs: 300,
+    hub, baseUrl: () => opts.base ?? 'https://vis.example', token: () => TOKEN, fetchImpl, createTranscoder, timeoutMs: 300, now: opts.now,
   });
   return { bridge, hub, calls, written, stop };
 }
@@ -87,20 +87,26 @@ describe('VisPodBridge', () => {
     expect(bridge.status().error).toBe('VIS_STREAM_ENDED');
   });
 
-  it('features are dropped while a POST is in flight (no queue) and only sent when running', async () => {
-    let release: () => void = () => {};
+  it('features: bounded POSTs in flight (no queue), only sent when running', async () => {
+    const release: Array<() => void> = [];
     const fetchImpl = vi.fn(async (url: string) => {
       if (url.endsWith('/visual/stream')) return new Response(new ReadableStream({}));
-      if (url.endsWith('/visual/features')) await new Promise<void>((r) => { release = r; });
+      if (url.endsWith('/visual/features')) await new Promise<void>((r) => { release.push(r); });
       return new Response('{}');
     }) as unknown as typeof fetch;
-    const { bridge } = makeBridge({ fetchImpl });
+    let t = 1000;
+    const { bridge } = makeBridge({ fetchImpl, now: () => t });
     expect(bridge.pushFeatures({ bass: 1 })).toBe('inactive');
     await bridge.start();
     expect(bridge.pushFeatures({ bass: 0.5 })).toBe('sent');
-    expect(bridge.pushFeatures({ bass: 0.6 })).toBe('dropped');
+    expect(bridge.pushFeatures({ bass: 0.6 })).toBe('dropped'); // über 60 Hz
+    for (let i = 0; i < 7; i += 1) { t += 33; expect(bridge.pushFeatures({ bass: 0.5 })).toBe('sent'); }
+    t += 33;
+    expect(bridge.pushFeatures({ bass: 0.5 })).toBe('dropped'); // acht offen
+    release.shift()!();
+    await vi.waitFor(() => { t += 33; expect(bridge.pushFeatures({ bass: 0.5 })).toBe('sent'); });
     expect(bridge.pushFeatures({ nope: 1 })).toBe('invalid');
-    release();
+    release.forEach((r) => r());
     await bridge.stop();
   });
 
