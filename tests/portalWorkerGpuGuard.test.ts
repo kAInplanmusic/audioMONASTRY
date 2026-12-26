@@ -33,6 +33,7 @@ function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app =
         live = live.filter((x) => x.id !== id);
         return Response.json({ success: true });
       }
+      expect(url.pathname).toBe('/api/v1/instances/'); // ohne Schrägstrich antwortet Vast mit 301
       return Response.json({ instances: live });
     }
     if (url.host === 'audiomonastry.de') { calls.push('probe'); return app(); }
@@ -96,6 +97,7 @@ describe('GPU-Wächter im Portal-Cron', () => {
     expect(w.live()).toHaveLength(2);
     await w.run(T0 + 45 * MIN);
     expect(w.live()).toHaveLength(0);
+    expect(w.calls).not.toContain('probe'); // ohne app-1 gehört die DNS-Adresse womöglich Fremden: keine Tokens senden
   });
 
   it('löscht nie bei aktiver App und nie, wenn die App nur die Tokens ablehnt', async () => {
@@ -112,6 +114,7 @@ describe('GPU-Wächter im Portal-Cron', () => {
     const w = setup({ gpus: OWN, hetznerStatus: 401, state: { instancesSince: T0 - 46 * MIN } });
     await w.run();
     expect(w.live()).toHaveLength(0);
+    expect(w.calls).toContain('probe'); // Bestand unbekannt: laufende Show nicht ungeprüft abräumen
     expect(w.state().fleet).toContain('HTTP 401');
   });
 

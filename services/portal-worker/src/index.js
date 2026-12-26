@@ -2348,7 +2348,7 @@ export default {
 
   async scheduled(event, env) {
     // P-3-Fix: ohne Konfiguration keine Server anfassen. Der GPU-Wächter läuft trotzdem.
-    let servers = {};
+    let servers = null;
     let note;
     try {
       const problems = portalConfigProblems(env);
@@ -2361,14 +2361,14 @@ export default {
     }
 
     // Auto-Stopp: Sobald app-1 (Idle-Auto-Shutdown) ausgeschaltet wurde, löschen.
-    const app = servers['audiomonastry-app-1'];
-    const existing = Object.keys(servers);
+    const app = servers?.['audiomonastry-app-1'];
+    const existing = Object.keys(servers ?? {});
     const teardown = existing.length > 0 && (!app || app.status === 'off');
 
     // Reihenfolge: zuerst die GPUs, dann die Server. Wurden eben GPUs gelöscht, folgen die
     // Server im nächsten Lauf (Aufruf-Limit). Klemmt das GPU-Löschen, werden die Server
     // trotzdem gelöscht; der Wächter hier versucht es alle 5 Minuten weiter.
-    const gpus = await runGpuGuard(env, { fleetGone: teardown, note });
+    const gpus = await runGpuGuard(env, { fleetGone: teardown, appMissing: servers !== null && !app, note });
     if (!teardown || (gpus.deleted > 0 && gpus.left === 0)) return;
 
     await stopFleet(env);

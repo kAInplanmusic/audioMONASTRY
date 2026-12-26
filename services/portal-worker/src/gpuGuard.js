@@ -39,7 +39,7 @@ async function ownedGpus(env) {
   const seen = new Set();
   let cursor = '';
   do {
-    const page = await vast(env, 'GET', `/api/v1/instances?limit=25${cursor ? `&after_token=${encodeURIComponent(cursor)}` : ''}`);
+    const page = await vast(env, 'GET', `/api/v1/instances/?limit=25${cursor ? `&after_token=${encodeURIComponent(cursor)}` : ''}`);
     const batch = page.instances ?? page.results ?? page.data;
     if (!Array.isArray(batch)) throw new Error('Vast-Inventar unlesbar');
     for (const item of batch) {
@@ -106,8 +106,12 @@ export function decide(state, contact, now) {
   return { doomed: silent >= GRACE_MS, reason: `kein Kontakt zur App seit ${min(silent)} min`, next };
 }
 
-/** Ein Cron-Lauf. `fleetGone` = die Hetzner-Flotte wird gerade abgebaut. */
-export async function runGpuGuard(env, { fleetGone = false, note = '', now = Date.now() } = {}) {
+/**
+ * Ein Cron-Lauf. `fleetGone` = die Hetzner-Flotte wird gerade abgebaut. `appMissing` = laut Hetzner
+ * gibt es app-1 nicht: dann keine Anfrage, denn der DNS-Eintrag kann noch auf eine abgegebene
+ * Adresse zeigen, und ein fremder Server bekäme unsere Tokens.
+ */
+export async function runGpuGuard(env, { fleetGone = false, appMissing = false, note = '', now = Date.now() } = {}) {
   let next = {};
   let result;
   let sweep = { deleted: 0, left: null };
@@ -126,7 +130,7 @@ export async function runGpuGuard(env, { fleetGone = false, note = '', now = Dat
       const paused = pause > now && pause - now <= MAX_PAUSE_MS;
       const verdict = fleetGone
         ? { doomed: true, reason: 'Flotte wird abgebaut', next }
-        : decide(state, await probeApp(env), now);
+        : decide(state, appMissing ? null : await probeApp(env), now);
       next = verdict.next;
       sweep.left = gpus.length;
       result = `${gpus.length} GPUs, ${verdict.reason}`;

@@ -134,7 +134,7 @@ def api(method, path, body=None, _attempt=0):
 def instances():
     data, cursor, seen = [], '', set()
     while True:
-        result = api('GET', '/api/v1/instances?limit=25' +
+        result = api('GET', '/api/v1/instances/?limit=25' +
                      ('&after_token=' + urllib.parse.quote(cursor, safe='') if cursor else ''))
         batch = result.get('instances', result.get('results', result.get('data', [])))
         if not isinstance(batch, list):
