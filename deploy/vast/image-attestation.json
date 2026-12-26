@@ -1,15 +1,15 @@
 {
   "schemaVersion": 1,
-  "buildSourceSha256": "5e7c96988c55e756653df16376195ae2d8891d0d1fd16b383ac442697c6b7f0f",
-  "buildUrl": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/51971349940",
+  "buildSourceSha256": "8a8ad98028f113849643ba6922fffbf5afeb4c040b2f9f6e12a3b7c11fd1680d",
+  "buildUrl": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/51978065440",
   "images": {
-    "audio-brain": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:5a59fbd2464519ef06d2b79bd46c22afe3021d23d9fc98d0a005c05a00455951",
-    "studio": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:b75f2a8ac8c4fc9b17ec839ed68f2b02a2d0b8807ba61958dd518399fea16345",
-    "vis": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:674d7bd2c87e420f9628b4367298a80aeb62352bf06162750cf497229b3cdbd7",
-    "voice": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:40d08452b0291eab4d31c1a43dff4600e82cd3cb5b4bda03ba154bfbd2a61625",
-    "music": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:40d08452b0291eab4d31c1a43dff4600e82cd3cb5b4bda03ba154bfbd2a61625",
-    "song": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:060bbbf8addf6b8e3f34efeed3ca7e3fd6d8151e3e00c963429360b729dd9fcd",
-    "brain": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:0c17e078164d1800a5f0cbc3c257dcb40088ff9630b76851dd3602606eb737cf",
-    "ears": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:2598d700168bcca0972bced9b50ab0e78a6f86b490826efc6bbfc2b007b744d6"
+    "audio-brain": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:bb3ca29ba1e56d8f71dd5cbff3b0cf643b189a596e1702db9c5533dc4c12ac21",
+    "studio": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:1e2eb9045291457e21fcc26adec792a488a35c8f29e54de030d49b0e278a537c",
+    "vis": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:021cf0902a0e165803cd69c46106f27b8c0174c042cf49eda66525e7a1214179",
+    "voice": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:824f1c5d0912ec9a43dcf219385a48c8f44ca4f7a972a84b43adfe5922e81b89",
+    "music": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:824f1c5d0912ec9a43dcf219385a48c8f44ca4f7a972a84b43adfe5922e81b89",
+    "song": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:1f968b2bb206301205ed624294b35118d95dffff6a21562f53518393f492080c",
+    "brain": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:981caf3d2ca05bd6f0e8b05ef0c089fb10ea76ef5d8ead73ce01eee6e4bcd0cf",
+    "ears": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:97047fddd9320080b88cfb5e7497788eac0e126d7c1a7f1d059d691d0213dc83"
   }
 }
