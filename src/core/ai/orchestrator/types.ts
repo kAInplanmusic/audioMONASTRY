@@ -163,6 +163,13 @@ export interface IAiProvider {
   readonly id: AiProviderId;
   /** Ist der Provider aktuell verfügbar (Keys/Endpoint konfiguriert)? */
   readonly available: boolean;
+  /**
+   * Verfügbarkeit für genau diesen Auftrag. Eine GPU-Rolle bedient mehrere Pods; es zählt der
+   * Pod, der den Auftrag ausführt, nicht der Standard-Pod der Rolle. Fehlt = `available`.
+   */
+  availableFor?(task: AiTask, model?: string, input?: unknown): boolean;
+  /** Ausfallbereich für den Schutzschalter (Standard: `id`). */
+  failureScope?(task: AiTask, model?: string, input?: unknown): string;
   /** Kann dieser Provider den Task mit dem Modell ausführen? */
   canRun(task: AiTask, model?: string): boolean;
   /** Schätzung der Kosten (USD) für einen Task. */

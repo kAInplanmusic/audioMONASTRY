@@ -47,6 +47,18 @@ export class VastProvider implements IAiProvider {
   }
 
   get available(): boolean {
+    return this.availableOn(podRoleFor(this.roleId));
+  }
+
+  availableFor(task: AiTask, model?: string, input?: unknown): boolean {
+    return this.availableOn(podRoleFor(this.roleId, task, model, input));
+  }
+
+  failureScope(task: AiTask, model?: string, input?: unknown): string {
+    return `${this.id}:${podRoleFor(this.roleId, task, model, input) ?? '-'}`;
+  }
+
+  private availableOn(pod: PodRoleId | null): boolean {
     // Pseudogpuinstanz aktiv: VastProvider ist NICHT verfuegbar
     // Die PseudogpuInstanz steuert die Aufgaben über CPU-Fallback
     if (isPseudoGpuFallback()) return false;
@@ -54,7 +66,6 @@ export class VastProvider implements IAiProvider {
     if (fleetMode() !== 'pods') return false;
     // Rollen-Berechtigung pruefen
     if (!isRoleAllowed(this.roleId)) return false;
-    const pod = podRoleFor(this.roleId);
     // TODO 2.3: eine vom Health-Check herausgenommene Rolle bekommt keine Aufträge.
     // TODO 3.6: Rollenschalter (off/sim) nimmt die Rolle aus der Vast-Auswahl.
     return Boolean(pod && effectivePodRoute(pod) === 'vast' && podBaseUrl(pod) && podToken() && isPodInRotation(pod));

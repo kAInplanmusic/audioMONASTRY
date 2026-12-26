@@ -171,8 +171,9 @@ function podMissing(task: AiTask): boolean {
 const podUnavailable = (task: AiTask) => new UpstreamError(POD_UNAVAILABLE, `kein Pod fuer ${task} erreichbar`);
 
 function roleCanRun(task: AiTask): boolean {
-  if (!roleTaskModel(task)) return false;
-  return aiOrchestrator.providers.candidates(task).some((p) => p.id !== 'local');
+  const model = roleTaskModel(task);
+  if (!model) return false;
+  return aiOrchestrator.providers.candidates(task, model).some((p) => p.id !== 'local');
 }
 
 /**

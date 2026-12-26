@@ -126,6 +126,10 @@ function combineSignals(timeoutMs: number, signal?: AbortSignal): { signal: Abor
 export interface ILlmProvider {
   readonly id: LlmProviderId;
   readonly available: boolean;
+  /** Verfügbarkeit für genau diese Anfrage (Executor und Brain sind getrennte Pods). Fehlt = `available`. */
+  availableFor?(req: LlmRequest): boolean;
+  /** Ausfallbereich für den Schutzschalter (Standard: `id`). */
+  failureScope?(req: LlmRequest): string;
   complete(req: LlmRequest): Promise<LlmCompletion>;
   /** Streaming-Version (optional; nur bei vLLM/OpenAI-kompatiblen Providern). */
   completeStream?(req: LlmRequest): AsyncIterable<string>;
@@ -419,6 +423,20 @@ class LocalGpuProvider implements ILlmProvider {
     return this.getProvider().available;
   }
 
+  /** DAW-Kommandos laufen auf audio-brain; ein Ausfall des brain-Pods darf sie nicht sperren. */
+  private usesExecutor(req: LlmRequest): boolean {
+    return usesVast() && req.execution === 'daw-commands';
+  }
+
+  availableFor(req: LlmRequest): boolean {
+    if (!this.usesExecutor(req)) return this.available;
+    return isRoleAllowed('brain') && this.getProvider().availableFor('gui.execute', brainModelDefaults().executor);
+  }
+
+  failureScope(req: LlmRequest): string {
+    return this.usesExecutor(req) ? `${this.id}:executor` : this.id;
+  }
+
   private apiKey(): string | undefined {
     // Gleicher Laufzeit-Token wie der native Pod-Pfad; nie ein Vast-Kontoschlüssel.
     return podToken() || undefined;
@@ -439,7 +457,7 @@ class LocalGpuProvider implements ILlmProvider {
   async complete(req: LlmRequest): Promise<LlmCompletion> {
     const started = Date.now();
     const model = this.modelFor(req.complexity);
-    if (usesVast() && req.execution === 'daw-commands') {
+    if (this.usesExecutor(req)) {
       const executorModel = brainModelDefaults().executor;
       const result = await this.getProvider().run('gui.execute', executorModel, {
         instruction: req.prompt, format: 'daw_commands', allowedPluginCommands: PLUGIN_COMMAND_CATALOG,
@@ -558,7 +576,7 @@ export function extractWorkerText(result: unknown): string {
 export class LlmRouter {
   private providers = new Map<LlmProviderId, ILlmProvider>();
   /** INFRA-AI-004: ein Breaker je Provider – ein Ausfall zählt jetzt sichtbar. */
-  private breakers = new Map<LlmProviderId, CircuitBreaker>();
+  private breakers = new Map<string, CircuitBreaker>();
   private costCounter = 0;
 
   constructor() {
@@ -588,7 +606,7 @@ export class LlmRouter {
    * INFRA-AI-005: Die Qualitätsstufe der Einstellung verschiebt die Reihenfolge –
    * bei `high` (aiMONK = PRO) steht `deepseek-pro` vor `deepseek-flash`.
    */
-  rankProviders(complexity: LlmComplexity): ILlmProvider[] {
+  rankProviders(complexity: LlmComplexity, req?: LlmRequest): ILlmProvider[] {
     const base: LlmProviderId[] =
       complexity === 'complex'
         ? ['vast-local', 'deepseek-pro', 'deepseek-flash']
@@ -600,11 +618,11 @@ export class LlmRouter {
     return order
       .filter((id) => LOCAL_LLM_PROVIDERS.has(id) || allowed.has(id as ExternalLlmProviderId))
       .map((id) => this.providers.get(id))
-      .filter((p): p is ILlmProvider => p !== undefined && p.available);
+      .filter((p): p is ILlmProvider => p !== undefined && (req && p.availableFor ? p.availableFor(req) : p.available));
   }
 
   /** Breaker eines Providers (wird bei Bedarf angelegt). */
-  private breakerFor(id: LlmProviderId): CircuitBreaker {
+  private breakerFor(id: string): CircuitBreaker {
     const existing = this.breakers.get(id);
     if (existing) return existing;
     const breaker = new CircuitBreaker(`llm:${id}`);
@@ -676,12 +694,12 @@ export class LlmRouter {
     const { signal, dispose } = combineSignals(timeoutMs, req.signal);
     const request: LlmRequest = signal === req.signal ? req : { ...req, signal };
     try {
-      const ranked = this.rankProviders(req.complexity);
+      const ranked = this.rankProviders(req.complexity, req);
       if (ranked.length === 0 && simulated.question) throw new SimulationQuestionError(simulated.question);
-      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (Keys fehlen).');
+      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (KI-Server nicht erreichbar).');
       let lastError: unknown;
       for (const provider of ranked) {
-        const breaker = this.breakerFor(provider.id);
+        const breaker = this.breakerFor(provider.failureScope?.(req) ?? provider.id);
         if (breaker.getState() === 'OPEN') {
           aiLogger.warn('llm provider skipped: circuit breaker open', { provider: provider.id });
           lastError = new Error(`circuit breaker open: llm:${provider.id}`);
@@ -726,11 +744,11 @@ export class LlmRouter {
     const { signal, dispose } = combineSignals(timeoutMs, req.signal);
     const request: LlmRequest = { ...req, signal, stream: true };
     try {
-      const ranked = this.rankProviders(req.complexity);
-      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (Keys fehlen).');
+      const ranked = this.rankProviders(req.complexity, req);
+      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (KI-Server nicht erreichbar).');
       let lastError: unknown;
       for (const provider of ranked) {
-        const breaker = this.breakerFor(provider.id);
+        const breaker = this.breakerFor(provider.failureScope?.(req) ?? provider.id);
         if (breaker.getState() === 'OPEN') {
           lastError = new Error(`circuit breaker open: llm:${provider.id}`);
           continue;

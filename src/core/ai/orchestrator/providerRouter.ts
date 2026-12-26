@@ -199,8 +199,8 @@ export class ProviderRouter {
   }
 
   /** Liefert alle Provider, die den Task ausfuehren koennen (in Prioritaets-Reihenfolge). */
-  candidates(task: AiTask): IAiProvider[] {
-    return this.providers.filter((p) => p.available && p.canRun(task));
+  candidates(task: AiTask, model?: string, input?: unknown): IAiProvider[] {
+    return this.providers.filter((p) => p.canRun(task) && (p.availableFor?.(task, model, input) ?? p.available));
   }
 
   async run(task: AiTask, model: string, input: unknown, signal?: AbortSignal): Promise<{ provider: AiProviderId; result: unknown }> {
@@ -211,12 +211,13 @@ export class ProviderRouter {
       });
       return { provider: completion.provider === 'simulation' ? 'pseudoGpu' : completion.provider, result: completion };
     }
-    const ranked = this.candidates(task);
+    const ranked = this.candidates(task, model, input);
     if (ranked.length === 0) throw new AiProviderError('local', 'NO_PROVIDER', `kein Provider für Task ${task}`, false);
     let lastError: Error | null = null;
     for (const provider of ranked) {
-      const breaker = this.breakers.get(provider.id) ?? new CircuitBreaker(provider.id);
-      this.breakers.set(provider.id, breaker);
+      const scope = provider.failureScope?.(task, model, input) ?? provider.id;
+      const breaker = this.breakers.get(scope) ?? new CircuitBreaker(scope);
+      this.breakers.set(scope, breaker);
       // FLEET-P1-009: Eine Unterbrechung zugunsten von TTS ist kein Provider-
       // Fehler (Breaker zaehlt sie nicht) und darf NICHT auf den lokalen
       // Fallback fallen - sonst endete ein LEGO-Auftrag still mit Text statt
