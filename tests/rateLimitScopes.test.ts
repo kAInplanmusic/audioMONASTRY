@@ -72,6 +72,16 @@ describe('F5: Budget-Grenzen nach der Identitäts-Umstellung', () => {
     expect(await post(SESSION_B)).toBe(202);
   });
 
+  it('Visual-Features (30-60 Hz) verbrauchen nicht das allgemeine Budget (1/min)', async () => {
+    const headers = { ...SESSION_A, 'x-session-id': 'user-scope-visual', 'Content-Type': 'application/json' };
+    for (let i = 0; i < 90; i += 1) {
+      expect(await call('/api/visual/pod/features', { method: 'POST', headers, body: '{"bass":0.5}' })).not.toBe(429);
+    }
+    // Andere Visual-Wege bleiben unter dem allgemeinen Limit.
+    await call('/api/visual/pod/stop', { method: 'POST', headers, body: '{}' });
+    expect(await call('/api/visual/pod/stop', { method: 'POST', headers, body: '{}' })).toBe(429);
+  });
+
   it('Chunk-Upload behält sein eigenes Budget (2/min)', async () => {
     // Ohne vorheriges /init gibt es die Sitzung nicht -> 404 aus der Route.
     // Entscheidend ist: 404 (Limiter greift nicht), nicht 429 (erneut gebremst).

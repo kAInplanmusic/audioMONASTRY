@@ -698,6 +698,28 @@ const visualBankLimiter = rateLimit({
   keyGenerator: studioKeyGenerator,
 });
 
+/**
+ * Visual-Features (V3): die Oberflaeche sendet das Feature-Set des Main-Mix mit
+ * 30-60 Hz an den Renderer-Pod. Unter dem allgemeinen Limit (60/min) war nach
+ * zwei Sekunden Schluss, und der DJ bekam auf ALLE uebrigen API-Wege 429
+ * (Befund 2026-12-26). Eigenes Budget: 60 Hz plus Reserve; die Bruecke
+ * verwirft Ueberzaehliges ohnehin und staut nie.
+ */
+const isVisualFeatureRequest = (req: { method?: string; originalUrl?: string; url?: string }): boolean =>
+  req.method === 'POST' && String(req.originalUrl || req.url || '').split('?')[0] === '/api/visual/pod/features';
+
+const VISUAL_FEATURE_RATE_LIMIT_MAX = Number(process.env.VISUAL_FEATURE_RATE_LIMIT_MAX || 4200);
+
+const visualFeatureLimiter = rateLimit({
+  windowMs: 60 * 1000, // fester Takt: 60 Hz x 60 s = 3600
+  max: VISUAL_FEATURE_RATE_LIMIT_MAX,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many visual features, please slow down.', code: 'VISUAL_FEATURE_RATE_LIMIT' },
+  keyGenerator: studioKeyGenerator,
+  skip: (req) => !isVisualFeatureRequest(req),
+});
+
 const apiLimiter = rateLimit({
   windowMs: API_RATE_LIMIT_WINDOW_MS, // Standard: 1 Minute
   max: API_RATE_LIMIT_MAX, // Standard: 60 Requests/Minute je Session/IP
@@ -713,6 +735,7 @@ const apiLimiter = rateLimit({
     isHealthRequest(req) ||
     isCspReportRequest(req) ||
     isStartupReadRequest(req) ||
+    isVisualFeatureRequest(req) ||
     isVisualBankRequest(req),
 });
 
@@ -756,6 +779,7 @@ app.use(CSP_REPORT_PATH, (_req, res, next) => {
 });
 app.use(CSP_REPORT_PATH, cspReportLimiter);
 app.use('/api', startupReadLimiter);
+app.use('/api', visualFeatureLimiter);
 app.use('/api', apiLimiter);
 // `/api/upload/sample` (Scan + Ablage) bleibt unter der Kostenbremse; die
 // Chunk-Routen nicht - sie laufen dafuer unter `uploadChunkLimiter`.

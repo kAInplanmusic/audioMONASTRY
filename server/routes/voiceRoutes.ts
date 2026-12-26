@@ -166,9 +166,16 @@ function roleCanRun(task: AiTask): boolean {
   return aiOrchestrator.providers.candidates(task).some((p) => p.id !== 'local');
 }
 
-/** Audio-Buffer aus einer Worker-Antwort der Rolle ({audioBase64, sampleRate}). */
-function audioBufferFromWorkerResult(result: unknown, label: string): Buffer {
-  const envelope = (result ?? {}) as { audioBase64?: unknown; audio?: unknown };
+/**
+ * Audio-Buffer aus einer Worker-Antwort der Rolle.
+ *
+ * Der Pod liefert die Worker-Hülle `{status, task, model, result: {audioBase64, sampleRate}}`
+ * (`pod_jobs.run_job`); das nackte Ergebnis bleibt ebenfalls gültig. Befund 2026-12-26: hier wurde
+ * nur die oberste Ebene gelesen, deshalb endeten TTS, Gesang, Song und Sound mit echten Pods in 502.
+ */
+export function audioBufferFromWorkerResult(result: unknown, label: string): Buffer {
+  const outer = (result ?? {}) as { result?: unknown; audioBase64?: unknown; audio?: unknown };
+  const envelope = (outer.result && typeof outer.result === 'object' ? outer.result : outer) as { audioBase64?: unknown; audio?: unknown };
   const base64 =
     typeof envelope.audioBase64 === 'string'
       ? envelope.audioBase64

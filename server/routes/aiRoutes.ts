@@ -232,7 +232,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     'llm', 'tts', 'sing', 'song', 'stem.separate',
     'gui.execute', 'audio.master', 'audio.upsample',
     'audio.classify', 'audio.transcribe', 'audio.embed',
-    'audio.analyze', 'audio.generate',
+    'audio.analyze', 'audio.understand', 'audio.generate',
   ]);
 
   /** Task muss aus der zulässigen AiTask-Menge stammen (kein freies Routing). */
