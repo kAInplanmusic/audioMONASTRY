@@ -63,3 +63,20 @@ Summe Mietzeit 21.0 min, gebucht 5.65 EUR/h (ohne Zweit-Hosts), danach 0 Instanz
 | voice | nicht bereit | RTX 6000Ada | 498.7 | - |
 
 Direkt am Pod 11/12, ueber die App 15/16. ears und voice (ohne Zweit-Host) luden bis zum Zeitlimit; song: Host mit rund 130 KB/s Upload, Ergebnis ging an der 30-s-Frist verloren. Alle drei Hosts gesperrt.
+
+## 2026-12-26: Miete 5, Lauf 51999350536, 7 von 8 Rollen
+
+Summe Mietzeit 13.6 min, gebucht 5.88 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| audio-brain | 7.07 | RTX 3090 | 831.9 | Erst-Host |
+| brain | 10.14 | RTX PRO 5000 | 1751.5 | Erst-Host |
+| ears | 7.21 | RTX 6000Ada |  | Zweit-Host |
+| music | 7.39 | A40 | 10917.3 | Erst-Host |
+| song | 3.44 | RTX A6000 | 761.5 | Erst-Host |
+| studio | nicht bereit | A100 PCIE | 545.1 | - |
+| vis | 4.7 | RTX 4090 | 694.5 | Erst-Host |
+| voice | 8.39 | A40 | 8833.1 | Erst-Host |
+
+Direkt am Pod 16/17, ueber die App 20/21. studio: Image-Download des Hosts hing, kein Zweit-Host (Angebot vergriffen); vis: Host ohne nutzbares NVENC. Beide Hosts gesperrt, Nachlauf in Miete 6.
