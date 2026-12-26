@@ -83,7 +83,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
       CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
       CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       VAST_COLD_START_MAX_EUR: ${{ inputs.cold_start_max_eur }}
       VAST_EXECUTOR_STARTUP_MINUTES: '15'
@@ -110,13 +110,13 @@ jobs:
           print(json.dumps(result))
           raise SystemExit(0 if result.get('allEightImagesReadable') else 2)
           PY
+      - run: python3 scripts/vast-transfer-inventory.py --output /tmp/vast-transfer-inventory.json
       - name: Werkzeuge und Produktions-Image der App (vor der Miete)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           python3 -m pip install -q numpy soundfile
           npm ci --ignore-scripts --no-audit --no-fund --silent
           docker build -q -f Dockerfile.hetzner -t audiomonastry:functional .
-      - run: python3 scripts/vast-transfer-inventory.py --output /tmp/vast-transfer-inventory.json
       - name: Guenstige vollstaendige Zuordnung suchen
         run: |
           for attempt in 1 2 3; do
@@ -170,7 +170,7 @@ jobs:
         env:
           CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
           CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
           CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
         run: python3 scripts/production/collect-evidence.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
@@ -201,7 +201,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
       CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
       CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       VAST_COLD_START_MAX_EUR: ${{ inputs.cold_start_max_eur }}
       VAST_LABEL_TIMESTAMP: ${{ github.run_id }}
@@ -342,7 +342,7 @@ jobs:
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
       CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
       CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
       CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       VAST_COLD_START_MAX_EUR: ${{ inputs.cold_start_max_eur }}
       VAST_STATE_DIR: /tmp/audiomonastry-vast-qa

@@ -60,7 +60,7 @@ jobs:
           AUDIO_PROD_PROVIDER_ENV: ${{ secrets.AUDIO_PROD_PROVIDER_ENV }}
           CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
           CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+          CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
           CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
   production:
     if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release'
@@ -73,7 +73,7 @@ jobs:
       STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
       CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
       CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
       CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
       GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
@@ -120,7 +120,7 @@ jobs:
       STUDIO_ACCESS_TOKEN: ${{ secrets.STUDIO_ACCESS_TOKEN }}
       CFS3_ACCESS_KEY: ${{ secrets.CFS3_ACCESS_KEY }}
       CFS3_SECRET_KEY: ${{ secrets.CFS3_SECRET_KEY }}
-      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET }}
+      CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
       CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
       DEPLOY_SSH_KEY: /home/runner/.ssh/audiomonastry_ci
       SSH_KEY_PATH: /home/runner/.ssh/audiomonastry_ci.pub
