@@ -880,7 +880,9 @@ def main():
         stop_app(run, args.app_image)
         rows = [c for r in run.roles.values() for c in r.get('cases', [])]
         run.report['summary'] = {phase: {'passed': sum(c['passed'] for c in rows if c['phase'] == phase), 'total': sum(c['phase'] == phase for c in rows)} for phase in 'AB'}
-        run.report['passed'] = len(run.roles) == 8 and all(r.get('passed') for r in run.roles.values()) and not run.report['errors']
+        wanted = {part.strip() for part in os.environ.get('VAST_ONLY_ROLES', '').split(',') if part.strip()} or set(expected)
+        run.report['requestedRoles'] = sorted(wanted)
+        run.report['passed'] = set(run.roles) == wanted and all(r.get('passed') for r in run.roles.values()) and not run.report['errors']
         run.log(summary=run.report['summary'], passed=run.report['passed'], cleanup=run.report['cleanupPassed'], rentalMinutes=run.report['rentalMinutes'])
     return 0 if run.report['passed'] and run.report['cleanupPassed'] else 4
 

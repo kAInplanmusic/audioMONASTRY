@@ -28,6 +28,10 @@ on:
         description: functional - harte Mietzeitgrenze in Minuten (5 bis 36)
         type: number
         default: 33
+      only_roles:
+        description: functional - nur diese Rollen mieten, kommagetrennt (leer = alle acht)
+        type: string
+        default: ''
       cleanup_existing:
         description: Delete only the exact owned fleet selected by label_timestamp
         type: boolean
@@ -90,6 +94,7 @@ jobs:
       VAST_LABEL_TIMESTAMP: ${{ github.run_id }}
       VAST_STATE_DIR: /tmp/audiomonastry-functional-state
       HARD_MINUTES: ${{ inputs.hard_minutes }}
+      VAST_ONLY_ROLES: ${{ inputs.only_roles }}
       # Zweit-Host fuer die Rollen, die in Miete 1 (2026-12-26) am Image-Download hingen; der zuerst bereite gewinnt.
       VAST_HEDGE_ROLES: all
       VAST_HEDGE_CEILING_EUR_PER_HOUR: "11"
