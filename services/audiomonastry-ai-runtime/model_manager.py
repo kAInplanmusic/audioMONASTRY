@@ -254,6 +254,10 @@ class ModelManager:
                 self.load(definition.id)
             except ModelUnavailableError as exc:
                 self._errors[definition.id] = str(exc)
+            except Exception as exc:  # noqa: BLE001 - ein defektes Modell darf die uebrigen nicht mitreissen (Miete 2026-12-26: studio)
+                import traceback
+                frames = ' < '.join(f"{f.filename.split('/')[-1]}:{f.lineno} {f.name}" for f in traceback.extract_tb(exc.__traceback__)[:-6:-1])
+                self._errors[definition.id] = f"{type(exc).__name__}: {exc}"[:500] + f" [{frames}]"
 
     def load(self, model_id: str) -> None:
         with self._lock:

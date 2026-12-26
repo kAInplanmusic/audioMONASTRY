@@ -337,7 +337,7 @@ RUN --mount=type=secret,id=ca_bundle \
     du -sh /data/hf-cache 2>/dev/null || true
 USER root
 
-COPY app.py model_manager.py mcp_runtime.py handlers.py handlers_native.py handlers_voice.py handlers_stems.py handlers_fleet2026.py weight_assets.py handlers_ears.py stem_crossover.py stem_warp.py moa_orchestrator.py comfyui_adapter.py vast_start.py vast_bootstrap.py runtime_probe.py vast_app.py render_probe.py visual_renderer.py pod_jobs.py pod_start.py vram_probe.py ./
+COPY app.py model_manager.py mcp_runtime.py handlers.py handlers_native.py handlers_voice.py handlers_stems.py handlers_fleet2026.py sonic_engine.py weight_assets.py handlers_ears.py stem_crossover.py stem_warp.py moa_orchestrator.py comfyui_adapter.py vast_start.py vast_bootstrap.py runtime_probe.py vast_app.py render_probe.py visual_renderer.py pod_jobs.py pod_start.py vram_probe.py ./
 COPY weight_assets.lock.json ./
 COPY visual ./visual
 RUN --mount=type=secret,id=ca_bundle \

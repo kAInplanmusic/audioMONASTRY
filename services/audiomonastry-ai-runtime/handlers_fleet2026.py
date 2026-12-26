@@ -416,7 +416,10 @@ def sonic_master(model_id: str, definition: ModelDefinition, payload: Dict[str, 
         if not select.select([process.stdout], [], [], SONICMASTER_INFERENCE_DEADLINE_SECONDS)[0]:
             process.kill()
             raise ModelUnavailableError('SonicMaster inference deadline reached')
-        response = json.loads(process.stdout.readline())
+        line = process.stdout.readline()
+        if not line:      # Kindprozess gestorben (Grund steht auf stderr im Containerlog)
+            raise ModelUnavailableError('SonicMaster engine terminated without response (exit %s)' % process.wait(timeout=10))
+        response = json.loads(line)
         if not response.get('ok'):
             raise ModelUnavailableError(response.get('error', 'SonicMaster engine failed'))
         return {'audioBase64':base64.b64encode(target.read_bytes()).decode(),

@@ -23,6 +23,20 @@ class NativeHandlerPackagingTests(unittest.TestCase):
                             continue
                         self.assertTrue(list(ROOT.glob(source)), f"{name}: missing COPY source {source}")
 
+    def test_every_local_module_a_packaged_file_needs_is_packaged(self):
+        # Miete 2026-12-26: sonic_engine.py wird nur als Kindprozess gestartet und fehlte im Image.
+        import re
+        text = (ROOT / "Dockerfile.vast").read_text().replace("\\\n", " ")
+        copied = {token for line in text.splitlines() if line.startswith("COPY ") and "*.py" not in line
+                  for token in shlex.split(line)[1:-1] if token.endswith(".py")}
+        modules = {path.stem for path in ROOT.glob("*.py")}
+        for name in sorted(copied):
+            source = (ROOT / name).read_text()
+            needed = {m for m in modules if re.search(r"^\s*(?:import|from)\s+%s\b|['\"/]%s\.py['\"]" % (m, m), source, re.M)}
+            missing = {m + ".py" for m in needed} - copied
+            with self.subTest(source=name):
+                self.assertFalse(missing, f"{name} needs files missing from Dockerfile.vast: {missing}")
+
     def test_vast_overlay_copies_native_module_and_all_consumers(self):
         # BASE_IMAGE is immutable; changed Python consumers must not be inherited
         # from an older layer that still imports the deleted provider module.
