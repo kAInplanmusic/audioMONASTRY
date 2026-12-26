@@ -80,3 +80,14 @@ Summe Mietzeit 13.6 min, gebucht 5.88 EUR/h (ohne Zweit-Hosts), danach 0 Instanz
 | voice | 8.39 | A40 | 8833.1 | Erst-Host |
 
 Direkt am Pod 16/17, ueber die App 20/21. studio: Image-Download des Hosts hing, kein Zweit-Host (Angebot vergriffen); vis: Host ohne nutzbares NVENC. Beide Hosts gesperrt, Nachlauf in Miete 6.
+
+## 2026-12-26: Miete 6, Lauf 52002127528, nur studio und vis
+
+Summe Mietzeit 16.9 min, gebucht 5.79 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| studio | 14.29 | RTX PRO 6000 Max-Q | 611.8 | Erst-Host |
+| vis | nicht bereit | RTX 4090 | 592.0 | - |
+
+Direkt am Pod 0/5, ueber die App 0/5. studio: beide Hosts RTX PRO 6000 (Blackwell), torch im Image ohne passende Kernel, kein Modell ladbar; Planer sperrt das jetzt. vis: Image-Download auf beiden Hosts (592/641 Mbit/s) riss ab.

@@ -418,7 +418,8 @@ Stunden; über Nacht oder länger ist `down` günstiger. Der Auto-Stop der App b
 - Pod (`pod_start.py`): Dateien ab 1 GiB werden über 8 parallele Range-Verbindungen (64-MiB-Teile,
   `AI_WEIGHTS_RANGE_STREAMS`) geladen, danach SHA-256 über die ganze Datei; ohne HTTP 206 Rückfall auf
   einen Strom. Vorher: ein Strom je Datei (brain = eine 30,9-GB-Datei).
-- Hostsuche: `minDownloadMbps` je Rolle (brain, audio-brain: 800 Mbit/s) filtert auf `inet_down`.
+- Hostsuche: `minDownloadMbps` je Rolle (alle 1000 Mbit/s, studio 800) filtert auf `inet_down`; dazu mindestens 200 Mbit/s Upload.
+- Blackwell-Karten bekommen nur Rollen mit Nachweis (`BLACKWELL_PROVEN_ROLES` in `scripts/vast-fleet-plan.py`: brain, song). Das Basis-Image der übrigen (torch 2.8, CUDA 12.6) hat dafür keine Kernel.
 - Rechnung: brain 39,4 GB (Image 8,5 + Gewichte 30,9) braucht für 10 min im Mittel ca. 525 Mbit/s, audio-brain
   13,5 GB ca. 180 Mbit/s. Das ist Theorie, gemessen ist nichts.
 - ACHTUNG: `pod_start.py` gehört zum Image-Quellstand. Die Attestierung ist dadurch veraltet; `up`/`resume`

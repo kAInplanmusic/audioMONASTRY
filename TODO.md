@@ -159,12 +159,12 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
-Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten vom 2026-12-26: **8 von 8 `GPU_VERIFIED`, 6 von 8 `APP_CONNECTED`, 0 von 8 `PRODUCTION_READY`.** Belege je Rolle: `deploy/gpu/fleet-status.json`, Zeiten: `docs/COLD_START_LOG.md`. Funktionstest: `vast-http-fleet-qa.yml` mit `production_mode=functional`.
+Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten vom 2026-12-26: **8 von 8 `APP_CONNECTED`, 0 von 8 `PRODUCTION_READY`.** Belege je Rolle: `deploy/gpu/fleet-status.json`, Zeiten: `docs/COLD_START_LOG.md`. Funktionstest: `vast-http-fleet-qa.yml` mit `production_mode=functional`.
 
 ### Phase 1 – Rest aus den Mieten vom 2026-12-26
-- [ ] **[A] song über die App live bestätigen:** Abholen großer Ergebnisse bricht seit 2026-12-26 nur noch bei Stillstand ab (`StallGuard`, `vastProvider.ts`); lokal getestet, nicht auf Vast.
-- [ ] **[A] voice: ACE-Step `complete` über die App live bestätigen** (Testfall schickt jetzt `tracks`).
-- [ ] **[A] Kaltstart ears/voice:** Hosts mit 300–500 Mbit/s luden in Miete 4 über 11 Minuten ohne Ergebnis. Zweit-Host ist im Funktionstest jetzt für alle Rollen an; entscheiden, ob `minDownloadMbps` auch für ears und voice gelten soll.
+- [ ] **[A] Kaltstart mit schnellen Hosts bestätigen:** seit Miete 6 gelten 1000 Mbit/s für alle Rollen (studio 800); darunter riss der Download der größten Image-Schicht regelmäßig ab.
+- [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
+- [ ] **[A] vis und NVENC auf geteilten Rechnern:** Host 102319 (1 von 8 Karten) hatte kein NVENC, Host 17898 (ganzer Rechner) schon. Mit weiteren Hosts klären, ob die Aufteilung die Ursache ist, dann im Planer filtern.
 - [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht.
 - [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** klassisches Token mit `read:packages` (in GitHub Actions vorhanden); keine Schlüssel in Chat oder Repo.
 

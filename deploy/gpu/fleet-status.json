@@ -59,7 +59,7 @@
     },
     {
       "role": "voice",
-      "status": "GPU_VERIFIED",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
@@ -75,9 +75,9 @@
         },
         {
           "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
-          "result": "nicht erreicht",
+          "result": "erreicht",
           "date": "2026-12-26",
-          "evidence": "Lauf 51982606349: tts, voicedesign, sound ok; ACE-Step complete ueber die App noch ohne gruenen Lauf (Testfall korrigiert)"
+          "evidence": "Lauf 51999350536: TTS, Stimmdesign, Sound und ACE-Step complete über die App"
         }
       ]
     },
@@ -155,7 +155,7 @@
     },
     {
       "role": "song",
-      "status": "GPU_VERIFIED",
+      "status": "APP_CONNECTED",
       "checks": [
         {
           "criterion": "BUILD_READY (D1 Image gebaut und Digest attestiert, D2 Gewichte in R2 mit SHA256)",
@@ -171,9 +171,9 @@
         },
         {
           "criterion": "APP_CONNECTED (D5 in der App verdrahtet und aufrufbar)",
-          "result": "nicht erreicht",
+          "result": "erreicht",
           "date": "2026-12-26",
-          "evidence": "Lauf 51988344243: Song gerechnet, Abholen riss an der festen 30-s-Frist ab; behoben, live noch nicht bestaetigt"
+          "evidence": "Lauf 51999350536: Song-Generierung über die App, 40 s Audio"
         }
       ]
     },
