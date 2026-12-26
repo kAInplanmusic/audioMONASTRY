@@ -84,6 +84,20 @@
       "reason": "upload-130-kbyte-per-second",
       "sourceRun": 51988344243,
       "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 153731,
+      "role": "studio",
+      "reason": "image-pull-retrying-registry-13-minutes",
+      "sourceRun": 51999350536,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 102319,
+      "role": "vis",
+      "reason": "nvenc-open-session-unsupported-device",
+      "sourceRun": 51999350536,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
     }
   ]
 }

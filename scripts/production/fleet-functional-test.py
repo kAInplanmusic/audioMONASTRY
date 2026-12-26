@@ -689,6 +689,14 @@ def forward(role, host, real):
                     '-j', 'DNAT', '--to-destination', '%s:%d' % (host, real)], check=True, capture_output=True)
 
 
+def lacks_nvenc(pod):
+    try:
+        code, caps = pod.request('/visual/capabilities', timeout=60)
+    except OSError:
+        return False
+    return code == 200 and isinstance(caps, dict) and caps.get('nvenc') is False
+
+
 def first_ready(run, vast, role, candidates, live, row):
     """Wartet, bis einer der gemieteten Hosts der Rolle bereit ist, und loescht den anderen sofort.
     'failed' = der letzte verbliebene Pod hat aufgegeben (seine geladenen Modelle werden trotzdem geprueft)."""
@@ -752,6 +760,10 @@ def first_ready(run, vast, role, candidates, live, row):
                     continue
             else:
                 note(cand, state)
+            if state == 'ready' and role == 'vis' and len(alive) > 1 and lacks_nvenc(cand['pod']):
+                note(cand, 'ohne NVENC')      # CPU-Kodierung schafft 1440p30 nicht: der Zweit-Host uebernimmt
+                drop(cand)
+                continue
             if state in ('ready', 'failed'):
                 forward(role, cand['item']['host'], cand['port'])
                 return win(cand, state)

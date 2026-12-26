@@ -452,7 +452,10 @@ def rent_hedges(state, state_path, state_dir, roles, bodies, prepared, models, f
     hedge_hourly_usd = 0.0
     hedge_ingress_eur = 0.0
     sizes = payloads(plan['coldStartEvidence'], images)
-    for role in roles:
+    tries = collections.Counter()
+    waiting = collections.deque(roles)
+    while waiting:
+        role = waiting.popleft()
         if role not in state['instances'] or role in state['hedges']:
             continue
         gb = sizes[role]
@@ -488,7 +491,12 @@ def rent_hedges(state, state_path, state_dir, roles, bodies, prepared, models, f
         try:
             result = api('PUT', '/api/v0/asks/' + str(offer['id']) + '/', body)
         except RuntimeError as exc:
-            print(json.dumps({'hedgeSkipped': role, 'reason': 'offer unavailable' if 'no_such_ask' in str(exc) else 'create failed'}), flush=True)
+            gone = 'no_such_ask' in str(exc)
+            print(json.dumps({'hedgeSkipped': role, 'reason': 'offer unavailable' if gone else 'create failed'}), flush=True)
+            tries[role] += 1
+            if gone and tries[role] < 3:      # nachweislich nichts gekauft: anderen Host versuchen (Miete 2026-12-26: studio ohne Zweit-Host)
+                taken.add(quote['machineId'])
+                waiting.appendleft(role)
             continue
         ident = result.get('new_contract')
         if not result.get('success') or not ident:

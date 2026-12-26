@@ -95,6 +95,10 @@ class RentTests(unittest.TestCase):
 
     def test_unavailable_offer_or_no_alternative_never_aborts_the_run(self):
         self.assertEqual({}, self.run_rent(api_error='Vast API HTTP 400: no_such_ask'))
+        self.assertEqual(3, len(self.api_calls))                             # vergriffen = nichts gekauft: bis zu drei Angebote
+        self.api_calls.clear()
+        self.assertEqual({}, self.run_rent(api_error='Vast API HTTP 500: unklar'))
+        self.assertEqual(1, len(self.api_calls))                             # unklarer Kauf wird nie wiederholt
         self.state['hedges'] = {}
         self.assertEqual({}, self.run_rent(fresh=RuntimeError('Selected offer no longer available: voice')))
 
