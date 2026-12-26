@@ -91,3 +91,14 @@ Summe Mietzeit 16.9 min, gebucht 5.79 EUR/h (ohne Zweit-Hosts), danach 0 Instanz
 | vis | nicht bereit | RTX 4090 | 592.0 | - |
 
 Direkt am Pod 0/5, ueber die App 0/5. studio: beide Hosts RTX PRO 6000 (Blackwell), torch im Image ohne passende Kernel, kein Modell ladbar; Planer sperrt das jetzt. vis: Image-Download auf beiden Hosts (592/641 Mbit/s) riss ab.
+
+## 2026-12-26: Miete 7, Lauf 52005307692, nur studio und vis
+
+Summe Mietzeit 6.1 min, gebucht 6.73 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| studio | 4.95 | A100 SXM4 | 802.4 | Erst-Host |
+| vis | 1.31 | RTX 4090 |  | Zweit-Host |
+
+Direkt am Pod 7/7, ueber die App 6/7. studio vollständig grün auf A100. vis: NVENC aktiv, 1080p30 mit 30,6 fps, 1440p30 nur 16,8 fps (48 ms je Bild; Host mit EPYC 7763, 3,5 GHz). In Miete 4 schaffte ein Ryzen 5 7600X (5,4 GHz) 1440p30 mit 22 ms je Bild.

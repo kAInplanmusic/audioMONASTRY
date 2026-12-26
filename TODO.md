@@ -165,13 +165,14 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] Kaltstart mit schnellen Hosts bestätigen:** seit Miete 6 gelten 1000 Mbit/s für alle Rollen (studio 800); darunter riss der Download der größten Image-Schicht regelmäßig ab.
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
 - [ ] **[A] vis und NVENC auf geteilten Rechnern:** Host 102319 (1 von 8 Karten) hatte kein NVENC, Host 17898 (ganzer Rechner) schon. Mit weiteren Hosts klären, ob die Aufteilung die Ursache ist, dann im Planer filtern.
+- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 - [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht.
 - [ ] **[B] GHCR-Zugang für den Lifecycle-Worker:** klassisches Token mit `read:packages` (in GitHub Actions vorhanden); keine Schlüssel in Chat oder Repo.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Health-Check, Router-Abnahme/-Wiederaufnahme und Ersatz-Anforderung per Alarm stehen (`podHealthMonitor.ts`); die Anforderung muss der Lifecycle-Worker (3.1) tatsächlich in eine Neumiete umsetzen (App-Server mietet nie selbst). Retry beim Start (2.2) live auf Vast bestätigen.
-- [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf ohne Fehler:** 2026-12-26 waren einmal alle 8 Rollen gleichzeitig bereit (Miete 2, 13,5 min), aber noch kein Lauf war über Pod **und** App vollständig grün. Danach `down` mit bestätigten 0 Instanzen.
+- [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf ohne Fehler:** 2026-12-26 waren einmal alle 8 Rollen gleichzeitig bereit (Miete 2, 13,5 min), aber noch kein Lauf war über Pod **und** App vollständig grün; einzeln sind alle Rollen belegt (Mieten 4, 5 und 7). Danach `down` mit bestätigten 0 Instanzen.
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
