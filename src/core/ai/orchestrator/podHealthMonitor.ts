@@ -122,6 +122,28 @@ export interface PodHealthTickReport {
   replacementRequested: PodRoleId[];
 }
 
+function readmit(pod: PodRoleId, e: PodHealthEntry): void {
+  Object.assign(e, { inRotation: true, removedAt: null, replacementRequestedAt: null });
+  aiLogger.info('pod health: role readmitted after /ready + /models', { pod });
+}
+
+/**
+ * Prüft nur die herausgenommenen Rollen, damit ein fertig geladener Pod nach Sekunden
+ * statt erst nach dem nächsten 30–60-s-Durchlauf wieder Aufträge bekommt (Miete
+ * 2026-12-26). Zählt keine Fehlschläge und fordert keinen Ersatz an.
+ */
+export async function runPodRecoveryTick(deps: PodHealthDeps = {}): Promise<PodRoleId[]> {
+  const readmitted: PodRoleId[] = [];
+  await Promise.all([...entries].filter(([, e]) => !e.inRotation).map(async ([pod, e]) => {
+    if (!(await checkPodHealth(pod, deps)).ok || e.inRotation) return;
+    const at = (deps.now ?? Date.now)();
+    Object.assign(e, { consecutiveFailures: 0, lastCheckAt: at, lastOkAt: at, lastError: null });
+    readmit(pod, e);
+    readmitted.push(pod);
+  }));
+  return readmitted;
+}
+
 /** Ein Prüfdurchlauf über alle konfigurierten Rollen. */
 export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHealthTickReport> {
   const now = deps.now ?? Date.now;
@@ -138,9 +160,8 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
       e.lastOkAt = e.lastCheckAt;
       e.lastError = null;
       if (!e.inRotation) {
-        Object.assign(e, { inRotation: true, removedAt: null, replacementRequestedAt: null });
+        readmit(pod, e);
         report.readmitted.push(pod);
-        aiLogger.info('pod health: role readmitted after /ready + /models', { pod });
       }
       return;
     }
@@ -168,6 +189,8 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
 
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
+let recoveryTimer: ReturnType<typeof setInterval> | null = null;
+const RECOVERY_INTERVAL_MS = 5_000;
 
 /** Startet den periodischen Check (nur im Pod-Modus); liefert eine Stopp-Funktion. */
 export function startPodHealthMonitor(deps: PodHealthDeps = {}): () => void {
@@ -178,9 +201,18 @@ export function startPodHealthMonitor(deps: PodHealthDeps = {}): () => void {
     void runPodHealthTick(deps).finally(() => { running = false; });
   }, podHealthIntervalMs());
   (timer as { unref?: () => void }).unref?.();
+  let recovering = false;
+  recoveryTimer = setInterval(() => {
+    if (running || recovering) return;
+    recovering = true;
+    void runPodRecoveryTick(deps).finally(() => { recovering = false; });
+  }, RECOVERY_INTERVAL_MS);
+  (recoveryTimer as { unref?: () => void }).unref?.();
   return () => {
     if (timer) clearInterval(timer);
+    if (recoveryTimer) clearInterval(recoveryTimer);
     timer = null;
+    recoveryTimer = null;
   };
 }
 
@@ -197,6 +229,8 @@ export function __resetPodHealth(): void {
   entries.clear();
   hooks = {};
   if (timer) clearInterval(timer);
+  if (recoveryTimer) clearInterval(recoveryTimer);
   timer = null;
+  recoveryTimer = null;
   running = false;
 }

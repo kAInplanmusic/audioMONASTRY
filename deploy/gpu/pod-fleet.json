@@ -806,6 +806,9 @@
       "secretEnv": [
         "HF_TOKEN"
       ],
+      "env": {
+        "VLLM_USE_FLASHINFER_SAMPLER": "0"
+      },
       "imageEnv": "VAST_BRAIN_IMAGE",
       "modelService": "vllm",
       "maxConcurrentInference": 1,
@@ -1077,7 +1080,8 @@
       "NVIDIA RTX PRO 6000 Blackwell Workstation Edition": "VAST_VIS_BLACKWELL_IMAGE"
     },
     "env": {
-      "NVIDIA_DRIVER_CAPABILITIES": "compute,utility,video,graphics"
+      "NVIDIA_DRIVER_CAPABILITIES": "compute,utility,video,graphics",
+      "AI_VIS_CHROMIUM_ARGS": "--use-gl=angle --use-angle=gl-egl"
     },
     "tiering": {
       "startMode": "always-on",
@@ -1101,5 +1105,6 @@
   ],
   "$commentGpuPriority": "Pro Rolle 5-6 GPU-Typen (Betreiber 2026-11-17): passend fuer VRAM, ohne MIG-Teilkarten, song ohne knappe 24-GB-Karten. gpuPools bleiben vollstaendig als Katalog.",
   "$commentVisGpu": "vis = Live-Visual-Renderer (TODO.md (Abschnitt 4, Phase V)), keine Modelle. Braucht Grafik (WebGL) und NVENC; A100/H100 scheiden aus. Erste Wahl RTX 4090 (Betreiber 2026-11-17; beste Shaderleistung je Euro, 24 GB reichen ohne Modelle); A40 und L40 bleiben Standardkarten als gleichwertige Alternativen, danach 5090/A6000/RTX 6000 Ada. 1 NVENC-Engine genuegt fuer einen H.264-Strom. Engpass vermutlich CPU: Hosts mit >= 8 Kernen.",
+  "$commentPodEnv": "Miete 2026-12-26: ohne --use-angle=gl-egl rendert Chromium per SwiftShader auf der CPU (1 statt 909 Bilder/s, RTX 3060); vLLM kompiliert den FlashInfer-Sampler zur Laufzeit und braucht dafuer nvcc, das im Image fehlt.",
   "$commentTiering": "pods[].tiering/visPod.tiering (Betreiber 2026-12-15, SSOT Kap. 1 Punkt 6): startMode 'on-demand'|'always-on' ist die Wahl, measuredReadySeconds die gemessene Bereitzeit (null = unbekannt). Regel in src/core/ai/orchestrator/fleetTiering.ts: Abruf nur bei gemessener Bereitzeit < 30 s, sonst und bei unbekannt always-on."
 }

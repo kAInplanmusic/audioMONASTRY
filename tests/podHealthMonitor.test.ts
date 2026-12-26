@@ -9,6 +9,7 @@ import {
   podHealthIntervalMs,
   podHealthStatus,
   runPodHealthTick,
+  runPodRecoveryTick,
 } from '../src/core/ai/orchestrator/podHealthMonitor';
 import type { PodRoleId } from '../src/core/ai/orchestrator/podRouting';
 
@@ -127,5 +128,19 @@ describe('podHealthMonitor (TODO 2.3)', () => {
     const report = await runPodHealthTick(d);
     expect(report.checked).toEqual(['brain']);
     expect(calls.every((u) => u.startsWith('https://brain.'))).toBe(true);
+  });
+
+  it('nimmt eine herausgenommene Rolle im schnellen Takt wieder auf, ohne andere Rollen anzufassen', async () => {
+    const state: Partial<Record<PodRoleId, Pod>> = { brain: healthy, voice: 'down' };
+    const { d, calls } = deps(state);
+    await runPodHealthTick(d);
+    await runPodHealthTick(d);
+    calls.length = 0;
+    expect(await runPodRecoveryTick(d)).toEqual([]);
+    expect(isPodInRotation('voice')).toBe(false);
+    state.voice = healthy;
+    expect(await runPodRecoveryTick(d)).toEqual(['voice']);
+    expect(isPodInRotation('voice')).toBe(true);
+    expect(calls.some((url) => url.includes('brain'))).toBe(false);
   });
 });

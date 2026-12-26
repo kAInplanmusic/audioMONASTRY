@@ -21,6 +21,27 @@
       "reason": "image-pull-exceeded-bounded-startup-window",
       "sourceRun": 43112085254,
       "excludeUntil": "2026-11-13T00:00:00+00:00"
+    },
+    {
+      "machineId": 152519,
+      "role": "audio-brain",
+      "reason": "image-pull-stalled-20-minutes",
+      "sourceRun": 51973945779,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 160301,
+      "role": "music",
+      "reason": "image-pull-18-minutes-then-weights-never-ready",
+      "sourceRun": 51973945779,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 139039,
+      "role": "studio",
+      "reason": "image-pull-12-minutes-and-slow-responses",
+      "sourceRun": 51973945779,
+      "excludeUntil": "2027-01-26T00:00:00+00:00"
     }
   ]
 }

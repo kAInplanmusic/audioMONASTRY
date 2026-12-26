@@ -90,6 +90,8 @@ jobs:
       VAST_LABEL_TIMESTAMP: ${{ github.run_id }}
       VAST_STATE_DIR: /tmp/audiomonastry-functional-state
       HARD_MINUTES: ${{ inputs.hard_minutes }}
+      # Zweit-Host fuer die Rollen, die in Miete 1 (2026-12-26) am Image-Download hingen; der zuerst bereite gewinnt.
+      VAST_HEDGE_ROLES: audio-brain,music,studio
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:

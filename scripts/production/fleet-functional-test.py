@@ -14,6 +14,7 @@ import argparse
 import base64
 import importlib.util
 import io
+import ipaddress
 import json
 import math
 import os
@@ -581,11 +582,22 @@ def test_role(run, role, pod, models, expected):
             return proof
         run.case(role, 'A', 'webgl-render', render)
         run.case(role, 'A', 'visual-1080p30', lambda _s: visual_direct(pod, run, {'resolution': '1080p', 'fps': 30, 'effects': 'auto'}, 126, 15))
-        run.case(role, 'B', 'visual-720p60-controls', lambda _s: visual_direct(
-            pod, run, {'resolution': '720p', 'fps': 60, 'effects': 'auto', 'maxEffects': 4, 'seed': 11}, 174, 15,
+        run.case(role, 'B', 'visual-1440p30-controls', lambda _s: visual_direct(
+            pod, run, {'resolution': '1440p', 'fps': 30, 'effects': 'auto', 'maxEffects': 4, 'seed': 11}, 126, 15,
             controls=[('/visual/track', {'artist': 'Test', 'title': 'Funktionslauf', 'key': '8A'}), ('/visual/phase', {'phase': 'peak'}), ('/visual/effects', {'effects': 'off'})]))
     # Durchgang B wartet auf die App; faellt sie aus, ist das ein eigener Befund.
     while not run.app_ready.is_set() and not run.app_failed.is_set() and run.remaining() > 20:
+        time.sleep(1)
+    # Die App nimmt einen fertigen Pod erst nach ihrem eigenen Health-Check in den Router auf; die Dauer ist ein Messwert.
+    begin = time.time()
+    while run.app_ready.is_set() and time.time() - begin < 75 and run.remaining() > 20:
+        try:
+            entry = json.loads(app_call(run, '/api/ai/fleet/status', timeout=10)[2])['podHealth']['roles'].get(role)
+            if not entry or entry.get('inRotation'):
+                row['appRotationSeconds'] = round(time.time() - begin, 1)
+                break
+        except (OSError, ValueError, KeyError):
+            pass
         time.sleep(1)
     for name, fn in app_cases(run, role):
         if not run.app_ready.is_set():
@@ -594,32 +606,10 @@ def test_role(run, role, pod, models, expected):
         run.case(role, 'B', name, fn)
 
 
-def wait_ready(run, role, pod, note):
-    """Wartet auf /ready. 'failed' = der Pod hat endgueltig aufgegeben (dann werden die geladenen Modelle trotzdem geprueft)."""
-    last = None
-    while run.remaining() > 45:
-        try:
-            code, body = pod.request('/ready', timeout=15)
-            if code == 200:
-                return 'ready'
-            state = str(body.get('status') or body.get('detail') or code)
-            if state != last:
-                last = state
-                note(state, body)
-            if state == 'failed':
-                return 'failed'
-        except OSError as exc:
-            if last != 'connect':
-                last = 'connect'
-                note('noch nicht erreichbar: ' + type(exc).__name__, {})
-        time.sleep(4)
-    return 'timeout'
-
-
 def start_app(run, state, image):
     """Startet die App (Produktions-Image oder lokaler Build) mit den acht Pod-Adressen; nie mit Vast-Schluessel."""
     ca = run.output.parent / 'fleet-test-ca.pem'
-    ca.write_text(''.join(Path(item['cert']).read_text() for item in state['instances'].values()))
+    ca.write_text(''.join(Path(item['cert']).read_text() for item in [*state['instances'].values(), *state.get('hedges', {}).values()]))
     ca.chmod(0o644)
     env = {'NODE_ENV': 'production', 'PORT': '8080', 'STUDIO_ACCESS_TOKEN': run.app_token, 'SESSION_SECRET': secrets.token_hex(32),
            'AI_GPU_PROVIDER': 'vast', 'AI_FLEET_MODE': 'pods', 'AI_MODE': 'off', 'AI_POD_TOKEN': run.token, 'ENABLE_STEMS': '0',
@@ -627,7 +617,7 @@ def start_app(run, state, image):
            'API_EXPENSIVE_RATE_LIMIT_MAX': '1000', 'API_RATE_LIMIT_MAX': '1000'}
     for role, item in state['instances'].items():
         key = role.upper().replace('-', '_')
-        env['VAST_POD_URL_' + key] = 'https://%s:%d' % (item['host'], item.get('fixedPort') or FIXED_PORTS[role])
+        env['VAST_POD_URL_' + key] = 'https://%s:%d' % ((item['host'], item['fixedPort']) if item.get('fixedPort') else (fixed_address(role), FIXED_PORTS[role]))
         env['VAST_POD_EUR_PER_HOUR_' + key] = str(item.get('eurPerHour') or 0.5)
         env['VAST_POD_ID_' + key] = str(item.get('id') or 1)
     log = (run.output / 'app.log.raw').open('wb')
@@ -676,47 +666,101 @@ def stop_app(run, image):
         raw.unlink()
 
 
-def forward(host, fixed, real):
-    """TLS bleibt Ende-zu-Ende: nur der Zielport wird umgeschrieben."""
-    subprocess.run(['sudo', 'iptables', '-t', 'nat', '-A', 'OUTPUT', '-p', 'tcp', '-d', host, '--dport', str(fixed),
+def fixed_address(role):
+    """Feste Adresse je Rolle fuer die App (TEST-NET-2, nie geroutet); welcher Host dahinter liegt, steht erst nach dem Laden fest."""
+    return '198.51.100.%d' % (FIXED_PORTS[role] - 44300)
+
+
+def dual_certificate(directory, role, host):
+    """Wie `vast-pods.certificate`, zusaetzlich gueltig fuer die feste Adresse der Rolle."""
+    if not ipaddress.ip_address(host).is_global:
+        raise RuntimeError('Vast host must have a public IP')
+    cert, key = directory / (role + '.crt'), directory / (role + '.key')
+    subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', str(key), '-out', str(cert), '-days', '2',
+                    '-subj', '/CN=audiomonastry-' + role, '-addext', 'subjectAltName=IP:%s,IP:%s' % (host, fixed_address(role.removesuffix('-hedge')))],
+                   capture_output=True, check=True)
+    key.chmod(0o600)
+    return cert, key
+
+
+def forward(role, host, real):
+    """TLS bleibt Ende-zu-Ende: nur Zieladresse und -port werden umgeschrieben."""
+    subprocess.run(['sudo', 'iptables', '-t', 'nat', '-A', 'OUTPUT', '-p', 'tcp', '-d', fixed_address(role), '--dport', str(FIXED_PORTS[role]),
                     '-j', 'DNAT', '--to-destination', '%s:%d' % (host, real)], check=True, capture_output=True)
 
 
-def role_worker(run, vast, role, item, live, models, expected):
-    row = run.roles[role]
-    pod = None
-    try:
-        while run.remaining() > 45 and not pod:
-            inst = live.get(str(item['id'])) or {}
-            status = str(inst.get('actual_status') or inst.get('cur_state') or 'unbekannt')
-            if status != row.get('instanceStatus'):
-                row['instanceStatus'] = status
-                row.setdefault('timeline', []).append({'min': run.minute(), 'instance': status})
-                run.log(role=role, instance=status)
-            failure = vast.provider_failure(inst) if inst else None
-            if failure or status in ('exited', 'offline'):
-                raise CheckFailed('Vast-Instanz %s %s' % (status, failure or ''))
-            ports = (inst.get('ports') or {}).get('8000/tcp') or []
-            if ports:
-                real = int(ports[0]['HostPort'])
-                forward(item['host'], FIXED_PORTS[role], real)
-                pod = Pod(run, role, 'https://%s:%d' % (item['host'], real), item['cert'])
-                row['containerMinute'] = run.minute()
-                break
-            time.sleep(3)
-        need(pod is not None, 'Container nie gestartet (Image-Pull nicht fertig)')
+def first_ready(run, vast, role, candidates, live, row):
+    """Wartet, bis einer der gemieteten Hosts der Rolle bereit ist, und loescht den anderen sofort.
+    'failed' = der letzte verbliebene Pod hat aufgegeben (seine geladenen Modelle werden trotzdem geprueft)."""
+    alive = [{'item': item, 'name': name, 'pod': None, 'state': None} for name, item in candidates]
 
-        def note(state, body):
-            row.setdefault('timeline', []).append({'min': run.minute(), 'ready': state})
+    def note(cand, state, **extra):
+        if state != cand['state']:
+            cand['state'] = state
+            row.setdefault('timeline', []).append({'min': run.minute(), 'host': cand['name'], 'state': state})
+            run.log(role=role, host=cand['name'], state=state, **extra)
+
+    def drop(cand):
+        alive.remove(cand)
+        try:
+            vast.destroy(cand['item']['id'])
+        except Exception:      # noqa: BLE001 - der Abschluss loescht nochmals und bestaetigt am Inventar
+            pass
+
+    def win(cand, outcome):
+        for other in [c for c in alive if c is not cand]:
+            drop(other)
+        row['host'] = cand['name']
+        return cand['item'], cand['pod'], outcome
+
+    while run.remaining() > 45:
+        for cand in list(alive):
+            inst = live.get(str(cand['item']['id'])) or {}
+            if not cand['pod']:
+                status = str(inst.get('actual_status') or inst.get('cur_state') or 'unbekannt')
+                note(cand, status)
+                failure = vast.provider_failure(inst) if inst else None
+                if failure or status in ('exited', 'offline'):
+                    if len(alive) == 1:
+                        raise CheckFailed('Vast-Instanz %s %s' % (status, failure or ''))
+                    drop(cand)
+                    continue
+                ports = (inst.get('ports') or {}).get('8000/tcp') or []
+                if not ports:
+                    continue
+                cand['pod'] = Pod(run, role, 'https://%s:%d' % (cand['item']['host'], int(ports[0]['HostPort'])), cand['item']['cert'])
+                cand['port'] = int(ports[0]['HostPort'])
+                row.setdefault('containerMinute', run.minute())
+            try:
+                code, body = cand['pod'].request('/ready', timeout=10)
+            except OSError as exc:
+                note(cand, 'noch nicht erreichbar: ' + type(exc).__name__)
+                continue
+            state = 'ready' if code == 200 else str(body.get('status') or body.get('detail') or code)
             if state == 'failed':
-                row['startupError'] = redact(json.dumps({k: body.get(k) for k in ('errorCode', 'errors', 'childExitCode')}, ensure_ascii=False), run.secrets)[:1500]
-            run.log(role=role, ready=state, detail=row.get('startupError'))
-        outcome = wait_ready(run, role, pod, note)
+                detail = redact(json.dumps({k: body.get(k) for k in ('errorCode', 'errors', 'childExitCode')}, ensure_ascii=False), run.secrets)[:1500]
+                row['startupError'] = detail
+                note(cand, state, detail=detail)
+                if len(alive) > 1:
+                    drop(cand)
+                    continue
+            else:
+                note(cand, state)
+            if state in ('ready', 'failed'):
+                forward(role, cand['item']['host'], cand['port'])
+                return win(cand, state)
+        time.sleep(3)
+    raise CheckFailed('nicht rechtzeitig bereit: ' + ', '.join('%s=%s' % (c['name'], c['state']) for c in alive))
+
+
+def role_worker(run, vast, role, candidates, live, models, expected):
+    row = run.roles[role]
+    item = candidates[0][1]
+    try:
+        item, pod, outcome = first_ready(run, vast, role, candidates, live, row)
         row['readiness'] = outcome
         row['readyMinute'] = run.minute()
-        run.log(role=role, readiness=outcome)
-        if outcome != 'timeout':
-            test_role(run, role, pod, models, expected)
+        test_role(run, role, pod, models, expected)
     except Exception as exc:      # noqa: BLE001
         row['error'] = redact(type(exc).__name__ + ': ' + str(exc), run.secrets)[:700]
         run.log(role=role, error=row['error'])
@@ -741,6 +785,7 @@ def role_worker(run, vast, role, item, live, models, expected):
 def rent(vast, args):
     """Mietet alle Rollen, ohne auf Bereitschaft zu warten. Neuer Plan nur, solange nachweislich nichts gemietet wurde."""
     os.environ.update(VAST_RENT_ONLY='1', VAST_EXECUTOR_GATE='parallel')
+    vast.certificate = dual_certificate
     qa_spec = importlib.util.spec_from_file_location('fft_qa', ROOT / 'scripts/vast-http-fleet-qa.py')
     qa = importlib.util.module_from_spec(qa_spec)
     qa_spec.loader.exec_module(qa)
@@ -785,11 +830,13 @@ def main():
     done = threading.Event()
     try:
         state = rent(vast, args)
+        hedges = state.get('hedges', {})
         run.started = state['startedAt']
         run.report.update(startedAt=int(run.started), eurPerHour=state.get('quotedHourlyEur'), instances={r: {k: i.get(k) for k in ('id', 'machineId', 'gpu', 'eurPerHour', 'downloadReported')}
                                                                                                          for r, i in state['instances'].items()})
         run.roles.update({role: {'eurPerHour': item.get('eurPerHour')} for role, item in state['instances'].items()})
-        run.log(rented=sorted(state['instances']))
+        run.report['hedges'] = {r: {k: i.get(k) for k in ('id', 'machineId', 'gpu', 'eurPerHour')} for r, i in hedges.items()}
+        run.log(rented=sorted(state['instances']), secondHosts=sorted(hedges))
         live = {}
 
         def poll():
@@ -802,7 +849,8 @@ def main():
         threading.Thread(target=poll, daemon=True).start()
         threading.Thread(target=start_app, args=(run, state, args.app_image), daemon=True).start()
         with ThreadPoolExecutor(max_workers=8) as pool:
-            list(pool.map(lambda pair: role_worker(run, vast, pair[0], pair[1], live, models, expected[pair[0]]), state['instances'].items()))
+            list(pool.map(lambda role: role_worker(run, vast, role, [('erst', state['instances'][role])] + ([('zweit', hedges[role])] if role in hedges else []),
+                                                  live, models, expected[role]), state['instances']))
     except BaseException as exc:      # noqa: BLE001 - Bericht und Loeschen muessen immer laufen
         run.report['errors'].append(redact(type(exc).__name__ + ': ' + str(exc), run.secrets)[:500])
     finally:
