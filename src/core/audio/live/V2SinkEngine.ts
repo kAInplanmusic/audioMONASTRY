@@ -312,7 +312,7 @@ interface V2SamplePlaybackState extends V2LoadedSample {
   stretchMix: number;
   /** F2: WSOLA-Stretcher, einmal je Kanal außerhalb des Render-Pfads angelegt. */
   stretcher: KeyLockStretcher;
-  /** F2: Rubber-Band-Stretcher (R3), angelegt beim Einschalten von Key Lock, sobald WASM geladen ist; sonst WSOLA. */
+  /** F2: Rubber-Band-Stretcher (R3), für Decks angelegt, sobald WASM geladen ist; sonst WSOLA. */
   rubberBand?: RubberBandKeyLock | null;
 }
 
@@ -956,8 +956,8 @@ export class V2SinkEngine {
 
   /**
    * F2: Rubber Band (WASM, im Port-Handler instanziiert) als Key-Lock-Stretcher
-   * setzen; `null` = WSOLA-Rückfall. Bestehende Key-Lock-Stimmen werden hier,
-   * außerhalb des Render-Pfads, versorgt.
+   * setzen; `null` = WSOLA-Rückfall. Decks und bestehende Key-Lock-Stimmen
+   * werden hier, außerhalb des Render-Pfads, versorgt.
    */
   setKeyLockRubberBand(rb: RubberBandExports | null): void {
     this.keyLockRubberBand = rb;
@@ -967,7 +967,9 @@ export class V2SinkEngine {
     }
     for (const slot of this.deckVoices) {
       this.dropRubberBand(slot.state);
-      if (slot.state.keyLock) this.ensureRubberBand(slot.state);
+      // Für beide Decks gleich beim Laden anlegen (je 5–8 ms, Speicherwachstum):
+      // beim ersten Key Lock unter laufender Musik wäre das ein Aussetzer.
+      this.ensureRubberBand(slot.state);
     }
   }
 

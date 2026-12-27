@@ -173,7 +173,8 @@ export class KeyLockStretcher {
         energy += x * x;
       }
       const score = dot / Math.sqrt(energy);
-      if (score > bestScore) {
+      // Gleichstand (Stille): die kleinste Verschiebung, sonst käme der nächste Anschlag verfrüht/verspätet.
+      if (score > bestScore || (score === bestScore && Math.abs(d) < Math.abs(best))) {
         bestScore = score;
         best = d;
       }
