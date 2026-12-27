@@ -1676,8 +1676,8 @@ class AudioEngine {
   }
 
   /** TODO 3.5: Backend-Main-Limiter im lokalen Monitor nachbilden (masterMONK aktiv + `backendMain`). */
-  public setMonitorMasterLimiter(pluginActive: boolean, parameters: unknown): void {
-    this.v2LiveSink.setMasterLimiter(pluginActive, parameters);
+  public setMonitorMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): void {
+    this.v2LiveSink.setMasterLimiter(pluginActive, parameters, makeupDb);
   }
 
   public setMasterEffectLevel(level: number): void {

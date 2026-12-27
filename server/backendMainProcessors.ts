@@ -4,6 +4,7 @@ import type { IProcessingContext } from '../src/core/audio/types';
 import { MasteringDynamics } from '../src/core/dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBackendMainLimiter } from '../src/core/dsp/backendMainLimiter';
 import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../src/core/dsp/backendMainMasterGain';
+import { MainLoudnessStage, mainLoudnessTarget } from '../src/core/dsp/loudnessFollow';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
@@ -22,7 +23,11 @@ export type MainProcessorSnapshot = ProcessorSnapshot;
 type Node = ParametricEqNode | EffectNode | HqReverbNode;
 type Stereo = [Float32Array, Float32Array];
 export interface ProcessorStageReport { active: boolean; inputEnergy: number; outputEnergy: number; returnEnergy?: number }
-export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStageReport>; sourceIds: string[]; limiter?: { active: boolean; gainReductionDb: number; ceilingDb: number; truePeakDb?: number } }
+export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStageReport>; sourceIds: string[];
+  /** Größte Pegelreduktion im Block: `gainReductionDb` = Limiter, `compressorDb` = Kompressorstufe davor. */
+  limiter?: { active: boolean; gainReductionDb: number; compressorDb: number; ceilingDb: number; truePeakDb?: number };
+  /** masterMONK „Lautheit angleichen“: aktueller Gain vor dem Limiter in dB (0 = aus). */
+  makeupDb: number }
 
 /** R20: True-Peak Lookahead Limiter parameters (TODO 3.5: eine Quelle, `src/core/dsp/backendMainLimiter.ts`). */
 export const LIMITER_DEFAULTS = Object.freeze({
@@ -30,6 +35,8 @@ export const LIMITER_DEFAULTS = Object.freeze({
   releaseSec: BACKEND_MAIN_LIMITER_DEFAULTS.releaseSec,
   truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak,
 });
+/** Abtastraster der gemeldeten Pegelreduktion (Frames). */
+const GR_STEP = 64;
 const energy = (channels: [Float32Array | Float64Array, Float32Array | Float64Array]): number => { let sum = 0; for (let ch = 0; ch < 2; ch++) { const channel = channels[ch]; for (let i = 0; i < channel.length; i++) { const value = channel[i]; sum += value * value; } } return sum; };
 const blockEnergy = (samples: Float32Array): number => { let sum = 0; for (let i = 0; i < samples.length; i++) { const value = samples[i]; sum += value * value; } return sum; };
 
@@ -98,7 +105,7 @@ export class BackendMainProcessors {
     }
     return result;
   }
-  lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [] };
+  lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [], makeupDb: 0 };
   /** R18: Master-Stufe (Kompressor + True-Peak-Lookahead-Limiter), standardmäßig an. */
   private limiter: MasteringDynamics;
   /** R18: Scratch buffers for limiter (avoids allocations in process loop). */
@@ -108,12 +115,15 @@ export class BackendMainProcessors {
   /** TODO 3.5 Lücke 4: Master-Gain-Rampe (gemeinsames Modul mit dem Monitor). */
   private readonly masterGainRamp = new BackendMainGainRamp();
   private masterGainScratch: Float32Array = new Float32Array(0);
+  /** masterMONK „Lautheit angleichen“ (Opt-in): misst nach dem EQ, wirkt im Master-Gain vor dem Limiter. */
+  private readonly loudness: MainLoudnessStage;
   /** R20: Pre-allocated output buffer for allocation-free processing. */
   private outputBuffer: Float32Array = new Float32Array(0);
 
   constructor(private readonly sampleRate: number) {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError('Invalid sample rate');
     this.masterFilter = new SmoothedSwitchFilter(sampleRate);
+    this.loudness = new MainLoudnessStage(sampleRate);
     // Betreiber 2026-12-15: Limiter standardmäßig an – vorab anlegen (keine Allokation im ersten Block).
     this.limiter = new MasteringDynamics(sampleRate, 2, { truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak });
   }
@@ -136,6 +146,7 @@ export class BackendMainProcessors {
     this.fxMacroLatch.reset();
     this.buildMacroLatch.reset();
     this.masterGainRamp.reset();
+    this.loudness.clearMeasurement();
     this.masterEqBus = stereo(this.scratchLength > 0 ? this.scratchLength : 0);
   }
 
@@ -334,12 +345,13 @@ export class BackendMainProcessors {
     // TODO 3.5 (c): Pult-Master-Fader (nur mit Mixer-Halter) in derselben Stufe/Rampe.
     const deskLevel = snapshot.mixer?.active ? deskMasterLevel(snapshot.mixer.parameters.masterLevel) : 1;
     this.masterGainRamp.fill(mainOutputGain(backendMainMasterGain(master?.active, p), deskLevel), this.sampleRate, masterGains, n);
+    this.loudness.process(dry[0], dry[1], n, mainLoudnessTarget(master?.active, p), masterGains);
     if (this.outputBuffer.length !== length) this.outputBuffer = new Float32Array(length);
     const result = this.outputBuffer;
     for (let i = 0; i < n; i++) { result[2 * i] = dry[0][i] * masterGains[i]; result[2 * i + 1] = dry[1][i] * masterGains[i]; }
     stages.master.outputEnergy = blockEnergy(result);
     // R18: Apply limiter AFTER master gain, BEFORE PCM24 rounding
-    let limiterGrDb = 0;
+    let limiterGrDb = 0, compressorDb = 0;
     let truePeakDb: number | undefined;
     // TODO 3.5 (d): sobald der Limiter einmal lief, bleibt die Stufe im Weg. Ausgeschaltet ist sie
     // dann eine reine Verzögerung um den Lookahead (Ratio 1, Ceiling ∞, `configureBackendMainLimiter`)
@@ -367,7 +379,11 @@ export class BackendMainProcessors {
         this.limiterScratch[1][i] = result[2 * i + 1];
       }
       const [left, right] = this.limiterScratch;
-      this.limiter.process(this.limiterScratch, 0, n);
+      for (let start = 0; start < n; start += GR_STEP) {
+        this.limiter.process(this.limiterScratch, start, Math.min(n, start + GR_STEP));
+        if (this.limiter.limiterGainReductionDb > limiterGrDb) limiterGrDb = this.limiter.limiterGainReductionDb;
+        if (this.limiter.gainReductionDb > compressorDb) compressorDb = this.limiter.gainReductionDb;
+      }
       for (let i = 0; i < n; i++) {
         const wet = limiterBlend[i];
         if (wet === 1) { result[2 * i] = left[i]; result[2 * i + 1] = right[i]; }
@@ -377,12 +393,11 @@ export class BackendMainProcessors {
         }
       }
       if (limiterActive) {
-        limiterGrDb = this.limiter.limiterGainReductionDb;
         const tpVal = this.limiter.truePeakValue;
         truePeakDb = tpVal > 0 ? toDb(tpVal) : undefined;
       }
     }
-    this.lastReport = { stages, sourceIds: [...sources.keys()], limiter: limiterActive ? { active: true, gainReductionDb: limiterGrDb, ceilingDb, truePeakDb } : undefined };
+    this.lastReport = { stages, sourceIds: [...sources.keys()], limiter: limiterActive ? { active: true, gainReductionDb: limiterGrDb, compressorDb, ceilingDb, truePeakDb } : undefined, makeupDb: this.loudness.makeupDb };
     this.frames += n;
     return result;
   }

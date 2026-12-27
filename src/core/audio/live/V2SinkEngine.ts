@@ -827,8 +827,8 @@ export class V2SinkEngine {
   }
 
   /** TODO 3.5: Backend-Main-Limiter (masterMONK `backendMain`) im Monitor nachbilden. */
-  setMasterLimiter(pluginActive: boolean, parameters: unknown): void {
-    this.studio.setMasterLimiter(pluginActive, parameters);
+  setMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): void {
+    this.studio.setMasterLimiter(pluginActive, parameters, makeupDb);
   }
 
   /** Phase 4: Übernimmt einen MonitorRoutingPlan in den V2-Monitor-Graph. */

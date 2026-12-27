@@ -1440,6 +1440,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
   if (mainEncoding !== 'auto' && mainEncoding !== 'flac' && mainEncoding !== 'pcm24') throw new Error('Invalid BACKEND_MAIN_ENCODING');
   const backendMain = attachBackendMainTransport(server, {...mainAccess, encoding: mainEncoding, sampleRate: () => mainRate as BackendMainRate,
     processorSnapshot: () => mainProcessorSnapshot(sessionRuntime.session, sessionRuntime.delegations),
+    // Mastergraph und masterMONK zeigen bei allen Mitgliedern dieselbe Messung des fertigen Main.
+    onTelemetry: (session, value) => { hub.io.to(`session:${session}`).volatile.emit('waveform-peak', value); },
   });
   server.once('close', () => { backendMain.close(); mainAccess.close(); });
 

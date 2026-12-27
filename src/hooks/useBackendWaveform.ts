@@ -11,6 +11,11 @@ export interface BackendWaveformValue {
   rmsL: number;
   rmsR: number;
   clipped: number;
+  /** Größte Pegelreduktion (dB) von Kompressorstufe und Limiter im Meldeintervall; null = Limiter aus. */
+  compressorDb: number | null;
+  limiterDb: number | null;
+  /** masterMONK „Lautheit angleichen“: Gain vor dem Limiter (dB); 0 = aus. */
+  makeupDb: number;
   receivedAt: number;
 }
 
@@ -42,7 +47,8 @@ export function applyWaveformMessage(
   const clipped = num('clipped');
   if (peakL === null || peakR === null || rmsL === null || rmsR === null
     || frame === null || frames === null || sampleRate === null || clipped === null) return previous;
-  return { peakL, peakR, rmsL, rmsR, frame, frames, sampleRate, clipped, receivedAt: now };
+  return { peakL, peakR, rmsL, rmsR, frame, frames, sampleRate, clipped,
+    compressorDb: num('compressorDb'), limiterDb: num('limiterDb'), makeupDb: num('makeupDb') ?? 0, receivedAt: now };
 }
 
 /** Subscribes to the backend telemetry; returns the value plus its freshness. */

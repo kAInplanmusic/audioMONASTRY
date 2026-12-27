@@ -1,6 +1,7 @@
 import type { AuthoritativeSession } from '../src/core/session/authoritativeSession';
 import type { PluginDelegationAuthority } from './pluginDelegation';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
+import { masterMainParameters } from '../src/core/dsp/loudnessFollow';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
 import { deskChannelValues, deskMasterLevel } from '../src/core/mixer/deskChannel';
 import { DESK_SOURCES, busOfSource, deskBuses, deskInputs, titleBus } from '../src/core/mixer/deskInputs';
@@ -69,7 +70,8 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     // R16 §P4: masterMONK is authorized by its own holder or its own delegation.
     // The mixerMONK keeps its Main-Out invariant, but no longer gates Mastering.
     const all = snapshot.pluginSettings[id]?.settings;
-    const saved = all?.backendMain;
+    // masterMONK: dazu das Lautheitsziel des Racks (`masterMe`), dieselbe Auswertung wie im Monitor.
+    const saved = id === 'master' ? masterMainParameters(all) : all?.backendMain;
     let parameters: Record<string, unknown> = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
     // TODO 2.4 C2 Rest: eqMONK ist der Haupt-EQ der PA. Seine Session-Settings (nur Halter
     // bzw. gültige R5-Delegation schreiben, `setPluginSettings`) speisen den 12-Band-EQ
