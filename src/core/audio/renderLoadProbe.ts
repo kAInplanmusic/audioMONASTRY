@@ -6,15 +6,18 @@
  * Hauptthread und fasst den Audio-Thread nicht an (kein Code in `process()`).
  *
  * Quellen, in dieser Reihenfolge:
- * 1. `AudioContext.renderCapacity` (Chrome-Feature): gemessene Render-Last
- *    (Mittel/Spitze, Anteil Underruns) direkt vom Browser.
- * 2. `getOutputTimestamp()`: Audio-Zeit (= `currentFrame` des Render-Threads)
+ * 1. `AudioContext.renderCapacity`: gemessene Render-Last (Mittel/Spitze,
+ *    Anteil Underruns) direkt vom Browser. Chrome 159 hat sie nicht (mehr),
+ *    auch nicht hinter einem Schalter.
+ * 2. `AudioContext.playbackStats` (Chrome 159): vom Browser gezählte Aussetzer
+ *    der Ausgabe samt Dauer, aber keine Last in %.
+ * 3. `getOutputTimestamp()`: Audio-Zeit (= `currentFrame` des Render-Threads)
  *    gegen die Wanduhr. Bleibt die Audio-Zeit mehr als 1,5 Quanten zurück,
  *    wurden Render-Quanten verspätet/verpasst → Zählung, aber keine Last-%.
- * 3. Keine der beiden: „nicht verfügbar“ – nie eine geschätzte Zahl.
+ * 4. Keine davon: „nicht verfügbar“ – nie eine geschätzte Zahl.
  */
 
-type RenderLoadSource = 'renderCapacity' | 'outputTimestamp' | 'none';
+type RenderLoadSource = 'renderCapacity' | 'playbackStats' | 'outputTimestamp' | 'none';
 export interface RenderLoadStatus {
   source: RenderLoadSource;
   /** Mittlere/Spitzen-Last 0..1 (nur `renderCapacity`). */
@@ -24,6 +27,10 @@ export interface RenderLoadStatus {
   underrunRatio: number | null;
   /** Verspätete/verpasste Render-Quanten, kumuliert (nur `outputTimestamp`). */
   lateQuanta: number | null;
+  /** Aussetzer der Ausgabe seit Messbeginn (nur `playbackStats`). */
+  underrunEvents: number | null;
+  /** Summe ihrer Dauer in Millisekunden (nur `playbackStats`). */
+  underrunMs: number | null;
 }
 
 interface CapacityEvent { averageLoad: number; peakLoad: number; underrunRatio: number }
@@ -33,8 +40,11 @@ interface RenderCapacityLike {
   addEventListener(type: 'update', listener: (event: CapacityEvent) => void): void;
   removeEventListener(type: 'update', listener: (event: CapacityEvent) => void): void;
 }
+/** Zähler seit Kontextbeginn; Dauer in Sekunden. */
+interface PlaybackStatsLike { readonly underrunEvents: number; readonly underrunDuration: number }
 export interface RenderLoadContext {
   sampleRate: number;
+  playbackStats?: PlaybackStatsLike;
   renderCapacity?: RenderCapacityLike;
   getOutputTimestamp?: () => { contextTime?: number; performanceTime?: number };
 }
@@ -44,7 +54,7 @@ export interface RenderLoadDeps {
 }
 
 const QUANTUM = 128;
-const NONE: RenderLoadStatus = { source: 'none', averageLoad: null, peakLoad: null, underrunRatio: null, lateQuanta: null };
+const NONE: RenderLoadStatus = { source: 'none', averageLoad: null, peakLoad: null, underrunRatio: null, lateQuanta: null, underrunEvents: null, underrunMs: null };
 let current: RenderLoadStatus = NONE;
 /** Aktueller Stand für perforMONK. */
 export function renderLoadStatus(): RenderLoadStatus { return current; }
@@ -55,11 +65,16 @@ export function formatRenderLoad(s: RenderLoadStatus): { value: string; ok: bool
     return { value: `${Math.round(s.averageLoad * 100)} % (Spitze ${Math.round((s.peakLoad ?? 0) * 100)} %)`, ok: (s.peakLoad ?? 0) < 1 && (s.underrunRatio ?? 0) === 0,
       title: `gemessen, Quelle: AudioContext.renderCapacity · Underruns ${Math.round((s.underrunRatio ?? 0) * 1000) / 10} %` };
   }
+  if (s.source === 'playbackStats') {
+    const n = s.underrunEvents ?? 0;
+    return { value: `${n} Aussetzer${n > 0 ? ` (${Math.round(s.underrunMs ?? 0)} ms)` : ''}`, ok: n === 0,
+      title: 'gemessen, Quelle: AudioContext.playbackStats (Aussetzer seit Audiostart); keine Last in % verfügbar' };
+  }
   if (s.source === 'outputTimestamp') {
     return { value: `${s.lateQuanta ?? 0} verspätete Quanten`, ok: (s.lateQuanta ?? 0) === 0,
       title: 'gemessen, Quelle: getOutputTimestamp (Audio-Zeit gegen Wanduhr); keine Last in % verfügbar' };
   }
-  return { value: 'nicht verfügbar', ok: undefined, title: 'Weder renderCapacity noch getOutputTimestamp im Browser' };
+  return { value: 'nicht verfügbar', ok: undefined, title: 'Weder renderCapacity, playbackStats noch getOutputTimestamp im Browser' };
 }
 
 /** Startet die Messung; gibt eine Stop-Funktion zurück. */
@@ -72,11 +87,21 @@ export function startRenderLoadProbe(ctx: RenderLoadContext, deps: RenderLoadDep
   if (cap && typeof cap.start === 'function' && typeof cap.addEventListener === 'function') {
     current = { ...NONE, source: 'renderCapacity' };
     const onUpdate = (e: CapacityEvent) => {
-      current = { source: 'renderCapacity', averageLoad: e.averageLoad, peakLoad: e.peakLoad, underrunRatio: e.underrunRatio, lateQuanta: null };
+      current = { ...NONE, source: 'renderCapacity', averageLoad: e.averageLoad, peakLoad: e.peakLoad, underrunRatio: e.underrunRatio };
     };
     cap.addEventListener('update', onUpdate);
     cap.start({ updateInterval: 1 });
     return () => { cap.removeEventListener('update', onUpdate); cap.stop(); current = NONE; };
+  }
+  const stats = ctx.playbackStats;
+  if (stats && typeof stats.underrunEvents === 'number' && typeof stats.underrunDuration === 'number') {
+    const events0 = stats.underrunEvents, seconds0 = stats.underrunDuration;
+    const read = () => {
+      current = { ...NONE, source: 'playbackStats', underrunEvents: stats.underrunEvents - events0, underrunMs: (stats.underrunDuration - seconds0) * 1000 };
+    };
+    read();
+    const id = deps.setInterval(read, 1000);
+    return () => { deps.clearInterval(id); current = NONE; };
   }
   const ts = ctx.getOutputTimestamp;
   if (typeof ts !== 'function') { current = NONE; return () => { /* nicht verfügbar */ }; }
