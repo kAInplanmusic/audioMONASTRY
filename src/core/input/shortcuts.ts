@@ -191,6 +191,10 @@ export function runShortcut(a: ShortcutAction, d: ShortcutDeps): ShortcutResult 
 
 export const DECK_SHORTCUT_EVENT = 'am:deck-shortcut';
 /** K3: kurzer sichtbarer Hinweis, wenn eine Kürzel-/MIDI-Aktion verweigert wurde. */
+/** Kanalregler eines Controllers → mixerMONK (`detail`: `DeskChannelControl`). */
+export const DESK_CHANNEL_EVENT = 'studio-desk-channel';
+export interface DeskChannelControl { index: number; patch: { fader: number } | { pan: number } }
+
 export const DECK_NOTICE_EVENT = 'am:deck-notice';
 export const DENIED_NOTICE = 'Nur der mixerMONK-Halter kann Decks und Transport steuern.';
 export const METRONOME_TOGGLE_EVENT = 'am:metronome-toggle';

@@ -5,8 +5,8 @@ import { controlHub } from '../core/hardware/ControlHub';
 import { mappingStore } from '../core/mapping/MappingStore';
 import { webMidiGranted } from '../utils/midiAccess';
 import { webRTCManager } from '../utils/WebRTCManager';
-import { trackOfDeskChannel } from '../utils/deskTrack';
-import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../core/input/shortcuts';
+import { isPluginSettingsHolder } from '../utils/pluginSettings';
+import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT, type DeskChannelControl, type ShortcutAction } from '../core/input/shortcuts';
 import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
 
 /**
@@ -28,11 +28,10 @@ export function applyMappedParameter(target: string, value01: number): boolean {
 
   const mixer = /^mixer\.(channel[1-8])\.(volume|pan)$/.exec(target);
   if (mixer) {
-    // „Kanal n" am Controller = Pultkanal n, egal welcher Eingang dort liegt.
-    const track = trackOfDeskChannel(Number(mixer[1].slice(7)));
-    if (!track) return false;
-    if (mixer[2] === 'volume') audioEngine.setChannelGain(track, v);
-    else audioEngine.setChannelPan(track, Math.max(-1, Math.min(1, v * 2 - 1)));
+    // „Kanal n" am Controller = Pultkanal n, egal welcher Eingang dort liegt. Der
+    // Pult-Stand ist die Quelle: nur so folgen Main/PA, Anzeige und die anderen Nutzer.
+    const detail: DeskChannelControl = { index: Number(mixer[1].slice(7)) - 1, patch: mixer[2] === 'volume' ? { fader: v } : { pan: v * 2 - 1 } };
+    window.dispatchEvent(new CustomEvent(DESK_CHANNEL_EVENT, { detail }));
     return true;
   }
 
@@ -128,8 +127,10 @@ export function useControlMappings(): void {
     controlHub.register(webMIDIAdapter);
     const off = controlHub.onControlEvent((ev) => {
       for (const m of mappingStore.engineRef.map(ev)) {
-        // Kanalregler gehören dem mixerMONK-Halter; Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
-        if (m.target.startsWith('mixer.') && !webRTCManager.isMainOutOwner) window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
+        // Kanalregler gehören dem mixerMONK-Halter, Worklet-Parameter dem von dspMONK;
+        // Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
+        const denied = m.target.startsWith('mixer.') ? !webRTCManager.isMainOutOwner : m.target.startsWith('worklet.') && !isPluginSettingsHolder('dsp');
+        if (denied) window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
         else applyMappedParameter(m.target, m.value01);
       }
     });

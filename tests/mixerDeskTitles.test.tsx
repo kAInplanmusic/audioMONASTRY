@@ -148,4 +148,16 @@ describe('MixerDesk: Autoload', () => {
     expect(input(1)).toBe('drumsampler');
     expect(h.engine.loadTitle).not.toHaveBeenCalled();
   });
+
+  it('Kanalregler vom Controller landen im Session-Stand, bei Nicht-Haltern nicht', () => {
+    render(<MixerDesk />);
+    const send = (patch: object) => act(() => { window.dispatchEvent(new CustomEvent('studio-desk-channel', { detail: { index: 2, patch } })); });
+    send({ fader: 0.25 }); send({ pan: -0.5 });
+    expect(desk().channels[2]).toMatchObject({ fader: 0.25, pan: -0.5 });
+    cleanup();
+    h.rtc.isMainOutOwner = false;
+    render(<MixerDesk />);
+    send({ fader: 1 });
+    expect(desk().channels[2]).toMatchObject({ fader: 0.25 });
+  });
 });

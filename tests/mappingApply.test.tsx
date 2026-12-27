@@ -36,13 +36,17 @@ vi.mock('../src/utils/audioEngine', () => ({
 }));
 
 const { applyMappedParameter, connectMidiMappings, SUPPORTED_MAPPING_TARGETS, useControlMappings } = await import('../src/hooks/useMappingApply');
-const { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE } = await import('../src/core/input/shortcuts');
+const { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT } = await import('../src/core/input/shortcuts');
 const { controlHub } = await import('../src/core/hardware/ControlHub');
 const { webRTCManager } = await import('../src/utils/WebRTCManager');
 const { useMapping } = await import('../src/hooks/useMapping');
 const { mappingStore } = await import('../src/core/mapping/MappingStore');
 const { setMasterLevelWriter } = await import('../src/core/session/masterLevelSession');
+const { setPluginSettingsHolderCheck } = await import('../src/utils/pluginSettings');
 const deskMaster = vi.fn();
+/** Kanalregler laufen über den Pult-Stand (Main/PA, Anzeige, andere Nutzer), nicht direkt in die Engine. */
+const deskChannel = vi.fn();
+window.addEventListener(DESK_CHANNEL_EVENT, (e) => deskChannel((e as CustomEvent).detail));
 const masterGain = vi.fn();
 setMasterLevelWriter({ deskMaster: (v: number) => deskMaster(v), masterGain: (v: number) => masterGain(v) });
 
@@ -60,6 +64,7 @@ const ccEvent = (parameter = 21, value = 100): ControlEvent => ({
 beforeEach(() => {
   setChannelGain.mockClear();
   setChannelPan.mockClear();
+  deskChannel.mockClear();
   setMasterVolume.mockClear();
   setWorkletParam.mockClear();
   deskMaster.mockClear();
@@ -75,21 +80,22 @@ afterEach(() => {
 describe('Mapping-Anwendung (Dispatcher)', () => {
   it('setzt Kanal-Lautstärke und klemmt Werte auf 0..1', () => {
     expect(applyMappedParameter('mixer.channel3.volume', 0.4)).toBe(true);
-    expect(setChannelGain).toHaveBeenCalledWith('channel3', 0.4);
+    expect(deskChannel).toHaveBeenCalledWith({ index: 2, patch: { fader: 0.4 } });
 
     applyMappedParameter('mixer.channel1.volume', 5);
-    expect(setChannelGain).toHaveBeenLastCalledWith('channel1', 1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 0, patch: { fader: 1 } });
     applyMappedParameter('mixer.channel1.volume', -3);
-    expect(setChannelGain).toHaveBeenLastCalledWith('channel1', 0);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 0, patch: { fader: 0 } });
+    expect(setChannelGain).not.toHaveBeenCalled();
   });
 
   it('rechnet Pan von 0..1 auf -1..1 um', () => {
     applyMappedParameter('mixer.channel2.pan', 0.5);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', 0);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: 0 } });
     applyMappedParameter('mixer.channel2.pan', 1);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', 1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: 1 } });
     applyMappedParameter('mixer.channel2.pan', 0);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', -1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: -1 } });
   });
 
   it('setzt Master-Lautstärke und generische Worklet-Parameter', () => {
@@ -247,19 +253,34 @@ describe('Studio-weite Anwendung (useControlMappings)', () => {
     await connectMidiMappings();
     send(0x90, 12, 40); send(0x80, 12, 64); // im selben Takt, wie bei einem kurzen Druck
     expect(seen.map((a) => a.event)).toEqual(['down', 'up']);
-    expect(setChannelGain).not.toHaveBeenCalled();
+    expect(deskChannel).not.toHaveBeenCalled();
   });
 
   it('Kanalregler nur für den mixerMONK-Halter, sonst sichtbarer Hinweis', async () => {
     renderHook(() => useControlMappings());
     await connectMidiMappings();
     send(0xb0, 12, 127);
-    expect(setChannelGain).not.toHaveBeenCalled();
+    expect(deskChannel).not.toHaveBeenCalled();
     expect(notices).toEqual([DENIED_NOTICE]);
     vi.spyOn(webRTCManager, 'isMainOutOwner', 'get').mockReturnValue(true);
     send(0xb0, 12, 127);
-    expect(setChannelGain).toHaveBeenCalledWith('channel3', 1);
+    expect(deskChannel).toHaveBeenCalledWith({ index: 2, patch: { fader: 1 } });
     expect(seen).toEqual([]);
+  });
+
+  it('Worklet-Parameter nur für den dspMONK-Halter, sonst sichtbarer Hinweis', async () => {
+    await mappingStore.replaceAll([{ sourceProtocol: 'midi', kind: 'absolute', id: 'w', parameter: 21, message: 'cc', target: 'worklet.cutoff' }]);
+    renderHook(() => useControlMappings());
+    await connectMidiMappings();
+    setPluginSettingsHolderCheck(() => false);
+    send(0xb0, 21, 127);
+    expect(setWorkletParam).not.toHaveBeenCalled();
+    expect(notices).toEqual([DENIED_NOTICE]);
+    setPluginSettingsHolderCheck((id) => id === 'dsp');
+    send(0xb0, 21, 127);
+    setPluginSettingsHolderCheck(() => false);
+    expect(setWorkletParam).toHaveBeenCalledWith('cutoff', 1);
+    expect(notices).toHaveLength(1);
   });
 
   it('fragt beim Start nicht nach MIDI und meldet sich beim Verlassen ab', async () => {
