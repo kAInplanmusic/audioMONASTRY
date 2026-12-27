@@ -15,7 +15,7 @@
 import type {
   AudioDevice, AudioDeviceBackendKind, AudioDeviceCapabilities, AudioDeviceEvent,
   AudioLatencyInfo, IAudioDeviceBackend,
-} from '../../hardware/AudioDeviceManager';
+} from '../../hardware/nativeAudioBackend';
 import type { NativeDeviceInfo, NativeRuntimeClient } from './NativeRuntimeClient';
 import { hardwareDiagnostics } from '../../hardware/diagnostics';
 
