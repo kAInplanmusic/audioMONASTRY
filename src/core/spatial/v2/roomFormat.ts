@@ -264,12 +264,15 @@ export function spatialRoomPresetFileName(now: Date = new Date()): string {
   return `audiomonastry-spatial-room-${now.toISOString().slice(0, 10)}.json`;
 }
 
-type SpatialPresetError = 'TOO_LARGE' | 'INVALID_JSON' | 'INVALID_SCHEMA' | 'UNSUPPORTED_VERSION' | 'NOT_HOLDER';
+type SpatialPresetError = 'CANCELLED' | 'TOO_LARGE' | 'INVALID_JSON' | 'INVALID_SCHEMA' | 'UNSUPPORTED_VERSION' | 'NOT_HOLDER';
 export type SpatialPresetParseResult =
-  | { ok: true; room: SpatialRoomSetup; name?: string; source: 'preset' | 'spatialMONK-v1' | 'scene-v2'; ignored: string[] }
+  | { ok: true; room: SpatialRoomSetup; name?: string; source: 'preset' | 'spatialMONK-v1' | 'scene-v2'; ignored: string[];
+    /** Satellitenzahl der Datei, wenn das Club-Setup sie nicht kennt (z. B. 18 → 16). */ convertedFrom?: number }
   | { ok: false; error: SpatialPresetError; message: string };
 
 const fail = (error: SpatialPresetError, message: string): SpatialPresetParseResult => ({ ok: false, error, message });
+
+const converted = (from: number, room: SpatialRoomSetup) => from !== room.satellites ? { convertedFrom: from } : {};
 
 /**
  * Liest eine Datei: eigenes Preset-Format, ein `spatialMONK-v1`-Preset oder
@@ -288,7 +291,8 @@ export function parseSpatialRoomPreset(text: string): SpatialPresetParseResult {
     if (!v.ok) return fail('INVALID_SCHEMA', v.errors.slice(0, 5).join('; '));
     const envIgnored = Object.keys(raw).filter((k) => !['format', 'formatVersion', 'name', 'room'].includes(k)).sort();
     return { ok: true, room: v.room, source: 'preset', ignored: [...envIgnored, ...v.ignored.map((k) => 'room.' + k)],
-      ...(typeof raw.name === 'string' ? { name: raw.name.slice(0, 120) } : {}) };
+      ...(typeof raw.name === 'string' ? { name: raw.name.slice(0, 120) } : {}),
+      ...converted((raw.room as { satellites: number }).satellites, v.room) };
   }
   if (raw.version === 'spatialMONK-v1') {
     if (!Array.isArray(raw.sources) || raw.sources.length > MAX_ROOM_ENTRIES) return fail('INVALID_SCHEMA', 'Ungültige v1-Quellen.');
@@ -300,7 +304,8 @@ export function parseSpatialRoomPreset(text: string): SpatialPresetParseResult {
   if (raw.schemaVersion === 2) {
     const m = migrateSceneV2(raw);
     if (!m.ok) return fail('INVALID_SCHEMA', m.errors.slice(0, 5).join('; '));
-    return { ok: true, room: m.room, source: 'scene-v2', ignored: [] };
+    const sats = (raw.speakers as { role?: unknown }[]).filter((p) => p.role === 'satellite').length;
+    return { ok: true, room: m.room, source: 'scene-v2', ignored: [], ...converted(sats, m.room) };
   }
   return fail('INVALID_SCHEMA', 'Keine spatialMONK-Datei (Format unbekannt).');
 }
@@ -310,6 +315,8 @@ export interface SpatialRoomImportTarget {
   current(): SpatialRoomSetup;
   write(room: SpatialRoomSetup): void;
   flush(): void;
+  /** Sichtbare Bestätigung einer geänderten Kanalzahl; ohne sie wird nichts geschrieben. */
+  confirmConversion(from: number, to: number): boolean;
 }
 
 /**
@@ -320,6 +327,8 @@ export function importSpatialRoomPresetText(text: string, target: SpatialRoomImp
   if (!target.isHolder()) return fail('NOT_HOLDER', 'Import nur für den Halter des Plugins.');
   const r = parseSpatialRoomPreset(text);
   if (!r.ok) return r;
+  if (r.convertedFrom !== undefined && !target.confirmConversion(r.convertedFrom, r.room.satellites))
+    return fail('CANCELLED', 'Kanalzahl nicht bestätigt, nichts geändert.');
   const next = withRoomRevision(target.current(), r.room);
   target.write(next);
   target.flush();

@@ -22,7 +22,7 @@ const rich = (): SpatialRoomSetup => normalizeRoomSetup({
 });
 
 const holderTarget = (current: SpatialRoomSetup, holder = true) => ({
-  isHolder: vi.fn(() => holder), current: () => current, write: vi.fn(), flush: vi.fn(),
+  isHolder: vi.fn(() => holder), current: () => current, write: vi.fn(), flush: vi.fn(), confirmConversion: vi.fn(() => true),
 });
 
 describe('SP-P1-01 · Live-Format', () => {
@@ -162,9 +162,23 @@ describe('SP-P1-01 · Preset-Datei', () => {
     const t = holderTarget(current);
     const r = importSpatialRoomPresetText(serializeSpatialRoomPreset(rich()), t);
     expect(r.ok).toBe(true);
+    expect(t.confirmConversion).not.toHaveBeenCalled();
     expect(t.write).toHaveBeenCalledTimes(1);
     expect(t.write.mock.calls[0][0]).toMatchObject({ revision: 4, widthM: 6.5 });
     expect(t.flush).toHaveBeenCalledTimes(1);
+  });
+
+  it('18er-Datei wird nur nach Bestätigung mit neuer Kanalzahl geladen (AM-07)', () => {
+    const file = JSON.stringify({ format: 'audiomonastry.spatial-room-preset', formatVersion: 1, room: { ...rich(), satellites: 18 } });
+    const no = holderTarget(normalizeRoomSetup({}));
+    no.confirmConversion.mockReturnValue(false);
+    const refused = importSpatialRoomPresetText(file, no);
+    expect(!refused.ok && refused.error).toBe('CANCELLED');
+    expect(no.confirmConversion).toHaveBeenCalledWith(18, 16);
+    expect(no.write).not.toHaveBeenCalled();
+    const yes = holderTarget(normalizeRoomSetup({}));
+    expect(importSpatialRoomPresetText(file, yes)).toMatchObject({ ok: true, convertedFrom: 18, room: { satellites: 16 } });
+    expect(yes.write).toHaveBeenCalledTimes(1);
   });
 
   it('Nicht-Halter-Import abgewiesen, nichts geschrieben', () => {

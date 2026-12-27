@@ -4,7 +4,7 @@ import type { VirtualFrame } from '../../core/spatial/v2/virtualInterface';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
 import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
 import {
-  editSpeaker, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw,
+  editSpeaker, legacyRoomConversion, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw,
   ROOM_MAX_M, ROOM_MIN_M, withRoomRevision, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
 import {
@@ -30,12 +30,39 @@ export const ROOM_SECTION = 'room';
 const LEGACY_CLUB_KEY = 'spatialmonk-club-setup-v3';
 const LEGACY_XY_KEY = 'spatialmonk-v2-xy-room-ui';
 
+const storedRoom = () => ({
+  room: readPluginSettings('spatial', { section: ROOM_SECTION }),
+  club: storageGetJson(LEGACY_CLUB_KEY),
+  xy: storageGetJson(LEGACY_XY_KEY),
+});
+
 export function loadSpatialRoom(): SpatialRoomSetup {
-  return migrateRoomSetup({
-    room: readPluginSettings('spatial', { section: ROOM_SECTION }),
-    club: storageGetJson(LEGACY_CLUB_KEY),
-    xy: storageGetJson(LEGACY_XY_KEY),
-  }).setup;
+  return migrateRoomSetup(storedRoom()).setup;
+}
+
+/** Offene Umstellung eines alten Setups; solange sie nicht bestätigt ist, wird der Raum nicht gespeichert. */
+export const pendingRoomConversion = () => legacyRoomConversion(storedRoom());
+
+/** Einziger Schreibweg des Raums; `confirmed` speichert ein altes Setup als neues Club-Setup. */
+export function saveSpatialRoom(room: SpatialRoomSetup, confirmed = false): void {
+  if (confirmed || !pendingRoomConversion()) writePluginSettings('spatial', room, { section: ROOM_SECTION });
+}
+
+/** Hinweis und Bestätigung für ein altes Setup (quadratisch oder 18 Kanäle). */
+export function LegacyRoomNotice({ room, canConfirm, onConfirm }: { room: SpatialRoomSetup; canConfirm: boolean; onConfirm: () => void }) {
+  const change = pendingRoomConversion();
+  if (!change) return null;
+  const layout = planRoomLayout(room);
+  const mapped = layout.speakers.filter((s) => s.outputChannel !== null).length;
+  return <div role="status" aria-label="Altes Raum-Setup" className="am-hint" style={{ flexBasis: '100%', display: 'grid', gap: 6, justifyItems: 'start' }}>
+    <b>Altes Raum-Setup: {change.square ? 'quadratisch, ' : ''}{change.from} Kanäle</b>
+    <span>Als Club-Setup: {room.satellites} Kanäle{room.subs ? ` + ${room.subs} Sub` : ''} auf {room.widthM} × {room.depthM} m.
+      {' '}{mapped ? `${mapped} von ${layout.speakers.length} Ausgängen zugeordnet.` : 'Ausgänge danach neu zuordnen.'}
+      {change.kept > 0 ? ` ${change.kept} alte Lautsprecher-Positionen bleiben aufbewahrt.` : ''}</span>
+    <span>Lautsprecher: {layout.speakers.map((s) => s.id).join(', ')}</span>
+    <span>Änderungen am Raum werden erst nach der Bestätigung gespeichert.</span>
+    {canConfirm && <button type="button" className="am-tg" onClick={onConfirm}>ALS CLUB-SETUP SPEICHERN</button>}
+  </div>;
 }
 
 export interface RoomEditorSource { id: string; name: string; color?: string }
@@ -82,7 +109,7 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   const commit = (next: (old: SpatialRoomSetup) => SpatialRoomSetup) => {
     if (!canWrite || !isPluginSettingsHolder('spatial')) return;
     const value = withRoomRevision(room, next(room));
-    writePluginSettings('spatial', value, { section: ROOM_SECTION });
+    saveSpatialRoom(value);
     if (onRoomChange) onRoomChange(value); else setOwnRoom(value);
   };
 
@@ -114,6 +141,7 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
         current: () => room,
         write: (value) => writePluginSettings('spatial', value, { section: ROOM_SECTION }),
         flush: () => flushPluginSettings('spatial'),
+        confirmConversion: (from, to) => window.confirm(`Die Datei hat ${from} Kanäle. Das Club-Setup kennt 12, 16, 24 oder 32. Mit ${to} Kanälen laden?`),
       });
       if (!r.ok) { setFileNotice(`Import abgelehnt: ${r.message}`); return; }
       if (onRoomChange) onRoomChange(r.room); else setOwnRoom(r.room);

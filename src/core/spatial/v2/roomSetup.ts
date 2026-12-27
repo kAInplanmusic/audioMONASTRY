@@ -300,6 +300,21 @@ export function migrateRoomSetup(input: {
   return { setup: normalizeRoomSetup(null), migratedFrom: 'default', preservedOverrides: 0 };
 }
 
+export interface LegacyRoomConversion { from: number; to: SpatialClubCount; subs: number; kept: number; square: boolean }
+
+/**
+ * Was sich ändert, wenn ein alter Stand als Club-Setup gespeichert wird; null = nichts zu bestätigen.
+ * Der alte Stand bleibt unverändert, bis der Halter die neue Kanalzahl bestätigt (AM-07).
+ */
+export function legacyRoomConversion(input: { room?: unknown; club?: unknown; xy?: unknown }): LegacyRoomConversion | null {
+  const { setup, migratedFrom, preservedOverrides } = migrateRoomSetup(input);
+  if (migratedFrom === 'default') return null;
+  const raw = input[migratedFrom] as { satellites?: unknown };
+  const from = finite(raw.satellites) ? raw.satellites : setup.satellites;
+  if (migratedFrom !== 'xy' && from === setup.satellites) return null;
+  return { from, to: setup.satellites, subs: setup.subs, kept: preservedOverrides, square: migratedFrom === 'xy' };
+}
+
 /**
  * Deterministischer Raumplan: Auto-Plan → Korrekturen → Prüfungen.
  * Nichts wird still verschoben; jede Abweichung erzeugt eine Warnung.

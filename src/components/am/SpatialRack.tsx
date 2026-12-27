@@ -20,7 +20,7 @@ import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
 import type { TrackType } from '../../types';
-import { SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom } from '../spatial/SpatialRoomEditor';
+import { LegacyRoomNotice, SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom, pendingRoomConversion, saveSpatialRoom } from '../spatial/SpatialRoomEditor';
 import { normalizeMotionPath, positionAt, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
 import {
   migrateRackObjects, planRoomLayout, setSourceFromNormalized, sourceNormalized, withRoomRevision, type SpatialRoomSetup,
@@ -129,7 +129,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const commitRoom = (next: SpatialRoomSetup) => {
     if (!isPluginSettingsHolder('spatial')) return;
     const value = withRoomRevision(roomRef.current, next);
-    writePluginSettings('spatial', value, { section: ROOM_SECTION });
+    saveSpatialRoom(value);
     setRoom(value);
   };
   const commitDemo = (next: DemoMotionState) => {
@@ -146,7 +146,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
     } catch { /* Engine noch nicht bereit */ }
     CHANNELS.forEach((c) => applyToEngine(c.id, room, state.enabled[c.id] ? room.sources[c.id] ?? null : null));
     if (initial.migrated && isPluginSettingsHolder('spatial'))
-      writePluginSettings('spatial', withRoomRevision(loadSpatialRoom(), initial.room), { section: ROOM_SECTION });
+      saveSpatialRoom(withRoomRevision(loadSpatialRoom(), initial.room));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
 
@@ -182,8 +182,11 @@ export const SpatialRack = React.memo(function SpatialRack() {
     if (!isPluginSettingsHolder('spatial')) return;
     const roomPart = readPluginSettings('spatial', { section: ROOM_SECTION });
     const demoPart = readPluginSettings('spatial', { section: DEMO_SECTION });
+    // Alte `objects` erst fallen lassen, wenn der neue Raum gespeichert ist.
+    const objects = pendingRoomConversion() ? readPluginSettings<Record<string, unknown>>('spatial')?.objects : undefined;
     writePluginSettings('spatial', {
       ...state,
+      ...(objects ? { objects } : {}),
       ...(roomPart ? { [ROOM_SECTION]: roomPart } : {}),
       ...(demoPart ? { [DEMO_SECTION]: demoPart } : {}),
     });
@@ -321,6 +324,12 @@ export const SpatialRack = React.memo(function SpatialRack() {
 
   return (
     <div className="am-rackrow" data-testid="spatial-rack">
+      <LegacyRoomNotice room={room} canConfirm={holder} onConfirm={() => {
+        if (!isPluginSettingsHolder('spatial')) return;
+        const value = withRoomRevision(loadSpatialRoom(), room);
+        saveSpatialRoom(value, true);
+        setRoom({ ...value });
+      }} />
       <AmCard title="Raum" style={{ width: 220 }}>
         <span className="am-lbl">Mehrkanal</span>
         <select

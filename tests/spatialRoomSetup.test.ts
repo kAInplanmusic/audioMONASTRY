@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_ROOM_SETUP, editSpeaker, migrateRoomSetup, normalizeRoomSetup, planRoomLayout,
+  DEFAULT_ROOM_SETUP, editSpeaker, legacyRoomConversion, migrateRoomSetup, normalizeRoomSetup, planRoomLayout,
   recomputeRoom, resetRoom, setSpeakerLocked, type SpatialRoomSetup,
 } from '../src/core/spatial/v2/roomSetup';
 import { SPATIAL_CLUB_COUNTS } from '../src/core/spatial/v2/clubPlanner';
@@ -106,6 +106,15 @@ describe('Migration alter Stände', () => {
     expect(m.preservedOverrides).toBe(1);
     expect(m.setup.importedSpeakers).toEqual([{ id: 'sat-01', origin: 'xy', role: 'satellite',
       positionM: { x: 1, y: 1 }, outputChannel: null, trimDb: 0, delayMs: 0, polarity: 1, locked: false }]);
+  });
+  it('meldet nur alte Stände, deren Kanalzahl oder Zuordnung sich ändert (AM-07)', () => {
+    const xy = { sideM: 6, satellites: 18, subs: 1, speakerOverrides: { 'sat-01': { x: 1, y: 1 } } };
+    expect(legacyRoomConversion({ xy })).toEqual({ from: 18, to: 16, subs: 1, kept: 1, square: true });
+    expect(legacyRoomConversion({ xy: { ...xy, satellites: 24 } })).toMatchObject({ from: 24, to: 24, square: true });
+    expect(legacyRoomConversion({ room: { version: 1, widthM: 5, depthM: 9, satellites: 18 } })).toMatchObject({ from: 18, to: 16, square: false });
+    expect(legacyRoomConversion({ club: { widthM: 4, depthM: 12, satellites: 32 } })).toBeNull();
+    expect(legacyRoomConversion({ room: migrateRoomSetup({ xy }).setup, xy })).toBeNull();
+    expect(legacyRoomConversion({})).toBeNull();
   });
   it('Session-Stand hat Vorrang und ist idempotent', () => {
     const room = setup({ widthM: 5, depthM: 9, satellites: 24 });

@@ -293,7 +293,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 - [ ] **[A] Ersatz-Flotte vollständig (AM-22):** Lauf nach `docs/VERKABELUNG_TESTAUFTRAG.md` auf der Release-Revision wiederholen: 24 Modellaufträge, Fehlerfälle B1–B7 (Preis fehlt, Rolle fehlt, Warmup, 40-s-Verzögerung, Readiness-Timeout, Async/Abbruch, Auth) und die offenen Phasen C–E samt Schnittstellen I1–I11.
 - [ ] **[A] Generierte Ergebnisse bis in Mixer und Bibliothek (AM-23):** mit Fixtures für TTS, Song, Sound und sechs Stems einschließlich Abbruch, Zeitüberschreitung, großem Upload und gekennzeichnetem DSP-Rückfall.
 - [ ] **[A] Rollenmatrix mit vier Identitäten (AM-13):** erlaubte und verweigerte Schreibvorgänge, Halterwechsel, Verlassen, Wiederkehr, Ablauf, Widerruf; minimale Snapshots für `/master-out` und `/visual-out`.
-- [ ] **[A] Alte Spatial-Presets (AM-07):** quadratische und 18er-Setups öffnen, ohne Änderung erhalten; beim Speichern als neues Club-Setup neue Kanalzahl und Zuordnung sichtbar bestätigen lassen (`src/core/spatial/roomPlanner.ts` kennt noch 18).
 - [ ] **[A] Langer Bounce (AM-10):** Spitzen-RAM und Adapterfehler bei langem Projekt messen; Bypass muss hörbar bleiben.
 - [ ] **[A] Backend-Hotspots nur nach Messung (AM-11):** FFmpeg je Block, blockweise Autorisierung, Resampler-Allokationen, JSON-Signaturen profilieren; ändern nur bei belegter Überschreitung.
 - [ ] **[A] Upload-Last (aus `SEC_BLOCK2_ATTACKS`):** viele parallele 32-MB-Uploads gegen begrenzten Heap mit protokolliertem Verlauf.
