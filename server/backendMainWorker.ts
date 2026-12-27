@@ -6,7 +6,8 @@ import { backendMainFrameServerMs, followBackendMainAnchor } from '../src/core/t
 import { BACKEND_MAIN_FADE_SAMPLES, backendMainBlockFrames, parseBackendMainBlockMs } from './backendMainBlock';
 const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
-let snapshot: MainProcessorSnapshot = {};
+// Schon der erste Block rechnet mit den Session-Einstellungen: mit dem Default liefe der Limiter an und bliebe als Verzögerung im Weg.
+let snapshot: MainProcessorSnapshot = workerData.snapshot ?? {};
 const streamIds = new Map<string,string>();
 /** TODO 3.5: kleinster Vorlauf-Rest (Frames) je Spur bei Ankunft im Mixer seit dem letzten Block. */
 const leadMin = new Map<string, number>();

@@ -17,13 +17,13 @@ export class BackendMainWorkerClient {
   /** TODO 3.3: validated block size (10/20/50/100 ms; default/ENV `BACKEND_MAIN_BLOCK_MS`). */
   readonly blockMs: BackendMainBlockMs;
   readonly blockFrames: number;
-  constructor(readonly sampleRate: BackendMainRate, callbacks: { block: (block: WorkerBlock) => void; error: (error: Error) => void; metrics?: (value: unknown) => void }, blockMs?: BackendMainBlockMs) {
+  constructor(readonly sampleRate: BackendMainRate, callbacks: { block: (block: WorkerBlock) => void; error: (error: Error) => void; metrics?: (value: unknown) => void }, blockMs?: BackendMainBlockMs, initialSnapshot: MainProcessorSnapshot = {}) {
     this.blockMs = parseBackendMainBlockMs(blockMs ?? process.env.BACKEND_MAIN_BLOCK_MS);
     this.blockFrames = backendMainBlockFrames(sampleRate, this.blockMs);
     const built = process.argv[1]?.endsWith('.cjs');
     const path = built ? resolve(dirname(process.argv[1]), 'backendMainWorker.cjs') : resolve('server/backendMainWorker.ts');
     const bootstrap = built ? `require(${JSON.stringify(path)})` : `require('tsx/cjs');require(${JSON.stringify(path)})`;
-    this.worker = new Worker(bootstrap, { eval: true, execArgv: [], workerData: { sampleRate, blockMs: this.blockMs } });
+    this.worker = new Worker(bootstrap, { eval: true, execArgv: [], workerData: { sampleRate, blockMs: this.blockMs, snapshot: initialSnapshot } });
     this.ready = new Promise((resolveReady, rejectReady) => {
       this.rejectReady = rejectReady;
       const fail = (error: Error) => {

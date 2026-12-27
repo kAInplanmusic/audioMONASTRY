@@ -231,7 +231,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         options.onMetrics?.(value);
         if (process.env.BACKEND_MAIN_AUDIT === '1') console.log('R14-METRICS '+JSON.stringify(value));
       },
-    });
+    }, undefined, options.processorSnapshot?.(id) ?? {});
     options.onWorkerCreated?.(session.mixer);
     let checking = false;
     session.timer = setInterval(() => {

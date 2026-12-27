@@ -137,6 +137,29 @@ it('Transport nimmt BMA2 an und weist unbekannte Protokollversionen ab', async (
   const [code] = await once(contributor, 'close'); expect(code).toBe(1008);
 });
 
+it('schon der erste Block nutzt die Session-Einstellungen: ausgeschalteter Limiter verzögert Main nie', async () => {
+  const server = createServer();
+  const transport = attachBackendMainTransport(server, { processorSnapshot: limiterOffProvider(), encoding: 'pcm24',
+    authenticate: () => 'user', authorize: () => true,
+    // Spätere Schnappschüsse kommen nie an: es zählt nur, was der Mixer beim Start bekommt.
+    onWorkerCreated: client => { client.snapshot = () => {}; },
+  });
+  closers.push(() => { transport.close(); server.close(); });
+  server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const base = `ws://127.0.0.1:${(server.address() as { port: number }).port}/api/main-audio?session=studio`;
+  const receiver = new WebSocket(`${base}&role=pa`); receiver.on('error', () => {}); closers.push(() => receiver.terminate());
+  const blocks: Buffer[] = [];
+  receiver.on('message', (data, binary) => { if (binary) blocks.push(Buffer.from(data as Buffer)); });
+  await once(receiver, 'open');
+  const contributor = new WebSocket(`${base}&role=contributor&plugin=synth`); contributor.on('error', () => {}); closers.push(() => contributor.terminate());
+  const [ready] = await once(contributor, 'message');
+  const pcm = Buffer.alloc(9600 * 6); for (let i = 0; i < pcm.length; i += 3) pcm.writeIntLE(1048576, i, 3);
+  contributor.send(encodeBackendMainInput(0, JSON.parse(ready.toString()).frame + 96000, pcm, true));
+  await vi.waitFor(() => expect(blocks.some(b => b.some(Boolean))).toBe(true), { timeout: 4000, interval: 20 });
+  // Beginn liegt auf der Blockgrenze: ohne Limiter-Vorschau ist schon das erste Sample laut.
+  expect(blocks.find(b => b.some(Boolean))!.readIntLE(0, 3)).toBe(4194304);
+});
+
 it('perforMONK-Zähler: je Quelle kumuliert über Wiederöffnungen', async () => {
   let clips = 3, overs = 7;
   const inner = { send: vi.fn(), close: vi.fn(), getClipCount: () => clips, getOverCount: () => overs };
