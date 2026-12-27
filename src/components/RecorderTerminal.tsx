@@ -19,6 +19,8 @@ import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pl
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
 import { CountInControl, useCountIn } from './am/CountIn';
+import { TakeLaneRows, type TakeWave } from './am/TakeLaneRows';
+import { computePeaks, toMonoChunked } from '../utils/audioAnalyzer';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
@@ -642,6 +644,29 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     setLanes((prev) => setCompSegment(prev, laneId, bar, takeId, me, isHolder ? me : null) ?? prev);
   }, [isHolder]);
 
+  /** J2: Wellenform eines Lane-Takes (nur Arbeitsspeicher, je Bibliotheks-ID einmal gerechnet). */
+  const waveCache = useRef(new Map<string, Promise<TakeWave | null>>());
+  const loadTakeWave = useCallback((take: LaneTake, url: string): Promise<TakeWave | null> => {
+    if (!audioContext) return Promise.resolve(null);
+    const cached = waveCache.current.get(take.sampleId);
+    if (cached) return cached;
+    const wave = (async () => {
+      try {
+        const buf = await audioContext.decodeAudioData(await (await fetch(url)).arrayBuffer());
+        // Rechnet in kleinen Stücken, auch bei laufendem Transport (kurze Takes).
+        const free = { isBlocked: () => false };
+        const mono = await throttleAnalysis(toMonoChunked(buf), free);
+        return { peaks: await throttleAnalysis(computePeaks(mono.ch), free), seconds: mono.ch.length / mono.sr };
+      } catch (e) {
+        console.warn('[record] Wellenform nicht verfügbar:', e);
+        waveCache.current.delete(take.sampleId);
+        return null;
+      }
+    })();
+    waveCache.current.set(take.sampleId, wave);
+    return wave;
+  }, [audioContext]);
+
   /** J2: „Comp rendern" – neuer Take aus den gewählten Segmenten; Originale bleiben. */
   const renderLaneComp = useCallback(async (lane: TakeLane) => {
     if (!isHolder || compBusy || !audioContext) return;
@@ -812,16 +837,15 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
             onChange={(e) => updatePunch({ outBar: Number(e.target.value) })} aria-label="Punch-out Takt" style={{ width: 48 }} />
         </label>
         {lanes.lanes.map((lane) => (
-          <div key={lane.id} className="am-recfmt" aria-label={`Lane Takt ${lane.inBar}–${lane.outBar}`}>
-            <span className="am-lbl">T{lane.inBar}–{lane.outBar} · {lane.takes.length}</span>
-            {lane.comp.map((sel, i) => (
-              <select key={i} className="am-vb" value={sel ?? ''} disabled={!isHolder}
-                onChange={(e) => pickComp(lane.id, i, e.target.value || null)} aria-label={`Comp Takt ${lane.inBar + i}`}>
-                <option value="">–</option>
-                {lane.takes.map((t, k) => <option key={t.id} value={t.id}>{k + 1}</option>)}
-              </select>
-            ))}
-            <button type="button" className="am-btn" disabled={!isHolder || compBusy} onClick={() => { void renderLaneComp(lane); }}>Comp rendern</button>
+          <div key={lane.id} role="group" aria-label={`Lane Takt ${lane.inBar}–${lane.outBar - 1}`}>
+            <div className="am-recfmt">
+              <span className="am-lbl">Takt {lane.inBar}–{lane.outBar - 1} · {lane.takes.length} {lane.takes.length === 1 ? 'Take' : 'Takes'}</span>
+              <button type="button" className="am-btn" disabled={!isHolder || compBusy} onClick={() => { void renderLaneComp(lane); }}>Comp rendern</button>
+            </div>
+            <TakeLaneRows lane={lane} disabled={!isHolder} loadWave={loadTakeWave}
+              bounds={punchBarBounds({ range: lane, bpm: currentBpm(), timeSignature: readProjectTimeSignature(), tempoMap: readProjectTempoMap(), sampleRate: 1000 }).map((ms) => ms / 1000)}
+              urlOf={(t) => getSampleById(t.sampleId)?.url}
+              onPick={(bar, takeId) => pickComp(lane.id, bar, takeId)} />
           </div>
         ))}
         {compInfo && <span className="am-hint" role="status">{compInfo}</span>}

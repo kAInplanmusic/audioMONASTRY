@@ -114,4 +114,13 @@
 .am-rectn em{font-style:normal;font-size:9px;color:var(--dm)}
 .am-recfmt{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0}
 .am-recfmt select{flex:1 1 0;min-width:0}
+.am-lanerows{display:flex;flex-direction:column;gap:2px;max-height:170px;overflow:auto}
+.am-lanerow{display:grid;grid-template-columns:16px minmax(0,1fr);gap:4px;align-items:center}
+.am-lanewv{position:relative;height:28px;overflow:hidden;background:#040912;border:1px solid var(--ln);border-radius:5px}
+.am-lanewv svg{position:absolute;inset:0 auto 0 0;height:100%;fill:color-mix(in srgb,var(--c) 75%,#fff)}
+.am-lanewv button{position:absolute;top:0;bottom:0;padding:0;border:0;border-right:1px solid var(--ln);background:rgba(4,9,18,.62);cursor:pointer}
+.am-lanewv button.am-on{background:color-mix(in srgb,var(--c) 14%,transparent)}
+.am-lanewv button:hover:enabled{background:color-mix(in srgb,var(--c) 26%,transparent)}
+.am-lanewv button:focus-visible{outline:1px solid var(--c);outline-offset:-1px}
+.am-lanewv button:disabled{cursor:default}
 .am-rec .am-btn{font:700 10px var(--f-disp);letter-spacing:.06em}
