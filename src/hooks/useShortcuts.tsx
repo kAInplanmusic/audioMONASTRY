@@ -11,7 +11,7 @@ import { CANONICAL_PLUGIN_IDS } from '../plugins/adapters';
 import { getUndoSummary } from './useUndoRedo';
 import {
   DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, METRONOME_TOGGLE_EVENT, SHORTCUTS,
-  isActivatableTarget, isTextInputTarget, rackPluginIdOf, resolveShortcut, runPluginUndo, runShortcut,
+  isActivatableTarget, isApplePlatform, isTextInputTarget, rackPluginIdOf, resolveShortcut, runPluginUndo, runShortcut,
 } from '../core/input/shortcuts';
 
 export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; notice: string | null } {
@@ -33,7 +33,7 @@ export function useShortcuts(): { helpOpen: boolean; closeHelp: () => void; noti
     // G3: gedrückte Hot-Cue-Tasten (Code → Seite), damit Loslassen auch nach
     // vorzeitigem Lösen der Umschalttaste das richtige Deck trifft.
     const heldCues = new Map<string, 'L' | 'R'>();
-    const isMac = typeof navigator !== 'undefined' && navigator.platform.includes('Mac');
+    const isMac = typeof navigator !== 'undefined' && isApplePlatform(navigator.platform);
     // K3: zuletzt selbst bediente Rack-Zeile (nur Arbeitsspeicher).
     let lastUsed: string | null = null;
     const onUse = (e: Event) => { const id = rackPluginIdOf(e.target); if (id) lastUsed = id; };
