@@ -14,6 +14,9 @@ export interface AudioSample {
   };
 }
 
+/** Schlagwort für Klänge, die ohne KI als Ersatz entstanden sind (bleibt mit dem Server-Eintrag erhalten). */
+export const NO_AI_TAG = 'ohne-ki';
+
 export const PRESET_SAMPLE_DATABASE: AudioSample[] = [
   // BASS / LOWS (Emerald Green)
   {

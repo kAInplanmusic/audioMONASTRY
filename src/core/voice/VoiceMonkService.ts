@@ -14,7 +14,7 @@ import { renderVocalWav } from './melody';
 import { encodeWavMono } from '../../utils/wavEncode';
 import { SongGeneratorService, type ISongGenerator, type SongOptions } from './SongGenerator';
 import { type ISongOutputSink, songItemToAudioSource, V2EngineSongSink } from './SongOutputBridge';
-import { hfVoiceRequest, isBrowser } from './hfApi';
+import { hfVoiceRequest, isBrowser, throwIfPodMissing } from './hfApi';
 
 export interface VoiceOptions {
   gender?: 'male' | 'female';
@@ -178,7 +178,8 @@ export class VoiceMonkService {
       if (!provider.available) continue;
       try {
         return { blob: await provider.synth(text, options), provider: provider.id };
-      } catch {
+      } catch (error) {
+        throwIfPodMissing(error);
         // Nächster Provider.
       }
     }
@@ -220,7 +221,8 @@ export class VoiceMonkService {
         blob = await p.render(text, phrase.notes, phrase.bpm);
         provider = p.id;
         break;
-      } catch {
+      } catch (error) {
+        throwIfPodMissing(error);
         // Nächster Provider.
       }
     }

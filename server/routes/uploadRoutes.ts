@@ -34,6 +34,7 @@ import {
   ChunkUploadError,
   ChunkedUploadStore,
   DEFAULT_CHUNK_SIZE,
+  UploadTooLargeError,
   uploadFingerprint,
   validateInitMeta,
   type ChunkUploadMeta,
@@ -372,6 +373,9 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
       if (e instanceof LocalStorageError) {
         const failure = localStorageFailureBody(e);
         return res.status(failure.httpStatus).json(failure.body);
+      }
+      if (e instanceof UploadTooLargeError) {
+        return res.status(413).json({ status: 'error', code: 'UPLOAD_TOO_LARGE', message: e.message });
       }
       const writeError = toR2WriteError(e);
       const unconfigured = writeError.problem === 'not-configured' || writeError.problem === 'bucket-missing';

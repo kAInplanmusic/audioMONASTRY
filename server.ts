@@ -85,6 +85,7 @@ import { isPrivateMode, legalStartupWarning, registerLegalRoutes } from './serve
 import { registerStudioLoginRoutes, STUDIO_LOGIN_DEFAULT_TTL_S } from './server/studioLogin.ts';
 import { countsAsAppUse } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
+import { UploadTooLargeError } from './server/chunkedUpload.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
 import { DEFAULT_VIS_POD_CONTROLS, VIS_POD_CONTROLS_STORE_KEY, registerVisPodRoutes, type VisPodControls } from './server/routes/visPodRoutes.ts';
@@ -1147,26 +1148,26 @@ function parseMultipartStream(
         }
         return;
       }
-      const chunks: Buffer[] = [];
+      let chunks: Buffer[] = [];
+      // Rest nur noch verwerfen statt die Verbindung zu kappen: sonst sieht der
+      // Browser einen Netzfehler und nie den Grund (413).
+      const tooLarge = () => {
+        chunks = [];
+        if (settled) return;
+        settled = true;
+        req.unpipe(bb);
+        req.resume();
+        reject(new UploadTooLargeError(maxFileBytes));
+      };
       stream.on('data', (c: Buffer) => {
+        if (settled) return;
         totalFileBytes += c.length;
-        if (totalFileBytes > maxFileBytes) {
-          if (!settled) {
-            settled = true;
-            reject(new Error(`Datei zu groß (max. ${Math.round(maxFileBytes / 1024 / 1024)} MB).`));
-            req.destroy();
-          }
-          return;
-        }
+        if (totalFileBytes > maxFileBytes) return tooLarge();
         chunks.push(c);
       });
-      stream.on('limit', () => {
-        if (!settled) {
-          settled = true;
-          reject(new Error(`Datei zu groß (max. ${Math.round(maxFileBytes / 1024 / 1024)} MB).`));
-          req.destroy();
-        }
-      });
+      stream.on('limit', tooLarge);
+      // Mit bb.destroy() (Abriss) endet auch der Dateistrom mit Fehler.
+      stream.on('error', () => { chunks = []; });
       stream.on('end', () => {
         if (settled) return;
         files.push({
@@ -1189,6 +1190,16 @@ function parseMultipartStream(
         settled = true;
         resolve({ fields, files });
       }
+    });
+
+    // Reißt die Verbindung mitten im Upload ab, meldet `pipe` das nicht: ohne diesen
+    // Abschluss hinge der Aufrufer ewig (Stem-Warteschlange blieb belegt, Puffer im RAM).
+    req.once('close', () => {
+      if (settled || req.complete) return;
+      settled = true;
+      req.unpipe(bb);
+      bb.destroy();
+      reject(new Error('Upload abgebrochen.'));
     });
 
     req.pipe(bb);

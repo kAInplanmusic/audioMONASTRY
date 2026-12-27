@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
-import { PRESET_SAMPLE_DATABASE, AudioSample } from '../data/samples';
+import { NO_AI_TAG, PRESET_SAMPLE_DATABASE, AudioSample } from '../data/samples';
+import { sessionMediaStore, type SessionMediaItem } from '../core/session/SessionMediaStore';
 import { uploadFileInChunks } from '../utils/chunkedUpload';
 import { fetchCloudSamples, CloudSampleRow, isCloudAvailable, pushSampleToCloud as pushSampleToCloudApi, syncCloudDatabase as syncCloudDatabaseApi, CloudActionResult } from '../lib/supabaseClient';
 
@@ -40,6 +41,26 @@ function rowToSample(row: CloudSampleRow): AudioSample {
     description: row.description ?? '',
     tags: row.tags ?? [],
     parameters: (row.parameters ?? {}) as AudioSample['parameters'],
+  };
+}
+
+/** Ersatz-Synthesen von voiceMONK, wenn die KI nicht geantwortet hat. */
+const LOCAL_VOICE_PROVIDERS = new Set(['deterministic', 'vocal-formant', 'local-formant-song']);
+const MEDIA_LABEL: Record<string, string> = { tts: 'Stimme', singing: 'Gesang', song: 'Song' };
+
+/** Ergebnis von voiceMONK als Bibliothekseintrag; ein Ersatzklang bleibt als solcher erkennbar. */
+function mediaToSample(item: SessionMediaItem): AudioSample {
+  const local = LOCAL_VOICE_PROVIDERS.has(String(item.metadata.provider ?? ''));
+  const label = MEDIA_LABEL[item.kind] ?? item.kind;
+  return {
+    id: item.id,
+    name: `${label}${local ? ' (ohne KI)' : ''}: ${item.text.trim().slice(0, 40)}`,
+    category: 'highs',
+    type: item.kind === 'song' ? 'Song' : 'Voice',
+    url: item.audioUrl,
+    description: `${local ? 'Ersatzklang ohne KI – ' : ''}voiceMONK ${label}: ${item.text.trim()}`,
+    tags: ['voicemonk', item.kind, local ? NO_AI_TAG : 'ai'],
+    parameters: {},
   };
 }
 
@@ -123,10 +144,13 @@ export const SampleProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, url: stored.url, description: `${x.description ?? ''} · auf dem Server gespeichert`.trim() } : x)));
         })
         .catch((e: Error) => {
-          setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, description: `NICHT gespeichert (Server-Upload fehlgeschlagen: ${e.message}) – nur bis zum Neuladen` } : x)));
+          setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, description: `NICHT gespeichert (Server-Upload fehlgeschlagen: ${e.message}) – nur bis zum Neuladen · ${x.description ?? ''}` } : x)));
         });
     }
   }, []);
+
+  // Stimme, Gesang und Song aus voiceMONK (Oberfläche und Befehle) gehören in die Bibliothek.
+  useEffect(() => sessionMediaStore.onAdd((item) => addSample(mediaToSample(item))), [addSample]);
 
   // Cloud-Schreibpfad: Einzel-Upsert über die Server-API (service_role bleibt
   // serverseitig). Kein Fehler-Wurf – der Aufrufer erhält { ok, error? }.
