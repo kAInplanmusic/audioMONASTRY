@@ -93,6 +93,8 @@ und bricht mit Klartext ab; eine noch nicht erreichbare App ist nur ein Hinweis.
 (`gpu-pods.py up`) bleibt ein Betreiberschritt auf edge-1 mit `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen
 (`systemctl stop`), danach wieder starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
 
+Zugänge vorab prüfen, ohne Server und Kosten: `production-deploy.yml` mit `mode=secrets-check`.
+
 ## GPU-Wächter im Portal
 
 Letzte Sicherung, wenn edge-1 schon gelöscht ist (Regeln: `SSOT.md` Kapitel 5, 1c). Letztes Ergebnis lesen: Cloudflare → KV

@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release, secrets-check]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -63,7 +63,7 @@ jobs:
           CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
           CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
   production:
-    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release'
+    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release' && inputs.mode != 'secrets-check'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -109,7 +109,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release' || inputs.mode == 'secrets-check'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -150,7 +150,7 @@ jobs:
         if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py --require-legal
       - name: Env-Dateien aus Secrets bauen
-        if: inputs.mode == 'fleet-up'
+        if: inputs.mode == 'fleet-up' || inputs.mode == 'secrets-check'
         run: python3 scripts/production/fleet-env.py
         env:  # VAST_API_KEY/GHCR_*: nur fuer worker.env auf edge-1, nie in der Knoten-.env
           SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
@@ -158,6 +158,9 @@ jobs:
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
+      - name: Zugaenge pruefen (kein Server, keine Kosten)
+        if: inputs.mode == 'secrets-check'
+        run: python3 scripts/production/secrets-check.py
       - name: Abhaengigkeiten fuer Smoke-/RTP-Tests
         if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-check'
         run: |

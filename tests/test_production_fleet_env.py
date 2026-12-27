@@ -110,6 +110,17 @@ class ProductionFleetEnvTests(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {**base, 'SUPABASE_SECRET': new['SUPABASE_PUBLISHABLE'], 'SUPABASE_PUBLISHABLE': ''}):
             self.assertIn('FLEET_ENV_INVALID:SUPABASE_SECRET', self.run_env([], provider=old, private='on')[0].stderr)
 
+    def test_secrets_check_names_old_missing_and_refused_keys_without_values(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location('secrets_check', SCRIPT.with_name('secrets-check.py'))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        node = {'SUPABASE_URL': 'https://x.supabase.co', 'SUPABASE_SERVICE_ROLE': 'eyJ-alt', 'SUPABASE_ANON_PUB': 'sb_publishable_geheim'}
+        with unittest.mock.patch.object(module, 'status', return_value=401):
+            result = module.check(node, {'VAST_API_KEY': 'geheim'}, {}, lambda *_: {'tokenHttpStatus': 403, 'manifests': {}}, get=lambda *_: 200)
+        self.assertEqual(result, {'SUPABASE_SECRET': 'ALTER Schluessel', 'SUPABASE_PUBLISHABLE': 'abgelehnt (401)', 'VAST_API_KEY': 'ok',
+                                  'HETZNER_PRODUCTION_TOKEN': 'ok', 'GHCR_PASSWORD': 'abgelehnt (403)'})
+
     def test_worker_env_for_edge_lies_outside_the_repo_and_its_vast_key_reaches_no_node(self):
         with tempfile.TemporaryDirectory() as home:
             target = Path(home) / 'worker.env'
