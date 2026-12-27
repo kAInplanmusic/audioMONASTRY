@@ -27,9 +27,8 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 - [ ] **[B] Nur vor einer Veröffentlichung – Impressum:** Das Studio läuft im Privatmodus (`STUDIO_PRIVATE_MODE`, Standard `on`, siehe `SSOT.md`), Angaben sind dafür nicht nötig. Soll es öffentlich werden: Repo-Variable `STUDIO_PRIVATE_MODE=off` und Secret `AUDIO_PROD_LEGAL_JSON` setzen, `mode=legal-check` starten.
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
-- [ ] **[B] Alte Supabase-Schlüssel abschalten (dringend):** Die neuen (`sb_secret_…`, `sb_publishable_…`) funktionieren (geprüft 2026-12-27). Eintragen: GitHub-Secrets `SUPABASE_SECRET` und `SUPABASE_PUBLISHABLE`; Portal `SUPABASE_SERVICE_ROLE` und `SUPABASE_ANON_PUB` mit den neuen Werten überschreiben; alte Werte aus der Claude-Umgebung löschen. Zuletzt in Supabase „Disable JWT-based API keys“. Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` sind ungeprüft. Neue Funde verhindert der CI-Job `secret-scan`.
-- [ ] **[B] Portal-Schlüssel ersetzen (dringend, sonst löscht das Portal nichts):** `VAST_API_KEY` und `HCLOUD_TOKEN` im Worker `audiomonastry-portal` werden abgelehnt (HTTP 401, gemessen 2026-12-26). Cloudflare → Workers → `audiomonastry-portal` → Settings → Variables and Secrets. Kontrolle nach 5 Minuten: KV `audiomonastry-gpu-guard` → `state` zeigt `0 GPUs` und `0 Server` statt `FEHLER`.
-- [ ] **[A] GPU-Wächter im Portal live nachweisen (kostet Geld, nur mit Ja des Betreibers):** braucht zuerst die neuen Portal-Schlüssel. Eine billige Instanz mit Präfix `audiomonastry-vast-` ohne App; Löschung nach 45 Minuten. Beim nächsten Flottenstart in KV `state` prüfen, dass `App aktiv` steht. (`fleet-down` ist belegt, 2026-12-27: erst GPU, dann Server, 0/0.)
+- [ ] **[B] Rest der Schlüsselerneuerung:** Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen (standen in der Git-Historie, Gültigkeit ungeprüft). Neue Funde verhindert der CI-Job `secret-scan`.
+- [ ] **[A] GPU-Wächter im Portal live nachweisen (kostet Geld, nur mit Ja des Betreibers):** Eine billige Instanz mit Präfix `audiomonastry-vast-` ohne App; Löschung nach 45 Minuten. Beim nächsten Flottenstart in KV `state` prüfen, dass `App aktiv` steht. (`fleet-down` ist belegt, 2026-12-27: erst GPU, dann Server, 0/0.)
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -168,7 +167,6 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] vis und NVENC auf geteilten Rechnern:** Host 102319 (1 von 8 Karten) hatte kein NVENC, Host 17898 (ganzer Rechner) schon. Mit weiteren Hosts klären, ob die Aufteilung die Ursache ist, dann im Planer filtern.
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 - [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht. Die Begrenzung gehört in `services/audiomonastry-ai-runtime/sonic_engine.py` (Ausgabe vor dem Schreiben); das ändert den Quell-Fingerabdruck des studio-Images, also zusammen mit dem nächsten Image-Neubau.
-- [ ] **[B] GitHub-Secret `GHCR_PASSWORD` ersetzen:** Der hinterlegte Wert liest die Images nicht (Flottenstart 2026-12-27: „Registry image preflight failed“, Worker auf edge-1 nicht installiert). Das klassische Token aus der Claude-Umgebung liest alle acht. Keine Schlüssel in Chat oder Repo.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
@@ -177,7 +175,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; am 2026-12-27 live bis zur Vorprüfung gelaufen, dort am GHCR-Secret gescheitert (siehe Phase 1). Offen (kostet Geld): nach neuem Secret Flotte starten, Trockenlauf ansehen, dann Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
+- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; am 2026-12-27 live bis zur Vorprüfung gelaufen, dort am GHCR-Secret gescheitert; seitdem ersetzt (`mode=secrets-check` grün). Offen (kostet Geld): Flotte starten, Trockenlauf ansehen, dann Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 
