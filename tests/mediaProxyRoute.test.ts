@@ -97,6 +97,16 @@ describe('GET /api/media/r2/:key', () => {
     expect(h(res, 'cache-control')).toContain('private');
   });
 
+  it('liefert als Audio getarntes HTML nie als HTML aus (Typ aus der Endung, nosniff)', async () => {
+    respond = { status: 200, headers: { 'content-type': 'text/html' }, body: '<script>alert(1)</script>' };
+    for (const [file, type] of [['x.mp3', 'audio/mpeg'], ['x.html.mp3', 'audio/mpeg'],
+      ['x.html', 'application/octet-stream'], ['x.svg', 'application/octet-stream'], ['x', 'application/octet-stream']]) {
+      const res = await request(`/api/media/r2/uploads/${file}`);
+      expect(h(res, 'content-type')).toBe(type);
+      expect(h(res, 'x-content-type-options')).toBe('nosniff');
+    }
+  });
+
   it('verweigert Schlüssel außerhalb der Whitelist ohne R2-Aufruf', async () => {
     const res = await request('/api/media/r2/weights/model.safetensors');
     expect(res.status).toBe(404);

@@ -28,8 +28,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[B] Nur vor einer Veröffentlichung – Impressum:** Das Studio läuft im Privatmodus (`STUDIO_PRIVATE_MODE`, Standard `on`, siehe `SSOT.md`), Angaben sind dafür nicht nötig. Soll es öffentlich werden: Repo-Variable `STUDIO_PRIVATE_MODE=off` und Secret `AUDIO_PROD_LEGAL_JSON` setzen, `mode=legal-check` starten.
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
 - [ ] **[B] Rest der Schlüsselerneuerung:** Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen (standen in der Git-Historie, Gültigkeit ungeprüft). Neue Funde verhindert der CI-Job `secret-scan`.
-- [ ] **[A] Leerlauf-Abschaltung live nachweisen (kostet Geld, nur mit Ja des Betreibers):** Im Test am 2026-12-27 blieb app-1 über 60 min an, weil Scanner und Zertifikatsprüfungen auf `/` und `/login` als Nutzung zählten; behoben (`countsAsAppUse` in `server/idleSignal.ts`, media-1 fragt kein Zertifikat für die Hauptdomain mehr an). Beim nächsten Flottenstart prüfen: app-1 geht nach 30 min selbst aus (`mode=idle-log` liest das Log). Der Abbau danach ist belegt (app-1 aus → GPU in unter einer Minute gelöscht). Noch offen: Löschung nach 45 min ohne App.
-- [ ] **[B] Portal-Schlüssel `STUDIO_ACCESS_TOKEN`:** in Cloudflare auf denselben Wert wie in GitHub setzen. Die App lehnt den jetzigen ab, das Portal erkennt deshalb Nutzung und Leerlauf nicht.
+- [ ] **[A] Leerlauf-Abschaltung live nachweisen (kostet Geld, nur mit Ja des Betreibers):** Im Test am 2026-12-27 blieb app-1 über 60 min an, weil Scanner und Zertifikatsprüfungen auf `/` und `/login` als Nutzung zählten; behoben (`countsAsAppUse` in `server/idleSignal.ts`, media-1 fragt kein Zertifikat für die Hauptdomain mehr an). Beim nächsten Flottenstart prüfen: app-1 geht nach 30 min selbst aus (`mode=idle-log` liest das Log). Der Abbau danach ist belegt (app-1 aus → GPU in unter einer Minute gelöscht). Portal-`STUDIO_ACCESS_TOKEN` ist seit 2026-12-27 neu: KV `state` muss dabei `App aktiv` zeigen. Noch offen: Löschung nach 45 min ohne App.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -170,7 +169,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] sonicmaster zu laut:** Ausgabe −5,6 LUFS, True-Peak +0,8 dB (an der MP3 gemessen), Peak 1,0. Auf −1 dBTP begrenzen, bevor das Ergebnis in die Bibliothek geht. Die Begrenzung gehört in `services/audiomonastry-ai-runtime/sonic_engine.py` (Ausgabe vor dem Schreiben); das ändert den Quell-Fingerabdruck des studio-Images, also zusammen mit dem nächsten Image-Neubau.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
-- [ ] **[A] 2.1 Zwei Regelsätze:** Test-Gate (hart, Kosten) und Betriebs-Gate (je Rolle eigene Frist, kein Abbruch der anderen).
+- [ ] **[A] 2.1 Rest – Betriebs-Gate live bestätigen:** `VAST_FLEET_GATE=operation` (Standard von `gpu-pods.py up`, siehe `SSOT.md`) ist fertig und getestet: eigene Frist je Rolle, eine gescheiterte Rolle beendet die anderen nicht. Live zusammen mit 2.3 prüfen.
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
 - [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf ohne Fehler:** 2026-12-26 waren einmal alle 8 Rollen gleichzeitig bereit (Miete 2, 13,5 min), aber noch kein Lauf war über Pod **und** App vollständig grün; einzeln sind alle Rollen belegt (Mieten 4, 5 und 7). Danach `down` mit bestätigten 0 Instanzen.
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
@@ -299,7 +298,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 - [ ] **[A] Langer Bounce (AM-10):** Spitzen-RAM und Adapterfehler bei langem Projekt messen; Bypass muss hörbar bleiben.
 - [ ] **[A] Backend-Hotspots nur nach Messung (AM-11):** FFmpeg je Block, blockweise Autorisierung, Resampler-Allokationen, JSON-Signaturen profilieren; ändern nur bei belegter Überschreitung.
 - [ ] **[A] Upload-Last (aus `SEC_BLOCK2_ATTACKS`):** viele parallele 32-MB-Uploads gegen begrenzten Heap mit protokolliertem Verlauf.
-- [ ] **[A] R2-Direktabruf (aus `SEC_BLOCK2_ATTACKS`):** Datei mit Audio-Endung und HTML-Inhalt über den R2-Weg abrufen und Kopfzeilen prüfen; falls nötig festen Content-Type oder `attachment` erzwingen.
 - [ ] **[A] Sicherheitstest der `/api/ai/*`-Routen** gegen eine laufende Instanz (aus `AI_SECURITY_GUIDE`).
 - [ ] **[A] vis-Agent kennt die Ritual-Phase nicht** (aus `VIS_RITUAL`): Schema erweitern oder bewusst weglassen; Merkmale je Quelle aus den acht Plugin-Quellen erst mit Feature-Feed.
 

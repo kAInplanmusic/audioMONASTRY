@@ -259,6 +259,29 @@ class MigrationTests(unittest.TestCase):
             self.assertEqual('public-certificates', (root / 'ca/ca.pem').read_text())
             self.assertEqual(0o600, env.stat().st_mode & 0o777)
 
+    def test_promotion_accepts_only_roles_recorded_as_failed_at_start(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            expected = promotion.expected_inventory()
+            base = {'promoted': True, 'manifestSha256': hashlib.sha256(promotion.MANIFEST.read_bytes()).hexdigest(),
+                    'instances': {r: {'url': 'https://' + r + '.test', 'cert': 'c'} for r in expected if r != 'song'}}
+            (root / 'runtime.env').write_text('AI_GPU_PROVIDER=vast\nAI_POD_TOKEN=test-secret\nVAST_POD_URL_EARS=https://neu\n')
+            (root / 'ca.pem').write_text('public')
+            env = root / '.env'
+            env.write_text('KEEP=1\nVAST_POD_URL_SONG=https://alt\nVAST_POD_ID_SONG=1\n')
+            response = MagicMock()
+            response.__enter__.return_value.status = 200
+            with patch.object(promotion.ssl, 'create_default_context'), patch.object(promotion, 'check_inventory'), \
+                    patch.object(promotion.json, 'load', return_value={}), \
+                    patch.object(promotion.urllib.request, 'urlopen', return_value=response):
+                (root / 'state.json').write_text(json.dumps(base))
+                with self.assertRaisesRegex(RuntimeError, 'Eight verified'):
+                    promotion.promote(root, env, root / 'ca')
+                (root / 'state.json').write_text(json.dumps({**base, 'failedRoles': {'song': {'at': 1}}}))
+                promotion.promote(root, env, root / 'ca')
+            self.assertEqual(['KEEP=1', 'VAST_POD_URL_EARS=https://neu'],
+                             [line for line in env.read_text().splitlines() if line.startswith(('KEEP', 'VAST_POD'))])
+
     def test_promotion_refuses_divergent_loaded_inventory(self):
         expected = promotion.expected_inventory()
         good = {'models': [{'id': m, 'repository': r, 'revision': v, 'loaded': True}

@@ -86,10 +86,13 @@ def build_report(state, now, policy, outcome, hints_enabled=True):
                 'hedgeWinner': (state.get('hedgeResults') or {}).get(role)}      # 'primary' | 'hedge' | None (kein Zweit-Host)
         roles[role] = info
     late = {role: info for role, info in roles.items() if info['overTarget']}
-    all_ready = bool(roles) and all(info['readySeconds'] is not None for info in roles.values())
+    failed = sorted(state.get('failedRoles') or {})      # Betriebs-Gate: geloescht, der Rest lief weiter
+    all_ready = bool(roles) and not failed and all(info['readySeconds'] is not None for info in roles.values())
     report = {'outcome': outcome, 'targetMinutes': _minutes(target_s), 'hardMinutes': _minutes(hard_s),
               'elapsedMinutes': _minutes(elapsed_s), 'roles': roles,
               'rolesOverTarget': sorted(late), 'targetMet': all_ready and not late}
+    if failed:
+        report['failedRoles'] = failed
     if late and hints_enabled:
         report['hints'] = [line for role in sorted(late) for line in hints_for(role, late[role], _minutes(target_s))]
         report['notice'] = ('Kaltstart-Ziel von %d Minuten nicht erreicht (%s). Workflow pruefen und optimieren, siehe hints.'

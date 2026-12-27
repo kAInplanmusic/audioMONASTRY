@@ -10,9 +10,11 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
+import urllib.request
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -729,10 +731,10 @@ class EffectTests(unittest.TestCase):
         self.assertEqual([], info['effects'])
 
 
-HAVE_API = importlib.util.find_spec('fastapi') is not None and importlib.util.find_spec('httpx') is not None
+HAVE_API = all(importlib.util.find_spec(name) is not None for name in ('fastapi', 'httpx', 'uvicorn'))
 
 
-@unittest.skipUnless(HAVE_BROWSER and HAVE_API and shutil.which('ffmpeg'), 'needs fastapi, httpx, playwright, chromium, ffmpeg')
+@unittest.skipUnless(HAVE_BROWSER and HAVE_API and shutil.which('ffmpeg'), 'needs fastapi, httpx, uvicorn, playwright, chromium, ffmpeg')
 class EndpointTests(unittest.TestCase):
     """HTTP surface of the vis role on a bare FastAPI app (bearer auth belongs to the real app)."""
 
@@ -753,6 +755,22 @@ class EndpointTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         self.addCleanup(lambda: self.client.delete('/visual/session'))
+
+    def serve(self):
+        """Same app on a real port: the test client returns a response only when it is complete, and the stream never ends."""
+        import uvicorn
+        sock = socket.create_server(('127.0.0.1', 0))
+        server = uvicorn.Server(uvicorn.Config(self.stub, log_level='error', timeout_graceful_shutdown=1))
+        thread = threading.Thread(target=server.run, kwargs={'sockets': [sock]}, daemon=True)
+        thread.start()
+
+        def stop():
+            server.should_exit = True
+            thread.join(20)
+            sock.close()
+            self.assertFalse(thread.is_alive())
+        self.addCleanup(stop)
+        return 'http://127.0.0.1:%d' % sock.getsockname()[1]
 
     def test_other_roles_do_not_expose_the_renderer(self):
         with unittest.mock.patch.dict(os.environ, {'AI_ROLE': 'brain'}):
@@ -792,10 +810,10 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((200, 'Trance'), (phase.status_code, phase.json()['label']))
         self.assertEqual(400, self.client.post('/visual/phase', json={'phase': 'nope'}).status_code)
         self.assertEqual('trance', self.client.get('/visual/status').json()['phase'])
-        with self.client.stream('GET', '/visual/stream') as response:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.serve() + '/visual/stream', timeout=30) as response:
             self.assertEqual('video/mp2t', response.headers['content-type'])
-            first = next(response.iter_bytes())
-        self.assertEqual(0x47, first[0])                         # MPEG-TS sync byte
+            first = response.read(2 * 188)
+        self.assertEqual((0x47, 0x47), (first[0], first[188]))   # MPEG-TS sync byte, once per packet
         status = self.client.get('/visual/status').json()
         self.assertTrue(status['running'])
         self.assertEqual(1, status['loadedScenes'])

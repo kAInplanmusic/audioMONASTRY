@@ -464,6 +464,18 @@ class EndpointSyncTests(unittest.TestCase):
                lambda r: rents.append(r) or code, syncer=syncer, still_active=still_active, downer=lambda r: downs.append(r) or 0)
         return rents, downs, w.read_state(sp)
 
+    def test_role_that_failed_at_start_is_rented_again(self):
+        path = self.dir / 'state.json'
+        up = {'inRotation': True}
+        row = {'promoted': True, 'instances': {'brain': {}}, 'failedRoles': {'song': {'at': 1000}}}
+        path.write_text(json.dumps(row))
+        self.assertEqual(self.tick(now=1000 + w.MIN_OUTAGE_S + 1, health=up)[0], ['song'])
+        (self.dir / 's.json').unlink()
+        path.write_text(json.dumps({**row, 'instances': {'brain': {}, 'song': {}}}))      # Ersatz ist gemietet
+        self.assertEqual(self.tick(now=1000 + w.MIN_OUTAGE_S + 1, health=up)[0], [])
+        path.write_text(json.dumps({**row, 'promoted': False}))
+        self.assertEqual(self.tick(now=1000 + w.MIN_OUTAGE_S + 1, health=up)[0], [])
+
     def test_loading_substitute_is_not_replaced_again(self):
         self.assertEqual(self.tick()[0], ['brain'])
         rents, downs, state = self.tick(now=1000 + w.COOLDOWN_S + 1)   # lädt noch: keine zweite Miete

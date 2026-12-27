@@ -1,7 +1,8 @@
 """Active-provider dispatcher. Legacy Runpod remains explicit, not a fallback.
 
 Commands: plan | preflight | capacity | up | status | stop | resume | down | replace | sync | weights
-  up      fresh rental of all eight roles (image pull + weight download)
+  up      fresh rental of all eight roles (image pull + weight download); a role that fails for good is deleted alone,
+          the others go live (VAST_FLEET_GATE=operation, default here; `test` aborts everything at the cold-start target)
   stop    shutdown with snapshot: GPUs stopped, disks kept (disk still billed)
   resume  warm start from the snapshot (no image pull, cached weights reused)
   down    delete everything (0 EUR/h); `down|stop|resume --yes --role R` acts on role R only
@@ -62,8 +63,10 @@ def main():
         forwarded += ['--transfer-inventory', str(inventory)]
     if command in ('up', 'replace') or (command == 'resume' and not roles):
         forwarded += ['--images', os.environ.get('VAST_IMAGES_FILE', str(ROOT / 'deploy/vast/images.json'))]
+    if command == 'up':
+        os.environ.setdefault('VAST_FLEET_GATE', 'operation')
     code = subprocess.call(forwarded)
-    if code == 0 and command in ('up', 'resume') and not roles:  # Promotion verlangt acht bereite Rollen
+    if code == 0 and command in ('up', 'resume') and not roles:  # Promotion prueft jede verbuchte Rolle nochmals
         code = wire_app(state)
     return code
 
@@ -71,7 +74,7 @@ def main():
 def wire_app(state):
     """Install the verified pod URLs/CA into the app env when VAST_APP_ENV is set.
 
-    Uses the existing guarded promotion (eight ready roles, unchanged manifest,
+    Uses the existing guarded promotion (all recorded roles ready, unchanged manifest,
     live /ready re-check). Without VAST_APP_ENV nothing changes; Node still
     needs a restart to load the CA bundle.
     """

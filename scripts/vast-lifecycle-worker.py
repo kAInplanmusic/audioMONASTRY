@@ -439,7 +439,13 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
          cleaner=None, lock=fleet_lock, *, syncer=None, still_active=None, downer=teardown) -> list:
     now = time.time() if now is None else now
     fleet = fetch(app_url, token)
-    roles = (fleet.get('podHealth') or {}).get('roles') or {}
+    roles = dict((fleet.get('podHealth') or {}).get('roles') or {})
+    # Beim Start gescheiterte Rollen (Betriebs-Gate) haben keine Adresse, die App kann ihren Ausfall also nicht melden.
+    recorded = read_state(state_path.parent / 'state.json')
+    if recorded.get('promoted'):
+        for role, row in (recorded.get('failedRoles') or {}).items():
+            if role not in recorded['instances']:      # auch wenn der erste Ersatz wieder scheitert
+                roles[role] = {'inRotation': False, 'replacementRequestedAt': row.get('at')}
     if cleaner is not None:
         cleaned = cleaner(app_url, token, state_path, apply, now, fleet)
         if cleaned['all']:

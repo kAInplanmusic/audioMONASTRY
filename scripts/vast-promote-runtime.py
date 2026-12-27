@@ -33,7 +33,8 @@ def check_inventory(role, payload, expected):
 
 def promote(state_dir, app_env, ca_dir):
     state = json.loads((state_dir / 'state.json').read_text())
-    if not state.get('promoted') or len(state.get('instances', {})) != 8:
+    failed = set(state.get('failedRoles') or {}) - set(state.get('instances') or {})      # nur im Betriebs-Gate; der Lifecycle-Worker mietet sie nach
+    if not state.get('promoted') or not state.get('instances') or len(set(state['instances']) | failed) != 8:
         raise RuntimeError('Eight verified role endpoints required')
     if state.get('manifestSha256') != hashlib.sha256(MANIFEST.read_bytes()).hexdigest():
         raise RuntimeError('Model identity manifest changed since readiness verification')
@@ -44,7 +45,7 @@ def promote(state_dir, app_env, ca_dir):
     if entries.get('AI_GPU_PROVIDER') != 'vast':
         raise RuntimeError('Not a Vast runtime environment')
     expected = expected_inventory()
-    if set(state['instances']) != set(expected):
+    if set(state['instances']) != set(expected) - failed:
         raise RuntimeError('Recorded instances do not match the eight fleet roles')
     for role, item in state['instances'].items():
         ctx = ssl.create_default_context(cafile=item['cert'])
@@ -62,7 +63,8 @@ def promote(state_dir, app_env, ca_dir):
     ca.chmod(0o644)  # Public certificates only; never mount controller keys/state.
     entries['NODE_EXTRA_CA_CERTS'] = '/etc/audiomonastry-vast/ca.pem'
     original = app_env.read_text()
-    retained = [line for line in original.splitlines() if line.partition('=')[0] not in entries and not line.startswith('VAST_API_KEY=')]
+    retained = [line for line in original.splitlines() if line.partition('=')[0] not in entries
+                and not line.startswith(('VAST_API_KEY=', 'VAST_POD_URL_', 'VAST_POD_ID_', 'VAST_POD_EUR_PER_HOUR_'))]      # keine alten Adressen
     replacement = app_env.with_name(app_env.name + '.vast-new')
     replacement.touch(mode=0o600)
     replacement.chmod(0o600)

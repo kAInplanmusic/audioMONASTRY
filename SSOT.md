@@ -381,12 +381,18 @@ Lifecycle-Worker (edge-1), Teardown und Portal, nie auf dem App-Server (Betreibe
 
 | Befehl | Wirkung | Kosten danach |
 |---|---|---|
-| `up` | Neuanmietung aller acht Rollen, Image-Pull + Gewichte aus R2 | GPU + Disk |
+| `up` | Neuanmietung aller acht Rollen, Image-Pull + Gewichte aus R2 (Betriebs-Gate, siehe unten) | GPU + Disk |
 | `stop` | Snapshot-Stopp: alle acht Instanzen gestoppt, Disks (Image + geprüfte Gewichte) bleiben | nur Disk |
 | `resume` | Warmstart aus dem Snapshot: kein Image-Pull, Gewichte aus dem Cache; gleiche Digest-, Attestierungs-, Token- und Manifestprüfung wie `up` | GPU + Disk |
 | `down` | alles löschen | 0 EUR/h |
 | `replace --role R` | eine ausgefallene Rolle ersetzen, die sieben anderen laufen weiter; alle Prüfungen vor dem Löschen der alten Instanz, wartet nicht auf den Kaltstart | GPU + Disk |
 | `sync` | ein nicht wartender Prüflauf für noch nicht bereite Rollen (Port, Modellinventar, `/ready`); schreibt neue Adressen | unverändert |
+
+**Zwei Regelsätze (`VAST_FLEET_GATE`):** `test` (Standard von `vast-pods.py`, QA-Workflows und Messläufe) ist hart: sind am
+Kaltstart-Ziel zwei Rollen offen oder eine an der Höchstgrenze, wird alles gelöscht. `operation` (Standard von `gpu-pods.py up`)
+gibt jeder Rolle ihre eigene Frist (Ziel + Karenz ab ihrer Miete, höchstens drei Versuche). Wer endgültig scheitert, wird allein
+gelöscht und steht in `failedRoles`; die übrigen gehen in Betrieb, der Lifecycle-Worker mietet nach. Die Kostengrenze bricht in
+beiden Regelsätzen den ganzen Start ab.
 
 Schlägt `resume` fehl, wird wieder gestoppt statt gelöscht. Fehlt eine Snapshot-Instanz (z. B. durch den
 Auto-Stop der App, der weiterhin löscht), gilt `down` + `up`. Mit `VAST_APP_ENV` (optional `VAST_CA_DIR`)

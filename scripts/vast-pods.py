@@ -650,7 +650,8 @@ def write_runtime_env(state, state_dir, token, eur_by_role):
 
 
 def wait_ready(state, state_dir, state_path, token, models, expected_models, eur_by_role, deadline, grace_until=0.0,
-               allow_encoder_fallback=False, soft_deadline=None, late_hedge=None, late_hedge_after=0.0, replace=None, retry=None):
+               allow_encoder_fallback=False, soft_deadline=None, late_hedge=None, late_hedge_after=0.0, replace=None, retry=None,
+               role_limit=None):
     """Poll all recorded roles until model identity and /ready pass, then write runtime.env.
 
     Shared by a fresh `up` and a snapshot `resume`. `grace_until` tolerates the
@@ -659,8 +660,21 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
     zwei oder mehr zu spaet, bricht der Lauf am Ziel ab (cold_start_report.decision). Immer wird ein Bericht geschrieben.
     `replace` + `retry` (TODO 2.2): Zeitlimit oder endgueltiger `/ready`-Fehler einer Rolle ohne Zweit-Host -> Instanz zerstoeren und nach
     exponentiellem Backoff neu mieten, hoechstens `retry.max_attempts` Versuche. Kaltstart-Abbruch und Kostenwaechter bleiben vorrangig.
+    `role_limit` (Betriebs-Gate, TODO 2.1): eigene Frist je Rolle in Sekunden ab ihrer Miete statt der gemeinsamen. Eine Rolle, die
+    endgueltig scheitert, wird allein geloescht und steht danach in `failedRoles` (der Lifecycle-Worker mietet sie nach); der Rest laeuft
+    weiter. Nur wenn keine Rolle uebrig bleibt, scheitert der Lauf.
     """
     import cold_start_report as csr
+    since = {}                                              # Rolle -> Beginn der laufenden Frist (Miete bzw. zuletzt bereit)
+
+    def give_up(role, error):
+        if role_limit is None:
+            raise error
+        drop_role(state, state_path, role, str(error))
+        ready_at.pop(role, None)
+        if retry is not None:
+            retry.due.pop(role, None)
+
     ready_at = state.setdefault('readyAtSeconds', {})
     warned = False
     late_done = set()
@@ -669,15 +683,23 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
         good = True
         for role in list(state['instances']):
             now = time.time()
+            since.setdefault(role, state['startedAt'])
             if retry is not None and replace is not None and role not in ready_at:
                 retry.begin(role, now)
                 if retry.pending(role):
                     good = False
                     if not retry.ready_to_replace(role, now):
                         continue
-                    if not replace(role):
-                        raise RuntimeError('Retry replacement not rented (cost/host guard): ' + role)
+                    try:
+                        rented = replace(role)
+                    except RuntimeError as exc:
+                        give_up(role, exc)
+                        continue
+                    if not rented:
+                        give_up(role, RuntimeError('Retry replacement not rented (cost/host guard): ' + role))
+                        continue
                     retry.replaced(role, time.time())
+                    since[role] = time.time()
                     private_write(state_path, json.dumps(state))
                     print(json.dumps({'retryRented': role, 'attempt': retry.attempts[role]}), flush=True)
                     continue
@@ -688,7 +710,8 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
                 ok = probe_role(item, role, live, token, models, expected_models, grace_until)
             except RuntimeError as exc:
                 if hedge is None and (retry is None or replace is None):
-                    raise
+                    give_up(role, exc)
+                    continue
                 primary_error, ok = exc, False
             hedge_ok = False
             if hedge is not None:
@@ -709,14 +732,27 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
                     resolve_hedge(state, state_path, role, 'hedge')      # Primaerhost endgueltig tot, Zweit-Host laedt noch
                     ok = False
             elif primary_error is not None:
+                ready_at.pop(role, None)      # war sie schon bereit, zaehlt sie wieder als offen: sonst griffe keine Frist mehr
                 if retry is None or replace is None:
-                    raise primary_error
-                _schedule_retry(state, state_path, retry, role, str(primary_error))
+                    give_up(role, primary_error)
+                    continue
+                try:
+                    _schedule_retry(state, state_path, retry, role, str(primary_error))
+                except RuntimeError as exc:
+                    give_up(role, exc)
                 good = False
                 continue
             if retry is not None and replace is not None and not ok and role not in ready_at and retry.timed_out(role, time.time()):
-                _schedule_retry(state, state_path, retry, role, 'ready timeout after %ds' % int(retry.timeout))
+                try:
+                    _schedule_retry(state, state_path, retry, role, 'ready timeout after %ds' % int(retry.timeout))
+                except RuntimeError as exc:
+                    give_up(role, exc)
                 good = False
+                continue
+            if ok:
+                since[role] = time.time()
+            elif role_limit is not None and time.time() - since[role] >= role_limit:
+                give_up(role, RuntimeError('Role not ready within its own %ds: %s' % (int(role_limit), role)))
                 continue
             if (late_hedge and late_hedge_after > 0 and not ok and role not in late_done and role not in state.get('hedges', {})
                     and not state['instances'][role].get('portSeenAt') and time.time() - state['startedAt'] >= late_hedge_after):
@@ -732,14 +768,26 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
                 ready_at[role] = time.time() - state['startedAt']      # erste Bereitschaft; Messwert fuer den Kaltstart-Bericht
             good = good and ok
         pending = [role for role in state['instances'] if role not in ready_at]
-        verdict = csr.decision(pending, time.time(), soft_deadline, deadline)
+        if role_limit is not None:
+            if not state['instances']:
+                raise RuntimeError('No role became ready: ' + ','.join(sorted(state.get('failedRoles', {}))))
+            verdict = 'wait' if pending else 'ready'
+        else:
+            verdict = csr.decision(pending, time.time(), soft_deadline, deadline)
+            if verdict == 'ready' and not good and time.time() >= deadline:
+                verdict = 'abort_hard'      # eine schon bereite Rolle antwortet nicht mehr: auch dann endet der Lauf an der Hoechstgrenze
         if good and verdict == 'ready':
-            enforce_vis_encoder(state, state_dir, allow_encoder_fallback)
+            try:
+                enforce_vis_encoder(state, state_dir, allow_encoder_fallback)
+            except RuntimeError as exc:
+                give_up('vis', exc)
+                continue
             write_runtime_env(state, state_dir, token, eur_by_role)
             state['promoted'] = True
             private_write(state_path, json.dumps(state))
             write_cold_start_report(state, state_dir, 'ready')
-            print('Eight role inventories ready; runtime.env generated privately')
+            print('%s role inventories ready; runtime.env generated privately'
+                  % ('Eight' if len(state['instances']) == 8 else len(state['instances'])))
             return 0
         if verdict == 'grace' and not warned:
             warned = True
@@ -748,6 +796,34 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
             write_cold_start_report(state, state_dir, verdict)
             raise RuntimeError('Cold-start target exceeded (%s): %s' % (verdict, ','.join(pending)))
         time.sleep(10)
+
+
+def drop_role(state, state_path, role, reason):
+    """Betriebs-Gate: nur diese Rolle samt Zweit-Host loeschen und als fehlgeschlagen verbuchen."""
+    from vast_retry import mask_secrets
+    for kind in ('hedges', 'instances'):
+        item = state.get(kind, {}).get(role)
+        if item is None:
+            continue
+        for attempt in range(6):                                 # Vast fuehrt eine geloeschte Instanz noch kurz im Bestand
+            _destroy_quietly(item['id'])
+            if str(item['id']) not in {str(x['id']) for x in instances()}:
+                break
+            time.sleep(5)
+        else:
+            raise RuntimeError('Vast deletion not confirmed: ' + role)      # Kosten unklar: das Aufraeumen in run() loescht alles
+        state[kind].pop(role)
+    state.setdefault('failedRoles', {})[role] = {'at': time.time(), 'reason': mask_secrets(reason)}
+    private_write(state_path, json.dumps(state))
+    print(json.dumps({'roleGivenUp': role, 'reason': mask_secrets(reason), 'remaining': sorted(state['instances'])}), flush=True)
+
+
+def operation_gate():
+    """`VAST_FLEET_GATE`: `test` (Standard; hart, gemeinsame Frist, bricht alles ab) oder `operation` (eigene Frist je Rolle)."""
+    gate = (os.environ.get('VAST_FLEET_GATE') or 'test').strip().lower()
+    if gate not in ('test', 'operation'):
+        raise RuntimeError('VAST_FLEET_GATE must be test or operation')
+    return gate == 'operation'
 
 
 def _role_retry():
@@ -1352,6 +1428,7 @@ def run(args):
                      'firstHourUpperEur': round(total + startup_cap, 4),
                      'maxTestCostEur': round(total * (policy['maxTestMinutes'] - 2) / 60 + startup_cap, 4),
                      'coldStartTargetMinutes': policy.get('coldStartTargetMinutes')}), flush=True)
+    operation = operation_gate()
     state_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     state_dir.chmod(0o700)
     if state_path.exists() and json.loads(state_path.read_text()).get('instances'):
@@ -1471,8 +1548,8 @@ def run(args):
             private_write(state_path, json.dumps(state))
             if actual * b['usdToEur'] * b['taxMultiplier'] + b['unbilledEurPerHourReserve'] + policy['otherServicesEurPerHourReserve'] + startup_cap >= policy['maxTotalEurPerHour']:
                 raise RuntimeError('Actual account hourly price exceeds limit')
-            if role=='audio-brain' and os.environ.get('VAST_EXECUTOR_GATE') == 'parallel':
-                # Messmodus (Betreiber 2026-11-18: reale Zeit aller Rollen): die uebrigen Rollen werden sofort gemietet, der Executor
+            if role=='audio-brain' and (operation or os.environ.get('VAST_EXECUTOR_GATE') == 'parallel'):
+                # Betriebs-Gate und Messmodus (Betreiber 2026-11-18: reale Zeit aller Rollen): die uebrigen Rollen werden sofort gemietet, der Executor
                 # wird erst in wait_ready() mitgeprueft. Mehrkosten bei schlechtem Host: hoechstens ein Kaltstartfenster der Flotte.
                 state['executorGateMode'] = 'parallel'
                 private_write(state_path, json.dumps(state))
@@ -1520,7 +1597,7 @@ def run(args):
             late_hedge_after=late_after,
             replace=lambda role: replace_role(state, state_path, state_dir, role, lambda r: rent_hedges(
                 state, state_path, state_dir, [r], bodies, prepared, models, fleet, plan, images, choice, policy, label_timestamp)),
-            retry=_role_retry())
+            retry=_role_retry(), role_limit=cold_start_deadlines(state, policy)[1] - state['startedAt'] if operation else None)
     except BaseException as startup_error:
         try:
             if state.get('instances'):
