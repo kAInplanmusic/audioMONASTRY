@@ -84,7 +84,7 @@ export const EffectRack = React.memo(function EffectRack({ fxLock = false }: { f
             ))}
           </div>
         </div>
-        <span className="am-hint">Zu hören, sobald der DJ im Kanalzug einen FX-Send öffnet.</span>
+        <span className="am-hint">Zu hören, sobald der DJ im Pult den Send des Kanals und Macro 2 aufdreht.</span>
       </AmCard>
     </div>
   );
