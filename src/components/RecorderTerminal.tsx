@@ -515,12 +515,12 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const ts = timeSignatureParts(readProjectTimeSignature());
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const t0 = data && data.sampleRate > 0 ? data.startFrame / data.sampleRate : 0;
-    const events = data && data.sampleRate > 0 ? audioEngine.captureEventsBetween?.(t0, t0 + data.frames / data.sampleRate) ?? [] : [];
+    const events = data && data.sampleRate > 0 ? audioEngine.captureEventsBetween?.(t0, t0 + data.frames / data.sampleRate, true) ?? [] : [];
     const result = data ? buildStemExport({
       data, format: exportFormat, isHolder, bpm: currentBpm(), events,
       timeSignature: [ts.numerator, ts.denominator], baseName: `Stems_${stamp}`,
       // TODO 2.6 I4: Tempo-Map + Takt-1-Anker (exakter Transport-Start-Frame).
-      tempoMap: readProjectTempoMap(), transportStartSec: audioEngine.transportStartSeconds,
+      tempoMap: readProjectTempoMap(), transportStartSec: audioEngine.stemTransportStartSeconds,
     }) : null;
     if (!result) {
       setStemInfo('Keine Stems aufgenommen (alle Kanäle still).');
@@ -603,7 +603,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       description: `Rückwirkende Aufnahme (letzte ${RETRO_TAKE_SECONDS} s Main)`,
       parameters: {},
     });
-    // J3: dazu die letzten 16 Takte Eingaben (Capture-Ring) als SMF, Fensterende = Take-Ende.
+    // J3: dazu die letzten 16 Takte Eingaben und Sequencer-Steps (Capture-Ring) als SMF, Fensterende = Take-Ende.
     let midiInfo = '';
     const endSec = typeof ring!.endFrame === 'number' ? ring!.endFrame / take.sampleRate : audioContext?.currentTime ?? null;
     const bpm = currentBpm();
@@ -620,7 +620,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         category: 'mids',
         type: 'Recording (MIDI)',
         url: URL.createObjectURL(new Blob([midi.smf as BlobPart], { type: 'audio/midi' })),
-        description: `Rückwirkende Eingaben (letzte 16 Takte${win.startBar ? ` ab Takt ${win.startBar}` : ''})`,
+        description: `Rückwirkende Eingaben und Sequencer-Steps (letzte 16 Takte${win.startBar ? ` ab Takt ${win.startBar}` : ''})`,
         parameters: {},
       });
       midiInfo = ` · MIDI ${midi.notes} Noten`;

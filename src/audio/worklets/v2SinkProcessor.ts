@@ -956,6 +956,17 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       // TODO 2.6 I1: Folger ist kein zweiter Transport – nur Klick/Count-in.
       if (this.follower) continue;
 
+      // TODO J5: Kanäle, die dieser Step wirklich auslöst (Bit 0 = channel1).
+      let triggered = 0;
+      for (let c = 0; c < V2_CHANNELS.length; c++) {
+        const channel = V2_CHANNELS[c];
+        // AUDIO-P0-001: Mute-Parität – stummgeschaltete Kanäle triggern nicht.
+        if (!this.patterns.get(channel)?.[step] || this.engine.isChannelMuted(channel)) continue;
+        // Auf dem Zielbus liegt ein Titel: kein Muster-Klang in dessen Kanalzug.
+        if (!this.titleChannels.has(channel) && this.engine.hasSample(channel)) triggered |= 1 << c;
+        else if (!this.titleChannels.has(DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel)) triggered |= 1 << c;
+      }
+
       // UI-/State-Sync: Step-Impuls mit exakter Audio-Zeit an den Main-Thread –
       // erst jetzt, wo der Step tatsächlich erklingt.
       // RT-AUDIT-P0-004-F1: Die Master-Kette verzögert das hörbare Signal real
@@ -970,6 +981,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         swing: this.clock.swing,
         gate: this.clock.gate,
         secondsPerStep: this.firedSps[k],
+        triggered,
+        latency: this.pdcLookaheadSamples / sampleRate,
         // AUDIO-2026-11-06-002: Meldungen eines alten Laufs sind am Main-Thread
         // an der Epoch erkennbar (Stop+Start in schneller Folge).
         epoch: this.transportEpoch,
@@ -987,9 +1000,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
 
       for (let c = 0; c < V2_CHANNELS.length; c++) {
         const channel = V2_CHANNELS[c];
-        if (!this.patterns.get(channel)?.[step]) continue;
-        // AUDIO-P0-001: Mute-Parität – stummgeschaltete Kanäle triggern nicht.
-        if (this.engine.isChannelMuted(channel)) continue;
+        if (!(triggered & (1 << c))) continue;
         if (this.engine.hasSample(channel) && !this.titleChannels.has(channel)) {
           // Phase 3: Sample-Player als V2-Source – Step retriggert das Sample
           // sample-genau am Step (nicht mehr am Blockanfang).
@@ -1001,8 +1012,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           // Kick, Bass und Lead des Schlagzeug-Musters gehören zur Drum-Quelle, nicht zu
           // Drop/Song/Sound/Stem: ein Eingang am Pult = das ganze Muster.
           const output: V2Channel = DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel;
-          // Auf diesem Bus liegt ein Titel: kein Muster-Klang in dessen Kanalzug.
-          if (!this.titleChannels.has(output)) this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, output);
+          this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, output);
         }
       }
     }

@@ -8,6 +8,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { STEM_CAPTURE_STATE, StemCaptureRing } from '../src/core/capture/stemCaptureRing';
 import { V2LiveSink } from '../src/core/audio/backends/V2LiveSink';
+import { EventCaptureLog, sequenceNoteCode } from '../src/core/capture/eventCaptureLog';
+import { buildStemExport, stemMidiEvents } from '../src/core/capture/stemExport';
 
 const SR = 48000;
 const N = 128;
@@ -115,17 +117,67 @@ describe('J5 V2LiveSink + echter v2SinkProcessor', () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-  it('Synth auf Kanal 4 erst 6 s nach dem Scharfschalten: im Take, Monitor bitgleich', async () => {
+  /** `V2LiveSink`, dessen Knoten-Port direkt am echten Prozessor hängt (beide Richtungen). */
+  async function connected(options: ConstructorParameters<typeof V2LiveSink>[0] = {}) {
     vi.stubGlobal('crossOriginIsolated', true);
-    const tapped = new Processor!();
-    const plain = new Processor!();
+    const proc = new Processor!();
     vi.stubGlobal('AudioWorkletNode', class {
-      port = { postMessage: (m: unknown) => tapped.port.onmessage?.({ data: m }), addEventListener: vi.fn(), removeEventListener: vi.fn(), start: vi.fn(), onmessage: null };
+      port = {
+        postMessage: (m: unknown) => proc.port.onmessage?.({ data: m }),
+        addEventListener: (_t: string, cb: (e: { data: unknown }) => void) => { proc.port.postMessage = (m) => cb({ data: m }); },
+        removeEventListener: vi.fn(), start: vi.fn(), onmessage: null,
+      };
       connect() {} disconnect() {} addEventListener() {} removeEventListener() {}
     });
     const ctx = { sampleRate: SR, currentTime: 0, destination: {}, audioWorklet: { addModule: async () => undefined } } as unknown as AudioContext;
-    const sink = new V2LiveSink();
+    const sink = new V2LiveSink(options);
     expect(await sink.connect(ctx)).toBe(true);
+    return { sink, proc };
+  }
+  const runBlock = (proc: Proc, q: number): Float32Array[][] => {
+    const g = globalThis as unknown as Record<string, number>;
+    g.currentFrame = q * N; g.currentTime = (q * N) / SR;
+    const out = [[new Float32Array(N), new Float32Array(N)]];
+    proc.process([], out);
+    return out;
+  };
+
+  it('Sequencer-Muster ohne Live-Eingabe steht im MIDI, sample-genau zum Stem; Mute fehlt', async () => {
+    const log = new EventCaptureLog(64);
+    const { sink, proc } = await connected({
+      onStep: (i) => { log.recordSequence(i.timeSec, i.latencySec ?? 0, i.triggered ?? 0, (c) => sequenceNoteCode(sink.stepSource(`channel${c + 1}` as 'channel1', false))); },
+    });
+    sink.setSynthSource('channel1', 50, 'kick');
+    sink.setSynthSource('channel4', 220, 'lead');
+    const steps = (...on: number[]) => Array.from({ length: 16 }, (_, i) => on.includes(i));
+    sink.setPattern('channel1', steps(0, 8));
+    sink.setPattern('channel4', steps(4));
+    sink.setPattern('channel5', steps(0, 4, 8, 12));
+    sink.setChannelMuted('channel5', true);
+    expect(sink.armStemCapture(60)).not.toBeNull();
+    sink.startTransport({ bpm: 120 });
+    for (let q = 0; q < 600; q++) runBlock(proc, q); // 1,6 s, Schritt 12
+    const d = { ...sink.stopStemCapture()!, sampleRate: SR };
+    const end = d.frames / SR;
+    const events = stemMidiEvents(log.midiEventsBetween(0, end, true), 0, end);
+    expect(events.map((e) => [e.track, e.note, e.drum])).toEqual([
+      ['Sequencer 1', 36, true], ['Sequencer 4', 57, false], ['Sequencer 1', 36, true],
+    ]);
+    // Step 4 (Kanal 4) beginnt im Stem genau an der MIDI-Zeit (erstes Sample der Sinusstimme ist 0).
+    const lead = events[1];
+    const onset = d.channels[3][0].findIndex((v) => v !== 0);
+    expect(Math.abs(onset - Math.round(lead.time * SR))).toBeLessThanOrEqual(1);
+    // Am hörbaren Main liegt derselbe Step um die Main-Latenz später.
+    const audible = log.sequenceBetween(0, end).find((e) => e.track === 'channel4')!;
+    expect(audible.time - lead.time).toBeCloseTo(0.005, 6);
+    const r = buildStemExport({ data: d, format: 'pcm24', isHolder: true, bpm: 120, timeSignature: [4, 4], events: log.midiEventsBetween(0, end, true) })!;
+    expect(r.midiNotes).toBe(3);
+    sink.disconnect();
+  });
+
+  it('Synth auf Kanal 4 erst 6 s nach dem Scharfschalten: im Take, Monitor bitgleich', async () => {
+    const { sink, proc: tapped } = await connected();
+    const plain = new Processor!();
     vi.useFakeTimers();
     expect(sink.armStemCapture(60)).not.toBeNull();
 

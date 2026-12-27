@@ -112,7 +112,7 @@ import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
-import { EventCaptureLog, freqToMidi, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
+import { EventCaptureLog, freqToMidi, sequenceNoteCode, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
 import type { FrameTakeSource } from '../core/capture/frameTake';
 import { AudioCaptureTap } from '../core/capture/audioCapture';
 import { buildCaptureResult, mergeCaptureBar, type CaptureResult } from '../core/capture/captureSession';
@@ -381,9 +381,23 @@ class AudioEngine {
     if (!this.isPlaying) return;
     const raw = Math.trunc(info.step);
     if (!Number.isFinite(raw)) return;
+    this.stepLatencySec = info.latencySec ?? 0;
+    this.captureLog.recordSequence(info.timeSec, this.stepLatencySec, info.triggered ?? 0, this.stepNoteCode);
     const count = this.stepCount;
     this.currentStep = ((raw % count) + count) % count;
     this.emitStep(this.currentStep);
+  }
+
+  /** TODO J5: Main-Latenz (s) des letzten Muster-Steps. */
+  private stepLatencySec = 0;
+  /** TODO J5: Notencode eines Muster-Kanals (siehe `sequenceNoteCode`). */
+  private readonly stepNoteCode = (index: number): number => {
+    const track = `channel${index + 1}` as TrackType;
+    return sequenceNoteCode(this.v2LiveSink.stepSource(track, this.isTrackLoaded(track)));
+  };
+  /** TODO J5: Takt 1 in der Zeit der Stems (vor der Main-Latenz) oder null. */
+  public get stemTransportStartSeconds(): number | null {
+    return this.captureTransportStartSec === null ? null : this.captureTransportStartSec - this.stepLatencySec;
   }
 
   /** Exakter Transport-Start (Worklet-Frame + Sekunden) oder null. */
@@ -2851,11 +2865,12 @@ class AudioEngine {
   }
 
   /**
-   * TODO J5/J3: aufgezeichnete Eingaben (Noten/Pads + Note-Off/CC/Pitchbend) im
-   * Zeitfenster [from, to] (AudioContext-Sekunden) – nur für den SMF-Export.
+   * TODO J5/J3: aufgezeichnete Eingaben (Noten/Pads + Note-Off/CC/Pitchbend) und
+   * gespielte Sequencer-Steps im Zeitfenster [from, to] (AudioContext-Sekunden) –
+   * nur für den SMF-Export. `stems`: Steps in der Zeit der Stems statt am hörbaren Main.
    */
-  public captureEventsBetween(fromSec: number, toSec: number): CaptureMidiEvent[] {
-    return this.captureLog.midiEventsBetween(fromSec, toSec);
+  public captureEventsBetween(fromSec: number, toSec: number, stems = false): CaptureMidiEvent[] {
+    return this.captureLog.midiEventsBetween(fromSec, toSec, stems);
   }
 
   /** TODO J5: Stem-Abgriff beenden; ausgerichtete Kanäle + Abtastrate (oder null). */

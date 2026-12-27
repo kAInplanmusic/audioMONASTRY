@@ -178,6 +178,10 @@ export interface V2StepInfo {
   timeSec: number;
   /** Dauer eines 16tel-Steps in Sekunden (für Drop-Quantisierung). */
   secondsPerStep: number;
+  /** TODO J5: vom Muster ausgelöste Kanäle (Bit 0 = channel1); 0 = keiner. */
+  triggered?: number;
+  /** TODO J5: im `frame` enthaltene Main-Latenz (s); die Stems liegen davor. */
+  latencySec?: number;
 }
 
 export class V2LiveSink {
@@ -1358,7 +1362,15 @@ export class V2LiveSink {
     opts: { amount?: number; modIndex?: number } = {},
   ): boolean {
     if (!Number.isFinite(freq) || freq <= 0) return false;
+    this.synthSources.set(channel, { freq, voice });
     return this.post({ type: 'synth-source', channel, freq, voice, amount: opts.amount, modIndex: opts.modIndex });
+  }
+  private readonly synthSources = new Map<V2Channel, { freq: number; voice?: V2SynthVoice }>();
+
+  /** TODO J5: Klang, den ein Muster-Step auf dem Kanal auslöst (`null` = Sample). */
+  stepSource(channel: V2Channel, hasSample: boolean): { freq: number; voice?: V2SynthVoice } | null {
+    if (hasSample && !this.titleChannels.includes(channel)) return null;
+    return this.synthSources.get(channel) ?? null;
   }
 
   /** AUDIO-P0-001: Stummschaltung eines Kanals im V2-Sink. */
@@ -1457,7 +1469,7 @@ export class V2LiveSink {
       if (this.node !== node) return;
       const data = ev?.data as {
         type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown; values?: unknown;
-        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; epoch?: unknown;
+        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; epoch?: unknown;
       } | null | undefined;
       if (!data) return;
       // AUDIO-2026-11-06-002: Meldungen tragen die Epoch ihres Laufs. Fehlt sie
@@ -1480,7 +1492,9 @@ export class V2LiveSink {
         const secondsPerStep = typeof data.secondsPerStep === 'number' && Number.isFinite(data.secondsPerStep)
           ? data.secondsPerStep
           : 0;
-        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep }); } catch (e) {
+        const triggered = typeof data.triggered === 'number' ? data.triggered : 0;
+        const latencySec = typeof data.latency === 'number' && data.latency >= 0 ? data.latency : 0;
+        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec }); } catch (e) {
           console.warn('[v2-sink] Step-Callback fehlgeschlagen:', e);
         }
         return;
