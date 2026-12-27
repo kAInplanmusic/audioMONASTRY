@@ -99,8 +99,8 @@ export class BackendMainProcessors {
     return result;
   }
   lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [] };
-  /** R18: True-Peak Lookahead Limiter (inactive by default, transparent bypass). */
-  private limiter?: MasteringDynamics;
+  /** R18: Master-Stufe (Kompressor + True-Peak-Lookahead-Limiter), standardmäßig an. */
+  private limiter: MasteringDynamics;
   /** R18: Scratch buffers for limiter (avoids allocations in process loop). */
   private limiterScratch: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
   /** TODO 3.5 (d): Limiter lief schon einmal → Stufe bleibt (aus = reine Lookahead-Verzögerung). */
@@ -132,7 +132,7 @@ export class BackendMainProcessors {
     this.buildFx.reset();
     this.buildReverb.reset();
     this.masterEq.reset();
-    this.limiter?.reset();
+    this.limiter.reset();
     this.fxMacroLatch.reset();
     this.buildMacroLatch.reset();
     this.masterGainRamp.reset();
@@ -341,14 +341,16 @@ export class BackendMainProcessors {
     // R18: Apply limiter AFTER master gain, BEFORE PCM24 rounding
     let limiterGrDb = 0;
     let truePeakDb: number | undefined;
-    // TODO 3.5 (d): sobald der Limiter einmal lief, läuft die Stufe immer weiter. Ausgeschaltet ist
-    // sie dann eine reine Verzögerung um den Lookahead (Ratio 1, Ceiling ∞,
-    // `configureBackendMainLimiter`) wie im Monitor – vorher wurde sie übersprungen und Main sprang
-    // beim Ausschalten um den Lookahead (Klick, PDC-Wechsel). Nur eine Instanz, die nie einen aktiven
-    // Limiter hatte (Session-Default ist AN), bleibt ein unverzögerter bitgleicher Bypass.
+    // TODO 3.5 (d): sobald der Limiter einmal lief, bleibt die Stufe im Weg. Ausgeschaltet ist sie
+    // dann eine reine Verzögerung um den Lookahead (Ratio 1, Ceiling ∞, `configureBackendMainLimiter`)
+    // wie im Monitor – vorher sprang Main beim Ausschalten um den Lookahead (Klick, PDC-Wechsel).
+    // Eine Instanz, die nie einen aktiven Limiter hatte (beim Start gespeichert aus), bleibt ein
+    // unverzögerter bitgleicher Bypass: die Stufe rechnet nur mit, damit ihre Verzögerungsleitung
+    // beim ersten Einschalten gefüllt ist, und wird dann über 5 ms eingeblendet statt zu springen.
     if (limiterActive) this.limiterEngaged = true;
-    if (this.limiterEngaged) {
-      if (!this.limiter || this.limiter.truePeak !== limiterSettings.truePeak) {
+    const limiterBlend = this.ramp('master:limiter', this.limiterEngaged ? 1 : 0, n);
+    if (n > 0) {
+      if (this.limiter.truePeak !== limiterSettings.truePeak) {
         this.limiter = new MasteringDynamics(this.sampleRate, 2, { truePeak: limiterSettings.truePeak });
       }
       // TODO 3.5: Parametrierung aus der gemeinsamen Quelle (Schwelle = Ceiling − 0,5 dB,
@@ -364,11 +366,15 @@ export class BackendMainProcessors {
         this.limiterScratch[0][i] = result[2 * i];
         this.limiterScratch[1][i] = result[2 * i + 1];
       }
-      const tempChannels: Float32Array[] = [this.limiterScratch[0], this.limiterScratch[1]];
-      this.limiter.process(tempChannels, 0, n);
+      const [left, right] = this.limiterScratch;
+      this.limiter.process(this.limiterScratch, 0, n);
       for (let i = 0; i < n; i++) {
-        result[2 * i] = tempChannels[0][i];
-        result[2 * i + 1] = tempChannels[1][i];
+        const wet = limiterBlend[i];
+        if (wet === 1) { result[2 * i] = left[i]; result[2 * i + 1] = right[i]; }
+        else if (wet > 0) {
+          result[2 * i] += (left[i] - result[2 * i]) * wet;
+          result[2 * i + 1] += (right[i] - result[2 * i + 1]) * wet;
+        }
       }
       if (limiterActive) {
         limiterGrDb = this.limiter.limiterGainReductionDb;
