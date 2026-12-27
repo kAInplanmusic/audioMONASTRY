@@ -28,6 +28,7 @@ import {
   type PodStartTrigger,
 } from './podRouting';
 import fleetLayout from '../../../../deploy/gpu/pod-fleet.json';
+import { isOnDemandPod } from './fleetTiering';
 import type { AiTask } from './types';
 
 type PodWakeState = 'off' | 'starting' | 'ready' | 'failed' | 'blocked';
@@ -588,6 +589,18 @@ function autoStopCandidates(nowMs: number, idleMs: number = podAutoStopIdleMs())
 function podBusy(pod: PodRoleId): boolean {
   const queue = podQueue(pod);
   return queue.runningCount() > 0 || queue.waitingCount() > 0;
+}
+
+/**
+ * Ist eine nicht erreichbare Rolle planmäßig aus (TODO 4.1)? Nur Abruf-Rollen, und nur solange sie
+ * länger als die Leerlaufzeit unbenutzt sind (der Worker hat sie gestoppt) oder gerade starten.
+ * Wird sie auf einen Auftrag hin nicht bereit, ist sie benutzt und gescheitert: dann gilt sie als Ausfall.
+ */
+export function podStandbyExpected(pod: PodRoleId): boolean {
+  if (!isOnDemandPod(pod)) return false;
+  const r = rt(pod);
+  if (r.state === 'starting') return true;
+  return !podBusy(pod) && r.lastActivityAt !== null && Date.now() - r.lastActivityAt >= podAutoStopIdleMs();
 }
 
 /** Ist das Herunterfahren per AI_FLEET_SLEEP abgeschaltet? Dann auch kein Auto-Stop. */

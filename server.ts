@@ -40,7 +40,7 @@ import { ResumableAgentRunner } from './src/core/ai/agentRuns';
 import { MoaAgent } from './src/core/ai/MoaAgent';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
-import { adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
+import { adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
@@ -846,6 +846,7 @@ void initAiStartModeFromEnv().then((started) => {
 // Router; der App-Server mietet nie selbst, er fordert den Ersatz über die
 // bestehende Alarmzustellung beim Lifecycle-Weg an (scripts/gpu-pods.py).
 setPodHealthHooks({
+  standbyExpected: podStandbyExpected, // TODO 4.1: gestoppte Abruf-Rolle ist kein Ausfall
   requestReplacement: async (pod, info) => {
     await forwardAlertTexts([`[FIRING] critical: audioMONASTRY Pod ${pod} aus dem Router genommen (${info.reason}, ${info.failures}x) – Ersatz über den Lifecycle-Weg mieten (scripts/gpu-pods.py)`]);
   },

@@ -8,6 +8,7 @@ import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback } fr
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
 import { isPodInRotation } from './podHealthMonitor';
+import { isOnDemandPod } from './fleetTiering';
 import { effectivePodRoute } from './podRoleRouting';
 import { ensurePodForJob, markPodStale, notePodActivity, PodWakeBlockedError } from './podStartTriggers';
 import { classifyPodJob, isPreemptionError, podQueue } from './podJobQueue';
@@ -107,7 +108,12 @@ export class VastProvider implements IAiProvider {
     if (!isRoleAllowed(this.roleId)) return false;
     // TODO 2.3: eine vom Health-Check herausgenommene Rolle bekommt keine Aufträge.
     // TODO 3.6: Rollenschalter (off/sim) nimmt die Rolle aus der Vast-Auswahl.
-    return Boolean(pod && effectivePodRoute(pod) === 'vast' && podBaseUrl(pod) && podToken() && isPodInRotation(pod));
+    return Boolean(pod && effectivePodRoute(pod) === 'vast' && podBaseUrl(pod) && podToken() && this.reachable(pod));
+  }
+
+  /** In Rotation – oder eine Abruf-Rolle (TODO 4.1): die weckt erst der Auftrag über `ensurePodForJob`. */
+  private reachable(pod: PodRoleId): boolean {
+    return isPodInRotation(pod) || isOnDemandPod(pod);
   }
 
   canRun(task: AiTask, _model?: string): boolean {
@@ -144,6 +150,8 @@ export class VastProvider implements IAiProvider {
     let deadline: AbortSignal | undefined;
     try {
       signal?.throwIfAborted();
+      // Der Health-Check sieht den Stopp vor dem lokalen Zustand: sonst ginge der Auftrag ungeweckt ins Leere.
+      if (!isPodInRotation(pod)) markPodStale(pod, 'im Leerlauf gestoppt');
       await ensurePodForJob(pod, task, signal);
       return await podQueue(pod).run(
         classifyPodJob(task, model, input), `${task}:${model}`,
@@ -288,7 +296,7 @@ export class VastProvider implements IAiProvider {
     if (!podBaseUrl(pod)) {
       throw new AiProviderError(this.id, 'POD_NOT_CONFIGURED', `Pod ${pod} fehlt`, false);
     }
-    if (!isPodInRotation(pod)) {
+    if (!this.reachable(pod)) {
       throw new AiProviderError(this.id, 'POD_OUT_OF_ROTATION', `Pod ${pod} nach fehlgeschlagenem Health-Check aus dem Router genommen`, true);
     }
     if (!podToken()) {

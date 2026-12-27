@@ -67,6 +67,8 @@ ROOT = Path(__file__).resolve().parents[1]
 COOLDOWN_S = 600
 MIN_OUTAGE_S = 120  # kurze Netzstörung: die App nimmt die Rolle selbst wieder auf, nicht löschen und neu mieten
 MAX_RENTS_PER_ROLE_DAY = 3
+WAKE_POLL_S = 10  # solange eine Abruf-Rolle gestoppt ist oder startet: der Weckwunsch wartet sonst bis zu zwei volle Takte
+WAKE_WINDOW_S = 300
 
 
 def _ts_const(path: str, name: str) -> float:
@@ -425,6 +427,8 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         write_state(state_path, state)
         resumed.append(role)
         code = pods('resume', role)
+        if code == 0:  # `sync` meldet die neue Adresse in einem der nächsten Durchläufe
+            state.setdefault('resumed', {})[role] = now
         print(f'[worker] {role}: gpu-pods resume --role -> Exit {code}', flush=True)
         # Erfolg oder Fehlschlag: Rolle verlässt den Stopp-Zustand; bei Fehlschlag übernimmt die
         # normale Ersatzmiete (mit Abkühlzeit/Tageslimit), sobald die App sie als ausgefallen meldet.
@@ -433,6 +437,12 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         write_state(state_path, state)
     targets = sorted(set(timed_out) | set(stops) | set(resumed))
     return {'all': False, 'roles': targets, 'appActive': bool(idle) and idle.get('verdict') == 'active'}
+
+
+def poll_interval(state: dict, now: float, normal: float) -> float:
+    """Kürzerer Takt nur, solange eine Rolle im Leerlauf gestoppt ist oder gerade fortgesetzt wurde."""
+    waking = any(now - at < WAKE_WINDOW_S for at in state.get('resumed', {}).values())
+    return min(normal, WAKE_POLL_S) if state.get('idleStops') or waking else normal
 
 
 def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_status, renter=rent,
@@ -579,7 +589,7 @@ def main() -> int:
             print(f'[worker] Status nicht lesbar: {exc}', file=sys.stderr, flush=True)
         if a.once:
             return 0
-        stop.wait(a.interval)
+        stop.wait(poll_interval(read_state(sp), time.time(), a.interval))
     return 0
 
 

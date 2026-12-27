@@ -53,6 +53,14 @@ export function decideTiering(role: string, tiering: RoleTiering): TieringDecisi
 
 interface FleetPodTiering { role: string; tiering?: RoleTiering }
 
+/**
+ * Darf der Lifecycle-Worker diese Rolle im Leerlauf stoppen? Dann ist sie auf Abruf: nicht
+ * erreichbar heißt „startet bei Bedarf“, nicht „ausgefallen“. Heute für alle Rollen false.
+ */
+export function isOnDemandPod(role: string): boolean {
+  return fleetTieringDecisions().some((d) => d.role === role && d.effective === 'on-demand');
+}
+
 /** Entscheidung für alle acht Rollen aus `pod-fleet.json`; fehlende Angabe = always-on. */
 export function fleetTieringDecisions(
   pods: readonly FleetPodTiering[] = [
