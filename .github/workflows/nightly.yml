@@ -39,7 +39,8 @@ jobs:
         # Secrets im Repo anlegen: SB_URL, SB_SERVICE_ROLE.
         env:
           SB_URL: ${{ secrets.SB_URL }}
-          SB_SERVICE_ROLE: ${{ secrets.SB_SERVICE_ROLE || secrets.SUPABASE_SECRET }}
+          SB_SERVICE_ROLE: ${{ secrets.SUPABASE_SECRET || secrets.SB_SERVICE_ROLE }}
+          SB_ANON_KEY: ${{ secrets.SUPABASE_PUBLISHABLE }}
         run: npm run verify
 
       - name: Production Build

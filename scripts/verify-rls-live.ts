@@ -19,7 +19,7 @@
  *   SB_URL              Supabase-Projekt-URL
  *   SB_SERVICE_ROLE     Service-Role-Schluessel (die Messfunktion ist nur dafuer frei)
  *   SB_ANON_KEY         anon-/publishable-Key fuer die REST-Gegenprobe
- *                       (Fallback: VITE_SUPABASE_ANON_PUB, VITE_SB_ANON_PUB).
+ *                       (Fallback: SUPABASE_PUBLISHABLE, VITE_SUPABASE_ANON_PUB, VITE_SB_ANON_PUB).
  *                       Fehlt er, wird die Gegenprobe als uebersprungen gemeldet -
  *                       der Policy-Bericht allein sagt nur, was DA STEHT.
  *
@@ -118,6 +118,7 @@ async function main(): Promise<number> {
   const key =
     readEnv('SB_SERVICE_ROLE') ||
     readEnv('SB_SECRET') ||
+    readEnv('SUPABASE_SECRET') ||
     readEnv('SUPABASE_SERVICE_ROLE') ||
     readEnv('SUPABASE_SERVICE_ROLE_KEY');
 
@@ -154,8 +155,16 @@ async function main(): Promise<number> {
   const verstoesse = checkRlsContract(rows, undefined, { dateien });
   const summary = summarizeRls(rows);
 
-  const anonKey = readEnv('SB_ANON_KEY') || readEnv('VITE_SUPABASE_ANON_PUB') || readEnv('VITE_SB_ANON_PUB') || readEnv('SUPABASE_ANON_KEY');
+  const anonKey = readEnv('SB_ANON_KEY') || readEnv('SUPABASE_PUBLISHABLE') || readEnv('VITE_SUPABASE_ANON_PUB') || readEnv('VITE_SB_ANON_PUB') || readEnv('SUPABASE_ANON_KEY');
   const tabellen = [...new Set([...rows.map((r) => r.tablename), ...RLS_CONTRACT.anonReadTables])].sort();
+  // Ein abgeschalteter Schluessel liefert ueberall 0 Zeilen und saehe damit "dicht" aus.
+  if (anonKey) {
+    const antwort = await fetch(`${url}/auth/v1/settings`, { headers: { apikey: anonKey } });
+    if (!antwort.ok) {
+      console.error(`❌ REST-Gegenprobe nicht messbar: der oeffentliche Schluessel wird abgewiesen (HTTP ${antwort.status}).`);
+      return GATE ? 1 : 2;
+    }
+  }
   const probe: AnonProbeRow[] = anonKey
     ? await probeAnonRead(url, anonKey, tabellen)
     : [];
