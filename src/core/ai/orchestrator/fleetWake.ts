@@ -43,6 +43,7 @@ import { aiLogger } from './aiLogger';
 import { auditRoleEndpointIds, resolveGpuRoles, type GpuRoleDefinition, type ResolvedGpuRole } from './endpointRegistry';
 import { resolveCanonicalPluginId } from '../../../plugins/legacyAliases';
 import { podQueueStatus, __resetPodQueues } from './podJobQueue';
+import { podUsageStatus, __resetPodUsage } from './podUsage';
 import { fleetMode, podBaseUrl, podRoleFor, podToken } from './podRouting';
 import type { WarmupResult } from './vastProvider';
 import {
@@ -440,6 +441,8 @@ export function fleetStatus(): Record<string, unknown> {
     // FLEET-P1-009: Prioritäts-Warteschlange je Pod (TTS > SFX > LEGO).
     podStartTriggers: podStartTriggerStatus(),
     podQueues: podQueueStatus(),
+    // TODO 4.5: belegte Zeit, Kosten je Auftrag (Laufzeit × gebuchter Preis) und VRAM je Rolle.
+    podUsage: podUsageStatus(),
     // FLEET-P1-012: Auto-Stop (Snapshot → Terminate), laufende Pods, Kostenzeile.
     autostop: fleetAutostopStatus(),
     budget: {
@@ -669,4 +672,5 @@ export function __resetFleetWakeState(): void {
   __resetPodStartTriggers();
   __resetFleetAutostop();
   __resetPodQueues();
+  __resetPodUsage();
 }

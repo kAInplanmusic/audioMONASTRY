@@ -23,6 +23,7 @@
  */
 import { aiLogger } from './aiLogger';
 import { fleetMode, podBaseUrl, podToken, POD_ROLE_IDS, type PodRoleId } from './podRouting';
+import { samplePodVram } from './podUsage';
 
 export interface PodHealthDeps {
   fetchImpl?: typeof fetch;
@@ -187,6 +188,14 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
   return report;
 }
 
+/** VRAM der zuletzt gesunden Rollen lesen (TODO 4.5) – nach dem Health-Check, nie Teil seines Ergebnisses. */
+export async function sampleHealthyPods(report: PodHealthTickReport, deps: PodHealthDeps = {}): Promise<void> {
+  const token = (deps.token ?? podToken)();
+  await Promise.all(report.checked
+    .filter((pod) => entries.get(pod)?.inRotation && entries.get(pod)?.lastError === null)
+    .map((pod) => samplePodVram(pod, (deps.baseUrl ?? podBaseUrl)(pod), token, deps.fetchImpl, deps.now)));
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let recoveryTimer: ReturnType<typeof setInterval> | null = null;
@@ -198,7 +207,7 @@ export function startPodHealthMonitor(deps: PodHealthDeps = {}): () => void {
   timer = setInterval(() => {
     if (running) return;
     running = true;
-    void runPodHealthTick(deps).finally(() => { running = false; });
+    void runPodHealthTick(deps).then((report) => sampleHealthyPods(report, deps)).finally(() => { running = false; });
   }, podHealthIntervalMs());
   (timer as { unref?: () => void }).unref?.();
   let recovering = false;
