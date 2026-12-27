@@ -18,14 +18,18 @@ Standzeit, Überblendzeit, Schwellen, Taktbindung und Effektzahl gemeinsam um. Q
 ## Beat- und Taktphase
 Features dürfen `beatPhase` und `barPhase` enthalten (0 <= x < 1, Position im Schlag bzw. Takt). Fehlen sie, ändert sich nichts.
 Mit Show-Option `quantize` = `beat` oder `bar` warten fällige Szenenwechsel (Dauer, Energiesprung, harter Schlag) auf die nächste
-Schlag-/Taktgrenze (Rücksprung der Phase). Höchstens 4 s Überfälligkeit, danach wird sofort gewechselt. Das Backend liefert die
-Phase noch nicht; das Feature-Feed aus dem Main-Mix ist weiterhin nicht gebaut.
+Schlag-/Taktgrenze (Rücksprung der Phase). Höchstens 4 s Überfälligkeit, danach wird sofort gewechselt. Beide
+Werte kommen aus der Transport-Uhr der App (`transportPhases` in `src/visuals/visPodClient.ts`) mit 30 Hz zum Pod.
 
 ## Ebenen-Rollen
 Aktiv per Standard (`layerRoles: false` schaltet ab). Clips folgen Bass und Energie (Höhen und harte Schläge gedämpft), Bilder folgen
 Mitten und Höhen als Näherung für die Melodie (Bass zurückgenommen). Szenenwechsel und Effekt-Regie sehen weiter die ungewichteten
-Features, Effekte reagieren also unverändert auf Anschläge. Es gibt noch kein eigenes Melodie-/Stem-Signal im Renderer.
+Features, Effekte reagieren also unverändert auf Anschläge. Ein Melodie-Merkmal gibt es
+(`melodyFeatures.ts`), ein eigenes Signal je Stem noch nicht.
 
 ## Grenzen (offene Arbeit: `TODO.md` 7b)
-- Das vis-Agent-Schema kennt die Phase nicht; der Agent steuert weiter über Preset/Fade/Standzeit/Effekte.
+- Das vis-Agent-Schema kennt die Phase **bewusst nicht**. Die Phase wählt der automatische Regisseur aus der Musik
+  (`phaseDetector.ts` in `autopilot.ts`, im Browser und im Pod). Eine Phase setzt Preset, Fade, Standzeit und Effektzahl auf
+  einmal, also genau die Felder, die der Agent einzeln setzt: beides in einer Antwort widerspräche sich, und zwei Regler würden
+  um dieselben Werte streiten. Außerdem ist der Agent nirgends verdrahtet, ein neues Feld hätte keine Wirkung.
 - Pro-Quelle-Features (Schlagzeug, Synth ...) aus den acht Plugin-Quellen: erst, wenn das Feature-Feed steht.
