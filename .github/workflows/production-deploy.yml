@@ -334,8 +334,10 @@ jobs:
           n = collections.Counter()
           for line in sys.stdin:
               try:
-                  d = json.loads(line); r = d["request"]
+                  d = json.loads(line[line.index("{"):]); r = d["request"]  # auch Caddys Format "console"
               except Exception: continue
+              if not 200 <= (d.get("status") or 0) < 400: continue
+              if r.get("tls"): print(line.split("\t")[0][:24], r["method"], d["status"], r["uri"].split("?")[0][:60])
               ua = (r.get("headers", {}).get("User-Agent") or ["-"])[0][:60]
               n[(r["method"], d.get("status"), r["uri"].split("?")[0][:60], ua)] += 1
           for k, v in n.most_common(40): print(v, *k)'
