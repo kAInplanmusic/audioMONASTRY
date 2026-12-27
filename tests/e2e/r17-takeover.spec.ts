@@ -1,14 +1,20 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import { resetSession, studioBaseUrl } from './helpers/studioAuth';
+import { entryButton } from './helpers/studioNav';
 
 /**
  * R17 Beleg: DJ-Anfrage, Countdown beim Halter, automatischer Takeover nach 5 s.
- * Läuft gegen einen bereits laufenden Dev-Server (R17_BASE_URL).
+ * Läuft wie die übrigen Specs gegen den Dev-Server der Suite bzw. `E2E_BASE_URL` (Vorrang: R17_BASE_URL).
  */
+test.beforeEach(async () => {
+  await resetSession(); // der erste Beitretende muss DJ werden
+});
+
 test('R17 DJ override: request, holder countdown, automatic takeover', async ({ browser }) => {
   test.setTimeout(150_000);
-  const base = process.env.R17_BASE_URL ?? 'http://127.0.0.1:8197';
-  const shots = process.env.R17_SHOT_DIR ?? 'artifacts/r17';
+  const base = process.env.R17_BASE_URL ?? studioBaseUrl();
+  const shots = process.env.R17_SHOT_DIR ?? test.info().outputPath('r17');
   fs.mkdirSync(shots, { recursive: true });
 
   const dj = await browser.newContext();
@@ -18,8 +24,7 @@ test('R17 DJ override: request, holder countdown, automatic takeover', async ({ 
   const pageHolder = await holder.newPage();
   const enter = async (page: import('@playwright/test').Page) => {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    const gate = page.getByRole('button', { name: /Studio betreten/ });
-    if (await gate.isVisible().catch(() => false)) await gate.click();
+    await entryButton(page).click();
     await expect(page.locator('#rack-mixer')).toBeVisible({ timeout: 60000 });
   };
   await enter(pageDj);
@@ -92,8 +97,8 @@ test('R17 DJ override: request, holder countdown, automatic takeover', async ({ 
  */
 test('R17 DJ override: countdown number visible during 5s window', async ({ browser }) => {
   test.setTimeout(150_000);
-  const base = process.env.R17_BASE_URL ?? 'http://127.0.0.1:8197';
-  const shots = process.env.R17_SHOT_DIR ?? 'artifacts/r17';
+  const base = process.env.R17_BASE_URL ?? studioBaseUrl();
+  const shots = process.env.R17_SHOT_DIR ?? test.info().outputPath('r17');
   fs.mkdirSync(shots, { recursive: true });
 
   const dj = await browser.newContext();
@@ -102,8 +107,7 @@ test('R17 DJ override: countdown number visible during 5s window', async ({ brow
   const pageHolder = await holder.newPage();
   const enter = async (page: import('@playwright/test').Page) => {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    const gate = page.getByRole('button', { name: /Studio betreten/ });
-    if (await gate.isVisible().catch(() => false)) await gate.click();
+    await entryButton(page).click();
     await expect(page.locator('#rack-mixer')).toBeVisible({ timeout: 60000 });
   };
   await enter(pageDj);
