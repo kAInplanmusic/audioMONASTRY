@@ -5,7 +5,7 @@
  *   1. Hugging Face MusicGen (Server-Proxy /api/voice/song, Key serverseitig)
  *   2. Lokaler Formant-Song-Synth (offline, deterministisch)
  */
-import { hfVoiceRequest, isBrowser } from './hfApi';
+import { hfVoiceRequest, isBrowser, throwIfPodMissing } from './hfApi';
 
 export interface SongOptions {
   durationSeconds?: number;
@@ -79,7 +79,8 @@ export class SongGeneratorService {
       if (!provider.available) continue;
       try {
         return { blob: await provider.generate(prompt, options), provider: provider.id };
-      } catch {
+      } catch (error) {
+        throwIfPodMissing(error);
         // Nächster Provider.
       }
     }

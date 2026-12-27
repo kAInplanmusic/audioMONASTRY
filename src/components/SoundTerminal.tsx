@@ -10,7 +10,7 @@ import { friendlyAiError } from '../utils/friendlyAiError';
 import { isPluginSettingsHolder, mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
-import type { AudioSample } from '../data/samples';
+import { NO_AI_TAG, type AudioSample } from '../data/samples';
 import { AmCard, AmSeg } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 
@@ -140,6 +140,7 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
         const sample = synthesizeSample(k, text);
         let usedAi = false;
         let podError = false;
+        let reason = 'KI-Dienst nicht erreichbar';
         try {
           // soundMONK Server-AI (audiomonastry-ai / MusicGen) zuerst, lokale Synthese als Fallback.
           const resp = await fetch('/api/sound/generate', {
@@ -160,15 +161,22 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
           } else {
             // Eingeschaltete KI ohne erreichbaren Pod: klarer Fehler statt lokaler Ersatzsynthese (Betreiber 2026-12-26).
             podError = /POD_UNAVAILABLE/.test(await resp.text().catch(() => ''));
+            reason = `KI-Dienst meldet HTTP ${resp.status}`;
           }
         } catch {
           // Netzwerk-/Runtime-Fehler → lokale Synthese.
         }
 
         if (podError) throw new Error(friendlyAiError('POD_UNAVAILABLE'));
+        if (!usedAi) {
+          // Der Ersatzklang bleibt auch in der Bibliothek als solcher erkennbar.
+          sample.name = `${sample.name} (ohne KI)`;
+          sample.description = `Ersatzklang ohne KI (${reason}) – ${sample.description}`;
+          sample.tags = [...(sample.tags ?? []), NO_AI_TAG];
+        }
         addSample(sample);
         preview(sample);
-        pushLog(`✓ ${KIND_LABEL[k]} erzeugt → biblioMONK (${sample.name}${usedAi ? ', Server-AI' : ', lokal'})`);
+        pushLog(`✓ ${KIND_LABEL[k]} erzeugt → biblioMONK (${sample.name}${usedAi ? ', Server-AI' : `, ohne KI: ${reason}`})`);
       }
     } catch (e) {
       pushLog(`✗ ${KIND_LABEL[k]}: ${e instanceof Error ? e.message : String(e)}`);

@@ -348,6 +348,7 @@ export function registerMediaRoutes(app: Express): void {
       fourStemActive,
       model: rp5Active ? RP5_STEM_MODEL : fourStemActive ? 'htdemucs' : null,
       estimateUsdPerSong: 0,
+      maxUploadMb: Number(process.env.STEM_MAX_UPLOAD_MB || 100),
     });
   });
 

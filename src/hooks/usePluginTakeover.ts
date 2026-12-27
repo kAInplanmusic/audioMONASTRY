@@ -61,8 +61,9 @@ export function usePluginTakeover(input: { userId: string }) {
           else if (outcome === 'timeout') notify(`Du hast ${plugin}MONK übernommen, der Halter hat nicht geantwortet.`);
         } else if (outcome === 'denied') notify(`${plugin}MONK: Übernahme abgelehnt.`, 'error');
       }
+      // Frage erledigt, egal wie (auch: der DJ ist gegangen oder hat den Mixer abgegeben).
+      if (msg?.fromUserId === userId) setAsk((open) => (open?.pluginId === plugin ? null : open));
       if (msg?.fromUserId === userId && (outcome === 'accepted' || outcome === 'timeout' || outcome === 'holder-offline')) {
-        setAsk(null);
         notify(`${plugin}MONK wurde vom DJ übernommen.`);
       }
       if (msg?.fromUserId === userId && (outcome === 'returned' || outcome === 'released')) {

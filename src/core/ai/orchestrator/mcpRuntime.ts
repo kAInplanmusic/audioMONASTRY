@@ -21,9 +21,9 @@ import {
   type MusicContextTask,
 } from './musicContextTools';
 import type { AiTask, McpPermission } from './types';
-import { MCP_PERMISSION_LEVEL } from './types';
+import { AiProviderError, MCP_PERMISSION_LEVEL } from './types';
 import { isToolArgsFailure, validateToolArgs } from '../toolArgs';
-import { UpstreamError, upstreamFailure } from '../upstreamErrors';
+import { publicReason, UpstreamError, upstreamFailure } from '../upstreamErrors';
 import { PLUGIN_COMMAND_CATALOG } from '../../../utils/prompts';
 
 export interface McpToolSpec {
@@ -100,7 +100,7 @@ export class McpRuntime {
         return { ok: false, error: `${name}: Ausfuehrung fehlgeschlagen (${failure.correlationId})` };
       }
       aiLogger.warn('mcp tool failed', { model: name, error: (error as Error).message });
-      return { ok: false, error: (error as Error).message };
+      return { ok: false, error: error instanceof AiProviderError ? publicReason(error) : (error as Error).message };
     }
   }
 }

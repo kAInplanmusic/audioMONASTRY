@@ -31,7 +31,21 @@ export class PluginAudioPipeline {
       Record<CanonicalPluginId, PluginInterface>
     >,
     private readonly order: readonly CanonicalPluginId[] = SIGNAL_CHAIN_ORDER,
+    /**
+     * Nur offline (Bounce): Fehler zählen statt je Block zu loggen und den Block auf den Stand
+     * vor dem Adapter zurücksetzen – sonst bliebe halb Verarbeitetes im Ergebnis.
+     */
+    private readonly onError?: (pluginId: CanonicalPluginId, err: unknown) => void,
   ) {}
+
+  private saved: Float32Array[] = [];
+
+  private save(channels: readonly Float32Array[]): void {
+    channels.forEach((channel, c) => {
+      if (!this.saved[c] || this.saved[c].length < channel.length) this.saved[c] = new Float32Array(channel.length);
+      this.saved[c].set(channel);
+    });
+  }
 
   /** Die Reihenfolge, in der dieser Durchlauf verarbeitet – für Prüfungen/Gates. */
   get processingOrder(): readonly CanonicalPluginId[] {
@@ -48,9 +62,15 @@ export class PluginAudioPipeline {
         continue;
       }
 
+      if (this.onError) this.save(block.channels);
       try {
         block = adapter.process(block);
       } catch (err) {
+        if (this.onError) {
+          block.channels.forEach((channel, c) => channel.set(this.saved[c].subarray(0, channel.length)));
+          this.onError(pluginId, err);
+          continue;
+        }
         // Echtzeit-sicherer Fehlerpfad: kein Log-Spam im Audio-Thread.
         if (typeof console !== 'undefined' && (console as Console).warn) {
           console.warn(`[plugin-pipeline] ${pluginId} process failed`, err);

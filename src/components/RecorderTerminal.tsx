@@ -461,6 +461,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         // Gleicher Parameterstand wie live (Session-Plugin-Settings), sonst weicht der Export ab.
         snapshots: sessionBounceSnapshots(undefined, moduleStates),
       });
+      const failed = Object.keys(result.failures ?? {});
       // J1: Bounce folgt der Recorder-Formatwahl (16/24 Bit TPDF, 32f, FLAC über den Server).
       const encoded = await encodeRecordExport(
         result.output, result.sampleRate, exportFormat,
@@ -488,7 +489,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         description: 'Bounce durch die Plugin-Kette',
         parameters: {},
       });
-      setBounceInfo(`Fertig: ${result.renderedFrames} Frames durch ${result.order.length} Plugins · ${RECORD_EXPORT_FORMATS.find((f) => f.id === encoded.format)?.label ?? encoded.format}.`);
+      setBounceInfo(`Fertig: ${result.renderedFrames} Frames durch ${result.order.length} Plugins · ${RECORD_EXPORT_FORMATS.find((f) => f.id === encoded.format)?.label ?? encoded.format}.${failed.length > 0 ? ` Achtung: ${failed.map((id) => `${id}MONK`).join(', ')} ausgefallen, dort lief das Signal unverändert durch.` : ''}`);
     } catch (e) {
       setBounceInfo(`Bounce fehlgeschlagen: ${(e as Error).message}`);
     } finally {
@@ -713,6 +714,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const url = take.sampleId ? getSampleById(take.sampleId)?.url : undefined;
     return isServerAudioUrl(url) ? url : null;
   }, [getSampleById]);
+  /** Vom Server abgelehnt (z. B. langer Bounce über dem Upload-Limit): die Kopie im Fenster ist die einzige. */
+  const onlyHere = useCallback((take: Take) => Boolean(take.url && take.sampleId && getSampleById(take.sampleId)?.uploadFailed), [getSampleById]);
 
   /**
    * STORE-P1-001: Take als WAV herunterladen – ausdrückliche Nutzeraktion,
@@ -720,22 +723,23 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
    */
   const [downloadInfo, setDownloadInfo] = useState<string | null>(null);
   const downloadTake = useCallback(async (take: Take) => {
-    const url = serverUrlOf(take);
+    const local = onlyHere(take);
+    const url = serverUrlOf(take) ?? (local ? take.url : null);
     if (!url) {
       setDownloadInfo('Take ist noch nicht auf dem Server – kurz warten.');
       return;
     }
-    setDownloadInfo(`Lade ${take.name} vom Server …`);
+    setDownloadInfo(local ? `${take.name} liegt nicht auf dem Server – speichere die Kopie aus diesem Fenster …` : `Lade ${take.name} vom Server …`);
     try {
       const result = await downloadRecording(url, take.name, exportFormat, browserRecordingDownloadDeps(async (data) => {
         if (!audioContext) throw new Error('kein Audio-Kontext');
         return audioContext.decodeAudioData(data);
-      }));
+      }, local));
       setDownloadInfo(result === 'cancelled' ? 'Speichern abgebrochen.' : `Gespeichert: ${exportFileName(take.name, exportFormat)}`);
     } catch (e) {
       setDownloadInfo(`Download fehlgeschlagen: ${(e as Error).message}`);
     }
-  }, [serverUrlOf, audioContext, exportFormat]);
+  }, [serverUrlOf, onlyHere, audioContext, exportFormat]);
 
   // MOA-Kommandos: Aufnahme starten/stoppen.
   useEffect(() => {
@@ -812,8 +816,8 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
               <span className="am-rectn"><b>{take.name}</b><em className="am-mono">{take.duration} · {take.size} · {take.date}</em></span>
               <button type="button" className="am-tg"
                 onClick={(e) => { e.stopPropagation(); void downloadTake(take); }}
-                disabled={!serverUrlOf(take)}
-                title={serverUrlOf(take) ? 'Als WAV herunterladen (vom Server, Speicherort wählst du)' : 'Noch nicht auf dem Server'}
+                disabled={!serverUrlOf(take) && !onlyHere(take)}
+                title={serverUrlOf(take) ? 'Als WAV herunterladen (vom Server, Speicherort wählst du)' : onlyHere(take) ? 'NICHT auf dem Server gespeichert – jetzt als Datei sichern, sonst nach dem Neuladen weg' : 'Noch nicht auf dem Server'}
                 aria-label={`Als WAV herunterladen: ${take.name}`}
               >⤓</button>
               <button type="button" className="am-tg"

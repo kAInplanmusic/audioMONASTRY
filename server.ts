@@ -51,7 +51,7 @@ import { mosHarness } from './src/core/ai/orchestrator/mosHarness';
 import { aiPersistence } from './src/core/ai/orchestrator/aiPersistence';
 import { promptStore } from './src/core/ai/orchestrator/promptStore';
 import { AuthoritativeSession } from './src/core/session/authoritativeSession';
-import { looksLikeStudioSession, signStudioSession, verifyStudioSession } from './src/core/session/studioSession';
+import { extractSubFromSessionToken, looksLikeStudioSession, signStudioSession, verifyStudioSession } from './src/core/session/studioSession';
 import { resolveMainOutUserId } from './src/core/session/mainOutGuard';
 import { LatencyHistogram } from './src/core/observability/latencyHistogram';
 import { createSessionRuntime, DEFAULT_PLUGIN_LOCK_TTL_MS } from './server/sessionRuntime.ts';
@@ -85,6 +85,8 @@ import { isPrivateMode, legalStartupWarning, registerLegalRoutes } from './serve
 import { registerStudioLoginRoutes, STUDIO_LOGIN_DEFAULT_TTL_S } from './server/studioLogin.ts';
 import { countsAsAppUse } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
+import { UploadTooLargeError } from './server/chunkedUpload.ts';
+import { noteVerifiedSession } from './server/requestIdentity.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
 import { DEFAULT_VIS_POD_CONTROLS, VIS_POD_CONTROLS_STORE_KEY, registerVisPodRoutes, type VisPodControls } from './server/routes/visPodRoutes.ts';
@@ -545,6 +547,7 @@ app.use('/api', async (req, res, next) => {
   // Master-Token oben bleibt gültig (Skripte/CI/API-Clients/alte Cookies).
   // Ohne SESSION_SECRET auf dem Server ist diese Prüfung fail-closed.
   if (token && looksLikeStudioSession(token) && (await verifyStudioSession(token, STUDIO_SESSION_SECRET))) {
+    noteVerifiedSession(req, extractSubFromSessionToken(token));
     return next();
   }
   res.status(401).json({ error: 'unauthorized', code: 'STUDIO_TOKEN_REQUIRED' });
@@ -608,8 +611,13 @@ const isCspReportRequest = (req: { method?: string; originalUrl?: string; url?: 
 // ausserdem I/O (kein KI-/Cloud-Aufwand), die Kostenbremse gilt weiter fuer den
 // Scan-/Ablage-Schritt. Deshalb: eigene Ausnahme vom allgemeinen Limit plus
 // eigener Limiter mit eigenem Budget fuer die Chunk-Routen.
-const isChunkUploadRequest = (req: { originalUrl?: string; url?: string }): boolean =>
-  String(req.originalUrl || req.url || '').includes('/api/upload/chunk');
+// Nur der Pfad zählt: mit `includes` auf der ganzen Adresse hob ein angehängtes
+// `?x=/api/upload/chunk` jedes Limit auf.
+const underPath = (req: { originalUrl?: string; url?: string }, prefix: string): boolean => {
+  const path = String(req.originalUrl || req.url || '').split('?')[0].toLowerCase();
+  return path === prefix || path.startsWith(`${prefix}/`);
+};
+const isChunkUploadRequest = (req: { originalUrl?: string; url?: string }): boolean => underPath(req, '/api/upload/chunk');
 
 // AI-P1-006: Gleiche Ueberlegung fuer die Agent-Laeufe. Live belegt
 // (2026-09-18): ein laufender Lauf wird vom Client regelmaessig abgefragt - das
@@ -617,8 +625,7 @@ const isChunkUploadRequest = (req: { originalUrl?: string; url?: string }): bool
 // Polls in 429, obwohl es nichts kostet. Deshalb: eigener Limiter fuer die
 // Agent-Routen; die teuren SCHREIB-Aufrufe (Lauf starten/fortsetzen) bleiben
 // zusaetzlich unter der Kostenbremse.
-const isAgentRequest = (req: { originalUrl?: string; url?: string }): boolean =>
-  String(req.originalUrl || req.url || '').includes('/api/ai/agent/runs');
+const isAgentRequest = (req: { originalUrl?: string; url?: string }): boolean => underPath(req, '/api/ai/agent/runs');
 /** Lesender Zugriff auf einen Lauf: kostet nichts, darf nicht gebremst werden. */
 const isAgentReadRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
   String(req.method || '').toUpperCase() === 'GET' && isAgentRequest(req);
@@ -1147,26 +1154,26 @@ function parseMultipartStream(
         }
         return;
       }
-      const chunks: Buffer[] = [];
+      let chunks: Buffer[] = [];
+      // Rest nur noch verwerfen statt die Verbindung zu kappen: sonst sieht der
+      // Browser einen Netzfehler und nie den Grund (413).
+      const tooLarge = () => {
+        chunks = [];
+        if (settled) return;
+        settled = true;
+        req.unpipe(bb);
+        req.resume();
+        reject(new UploadTooLargeError(maxFileBytes));
+      };
       stream.on('data', (c: Buffer) => {
+        if (settled) return;
         totalFileBytes += c.length;
-        if (totalFileBytes > maxFileBytes) {
-          if (!settled) {
-            settled = true;
-            reject(new Error(`Datei zu groß (max. ${Math.round(maxFileBytes / 1024 / 1024)} MB).`));
-            req.destroy();
-          }
-          return;
-        }
+        if (totalFileBytes > maxFileBytes) return tooLarge();
         chunks.push(c);
       });
-      stream.on('limit', () => {
-        if (!settled) {
-          settled = true;
-          reject(new Error(`Datei zu groß (max. ${Math.round(maxFileBytes / 1024 / 1024)} MB).`));
-          req.destroy();
-        }
-      });
+      stream.on('limit', tooLarge);
+      // Mit bb.destroy() (Abriss) endet auch der Dateistrom mit Fehler.
+      stream.on('error', () => { chunks = []; });
       stream.on('end', () => {
         if (settled) return;
         files.push({
@@ -1189,6 +1196,16 @@ function parseMultipartStream(
         settled = true;
         resolve({ fields, files });
       }
+    });
+
+    // Reißt die Verbindung mitten im Upload ab, meldet `pipe` das nicht: ohne diesen
+    // Abschluss hinge der Aufrufer ewig (Stem-Warteschlange blieb belegt, Puffer im RAM).
+    req.once('close', () => {
+      if (settled || req.complete) return;
+      settled = true;
+      req.unpipe(bb);
+      bb.destroy();
+      reject(new Error('Upload abgebrochen.'));
     });
 
     req.pipe(bb);

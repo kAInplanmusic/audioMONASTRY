@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/runtime';
+import { hfVoiceRequest, throwIfPodMissing } from '../core/voice/hfApi';
 
 /** fetch mit Timeout (ersetzt axios – Bundle-Diät P2-5). */
 async function fetchJson(url: string, init: RequestInit = {}, timeoutMs = 10_000): Promise<unknown> {
@@ -117,8 +118,16 @@ export const useAudioAI = () => {
     }
   };
 
-  const generateVoice = async (text: string, voicePreset: string) => {
-    // P5: Zuerst den (verbesserten) lokalen Server-Endpunkt /api/generate-voice
+  /** `url` ist leer, wenn nur der Browser gesprochen hat – dann gibt es keine Datei. */
+  const generateVoice = async (text: string, voicePreset: string, style = 'SPOKEN'): Promise<{ status: 'ok' | 'spoken'; url: string | null }> => {
+    try {
+      const audio = await hfVoiceRequest('tts', { text, instruct: `${voicePreset.replace(/_/g, ' ').toLowerCase()} voice, ${style.toLowerCase()}` });
+      return { status: 'ok', url: URL.createObjectURL(audio) };
+    } catch (error) {
+      throwIfPodMissing(error);
+      console.warn('Stimme der KI-Flotte nicht verfügbar:', error);
+    }
+    // P5: Danach den (verbesserten) lokalen Server-Endpunkt /api/generate-voice
     // anfragen. Der Server liefert 'ok' (RVC/VITS-Engine via env) oder
     // 'local' (dann Web-Speech). Bei Netzwerk-/Serverfehler fällt auf
     // Browser-Web-Speech zurück (kein Cloud-TTS nötig).
@@ -133,13 +142,10 @@ export const useAudioAI = () => {
 
       const status: string = data?.status ?? 'local';
       if (status === 'ok') {
-        return { status: 'ok', url: data.url, text, voicePreset };
+        return { status: 'ok', url: data.url };
       }
-      if (status === 'local' || status === 'error') {
-        // Kein echter Engine verfügbar -> Web-Speech-Fallback.
-        throw new Error('voice-engine_unavailable');
-      }
-      return data;
+      // Kein echter Engine verfügbar -> Web-Speech-Fallback.
+      throw new Error('voice-engine_unavailable');
     } catch (error) {
       const isEngineUnavailable = (error as Error).message === 'voice-engine_unavailable';
       console.warn(
@@ -165,19 +171,13 @@ export const useAudioAI = () => {
             synth.speak(utter);
           });
           await Promise.race([speak, new Promise(r => setTimeout(r, 1500))]);
-          return { status: 'spoken', url: null, text, voicePreset };
+          return { status: 'spoken', url: null };
         } catch (e) {
-          console.warn('Web-Speech nicht verfügbar, verwende Mock.', e);
+          console.warn('Web-Speech nicht verfügbar.', e);
         }
       }
 
-      // End-Fallback: deterministischer lokaler Mock (kein Netz).
-      return {
-        status: 'mocked',
-        url: `mock_voice_url_${voicePreset}`,
-        text,
-        voicePreset,
-      };
+      throw new Error('Keine Sprachausgabe verfügbar.', { cause: error });
     }
   };
 

@@ -5,6 +5,8 @@ export interface AudioSample {
   type: string; // e.g. "Kick", "Acid Bass", "Clap", "Rimshot", "Open Hat", "Shaker"
   url?: string;  // Public domain/archive.org free electronic sound preview link (if available) or synthesised synth preset name
   description: string;
+  /** Server-Upload fehlgeschlagen: das Audio gibt es nur in diesem Browserfenster, bis zum Neuladen. */
+  uploadFailed?: boolean;
   tags?: string[];
   parameters: {
     frequency?: number;
@@ -13,6 +15,9 @@ export interface AudioSample {
     oscillatorType?: string;
   };
 }
+
+/** Schlagwort für Klänge, die ohne KI als Ersatz entstanden sind (bleibt mit dem Server-Eintrag erhalten). */
+export const NO_AI_TAG = 'ohne-ki';
 
 export const PRESET_SAMPLE_DATABASE: AudioSample[] = [
   // BASS / LOWS (Emerald Green)

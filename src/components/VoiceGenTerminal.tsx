@@ -1,6 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useSamples } from '../context/SampleContext';
-import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
 import { useAudioAI } from '../hooks/useAudioAI';
 import { VoiceMidiRecorder } from '../core/voice/voiceMidiTake';
@@ -17,6 +16,7 @@ import { AmCard, AmSeg, AmToggle } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import { CountInControl, useCountIn } from './am/CountIn';
 import { markRecordingActive } from '../utils/analysisThrottle';
+import { friendlyAiError } from '../utils/friendlyAiError';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
@@ -33,6 +33,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const [voice, setVoice] = useState(saved.voice);
   const [isGenerating, setIsGenerating] = useState(false);
   const [hasResult, setHasResult] = useState(false);
+  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [ttsMode, setTtsMode] = useState<'AI' | 'SPEECH'>(saved.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
   // TODO 2.6 I2: Vorzähler-Einstellung im Session-Plugin-Stand.
   const countIn = useCountIn((readPluginSettings('voice') as { countInBars?: unknown } | null)?.countInBars);
@@ -123,42 +125,42 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
     setIsGenerating(true);
     setHasResult(false);
-    setTtsMode('AI');
+    setResultUrl(null);
+    setError(null);
 
     try {
-      await generateVoice(prompt, voice);
-      // Kurze Wartezeit für sichtbares Feedback (KI-Pfad).
-      await new Promise(r => setTimeout(r, 800));
-      setIsGenerating(false);
+      const result = await generateVoice(prompt, voice, style);
+      setTtsMode(result.url ? 'AI' : 'SPEECH');
       setHasResult(true);
-      setTtsMode('AI');
-
-      // Add generated vocal to library
-      const newSample: AudioSample = {
+      // Nur echtes Audio kommt in die Bibliothek; Web-Speech spricht direkt und hat keine Datei.
+      if (result.url) {
+        setResultUrl(result.url);
+        addSample({
           id: `vocal-${Date.now()}`,
           name: `Vocal_${voice}_${Date.now()}`,
           category: 'mids',
-          type: 'Vocal',
+          type: 'Voice',
+          url: result.url,
           description: `Generated vocal: "${prompt}"`,
-          tags: ["Vocal", "AI"],
-          parameters: {}
-      };
-      addSample(newSample);
-
-    } catch (error) {
-      // Fallback: Web Speech API (offline, zuverlässig) – KI-TTS ist unzuverlässig.
-      console.warn('KI-TTS fehlgeschlagen – Web-Speech-Fallback aktiv:', error);
+          tags: ['Vocal', 'AI'],
+          parameters: {},
+        });
+      }
+    } catch (e) {
+      setError(friendlyAiError(e instanceof Error ? e.message : String(e)));
+    } finally {
       setIsGenerating(false);
-      setHasResult(true);
-      setTtsMode('SPEECH');
-      // Direkt abspielbar über playResult() → speechSynthesis.
     }
   };
 
   const voices = ['FEMALE_ROBOTIC', 'MALE_GRITTY', 'ETHEREAL_CHOIR', 'DISTORTED_DEMON', 'AI_NEWSCASTER'];
 
-  // #12 Fertigstellung: Generierte Stimme hörbar abspielen (Web-Speech, offline).
+  // #12 Fertigstellung: erzeugte Datei abspielen, sonst Web-Speech (offline).
   const playResult = () => {
+    if (resultUrl) {
+      void new Audio(resultUrl).play().catch(() => { /* Autoplay-Block ignorieren */ });
+      return;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       // Fallback: kurzer hörbarer Test-Oszillator über die AudioEngine.
       audioEngine.triggerEvent('channel6', 0.6);
@@ -220,7 +222,9 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
           <button type="button" className="am-tg am-on" onClick={playResult} disabled={!hasResult} aria-label="Take abspielen">▶</button>
           <div className="am-a-ell">
             <b>{hasResult ? 'Letzter Take' : 'Noch kein Take'}</b>
-            <div className="am-hint am-a-ell">{style} • {voice} · → biblioMONK</div>
+            <div className={`am-a-ell ${error ? 'am-a-err' : 'am-hint'}`} aria-live="polite" title={error ?? undefined}>
+              {error ?? `${style} • ${voice} · ${hasResult && !resultUrl ? 'nur Browser-Stimme, keine Datei' : '→ biblioMONK'}`}
+            </div>
           </div>
         </div>
       </AmCard>

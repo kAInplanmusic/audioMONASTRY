@@ -27,6 +27,7 @@
  * das Modul läuft nur in der Planungsstrecke, nie in `process()`.
  */
 import type { LlmCompletion, LlmRequest } from './LlmRouter';
+import { publicReason } from './upstreamErrors';
 import { SimulationQuestionError } from './simulation/simulationEngine';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
 
@@ -421,7 +422,7 @@ export class DawExecutor {
           ...(this.options.timeoutMs ? { timeoutMs: this.options.timeoutMs } : {}),
         });
       } catch (error) {
-        const reason = error instanceof SimulationQuestionError ? error.message : `Modellaufruf fehlgeschlagen: ${(error as Error).message}`;
+        const reason = error instanceof SimulationQuestionError ? error.message : `Modellaufruf fehlgeschlagen: ${publicReason(error)}`;
         return { ok: false, commands: [], errors: [reason], repairs: [], json: canonicalJson([]), attempts: attempt, raw: '' };
       }
       const validation = validateExecutorOutput(completion.text);

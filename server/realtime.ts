@@ -26,9 +26,6 @@ import { studioNameFromCookies } from '../src/core/session/studioName';
 import http from 'node:http';
 import { registerMonitorSignaling } from './monitorSignaling';
 import { PluginTakeoverCoordinator } from './pluginTakeover';
-
-/** R17: one takeover coordinator per session room, shared by all its sockets. */
-const takeoverCoordinators = new Map<string, PluginTakeoverCoordinator>();
 import { isListenerMode, normalizeSessionMode } from '../src/core/session/listenerMode';
 import { verifySfuTicket, validSfuSessionId } from './sfuTicket';
 import { extractSubFromSessionToken } from '../src/core/session/studioSession';
@@ -122,6 +119,13 @@ export function canMutateSessionSocket(data: SessionSocketIdentity | null | unde
     && typeof data.sessionUserId === 'string'
     && data.sessionUserId.trim().length > 0;
 }
+/**
+ * Raum nur für die Nutzer einer Session. Ausgabegeräte (/master-out, /visual-out)
+ * stehen nicht darin: sie brauchen nur Mitglieder, Mixer-Halter und den
+ * Verbindungsaufbau – keine Einstellungen, keinen Studio-Speicher, keine
+ * KI-Freigaben (AM-13).
+ */
+const editorsRoom = (roomId: string): string => `session-editors:${roomId}`;
 export function clearSessionSocketIdentity(data: SessionSocketIdentity): void {
   delete data.sessionRoom;
   delete data.sessionUserId;
@@ -238,6 +242,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     verifyStudioSession,
   } = deps;
   const log = deps.log ?? ((message: string) => console.log(message));
+  /** R17: one takeover coordinator per session room, shared by all its sockets. */
+  const takeoverCoordinators = new Map<string, PluginTakeoverCoordinator>();
   // Nummer/Farbe je Nutzer (sessionSlots.ts), gilt für alle Verbindungen dieser Session.
   const sessionSlots = new Map<string, number>();
   const notifyPresence = (members: number): void => {
@@ -558,8 +564,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             members: sessionMembers(room, sid),
             selfMode,
             mainOutUserId: resolveSessionMainOutUserId(),
-            slots,
-            names,
+            ...(isListenerMode(selfMode) ? {} : { slots, names }),
           });
         }
       };
@@ -582,7 +587,17 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         return out;
       };
       const broadcastEndpoints = (room: string): void => {
-        io.to(room).emit('session-endpoints', { roomId: SESSION_ROOM_ID, endpoints: sessionEndpointList(room) });
+        io.to(editorsRoom(SESSION_ROOM_ID)).emit('session-endpoints', { roomId: SESSION_ROOM_ID, endpoints: sessionEndpointList(room) });
+      };
+
+      /** Alles, was ein Ausgabegerät vom Sitzungszustand bekommt: wer da ist und wer den Mixer hält. */
+      const sendOutputSnapshot = (): void => {
+        socket.emit('session-members', {
+          roomId: SESSION_ROOM_ID,
+          members: sessionMembers(`session:${SESSION_ROOM_ID}`, socket.id),
+          selfMode: normalizeSessionMode(socket.data?.sessionMode),
+          mainOutUserId: resolveSessionMainOutUserId(),
+        });
       };
 
       registerMonitorSignaling(socket, {
@@ -670,10 +685,19 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         socket.data.sessionRole = 'member';
         addServerAudit(userId, 'member', mode === 'master-out' ? 'JOIN_MASTER_OUT' : mode === 'visual-out' ? 'JOIN_VISUAL_OUT' : 'JOIN_SESSION', true, SESSION_ROOM_ID);
         socket.join(room);
+        if (!isListenerMode(mode)) socket.join(editorsRoom(SESSION_ROOM_ID));
         // P1-007: mit geteiltem Store die lokale Lock-Sicht VOR dem Sync frisch
         // holen - sonst bekaeme ein Beitretender den Stand dieser Instanz statt
         // den Stand der Session. Ohne REDIS_URL ist das ein No-op.
         await sessionRuntime.refreshLocks().catch(() => { /* lokale Sicht bleibt */ });
+        if (isListenerMode(mode)) {
+          // Nicht an die Session-Mitglieder ankündigen (kein peer-joined), damit
+          // niemand Mikrofon-Tracks an den Listener schickt. Der Listener
+          // initiiert seine Verbindung selbst zum Host und bekommt nur das dafür Nötige.
+          sendOutputSnapshot();
+          broadcastEndpoints(room);
+          return;
+        }
         // K-2: Aktive Locks an den neuen Teilnehmer synchronisieren (Legacy-Format).
         socket.emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
         socket.emit('plugin-locks-sync', {
@@ -697,31 +721,15 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         socket.emit('plugin-undo-states', { states: sessionRuntime.undoHistory.all() });
 
         // IDEA-2026-10-07-A-F1: offenen Capture-Vorschlag an Nachzügler spiegeln.
-        if (!isListenerMode(mode) && lastCaptureSuggestion?.status === 'open') {
+        if (lastCaptureSuggestion?.status === 'open') {
           socket.emit(CAPTURE_RELAY_EVENT, { kind: 'suggestion', suggestion: lastCaptureSuggestion });
         }
         // IDEA-2026-10-07-A-F2: Engine-Pattern-Stand an Nachzügler spiegeln
         // (sonst baut die erste eigene Sendung auf baseRevision 0 auf und wird
         // als veraltet abgelehnt, obwohl niemand mehr daneben ist).
-        if (!isListenerMode(mode) && lastCapturePattern) {
+        if (lastCapturePattern) {
           socket.emit(CAPTURE_RELAY_EVENT, lastCapturePattern);
         }
-
-        const members = sessionMembers(room, socket.id);
-        if (isListenerMode(mode)) {
-          // Nicht an die Session-Mitglieder ankündigen (kein peer-joined), damit
-          // niemand Mikrofon-Tracks an den Listener schickt. Der Listener
-          // initiiert seine Verbindung selbst zum Host.
-          socket.emit('session-members', {
-            roomId: SESSION_ROOM_ID,
-            members,
-            selfMode: mode,
-            mainOutUserId: resolveSessionMainOutUserId(),
-          });
-          broadcastEndpoints(room);
-          return;
-        }
-
 
         // COLLAB-P0-002: Erst dem Raum den neuen Peer ankündigen, dann allen
         // (inklusive dem Neuen) die autoritative Mitgliederliste schicken.
@@ -779,7 +787,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         sessionRuntime.persist();
         const lock = { lockedBy: senderUserId, timestamp: Date.now(), ttl: pluginLockTtlMs };
         const revision = sessionRuntime.session.revision;
-        socket.to(`session:${roomId}`).emit('plugin-lock', { pluginId, ...lock, revision });
+        socket.to(editorsRoom(roomId)).emit('plugin-lock', { pluginId, ...lock, revision });
         socket.emit('plugin-lock', { pluginId, ...lock, revision });
         if (pluginId === 'mixer') broadcastMainOutOwner(`session:${roomId}`);
         addServerAudit(senderUserId, String(socket.data?.sessionRole ?? 'guest'), 'PLUGIN_LOCK', true, pluginId);
@@ -821,14 +829,14 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         sessionRuntime.persist();
         const lock = { lockedBy: toUserId, timestamp: Date.now(), ttl: pluginLockTtlMs };
         const revision = sessionRuntime.session.revision;
-        io.to(`session:${roomId}`).emit('plugin-lock', { pluginId, ...lock, revision });
+        io.to(editorsRoom(roomId)).emit('plugin-lock', { pluginId, ...lock, revision });
         if (pluginId === 'mixer') broadcastMainOutOwner(`session:${roomId}`);
         addServerAudit(senderUserId, String(socket.data?.sessionRole ?? 'guest'), 'PLUGIN_LOCK_TRANSFER', true, pluginId);
       });
       // ARCH-#2: Broadcast-Callback für Lock-Ablauf (der Sweep laeuft in der
       // Session-Laufzeit und ruft ihn hier auf - io/room leben in diesem Scope).
       sessionRuntime.setLockExpiryBroadcaster((pluginId: string) => {
-        io.to(`session:${SESSION_ROOM_ID}`).emit('plugin-unlock', {
+        io.to(editorsRoom(SESSION_ROOM_ID)).emit('plugin-unlock', {
           pluginId,
           lockedBy: null,
           reason: 'expired',
@@ -855,7 +863,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const assigned = await sessionRuntime.ensureLockHolder('mixer', memberIds);
         if (!assigned) return;
         sessionRuntime.persist();
-        io.to(room).emit('plugin-lock', {
+        io.to(editorsRoom(SESSION_ROOM_ID)).emit('plugin-lock', {
           pluginId: 'mixer',
           lockedBy: assigned,
           timestamp: Date.now(),
@@ -869,7 +877,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       const endEditor = async (roomId: string, userId: string): Promise<void> => {
         try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
         const released = await sessionRuntime.releaseUserLocks(userId);
-        for (const pluginId of released) io.to(`session:${roomId}`).emit('plugin-unlock', { pluginId, userId, reason: 'disconnect' });
+        for (const pluginId of released) io.to(editorsRoom(roomId)).emit('plugin-unlock', { pluginId, userId, reason: 'disconnect' });
         sessionRuntime.persist();
         if (!released.includes('mixer')) return;
         broadcastMainOutOwner(`session:${roomId}`);
@@ -891,7 +899,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         if (!await sessionRuntime.releasePluginLock(pluginId, senderUserId)) return;
         sessionRuntime.persist();
-        socket.to(`session:${roomId}`).emit('plugin-unlock', { pluginId, userId: senderUserId, revision: sessionRuntime.session.revision });
+        socket.to(editorsRoom(roomId)).emit('plugin-unlock', { pluginId, userId: senderUserId, revision: sessionRuntime.session.revision });
         if (pluginId === 'mixer') broadcastMainOutOwner(`session:${roomId}`);
         addServerAudit(senderUserId, String(socket.data?.sessionRole ?? 'guest'), 'PLUGIN_UNLOCK', true, pluginId);
       });
@@ -914,23 +922,23 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           onChange: event => {
             const room = SESSION_ROOM_ID;
             if (event.kind === 'ask' && event.request) {
-              socket.server.to(`session:${room}`).emit('plugin-takeover-ask', {
+              socket.server.to(editorsRoom(room)).emit('plugin-takeover-ask', {
                 requestId: event.request.id, pluginId: event.request.pluginId,
                 fromUserId: event.request.fromUserId, toUserId: event.request.toUserId, deadline: event.request.deadline,
               });
               return;
             }
-            socket.server.to(`session:${room}`).emit('plugin-takeover-result', {
+            socket.server.to(editorsRoom(room)).emit('plugin-takeover-result', {
               pluginId: event.pluginId, fromUserId: event.fromUserId, toUserId: event.toUserId,
               outcome: event.outcome ?? (event.kind === 'returned' ? 'returned' : 'unknown'), at: Date.now(),
             });
             sessionRuntime.persist();
-            socket.server.to(`session:${room}`).emit('plugin-locks-sync', { roomId: SESSION_ROOM_ID, locks: sessionRuntime.legacyLockMap() });
+            socket.server.to(editorsRoom(room)).emit('plugin-locks-sync', { roomId: SESSION_ROOM_ID, locks: sessionRuntime.legacyLockMap() });
             // Broadcast full session-state so the new holder receives the module state (ON/OFF/AUTO_AI)
             // and plugin settings. The module state does not change on takeover, but the client
             // must have it to avoid defaulting to OFF.
             const snapshot = sessionRuntime.session.snapshot();
-            socket.server.to(`session:${room}`).emit('session-state', {
+            socket.server.to(editorsRoom(room)).emit('session-state', {
               roomId: SESSION_ROOM_ID,
               revision: snapshot.revision,
               modules: snapshot.modules,
@@ -984,6 +992,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         ack?.(result);
       });
       socket.on('plugin-takeover-history', (ack?: (result: unknown) => void) => {
+        if (!canMutateSessionSocket(socket.data)) { ack?.({ entries: [] }); return; }
         const room = String(socket.data?.sessionRoom ?? SESSION_ROOM_ID);
         ack?.({ entries: takeoverFor(room).historyEntries() });
       });
@@ -993,6 +1002,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       socket.on('resync-session', () => {
         markSocketActivity();
         if (!socket.data?.sessionRoom) return;
+        if (!canMutateSessionSocket(socket.data)) { sendOutputSnapshot(); return; }
         const snapshot = sessionRuntime.session.snapshot();
         socket.emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
         socket.emit('plugin-locks-sync', { roomId: SESSION_ROOM_ID, locks: sessionRuntime.legacyLockMap() });
@@ -1112,7 +1122,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           sequence: parsed.data.sequence,
           timestamp: parsed.data.timestamp,
         });
-        socket.to(`session:${roomId}`).emit('plugin-state', payload);
+        socket.to(editorsRoom(roomId)).emit('plugin-state', payload);
         socket.emit('plugin-state-ack', { pluginId, eventId, revision: applied.revision });
         if (state !== 'AUTO_AI') sessionRuntime.delegations.revoke(pluginId, 'mode-left');
         if (state !== 'OFF') notifyPluginActivity(pluginId);
@@ -1163,7 +1173,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         if (route.deliver === 'room') {
           lastCaptureSuggestion = route.stored;
-          socket.to(room).emit(CAPTURE_RELAY_EVENT, route.payload);
+          socket.to(editorsRoom(roomId)).emit(CAPTURE_RELAY_EVENT, route.payload);
           return;
         }
         // IDEA-2026-10-07-A-F2: neuer Engine-Pattern-Stand - Server-Version
@@ -1171,7 +1181,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         // die Version, auf der seine nächste Sendung aufbaut).
         if (route.deliver === 'room-pattern') {
           lastCapturePattern = route.storedPattern;
-          io.to(room).emit(CAPTURE_RELAY_EVENT, route.payload);
+          io.to(editorsRoom(roomId)).emit(CAPTURE_RELAY_EVENT, route.payload);
           return;
         }
         // Abgelehnte Taktwahl/Übernahme: Absender auf den Server-Stand zurücksetzen.
@@ -1194,7 +1204,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           return;
         }
         sessionRuntime.persist();
-        socket.to(`session:${roomId}`).emit('store-update', { key, value });
+        socket.to(editorsRoom(roomId)).emit('store-update', { key, value });
       });
       socket.on('store-remove', (data: unknown) => {
         markSocketActivity();
@@ -1203,7 +1213,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const key = String((data as { key?: unknown })?.key ?? '');
         if (!sessionRuntime.session.storeRemove(key)) return;
         sessionRuntime.persist();
-        socket.to(`session:${roomId}`).emit('store-update', { key, value: null });
+        socket.to(editorsRoom(roomId)).emit('store-update', { key, value: null });
       });
 
       // Beständige Plugins (Betreiber 2026-10-06): der Halter speichert den Stand
@@ -1232,7 +1242,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           return;
         }
         sessionRuntime.persist();
-        socket.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
+        socket.to(editorsRoom(roomId)).emit('plugin-settings', { pluginId, ...result.entry });
         // Eigener Schreibvorgang: Serverstand (Revision, ggf. Raumrevision) zurück an den Sender.
         socket.emit('plugin-settings-ack', { pluginId, ...result.entry });
         // Paket H: angenommener Stand wird ein (zusammengefasster) Undo-Schritt.
@@ -1240,7 +1250,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         sessionRuntime.undoHistory.record(pluginId, before, result.entry.settings, userId, now,
           (data as any)?.delegationGeneration ? 'ai-delegation' : 'user');
         const undoAfter = sessionRuntime.undoHistory.summary(pluginId);
-        if (JSON.stringify(undoBefore) !== JSON.stringify(undoAfter)) io.to(`session:${roomId}`).emit('plugin-undo-state', undoAfter);
+        if (JSON.stringify(undoBefore) !== JSON.stringify(undoAfter)) io.to(editorsRoom(roomId)).emit('plugin-undo-state', undoAfter);
         // J4: Reglerbewegungen des Halters in den Capture-Ring (Transportzeit).
         // `automatedValues` (Wiedergabe-Werte) schließt nur vom Erfassen aus –
         // keine Berechtigungswirkung; Halter/Delegation ist oben geprüft.
@@ -1275,7 +1285,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             min: d.min === undefined ? undefined : Number(d.min), max: d.max === undefined ? undefined : Number(d.max) },
         });
         if (!outcome.ok) { socket.emit('capture-automation-rejected', { pluginId, reason: outcome.reason }); return; }
-        io.to(`session:${roomId}`).emit('capture-automation-lane', { pluginId, userId, ...outcome.result });
+        io.to(editorsRoom(roomId)).emit('capture-automation-lane', { pluginId, userId, ...outcome.result });
       });
 
       // Paket H: Undo/Redo je Plugin. Nur Halter oder gültige Delegation (gleiche
@@ -1308,8 +1318,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (direction === 'undo') sessionRuntime.undoHistory.commitUndo(pluginId);
         else sessionRuntime.undoHistory.commitRedo(pluginId);
         sessionRuntime.persist();
-        io.to(`session:${roomId}`).emit('plugin-settings', { pluginId, ...result.entry });
-        io.to(`session:${roomId}`).emit('plugin-undo-state', sessionRuntime.undoHistory.summary(pluginId));
+        io.to(editorsRoom(roomId)).emit('plugin-settings', { pluginId, ...result.entry });
+        io.to(editorsRoom(roomId)).emit('plugin-undo-state', sessionRuntime.undoHistory.summary(pluginId));
       };
       // H4: Zieh-Geste = genau ein Undo-Schritt. Nur Halter oder gültige
       // Delegation; sonst still ignoriert (Schreibrechte prüft plugin-settings).
@@ -1355,7 +1365,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const pluginId = String(data?.pluginId ?? '').trim().slice(0, 64);
         if (!pluginId) return;
         const payload = { pluginId, senderUserId, senderRole, ts: Date.now() };
-        socket.to(`session:${roomId}`).emit('session-nav', payload);
+        socket.to(editorsRoom(roomId)).emit('session-nav', payload);
       });
 
       // TODO K1: Worklet-Watchdog hat lokal eine Quelle in den Bypass gesetzt.
@@ -1368,7 +1378,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const reason = data?.reason === 'clip' ? 'clip' : data?.reason === 'nan' ? 'nan' : '';
         if (!isWatchdogChannel(channel) || !reason) return;
         const senderUserId = String(socket.data?.sessionUserId ?? socket.id);
-        io.to(`session:${roomId}`).emit('worklet-watchdog', { channel, reason, senderUserId, ts: Date.now() });
+        io.to(editorsRoom(roomId)).emit('worklet-watchdog', { channel, reason, senderUserId, ts: Date.now() });
       });
 
       // TODO K1: Watchdog-Reset durch den Halter (oder gültige Delegation) des
@@ -1387,7 +1397,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         })) {
           socket.emit('rbac-denied', { action: 'worklet-watchdog-reset', channel, reason: 'not-owner' }); return;
         }
-        io.to(`session:${roomId}`).emit('worklet-watchdog-reset', { channel, pluginId: watchdogPluginOf(channel), senderUserId: userId, ts: now });
+        io.to(editorsRoom(roomId)).emit('worklet-watchdog-reset', { channel, pluginId: watchdogPluginOf(channel), senderUserId: userId, ts: now });
       });
 
       // P0-1: Server-validierter Main-Out-Parameterkanal (MixerMONK exklusiv).
@@ -1435,7 +1445,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           senderRole,
           ts: Date.now(),
         };
-        socket.to(`session:${roomId}`).emit('main-out-update', payload);
+        socket.to(editorsRoom(roomId)).emit('main-out-update', payload);
         socket.emit('main-out-update', payload);
       });
 
@@ -1456,14 +1466,20 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         // danach gesendetes `store-remove`/`plugin-lock` noch als Mitglied
         // durchgehen (Test DAW-Breaker, fruehere synchrone Reihenfolge).
         socket.leave(`session:${roomId}`);
+        socket.leave(editorsRoom(roomId));
         clearSessionSocketIdentity(socket.data);
         // P1-007: mit geteiltem Store werden die Locks dort freigegeben -
         // sonst blieben sie fuer die andere Instanz bestehen.
+        // Vorher wie bei der Trennung: offene Übernahme-Fragen enden, Übernommenes
+        // geht an den ursprünglichen Halter – sonst bekäme ein Gegangener Plugins.
+        if (isEditor && !anotherEditor) {
+          try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
+        }
         const released = isEditor && !anotherEditor
           ? await sessionRuntime.releaseUserLocks(userId)
           : [];
         for (const pluginId of released) {
-          socket.to(`session:${roomId}`).emit('plugin-unlock', { pluginId, userId, reason: 'left' });
+          socket.to(editorsRoom(roomId)).emit('plugin-unlock', { pluginId, userId, reason: 'left' });
         }
         sessionRuntime.persist();
         if (released.includes('mixer')) broadcastMainOutOwner(`session:${roomId}`);
@@ -1504,7 +1520,6 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           reconnecting.get(userId)?.unref?.();
           return;
         }
-        try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
         // K-5: Locks des getrennten Users sofort freigeben und verteilen.
         // A passive output using the same client-supplied ID must never
         // release an editor's locks. An editor with another live socket of
@@ -1512,11 +1527,14 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const anotherEditor = sessionMembers(`session:${roomId}`, socket.id)
           .some((member) => member.userId === userId);
         const isEditor = !isListenerMode(normalizeSessionMode(socket.data?.sessionMode));
+        if (isEditor && !anotherEditor) {
+          try { await takeoverFor(roomId).handleDisconnect(userId); } catch { /* session may be gone */ }
+        }
         const released = isEditor && !anotherEditor
           ? await sessionRuntime.releaseUserLocks(userId)
           : [];
         for (const pluginId of released) {
-          socket.to(`session:${roomId}`).emit('plugin-unlock', { pluginId, userId, reason: 'disconnect' });
+          socket.to(editorsRoom(roomId)).emit('plugin-unlock', { pluginId, userId, reason: 'disconnect' });
         }
         sessionRuntime.persist();
         if (released.includes('mixer')) broadcastMainOutOwner(`session:${roomId}`);
@@ -1775,7 +1793,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       if (!ids.length) return null;
       const announce = (assigned: string): void => {
         sessionRuntime.persist();
-        io.to(room).emit('plugin-lock', {
+        io.to(editorsRoom('studio-session')).emit('plugin-lock', {
           pluginId: 'mixer',
           lockedBy: assigned,
           timestamp: Date.now(),
@@ -1839,7 +1857,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
   }
 
   const broadcastDelegations = () => {
-    const room = 'session:studio-session';
+    const room = editorsRoom('studio-session');
     io.to(room).emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
     io.to(room).emit('plugin-locks-sync', { locks: Object.fromEntries(Object.entries(sessionRuntime.legacyLockMap()).map(([id, lock]) => [id, { ...lock, active: true }])) });
     const snapshot = sessionRuntime.session.snapshot();
