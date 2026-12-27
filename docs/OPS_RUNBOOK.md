@@ -995,6 +995,8 @@ gegen `E2E_BASE_URL` (Produktion) weiterhin — dort bleibt der frische Zustand 
 
 ### 2. Idle-Shutdown-Signal
 
+Von außen lesen, ohne die App aufzurufen: `production-deploy.yml` mit `mode=idle-log` (Log, Frist und Zugriffe von app-1 ohne IPs).
+
 Der systemd-Timer (`audiomonastry-idle-shutdown.timer`, Installation über
 `scripts/hetzner/install-idle-shutdown.sh`) fragt **die App**:
 
@@ -1024,7 +1026,7 @@ Logzeile im Betrieb (`/var/log/audiomonastry-idle-shutdown.log`):
 |---|---|
 | `ONLINE` | aktive Socket-Clients (Registry-Wahrheit, F8) |
 | `OPEN_SOCKETS` / `SSH` / `LOAD1` / `BUSY_CONTAINERS` | Host-Fakten, die der Timer meldet |
-| `LAST_ACTIVITY` / `ACTIVITY_AGE` | letzter erfolgreicher App-Request und sein Alter |
+| `LAST_ACTIVITY` / `ACTIVITY_AGE` | letzter erfolgreicher App-Request mit Studio-Zugang (Scanner auf `/` und `/login` zählen nicht) und sein Alter |
 | `IDLE_FOR` / `THRESHOLD` | bisherige Idle-Dauer und die Schwelle |
 | `VERDICT` | `active` (Nutzung messbar), `idle` (keine Nutzung), `unknown` (Signal nicht lesbar) |
 | `SHUTDOWN` | `yes` nur bei `idle` UND erreichter Schwelle |

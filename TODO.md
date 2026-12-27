@@ -28,7 +28,8 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[B] Nur vor einer Veröffentlichung – Impressum:** Das Studio läuft im Privatmodus (`STUDIO_PRIVATE_MODE`, Standard `on`, siehe `SSOT.md`), Angaben sind dafür nicht nötig. Soll es öffentlich werden: Repo-Variable `STUDIO_PRIVATE_MODE=off` und Secret `AUDIO_PROD_LEGAL_JSON` setzen, `mode=legal-check` starten.
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
 - [ ] **[B] Rest der Schlüsselerneuerung:** Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen (standen in der Git-Historie, Gültigkeit ungeprüft). Neue Funde verhindert der CI-Job `secret-scan`.
-- [ ] **[A] GPU-Wächter im Portal live nachweisen (kostet Geld, nur mit Ja des Betreibers):** Eine billige Instanz mit Präfix `audiomonastry-vast-` ohne App; Löschung nach 45 Minuten. Beim nächsten Flottenstart in KV `state` prüfen, dass `App aktiv` steht. (`fleet-down` ist belegt, 2026-12-27: erst GPU, dann Server, 0/0.)
+- [ ] **[A] Leerlauf-Abschaltung live nachweisen (kostet Geld, nur mit Ja des Betreibers):** Im Test am 2026-12-27 blieb app-1 über 60 min an, weil Scanner und Zertifikatsprüfungen auf `/` und `/login` als Nutzung zählten; behoben (`countsAsAppUse` in `server/idleSignal.ts`, media-1 fragt kein Zertifikat für die Hauptdomain mehr an). Beim nächsten Flottenstart prüfen: app-1 geht nach 30 min selbst aus (`mode=idle-log` liest das Log). Der Abbau danach ist belegt (app-1 aus → GPU in unter einer Minute gelöscht). Noch offen: Löschung nach 45 min ohne App.
+- [ ] **[B] Portal-Schlüssel `STUDIO_ACCESS_TOKEN`:** in Cloudflare auf denselben Wert wie in GitHub setzen. Die App lehnt den jetzigen ab, das Portal erkennt deshalb Nutzung und Leerlauf nicht.
 
 ## 2. Plugins und Verdrahtung (UI → Engine → Session)
 
@@ -175,7 +176,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; am 2026-12-27 live bis zur Vorprüfung gelaufen, dort am GHCR-Secret gescheitert; seitdem ersetzt (`mode=secrets-check` grün). Offen (kostet Geld): Flotte starten, Trockenlauf ansehen, dann Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
+- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 

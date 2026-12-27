@@ -83,7 +83,7 @@ import {
 import { registerAuthRoutes } from './server/routes/authRoutes.ts';
 import { isPrivateMode, legalStartupWarning, registerLegalRoutes } from './server/legalPages.ts';
 import { registerStudioLoginRoutes, STUDIO_LOGIN_DEFAULT_TTL_S } from './server/studioLogin.ts';
-import { isAppActivityRequest } from './server/idleSignal.ts';
+import { countsAsAppUse } from './server/idleSignal.ts';
 import { registerSecurityRoutes, recordThrottledCspReport } from './server/routes/securityRoutes.ts';
 import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
@@ -280,12 +280,13 @@ app.use((req, res, next) => {
     metrics.latencyMsSum += durationMs;
     metrics.latencyHistogram.observe(durationMs);
     if (res.statusCode >= 400) metrics.errors += 1;
-    // F9-Fix: letzte ECHTE App-Nutzung merken (Erfolg auf einem Nicht-Monitoring-
-    // Pfad). Der Idle-Shutdown des Hetzner-Timers haengt sonst an Signalen, die
-    // strukturell immer 0 sind (Detail/Begruendung: server/idleSignal.ts).
-    if (res.statusCode < 400 && isAppActivityRequest(req.method, req.originalUrl || req.url || '')) {
-      metrics.lastAppActivityAt = Date.now();
-    }
+    // F9-Fix: letzte ECHTE App-Nutzung merken (Erfolg mit Studio-Zugang auf einem
+    // Nicht-Monitoring-Pfad; Detail/Begruendung: server/idleSignal.ts).
+    void countsAsAppUse(
+      { method: req.method, url: req.originalUrl || req.url || '', statusCode: res.statusCode },
+      () => studioAuthOpen || hasStudioAccess(req),
+    ).then((used) => { if (used) metrics.lastAppActivityAt = Date.now(); })
+      .catch((err) => console.error('[idle] Zugangspruefung fehlgeschlagen:', err));
   });
   next();
 });
@@ -430,6 +431,14 @@ function studioTokenFromRequest(req: any): string {
   const cookie = String(req.headers?.cookie ?? '');
   const m = cookie.match(/(?:^|;\s*)studio=([^;]+)/);
   return m ? decodeURIComponent(m[1]) : '';
+}
+
+/** Gültiger Studio-Zugang (Master-Token oder signierte Session)? */
+async function hasStudioAccess(req: any): Promise<boolean> {
+  const token = studioTokenFromRequest(req);
+  if (!token) return false;
+  if (safeTokenEqual(token, STUDIO_ACCESS_TOKEN)) return true;
+  return looksLikeStudioSession(token) && (await verifyStudioSession(token, STUDIO_SESSION_SECRET));
 }
 
 if (process.env.TRUST_PROXY === '1') {
@@ -1239,12 +1248,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     checkAccessToken: (candidate) => safeTokenEqual(candidate, STUDIO_ACCESS_TOKEN),
     signSession: async ({ ttlS, sub }) =>
       STUDIO_SESSION_SECRET ? signStudioSession(STUDIO_SESSION_SECRET, { ttlS, sub }) : null,
-    isAuthenticated: async (req) => {
-      const token = studioTokenFromRequest(req);
-      if (!token) return false;
-      if (safeTokenEqual(token, STUDIO_ACCESS_TOKEN)) return true;
-      return looksLikeStudioSession(token) && (await verifyStudioSession(token, STUDIO_SESSION_SECRET));
-    },
+    isAuthenticated: hasStudioAccess,
   });
   if (isProductionEnv) {
     const legalWarning = legalStartupWarning(process.env as Record<string, string | undefined>);

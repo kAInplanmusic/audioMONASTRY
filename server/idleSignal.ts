@@ -21,7 +21,7 @@
  * Dieses Modul macht daraus EINE reine, testbare Entscheidung:
  *   idle  ⇔  keine offenen Sockets
  *        UND kein aktiver Socket-Client (`/api/online`)
- *        UND kein erfolgreicher App-Request innerhalb der Schwelle
+ *        UND kein erfolgreicher App-Request mit Studio-Zugang innerhalb der Schwelle
  *        UND keine SSH-Session/kein Last-/Container-Job
  * Ist das App-Signal nicht lesbar (kein 200), lautet der Verdikt `unknown`:
  * **kein Shutdown** (fail-safe) — lieber eine Nacht Kosten als eine laufende
@@ -60,6 +60,19 @@ export function isAppActivityRequest(method: string, pathOrUrl: string): boolean
   if (method_ === 'GET' && ['/api/ai/fleet/status','/api/ai/fleet/routing','/api/ai/mode','/api/ai/models',
     '/api/cloud/health','/api/webrtc-config'].includes(path)) return false;
   return !IDLE_MONITORING_PATHS.includes(path);
+}
+
+/**
+ * Zählt dieser beantwortete Request als Nutzung? Nur mit gültigem Studio-Zugang: `/login` antwortet
+ * jedem mit 200 und `/` mit 302, Scanner und Zertifikatsprüfungen hielten app-1 so dauerhaft wach
+ * (Live-Test 2026-12-27). Die Zugangsprüfung läuft nur, wenn der Request sonst zählen würde.
+ */
+export async function countsAsAppUse(
+  request: { method: string; url: string; statusCode: number },
+  hasAccess: () => boolean | Promise<boolean>,
+): Promise<boolean> {
+  if (request.statusCode >= 400 || !isAppActivityRequest(request.method, request.url)) return false;
+  return hasAccess();
 }
 
 export interface IdleSignalFacts {

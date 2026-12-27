@@ -435,6 +435,9 @@ rsync_repo "$MEDIA_IP"; sync_env "$MEDIA_IP"
 # Repo-Variante (ACME/HTTP).
 ensure_caddyfile "$MEDIA_IP" Caddyfile \
   || echo "  ⚠ Caddyfile auf media-1 nicht sichergestellt - Caddy startet dort nicht (siehe oben)."
+# audiomonastry.de zeigt auf app-1: media-1 bekaeme dafuer nie ein Zertifikat und fragte endlos nach
+# (alle 10 min, gemessen 2026-12-27). Hier also nur HTTP auf Port 80.
+ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && sed -i -E '/^(DOMAIN|WWW_DOMAIN)=/d' .env && echo DOMAIN=:80 >> .env"
 ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml up -d caddy audiomonastry"
 # PERF-P1-005: das ZWEITE Image (audiomonastry-master-player:hetzner) wird
 # NIRGENDS transferiert - es hat einen eigenen Compose-Service mit eigenem

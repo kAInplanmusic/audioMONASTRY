@@ -31,6 +31,7 @@ import {
   decideIdleShutdown,
   evaluateIdleSignal,
   formatIdleLogLine,
+  countsAsAppUse,
   isAppActivityRequest,
   parseIdleHostFacts,
   resolveIdleThresholdMs,
@@ -178,6 +179,19 @@ describe('F9: Idle-Entscheidung (reine Funktion)', () => {
     expect(isAppActivityRequest('GET', '/api/plugin/state')).toBe(true);
     expect(isAppActivityRequest('POST', '/api/telemetry')).toBe(true);
     expect(isAppActivityRequest('GET', '/')).toBe(true);
+  });
+
+  it('nur Requests mit Studio-Zugang zaehlen als Nutzung (Scanner auf / und /login halten app-1 nicht wach)', async () => {
+    const use = (method: string, url: string, statusCode: number, access: boolean) =>
+      countsAsAppUse({ method, url, statusCode }, async () => access);
+    expect(await use('GET', '/login', 200, false)).toBe(false);
+    expect(await use('GET', '/', 302, false)).toBe(false);
+    expect(await use('GET', '/.well-known/acme-challenge/x', 302, false)).toBe(false);
+    expect(await use('GET', '/favicon.ico', 200, false)).toBe(false);
+    expect(await use('GET', '/', 200, true)).toBe(true);
+    expect(await use('POST', '/api/store', 200, true)).toBe(true);
+    expect(await use('GET', '/api/store', 500, true)).toBe(false);
+    expect(await use('GET', '/api/metrics', 200, true)).toBe(false);
   });
 
   it('Schwelle: explizite Timer-Angabe schlaegt den Env-Default – nur innerhalb der harten Grenzen', () => {

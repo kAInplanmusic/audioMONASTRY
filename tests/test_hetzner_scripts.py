@@ -6070,6 +6070,11 @@ class CaddyfileAmKnotenTest(unittest.TestCase):
         self.assertIn("ABBRUCH (INFRA-HETZNER-024)", self.text)
         self.assertLess(self.text.index("step \"2c/4"), self.text.index("step \"3/4"))
 
+    def test_media_1_fragt_kein_zertifikat_fuer_die_hauptdomain_an(self) -> None:
+        env = self.bring_up.index("sed -i -E '/^(DOMAIN|WWW_DOMAIN)=/d' .env && echo DOMAIN=:80 >> .env")
+        self.assertLess(self.bring_up.index('sync_env "$MEDIA_IP"'), env)
+        self.assertLess(env, self.bring_up.index('ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME='))
+
     def test_bring_up_setzt_die_rollen_caddyfile_vor_dem_compose_start(self) -> None:
         # sfu-1/media-1 starten caddy, bekommen aber per rsync keine Caddyfile.
         self.assertIn('ensure_caddyfile "$SFU_IP" scripts/hetzner/Caddyfile.sfu', self.bring_up)

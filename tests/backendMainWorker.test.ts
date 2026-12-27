@@ -21,7 +21,8 @@ it('acknowledges source revocation only after the worker has cleared its DSP sta
     const { frame } = await worker.state();
     const acknowledgedFrame = await worker.revokeSource('song');
     expect(acknowledgedFrame).toBeGreaterThanOrEqual(frame);
-    await expect(worker.enqueue('song', 0, acknowledgedFrame + 480, new Uint8Array(6))).resolves.toBeDefined();
+    // Eine Sekunde Vorlauf wie unten: 10 ms reichten unter Last nicht, der Mischer war schon vorbei.
+    await expect(worker.enqueue('song', 0, acknowledgedFrame + 48000, new Uint8Array(6))).resolves.toBeDefined();
   } finally { worker.close(); }
 });
 
