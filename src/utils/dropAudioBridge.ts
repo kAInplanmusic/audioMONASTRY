@@ -228,6 +228,9 @@ const audioEngineDropAdapter: DropAudioAdapter = {
 };
 
 let detachStepListener: (() => void) | null = null;
+let positionTimer: ReturnType<typeof setInterval> | null = null;
+/** Takt der Positionsabfrage (ms) – trägt die Uhr bei Nicht-Haltern des Mixers, dort kommen keine Steps an. */
+const POSITION_POLL_MS = 20;
 
 /**
  * dropMONK an die Engine hängen: Adapter registrieren + Clock speisen.
@@ -239,29 +242,25 @@ export function attachDropBridges(): () => void {
   const sampleRate = audioEngine.getAudioHealth().sampleRate || 48000;
   clockBridge.initialize(audioEngine.getBpm(), sampleRate);
 
-  // Step-Listener = 16tel-Raster. Aus dem Step-Index wird ein monoton
-  // steigender Sample-Zähler abgeleitet (Basis für taktgenaue Drops).
-  let lastStep = -1;
-  let stepCounter = 0;
-
-  detachStepListener?.();
-  detachStepListener = audioEngine.addStepListener((step: number) => {
-    if (lastStep >= 0) {
-      // Wrap-around berücksichtigen (16 oder 32 Steps pro Pattern).
-      stepCounter += step > lastStep ? step - lastStep : 1;
-    }
-    lastStep = step;
-
-    const bpm = audioEngine.getBpm();
-    clockBridge.setBpm(bpm);
+  // Position ab Takt 1 aus dem Transport (Halter: Worklet-Uhr, sonst gemeinsame
+  // Phase der Session). Sie ist unabhängig davon, wann dropMONK geöffnet wurde.
+  const follow = (): void => {
+    const pos = audioEngine.getTransportPosition();
+    if (pos) { clockBridge.updatePosition(pos.sixteenth, pos.segments); return; }
+    clockBridge.setStopped();
+    clockBridge.setBpm(audioEngine.getBpm());
     clockBridge.setTimeSignature(readProjectTimeSignature());
-    const samplesPerStep = (sampleRate * 60) / bpm / 4; // 16tel
-    clockBridge.updateClock(Math.round(stepCounter * samplesPerStep), audioEngine.getIsPlaying());
-  });
+  };
+  detachStepListener?.();
+  detachStepListener = audioEngine.addStepListener(follow);
+  if (positionTimer !== null) clearInterval(positionTimer);
+  positionTimer = setInterval(follow, POSITION_POLL_MS);
 
   return () => {
     detachStepListener?.();
     detachStepListener = null;
+    if (positionTimer !== null) clearInterval(positionTimer);
+    positionTimer = null;
     clockBridge.reset();
     setDropAudioAdapter(null);
     // Analyser-Tap mit abhängen: kein Knoten bleibt am Master hängen.

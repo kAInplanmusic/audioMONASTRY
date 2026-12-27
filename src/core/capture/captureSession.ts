@@ -9,6 +9,7 @@ import { ALL_TRACKS, type TrackType } from '../../types';
 import { CAPTURE_BARS, type EventCaptureLog } from './eventCaptureLog';
 import type { TempoChange } from '../audio/live/meter';
 import { quantizeCapture, type CaptureBar, type CaptureDrumHit, type CaptureNote } from './quantizeCapture';
+import { retroMidiWindow } from './retroMidi';
 import type { AudioCaptureHandle } from './audioCapture';
 
 export interface CaptureAudio {
@@ -54,7 +55,14 @@ export interface CaptureInputs {
 export function buildCaptureResult(input: CaptureInputs): CaptureResult {
   const bpm = Number.isFinite(input.bpm) && input.bpm > 0 ? input.bpm : 120;
   const bars = input.bars ?? CAPTURE_BARS;
-  const events = input.log.snapshot(input.nowSec, bpm, bars, input.timeSignature);
+  // TODO 2.6 I4: mit Tempo-Map und Takt-1-Anker reicht das Fenster über die echten letzten Takte.
+  const win = (input.tempoMap?.length ?? 0) > 0 && input.transportStartSec !== null
+    ? retroMidiWindow({ endSec: input.nowSec, bpm, timeSignature: input.timeSignature, tempoMap: input.tempoMap, transportStartSec: input.transportStartSec, bars })
+    : null;
+  // Ein halbes 16tel vor der Eins gespielte Noten gehören zu ihr (Quantisierung rundet).
+  const events = win
+    ? input.log.eventsBetween(win.startSec - 7.5 / bpm, input.nowSec)
+    : input.log.snapshot(input.nowSec, bpm, bars, input.timeSignature);
   const q = quantizeCapture(events, bpm, { transportStartSec: input.transportStartSec, maxBars: bars, timeSignature: input.timeSignature, tempoMap: input.tempoMap });
 
   let audio: CaptureAudio | null = null;

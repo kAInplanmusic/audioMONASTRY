@@ -19,6 +19,8 @@ import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pl
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { AmCard, AmMeter } from './am/amUi';
 import { CountInControl, useCountIn } from './am/CountIn';
+import { TakeLaneRows, type TakeWave } from './am/TakeLaneRows';
+import { computePeaks, toMonoChunked } from '../utils/audioAnalyzer';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
@@ -515,12 +517,12 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const ts = timeSignatureParts(readProjectTimeSignature());
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const t0 = data && data.sampleRate > 0 ? data.startFrame / data.sampleRate : 0;
-    const events = data && data.sampleRate > 0 ? audioEngine.captureEventsBetween?.(t0, t0 + data.frames / data.sampleRate) ?? [] : [];
+    const events = data && data.sampleRate > 0 ? audioEngine.captureEventsBetween?.(t0, t0 + data.frames / data.sampleRate, true) ?? [] : [];
     const result = data ? buildStemExport({
       data, format: exportFormat, isHolder, bpm: currentBpm(), events,
       timeSignature: [ts.numerator, ts.denominator], baseName: `Stems_${stamp}`,
       // TODO 2.6 I4: Tempo-Map + Takt-1-Anker (exakter Transport-Start-Frame).
-      tempoMap: readProjectTempoMap(), transportStartSec: audioEngine.transportStartSeconds,
+      tempoMap: readProjectTempoMap(), transportStartSec: audioEngine.stemTransportStartSeconds,
     }) : null;
     if (!result) {
       setStemInfo('Keine Stems aufgenommen (alle Kanäle still).');
@@ -603,7 +605,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       description: `Rückwirkende Aufnahme (letzte ${RETRO_TAKE_SECONDS} s Main)`,
       parameters: {},
     });
-    // J3: dazu die letzten 16 Takte Eingaben (Capture-Ring) als SMF, Fensterende = Take-Ende.
+    // J3: dazu die letzten 16 Takte Eingaben und Sequencer-Steps (Capture-Ring) als SMF, Fensterende = Take-Ende.
     let midiInfo = '';
     const endSec = typeof ring!.endFrame === 'number' ? ring!.endFrame / take.sampleRate : audioContext?.currentTime ?? null;
     const bpm = currentBpm();
@@ -620,7 +622,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         category: 'mids',
         type: 'Recording (MIDI)',
         url: URL.createObjectURL(new Blob([midi.smf as BlobPart], { type: 'audio/midi' })),
-        description: `Rückwirkende Eingaben (letzte 16 Takte${win.startBar ? ` ab Takt ${win.startBar}` : ''})`,
+        description: `Rückwirkende Eingaben und Sequencer-Steps (letzte 16 Takte${win.startBar ? ` ab Takt ${win.startBar}` : ''})`,
         parameters: {},
       });
       midiInfo = ` · MIDI ${midi.notes} Noten`;
@@ -641,6 +643,29 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     const me = webRTCManager.userId;
     setLanes((prev) => setCompSegment(prev, laneId, bar, takeId, me, isHolder ? me : null) ?? prev);
   }, [isHolder]);
+
+  /** J2: Wellenform eines Lane-Takes (nur Arbeitsspeicher, je Bibliotheks-ID einmal gerechnet). */
+  const waveCache = useRef(new Map<string, Promise<TakeWave | null>>());
+  const loadTakeWave = useCallback((take: LaneTake, url: string): Promise<TakeWave | null> => {
+    if (!audioContext) return Promise.resolve(null);
+    const cached = waveCache.current.get(take.sampleId);
+    if (cached) return cached;
+    const wave = (async () => {
+      try {
+        const buf = await audioContext.decodeAudioData(await (await fetch(url)).arrayBuffer());
+        // Rechnet in kleinen Stücken, auch bei laufendem Transport (kurze Takes).
+        const free = { isBlocked: () => false };
+        const mono = await throttleAnalysis(toMonoChunked(buf), free);
+        return { peaks: await throttleAnalysis(computePeaks(mono.ch), free), seconds: mono.ch.length / mono.sr };
+      } catch (e) {
+        console.warn('[record] Wellenform nicht verfügbar:', e);
+        waveCache.current.delete(take.sampleId);
+        return null;
+      }
+    })();
+    waveCache.current.set(take.sampleId, wave);
+    return wave;
+  }, [audioContext]);
 
   /** J2: „Comp rendern" – neuer Take aus den gewählten Segmenten; Originale bleiben. */
   const renderLaneComp = useCallback(async (lane: TakeLane) => {
@@ -812,16 +837,15 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
             onChange={(e) => updatePunch({ outBar: Number(e.target.value) })} aria-label="Punch-out Takt" style={{ width: 48 }} />
         </label>
         {lanes.lanes.map((lane) => (
-          <div key={lane.id} className="am-recfmt" aria-label={`Lane Takt ${lane.inBar}–${lane.outBar}`}>
-            <span className="am-lbl">T{lane.inBar}–{lane.outBar} · {lane.takes.length}</span>
-            {lane.comp.map((sel, i) => (
-              <select key={i} className="am-vb" value={sel ?? ''} disabled={!isHolder}
-                onChange={(e) => pickComp(lane.id, i, e.target.value || null)} aria-label={`Comp Takt ${lane.inBar + i}`}>
-                <option value="">–</option>
-                {lane.takes.map((t, k) => <option key={t.id} value={t.id}>{k + 1}</option>)}
-              </select>
-            ))}
-            <button type="button" className="am-btn" disabled={!isHolder || compBusy} onClick={() => { void renderLaneComp(lane); }}>Comp rendern</button>
+          <div key={lane.id} role="group" aria-label={`Lane Takt ${lane.inBar}–${lane.outBar - 1}`}>
+            <div className="am-recfmt">
+              <span className="am-lbl">Takt {lane.inBar}–{lane.outBar - 1} · {lane.takes.length} {lane.takes.length === 1 ? 'Take' : 'Takes'}</span>
+              <button type="button" className="am-btn" disabled={!isHolder || compBusy} onClick={() => { void renderLaneComp(lane); }}>Comp rendern</button>
+            </div>
+            <TakeLaneRows lane={lane} disabled={!isHolder} loadWave={loadTakeWave}
+              bounds={punchBarBounds({ range: lane, bpm: currentBpm(), timeSignature: readProjectTimeSignature(), tempoMap: readProjectTempoMap(), sampleRate: 1000 }).map((ms) => ms / 1000)}
+              urlOf={(t) => getSampleById(t.sampleId)?.url}
+              onPick={(bar, takeId) => pickComp(lane.id, bar, takeId)} />
           </div>
         ))}
         {compInfo && <span className="am-hint" role="status">{compInfo}</span>}
@@ -873,7 +897,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           onClick={toggleStemCapture}
           disabled={!isHolder}
           aria-pressed={stemArmed}
-          title="Beim Start aktive Quellkanäle (geladen oder bespielt) nach dem Kanalzug getrennt und sampleguenau aufnehmen; später aktiv werdende Kanäle brauchen einen neuen Start (nur Halter)"
+          title="Alle 8 Quellkanäle nach dem Kanalzug getrennt und samplegenau aufnehmen, auch später einsetzende; stille Kanäle kommen nicht ins Paket (nur Halter)"
         >
           {stemArmed ? 'Stem-Aufnahme stoppen' : 'Stem-Aufnahme starten'}
         </button>

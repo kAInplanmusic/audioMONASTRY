@@ -112,7 +112,7 @@ import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
-import { EventCaptureLog, freqToMidi, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
+import { EventCaptureLog, freqToMidi, sequenceNoteCode, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
 import type { FrameTakeSource } from '../core/capture/frameTake';
 import { AudioCaptureTap } from '../core/capture/audioCapture';
 import { buildCaptureResult, mergeCaptureBar, type CaptureResult } from '../core/capture/captureSession';
@@ -139,8 +139,8 @@ import { AutomationCoalescer } from '../core/audio/state/automationCoalescer';
 import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } from '../core/session/v2SessionState';
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
-import { barsDurationFrom, tempoAtSeconds, tempoSegments } from '../core/audio/live/meter';
-import { buildFollowMessage, reanchorSharedClock, type SharedClockMeter, type SharedClockState } from '../core/audio/live/sharedTransportClock';
+import { barsDurationFrom, nextBarsBoundary, secondsToSixteenth, sixteenthToSeconds, tempoAtSeconds, tempoSegments, type TempoSegment } from '../core/audio/live/meter';
+import { buildFollowMessage, reanchorSharedClock, sharedClockPosition, type SharedClockMeter, type SharedClockState } from '../core/audio/live/sharedTransportClock';
 
 /**
  * TODO 2.6 I4: Tempo-Map + Taktart der Session für die gemeinsame Phase. Die
@@ -381,9 +381,54 @@ class AudioEngine {
     if (!this.isPlaying) return;
     const raw = Math.trunc(info.step);
     if (!Number.isFinite(raw)) return;
+    this.stepLatencySec = info.latencySec ?? 0;
+    // Nur gerade Steps: ungerade liegen mit Swing neben dem 16tel-Raster.
+    if (typeof info.absStep === 'number' && info.absStep >= 0 && info.absStep % 2 === 0) {
+      this.lastTransportStep = { position: info.absStep, timeSec: info.timeSec, secondsPerStep: info.secondsPerStep };
+    }
+    this.captureLog.recordSequence(info.timeSec, this.stepLatencySec, info.triggered ?? 0, this.stepNoteCode);
     const count = this.stepCount;
     this.currentStep = ((raw % count) + count) % count;
     this.emitStep(this.currentStep);
+  }
+
+  /** Letzter gemeldeter gerader Step (absolute 16tel-Position, hörbare Kontextzeit); null = gestoppt/unbekannt. */
+  private lastTransportStep: { position: number; timeSec: number; secondsPerStep: number } | null = null;
+
+  /**
+   * TODO 2.6 I4: Transportposition jetzt – absolute 16tel ab Takt 1 samt Tempo-
+   * Segmenten. Beim Halter aus dem letzten Step der Worklet-Uhr (bleibt auch bei
+   * Tempowechseln exakt), bei Nicht-Haltern aus der gemeinsamen Phase. `null`,
+   * solange kein Transport läuft.
+   */
+  public getTransportPosition(): { sixteenth: number; segments: TempoSegment[] } | null {
+    const meter = projectClockMeter();
+    const followed = this.followedClock;
+    if (!this.isPlaying) {
+      if (!followed?.playing || this.monitor.isMainHolderActive()) return null;
+      const position = sharedClockPosition(followed, this.sharedClockServerNow(), meter);
+      return { sixteenth: Math.max(0, position), segments: tempoSegments(meter?.tempoMap, followed.bpm, meter?.timeSignature) };
+    }
+    if (!this.ctx) return null;
+    const segments = tempoSegments(meter?.tempoMap, Tone.Transport.bpm.value, meter?.timeSignature);
+    const last = this.lastTransportStep;
+    if (last && last.secondsPerStep > 0) {
+      return { sixteenth: Math.max(0, last.position + (this.ctx.currentTime - last.timeSec) / last.secondsPerStep), segments };
+    }
+    if (this.captureTransportStartSec === null) return null;
+    return { sixteenth: Math.max(0, secondsToSixteenth(this.ctx.currentTime - this.captureTransportStartSec, segments)), segments };
+  }
+
+  /** TODO J5: Main-Latenz (s) des letzten Muster-Steps. */
+  private stepLatencySec = 0;
+  /** TODO J5: Notencode eines Muster-Kanals (siehe `sequenceNoteCode`). */
+  private readonly stepNoteCode = (index: number): number => {
+    const track = `channel${index + 1}` as TrackType;
+    return sequenceNoteCode(this.v2LiveSink.stepSource(track, this.isTrackLoaded(track)));
+  };
+  /** TODO J5: Takt 1 in der Zeit der Stems (vor der Main-Latenz) oder null. */
+  public get stemTransportStartSeconds(): number | null {
+    return this.captureTransportStartSec === null ? null : this.captureTransportStartSec - this.stepLatencySec;
   }
 
   /** Exakter Transport-Start (Worklet-Frame + Sekunden) oder null. */
@@ -866,6 +911,7 @@ class AudioEngine {
           // `transport`-Handler) und meldet `transport-started` neu.
           this.captureTransportStartSec = null;
           this.captureTransportStartFrame = null;
+          this.lastTransportStep = null;
           this.startV2Transport();
         }
         this.onStateChange?.(state ?? 'closed');
@@ -1022,19 +1068,14 @@ class AudioEngine {
    * TODO 2.6 I4-Rest: Tempo/Taktart an der aktuellen Transportposition (Tempo-
    * Map der Session, Takt 1 = exakter Transport-Start aus dem Worklet).
    * `segmentSeconds` = Sekunden seit Beginn des gültigen Segments (immer eine
-   * Takt-Eins). Ohne Map, ohne Anker oder gestoppt: Projekt-BPM/-Taktart und
-   * `getTransportSeconds()` – unverändert wie bisher. `Tone.Transport.bpm`
+   * Takt-Eins); gestoppt Projekt-BPM/-Taktart und 0. `Tone.Transport.bpm`
    * bleibt das Projekt-Tempo (Segment 0, Basis des Worklets und der Phase).
    */
   public getTransportTempoNow(): { bpm: number; timeSig: unknown; segmentSeconds: number; mapped: boolean } {
-    const meter = projectClockMeter();
-    const base = { bpm: Tone.Transport.bpm.value, timeSig: meter?.timeSignature, segmentSeconds: this.getTransportSeconds(), mapped: false };
-    const start = this.captureTransportStartSec;
-    if (!meter?.tempoMap || meter.tempoMap.length === 0 || !this.isPlaying || start === null || !this.ctx) return base;
-    const segs = tempoSegments(meter.tempoMap, Tone.Transport.bpm.value, meter.timeSignature);
-    if (segs.length < 2) return base;
-    const t = tempoAtSeconds(this.ctx.currentTime - start, segs);
-    return { bpm: t.bpm, timeSig: t.timeSig, segmentSeconds: t.segmentSeconds, mapped: true };
+    const pos = this.getTransportPosition();
+    if (!pos) return { bpm: Tone.Transport.bpm.value, timeSig: projectClockMeter()?.timeSignature, segmentSeconds: 0, mapped: false };
+    const t = tempoAtSeconds(sixteenthToSeconds(pos.sixteenth, pos.segments), pos.segments);
+    return { bpm: t.bpm, timeSig: t.timeSig, segmentSeconds: t.segmentSeconds, mapped: pos.segments.length > 1 };
   }
 
   /**
@@ -1454,14 +1495,28 @@ class AudioEngine {
     }
   }
 
-  /** PREP-6: Callback zur nächsten vollen Bar (Tone.Transport) ausführen. */
+  /**
+   * PREP-6: Callback zur nächsten vollen Taktgrenze des laufenden Transports
+   * (Tempo-Map eingeschlossen); steht er, sofort. Main-Thread-Timer, also
+   * genau auf einige Millisekunden, nicht sample-genau.
+   */
   public scheduleAtNextBar(cb: () => void): void {
-    try {
-      const ToneMod = Tone;
-      const now = ToneMod.Transport.seconds;
-      const bar = ToneMod.Time('1m').toSeconds();
-      ToneMod.Transport.scheduleOnce(cb, now + Math.max(0.05, bar));
-    } catch { /* Transport nicht aktiv – sofort ausführen */ cb(); }
+    const start = this.getTransportPosition();
+    if (!start) { cb(); return; }
+    const target = nextBarsBoundary(start.sixteenth, 1, start.segments);
+    const stops = this.stopSerial;
+    let last = start.sixteenth;
+    const wait = (): void => {
+      const pos = this.getTransportPosition();
+      // STOP bzw. Neustart: der wartende Einsatz gehört zum alten Lauf und entfällt.
+      if (!pos || stops !== this.stopSerial || pos.sixteenth < last - 1) return;
+      last = pos.sixteenth;
+      const ms = (sixteenthToSeconds(target, pos.segments) - sixteenthToSeconds(pos.sixteenth, pos.segments)) * 1000;
+      if (ms <= 1) { cb(); return; }
+      // Kurze Etappen: Tempowechsel während des Wartens verschieben die Taktgrenze.
+      setTimeout(wait, Math.min(ms, 100));
+    };
+    wait();
   }
 
   /** M-2: Kanal weich auf MAIN faden (Fade-in zu Ziel-DB, Default 0 dB). */
@@ -2429,6 +2484,7 @@ class AudioEngine {
     // (`transport-started`); bis dahin kein Anker (keine currentTime-Näherung).
     this.captureTransportStartSec = null;
     this.captureTransportStartFrame = null;
+    this.lastTransportStep = null;
     this.startV2Transport();
     this.isPlaying = true;
   }
@@ -2463,6 +2519,7 @@ class AudioEngine {
     this.wasPlayingBeforeSuspend = PLAY_INTENT_AFTER_USER_STOP;
     this.captureTransportStartSec = null;
     this.captureTransportStartFrame = null;
+    this.lastTransportStep = null;
     // Der Sink bleibt verbunden: ein Abbau trennte bei jedem STOP die Quellen vom
     // Backend-Main („source sink was replaced"), und Vorhören/Deck blieben danach stumm.
     this.v2LiveSink.stopTransport();
@@ -2633,14 +2690,14 @@ class AudioEngine {
     this.masterTap.disconnectAnalyser(analyser);
   }
 
-  /** UI2-P1-002: Transport-Position in Sekunden (nur Anzeige im Mastergraph). */
+  /**
+   * UI2-P1-002: Transport-Position in Sekunden ab Takt 1 (Anzeige im Mastergraph,
+   * Phase für Deck-SYNC); gestoppt 0. Nicht `Tone.Transport.seconds`: diese Uhr
+   * läuft seit dem Audiostart der App und kennt weder PLAY noch STOP.
+   */
   public getTransportSeconds(): number {
-    try {
-      const sec = Tone.Transport.seconds;
-      return Number.isFinite(sec) && sec > 0 ? sec : 0;
-    } catch {
-      return 0;
-    }
+    const pos = this.getTransportPosition();
+    return pos ? sixteenthToSeconds(pos.sixteenth, pos.segments) : 0;
   }
 
   /** Audio-Health-Snapshot für den Echtzeit-Performance-Monitor. */
@@ -2809,6 +2866,7 @@ class AudioEngine {
         // wird mit seinem `transport-started`-Frame neu verankert.
         this.captureTransportStartSec = null;
         this.captureTransportStartFrame = null;
+        this.lastTransportStep = null;
         this.startV2Transport();
       } else {
         // Während des Neuaufbaus gestoppt: Zustand wie nach stop() herstellen.
@@ -2846,31 +2904,17 @@ class AudioEngine {
 
   /** TODO J3: Capture-Ring lesen (letzte `seconds`), null ohne Abgriff. */
   /** TODO J5: kanalgetrennten Stem-Abgriff der acht V2-Quellen scharfschalten. */
-  public armStemCapture(seconds: number, activeChannels?: readonly number[]): boolean {
-    return this.v2LiveSink.armStemCapture(seconds, activeChannels ?? this.stemActiveChannels()) !== null;
+  public armStemCapture(seconds: number): boolean {
+    return this.v2LiveSink.armStemCapture(seconds) !== null;
   }
 
   /**
-   * TODO J5: V2-Kanäle (Index 0 = channel1), die beim Scharfschalten aktiv
-   * sind: geladenes Sample oder Eingaben in den letzten Takten. Leer → der
-   * Ring nimmt alle acht (siehe `stemArmChannels`).
+   * TODO J5/J3: aufgezeichnete Eingaben (Noten/Pads + Note-Off/CC/Pitchbend) und
+   * gespielte Sequencer-Steps im Zeitfenster [from, to] (AudioContext-Sekunden) –
+   * nur für den SMF-Export. `stems`: Steps in der Zeit der Stems statt am hörbaren Main.
    */
-  public stemActiveChannels(): number[] {
-    const out: number[] = [];
-    const recent = new Set(this.captureLog.snapshot(this.ctx?.currentTime ?? 0, this.getBpm(), 4).map((e) => e.track));
-    for (let i = 0; i < 8; i++) {
-      const track = `channel${i + 1}` as TrackType;
-      if (this.isTrackLoaded(track) || recent.has(track)) out.push(i);
-    }
-    return out;
-  }
-
-  /**
-   * TODO J5/J3: aufgezeichnete Eingaben (Noten/Pads + Note-Off/CC/Pitchbend) im
-   * Zeitfenster [from, to] (AudioContext-Sekunden) – nur für den SMF-Export.
-   */
-  public captureEventsBetween(fromSec: number, toSec: number): CaptureMidiEvent[] {
-    return this.captureLog.midiEventsBetween(fromSec, toSec);
+  public captureEventsBetween(fromSec: number, toSec: number, stems = false): CaptureMidiEvent[] {
+    return this.captureLog.midiEventsBetween(fromSec, toSec, stems);
   }
 
   /** TODO J5: Stem-Abgriff beenden; ausgerichtete Kanäle + Abtastrate (oder null). */
