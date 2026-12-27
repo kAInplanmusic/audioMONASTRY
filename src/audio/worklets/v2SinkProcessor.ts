@@ -982,6 +982,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         gate: this.clock.gate,
         secondsPerStep: this.firedSps[k],
         triggered,
+        absStep: this.firedAbs[k],
         latency: this.pdcLookaheadSamples / sampleRate,
         // AUDIO-2026-11-06-002: Meldungen eines alten Laufs sind am Main-Thread
         // an der Epoch erkennbar (Stop+Start in schneller Folge).

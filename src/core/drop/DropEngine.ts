@@ -10,6 +10,7 @@ import { pluginParameterBridge } from './PluginParameterBridge';
 import { mixerBridge } from './MixerBridge';
 import { clockBridge } from './ClockBridge';
 import type { QuantizationLevel } from './ClockBridge';
+import { barLengthBeats } from '../audio/live/meter';
 import type { PadCategory, PadParameters } from '../../context/DropContext';
 
 export interface ParameterAnimation {
@@ -380,17 +381,18 @@ export class DropEngine {
 
     const bpm = clockBridge.getClockState().bpm || 120;
     const msPerBeat = 60000 / bpm;
+    const bar = barLengthBeats(clockBridge.getTimeSignature());
 
     const beats: Record<Exclude<QuantizationType, 'instant'>, number> = {
       '1/8bar': 0.5,
       '1/4bar': 1,
       '1/2bar': 2,
-      '1bar': 4,
-      '2bar': 8,
-      '4bar': 16,
+      '1bar': bar,
+      '2bar': 2 * bar,
+      '4bar': 4 * bar,
     };
 
-    return msPerBeat * (beats[quantization as Exclude<QuantizationType, 'instant'>] ?? 16);
+    return msPerBeat * (beats[quantization as Exclude<QuantizationType, 'instant'>] ?? 4 * bar);
   }
 
   /**

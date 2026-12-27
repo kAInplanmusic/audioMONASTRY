@@ -182,6 +182,8 @@ export interface V2StepInfo {
   triggered?: number;
   /** TODO J5: im `frame` enthaltene Main-Latenz (s); die Stems liegen davor. */
   latencySec?: number;
+  /** Absolute 16tel-Position seit dem Transport-Start (Takt 1 = 0); -1 = unbekannt. */
+  absStep?: number;
 }
 
 export class V2LiveSink {
@@ -1469,7 +1471,7 @@ export class V2LiveSink {
       if (this.node !== node) return;
       const data = ev?.data as {
         type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown; values?: unknown;
-        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; epoch?: unknown;
+        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; absStep?: unknown; epoch?: unknown;
       } | null | undefined;
       if (!data) return;
       // AUDIO-2026-11-06-002: Meldungen tragen die Epoch ihres Laufs. Fehlt sie
@@ -1494,7 +1496,7 @@ export class V2LiveSink {
           : 0;
         const triggered = typeof data.triggered === 'number' ? data.triggered : 0;
         const latencySec = typeof data.latency === 'number' && data.latency >= 0 ? data.latency : 0;
-        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec }); } catch (e) {
+        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec, absStep: typeof data.absStep === 'number' ? data.absStep : -1 }); } catch (e) {
           console.warn('[v2-sink] Step-Callback fehlgeschlagen:', e);
         }
         return;

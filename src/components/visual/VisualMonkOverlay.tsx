@@ -268,9 +268,9 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         if (analyser) {
           analyserRef.current = analyser;
           busRef.current = new VisualFeatureBus(analyser, undefined, () =>
-            // VISUAL-P1-002: Tempo aus dem V2-Transport (0 wenn gestoppt) –
+            // VISUAL-P1-002: Tempo an der Transportposition (0 wenn gestoppt) –
             // Energie kommt aus dem Analyser, BPM darf nicht still 0 bleiben.
-            audioEngine.getIsPlaying() ? audioEngine.getBpm() : 0,
+            audioEngine.getTransportPosition() ? audioEngine.getTransportTempoNow().bpm : 0,
           );
           setAudioLinked(true);
         }
@@ -283,7 +283,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         features = IDLE_AUDIO_FEATURES;
       }
       // V3: dieselben Analyser-Werte an den Pod (30 Hz, ohne Stau, nicht im Audio-Thread).
-      const phases = audioEngine.getIsPlaying() ? transportPhases(audioEngine.getTransportTempoNow()) : null;
+      const phases = audioEngine.getTransportPosition() ? transportPhases(audioEngine.getTransportTempoNow()) : null;
       podRef.current.pushFeatures(features, phases ?? undefined);
 
       // V8: Palette (Tonart/Cover) und Modulation vom automatischen Regisseur (Stand des letzten Show-Ticks).
