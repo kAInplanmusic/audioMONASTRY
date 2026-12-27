@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release, secrets-check]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release, secrets-check, idle-log]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -63,7 +63,7 @@ jobs:
           CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
           CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
   production:
-    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release' && inputs.mode != 'secrets-check'
+    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release' && inputs.mode != 'secrets-check' && inputs.mode != 'idle-log'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -109,7 +109,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release' || inputs.mode == 'secrets-check'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release' || inputs.mode == 'secrets-check' || inputs.mode == 'idle-log'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -315,6 +315,30 @@ jobs:
           systemctl is-active -q $U || { echo "Worker laeuft nicht"; exit 1; }
           # Kurz nach dem Start ist die App noch nicht da; in den letzten drei Minuten muss jeder Abruf klappen.
           ! journalctl -u $U --since=-3min --no-pager -o cat | grep "Status nicht lesbar"
+          EOF
+      - name: Leerlauf-Log von app-1 lesen (nur lesend, ruft die App nicht auf)
+        if: inputs.mode == 'idle-log'
+        run: |
+          IP="$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-app-1" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)['servers'][0]['public_net']['ipv4']['ip'])")"
+          ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=accept-new -o BatchMode=yes "root@$IP" 'bash -s' <<'EOF'
+          systemctl list-timers audiomonastry-idle-shutdown.timer --no-pager
+          grep -E '^IDLE_' /etc/audiomonastry/idle-check.env
+          tail -n 20 /var/log/audiomonastry-idle-shutdown.log
+          echo "Offene Verbindungen je lokalem Port:"
+          ss -tn state established | awk 'NR>1 && $3 ~ /:(8080|443|80)$/ {n=split($3,a,":"); c[a[n]]++} END{for(p in c) print p, c[p]}'
+          # Zugriffe ohne IP und ohne Query (das Repo ist oeffentlich).
+          echo "Zugriffe der letzten 90 min (Methode Status Pfad User-Agent):"
+          for c in $(docker ps --format '{{.Names}}' | grep -i caddy); do docker logs --since 90m "$c" 2>&1; done | python3 -c '
+          import sys, json, collections
+          n = collections.Counter()
+          for line in sys.stdin:
+              try:
+                  d = json.loads(line); r = d["request"]
+              except Exception: continue
+              ua = (r.get("headers", {}).get("User-Agent") or ["-"])[0][:60]
+              n[(r["method"], d.get("status"), r["uri"].split("?")[0][:60], ua)] += 1
+          for k, v in n.most_common(40): print(v, *k)'
           EOF
       - name: Echter Ton-Weg ueber den SFU-Knoten
         if: always() && inputs.mode == 'fleet-check'
