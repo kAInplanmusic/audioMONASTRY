@@ -638,12 +638,14 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   // V8.6: führender Titel (Master-Deck, sonst erstes aktives Deck) für den automatischen Visual-Regisseur
   // (Text-Ebene, Palette aus Tonart). Nur Datenabgabe im Speicher, kein Bedienelement.
-  const onAirCh = (s.deckMaster === 'R' && s.right.on ? s.right : s.deckMaster === 'L' && s.left.on ? s.left : s.left.on ? s.left : s.right.on ? s.right : null)?.ch ?? -1;
+  const onAirDeck = s.deckMaster === 'R' && s.right.on ? 'R' as const : s.left.on ? 'L' as const : s.right.on ? 'R' as const : null;
+  const onAirCh = onAirDeck ? (onAirDeck === 'R' ? s.right : s.left).ch : -1;
   const onAirTrack = onAirCh >= 0 ? titles[onAirCh] ?? null : null;
   const onAirKey = onAirCh >= 0 ? camelots[onAirCh] ?? '' : '';
+  const onAirBus = onAirCh >= 0 ? trackOf(s.channels[onAirCh].input) ?? undefined : undefined;
   useEffect(() => {
-    setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey } : null);
-  }, [onAirTrack, onAirKey]);
+    setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey, url: onAirTrack.url, deck: onAirDeck ?? undefined, bus: onAirBus } : null);
+  }, [onAirTrack, onAirKey, onAirDeck, onAirBus]);
 
   /* ---- DJ-Ansicht ---- */
   const [djOpen, setDjOpen] = useState(false);

@@ -798,6 +798,7 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(409, self.client.get('/visual/stream').status_code)
         self.assertEqual({'running': False}, self.client.get('/visual/status').json())
         self.assertEqual(409, self.client.post('/visual/phase', json={'phase': 'peak'}).status_code)
+        self.assertEqual(409, self.client.post('/visual/track', json={'title': 'T'}).status_code)
 
     def test_session_lifecycle_streams_mpegts(self):
         started = self.client.post('/visual/session', json={'resolution': '1080p', 'fps': 24, 'scenes': [
@@ -810,6 +811,11 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual((200, 'Trance'), (phase.status_code, phase.json()['label']))
         self.assertEqual(400, self.client.post('/visual/phase', json={'phase': 'nope'}).status_code)
         self.assertEqual('trance', self.client.get('/visual/status').json()['phase'])
+        # V8.6 track data as the app sends it (logo as data URI); an empty body ends the track.
+        for track in ({'artist': 'A', 'title': 'T', 'key': '8A', 'logoSrc': png_data_uri((0, 200, 0))}, {}):
+            self.assertEqual(200, self.client.post('/visual/track', json=track).status_code)
+        for bad in ({'title': 5}, {'logoSrc': 'http://plain.example/logo.png'}, {'logoSrc': 'file:///etc/passwd'}):
+            self.assertEqual(400, self.client.post('/visual/track', json=bad).status_code)
         with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(self.serve() + '/visual/stream', timeout=30) as response:
             self.assertEqual('video/mp2t', response.headers['content-type'])
             first = response.read(2 * 188)

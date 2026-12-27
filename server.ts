@@ -40,9 +40,10 @@ import { ResumableAgentRunner } from './src/core/ai/agentRuns';
 import { MoaAgent } from './src/core/ai/MoaAgent';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
-import { adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
+import { activePodIds, adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
-import { setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
+import { createTrackBeats } from './server/trackBeats.ts';
+import { isPodInRotation, setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
 import { registerMediaRoutes } from './server/routes/mediaRoutes.ts';
 import { registerRecordExportRoutes } from './server/routes/recordExportRoutes.ts';
@@ -947,6 +948,11 @@ registerVisualRoutes(app, {
 });
 registerVisPodRoutes(app, {
   bridge: visPodBridge,
+  // V4: Taktlage des laufenden Titels; nur auf einer ohnehin laufenden Rolle, kein Weckgrund.
+  trackBeats: createTrackBeats({
+    available: () => activePodIds().includes('ears') && isPodInRotation('ears'),
+    analyze: async (audioBase64) => (await aiOrchestrator.providers.run('audio.analyze', 'beat-this', { audioBase64 })).result,
+  }),
   mixerHolder: () => sessionRuntime.session.lockOwner('mixer'),
   loadControls: () => {
     try {
