@@ -897,7 +897,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           onClick={toggleStemCapture}
           disabled={!isHolder}
           aria-pressed={stemArmed}
-          title="Beim Start aktive Quellkanäle (geladen oder bespielt) nach dem Kanalzug getrennt und sampleguenau aufnehmen; später aktiv werdende Kanäle brauchen einen neuen Start (nur Halter)"
+          title="Alle 8 Quellkanäle nach dem Kanalzug getrennt und samplegenau aufnehmen, auch später einsetzende; stille Kanäle kommen nicht ins Paket (nur Halter)"
         >
           {stemArmed ? 'Stem-Aufnahme stoppen' : 'Stem-Aufnahme starten'}
         </button>

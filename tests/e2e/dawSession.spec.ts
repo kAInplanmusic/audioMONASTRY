@@ -11,7 +11,7 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Autopl
 test.use({ viewport: { width: 1920, height: 1080 }, launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}) } });
 test.setTimeout(120_000);
 
-interface Engine { getBpm(): number; play(): Promise<void>; stop(): void; getTransportSeconds(): number; getTransportPosition(): { sixteenth: number } | null }
+interface Engine { getBpm(): number; setPattern(track: string, steps: boolean[]): void; play(): Promise<void>; stop(): void; getTransportSeconds(): number; getTransportPosition(): { sixteenth: number } | null }
 const engine = <T,>(page: Page, fn: (e: Engine) => T | Promise<T>): Promise<T> =>
   page.evaluate(`(${fn.toString()})(window.__audioMonastry.audioEngine)`) as Promise<T>;
 
@@ -108,4 +108,45 @@ test('K1: perforMONK zeigt eine gemessene Render-Last', async ({ page }) => {
   const kpi = page.getByText('Render-Last', { exact: true }).locator('..');
   await expect(kpi).toContainText(/\d+ (%|Aussetzer|verspätete Quanten)/, { timeout: 15_000 });
   test.info().annotations.push({ type: 'Render-Last', description: (await kpi.innerText()).replace('\n', ' ') });
+});
+
+test('J2/J5: Punch-Takes zeigen ihre Wellenform, ein später einsetzender Kanal ist im Stem-Paket', async ({ page }) => {
+  await openStudio(page);
+  await switchPluginOn(page, 'record', 'recordMONK');
+  // Muster schreibt nur der Halter von drumsamplerMONK; sonst setzt der Server sie zurück.
+  await switchPluginOn(page, 'drumsampler', 'drumsamplerMONK');
+  await engine(page, (e) => { for (let i = 1; i <= 8; i++) e.setPattern(`channel${i}`, Array.from({ length: 16 }, (_, k) => (i === 1 && k % 4 === 0) || (i === 5 && k % 4 === 2))); });
+  await engine(page, (e) => e.play());
+  const rec = rackRow(page, 'record');
+
+  await rec.getByRole('button', { name: 'Stem-Aufnahme starten' }).click();
+  await page.waitForTimeout(3000);
+  // Kanal 5 ist bisher still: seine Quelle kommt erst jetzt aufs Pult.
+  await switchPluginOn(page, 'instru', 'instruMONK');
+  await page.waitForTimeout(4000);
+  await rec.getByRole('button', { name: 'Stem-Aufnahme stoppen' }).click();
+  await expect(rec.getByText(/^2 Stems · /)).toBeVisible();
+  const names: string[] = [];
+  page.on('download', (d) => names.push(d.suggestedFilename()));
+  await rec.getByRole('button', { name: 'Stems exportieren' }).click();
+  await expect.poll(() => names.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
+  expect(names.filter((n) => n.endsWith('.wav')).map((n) => /Kanal[ _-]*(\d)/.exec(n)?.[1])).toEqual(['3', '5']); // Kick gehört zum Bus von drumsamplerMONK
+  expect(names.some((n) => n.endsWith('.mid'))).toBe(true);
+
+  // Zwei Takes über Takt 3–4, je aus einem eigenen Lauf; der Stopp kommt am Punch-out von selbst.
+  await rec.getByLabel('Punch-out Takt').fill('5');
+  await rec.getByLabel('Punch-in Takt').fill('3');
+  await rec.getByLabel('Punch-in/Punch-out aktiv').check();
+  for (const count of [1, 2]) {
+    await engine(page, (e) => e.stop());
+    await engine(page, (e) => e.play());
+    await expect.poll(() => engine(page, (e) => e.getTransportSeconds())).toBeGreaterThan(0.1);
+    await rec.getByRole('button', { name: 'Aufnahme starten', exact: true }).click();
+    await expect(rec.locator('.am-lanewv svg')).toHaveCount(count, { timeout: 30_000 });
+  }
+  const lane = rec.getByRole('group', { name: 'Lane Takt 3–4' });
+  await lane.getByRole('button', { name: 'Take 2 für Takt 3' }).click();
+  await expect(lane.getByRole('button', { name: 'Take 2 für Takt 3' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(lane.getByRole('button', { name: 'Take 1 für Takt 3' })).toHaveAttribute('aria-pressed', 'false');
+  await rec.screenshot({ path: test.info().outputPath('lanes.png') });
 });
