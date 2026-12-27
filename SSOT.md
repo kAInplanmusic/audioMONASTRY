@@ -1150,6 +1150,7 @@ Befund: Equal-Power und 2D-VBAP liegen innerhalb von ≈ 0,5° (VBAP ist exakt f
 - `src/core/spatial/v2/virtualInterface.ts`: pure PCM block metering (offline/tests); the worklet path uses `postRouterMeter.ts`.
 - `src/core/spatial/v2/outputAdapter.ts`: adapter contract, virtual test prototype and `deviceMap` router; USB and network implementations not present.
 - `src/core/spatial/v2/virtualSpatialOutput.ts`: internal default `VirtualSpatialOutput` in the monitor worklet (satellite + sub frames, mute/solo gate, `deviceMap` routing, preallocated tap ring). Virtual only – no hardware output.
+- `src/audio/spatial/monkInterface.ts`: opt-in consumer of `VirtualSpatialOutput` for the external virtual test sound card „MONK Interface“ (repo virtual-spatialMONK, loopback WebSocket `127.0.0.1:47040`, satellites only, no subs). While connected, the device's measured peak/RMS replace the internal meter values in the live view. Private per browser, memory only, default off; no hardware output.
 - `scripts/spatial-virtual-32.sh`: safety-gated experimental script; **does not currently start 32-channel native PipeWire node**.
 - `docs/architecture/spatialMONK_REFERENCE_HARDWARE_VIRTUAL_MEASUREMENT.md` and `docs/architecture/spatialMONK_OUTPUT_TRANSPORT_CONTRACT.md`: design notes.
 - `tests/spatialClubPlanner.test.ts`, `tests/spatialVirtualInterface.test.ts`, `tests/spatialOutputAdapter.test.ts`: committed tests; execution unverified.

@@ -36,6 +36,8 @@ export class LocalBinauralMonitor {
   private vso:VirtualOutputState|null=null;
   onMeter:((packet:SpatialMonitorMeterPacket)=>void)|null=null;
   onSnapshot:((snapshot:PostRouterSnapshot)=>void)|null=null;
+  /** Rückmeldung eines angeschlossenen Geräts ersetzt die Pegel der internen Messung. */
+  deviceMeter:((snapshot:PostRouterSnapshot)=>PostRouterSnapshot)|null=null;
   private constructor(node:AudioWorkletNode,channels:number){
     this.node=node;this.channelCount=channels;
   }
@@ -256,8 +258,9 @@ export class LocalBinauralMonitor {
   pollMeter():PostRouterSnapshot|null{
     const reader=this.meterReader;if(!reader)return null;
     const ctx=this.node.context;
-    const snap=reader.read(Number.isFinite(ctx.currentTime)?ctx.currentTime*ctx.sampleRate:null);
-    if(!snap)return null;
+    const own=reader.read(Number.isFinite(ctx.currentTime)?ctx.currentTime*ctx.sampleRate:null);
+    if(!own)return null;
+    const snap=this.deviceMeter?this.deviceMeter(own):own;
     if(this.meterBridge){try{this.meterBridge.ingestSnapshot(snap);}catch{/* format mismatch */}}
     this.onSnapshot?.(snap);
     this.onMeter?.({type:'spatial-meter',channels:this.channelCount,frameLength:snap.frameLength,

@@ -5,6 +5,7 @@ import {connectLocalV2SpatialPcm} from './connectLocalV2SpatialPcm';
 import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {LocalHeadphoneDevice} from './localHeadphoneDevice';
 import {resolveRoomOutputRouting} from '../../core/spatial/v2/outputAdapter';
+import type {PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
 import {virtualOutputRouting,type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
 
 /** Local browser-only monitor coordinator. Each user/browser must create its own instance.
@@ -154,6 +155,10 @@ export class LocalV2SpatialMonitorController {
   subscribeVirtualOutput(consumer:VirtualSpatialOutputConsumer):()=>void{
     if(!this.active||!this.monitor)throw new Error('Spatial monitor inactive');
     return this.monitor.subscribeVirtualOutput(consumer);
+  }
+  /** Pegel vom angeschlossenen Gerät statt der internen Messung (`null` = intern). */
+  setDeviceMeter(meter:((snapshot:PostRouterSnapshot)=>PostRouterSnapshot)|null):void{
+    if(this.monitor)this.monitor.deviceMeter=meter;
   }
 
   /** Stop wet monitor before restoring dry stereo output. */
