@@ -171,6 +171,9 @@ function ScopeStrip({ color, playing, height = 46 }: { color: string; playing: b
   return <canvas ref={ref} style={{ width: '100%', height, display: 'block' }} aria-hidden="true" />;
 }
 
+/** Teller berührt, aber so lange unbewegt: gilt als angehalten (ms). */
+const JOG_STILL_MS = 60;
+
 /** Jogwheel: dreht mit dem Transport, Ziehen schiebt das Tempo kurz an (Nudge). */
 type JogDeck = { getPosition: () => number; nudge: (offset: number) => void; scratchStart: () => void; scratchRate: (rate: number) => void; scratchEnd: () => void };
 export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false }: { bpm: number; playing: boolean; disabled: boolean; color: string; deckPlayer: JogDeck; scratch?: boolean }) {
@@ -178,7 +181,15 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
   const nudgePos = useRef<{ x: number } | null>(null);
   // E4/G3: Scratch – Teller oben berührt; Rate folgt der Drehung, Loslassen stellt zurück.
   const scr = useRef<{ cx: number; cy: number; a: number; t: number } | null>(null);
+  // Ruhende Hand: ohne Bewegung meldet der Browser nichts, die Rate bliebe stehen.
+  const still = useRef(0);
+  const watchStill = () => {
+    window.clearTimeout(still.current);
+    still.current = window.setTimeout(() => { if (scr.current) deckPlayer.scratchRate(0); }, JOG_STILL_MS);
+  };
+  useEffect(() => () => window.clearTimeout(still.current), []);
   const release = () => {
+    window.clearTimeout(still.current);
     if (scr.current) { scr.current = null; deckPlayer.scratchEnd(); }
     if (nudgePos.current) { nudgePos.current = null; deckPlayer.nudge(0); }
   };
@@ -236,6 +247,7 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
         if (scratch && isJogTop(e.clientX, e.clientY, cx, cy, Math.min(r.width, r.height) / 2)) {
           scr.current = { cx, cy, a: jogAngle(e.clientX, e.clientY, cx, cy), t: e.timeStamp };
           deckPlayer.scratchStart();
+          watchStill();
           return;
         }
         nudgePos.current = { x: e.clientX };
@@ -246,6 +258,7 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
           const a = jogAngle(e.clientX, e.clientY, sc.cx, sc.cy);
           const rate = jogScratchRate(angleDelta(sc.a, a), (e.timeStamp - sc.t) / 1000);
           if (rate !== null) { deckPlayer.scratchRate(rate); sc.a = a; sc.t = e.timeStamp; }
+          watchStill();
           return;
         }
         if (!nudgePos.current) return;

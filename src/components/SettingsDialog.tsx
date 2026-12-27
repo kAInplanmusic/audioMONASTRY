@@ -15,6 +15,7 @@ import { isWebMidiSupported, requestWebMidiAccess } from '../utils/midiAccess';
 import { CloudStatusBadge } from './CloudStatusBadge';
 import { AiStartModeBadge } from './AiStartModeBadge';
 import { MIDIControllerTerminal } from './MIDIControllerTerminal';
+import { connectMidiMappings } from '../hooks/useMappingApply';
 
 /**
  * SettingsDialog – Audio-I/O & Device-Auswahl
@@ -187,6 +188,7 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
       setMidiInputCount(info.inputs);
       setMidiOutputCount(info.outputs);
       setMidiError(null);
+      await connectMidiMappings();
     } catch (e) {
       setMidiError((e as Error).message);
     }
