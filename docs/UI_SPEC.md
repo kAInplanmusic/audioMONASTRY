@@ -155,9 +155,9 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 
 | Plugin-ID | Komponente | Haupt-Features | Engine-API |
 |---|---|---|---|
-| `effect` | `EffectRack.tsx` | 5 Effekt-Typen (Delay/Chorus/Phaser/Distortion/Bitcrusher), globales HQ-Reverb (4-Line FDN) am Master, FX-Lock | `setEffectParams` + `setOptionalReverb` |
+| `effect` | `EffectRack.tsx` | Eine Karte: fünf Charaktere (Slap/Delay/Chorus/Phaser/Wash) und die vier Parameter Wet, Feedback, Rate, Depth des Send-Effekts, FX-Lock | Session `effect.backendMain` → Backend-Main und Monitor (`EFFECT_SEND_PARAMS`) |
 | `eq` | `EqRack.tsx` → `EQPluginTerminal.tsx` | 12-Band-Para-EQ (einzige Bandquelle `shared/eqBands.ts`), Kanalmodus je Band S/M/Si/L/R (Stereo/Mid/Side/Links/Rechts, Standard Stereo, nur Halter; Settings `channels`, Rechnung `shared/eqMath.ts` auf allen Pfaden), A/B-Vergleich (trägt Typ, Steilheit und Kanalmodus), „Import“ fremder Kurven (JSON) mit Sicherheitsstart-Hinweis „Sicherheitsstart: −x dB, bitte bestätigen“ + „bestätigen“ (nur Halter), Settings live über `useLivePluginSettings` | `updateToneShiftEQ` (alle 12 Bänder, Nachricht `master-eq-bands`) |
-| `dsp` | `DspRack.tsx` | Gate, Filter, Saturator, Kompressor, Tilt-EQ, Limiter mit Modul-Tabs, LFO-Automation (vorbereitet) | `setDspParam` |
+| `dsp` | `DspRack.tsx` | Filter und Saturator je Quelle (Quellenwahl darüber); Kompressor und Limiter nur gespeichert, noch ohne Wirkung, so beschriftet | Session `dsp.backendMain` → Backend-Main und Monitor (`SourceDspStage`) |
 | `spatial` | `SpatialRack.tsx` | X/Y/Z-Pad pro Kanal, Stereo-Breite, Layouts (Kreis/Raster/Frei/Orbit), Pfad-Bewegung (sp.spd), Mini-Übersicht | Spatial-API (Worklet-seitig) |
 
 ### Mastergraph-Update (2026-10-25)

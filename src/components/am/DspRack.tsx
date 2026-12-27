@@ -1,27 +1,14 @@
 /**
- * dspMONK · Filter, Saturator, Kompressor, Limiter — nur was wirklich klingt
- * ========================================================================
- * Vorlage: docs/design/audioMONASTRY-design.html + V2_UI_VERKABELUNG.md
+ * dspMONK · Filter und Saturator (Main + PA), Kompressor und Limiter ohne Live-Weg
+ * ================================================================================
+ * Filter und Saturator sind die vier Parameter der Quellen-Stufe `SourceDspStage`
+ * (`src/core/dsp/sourceDsp.ts`): Backend-Main und Monitor lesen sie aus dem
+ * Session-Abschnitt `dsp.backendMain`. Der Schalter „Filter“ setzt `depth`
+ * (Bypass bei depth = 0 und drive = 0), „Saturator“ setzt `drive`.
+ * Welche Quellen sie bearbeiten, wählt `BackendMainProcessorControls` (`targets`).
  *
- * VERKABELUNG (korrigiert 2026-10-26). Der hörbare V2-Pfad kennt genau zwei
- * Stellschrauben-Gruppen, alles andere war Attrappe:
- *
- *   audioEngine.setDspParam({filterCutoff, resonance, depth, drive})
- *     → v2LiveSink.setMasterDsp()  (DspFilterNode: Lowpass + tanh-Sättiger)
- *   audioEngine.setMasterDynamics?(...)  → es gibt dafür keinen Setter;
- *     der Weg ist audioEngine.setMasteringParams({threshold, ratio, makeup, ceiling})
- *     → mirrorMastering → v2LiveSink.setMasterMastering()
- *
- * Deshalb gibt es hier nur noch vier Module:
- *   Filter     – cutoff/resonance, aktiviert über `depth` (Bypass bei depth=0 UND drive=0,
- *                siehe processingNodes.ts:346 – Cutoff allein ist wirkungslos!)
- *   Saturator  – drive (tanh-Sättiger, oversampled)
- *   Kompressor – threshold/ratio/makeup (setMasteringParams; KEIN attack/release/knee im V2-Pfad)
- *   Limiter    – ceiling + threshold/ratio (setMasteringParams)
- *
- * Entfernt (kein Gegenstück im V2-Pfad, als Live-Regler wären sie Attrappen):
- *   Gate (kein Gate-Knoten im Master-Pfad) · Tilt-EQ (liegt im masterMONK als
- *   12-Band-Klangbild) · Attack/Release/Knee des Kompressors.
+ * Kompressor und Limiter haben in dieser Stufe kein Gegenstück. Ihre Werte werden
+ * gespeichert, aber nicht gerechnet; das steht so an der Karte.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
@@ -40,6 +27,8 @@ interface DspState {
   /** Saturator */
   satOn: boolean;
   drive: number;
+  /** Filtertiefe bei eingeschaltetem Filter (`backendMain.depth`). */
+  depth: number;
   /** Kompressor */
   compOn: boolean;
   compThreshold: number;
@@ -67,7 +56,8 @@ const DEFAULTS: DspState = {
   cutoff: 20000,
   resonance: 0.5,
   satOn: false,
-  drive: 0,
+  drive: 0.3,
+  depth: 0.2,
   compOn: false,
   compThreshold: -18,
   compRatio: 3,
@@ -80,7 +70,12 @@ const DEFAULTS: DspState = {
 
 // H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen), damit
 // DSPTerminal (`dsp.terminal`) und DspRack sich nicht gegenseitig überschreiben.
-function restore(raw: Partial<DspState> | null = dspRackSettings(readPluginSettings('dsp')) as Partial<DspState> | null): DspState {
+// Filter und Saturator zeigen den Main-Abschnitt; ohne ihn ist die Stufe aus.
+function restore(full: Record<string, unknown> | null = readPluginSettings('dsp')): DspState {
+  const raw = dspRackSettings(full) as Partial<DspState> | null;
+  const main = (full?.backendMain ?? {}) as Record<string, unknown>;
+  const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+  const depth = num(main.depth, 0), drive = num(main.drive, 0);
   const ceiling = raw?.limCeiling;
   // The old 0.98 default was linear. A saved value in the dB control's
   // actual range remains valid, including 0 dB.
@@ -88,34 +83,47 @@ function restore(raw: Partial<DspState> | null = dspRackSettings(readPluginSetti
     && ceiling >= MIN_LIMITER_CEILING_DB && ceiling <= 0
     ? ceiling
     : DEFAULT_LIMITER_CEILING_DB;
-  return { ...DEFAULTS, ...raw, limCeiling };
+  return {
+    ...DEFAULTS, ...raw, limCeiling,
+    filterOn: depth > 0, depth: depth > 0 ? depth : DEFAULTS.depth,
+    cutoff: num(main.cutoff, num(raw?.cutoff, DEFAULTS.cutoff)),
+    resonance: num(main.resonance, num(raw?.resonance, DEFAULTS.resonance)),
+    satOn: drive > 0, drive: drive > 0 ? drive : (num(raw?.drive, 0) || DEFAULTS.drive),
+  };
 }
 
 /** dB-Wert (negativ) → linearer Pegel für den Limiter-Ceiling. */
 const dbToLin = (db: number) => Math.pow(10, db / 20);
 
-export const DspRack = React.memo(function DspRack() {
-  const [state, setState] = useState<DspState>(restore);
-  const [active, setActive] = useState<ModuleId>('filter');
+/** Lokaler Worklet-Weg ohne V2-Senke; im V2-Pfad ohne Wirkung (Quelle dort: `dsp.backendMain`). */
+function applyToEngine(s: DspState): void {
+  try {
+    audioEngine.setDspParam({
+      filterCutoff: s.cutoff,
+      resonance: s.resonance,
+      depth: s.filterOn ? s.depth : 0,
+      drive: s.satOn ? s.drive : 0,
+    });
+    audioEngine.setMasteringParams({
+      threshold: s.limOn ? s.limThreshold : (s.compOn ? s.compThreshold : 0),
+      ratio: s.limOn ? s.limRatio : (s.compOn ? s.compRatio : 1),
+      makeup: s.compOn ? s.compMakeup : 0,
+      ceiling: s.limOn ? dbToLin(s.limCeiling) : 1,
+    });
+  } catch { /* Engine noch nicht bereit – Stand bleibt */ }
+}
 
-  // Einziger Engine-Schreibpfad — aus dem Stand abgeleitet.
-  const applyToEngine = (s: DspState) => {
-    try {
-      audioEngine.setDspParam({
-        // Filter: Bypass bei depth=0 UND drive=0 → depth schaltet die Stufe.
-        filterCutoff: s.cutoff,
-        resonance: s.resonance,
-        depth: s.filterOn ? 0.2 : 0,
-        drive: s.satOn ? s.drive : 0,
-      });
-      audioEngine.setMasteringParams({
-        threshold: s.limOn ? s.limThreshold : (s.compOn ? s.compThreshold : 0),
-        ratio: s.limOn ? s.limRatio : (s.compOn ? s.compRatio : 1),
-        makeup: s.compOn ? s.compMakeup : 0,
-        ceiling: s.limOn ? dbToLin(s.limCeiling) : 1,
-      });
-    } catch { /* Engine noch nicht bereit – Stand bleibt */ }
-  };
+/** Filter/Saturator → `dsp.backendMain` (übrige Felder wie `targets` bleiben stehen). */
+function writeMain(s: DspState): void {
+  const saved = readPluginSettings<Record<string, unknown>>('dsp', { section: 'backendMain' }) ?? {};
+  writePluginSettings('dsp', {
+    ...saved, cutoff: s.cutoff, resonance: s.resonance, depth: s.filterOn ? s.depth : 0, drive: s.satOn ? s.drive : 0,
+  }, { section: 'backendMain' });
+}
+
+export const DspRack = React.memo(function DspRack() {
+  const [state, setState] = useState<DspState>(() => restore());
+  const [active, setActive] = useState<ModuleId>('filter');
 
   useEffect(() => {
     applyToEngine(state);
@@ -125,7 +133,7 @@ export const DspRack = React.memo(function DspRack() {
   // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<Record<string, unknown>>('dsp', (full) => {
-    const next = restore(dspRackSettings(full) as Partial<DspState> | null);
+    const next = restore(full);
     const json = JSON.stringify(next);
     if (json === appliedRef.current) return;
     appliedRef.current = json;
@@ -141,11 +149,10 @@ export const DspRack = React.memo(function DspRack() {
   }, [state]);
 
   const patch = (p: Partial<DspState>) => {
-    setState((prev) => {
-      const next = { ...prev, ...p };
-      applyToEngine(next);
-      return next;
-    });
+    const next = { ...state, ...p };
+    if ('filterOn' in p || 'cutoff' in p || 'resonance' in p || 'satOn' in p || 'drive' in p) writeMain(next);
+    applyToEngine(next);
+    setState(next);
   };
 
   return (
@@ -171,9 +178,6 @@ export const DspRack = React.memo(function DspRack() {
             );
           })}
         </div>
-        <p className="am-hint" style={{ marginTop: 8 }}>
-          Den Tilt-EQ findest du im masterMONK.
-        </p>
       </AmCard>
 
       {/* Parameter */}
@@ -191,7 +195,6 @@ export const DspRack = React.memo(function DspRack() {
                   {state.filterOn ? 'ON' : 'OFF'}
                 </AmToggle>
                 <AmLed on={state.filterOn} color={state.filterOn ? 'ok' : 'lock'} size="s" label="Filter" />
-                <span className="am-hint">Depth schaltet die Stufe (Bypass bei 0)</span>
               </div>
               <div className="am-knobs" style={{ marginTop: 10 }}>
                 <AmKnob size="s" value={state.cutoff} min={20} max={20000} def={20000} log unit="hz" label="Cutoff" title="Eckfrequenz des Tiefpasses" onChange={(v) => patch({ cutoff: v })} disabled={!state.filterOn} />
@@ -226,7 +229,7 @@ export const DspRack = React.memo(function DspRack() {
                 <AmKnob size="s" value={state.compMakeup} min={0} max={24} def={0} unit="db" label="Makeup" title="Makeup-Gain" onChange={(v) => patch({ compMakeup: v })} disabled={!state.compOn} />
               </div>
               <p className="am-hint" style={{ marginTop: 8 }}>
-                Attack, Release und Knee sind fest eingestellt.
+                Noch ohne Wirkung auf Main und Monitor; den Main begrenzt masterMONK.
               </p>
             </>
           )}
@@ -243,6 +246,9 @@ export const DspRack = React.memo(function DspRack() {
                 <AmKnob size="s" value={state.limRatio} min={1} max={40} def={20} unit="x" label="Ratio" title="Limiter-Ratio" onChange={(v) => patch({ limRatio: v })} disabled={!state.limOn} />
                 <AmKnob size="s" value={state.limCeiling} min={MIN_LIMITER_CEILING_DB} max={0} def={DEFAULT_LIMITER_CEILING_DB} unit="db" label="Ceiling" title="Ausgangs-Obergrenze" onChange={(v) => patch({ limCeiling: v })} disabled={!state.limOn} />
               </div>
+              <p className="am-hint" style={{ marginTop: 8 }}>
+                Noch ohne Wirkung auf Main und Monitor; den Main begrenzt masterMONK.
+              </p>
             </>
           )}
         </div>
