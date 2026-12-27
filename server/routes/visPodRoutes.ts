@@ -19,6 +19,8 @@ export interface VisPodRoutesDeps {
   bridge: VisPodBridge;
   tokenFromRequest: (req: express.Request) => string;
   safeTokenEqual: (a: string, b: string) => boolean;
+  /** Login im Browser: die /api-Auth hat die Signatur der Session bereits geprüft. */
+  hasSignedSession?: (req: express.Request) => boolean;
   studioAccessToken: string;
   studioAuthOpen: boolean;
   /** Aktueller mixerMONK-Halter laut serverautoritativem Lock (null = frei). */
@@ -64,7 +66,7 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
   const authed = (req: express.Request, res: express.Response): boolean => {
     if (deps.studioAuthOpen) return true;
     const token = deps.tokenFromRequest(req);
-    if (!token || !deps.safeTokenEqual(token, deps.studioAccessToken)) {
+    if (!token || !(deps.safeTokenEqual(token, deps.studioAccessToken) || deps.hasSignedSession?.(req))) {
       res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
       return false;
     }

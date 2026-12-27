@@ -493,6 +493,9 @@ app.use('/api', (req, res, next) => {
 // AUSSERHALB von `/api` per Einmal-Ticket (`POST /api/visual/mjpeg-ticket`).
 // Sie öffnete die Routenlogik trotzdem für Unauthentifizierte (Ticket-Orakel).
 // Der Nachweis steht in tests/securityAuthz.test.ts.
+/** Anfragen mit geprüfter Session-Signatur; Routen mit eigener Zugangsprüfung lassen sie wie den Master-Token zu. */
+const signedSessionRequests = new WeakSet<object>();
+
 app.use('/api', async (req, res, next) => {
   if (req.path === '/health') return next();
   // VISION-Artefakte: das sind die vom Server selbst erzeugten Bilder/Clips/
@@ -545,6 +548,7 @@ app.use('/api', async (req, res, next) => {
   // Master-Token oben bleibt gültig (Skripte/CI/API-Clients/alte Cookies).
   // Ohne SESSION_SECRET auf dem Server ist diese Prüfung fail-closed.
   if (token && looksLikeStudioSession(token) && (await verifyStudioSession(token, STUDIO_SESSION_SECRET))) {
+    signedSessionRequests.add(req);
     return next();
   }
   res.status(401).json({ error: 'unauthorized', code: 'STUDIO_TOKEN_REQUIRED' });
@@ -936,6 +940,7 @@ registerVisualRoutes(app, {
   hub: visualFrameHub,
   tokenFromRequest: studioTokenFromRequest,
   safeTokenEqual,
+  hasSignedSession: (req) => signedSessionRequests.has(req),
   studioAccessToken: STUDIO_ACCESS_TOKEN,
   studioAuthOpen,
   podActive: () => visPodBridge.isActive(),
@@ -954,6 +959,7 @@ registerVisPodRoutes(app, {
   saveControls: (controls, userId) => { sessionRuntime.session.storeSet(VIS_POD_CONTROLS_STORE_KEY, JSON.stringify(controls), userId); },
   tokenFromRequest: studioTokenFromRequest,
   safeTokenEqual,
+  hasSignedSession: (req) => signedSessionRequests.has(req),
   studioAccessToken: STUDIO_ACCESS_TOKEN,
   studioAuthOpen,
 });

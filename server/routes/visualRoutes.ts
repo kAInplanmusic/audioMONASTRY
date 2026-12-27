@@ -45,6 +45,8 @@ export interface VisualRoutesDeps {
   /** Regulaere Token-Sicht (Header/Cookie) wie bei allen anderen /api-Routen. */
   tokenFromRequest: (req: express.Request) => string;
   safeTokenEqual: (a: string, b: string) => boolean;
+  /** Login im Browser: die /api-Auth hat die Signatur der Session bereits geprüft. */
+  hasSignedSession?: (req: express.Request) => boolean;
   /** Erwarteter Studio-Token; leer = keine Pruefung (Dev/Test). */
   studioAccessToken: string;
   studioAuthOpen: boolean;
@@ -73,6 +75,11 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
   const firstFrameTimeoutMs = Math.max(1_000, Number(deps.firstFrameTimeoutMs ?? 15_000));
   const tickets = deps.tickets ?? new MjpegTicketStore();
 
+  const authorized = (req: express.Request): boolean => {
+    const token = tokenFromRequest(req);
+    return Boolean(token) && (safeTokenEqual(token, studioAccessToken) || deps.hasSignedSession?.(req) === true);
+  };
+
   /** Bindungs-Subject: gemeldete Session, sonst Client-IP. */
   const subjectOf = (req: express.Request, sessionId?: string) => ({
     sessionId: sessionId ?? headerValue(req, SESSION_IDENTITY_HEADER),
@@ -85,8 +92,7 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
     express.raw({ type: ['image/jpeg', 'image/webp', 'application/octet-stream'], limit: MAX_FRAME_BYTES + 4096 }),
     (req, res) => {
       if (!studioAuthOpen) {
-        const token = tokenFromRequest(req);
-        if (!token || !safeTokenEqual(token, studioAccessToken)) {
+        if (!authorized(req)) {
           return res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
         }
       }
@@ -111,8 +117,7 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
   // --- Status (Studio entscheidet damit, ob es ueberhaupt Frames enkodiert).
   app.get('/api/visual/status', (req, res) => {
     if (!studioAuthOpen) {
-      const token = tokenFromRequest(req);
-      if (!token || !safeTokenEqual(token, studioAccessToken)) {
+      if (!authorized(req)) {
         return res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
       }
     }
@@ -217,8 +222,7 @@ export function registerVisualRoutes(app: express.Express, deps: VisualRoutesDep
       if (queryValue(req, 'ticket')) {
         if (!checkTicket(req, res)) return;
       } else {
-        const headerToken = tokenFromRequest(req);
-        if (!headerToken || !safeTokenEqual(headerToken, studioAccessToken)) {
+        if (!authorized(req)) {
           return res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
         }
       }
