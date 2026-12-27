@@ -261,4 +261,20 @@ describe('DeckPlayer-Transport über die V2-Stimme', () => {
     d.beatJump(16, 120);
     expect(d.getPosition()).toBeCloseTo(17, 6);
   });
+
+  it.each([
+    ['läuft', 300, true], ['läuft, Loop bis zum Titelende', 40, true],
+    ['Pause', 300, false], ['Pause, Loop bis zum Titelende', 40, false],
+  ] as const)('Beat Jump über das Loop-Ende zählt im Loop weiter (%s)', (_n, duration, playing) => {
+    const { d, v } = makeDeck(duration);
+    d.seek(39.9);
+    d.restoreLoop({ start: 30, end: 40, enabled: true });
+    if (playing) d.play();
+    d.beatJump(1, 120); // 40,4 s → 30,4 s
+    expect(d.getPosition()).toBeCloseTo(30.4, 6);
+    if (!playing) d.play(); // vorher bei Pause am Titelende: Start bei 0 s
+    expect(v.offset).toBeCloseTo(30.4, 6);
+    advance(0.5);
+    expect(d.getPosition()).toBeCloseTo(30.9, 6);
+  });
 });

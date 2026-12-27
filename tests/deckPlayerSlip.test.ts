@@ -125,4 +125,71 @@ describe('DeckPlayer Slip-Mode (G3)', () => {
     advance(5);
     expect(d.getSlipPosition()).toBeCloseTo(1, 6);
   });
+
+  it('Hot Cue in laufender Slip-Loop: der Cue klingt, Loslassen setzt die Loop an ihrer Stelle fort', () => {
+    const { d, v } = makeDeck();
+    d.setSlipMode(true);
+    d.seek(10);
+    d.play();
+    d.restoreLoop({ start: 10, end: 12, enabled: true });
+    advance(1); // 11 s
+    d.hotCueHold(30);
+    expect(v.offset).toBe(30);
+    expect(v.loop).toBeNull(); // sonst wickelt die Stimme 30 s in die Loop
+    advance(2.5);
+    expect(d.getPosition()).toBeCloseTo(32.5, 6);
+    d.hotCueRelease();
+    expect(v.offset).toBeCloseTo(11.5, 6); // 13,5 s in der Loop 10–12 s
+    expect(v.loop).toEqual({ start: 10, end: 12 });
+    expect(d.getPosition()).toBeCloseTo(11.5, 6);
+    d.restoreLoop({ start: 10, end: 12, enabled: false }); // Exit: weiter am Schatten
+    expect(d.getPosition()).toBeCloseTo(13.5, 6);
+    expect(d.getSlipPosition()).toBeNull();
+  });
+
+  it('Loop während des Haltens verlassen: Loslassen springt an die Schattenposition', () => {
+    const { d, v } = makeDeck();
+    d.setSlipMode(true);
+    d.seek(10);
+    d.play();
+    d.restoreLoop({ start: 10, end: 12, enabled: true });
+    advance(1);
+    d.hotCueHold(30);
+    advance(2.5);
+    d.restoreLoop({ start: 10, end: 12, enabled: false });
+    expect(d.getPosition()).toBeCloseTo(32.5, 6);
+    d.hotCueRelease();
+    expect(v.offset).toBeCloseTo(13.5, 6);
+    expect(v.loop).toBeNull();
+  });
+
+  it('Scratch in laufender Slip-Loop: Loslassen setzt die Loop an ihrer Stelle fort', () => {
+    const { d, v } = makeDeck();
+    d.setSlipMode(true);
+    d.seek(10);
+    d.play();
+    d.restoreLoop({ start: 10, end: 12, enabled: true });
+    advance(1);
+    d.scratchStart();
+    d.scratchRate(0.25);
+    advance(0.5);
+    d.scratchEnd();
+    expect(v.offset).toBeCloseTo(11.5, 6);
+    expect(d.getPosition()).toBeCloseTo(11.5, 6);
+  });
+
+  it('Slip aus, während ein Cue gehalten wird: die ausgesetzte Loop gilt wieder', () => {
+    const { d, v } = makeDeck();
+    d.setSlipMode(true);
+    d.seek(10);
+    d.play();
+    d.restoreLoop({ start: 10, end: 12, enabled: true });
+    d.hotCueHold(5);
+    advance(1);
+    expect(v.loop).toBeNull();
+    d.setSlipMode(false);
+    expect(v.loop).toEqual({ start: 10, end: 12 });
+    advance(6.5); // 12,5 s → 10,5 s
+    expect(d.getPosition()).toBeCloseTo(10.5, 6);
+  });
 });
