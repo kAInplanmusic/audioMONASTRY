@@ -44,3 +44,15 @@ test('Fähigkeits-Hinweis passt zur Engine', async ({ page, browserName }) => {
     await expect(notice).toContainText('Kein WebMIDI in diesem Browser – MIDI-Controller nicht nutzbar; Chrome/Edge verwenden');
   }
 });
+
+test('Internet Explorer bekommt einen Hinweis statt einer leeren Seite', async ({ browser }) => {
+  const context = await browser.newContext({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko' });
+  try {
+    const page = await context.newPage();
+    await page.goto('/');
+    await expect(page.getByText('Internet Explorer wird nicht unterstützt')).toBeVisible();
+    await expect(page.locator('script, form')).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});

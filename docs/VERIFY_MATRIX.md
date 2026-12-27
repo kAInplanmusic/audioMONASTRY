@@ -126,7 +126,9 @@ crossOriginIsolated, WebMIDI, Ausgabegerätewahl `setSinkId`, OffscreenCanvas).
 | Auswahl | `E2E_BROWSERS=chromium,webkit npx playwright test tests/e2e/browserMatrix.spec.ts` |
 | Vorinstallierter Chromium mit abweichender Build-Nummer | zusätzlich `E2E_CHROMIUM_PATH=/pfad/zu/chrome-headless-shell` |
 
-Automatisch läuft die Matrix nirgends (wie die übrigen E2E-Specs).
+Automatisch laufen Firefox und WebKit nachts im Job `browser-matrix` (`nightly.yml`), nicht blockierend
+(`continue-on-error`): ein roter Lauf ist im Job sichtbar, stoppt aber nichts. Internet Explorer bekommt vom
+Server statt der Anmeldung einen Hinweis (`server/studioLogin.ts`, nach User-Agent).
 
 Cross-Origin-Isolation: `server/crossOriginIsolation.ts` setzt COOP `same-origin`, COEP `credentialless`
 (Default; `COEP_MODE=require-corp` für die strenge Variante) und CORP `same-origin` auf jede Antwort.
