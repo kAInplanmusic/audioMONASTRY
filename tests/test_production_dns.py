@@ -48,8 +48,10 @@ class ProductionDnsTests(unittest.TestCase):
 
     def test_prune_deletes_only_records_on_addresses_we_no_longer_own(self):
         values = {'@': '91.0.0.1', 'www': '91.0.0.1', 'sfu': '91.0.0.2', 'master': '91.0.0.3'}
-        state = {'servers': {'servers': [{'public_net': {'ipv4': {'ip': '91.0.0.2'}}}, {'public_net': {'ipv4': None}}]},
-                 'primary_ips': {'primary_ips': []}, 'floating_ips': {'floating_ips': [{'ip': '91.0.0.3'}]}}
+        state = {'servers': {'servers': [{'id': 1, 'public_net': {'ipv4': {'ip': '91.0.0.2'}}}, {'id': 2, 'public_net': {'ipv4': None}}]},
+                 'primary_ips': {'primary_ips': [
+                     {'ip': '91.0.0.1', 'auto_delete': True, 'assignee_id': 99}]},  # Server 99 ist eben geloescht
+                 'floating_ips': {'floating_ips': [{'ip': '91.0.0.3'}]}}
         deleted = []
 
         def request(_token, path, method='GET', body=None):
@@ -63,6 +65,8 @@ class ProductionDnsTests(unittest.TestCase):
             self.assertEqual(dns.prune('t'), ['@', 'www'])
             self.assertEqual(deleted, ['zones/audiomonastry.de/rrsets/@/A', 'zones/audiomonastry.de/rrsets/www/A'])
             deleted.clear()
+            state['primary_ips']['primary_ips'][0]['auto_delete'] = False  # ausdruecklich behalten: gehoert uns weiter
+            self.assertEqual(dns.prune('t'), [])
             state['primary_ips'] = {'error': {}}                       # unklarer Bestand: nichts loeschen
             with self.assertRaises(KeyError):
                 dns.prune('t')

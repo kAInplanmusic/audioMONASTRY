@@ -69,9 +69,14 @@ def zone_records(token):
 
 def owned_addresses(token):
     """Alle IPv4 des Projekts. Fehlt eine Liste, KeyError: dann wird nichts geloescht."""
-    found = {s['public_net']['ipv4']['ip'] for s in request(token, 'servers?per_page=50')['servers'] if s['public_net'].get('ipv4')}
-    for kind in ('primary_ips', 'floating_ips'):
-        found |= {item['ip'] for item in request(token, kind + '?per_page=50')[kind]}
+    servers = request(token, 'servers?per_page=50')['servers']
+    found = {s['public_net']['ipv4']['ip'] for s in servers if s['public_net'].get('ipv4')}
+    found |= {item['ip'] for item in request(token, 'floating_ips?per_page=50')['floating_ips']}
+    # Nach dem Loeschen eines Servers steht seine Adresse (auto_delete) noch kurz in der Liste, obwohl sie
+    # gerade verfaellt (gemessen 2026-12-27). Nur ausdruecklich behaltene Adressen zaehlen ohne Server.
+    live = {s['id'] for s in servers}
+    found |= {item['ip'] for item in request(token, 'primary_ips?per_page=50')['primary_ips']
+              if not item.get('auto_delete') or item.get('assignee_id') in live}
     return found
 
 
