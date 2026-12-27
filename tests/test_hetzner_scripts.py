@@ -5195,7 +5195,9 @@ class FleetFirewallLebenszyklusTest(unittest.TestCase):
             FAKE_CURL_LOG=str(log),
             FAKE_FIREWALLS_JSON=FAKE_FIREWALLS_JSON,
             FAKE_SERVER_VORHANDEN="1" if server_vorhanden else "0",
-            DELETE_FLEET_ENV_FILE=str(env_file), **extra,
+            DELETE_FLEET_ENV_FILE=str(env_file),
+            HCLOUD_API_BASE="http://127.0.0.1:9",  # wire-dns.py --prune darf nie das echte DNS erreichen
+            **extra,
         )
         result = subprocess.run(
             [self.bash, str(DELETE_FLEET), *args],

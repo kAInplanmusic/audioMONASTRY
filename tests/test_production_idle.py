@@ -16,6 +16,12 @@ teardown=load('production_teardown','scripts/fleet-teardown.py')
 
 
 class IdlePolicyTests(unittest.TestCase):
+    def setUp(self):
+        # Nie das echte Hetzner-Konto: main() loescht am Ende die DNS-Eintraege der abgegebenen Adressen.
+        patcher=patch.object(teardown,'hcloud',return_value=(204,{}))
+        self.api=patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_snapshot_cannot_restore_an_expired_grace_from_another_boot(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(idle,'STATE_FILE',Path(directory)/'state.json'):
             idle.STATE_FILE.write_text(json.dumps({'last_contact':1,'boot_id':'previous-boot'}))
@@ -96,6 +102,8 @@ class IdlePolicyTests(unittest.TestCase):
             self.assertEqual(0,teardown.main())
         self.assertEqual('audiomonastry-edge-1',delete.call_args_list[-1].args[2])
         self.assertEqual(4,delete.call_count)
+        self.assertEqual([c.args[1:] for c in self.api.call_args_list],
+            [('DELETE',f'/zones/audiomonastry.de/rrsets/{n}/A') for n in ('@','www','sfu','master')])
 
 
 if __name__=='__main__':unittest.main()

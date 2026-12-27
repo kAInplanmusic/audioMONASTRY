@@ -38,6 +38,7 @@ function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app =
     }
     if (url.host === 'audiomonastry.de') { calls.push('probe'); return app(); }
     if (url.pathname === '/v1/servers' && method === 'GET') return Response.json(hetznerStatus === 200 ? { servers: servers.map((s, id) => ({ id, ...s })) } : { error: {} }, { status: hetznerStatus });
+    if (method === 'DELETE' && url.pathname.includes('/rrsets/')) { calls.push(`dns ${url.pathname.split('/').at(-2)}`); return Response.json({}); }
     if (url.pathname.endsWith('/create_image')) { calls.push('snapshot'); return Response.json({ action: { id: 1 }, image: { id: 1 } }); }
     if (url.pathname.startsWith('/v1/actions/')) return Response.json({ action: { status: 'success' } });
     if (method === 'DELETE' && url.pathname.startsWith('/v1/servers/')) { calls.push('server-delete'); if (rented && !live.includes(rented)) live = [...live, rented]; return Response.json({}); }
@@ -81,6 +82,7 @@ describe('GPU-Wächter im Portal-Cron', () => {
     expect(w.live()).toEqual(FOREIGN);
     await w.run(T0 + 5 * MIN);
     expect(w.calls.filter((c) => c === 'server-delete')).toHaveLength(2);
+    expect(w.calls.slice(-4)).toEqual(['dns @', 'dns www', 'dns sfu', 'dns master']); // Adressen sind abgegeben
   });
 
   it('löscht die Server auch dann, wenn eine GPU klemmt, und meldet das', async () => {

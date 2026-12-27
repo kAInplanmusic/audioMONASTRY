@@ -17,7 +17,7 @@ DOMAIN = 'audiomonastry.de'
 # RRSet-Name (Hetzner: '@' ist der Apex) -> Rolle des Knotens
 HOSTS = {'@': 'app', 'www': 'app', 'sfu': 'sfu', 'master': 'media'}
 TTL = 300
-API = 'https://api.hetzner.cloud/v1/'
+API = os.environ.get('HCLOUD_API_BASE', 'https://api.hetzner.cloud/v1').rstrip('/') + '/'
 
 
 def request(token, path, method='GET', body=None):
@@ -67,15 +67,41 @@ def zone_records(token):
     return records
 
 
+def owned_addresses(token):
+    """Alle IPv4 des Projekts. Fehlt eine Liste, KeyError: dann wird nichts geloescht."""
+    found = {s['public_net']['ipv4']['ip'] for s in request(token, 'servers?per_page=50')['servers'] if s['public_net'].get('ipv4')}
+    for kind in ('primary_ips', 'floating_ips'):
+        found |= {item['ip'] for item in request(token, kind + '?per_page=50')[kind]}
+    return found
+
+
+def prune(token):
+    """A-Records der festen Hosts loeschen, die auf abgegebene Adressen zeigen.
+
+    Wer die Adresse als Naechster bekommt, koennte sonst ein gueltiges Zertifikat fuer die Domain holen
+    und Logins abgreifen. `--apply` legt die Records beim naechsten Flottenstart neu an.
+    """
+    owned = owned_addresses(token)
+    stale = [r['name'] for r in zone_records(token)
+             if r['type'] == 'A' and not {row['value'] for row in r['records']} & owned]
+    for name in stale:
+        request(token, f"zones/{DOMAIN}/rrsets/{urllib.parse.quote(name, safe='@')}/A", 'DELETE')
+    return stale
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
+    parser.add_argument('--prune', action='store_true', help='nur Records auf abgegebene Adressen loeschen')
     args = parser.parse_args()
     token = os.environ.get('HETZNER_PRODUCTION_TOKEN') or os.environ.get('HCLOUD_TOKEN')
     if not token:
         raise RuntimeError('HETZNER_PRODUCTION_TOKEN_MISSING')
     if not request(token, 'zones/' + DOMAIN):
         raise RuntimeError('PRODUCTION_ZONE_MISSING')
+    if args.prune:
+        print('DNS: verwaiste A-Records geloescht: ' + (', '.join(prune(token)) or 'keine'))
+        return
     servers = request(token, 'servers?per_page=50')['servers']
     changes = plan(servers, zone_records(token))
     report = {'applied':args.apply, 'zone':DOMAIN, 'provider':'hetzner-cloud-dns',

@@ -199,6 +199,10 @@ done
 
 [[ "$PURGE_EXTRAS" == "1" ]] && purge_extras
 
+# Records auf abgegebene Adressen waeren fuer den naechsten Besitzer der Adresse ein Zertifikat wert.
+HCLOUD_TOKEN="$HCLOUD_TOKEN" python3 scripts/production/wire-dns.py --prune 2>/dev/null \
+  || echo "⚠ DNS: verwaiste A-Records konnten nicht geloescht werden (python3 scripts/production/wire-dns.py --prune)."
+
 echo
 echo "== Verbleibende Server =="
 api GET "/servers" \

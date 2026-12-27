@@ -296,6 +296,9 @@ def main() -> int:
     # Verifizieren: wirklich 0?
     left_servers = get_servers(token)
     left_pods = pods_running_count()
+    if not left_servers:  # sonst gehoerte die Domain dem naechsten Besitzer der Adressen; wire-dns.py --apply legt neu an
+        for name in ('@', 'www', 'sfu', 'master'):
+            hcloud(token, 'DELETE', f'/zones/audiomonastry.de/rrsets/{name}/A')
     log("")
     log("=== VERIFIKATION ===")
     log(f"  Hetzner-Server laufend: {len(left_servers)}")

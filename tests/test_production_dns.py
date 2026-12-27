@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import unittest
+import unittest.mock
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('dns_wire', ROOT/'scripts/production/wire-dns.py')
@@ -44,6 +45,28 @@ class ProductionDnsTests(unittest.TestCase):
         self.assertEqual(rows['@']['after']['values'], ['5.9.9.9'])
         self.assertEqual(rows['www']['after']['values'], ['5.9.9.9'])
         self.assertEqual(rows['sfu']['role'], 'sfu')
+
+    def test_prune_deletes_only_records_on_addresses_we_no_longer_own(self):
+        values = {'@': '91.0.0.1', 'www': '91.0.0.1', 'sfu': '91.0.0.2', 'master': '91.0.0.3'}
+        state = {'servers': {'servers': [{'public_net': {'ipv4': {'ip': '91.0.0.2'}}}, {'public_net': {'ipv4': None}}]},
+                 'primary_ips': {'primary_ips': []}, 'floating_ips': {'floating_ips': [{'ip': '91.0.0.3'}]}}
+        deleted = []
+
+        def request(_token, path, method='GET', body=None):
+            if method == 'DELETE':
+                return deleted.append(path)
+            if path.startswith('zones/'):
+                name, rtype = path.split('/')[-2:]
+                return {'rrset': {'name': name, 'type': 'A', 'records': [{'value': values[name]}]}} if rtype == 'A' else None
+            return state[path.split('?')[0]]
+        with unittest.mock.patch.object(dns, 'request', request):
+            self.assertEqual(dns.prune('t'), ['@', 'www'])
+            self.assertEqual(deleted, ['zones/audiomonastry.de/rrsets/@/A', 'zones/audiomonastry.de/rrsets/www/A'])
+            deleted.clear()
+            state['primary_ips'] = {'error': {}}                       # unklarer Bestand: nichts loeschen
+            with self.assertRaises(KeyError):
+                dns.prune('t')
+            self.assertEqual(deleted, [])
 
     def test_conflicting_record_and_unowned_node_block_before_writes(self):
         with self.assertRaisesRegex(RuntimeError,'CONFLICTING_DNS_RECORDS'):

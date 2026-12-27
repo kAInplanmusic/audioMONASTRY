@@ -1957,6 +1957,11 @@ async function stopFleet(env) {
       await hzDelete(env, `/floating_ips/${fip.id}`);
       fipDeleted.push(fip.name ?? fip.ip);
     }
+    // Die Adressen gehören jetzt niemandem: der nächste Besitzer könnte sonst ein Zertifikat für die
+    // Domain holen. wire-dns.py legt die Records beim nächsten Flottenstart neu an.
+    if (deleted.length > 0) {
+      for (const name of ['@', 'www', 'sfu', 'master']) await hzDelete(env, `/zones/${env.APP_DOMAIN || 'audiomonastry.de'}/rrsets/${name}/A`);
+    }
   }
 
   // 4. Retention wie im CLI-Pfad: letzten SNAPSHOT_RETENTION je Rolle behalten.
