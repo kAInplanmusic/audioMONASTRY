@@ -391,9 +391,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // Scheitern – der Knoten lieferte danach Stille und es kamen keine
     // Nachrichten an. Die Messung meldet sich deshalb im ersten process()-Block
     // (recordCpu sendet den ersten Bericht sofort).
-    const handleMessage = (e: MessageEvent<V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }>) => {
+    const handleMessage = (e: MessageEvent<V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring' | 'stem-capture-chunk'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }>) => {
       if (e.data?.type === 'backend-source-ring') { this.backendSourceRing = new BackendMainSourceRing(e.data.buffer); return; }
       if (e.data?.type === 'stem-capture-ring') { this.stemCaptureRing = new StemCaptureRing(e.data.buffer); return; }
+      if (e.data?.type === 'stem-capture-chunk') { this.stemCaptureRing?.addChunk(e.data.buffer); return; }
       if (e.data?.type === 'stem-capture-stop') { this.stemCaptureRing = null; return; }
       const msg = e.data;
       if (!msg || typeof msg.type !== 'string') return;
@@ -1036,7 +1037,6 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       // TODO J5: alle Kanäle desselben Quantums an denselben Offset (sampleguenau).
       const at = stemRing.beginBlock(currentFrame, length);
       if (at >= 0) {
-        // Ring enthält nur die beim Scharfschalten aktiven Kanäle (Zuordnung im Ringkopf).
         for (let c = 0; c < stemRing.channelCount; c++) {
           const src = V2_CHANNELS[stemRing.sourceIndexOf(c)];
           stemRing.writeChannel(c, at, src ? this.engine.studio.pans.get(src)?.outputs[0].buffer : null, length);

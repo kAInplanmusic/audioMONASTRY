@@ -42,7 +42,7 @@ import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
 import type {SpatialVec2} from '../../spatial/v2/model';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
-import { StemCaptureRing, stemArmChannels, type StemCaptureData } from '../../capture/stemCaptureRing';
+import { StemCaptureRing, type StemCaptureData } from '../../capture/stemCaptureRing';
 import { CONTROL_OP, ControlRing, sharedMemoryAvailable, type ControlOp } from '../live/controlRing';
 import { METER_LAYOUT, isMainUnderrun, isSharedBuffer } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
@@ -126,6 +126,8 @@ function monitorPlanKey(plan: MonitorRoutingPlan): string {
   return `${plan.source}|${plan.mon}|${plan.soloTrack ?? ''}|${plan.mainMonitorGain}|${plan.cueGain}|${cueKey}|${hp}`;
 }
 
+/** TODO J5: freier Blockvorrat des Stem-Abgriffs (Sekunden je Kanal, alle acht gleichzeitig) – deckt Aussetzer des Main-Threads. */
+const STEM_POOL_RESERVE_SECONDS = 4;
 const V2_SINK_PROCESSOR_NAME = 'v2-sink-processor';
 const V2_SINK_WORKLET_URL = '/worklets/v2SinkProcessor.js';
 
@@ -200,29 +202,43 @@ export class V2LiveSink {
     return () => { clearInterval(timer); ring.enable(channel, false); };
   }
   /**
-   * TODO J5: kanalgetrennten Stem-Abgriff scharfschalten. Der Ring wird HIER
-   * (Main-Thread) vorab mit fester Kapazität angelegt; das Worklet schreibt
-   * nur, solange er scharf ist. `null` ohne aktiven Sink/SharedArrayBuffer.
+   * TODO J5: kanalgetrennten Stem-Abgriff aller acht Kanäle scharfschalten.
+   * Der Ring startet mit einer Reserve für alle Kanäle; weitere Poolstücke
+   * legt der Main-Thread nach, solange aufgenommen wird (Speicher folgt den
+   * klingenden Kanälen). `null` ohne aktiven Sink/SharedArrayBuffer.
    */
-  armStemCapture(seconds: number, activeChannels?: readonly number[]): StemCaptureRing | null {
+  armStemCapture(seconds: number): StemCaptureRing | null {
     if (!this.node || !this.context || !sharedMemoryAvailable()) return null;
-    const capacity = Math.ceil(Math.max(1, seconds) * this.context.sampleRate);
-    // Nur beim Scharfschalten aktive Kanäle bekommen Speicher; ohne Angabe alle acht.
-    const active = stemArmChannels(activeChannels, V2_CHANNELS.length);
-    const ring = StemCaptureRing.create(active.length, capacity, active);
+    const rate = this.context.sampleRate;
+    const reserveBlocks = V2_CHANNELS.length * STEM_POOL_RESERVE_SECONDS;
+    const ring = StemCaptureRing.create(V2_CHANNELS.length, Math.ceil(Math.max(1, seconds) * rate), null, {
+      blockFrames: Math.ceil(rate / 128) * 128, reserveBlocks, growBlocks: V2_CHANNELS.length,
+    });
     if (!this.post({ type: 'stem-capture-ring', buffer: ring.buffer })) return null;
+    this.endStemCapture();
     this.stemCaptureRing = ring;
+    this.stemPoolTimer = setInterval(() => {
+      for (let chunk = ring.growPool(reserveBlocks); chunk; chunk = ring.growPool(reserveBlocks)) {
+        this.post({ type: 'stem-capture-chunk', buffer: chunk });
+      }
+    }, 250);
     return ring;
   }
   /** TODO J5: Abgriff beenden; liefert die ausgerichteten Kanäle (oder null). */
   stopStemCapture(): StemCaptureData | null {
     const ring = this.stemCaptureRing;
     if (!ring) return null;
-    this.stemCaptureRing = null;
-    ring.stop();
+    this.endStemCapture();
     this.post({ type: 'stem-capture-stop' });
     return ring.read();
   }
+  private endStemCapture(): void {
+    this.stemCaptureRing?.stop();
+    this.stemCaptureRing = null;
+    if (this.stemPoolTimer !== null) clearInterval(this.stemPoolTimer);
+    this.stemPoolTimer = null;
+  }
+  private stemPoolTimer: ReturnType<typeof setInterval> | null = null;
   get stemCaptureArmed(): boolean { return this.stemCaptureRing !== null; }
   private stemCaptureRing: StemCaptureRing | null = null;
   private context: AudioContext | null = null;
@@ -646,8 +662,7 @@ export class V2LiveSink {
     }
     this.node = null;
     this.backendSourceRing = null;
-    this.stemCaptureRing?.stop();
-    this.stemCaptureRing = null;
+    this.endStemCapture();
     this.context = null;
     this.ring = null;
     // AUDIO-2026-11-06-002: der Prozessor (und seine Epoch-Zaehlung) ist weg.
@@ -1716,7 +1731,7 @@ export class V2LiveSink {
    * ArrayBuffer, die übertragen statt geklont werden – nur für große, danach
    * im Main-Thread nicht mehr benötigte Daten.
    */
-  private post(message: V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }, transfer?: Transferable[]): boolean {
+  private post(message: V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring' | 'stem-capture-chunk'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }, transfer?: Transferable[]): boolean {
     if (!this.node || typeof this.node.port?.postMessage !== 'function') return false;
     try {
       if (transfer && transfer.length > 0) this.node.port.postMessage(message, transfer);

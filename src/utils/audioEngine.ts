@@ -2846,23 +2846,8 @@ class AudioEngine {
 
   /** TODO J3: Capture-Ring lesen (letzte `seconds`), null ohne Abgriff. */
   /** TODO J5: kanalgetrennten Stem-Abgriff der acht V2-Quellen scharfschalten. */
-  public armStemCapture(seconds: number, activeChannels?: readonly number[]): boolean {
-    return this.v2LiveSink.armStemCapture(seconds, activeChannels ?? this.stemActiveChannels()) !== null;
-  }
-
-  /**
-   * TODO J5: V2-Kanäle (Index 0 = channel1), die beim Scharfschalten aktiv
-   * sind: geladenes Sample oder Eingaben in den letzten Takten. Leer → der
-   * Ring nimmt alle acht (siehe `stemArmChannels`).
-   */
-  public stemActiveChannels(): number[] {
-    const out: number[] = [];
-    const recent = new Set(this.captureLog.snapshot(this.ctx?.currentTime ?? 0, this.getBpm(), 4).map((e) => e.track));
-    for (let i = 0; i < 8; i++) {
-      const track = `channel${i + 1}` as TrackType;
-      if (this.isTrackLoaded(track) || recent.has(track)) out.push(i);
-    }
-    return out;
+  public armStemCapture(seconds: number): boolean {
+    return this.v2LiveSink.armStemCapture(seconds) !== null;
   }
 
   /**
