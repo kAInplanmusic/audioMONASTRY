@@ -71,6 +71,12 @@ class VastPlanTests(unittest.TestCase):
         for offer in [self.offer(search={'totalHour': 2}), self.offer(gpu_name='Tesla V100')]:
             self.assertIsNone(vast.candidate(offer, self.roles['brain'], self.fleet, self.models))
 
+    def test_offer_without_a_valid_price_is_never_rented(self):
+        for price in (None, 0, -1, float('nan'), float('inf')):
+            offer = self.offer(search={'totalHour': price}, dph_total=price)
+            self.assertIsNone(vast.candidate(offer, self.roles['brain'], self.fleet, self.models), price)
+        self.assertIsNone(vast.candidate(self.offer(search={}, dph_total=None), self.roles['brain'], self.fleet, self.models))
+
     def test_vis_does_not_use_sm120_with_original_image(self):
         self.assertIsNone(vast.candidate(self.offer(gpu_name='RTX 5090', gpu_ram=32 * 1024),
                                          self.roles['vis'], self.fleet, self.models))

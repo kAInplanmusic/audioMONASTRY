@@ -155,8 +155,8 @@ export function createDefaultMcpRuntime(deps: {
   // FLEET-P1-008 (offen): moss-soundeffect-v2.0 erst, wenn sein Handler existiert -
   // solange laeuft der Task ueber den Stable-Audio-Handler (siehe voiceRoutes.ts).
   runtime.register({ name: 'audio.generate', category: 'generation', permission: 'EXECUTION', description: 'SFX/Sound-Erzeugung (Stable Audio)' }, (p) => deps.runTask('audio.generate', String(p.model ?? (fleetMode() === 'pods' ? 'moss-soundeffect-v2.0' : 'stable-audio-open-1.0')), p));
-  // FLEET-P1-006: RP5-Hauptmodell BS-RoFormer SW (6 Modell-Stems -> 5 stemMONK-Stems); `htdemucs-6s` bleibt per `model` waehlbar (Alias).
-  runtime.register({ name: 'stem.separate', category: 'audio', permission: 'EXECUTION', description: 'Stem-Separation: 5 Stems (Vocals, Lows, Mids, Highs, Melodie) per BS-RoFormer SW' }, (p) => deps.runTask('stem.separate', String(p.model ?? 'bs-roformer-sw-6stem'), p));
+  // `stem.separate` ist der Plugin-Befehl aus dem Katalog weiter unten (Dateiauswahl in stemMONK), kein GPU-Werkzeug:
+  // ein Sprachmodell hat keine Audiodatei, die Trennung selbst laeuft ueber `POST /api/separate-stems`.
   runtime.register({ name: 'sample.search', category: 'sample', permission: 'READ', description: 'Sample-Suche in der lokalen Bibliothek' }, (p) => deps.searchSamples(String(p.query ?? '')));
 
   // ---------------------------------------------------------------------------

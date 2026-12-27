@@ -3,7 +3,7 @@
  * provider fallback. Jobs travel over the attested pod URLs set by the controller.
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
-import { GPU_ROLES, LONG_RUNNING_TASKS, type GpuRoleDefinition } from './endpointRegistry';
+import { GPU_ROLES, TASKS_WITHOUT_POD_HANDLER, LONG_RUNNING_TASKS, type GpuRoleDefinition } from './endpointRegistry';
 import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback } from '../aiGate';
 import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
@@ -111,7 +111,7 @@ export class VastProvider implements IAiProvider {
   }
 
   canRun(task: AiTask, _model?: string): boolean {
-    return task === 'warmup' || GPU_ROLES[this.roleId].tasks.includes(task);
+    return task === 'warmup' || (GPU_ROLES[this.roleId].tasks.includes(task) && !TASKS_WITHOUT_POD_HANDLER.has(task));
   }
 
   estimateCostUsd(_task: AiTask, _model?: string): number {

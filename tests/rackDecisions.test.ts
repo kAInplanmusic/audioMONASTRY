@@ -41,6 +41,11 @@ describe('verständliche Texte', () => {
       expect(friendlyAiError(raw)).not.toMatch(/VAST_|\{/);
     }
   });
+  it('nennt die Rolle, deren Preis oder Server fehlt', () => {
+    expect(friendlyAiError('Preis für Pod song fehlt; Preis für Pod audio-brain fehlt (VAST_POD_EUR_PER_HOUR_SONG)'))
+      .toBe('KI startet nicht: Für song, audio-brain ist kein Stundenpreis hinterlegt.');
+    expect(friendlyAiError('Rolle vis ist nicht gestartet (VAST_POD_URL fehlt).')).toBe('KI-Server vis ist nicht gestartet.');
+  });
   it('übersetzt Undo-Felder', () => {
     expect(undoLabelText('gains, qs …')).toBe('EQ-Bänder, Bandbreite …');
     expect(undoLabelText('KI: foo, bar')).toBe('KI: Einstellungen');

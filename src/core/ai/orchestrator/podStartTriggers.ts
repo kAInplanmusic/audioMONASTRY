@@ -367,7 +367,14 @@ async function triggerPodStart(
   // bepreister oder nicht bereiter vis-Pod darf den gemeinsamen Start nie blockieren:
   // er geht nicht in das gemeinsame Budget-Gate und wird nicht abgewartet.
   const tier2 = options.only ? [] : allowedAll.filter((pod) => TIER2_PODS.includes(pod));
-  const allowed = allowedAll.filter((pod) => !tier2.includes(pod));
+  const core = allowedAll.filter((pod) => !tier2.includes(pod));
+  // Betriebs-Gate (`VAST_FLEET_GATE=operation`): eine beim Flottenstart gescheiterte Rolle hat weder
+  // Adresse noch Preis. Sie sperrt nur sich selbst; ohne Adresse entstehen keine Kosten.
+  const absent = usesVast() ? core.filter((pod) => !podBaseUrl(pod) && missingPodPrices([pod]).length > 0) : [];
+  const allowed = absent.length < core.length ? core.filter((pod) => !absent.includes(pod)) : core;
+  if (allowed !== core) {
+    for (const pod of absent) blockAll([pod], 'disabled', `Rolle ${pod} ist nicht gestartet (VAST_POD_URL fehlt).`, trigger, reason);
+  }
 
   // Budget (AI_MAX_AI_EUR_PER_HOUR) VOR dem ersten Netzwerkaufruf.
   const afterStart = new Set<PodRoleId>([...activePods(), ...allowed]);

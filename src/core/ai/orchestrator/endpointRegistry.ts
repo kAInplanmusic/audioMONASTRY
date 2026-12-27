@@ -270,6 +270,17 @@ export const DISABLED_AI_TASKS: Readonly<Partial<Record<AiTask, string>>> = {
   multimodal: "Aufgabe 'multimodal' ist nicht freigegeben: kein Pod der KI-Flotte hat dafür einen Handler (für Audio-Verständnis 'audio.understand' verwenden).",
 };
 
+/**
+ * Aufgaben, die einer Rolle zugeordnet sind, für die das Pod-Image aber keinen Handler hat
+ * (`HANDLERS` in services/audiomonastry-ai-runtime/handlers.py). Sie gehen nie an einen Pod,
+ * sonst würde eine GPU für einen sicheren Fehlschlag geweckt; die Simulation darf sie weiter
+ * beantworten. Abgleich: tests/toolHandlerContract.test.ts.
+ */
+export const TASKS_WITHOUT_POD_HANDLER: ReadonlySet<AiTask> = new Set<AiTask>([
+  'audio.classify', 'audio.transcribe', 'audio.diarize', 'audio.upsample',
+  'agent.orchestrate', 'image.generate', 'video.generate', 'video.abstract',
+]);
+
 /** Klartext-Sperrgrund, wenn der Task aus der Freigabe genommen ist, sonst null. */
 export function disabledTaskReason(task: string): string | null {
   return (DISABLED_AI_TASKS as Record<string, string | undefined>)[task] ?? null;

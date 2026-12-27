@@ -291,7 +291,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 **Software (ohne GPU und Hardware)**
 - [ ] **[A] Ersatz-Flotte vollständig (AM-22):** Lauf nach `docs/VERKABELUNG_TESTAUFTRAG.md` auf der Release-Revision wiederholen: 24 Modellaufträge, Fehlerfälle B1–B7 (Preis fehlt, Rolle fehlt, Warmup, 40-s-Verzögerung, Readiness-Timeout, Async/Abbruch, Auth) und die offenen Phasen C–E samt Schnittstellen I1–I11.
-- [ ] **[A] KI-Werkzeuge gegen die Runtime abgleichen (AM-20/21):** je Werkzeug in `mcpRuntime` bis zum Handler nachvollziehen (`nlu`, `multimodal`, `image.embed`, `warmup`, TTS, ACE-Step); Preload-Listen gegen das Manifest; fehlender Rollenpreis muss Miete verhindern und in der App Rolle und Grund nennen.
 - [ ] **[A] Generierte Ergebnisse bis in Mixer und Bibliothek (AM-23):** mit Fixtures für TTS, Song, Sound und sechs Stems einschließlich Abbruch, Zeitüberschreitung, großem Upload und gekennzeichnetem DSP-Rückfall.
 - [ ] **[A] Rollenmatrix mit vier Identitäten (AM-13):** erlaubte und verweigerte Schreibvorgänge, Halterwechsel, Verlassen, Wiederkehr, Ablauf, Widerruf; minimale Snapshots für `/master-out` und `/visual-out`.
 - [ ] **[A] Alte Spatial-Presets (AM-07):** quadratische und 18er-Setups öffnen, ohne Änderung erhalten; beim Speichern als neues Club-Setup neue Kanalzahl und Zuordnung sichtbar bestätigen lassen (`src/core/spatial/roomPlanner.ts` kennt noch 18).

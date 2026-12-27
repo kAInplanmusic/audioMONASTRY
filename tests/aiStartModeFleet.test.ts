@@ -178,6 +178,22 @@ describe('6 Fehlender Pod-Preis', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('eine beim Start gescheiterte Rolle (ohne Adresse und Preis) sperrt nur sich selbst', async () => {
+    for (const role of POD_ROLE_IDS) process.env[envKey('VAST_POD_EUR_PER_HOUR_', role)] = '0.3';
+    delete process.env.VAST_POD_URL_BRAIN;
+    delete process.env.VAST_POD_EUR_PER_HOUR_BRAIN;
+    const report = await onSessionStartPods();
+    expect(report.blocked).toBeNull();
+    const brain = report.pods.find((p) => p.pod === 'brain');
+    expect(brain).toMatchObject({ state: 'blocked', block: 'disabled' });
+    expect(brain?.message).toMatch(/brain ist nicht gestartet/);
+    expect(report.pods.filter((p) => !['brain', 'vis'].includes(p.pod)).every((p) => p.state === 'ready')).toBe(true);
+    // Sobald der Lifecycle-Worker Adresse und Preis meldet, läuft sie ohne Neustart mit.
+    process.env.VAST_POD_URL_BRAIN = 'https://brainneu.example';
+    process.env.VAST_POD_EUR_PER_HOUR_BRAIN = '0.3';
+    expect((await ensurePodForJob('brain', 'llm')).state).toBe('ready');
+  });
+
   it('meldet nur die Pods ohne Preis', () => {
     process.env.VAST_POD_EUR_PER_HOUR_BRAIN = '0.8';
     expect(missingPodPrices(['brain', 'ears'])).toEqual(['ears']);
