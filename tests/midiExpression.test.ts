@@ -39,6 +39,45 @@ describe('Pitchbend-Mapping', () => {
   });
 });
 
+describe('Pitchbend-Bereich per RPN 0', () => {
+  const send = (st: MidiExpressionState, ...ccs: [number, number][]) => ccs.map(([c, v]) => st.controlChange(c, v).expressionChanged);
+
+  it('CC101/100 = 0, CC6 = 12 (ohne CC38): ganze Oktave; laufender Bend folgt sofort', () => {
+    const st = new MidiExpressionState();
+    st.setPitchBend(16383);
+    expect(st.expression().pitchBendSemis).toBeCloseTo(2, 10);
+    expect(send(st, [101, 0], [100, 0], [6, 12])).toEqual([false, false, true]);
+    expect(st.expression().pitchBendSemis).toBeCloseTo(12, 10);
+    expect(send(st, [38, 50])).toEqual([true]);
+    expect(st.pitchBendRange).toBeCloseTo(12.5, 10);
+  });
+  it('Datenwerte ohne RPN 0 (nichts gewählt, abgewählt, RPN 1, NRPN) ändern nichts; Obergrenze 48', () => {
+    const st = new MidiExpressionState();
+    send(st, [6, 24]);
+    send(st, [101, 0], [100, 1], [6, 24]);
+    send(st, [101, 0], [100, 0], [101, 127], [100, 127], [6, 24]);
+    send(st, [101, 0], [100, 0], [99, 0], [98, 0], [6, 24]);
+    expect(st.pitchBendRange).toBe(2);
+    send(st, [101, 0], [100, 0], [6, 96]);
+    expect(st.pitchBendRange).toBe(48);
+  });
+  it('Export: vor dem Fenster gestellter Bereich steht am Dateianfang, sonst unverändert', () => {
+    const log = new EventCaptureLog(32);
+    log.recordCc(1, 'channel5', 101, 0);
+    log.recordCc(1, 'channel5', 100, 0);
+    log.recordCc(1, 'channel5', 6, 12);
+    log.recordPitchBend(5, 'channel5', 16383);
+    const ev = log.midiEventsBetween(4, 6);
+    expect(ev.map((e) => [e.kind, e.note, 'value' in e ? e.value : null])).toEqual([
+      ['cc', 101, 0], ['cc', 100, 0], ['cc', 6, 12], ['cc', 38, 0], ['cc', 101, 127], ['cc', 100, 127], ['pitchbend', -1, 16383],
+    ]);
+    expect(ev.every((e) => e.time >= 4)).toBe(true);
+    expect(log.midiEventsBetween(0, 6)).toHaveLength(4);
+    log.recordNoteOff(7, 'channel5', 60);
+    expect(log.midiEventsBetween(6.5, 8)).toHaveLength(1);
+  });
+});
+
 describe('CC7/CC11 → Gain', () => {
   it('(v/127)², Produkt beider Regler', () => {
     expect(ccToGain(127)).toBe(1);

@@ -242,7 +242,33 @@ export class EventCaptureLog {
   midiEventsBetween(fromSec: number, toSec: number, stems = false): CaptureMidiEvent[] {
     const out: CaptureMidiEvent[] = [...this.eventsBetween(fromSec, toSec), ...this.expressionBetween(fromSec, toSec), ...this.sequenceBetween(fromSec, toSec, stems)];
     out.sort((a, b) => a.time - b.time);
+    // Pitchbend-Bereich (RPN 0), der vor dem Fenster gestellt wurde, an den Anfang.
+    for (const track of new Set(out.filter((e) => e.kind === 'pitchbend').map((e) => e.track))) {
+      const range = this.bendRangeBefore(track, fromSec);
+      if (!range) continue;
+      const cc = (note: number, value: number): CaptureExpressionEvent => ({ time: fromSec, kind: 'cc', track, note, value });
+      out.unshift(cc(101, 0), cc(100, 0), cc(6, range[0]), cc(38, range[1]), cc(101, 127), cc(100, 127));
+    }
     return out;
+  }
+
+  /** Letzter RPN-0-Wert [Halbtöne, Cent] der Spur vor `sec` (null = nie gestellt bzw. nicht mehr im Ring). */
+  private bendRangeBefore(track: TrackType, sec: number): [number, number] | null {
+    let msb = 127;
+    let lsb = 127;
+    let range: [number, number] | null = null;
+    const cap = this.expr.length;
+    const oldest = (this.exprHead - this.exprCount + cap) % cap;
+    for (let i = 0; i < this.exprCount; i++) {
+      const e = this.expr[(oldest + i) % cap];
+      if (e.kind !== 'cc' || e.track !== track || e.time >= sec) continue;
+      if (e.note === 101) msb = e.value;
+      else if (e.note === 100) lsb = e.value;
+      else if (e.note === 99 || e.note === 98) msb = lsb = 127;
+      else if (msb === 0 && lsb === 0 && e.note === 6) range = [e.value, 0];
+      else if (msb === 0 && lsb === 0 && e.note === 38 && range) range = [range[0], e.value];
+    }
+    return range;
   }
 
   /** Anzahl der aktuell gehaltenen Events (≤ Kapazität). */
