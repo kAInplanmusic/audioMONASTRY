@@ -152,7 +152,9 @@ jobs:
       - name: Env-Dateien aus Secrets bauen
         if: inputs.mode == 'fleet-up'
         run: python3 scripts/production/fleet-env.py
-        env:  # nur fuer worker.env auf edge-1, nie in der Knoten-.env
+        env:  # VAST_API_KEY/GHCR_*: nur fuer worker.env auf edge-1, nie in der Knoten-.env
+          SUPABASE_SECRET: ${{ secrets.SUPABASE_SECRET }}
+          SUPABASE_PUBLISHABLE: ${{ secrets.SUPABASE_PUBLISHABLE }}
           VAST_API_KEY: ${{ secrets.VAST_API_KEY }}
           GHCR_USERNAME: ${{ secrets.GHCR_USERNAME || github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}

@@ -32,6 +32,8 @@ class ProductionFleetEnvTests(unittest.TestCase):
             env.pop(key, None)
         if private is not None:
             env['STUDIO_PRIVATE_MODE'] = private
+        for key in ('SUPABASE_SECRET', 'SUPABASE_PUBLISHABLE') if provider and not any(k.startswith('SUPABASE') for k in provider) else ():
+            env.pop(key, None)
         for key in ('LEGAL_JSON', 'APP_ENV_FILE', 'AUDIO_PROD_PROVIDER_ENV', *COMPLETE.keys(),
                     'LEGAL_PHONE', 'LEGAL_VAT_ID', 'LEGAL_REPRESENT', 'LEGAL_SUPERVISORY'):
             env.pop(key, None)
@@ -89,6 +91,24 @@ class ProductionFleetEnvTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn(f'CFS3_ENDPOINT={want}\n', (folder / '.env').read_text())
             self.assertNotIn('geheimer', result.stdout + result.stderr)
+
+    def test_new_supabase_secrets_replace_the_old_keys_under_every_name(self):
+        old = {'SUPABASE_URL': 'https://x.supabase.co', 'SUPABASE_SERVICE_ROLE': 'alt-1', 'SB_SERVICE_ROLE': 'alt-1',
+               'SUPABASE_ANON_PUB': 'alt-2', 'SB_PUBLISHABLE': 'alt-2'}
+        base = {'HETZNER_PRODUCTION_TOKEN': 'h' * 40, 'STUDIO_ACCESS_TOKEN': 'a' * 40}
+        new = {'SUPABASE_SECRET': 'sb_secret_' + 'n' * 40, 'SUPABASE_PUBLISHABLE': 'sb_publishable_' + 'p' * 40}
+        with unittest.mock.patch.dict(os.environ, {**base, **new}):
+            result, folder = self.run_env([], provider=old, private='on')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        node = (folder / '.env').read_text()
+        self.assertNotIn('alt-', node)
+        for name in ('SUPABASE_SERVICE_ROLE', 'SB_SERVICE_ROLE'):
+            self.assertIn(f"{name}={new['SUPABASE_SECRET']}\n", node)
+        for name in ('SUPABASE_ANON_PUB', 'SB_PUBLISHABLE', 'VITE_SB_ANON_PUB'):
+            self.assertIn(f"{name}={new['SUPABASE_PUBLISHABLE']}\n", node)
+        self.assertNotIn(new['SUPABASE_SECRET'], result.stdout + result.stderr)
+        with unittest.mock.patch.dict(os.environ, {**base, 'SUPABASE_SECRET': new['SUPABASE_PUBLISHABLE'], 'SUPABASE_PUBLISHABLE': ''}):
+            self.assertIn('FLEET_ENV_INVALID:SUPABASE_SECRET', self.run_env([], provider=old, private='on')[0].stderr)
 
     def test_worker_env_for_edge_lies_outside_the_repo_and_its_vast_key_reaches_no_node(self):
         with tempfile.TemporaryDirectory() as home:

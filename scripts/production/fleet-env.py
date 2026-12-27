@@ -125,6 +125,25 @@ def own_r2_values():
     return {key: value for key, value in values.items() if value}
 
 
+def own_supabase_values(provider):
+    """Neue Supabase-Schluessel aus eigenen GitHub-Secrets; ersetzen die alten im Provider-Block unter jedem Namen,
+    den die App liest (Reihenfolge: src/config/supabaseKeys.ts)."""
+    values = {}
+    for secret, prefix, always, others in (
+            ('SUPABASE_SECRET', 'sb_secret_', ('SUPABASE_SERVICE_ROLE', 'SUPABASE_SERVICE_ROLE_KEY'),
+             ('SB_SERVICE_ROLE', 'SB_SECRET', 'SB_PAT', 'SUPABASE_SERVICE_ROLE_JWT', 'SUPABASE_SECRET', 'SUPABASE_LEGACY_PAT')),
+            ('SUPABASE_PUBLISHABLE', 'sb_publishable_', ('SUPABASE_ANON_PUB',),
+             ('SB_ANON_PUB', 'SB_PUBLISHABLE', 'SUPABASE_PUBLISHABLE', 'VITE_SB_ANON_PUB', 'VITE_SUPABASE_ANON_PUB'))):
+        value = os.environ.get(secret, '').strip()
+        if not value:
+            continue
+        if not value.startswith(prefix):
+            raise SystemExit(f'FLEET_ENV_INVALID:{secret} (muss mit {prefix} beginnen)')
+        mask(value)
+        values.update({name: value for name in always + tuple(n for n in others if provider.get(n))})
+    return values
+
+
 def app_env_values():
     """Werte fuer app-1: erlaubte Datei als Fallback, bestehende Provider-/JSON-Werte als Override.
 
@@ -200,6 +219,7 @@ def main():
     if not token:
         raise SystemExit('FLEET_ENV_MISSING:HETZNER_PRODUCTION_TOKEN')
     provider.update(own_r2_values())
+    provider.update(own_supabase_values(provider))
     # Eigenes Secret hat Vorrang: so lässt sich der Studio-Zugang ändern, ohne den Provider-Block neu zu setzen.
     studio_token = os.environ.get('STUDIO_ACCESS_TOKEN', '').strip()
     if studio_token:
