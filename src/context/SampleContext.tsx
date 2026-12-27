@@ -144,7 +144,7 @@ export const SampleProvider: React.FC<{ children: ReactNode }> = ({ children }) 
           setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, url: stored.url, description: `${x.description ?? ''} · auf dem Server gespeichert`.trim() } : x)));
         })
         .catch((e: Error) => {
-          setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, description: `NICHT gespeichert (Server-Upload fehlgeschlagen: ${e.message}) – nur bis zum Neuladen · ${x.description ?? ''}` } : x)));
+          setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, uploadFailed: true, description: `NICHT gespeichert (Server-Upload fehlgeschlagen: ${e.message}) – nur bis zum Neuladen · ${x.description ?? ''}` } : x)));
         });
     }
   }, []);

@@ -64,6 +64,8 @@ export interface PluginChainBounceResult {
   durationSeconds: number;
   /** Die tatsächlich verwendete Reihenfolge – für Gates/Anzeige. */
   order: readonly CanonicalPluginId[];
+  /** Plugins, die beim Rendern ausfielen, mit Zahl der Blöcke; dort lief das Signal unverändert durch. */
+  failures: Partial<Record<CanonicalPluginId, number>>;
 }
 
 const DEFAULT_BLOCK_SIZE = 128;
@@ -92,7 +94,11 @@ export async function bounceThroughPluginChain(
     adapter?.restore(snapshot);
   }
 
-  const pipeline = new PluginAudioPipeline(adapters, SIGNAL_CHAIN_ORDER);
+  const failures: Partial<Record<CanonicalPluginId, number>> = {};
+  const pipeline = new PluginAudioPipeline(adapters, SIGNAL_CHAIN_ORDER, (id, err) => {
+    if (!failures[id]) console.warn(`[bounce] ${id} ausgefallen, Signal läuft unverändert durch:`, err);
+    failures[id] = (failures[id] ?? 0) + 1;
+  });
 
   // PDC: Adapter mit ratenabhängiger Latenz (masterMONK-Lookahead) erfahren die
   // Rate vorab über `prepare(sampleRate)`. Die gemeldete Gesamtlatenz der
@@ -149,11 +155,13 @@ export async function bounceThroughPluginChain(
   }
 
   return {
-    output: pdcFrames > 0 ? output.map((channel) => channel.slice(pdcFrames)) : output,
+    // Sicht statt Kopie: bei langen Liedern wäre das sonst ein drittes Mal das ganze Lied im Speicher.
+    output: pdcFrames > 0 ? output.map((channel) => channel.subarray(pdcFrames)) : output,
     sampleRate,
     renderedFrames: totalFrames,
     tailFrames,
     durationSeconds: totalFrames / sampleRate,
     order: pipeline.processingOrder,
+    failures,
   };
 }
