@@ -26,6 +26,7 @@ import { MASTERING_PRESETS } from '../../data/masteringPresets';
 import { useBackendWaveform } from '../../hooks/useBackendWaveform';
 import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
+import { CompareWindow } from '../eqCompare';
 import { applyMasterProfile, formatMasterSuggestion, IntegratedLoudness, MASTER_PROFILES, MasterLevelMatch, masterSuggestionDb, type MasterAbSlot, type MasterProfileKey } from '../../plugins/masterProfiles';
 import { masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
@@ -73,6 +74,7 @@ export const MasterRack = React.memo(function MasterRack() {
   const [abGainDb, setAbGainDb] = useState(0);
   const integratedRef = useRef(new IntegratedLoudness());
   const levelMatchRef = useRef(new MasterLevelMatch());
+  const compareWindowRef = useRef(new CompareWindow(100));
   const holder = isPluginSettingsHolder('master');
 
   useEffect(() => {
@@ -103,7 +105,9 @@ export const MasterRack = React.memo(function MasterRack() {
       }
       if (ab.active) {
         const lm = levelMatchRef.current;
-        lm.record(ab.slot, v.lufsS, ab.gain);
+        const inWindow = compareWindowRef.current.push(ab.gain);
+        if (inWindow === null) return;
+        lm.record(ab.slot, v.lufsS, inWindow);
         const next = lm.gainFor(ab.slot);
         if (Math.abs(next - ab.gain) >= 0.5) {
           setAbGainDb(next);
@@ -116,6 +120,7 @@ export const MasterRack = React.memo(function MasterRack() {
   // A/B: nur lokaler Monitor, flüchtig. Ende = wieder exakt B ohne Ausgleich.
   useEffect(() => {
     if (!abActive) return undefined;
+    compareWindowRef.current = new CompareWindow(100);
     const g = levelMatchRef.current.gainFor(abSlot);
     setAbGainDb(g);
     audioEngine.setMasterCompare(abSlot === 'A', g);

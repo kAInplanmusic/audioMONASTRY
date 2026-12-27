@@ -2,7 +2,7 @@
  * TODO 2.4 C1: pegelgleicher A/B (LUFS-Ausgleich) und Delta-Solo des Haupt-EQ.
  */
 import { describe, expect, it } from 'vitest';
-import { EqLevelMatch, eqCompareGainDb, eqSessionSettings, EQ_COMPARE_TRANSIENT_KEYS } from '../src/components/eqCompare';
+import { CompareWindow, EqLevelMatch, eqCompareGainDb, eqSessionSettings, EQ_COMPARE_TRANSIENT_KEYS } from '../src/components/eqCompare';
 import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { EQ_BAND_COUNT } from '../shared/eqBands';
 import type { IProcessingContext } from '../src/core/audio/types';
@@ -42,6 +42,36 @@ describe('TODO 2.4 C1 · Lautheitsausgleich', () => {
     expect(lm.measured('B')).toBe(-10);
     expect(lm.gainFor('B')).toBe(-4);
     expect(lm.gainFor('A')).toBe(0);
+  });
+
+  it.each([500, 100])('regelt trotz 3-s-Messfenster auf den richtigen Wert und pendelt nicht (Takt %i ms)', (tick) => {
+    // Streckenmodell: LUFS-S = Leistungsmittel der letzten 3 s hinter dem Ausgleich.
+    const size = 3000 / tick;
+    const history: number[] = new Array(size).fill(10 ** (-20 / 10));
+    const lm = new EqLevelMatch();
+    let applied = 0;
+    const gains: number[] = [];
+    const play = (slot: 'A' | 'B', lufs: number, seconds: number) => {
+      const win = new CompareWindow(tick);
+      applied = lm.gainFor(slot);
+      for (let t = 0; t < (seconds * 1000) / tick; t++) {
+        history.shift(); history.push(10 ** ((lufs + applied) / 10));
+        const metered = 10 * Math.log10(history.reduce((a, b) => a + b, 0) / size);
+        const inWindow = win.push(applied);
+        if (inWindow !== null) lm.record(slot, metered, inWindow);
+        const next = lm.gainFor(slot);
+        if (Math.abs(next - applied) >= 0.5) applied = next;
+        gains.push(applied);
+      }
+    };
+    play('A', -30, 5);
+    play('B', -22, 12);
+    expect(gains.at(-1)).toBeCloseTo(-8, 1);
+    // Genau ein Schritt von 0 auf den Zielwert, keine falschen Zwischenwerte.
+    expect(new Set(gains)).toEqual(new Set([0, gains.at(-1)]));
+    play('A', -30, 4);
+    play('B', -22, 1);
+    expect(gains.at(-1), 'zweiter Wechsel: sofort richtig').toBeCloseTo(-8, 1);
   });
 
   it('Vergleichsende stellt den vorherigen Vorpegel und Klang exakt wieder her', () => {

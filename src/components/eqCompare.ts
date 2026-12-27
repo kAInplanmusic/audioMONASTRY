@@ -37,6 +37,30 @@ function eqUncompensatedLufs(meteredLufs: number, appliedGainDb: number): number
   return meteredLufs - (Number.isFinite(appliedGainDb) ? appliedGainDb : 0);
 }
 
+/**
+ * LUFS-S mittelt die letzten 3 s. Kurz nach einem A/B-Wechsel steckt darin noch die
+ * andere Seite, kurz nach einer Pegeländerung noch der alte Ausgleich; wer dann rechnet,
+ * regelt gegen die eigene Verzögerung und pendelt. `push` je Messung mit dem gerade
+ * aktiven Ausgleich aufrufen: null, bis das Fenster nur noch diese Seite enthält, danach
+ * der im Fenster wirksame Ausgleich (dB, Leistungsmittel). Je A/B-Wechsel neu anlegen.
+ */
+export class CompareWindow {
+  private readonly energy: number[] = [];
+  private readonly size: number;
+  /** 0,5 s Reserve: Laufzeit bis zum Messpunkt und Zeitgeber-Streuung. */
+  constructor(private readonly tickMs: number) { this.size = Math.ceil(3000 / tickMs); }
+
+  push(appliedGainDb: number): number | null {
+    this.energy.push(Math.pow(10, appliedGainDb / 10));
+    const need = this.size + Math.ceil(500 / this.tickMs);
+    if (this.energy.length > need) this.energy.shift();
+    if (this.energy.length < need) return null;
+    let sum = 0;
+    for (let i = need - this.size; i < need; i++) sum += this.energy[i];
+    return 10 * Math.log10(sum / this.size);
+  }
+}
+
 export type EqAbSlot = 'A' | 'B';
 
 /**
