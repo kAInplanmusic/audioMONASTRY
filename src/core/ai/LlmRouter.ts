@@ -24,6 +24,7 @@ import { VastProvider } from './orchestrator/vastProvider';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
 import { aiQualityTier, isPseudoGpuFallback, isRoleAllowed } from './aiGate';
 import { SIMULATION_MODEL, SimulationQuestionError, simulationEngine } from './simulation/simulationEngine';
+import { publicReason } from './upstreamErrors';
 import { aiLogger } from './orchestrator/aiLogger';
 import { CircuitBreaker, type BreakerState } from './orchestrator/circuitBreaker';
 import { CostTracker } from './orchestrator/costTracker';
@@ -817,7 +818,9 @@ export class LlmRouter {
         this.recordCost(completion, req.complexity);
         return completion;
       } catch (error) {
-        return { error: (error as Error).message };
+        // Die Rohmeldung kann Text des Anbieters enthalten: nur ins Log.
+        console.warn(`[llm-router] Zweitmeinung ${provider.id}:`, (error as Error).message.slice(0, 200));
+        return { error: publicReason(error) };
       } finally {
         dispose();
       }

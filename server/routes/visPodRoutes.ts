@@ -11,6 +11,7 @@
  * verlässt den Server nie. Ein nicht verdrahteter Pod antwortet mit `ok:false`
  * (HTTP 200 bzw. 503), damit der Browser-Renderer als Fallback weiterläuft.
  */
+import { hasVerifiedSession, requesterOf } from '../requestIdentity.ts';
 import express from 'express';
 import type { VisPodBridge } from '../visPodBridge.ts';
 import { PHASE_IDS } from '../../src/core/visual/visPhases';
@@ -52,17 +53,13 @@ export interface VisPodControls {
 export const VIS_POD_CONTROLS_STORE_KEY = 'visual.pod.controls';
 export const DEFAULT_VIS_POD_CONTROLS: VisPodControls = { effects: 'auto', phase: null };
 
-/** Kollaborations-UserId des Aufrufers (gleiche Regel wie dropMONK: Header `x-session-id`). */
-function requesterOf(req: express.Request): string {
-  return String((req.headers as Record<string, unknown> | undefined)?.['x-session-id'] ?? '').trim();
-}
-
 export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDeps): void {
   const { bridge } = deps;
   const json = express.json({ limit: '256kb' });
 
   const authed = (req: express.Request, res: express.Response): boolean => {
-    if (deps.studioAuthOpen) return true;
+    // Namens-Anmeldung (signierte Session) zählt wie überall unter /api, nicht nur der Master-Token.
+    if (deps.studioAuthOpen || hasVerifiedSession(req)) return true;
     const token = deps.tokenFromRequest(req);
     if (!token || !deps.safeTokenEqual(token, deps.studioAccessToken)) {
       res.status(401).json({ error: 'STUDIO_TOKEN_REQUIRED' });
