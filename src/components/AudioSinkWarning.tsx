@@ -99,7 +99,8 @@ export const AudioSinkWarning: React.FC<AudioSinkWarningProps> = ({
     message = (
       <span>
         Main und Cue laufen auf <strong>verschiedene Audio-Ausgabegeräte</strong>.<br />
-        Das kann zu <strong>Taktdriften</strong> führen! Verwende dieselbe Ausgabe für beide.
+        Das kann zu <strong>Taktdriften</strong> führen! Verwende dieselbe Ausgabe für beide.<br />
+        Bluetooth-Kopfhörer hinken Main hörbar nach und werden nicht ausgeglichen: zum Beatmatchen ein Kabel nehmen.
       </span>
     );
   } else if (warningType === 'contextMismatch') {

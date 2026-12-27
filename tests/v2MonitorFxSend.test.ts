@@ -196,3 +196,31 @@ describe('Betreiber 2026-12-14 · Monitor klingt wie PA (Pan-Gesetz, FX LOCK)', 
     }
   });
 });
+
+describe('TODO 2.1 · acht volle Kanäle im lokalen Monitor', () => {
+  it('Main bleibt mit vollem Send unter dem Ceiling, ohne dass die harte Sicherung eingreift', () => {
+    const g = new V2MonitorGraph(SR, BLOCK);
+    g.setSendMacro(1); g.setSendEffect(true, FX);
+    const ceiling = Math.pow(10, -1 / 20);
+    let sumPeak = 0, mainPeak = 0;
+    for (let c = 1; c <= 8; c++) g.setChannelSend(`channel${c}` as never, 1);
+    for (let b = 0; b < SR / BLOCK; b++) {
+      for (let c = 1; c <= 8; c++) {
+        // Je Kanal ein eigener Ton plus gemeinsamer Bass, Spitze −1 dBFS.
+        const buf = Float32Array.from({ length: BLOCK }, (_, i) => {
+          const x = (2 * Math.PI * (b * BLOCK + i)) / SR;
+          return ceiling * (0.6 * Math.sin(x * 55) + 0.4 * Math.sin(x * 110 * c));
+        });
+        g.setSourceBuffer(`channel${c}` as never, [buf]);
+      }
+      const main = g.render(ctxAt(b)).main!;
+      for (const ch of g.mainBus.outputs[0].buffer!) for (const v of ch) sumPeak = Math.max(sumPeak, Math.abs(v));
+      for (const ch of main) for (const v of ch) mainPeak = Math.max(mainPeak, Number.isFinite(v) ? Math.abs(v) : Infinity);
+    }
+    expect(sumPeak, 'die Summe liegt weit über Vollaussteuerung').toBeGreaterThan(2);
+    expect(mainPeak).toBeLessThanOrEqual(ceiling + 1e-6);
+    expect(mainPeak, 'und wird nicht leise gerechnet').toBeGreaterThan(0.7);
+    const limiter = g as unknown as { masterMastering: { limiterGainReductionDb: number; safetyClipCount: number } };
+    expect(limiter.masterMastering.safetyClipCount).toBe(0);
+  });
+});
