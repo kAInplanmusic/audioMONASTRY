@@ -302,6 +302,20 @@ jobs:
       - name: Laufende Flotte pruefen (nur lesend)
         if: inputs.mode == 'fleet-check'
         run: python3 scripts/production/fleet-check.py
+      - name: Lifecycle-Worker auf edge-1 pruefen (nur lesend)
+        if: always() && inputs.mode == 'fleet-check'
+        run: |
+          IP="$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-edge-1" \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)['servers'][0]['public_net']['ipv4']['ip'])")"
+          ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=accept-new -o BatchMode=yes "root@$IP" 'bash -s' <<'EOF'
+          U=audiomonastry-vast-lifecycle
+          systemctl show $U -p ActiveState -p NRestarts -p ActiveEnterTimestamp
+          grep -q -- "worker.py --apply" /etc/systemd/system/$U.service && echo "Modus: scharf" || echo "Modus: Trockenlauf"
+          journalctl -u $U -n 15 --no-pager -o cat
+          systemctl is-active -q $U || { echo "Worker laeuft nicht"; exit 1; }
+          # Kurz nach dem Start ist die App noch nicht da; in den letzten drei Minuten muss jeder Abruf klappen.
+          ! journalctl -u $U --since=-3min --no-pager -o cat | grep "Status nicht lesbar"
+          EOF
       - name: Echter Ton-Weg ueber den SFU-Knoten
         if: always() && inputs.mode == 'fleet-check'
         run: BASE_URL=https://sfu.audiomonastry.de node scripts/hetzner/sfu-rtp-run.mjs
