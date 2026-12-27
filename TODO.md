@@ -238,7 +238,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 - [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Offen: SFU-RTP-Bytes > 0 vom Runner (aus dem Cloud-Container kein UDP), Browser-Teil (Mixer, Session 1/4, Visuals ≥ 30 fps, Upload überlebt Neustart).
 - [ ] **[A] Beenden auf 0 €:** Vast-Rollen `down` mit bestätigten 0 Instanzen, `bash scripts/hetzner/delete-fleet.sh` (Löschen, Stoppen reicht nicht), `python3 scripts/apptest-gate.py --group cost --run`. Snapshots: nur den letzten je Rolle behalten.
 - [ ] **[B] `SCRAPE_TOKEN`** in die `.env` von app-1 und edge-1 (Prometheus-App-Job bleibt sonst 401).
-- [ ] **[B] Delegation audiomonastry.de prüfen:** Zone ist seit 2026-12-13 im Hetzner-Projekt audioMONASTRY angelegt (Nameserver hydrogen.ns.hetzner.com, oxygen.ns.hetzner.com, helium.ns.hetzner.de), Delegationsstatus damals „unregistered“. Sobald delegiert: nach dem Bring-up `wire-dns.py --apply` (@/www/sfu/master); Caddy holt die Zertifikate per ACME HTTP-01. hallerbans.de-Records und -Worker-Routen in Cloudflare sind gelöscht.
 - [ ] **[A] Portal-Worker ohne Route:** seit dem Wechsel auf Hetzner DNS hat `services/portal-worker` keine Cloudflare-Zone mehr (`routes = []`); Login läuft seit 2026-12-13 direkt am App-Server (`server/studioLogin.ts`, `/login`, kurzlebiges signiertes Session-Cookie, nie Master-Token). Offen bleiben Start-Seite (Flotte wecken) und Auto-Abbau per Cron. Entscheiden: Portal auf eigenem Cloudflare-Host wiederbeleben (Origin-DNS-Code auf Hetzner DNS umstellen, Caddyfile.origin → ACME) oder löschen.
 - [ ] **[A] www.audiomonastry.de ausrollen:** Zertifikat und Weiterleitung stehen im Repo (`Caddyfile`, `WWW_DOMAIN` aus `fleet-env.py`), live erst nach dem nächsten `fleet-up` oder `mode=deploy`; `app-update` tauscht nur `dist/` und lehnt Caddyfile-Änderungen ab.
 - [ ] **[A] Deep-Test-DNS (`scripts/hetzner/deep-test-run.sh` T2) auf Hetzner DNS portieren:** der Subdomain-Pfad mit Scope-Guard lief über das entfernte `cf-dns-ensure.py`; T2 bricht bis dahin fail-closed ab.
@@ -265,12 +264,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 **Software (ohne GPU und Hardware)**
 - [ ] **[A] Ersatz-Flotte vollständig (AM-22):** Lauf nach `docs/VERKABELUNG_TESTAUFTRAG.md` auf der Release-Revision wiederholen: 24 Modellaufträge, Fehlerfälle B1–B7 (Preis fehlt, Rolle fehlt, Warmup, 40-s-Verzögerung, Readiness-Timeout, Async/Abbruch, Auth) und die offenen Phasen C–E samt Schnittstellen I1–I11.
-- [ ] **[A] Generierte Ergebnisse bis in Mixer und Bibliothek (AM-23):** mit Fixtures für TTS, Song, Sound und sechs Stems einschließlich Abbruch, Zeitüberschreitung, großem Upload und gekennzeichnetem DSP-Rückfall.
-- [ ] **[A] Rollenmatrix mit vier Identitäten (AM-13):** erlaubte und verweigerte Schreibvorgänge, Halterwechsel, Verlassen, Wiederkehr, Ablauf, Widerruf; minimale Snapshots für `/master-out` und `/visual-out`.
-- [ ] **[A] Langer Bounce (AM-10):** Spitzen-RAM und Adapterfehler bei langem Projekt messen; Bypass muss hörbar bleiben.
-- [ ] **[A] Backend-Hotspots nur nach Messung (AM-11):** FFmpeg je Block, blockweise Autorisierung, Resampler-Allokationen, JSON-Signaturen profilieren; ändern nur bei belegter Überschreitung.
-- [ ] **[A] Upload-Last (aus `SEC_BLOCK2_ATTACKS`):** viele parallele 32-MB-Uploads gegen begrenzten Heap mit protokolliertem Verlauf.
-- [ ] **[A] Sicherheitstest der `/api/ai/*`-Routen** gegen eine laufende Instanz (aus `AI_SECURITY_GUIDE`).
 - [ ] **[A] vis-Agent kennt die Ritual-Phase nicht** (aus `VIS_RITUAL`): Schema erweitern oder bewusst weglassen; Merkmale je Quelle aus den acht Plugin-Quellen erst mit Feature-Feed.
 
 **Mit laufender Flotte (kostet Geld, nur mit Ja des Betreibers)**
