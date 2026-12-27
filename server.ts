@@ -623,6 +623,9 @@ const isAgentRequest = (req: { originalUrl?: string; url?: string }): boolean =>
 const isAgentReadRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
   String(req.method || '').toUpperCase() === 'GET' && isAgentRequest(req);
 
+const isFleetStatusRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
+  String(req.method || '').toUpperCase() === 'GET' && String(req.originalUrl || req.url || '').split('?')[0] === '/api/ai/fleet/status';
+
 const AGENT_RATE_LIMIT_MAX = Number(process.env.AI_AGENT_RATE_LIMIT_MAX || 240);
 
 const agentLimiter = rateLimit({
@@ -768,11 +771,13 @@ const expensiveLimiter = rateLimit({
   max: legacyExpensiveMax > 0 ? legacyExpensiveMax : AI_RATE.expensiveMax,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: 'Too many expensive requests, please try again later.' },
+  message: { error: 'Zu viele Aufträge in kurzer Zeit, bitte kurz warten.', code: 'EXPENSIVE_RATE_LIMIT' },
   keyGenerator: costKeyGenerator,
   // Statusabfragen eines Laufs kosten nichts (nur das Starten/Fortsetzen) —
   // und die Visual-Bank ist reines Medien-Lesen (eigenes Budget oben).
-  skip: (req) => isAgentReadRequest(req) || isVisualBankRequest(req),
+  // Die Rollen-Anzeige fragt den Flottenstand alle 10 s ab; das verbrauchte
+  // sonst 6 der 10 Auftraege je Minute (bleibt unter dem allgemeinen Limit).
+  skip: (req) => isAgentReadRequest(req) || isVisualBankRequest(req) || isFleetStatusRequest(req),
 });
 
 app.use('/api/health', healthLimiter);

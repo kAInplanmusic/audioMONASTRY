@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { voiceMonkService, type VoiceMonkService, type VoiceOptions } from '../core/voice/VoiceMonkService';
 import { VOICE_PRESETS, getVoicePreset } from '../core/voice/voicePresets';
 import type { SessionMediaItem } from '../core/session/SessionMediaStore';
+import { friendlyAiError } from '../utils/friendlyAiError';
 import { AmCard, AmSeg } from './am/amUi';
 
 const GENDER = [['male', 'männlich'], ['female', 'weiblich']] as const;
@@ -22,8 +23,9 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
   const [loudness, setLoudness] = useState<'soft' | 'normal' | 'loud'>(VOICE_PRESETS[0].options.loudness ?? 'soft');
   const [items, setItems] = useState<SessionMediaItem[]>([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-  const options: VoiceOptions = { gender, character, loudness, model: getVoicePreset(presetId)?.hfModel };
+  const options: VoiceOptions = { gender, character, loudness, language: getVoicePreset(presetId)?.language };
 
   const applyPreset = (id: string) => {
     setPresetId(id);
@@ -36,9 +38,12 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
 
   const handleSpeak = async () => {
     setBusy(true);
+    setError('');
     try {
       await service.speak(userId, text, options);
       setItems(service.listForUser(userId));
+    } catch (err) {
+      setError(friendlyAiError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -46,12 +51,15 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
 
   const handleSing = async () => {
     setBusy(true);
+    setError('');
     try {
       await service.sing(userId, {
         notes: [{ lyric: text, midi: 60 }],
         bpm: 120,
       });
       setItems(service.listForUser(userId));
+    } catch (err) {
+      setError(friendlyAiError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -59,9 +67,12 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
 
   const handleSong = async () => {
     setBusy(true);
+    setError('');
     try {
       await service.generateSong(userId, text, { bpm: 120, style: 'dark-techno' });
       setItems(service.listForUser(userId));
+    } catch (err) {
+      setError(friendlyAiError(err instanceof Error ? err.message : String(err)));
     } finally {
       setBusy(false);
     }
@@ -88,6 +99,7 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
           aria-label="Text für Stimme oder Gesang"
           className="am-libq am-a-ta"
         />
+        {error && <div className="am-hint" role="alert">✗ {error}</div>}
         <div className="am-hint">
           {items.length === 0 ? 'Noch keine Medien in der Session.' : `${items.length} Medium/Medien in der Session-Datenbank.`}
         </div>

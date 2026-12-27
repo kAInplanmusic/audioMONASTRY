@@ -7,6 +7,8 @@
  * die fertige Audio-Datei zurück und niemals einen Key.
  */
 
+import { AiServiceFailure, isAiServiceFailure } from '../../utils/friendlyAiError';
+
 export type HfVoiceTask = 'tts' | 'sing' | 'song';
 
 export function isBrowser(): boolean {
@@ -21,7 +23,8 @@ export async function hfVoiceRequest(task: HfVoiceTask, payload: Record<string, 
   });
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '');
-    throw new Error(`Voice-API ${task} HTTP ${resp.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+    const message = `Voice-API ${task} HTTP ${resp.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`;
+    throw isAiServiceFailure(resp.status, detail) ? new AiServiceFailure(message) : new Error(message);
   }
   return await resp.blob();
 }

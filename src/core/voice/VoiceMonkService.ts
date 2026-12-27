@@ -7,6 +7,7 @@
  * V2-Ausgabe-Bridge in der SpatialScene veröffentlicht.
  */
 
+import { AiServiceFailure } from '../../utils/friendlyAiError';
 import { sessionMediaStore, type SessionMediaItem, type ISessionMediaStore } from '../session/SessionMediaStore';
 import { random } from '../../utils/random';
 import { WebSpeechTtsProvider, type ILiveSpeechProvider } from './WebSpeechTtsProvider';
@@ -22,7 +23,7 @@ export interface VoiceOptions {
   loudness?: 'soft' | 'normal' | 'loud';
   /** Sprache (z.B. 'de', 'en') für TTS-Provider. */
   language?: string;
-  /** Erzwungenes HF-Modell (überschreibt HF_TTS_MODEL). */
+  /** Anderes TTS-Modell; der Server lässt nur seine eigenen Modelle zu, ohne Angabe gilt sein Standard. */
   model?: string;
 }
 
@@ -76,13 +77,28 @@ export class DeterministicTtsProvider implements ITtsProvider {
   }
 }
 
+/** Stimme und Sprechanweisung für Qwen3-TTS (CustomVoice) aus den Reglern des Plugins. */
+export function ttsVoice(options: VoiceOptions): { speaker?: string; instruct?: string } {
+  const speaker = options.gender === 'female' ? 'Serena' : options.gender === 'male' ? 'Ryan' : undefined;
+  const instruct = [
+    options.character === 'dark' ? 'Mit dunkler, tiefer Stimme' : options.character === 'bright' ? 'Mit heller, klarer Stimme' : '',
+    options.loudness === 'soft' ? 'leise und ruhig sprechen' : options.loudness === 'loud' ? 'laut und kräftig sprechen' : '',
+  ].filter(Boolean).join(', ');
+  return { speaker, instruct: instruct || undefined };
+}
+
 /** Hugging Face TTS über den Server-Proxy (Key bleibt serverseitig). */
 export class HfTtsProvider implements ITtsProvider {
   readonly id = 'hf';
   get available(): boolean { return isBrowser(); }
 
   async synth(text: string, options: VoiceOptions): Promise<Blob> {
-    return hfVoiceRequest('tts', { text, model: options.model?.trim() || undefined });
+    return hfVoiceRequest('tts', {
+      text,
+      model: options.model?.trim() || undefined,
+      language: options.language,
+      ...ttsVoice(options),
+    });
   }
 }
 
@@ -178,7 +194,8 @@ export class VoiceMonkService {
       if (!provider.available) continue;
       try {
         return { blob: await provider.synth(text, options), provider: provider.id };
-      } catch {
+      } catch (error) {
+        if (error instanceof AiServiceFailure) throw error;
         // Nächster Provider.
       }
     }
@@ -220,7 +237,8 @@ export class VoiceMonkService {
         blob = await p.render(text, phrase.notes, phrase.bpm);
         provider = p.id;
         break;
-      } catch {
+      } catch (error) {
+        if (error instanceof AiServiceFailure) throw error;
         // Nächster Provider.
       }
     }

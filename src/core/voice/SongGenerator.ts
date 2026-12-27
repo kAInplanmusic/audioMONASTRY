@@ -5,6 +5,7 @@
  *   1. Hugging Face MusicGen (Server-Proxy /api/voice/song, Key serverseitig)
  *   2. Lokaler Formant-Song-Synth (offline, deterministisch)
  */
+import { AiServiceFailure } from '../../utils/friendlyAiError';
 import { hfVoiceRequest, isBrowser } from './hfApi';
 
 export interface SongOptions {
@@ -79,7 +80,8 @@ export class SongGeneratorService {
       if (!provider.available) continue;
       try {
         return { blob: await provider.generate(prompt, options), provider: provider.id };
-      } catch {
+      } catch (error) {
+        if (error instanceof AiServiceFailure) throw error;
         // Nächster Provider.
       }
     }

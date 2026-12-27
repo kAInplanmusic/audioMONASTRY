@@ -3,7 +3,7 @@
 # Aufruf: bash scripts/sim/run_fake_fleet.sh [SIM_DIR]   (Standard: ./sim)   Stoppen: kill $(cat $SIM_DIR/pids)
 # Optionen per Umgebung: READY_AFTER=Sekunden, FAIL_ROLE=<rolle> + FAIL_TASK=<task>, LATENCY=Sekunden, HOST=127.0.0.1,
 #   SKIP_ROLE=<rolle> (Pod fehlt), EUR_PER_HOUR=0.5 (Preis je Pod fuer das App-Budget), NO_PRICE=1 (Preise weglassen -> App muss blocken),
-#   READY_TIMEOUT_MS=30000 (App-Wartezeit auf /ready)
+#   READY_TIMEOUT_MS=30000 (App-Wartezeit auf /ready), PORT_BASE=18001 (erster Port)
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 SIM_DIR="${1:-sim}"; HOST="${HOST:-127.0.0.1}"
@@ -15,7 +15,7 @@ ROLES=(brain ears voice music studio audio-brain song vis)
   echo "NODE_EXTRA_CA_CERTS=$SIM_DIR/ca.pem"
   echo "AI_POD_READY_TIMEOUT_MS=${READY_TIMEOUT_MS:-30000}"; echo "AI_POD_READY_POLL_MS=1000"
 } > "$SIM_DIR/sim-runtime.env"
-port=18001
+port="${PORT_BASE:-18001}"
 for role in "${ROLES[@]}"; do
   name=$(echo "$role" | tr 'a-z-' 'A-Z_')
   [ "${NO_PRICE:-0}" = "1" ] || echo "VAST_POD_EUR_PER_HOUR_$name=${EUR_PER_HOUR:-0.5}" >> "$SIM_DIR/sim-runtime.env"
