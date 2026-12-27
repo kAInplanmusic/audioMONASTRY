@@ -18,7 +18,7 @@
  * nur Halter) setzt Ziel + Ceiling; Vorschlag aus der integrierten Lautheit;
  * pegelgleicher A/B nur im lokalen Monitor (`audioEngine.setMasterCompare`).
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
@@ -92,7 +92,7 @@ export const MasterRack = React.memo(function MasterRack() {
   // Messung: Short-term für die Anzeige, Momentary → integrierte Lautheit (nur
   // während B ohne Ausgleich spielt, sonst würde A/B die Messung verfälschen).
   const abRef = useRef({ active: false, slot: 'B' as MasterAbSlot, gain: 0 });
-  abRef.current = { active: abActive, slot: abSlot, gain: abGainDb };
+  useLayoutEffect(() => { abRef.current = { active: abActive, slot: abSlot, gain: abGainDb }; });
   useEffect(() => {
     const id = window.setInterval(() => {
       setLufs(audioEngine.getLufsValue());
