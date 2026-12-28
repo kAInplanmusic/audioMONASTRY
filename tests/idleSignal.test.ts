@@ -149,6 +149,28 @@ describe('F9: Idle-Entscheidung (reine Funktion)', () => {
     expect(ready.decision.shutdown).toBe(true);
   });
 
+  it('Last eines Nebenservers haelt nur ihn selbst wach, nicht app-1 (Live-Test 2026-12-28)', () => {
+    const watcher = createIdleWatcher();
+    const lastActivityAtMs = NOW - 29 * MINUTE;
+    const edge = watcher.evaluate(facts({ lastActivityAtMs, busyContainers: 1, idleThresholdMs: 24 * 60 * MINUTE }), 'edge-1');
+    expect(edge.evaluation.idle).toBe(false);
+    const app = watcher.evaluate(facts({ lastActivityAtMs, nowMs: NOW + 2 * MINUTE }), 'app-1');
+    expect(app.idleForMs).toBe(31 * MINUTE);
+    expect(app.decision.shutdown).toBe(true);
+    // Der meldende Knoten behaelt seine eigene Nachlaufzeit.
+    expect(watcher.evaluate(facts({ lastActivityAtMs, nowMs: NOW + 2 * MINUTE }), 'edge-1').idleForMs).toBe(2 * MINUTE);
+  });
+
+  it('eigene Last von app-1 und Arbeit in der App schuetzen app-1 weiterhin volle 30 Minuten', () => {
+    for (const [override, caller] of [[{ sshSessions: 1 }, 'app-1'], [{ busyContainers: 1 }, 'app-1'],
+      [{ activeJobs: 1 }, 'edge-1'], [{ onlineSockets: 1 }, 'edge-1']] as const) {
+      const watcher = createIdleWatcher();
+      watcher.evaluate(facts(override), caller);
+      expect(watcher.evaluate(facts({ nowMs: NOW + 29 * MINUTE }), 'app-1').decision.shutdown).toBe(false);
+      expect(watcher.evaluate(facts({ nowMs: NOW + 30 * MINUTE }), 'app-1').decision.shutdown).toBe(true);
+    }
+  });
+
   it('Log-Zeile enthaelt echte Zahlen und Zeitstempel', () => {
     const line = formatIdleLogLine({
       nowMs: NOW,

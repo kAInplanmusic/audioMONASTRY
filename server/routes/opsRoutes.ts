@@ -433,7 +433,7 @@ export function registerOpsRoutes(app: Express, deps: OpsDeps): void {
       startedAtMs,
       idleThresholdMs: resolveIdleThresholdMs(host.thresholdSeconds),
       signalOk: true,
-    });
+    }, req.ip);
     res.setHeader('Cache-Control', 'no-store');
     // Maschinenlesbar fuer den Timer (dieselben Werte wie im Text/JSON):
     res.setHeader('X-Idle-Verdict', result.evaluation.verdict);

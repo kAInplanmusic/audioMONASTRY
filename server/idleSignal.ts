@@ -203,8 +203,11 @@ export interface IdleWatchResult {
 }
 
 export interface IdleWatcher {
-  /** Bewertet einen Abruf und führt die Idle-Dauer über Abrufe hinweg mit. */
-  evaluate(facts: IdleSignalFacts): IdleWatchResult;
+  /**
+   * Bewertet einen Abruf und führt die Idle-Dauer über Abrufe hinweg mit. `caller` ist der fragende
+   * Knoten: Seine Host-Fakten (Sockets, SSH, Load, Container) verlängern nur seine eigene Uhr.
+   */
+  evaluate(facts: IdleSignalFacts, caller?: string): IdleWatchResult;
   idleSinceMs(): number | null;
   reset(): void;
   lastResult(): IdleWatchResult | null;
@@ -219,11 +222,14 @@ export interface IdleWatcher {
 export function createIdleWatcher(options: { now?: () => number } = {}): IdleWatcher {
   const readNow = options.now ?? (() => Date.now());
   let idleSince: number | null = null;
-  let lastBusyObservedAtMs: number | null = null;
+  // Arbeit in der App (Clients, Jobs) hält alle Knoten wach. Host-Last nur den Knoten, der sie meldet:
+  // sfu-1, media-1 und edge-1 fragen ebenfalls app-1 und setzten sonst deren Uhr zurück (Live-Test 2026-12-28).
+  let appBusyAtMs = 0;
+  const hostBusyAtMs = new Map<string, number>();
   let last: IdleWatchResult | null = null;
 
   return {
-    evaluate(facts) {
+    evaluate(facts, caller = 'local') {
       const now = Number.isFinite(facts.nowMs) ? facts.nowMs : readNow();
       const normalized: IdleSignalFacts = { ...facts, nowMs: now };
       const evaluation = evaluateIdleSignal(normalized);
@@ -234,15 +240,17 @@ export function createIdleWatcher(options: { now?: () => number } = {}): IdleWat
         // observed busy time is also part of the idle boundary.
         idleSince = Math.max(
           normalized.lastActivityAtMs ?? normalized.startedAtMs,
-          lastBusyObservedAtMs ?? 0,
+          appBusyAtMs,
+          hostBusyAtMs.get(caller) ?? 0,
         );
       } else {
         idleSince = null;
         // A recent request is already represented by lastActivityAtMs;
         // counting it as newly busy on every poll would delay shutdown to ~60m.
-        if (evaluation.verdict === 'active' &&
-            evaluation.reasons.some((reason) => !reason.startsWith('request-vor-'))) {
-          lastBusyObservedAtMs = now;
+        if (evaluation.verdict === 'active') {
+          if ((normalized.activeJobs ?? 0) > 0 || normalized.onlineSockets > 0) appBusyAtMs = now;
+          if (normalized.openSockets > 0 || normalized.sshSessions > 0 || normalized.load1 >= 1
+            || normalized.busyContainers > 0) hostBusyAtMs.set(caller, now);
         }
       }
       const idleForMs = evaluation.idle && idleSince !== null ? Math.max(0, now - idleSince) : 0;
@@ -257,7 +265,7 @@ export function createIdleWatcher(options: { now?: () => number } = {}): IdleWat
       return last;
     },
     idleSinceMs: () => idleSince,
-    reset() { idleSince = null; lastBusyObservedAtMs = null; last = null; },
+    reset() { idleSince = null; appBusyAtMs = 0; hostBusyAtMs.clear(); last = null; },
     lastResult: () => last,
   };
 }
