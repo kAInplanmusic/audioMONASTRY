@@ -70,10 +70,12 @@ offen: INFRA-HETZNER-027 (3)).
   lokal) — alle Specs, die RunPod/AI mocken oder brauchen, mit `@ai` taggen und in T4 überspringen.
 
 ### T2 — Flotte hochziehen (Hetzner, ~20 min, Kosten ab hier)
+- Test-DNS `deeptest.audiomonastry.de` (+ `www.`/`sfu.`/`master.`) setzt der Start über `wire-dns.py --subdomain`;
+  Produktionsnamen sind gesperrt, eine bereits laufende Flotte bricht T2 ab.
 - `bash scripts/hetzner/bring-up-fleet.sh` (Snapshots 2026-09-25 vorhanden → schneller Start).
-- `fleet-deploy-live.sh` (neuester Code auf die Knoten; ai-1 mit AI_MODE=off).
+- `fleet-deploy-live.sh` (neuester Code auf die Knoten; alle mit AI_MODE=off).
 - `push-node-env.sh` (STUDIO_ACCESS_TOKEN & Co), `ensure-tls-terminator.sh`, `wire-scrape-token.sh`.
-- Gates: `check-media-ports.sh`, `fleet-status.sh` (5 Knoten up), `rls-live-check.sh`,
+- Gates: `check-media-ports.sh`, `fleet-status.sh` (4 Knoten up: app/sfu/media/edge), `rls-live-check.sh`,
   Smoke: `smoke-test.sh https://<domain>` (health, cloud/health).
 
 ### T3 — Infra-Tiefe (Hetzner, 20 min, automatisch)
@@ -95,7 +97,7 @@ Reihenfolge nach Risiko, jede Stufe schreibt Bericht + Screenshots + Trace:
 5. `performance.spec.ts` + `stress.spec.ts` (reduziert) + `responsive.spec.ts` + `keyboard.spec.ts`
    + `a11y.spec.ts` + `pluginCloseSync.spec.ts` + `scratchpad.spec.ts` + `hardware.spec.ts`.
 6. **Negativ-Suite (neu, schreibt der Runner):** /api/ai/* → 503/4xx ohne Token; mit Token →
-   AI_DISABLED-Antwort (kein RunPod-DNS-Traffic, per tcpdump-Probe auf ai-1 belegbar),
+   AI_DISABLED-Antwort (kein RunPod-DNS-Traffic, per tcpdump-Probe auf app-1 belegbar),
    Health-Endpoints offen, Rate-Limiter greift.
 Ergebnisprotokoll: JUnit-XML + HTML-Report + Traces in `test-results/e2e-hetzner/<ts>/`.
 
