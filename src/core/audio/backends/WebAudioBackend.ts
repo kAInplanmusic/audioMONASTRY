@@ -71,3 +71,7 @@ export class WebAudioBackend implements IAudioGraphBackend {
     }
   }
 }
+
+/** Eigener Kontext für ein ausdrücklich gewähltes Ausgabegerät (spatialMONK), getrennt vom Main-Kontext. */
+export const createDeviceAudioContext = (sampleRate: number): AudioContext =>
+  new AudioContext({ sampleRate, latencyHint: 'interactive' });

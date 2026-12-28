@@ -17,6 +17,7 @@ import {
 } from '../../utils/pluginSettings';
 import { storageGetJson } from '../../utils/storage';
 import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
+import { SpatialDevicePanel } from './SpatialDevicePanel';
 import { buildSpeakerReport, speakerReportFileName, speakerReportToCsv } from '../../core/spatial/v2/speakerReport';
 
 const PAN_LAW_LABEL: Record<SpatialPanLaw, string> = {
@@ -362,6 +363,8 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
             </tr>)}</tbody>
           </table>
         </div>}
+        <SpatialDevicePanel room={room} disabled={disabled}
+          onChange={(change) => commit((old) => ({ ...old, output: change(old.output) }))}/>
         <button type="button" className="am-tg" onClick={() => setVisualizerOpen(true)}>
           VISUALISIEREN · VIRTUELLER RAUM
         </button>

@@ -179,9 +179,8 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 - [ ] **[A] P1:** Offline-Render ohne Hardware mit 32-Kanal-WAV/CAF-Export; Leistungstests (48 kHz, 128–512, 12/16/24/32, vier Nutzer, hohe Last, Drift, Geräteverlust).
 
 ### 5.4 Meilenstein C – Geräte (USB/LAN, Sponsor-Hardware)
-- [ ] **[A] Stabile logische Kanäle** SAT01..SAT32, SUB01..SUB02, getrennt von physischen Ports; Kanalzuordnung und Rate je Gerät speichern.
-- [ ] **[A] Adapter nach Fähigkeiten** (probe, aushandeln, öffnen, schreiben, messen, stoppen, freigeben; fail-closed): USB über ALSA/PipeWire, LAN über das echte Protokoll (AES67/RTP+PTP, lizenzierte Dante-Endpunkte, AVB/Milan). Ein Geräte-Dropdown, Zuordnung, TEST/BESTÄTIGEN, Profil speichern; Renderer und Projekt bleiben unverändert.
-- [ ] **[A] Mock-Profile** (32 USB, 32 LAN, 34 diskret) mit Vertragstests; danach echtes Sponsor-Modell mit Hardware-Loopback zertifizieren.
+- [ ] **[A] Adapter nach Fähigkeiten – Rest:** Vertrag, Geräteprofile, Auswahl und TEST/BESTÄTIGEN stehen (`SSOT.md` spatialMONK „Ausgabegeräte“); USB und Netzwerkgeräte mit Soundkarten-Treiber laufen über den Browser. Offen: (1) das Programm auf das Gerät geben – bisher nur Testton; Monitor-Takt und Geräte-Takt sind verschieden, dafür braucht es Drift-Ausgleich; (2) 32+2 Kanäle, denn der Browser kann höchstens 32: native Bridge (5.3); (3) AES67/RTP+PTP, Dante-Endpunkte und AVB/Milan ohne Soundkarten-Treiber, ebenfalls nur über die Bridge.
+- [ ] **[A/B] Echtes Gerät zertifizieren:** Sponsor-Modell mit Hardware-Loopback gegen denselben Vertrag wie die drei Mock-Profile (`tests/spatialDeviceContract.test.ts`).
 - [ ] **[B] Referenz-Hardware** (z. B. RME Digiface USB + 4 × ADA8200 bei 48 kHz) nur als Referenz; 32 + 2 Subs braucht einen eigenen Ausgangsplan. Verstärkerleistung und Lautstärke bei Zuordnungstests sicher halten, ausdrückliche Bestätigung.
 - [ ] **[B] Hardware-Freigabe** erst nach echtem 32-Kanal-Loopback, Takt-Drift, Mehrkanal-DAC-Routing, Polarität, akustischer Impulsantwort und Sicherheitstests.
 

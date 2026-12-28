@@ -1,5 +1,6 @@
 import type { SpatialVec2 } from './model';
 import { normalizePanLaw, DEFAULT_SPATIAL_PAN_LAW, type SpatialPanLaw } from './panLaw';
+import { normalizeOutputDevices, type SpatialOutputDevices } from './deviceProfile';
 import { planClubSpeakers, SPATIAL_CLUB_COUNTS, type ClubPlan, type SpatialClubCount } from './clubPlanner';
 
 /**
@@ -82,6 +83,8 @@ export interface SpatialRoomSetup {
   sceneAlgorithm?: SpatialSceneAlgorithm;
   /** Nur vorhanden, wenn aus einem `spatialMONK-v1`-Preset übernommen. */
   presetGlobal?: SpatialPresetGlobal;
+  /** Gewähltes Ausgabegerät und Profile je Gerät (Anschlüsse, Rate); fehlt = nur virtuell. */
+  output?: SpatialOutputDevices;
 }
 
 export const DEFAULT_ROOM_SETUP: SpatialRoomSetup = Object.freeze({
@@ -199,6 +202,8 @@ export function normalizeRoomSetup(raw: unknown): SpatialRoomSetup {
       ...(typeof g.layout === 'string' ? { layout: g.layout.slice(0, 32) } : {}),
     };
   }
+  const output = normalizeOutputDevices(v.output);
+  if (output) out.output = output;
   return out;
 }
 

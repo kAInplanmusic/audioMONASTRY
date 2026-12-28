@@ -18,6 +18,7 @@ import {
   normalizeSatelliteCount, planRoomLayout, withRoomRevision,
   type SpatialImportedSpeaker, type SpatialRoomSetup, type SpatialSourceProps,
 } from './roomSetup';
+import { normalizeOutputDevices } from './deviceProfile';
 import { validateSpatialSceneV2, type SpatialSceneV2, type SpatialSpeakerV2 } from './model';
 import { migrateLegacySpatialPreset, type SpatialSceneState } from '../../../types';
 
@@ -186,7 +187,7 @@ export function roomToSceneV2(room: SpatialRoomSetup): SpatialSceneV2 {
 
 const ROOM_KEYS = new Set(['format', 'version', 'revision', 'widthM', 'depthM', 'satellites', 'subs', 'anchors',
   'overrides', 'sources', 'deviceMap', 'muted', 'soloId', 'panLaw', 'listenerM', 'sourceProps',
-  'importedSpeakers', 'sceneAlgorithm', 'presetGlobal']);
+  'importedSpeakers', 'sceneAlgorithm', 'presetGlobal', 'output']);
 
 /** Prüft einen Live-Raumstand streng; Ergebnis normalisiert, unbekannte Felder verworfen. */
 export function validateRoomStrict(raw: unknown):
@@ -227,6 +228,7 @@ export function validateRoomStrict(raw: unknown):
   if (raw.sceneAlgorithm !== undefined && !['vbap2d', 'dbap2d', 'hoa2d'].includes(raw.sceneAlgorithm as string))
     errors.push('Unbekannter Algorithmus');
   if (raw.presetGlobal !== undefined && !isObj(raw.presetGlobal)) errors.push('Ungültige Preset-Globalwerte');
+  if (raw.output !== undefined && !normalizeOutputDevices(raw.output)) errors.push('Ungültige Geräteprofile');
   if (raw.importedSpeakers !== undefined) {
     const list = raw.importedSpeakers;
     if (!Array.isArray(list) || list.length > MAX_ROOM_ENTRIES) errors.push('Ungültige importierte Lautsprecher');
@@ -329,7 +331,9 @@ export function importSpatialRoomPresetText(text: string, target: SpatialRoomImp
   if (!r.ok) return r;
   if (r.convertedFrom !== undefined && !target.confirmConversion(r.convertedFrom, r.room.satellites))
     return fail('CANCELLED', 'Kanalzahl nicht bestätigt, nichts geändert.');
-  const next = withRoomRevision(target.current(), r.room);
+  // Ohne eigene Geräteprofile in der Datei bleiben die Anschlüsse vor Ort erhalten.
+  const current = target.current();
+  const next = withRoomRevision(current, current.output && !r.room.output ? { ...r.room, output: current.output } : r.room);
   target.write(next);
   target.flush();
   return { ...r, room: next };
