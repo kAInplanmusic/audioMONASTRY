@@ -28,7 +28,10 @@ esac
 `);
     writeFileSync(join(root, 'bin/docker'), `#!/bin/bash
 case "$1" in
-  exec) shift 4; exec redis-cli -p ${PORT} "$@" ;;
+  # Wie das echte docker: mit -i wird die Eingabe bis zum Ende gelesen, ohne -i gar nicht.
+  exec) if [ -e "$ROOT/redis-weg" ]; then echo "container not running" >&2; exit 1; fi
+        if [ "$2" = -i ]; then shift 4; IN="$(mktemp)"; cat > "$IN"; redis-cli -p ${PORT} "$@" < "$IN"; rm -f "$IN"
+        else shift 3; exec redis-cli -p ${PORT} "$@" </dev/null; fi ;;
   stop|start) echo "$1" >> "$ROOT/docker.log" ;;
   cp) if [ "$2" = - ]; then tar -xf - -C "$ROOT/uploads" --no-same-owner; else cp -r "$ROOT/uploads/." "$3"; fi ;;
 esac
@@ -60,6 +63,34 @@ esac
     expect(readFileSync(join(root, 'docker.log'), 'utf8')).toBe('stop\nstart\n');
   });
 
+  it('sichert alle Schlüssel und ersetzt beim Einspielen den jetzigen Stand', () => {
+    const save = () => { const out = run('save'); expect(out.stderr).toBe(''); return /backups\/state\/\S+/.exec(out.stdout)![0]; };
+    const before = readdirSync(join(root, 'r2/backups/state'));
+    cli('flushall');
+    cli('set', 'audiomonastry:kv:snap-1', 'alt');
+    cli('set', 'audiomonastry:kv:snap-2', 'neuer');
+    cli('set', 'audiomonastry:session-state', 'aktuell');
+    const all = save();
+    cli('set', 'audiomonastry:session-state', 'später geändert');
+    cli('set', 'audiomonastry:kv:snap-3', 'später');
+    expect(run('restore', all).status).toBe(0);
+    expect(cli('keys', '*')!.split('\n').sort()).toEqual(['audiomonastry:kv:snap-1', 'audiomonastry:kv:snap-2', 'audiomonastry:session-state']);
+    expect(cli('get', 'audiomonastry:session-state')).toBe('aktuell');
+    for (const f of readdirSync(join(root, 'r2/backups/state'))) if (!before.includes(f)) rmSync(join(root, 'r2/backups/state', f));
+
+    // Alte Sicherung: nur ein Zwischenstand. Der jüngere session-state muss weichen, sonst wäre sie wirkungslos.
+    cli('flushall');
+    cli('set', 'audiomonastry:kv:snap-1', 'alt');
+    const old = save();
+    cli('set', 'audiomonastry:session-state', 'leerer neuer Server');
+    expect(run('restore', old).status).toBe(0);
+    expect(cli('keys', '*')).toBe('audiomonastry:kv:snap-1');
+    for (const f of readdirSync(join(root, 'r2/backups/state'))) if (!before.includes(f)) rmSync(join(root, 'r2/backups/state', f));
+    expect(readdirSync(join(root, 'r2/backups/state'))).toEqual(before);
+    cli('flushall');
+    expect(run('restore').status).toBe(0);
+  });
+
   it('neuer Server: seine eigene leere Erstsicherung verdraengt den alten Stand nicht', () => {
     const dir = join(root, 'r2/backups/state');
     const real = 'state_20260101T000000Z.tar.gz'; // fester Name: zwei Sicherungen in derselben Sekunde hiessen gleich
@@ -81,6 +112,13 @@ esac
       expect(run('restore').stdout).toContain('state_20990101T000100Z');
       expect(run('restore', `backups/state/${real}`).stdout).toContain(real);
     } finally { extra = {}; }
+  });
+
+  it('ohne Redis entsteht keine leere Sicherung', () => {
+    const before = readdirSync(join(root, 'r2/backups/state')).length;
+    writeFileSync(join(root, 'redis-weg'), '');
+    try { expect(run('save').status).not.toBe(0); } finally { rmSync(join(root, 'redis-weg')); }
+    expect(readdirSync(join(root, 'r2/backups/state'))).toHaveLength(before);
   });
 
   it('meldet einen Fehler, wenn der Speicher nicht annimmt', () => {

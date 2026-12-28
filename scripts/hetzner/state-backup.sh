@@ -18,7 +18,19 @@ APP="${APP_CONTAINER:-audiomonastry}"
 REDIS="${REDIS_CONTAINER:-audiomonastry-redis}"
 PREFIX="${STATE_PREFIX:-backups/state/}"
 UPLOADS=/app/data/uploads
-redis() { docker exec -i "$REDIS" redis-cli --raw "$@"; }
+# Ohne -i: docker exec -i liest die Eingabe der umgebenden Schleife leer. So landete bis 2026-12-28 nur der
+# erste Schluessel (ein alter Zwischenstand) in der Sicherung, nie der aktuelle Session-Stand.
+redis() { docker exec "$REDIS" redis-cli --raw "$@" </dev/null; }
+redis_set() { docker exec -i "$REDIS" redis-cli --raw -x SET "$1" >/dev/null; }
+# Alle dauerhaften Schluessel (ohne Ablaufzeit), einer je Zeile.
+state_keys() {
+  local key all ttl
+  all="$(redis --scan --pattern 'audiomonastry:*' | sort)" || return 1
+  for key in $all; do
+    ttl="$(redis TTL "$key")" || return 1
+    if [[ "$ttl" == "-1" ]]; then printf '%s\n' "$key"; fi
+  done
+}
 storage() { bash scripts/r2-backup-run.sh "$@"; }
 
 if [[ -f .env ]]; then set -a; . ./.env; set +a; fi
@@ -28,9 +40,9 @@ trap 'rm -rf "$WORK"' EXIT
 
 save() {
   mkdir -p "$WORK/state/keys" "$WORK/check" "$WORK/state/uploads"
-  local key n=0 archive remote
-  while IFS= read -r key; do
-    [[ -n "$key" && "$(redis TTL "$key")" == "-1" ]] || continue
+  local key keys n=0 archive remote
+  keys="$(state_keys)"
+  for key in $keys; do
     if [[ "$(redis TYPE "$key")" != "string" ]]; then
       echo "[state] FEHLER: $key ist kein Textwert und waere nicht gesichert." >&2; return 1
     fi
@@ -38,7 +50,7 @@ save() {
     printf '%s' "$key" > "$WORK/state/keys/$n.name"
     redis GET "$key" | head -c -1 > "$WORK/state/keys/$n.value"
     [[ -s "$WORK/state/keys/$n.value" ]] || { echo "[state] FEHLER: $key war beim Lesen leer." >&2; return 1; }
-  done < <(redis --scan --pattern 'audiomonastry:*' | sort)
+  done
   docker cp "$APP:$UPLOADS/." "$WORK/state/uploads"
   archive="$WORK/state_$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
   tar -czf "$archive" -C "$WORK" state
@@ -50,7 +62,7 @@ save() {
 }
 
 restore() {
-  local remote="${1:-}" name
+  local remote="${1:-}" name key keys
   if [[ -z "$remote" ]]; then
     remote="$(storage list "$PREFIX" \
       | awk -v before="state_${STATE_BEFORE:-99999999T999999Z}" '$1 ~ /state_[0-9TZ]+\.tar\.gz$/ { n = $1; sub(/.*\//, "", n); if (n < before) print $1 }' | sort | tail -1)"
@@ -61,10 +73,13 @@ restore() {
   # Erst stoppen: Die App schreibt beim Beenden ihren eigenen Stand und wuerde den eingespielten ueberschreiben.
   docker stop "$APP" >/dev/null
   trap 'docker start "$APP" >/dev/null; rm -rf "$WORK"' EXIT
-  for name in "$WORK"/state/keys/*.name; do
-    [[ -e "$name" ]] || continue
-    redis -x SET "$(cat "$name")" < "${name%.name}.value" >/dev/null
-  done
+  if compgen -G "$WORK/state/keys/*.name" >/dev/null; then
+    # Einspielen heisst ersetzen: Bliebe der jetzige Stand liegen, laedt die App ihn statt des eingespielten.
+    # Sicherungen bis 2026-12-28 enthalten nur einen Zwischenstand; den nimmt die App, wenn session-state fehlt.
+    keys="$(state_keys)"
+    for key in $keys; do redis DEL "$key" >/dev/null; done
+    for name in "$WORK"/state/keys/*.name; do redis_set "$(cat "$name")" < "${name%.name}.value"; done
+  fi
   # Dateien gehoeren im Container dem Nutzer node (1000).
   tar -C "$WORK/state/uploads" --owner=1000 --group=1000 -cf - . | docker cp - "$APP:$UPLOADS"
   echo "[state] eingespielt: $remote"
