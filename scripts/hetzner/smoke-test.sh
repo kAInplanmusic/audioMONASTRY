@@ -37,4 +37,16 @@ echo "==> GET $BASE_URL/api/master/selftest (voller FFmpeg/NumPy-Selbsttest)"
 curl -fsS "${AUTH_HEADERS[@]}" "$BASE_URL/api/master/selftest"
 echo
 
+echo "==> GET $BASE_URL/api/webrtc-config (SFU-Adresse und TURN fuer die Clients)"
+curl -fsS "${AUTH_HEADERS[@]}" "$BASE_URL/api/webrtc-config" | python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+sfu, turn = data.get("sfu") or {}, data.get("turn") or {}
+url = str(sfu.get("url") or "")
+print("sfu.url=%s turn.available=%s" % (url or None, turn.get("available")))
+if sys.argv[1].startswith("https://") and url.startswith("http://"):
+    sys.exit("FEHLER: SFU-Adresse ist http:// - Browser blockieren sie auf einer HTTPS-Seite.")
+' "$BASE_URL"
+echo
+
 echo "✅ Smoke-Test erfolgreich: $BASE_URL"

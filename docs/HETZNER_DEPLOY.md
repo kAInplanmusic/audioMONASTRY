@@ -313,7 +313,7 @@ SIGNALING_ALLOWED_ORIGINS=*     # nur für Test-Clients aus beliebigen Kontexten
 ENABLE_SFU=1
 SFU_ANNOUNCED_IP=<öffentliche-IP-von-sfu-1>   # Mediasoup ICE-Kandidaten
 SFU_SIGNALING_PATH=/sfu-signaling
-SFU_SIGNALING_URL=http://<öffentliche-IP-von-sfu-1>
+SFU_SIGNALING_URL=https://sfu.audiomonastry.de
 TURN_REALM=audiomonastry.de
 TURN_URLS=turn:<ip>:3478?transport=udp,turn:<ip>:3478?transport=tcp
 TURN_TTL_SECONDS=3600
@@ -356,7 +356,9 @@ docker compose -f docker-compose.hetzner.yml up -d audiomonastry
 ```
 
 `bash scripts/hetzner/bring-up-fleet.sh` macht genau das automatisch (Schritt
-7/9, inkl. Kontrolle von `/api/webrtc-config`). Fehlt
+7/9; `SFU_PUBLIC_URL=https://sfu.<domain>` setzt es selbst). Der Smoke-Test in
+Schritt 9 kontrolliert `/api/webrtc-config` angemeldet und wird rot, wenn die
+SFU-Adresse `http://` ist. Fehlt
 `TURN_STATIC_AUTH_SECRET` in `.env.deploy`, erzeugt der Flottenstart EINES und
 sagt laut, dass es beim nächsten Start rotiert (dauerhaft in `.env.deploy`
 ablegen).

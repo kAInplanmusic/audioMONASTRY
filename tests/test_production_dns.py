@@ -185,6 +185,29 @@ class DeepTestSubdomainTests(unittest.TestCase):
         self.assertNotEqual(scope('fremd.example').returncode, 0)
         self.assertNotIn('"https://sfu.audiomonastry.de"', text)              # SFU-Test folgt $DOMAIN
 
+    def test_clients_get_an_https_sfu_address_in_production_and_in_the_test_subdomain(self):
+        text = (ROOT / 'scripts/hetzner/bring-up-fleet.sh').read_text()
+        function = re.search(r'(?ms)^dns_subdomain\(\) \{.*?^\}', text).group()
+        block = re.search(r'(?ms)^SFU_ENV="".*?^fi$', text).group()
+        stubs = 'python3() { :; }; ssh_host() { echo "SSH $2"; }; SFU_IP=192.0.2.7; DOMAIN="$1"\n'
+        for domain, expected in (('audiomonastry.de', 'https://sfu.audiomonastry.de'),
+                                 ('deeptest.audiomonastry.de', 'https://sfu.deeptest.audiomonastry.de'), ('fremd.example', '')):
+            out = subprocess.run(['bash', '-uc', stubs + function + '\n' + block + '\necho "ENV[$SFU_ENV]"', '_', domain],
+                                 capture_output=True, text=True).stdout
+            self.assertIn(f'ENV[SFU_PUBLIC_URL={expected} ]' if expected else 'ENV[]', out)
+            self.assertEqual(f'SFU_HOST=sfu.{domain} ' in out, bool(expected))
+
+    def test_smoke_test_rejects_an_http_sfu_address_behind_https(self):
+        with tempfile.TemporaryDirectory() as root:
+            stub = Path(root) / 'curl'
+            stub.write_text('#!/bin/sh\necho "{\\"sfu\\":{\\"url\\":\\"$SFU\\"},\\"turn\\":{\\"available\\":true}}"\n')
+            stub.chmod(0o755)
+            for base, sfu, ok in (('https://a.example', 'https://sfu.a.example', True), ('https://a.example', 'http://192.0.2.7', False),
+                                  ('http://localhost:8080', 'http://192.0.2.7', True)):
+                done = subprocess.run(['bash', str(ROOT / 'scripts/hetzner/smoke-test.sh'), base], capture_output=True, text=True,
+                                      env={'PATH': f"{root}:{os.environ['PATH']}", 'SFU': sfu})
+                self.assertEqual(done.returncode == 0, ok, done.stderr)
+
     def test_t2_stops_before_provisioning_on_production_name_or_running_fleet(self):
         text = (ROOT / 'scripts/hetzner/deep-test-run.sh').read_text()
         functions = '\n'.join(re.search(rf'(?ms)^{name}\(\) \{{.*?^\}}', text).group() for name in ('fleet_servers', 't2'))

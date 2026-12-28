@@ -480,18 +480,17 @@ ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOS
 # Laufzeit (wire-rtc.sh -> lib/rtc-fleet.sh).
 step "7/9 RTC-Verdrahtung (ENABLE_SFU + SFU_ANNOUNCED_IP + TURN/coturn)"
 # DNS (Hetzner DNS, Zone audiomonastry.de) auf die neuen Knoten setzen (F6)
+SFU_ENV=""
 if TEST_SUBDOMAIN="$(dns_subdomain "$DOMAIN")"; then
   HETZNER_PRODUCTION_TOKEN="${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" \
     python3 scripts/production/wire-dns.py --apply ${TEST_SUBDOMAIN:+--subdomain "$TEST_SUBDOMAIN"} \
     || echo "  ⚠ DNS-Aktualisierung fehlgeschlagen (pruefen!)"
-else
-  echo "  ⚠ $DOMAIN liegt nicht in der Zone audiomonastry.de - DNS bleibt unveraendert"
-fi
-# In der Testflotte gehoert auch die SFU-Adresse zur Subdomain (Caddyfile.sfu, wire-rtc.sh).
-SFU_ENV=""
-if [[ -n "$TEST_SUBDOMAIN" ]]; then
+  # SFU-Adresse fuer die Clients: immer https://sfu.<domain>, auch in Produktion. Ohne sie nahm
+  # wire-rtc.sh http://<ip>; das blockiert jeder Browser auf einer HTTPS-Seite (gemessen 2026-12-28).
   SFU_ENV="SFU_PUBLIC_URL=https://sfu.$DOMAIN "
   ssh_host "$SFU_IP" "cd /opt/audiomonastry && sed -i '/^SFU_HOST=/d' .env && echo SFU_HOST=sfu.$DOMAIN >> .env"
+else
+  echo "  ⚠ $DOMAIN liegt nicht in der Zone audiomonastry.de - DNS bleibt unveraendert"
 fi
 TURN_SECRET="${TURN_STATIC_AUTH_SECRET:-}"
 if [[ -z "$TURN_SECRET" ]]; then
@@ -529,24 +528,8 @@ printf '%s\n' "$TURN_SECRET" | ssh_host_stdin "$APP_IP" \
 # depends_on selbst auf), caddy wird nach dem Zertifikats-Deploy gestartet.
 ssh_host "$APP_IP" "cd /opt/audiomonastry && docker compose -f docker-compose.hetzner.yml up -d caddy audiomonastry" \
   || echo "  ⚠ App-Restart auf app-1 fehlgeschlagen (pruefen!)"
-# Beleg direkt nach dem Start: die Antwort MUSS turn:-Eintraege enthalten.
-echo "  Kontrolle /api/webrtc-config auf app-1 (erwartet: turn: + sfu.url):"
-ssh_host "$APP_IP" "curl -fsS http://127.0.0.1:8080/api/webrtc-config" 2>/dev/null \
-  | python3 -c 'import json,sys
-
-try:
-    data = json.load(sys.stdin)
-except Exception as exc:
-    print("    ⚠ Antwort nicht lesbar:", exc); raise SystemExit(0)
-turn = data.get("turn") or {}
-sfu = data.get("sfu") or {}
-print("    turn.available=%s urls=%s" % (turn.get("available"), turn.get("urls")))
-print("    sfu.ready=%s url=%s" % (sfu.get("ready"), sfu.get("url")))
-if not turn.get("available"):
-    print("    ⚠ Kein Relay aktiv - Grund:", turn.get("reason"))
-if not sfu.get("ready"):
-    print("    ⚠ Keine SFU-Adresse - Grund:", sfu.get("reason"))' \
-  || echo "  ⚠ Kontrolle nicht moeglich (Antwort/curl auf app-1)"
+# Beleg fuer sfu.url und turn: liefert der Smoke-Test (Schritt 9). Eine Abfrage hier waere im
+# Privatmodus ohne Anmeldung und saehe nie etwas.
 
 # --- 7b. R2-Kaltstart-Sync (nicht-blockierend, parallel zum Container-Start) ---
 # Supabase -> R2 (einmalig) -> Knoten-NVMe via aria2c -x16 -s16, SHA256-geprüft,
