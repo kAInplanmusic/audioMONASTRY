@@ -1,6 +1,6 @@
 /**
  * TODO 5.3: Anschluss an das virtuelle Testgerät „MONK Interface“
- * (Repo virtual-spatialMONK, Protokoll dort in docs/PROTOKOLL.md).
+ * (Repo virtual-spatialMONK, dort steht auch das Protokoll).
  *
  * - Verbraucher der internen `VirtualSpatialOutput`: alle 12/16/24/32
  *   Satelliten-Gerätekanäle gehen unverändert über einen lokalen WebSocket
