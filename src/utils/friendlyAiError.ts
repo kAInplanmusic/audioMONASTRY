@@ -1,15 +1,3 @@
-/**
- * Antwort einer eingeschalteten KI, die gerade nicht liefern kann (Pod weg, ausgelastet, Auftrag gescheitert).
- * Dann zeigt die Oberfläche den Fehler und ersetzt das Ergebnis nicht still durch lokale Synthese
- * (Betreiber 2026-12-26). Ohne eingerichtete oder bei ausgeschalteter KI gilt der lokale Weg weiter.
- */
-export function isAiServiceFailure(status: number, body: string): boolean {
-  return status === 429 || status === 502 || status === 504 || /POD_UNAVAILABLE/.test(body);
-}
-
-/** Fehler nach `isAiServiceFailure`; Aufrufer mit lokalem Rückfall reichen ihn weiter. */
-export class AiServiceFailure extends Error {}
-
 /** KI-Fehler für die Oberfläche: ein kurzer Satz statt Rohantwort; Details bleiben im Serverlog. */
 export function friendlyAiError(raw: string): string {
   const text = raw.replace(/^Fehler:\s*/i, '');

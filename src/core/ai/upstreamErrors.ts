@@ -46,6 +46,12 @@ export function isPodUnreachable(err: unknown): boolean {
     || String(message ?? '').startsWith('circuit breaker open');
 }
 
+/** Kurzer Grund für den Client: ohne Antworttext des Anbieters und ohne interne Adressen (DA-2026-10-17-014). */
+export function publicReason(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err ?? '');
+  return text.replace(/(HTTP \d{3})[\s\S]*/, '$1').replace(/\b[a-z]+:\/\/\S+/gi, '[Adresse]').slice(0, 160);
+}
+
 let correlationSeq = 0;
 
 /** Kurze, nicht erratbare Correlation-ID fuer Client + Log. */

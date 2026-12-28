@@ -78,6 +78,11 @@ export function stemMidiEvents(events: readonly CaptureMidiEvent[], startSec: nu
       out.push({ time, track: e.track, type: e.kind, note: e.note, velocity: 0, value: e.value });
       continue;
     }
+    if (e.kind === 'sequence') {
+      // Eigene Spur je Muster-Reihe, getrennt von live gespielten Noten desselben Kanals.
+      out.push({ time, track: `Sequencer ${e.track.replace('channel', '')}`, note: e.note, velocity: e.velocity, drum: e.drum });
+      continue;
+    }
     const drum = e.kind === 'drum-pad' || e.kind === 'drum-step' || e.note < 0;
     out.push({ time, track: e.track, note: e.note, velocity: e.velocity, drum });
   }

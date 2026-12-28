@@ -72,6 +72,17 @@ describe('Titel hören (ears)', () => {
     expect(seen[1].length).toBeGreaterThan(2 * 22050 * 2 * 0.95);
   });
 
+  it('hält nie zwei Titel zugleich im Speicher', async () => {
+    let open = 0, most = 0;
+    const beats = createTrackBeats({
+      available: () => true,
+      loadTitle: async () => { most = Math.max(most, ++open); return tone(1); },
+      analyze: async () => { open--; return { status: 'success', result: HEARD }; },
+    });
+    expect((await Promise.all(['/a', '/b', '/c'].map(beats))).every((r) => r.ok)).toBe(true);
+    expect(most).toBe(1);
+  });
+
   it('ohne laufende Rolle kein Aufruf; fremde Adressen und Pfade werden nicht geladen', async () => {
     const analyze = vi.fn();
     expect(await createTrackBeats({ available: () => false, analyze })('/api/media/uploads/a.wav')).toEqual({ ok: false, reason: 'EARS_NOT_AVAILABLE' });

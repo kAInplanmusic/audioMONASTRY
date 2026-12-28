@@ -11,8 +11,7 @@ import { MappingLearnPanel } from './midi/MappingLearnPanel';
 import { DigitaktPatternEditor } from './midi/DigitaktPatternEditor';
 import { MidiDeviceType } from '../config/midiDevices';
 import { useControlHub } from '../hooks/useControlHub';
-import { applyMappedParameter } from '../hooks/useMappingApply';
-import { mappingStore } from '../core/mapping/MappingStore';
+import { connectMidiMappings } from '../hooks/useMappingApply';
 import { webRTCManager } from '../utils/WebRTCManager';
 
 /**
@@ -59,13 +58,8 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
   // Unified Learn-Event: MIDI-Hook (primär) oder ControlHub (HID/OSC-Adjapter).
   const learnEvent = midiLastControlEvent ?? hubLastEvent;
 
-  // Mapping-Engine anwenden: transportagnostische Regeln → Audio-Parameter.
-  useEffect(() => {
-    if (!learnEvent) return;
-    const mapped = mappingStore.engineRef.map(learnEvent);
-    for (const m of mapped) applyMappedParameter(m.target, m.value01);
-  }, [learnEvent]);
-
+  // Angewandt werden die Zuordnungen studio-weit (`useControlMappings`); hier nur verbinden.
+  useEffect(() => { if (midiAccess) void connectMidiMappings(); }, [midiAccess]);
 
   // Soundkarten einmalig (und nach jedem Rescan) einlesen; devicechange-
   // Monitoring hält die Liste bei Hot-Plug aktuell.

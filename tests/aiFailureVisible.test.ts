@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Liefert eine eingeschaltete KI nicht (Pod weg, ausgelastet, Auftrag gescheitert), sieht der Nutzer den Fehler.
- * Vorher legte voiceMONK in diesem Fall still einen Sinuston als „Sprache" in die Session.
+ * Fehlt bei eingeschalteter KI der Pod, sieht der Nutzer den Fehler statt eines Ersatztons. Scheitert nur der
+ * Auftrag, kommt der Ersatz mit fremder Kennung; die Bibliothek markiert ihn (`generatedAudioLibrary.test.tsx`).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemorySessionMediaStore } from '../src/core/session/SessionMediaStore';
@@ -16,19 +16,24 @@ const answer = (status: number, body: unknown) =>
 const phrase = { notes: [{ lyric: 'Ha', midi: 60 }], bpm: 120 };
 
 describe('voiceMONK bei nicht liefernder KI', () => {
-  it.each([
-    [503, { code: 'POD_UNAVAILABLE' }, /nicht erreichbar/],
-    [502, { code: 'UPSTREAM_FAILED' }, /antwortet nicht/],
-    [429, { code: 'EXPENSIVE_RATE_LIMIT' }, /ausgelastet/],
-  ])('HTTP %i: Fehler statt Ersatzton', async (status, body, text) => {
-    answer(status, body);
+  const runs = (service: VoiceMonkService) =>
+    [() => service.speak('U', 'Hallo'), () => service.sing('U', phrase), () => service.generateSong('U', 'Techno')];
+
+  it('Pod fehlt: Fehler statt Ersatzton', async () => {
+    answer(503, { code: 'POD_UNAVAILABLE' });
     const store = new MemorySessionMediaStore();
-    const service = new VoiceMonkService(store);
-    for (const run of [() => service.speak('U', 'Hallo'), () => service.sing('U', phrase), () => service.generateSong('U', 'Techno')]) {
+    for (const run of runs(new VoiceMonkService(store))) {
       const error = await run().then(() => null, (e: Error) => e);
-      expect(friendlyAiError(error?.message ?? '')).toMatch(text);
+      expect(friendlyAiError(error?.message ?? '')).toMatch(/nicht erreichbar/);
     }
     expect(store.listByUser('U')).toHaveLength(0);
+  });
+
+  it.each([[502, 'UPSTREAM_FAILED'], [429, 'EXPENSIVE_RATE_LIMIT']])('HTTP %i: Ersatz trägt nie die Kennung der KI', async (status, code) => {
+    answer(status, { code });
+    const providers = [];
+    for (const run of runs(new VoiceMonkService(new MemorySessionMediaStore()))) providers.push((await run()).provider);
+    expect(providers).toEqual(['deterministic', 'vocal-formant', 'local-formant-song']);
   });
 
   it('ohne eingerichtete oder bei ausgeschalteter KI bleibt der lokale Weg', async () => {

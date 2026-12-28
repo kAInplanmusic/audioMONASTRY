@@ -13,7 +13,7 @@ import {
   EQ_DEFAULT_DESIGN,
 } from '../../shared/eqBands';
 import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion, sanitizeEqDesign, type EqDesign } from './eqTerminalCurve';
-import { EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
+import { CompareWindow, EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSessionSettings, swapEqAbSlots, type EqAbStore } from './eqCompare';
 
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
@@ -84,7 +84,7 @@ const BYPASS_SHAPES: Shapes = { types: DEFAULT_TYPES, slopes: DEFAULT_SLOPES, ch
 // ---------------------------------------------------------------------------
 
 const CV_W = 900;
-const CV_H = 130;
+const CV_H = 140;
 const F_MIN = 20;
 const F_MAX = 20000;
 const DB_RANGE = 18;
@@ -323,11 +323,14 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
     if (!compareActive) return undefined;
     const lm = levelMatchRef.current;
     let applied = 0;
+    const compareWindow = new CompareWindow(500);
     const id = window.setInterval(() => {
       if (!levelMatch) return;
       const v = audioEngine.readMeterValues();
       if (!v || deltaSolo) return;
-      lm.record(abSlot, v.lufsS, applied);
+      const inWindow = compareWindow.push(applied);
+      if (inWindow === null) return;
+      lm.record(abSlot, v.lufsS, inWindow);
       const next = lm.gainFor(abSlot);
       if (Math.abs(next - applied) >= 0.5) {
         applied = next;
@@ -674,7 +677,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
         <AmToggle on={power} onClick={togglePower} disabled={lockedByOther} ariaLabel={power ? 'EQ deaktivieren' : 'EQ aktivieren'}>
           {power ? 'EQ AN' : 'BYPASS'}
         </AmToggle>
-        <span className="am-hint am-mono">{power ? `${BAND_COUNT} Bänder · Peak ${activeBandGain} dB` : 'BYPASS'}</span>
+        <span className="am-hint am-mono">{power ? `Peak ${activeBandGain} dB` : 'BYPASS'}</span>
       </AmCard>
 
       <AmCard title="Frequenzgang · 20 Hz – 20 kHz" style={{ flex: 1, minWidth: 'min(460px, 100%)' }}
@@ -701,6 +704,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
               onChange={(v) => handleGainChange(idx, v)} disabled={faderOff} />
           ))}
         </div>
+        <span className="am-hint">Kurve ziehen · Fader: Mausrad/Pfeile · Doppelklick = 0</span>
       </AmCard>
 
       <AmCard title="Band" style={{ width: 180 }} right={<span className="am-vb">{sel + 1}/{BAND_COUNT}</span>}>
@@ -738,7 +742,6 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
           <AmKnob value={qValues[sel]} min={0.1} max={6} def={1} log unit="raw" display={qValues[sel].toFixed(1)} label="Q" title="Band-Q" gold disabled={faderOff}
             onChange={(v) => handleQChange(sel, clamp(round01(v), 0.1, 6))} />
         </div>
-        <span className="am-hint">Kurve ziehen · Fader: Mausrad/Pfeile · Doppelklick = 0</span>
         <div className="am-eqrow" aria-label="Vorpegel">
           <span className="am-lbl am-mono" title="Vorpegel vor den Bändern">Pre {preampDb.toFixed(1)} dB</span>
           <span className="am-hint am-mono" title={`Größte Anhebung der Kette: ${preampHint.maxGainDb.toFixed(1)} dB`}>

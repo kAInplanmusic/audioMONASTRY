@@ -13,6 +13,7 @@ import { readLocalMedia } from './localMediaStore.ts';
 import { resolveR2Config } from './r2Config.ts';
 import { isAllowedR2Key } from './routes/mediaProxyRoutes.ts';
 import { presignUrl } from './s3Presign.ts';
+import { MemoryBudget } from './uploadMemory.ts';
 
 export type TrackBeatsResult =
   | { ok: true; beats: number[]; downbeats: number[]; bpm: number }
@@ -24,6 +25,8 @@ const MAX_SECONDS = 300;
 const MAX_INPUT_BYTES = 64 * 1024 * 1024;
 const MAX_CACHED = 64;
 const MAX_MARKS = 8192;
+/** Ein Titel liegt ganz im Speicher (bis rund 100 MB mit Kopien): immer nur einer zugleich. */
+const oneAtATime = new MemoryBudget(1);
 
 export interface TrackBeatsDeps {
   /** Läuft `ears` gerade und darf die App sie benutzen? Weckt nichts. */
@@ -95,6 +98,7 @@ export function createTrackBeats(deps: TrackBeatsDeps): (url: string) => Promise
   const load = deps.loadTitle ?? loadLibraryTitle;
 
   const run = async (url: string): Promise<TrackBeatsResult> => {
+    const release = await oneAtATime.acquire(1);
     try {
       const audio = await load(url);
       if (!audio || !audio.length || audio.length > MAX_INPUT_BYTES) return { ok: false, reason: 'TRACK_UNSUPPORTED' };
@@ -102,6 +106,8 @@ export function createTrackBeats(deps: TrackBeatsDeps): (url: string) => Promise
     } catch (error) {
       console.warn('[visuals] Taktlage nicht bestimmt:', error instanceof Error ? error.message : error);
       return { ok: false, reason: 'TRACK_BEATS_FAILED' };
+    } finally {
+      release();
     }
   };
 

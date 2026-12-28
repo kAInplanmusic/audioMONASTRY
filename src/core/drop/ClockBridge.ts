@@ -8,8 +8,12 @@
  * TODO 2.6 I3: Takt = Projekt-Taktart (`setTimeSignature`, Standard 4/4).
  * `currentBeat` zählt in der Einheit der Taktart (6/8: Achtel), Takt-Raster
  * ('1bar' …) nutzen die Taktlänge in Vierteln aus `meter.ts`.
+ *
+ * TODO 2.6 I4: im Studio kommt die Position als absolute 16tel des Transports
+ * samt Tempo-Map (`updatePosition`); geplante Drops merken sich ihre 16tel-
+ * Position, damit weder Tempowechsel noch ein spätes Öffnen sie verschieben.
  */
-import { barLengthBeats, beatUnitQuarters } from '../audio/live/meter';
+import { barLengthBeats, beatUnitQuarters, nextBarsBoundary, sixteenthToBarCount, sixteenthToSeconds, tempoAtSeconds, type TempoSegment } from '../audio/live/meter';
 import { sanitizeTimeSignature, timeSignatureParts, type TimeSignature } from '../audio/live/V2Metronome';
 
 /**
@@ -60,9 +64,15 @@ export class ClockBridge {
   private callbacks: Map<string, (state: ClockState) => void> = new Map();
   private scheduledDrops: Array<{
     id: string;
-    targetSample: number;
+    quantization: QuantizationLevel;
+    /** Fällige absolute 16tel-Position. */
+    target: number;
     callback: () => void;
   }> = [];
+  /** Absolute 16tel-Position ab Takt 1. */
+  private position = 0;
+  /** Tempo-Map; `null` = ein Tempo, eine Taktart. */
+  private segments: readonly TempoSegment[] | null = null;
 
   /**
    * Initialize clock bridge (BPM/SampleRate vom Transport).
@@ -91,8 +101,10 @@ export class ClockBridge {
    * Called frequently (e.g., from audio worklet / step listener)
    */
   updateClock(currentSample: number, isRunning: boolean): void {
+    this.segments = null;
     this.clockState.isRunning = isRunning;
     this.clockState.currentSample = Math.max(0, currentSample);
+    this.moveTo(this.clockState.currentSample / (this.getSamplesPerBeat() / 4));
 
     const samplesPerCount = this.getSamplesPerBeat() * beatUnitQuarters(this.timeSignature);
     const currentCount = Math.floor(this.clockState.currentSample / samplesPerCount);
@@ -103,6 +115,48 @@ export class ClockBridge {
 
     this._processScheduledDrops();
     this._broadcastClockUpdate();
+  }
+
+  /**
+   * Position des laufenden Transports übernehmen: absolute 16tel ab Takt 1 und
+   * die Tempo-Segmente. Tempo und Taktart gelten wie an dieser Position.
+   */
+  updatePosition(sixteenth: number, segments: readonly TempoSegment[]): void {
+    const seconds = sixteenthToSeconds(Math.max(0, sixteenth), segments);
+    const now = tempoAtSeconds(seconds, segments);
+    this.setBpm(now.bpm);
+    this.setTimeSignature(now.timeSig);
+    this.segments = segments;
+    this.clockState.isRunning = true;
+    this.clockState.currentSample = Math.round(seconds * this.clockState.sampleRate);
+    this.moveTo(Math.max(0, sixteenth));
+    const at = sixteenthToBarCount(this.position + 1e-6, segments);
+    this.clockState.currentBar = at.bar - 1;
+    this.clockState.currentBeat = Math.floor(at.beat) - 1;
+    this._processScheduledDrops();
+    this._broadcastClockUpdate();
+  }
+
+  /** Transport steht: wartende Drops bleiben bis zum nächsten Lauf geplant. */
+  setStopped(): void {
+    this.clockState.isRunning = false;
+  }
+
+  /** Neue Position; nach einem Neustart zählen wartende Drops ab dort neu. */
+  private moveTo(position: number): void {
+    const restarted = position < this.position - 1;
+    this.position = position;
+    if (restarted) for (const d of this.scheduledDrops) d.target = this.nextBoundary(d.quantization);
+  }
+
+  /** Nächste Rastergrenze strikt nach der aktuellen Position (16tel). */
+  private nextBoundary(quantization: QuantizationLevel): number {
+    if (this.segments && quantization.endsWith('bar')) return nextBarsBoundary(this.position, parseInt(quantization, 10), this.segments);
+    const step = quantizationBeats(quantization, this.timeSignature) * 4;
+    // Schläge zählen ab dem gültigen Tempo-/Taktartabschnitt (beginnt auf einer Eins).
+    let origin = 0;
+    for (const s of this.segments ?? []) if (s.startSixteenth <= this.position + 1e-6) origin = s.startSixteenth;
+    return origin + (Math.floor((this.position - origin) / step + 1e-6) + 1) * step;
   }
 
   /**
@@ -135,6 +189,10 @@ export class ClockBridge {
    * Samples bis zum nächsten Quantisierungspunkt
    */
   getSamplesToQuantization(quantization: QuantizationLevel): number {
+    if (this.segments) {
+      const sec = sixteenthToSeconds(this.nextBoundary(quantization), this.segments) - sixteenthToSeconds(this.position, this.segments);
+      return Math.ceil(sec * this.clockState.sampleRate - 1e-6);
+    }
     const samplesPerQuantum = this.getSamplesPerBeat() * quantizationBeats(quantization, this.timeSignature);
     const samplesInCurrent = this.clockState.currentSample % samplesPerQuantum;
     return Math.ceil(samplesPerQuantum - samplesInCurrent);
@@ -159,9 +217,8 @@ export class ClockBridge {
    * Schedule a drop on next quantization point
    */
   scheduleDrop(callback: () => void, quantization: QuantizationLevel = '4bar'): string {
-    const targetSample = this.clockState.currentSample + this.getSamplesToQuantization(quantization);
     const id = `drop_${Date.now()}_${Math.random().toString(36).substring(7)}`;
-    this.scheduledDrops.push({ id, targetSample, callback });
+    this.scheduledDrops.push({ id, quantization, target: this.nextBoundary(quantization), callback });
     return id;
   }
 
@@ -183,11 +240,13 @@ export class ClockBridge {
   private _processScheduledDrops(): void {
     if (this.scheduledDrops.length === 0) return;
 
-    const due = this.scheduledDrops.filter((d) => this.clockState.currentSample >= d.targetSample);
+    // Toleranz: `updateClock` rechnet aus gerundeten Samples zurück.
+    const now = this.position + 1e-3;
+    const due = this.scheduledDrops.filter((d) => now >= d.target);
     if (due.length === 0) return;
 
     this.scheduledDrops = this.scheduledDrops.filter(
-      (d) => this.clockState.currentSample < d.targetSample
+      (d) => now < d.target
     );
 
     for (const drop of due) {
@@ -229,6 +288,8 @@ export class ClockBridge {
 
   /** Reset (Tests/Transport-Stop). */
   reset(): void {
+    this.position = 0;
+    this.segments = null;
     this.clockState.currentSample = 0;
     this.clockState.currentBar = 0;
     this.clockState.currentBeat = 0;

@@ -25,6 +25,8 @@ export interface MappingRule {
   channel?: number;
   /** Protokoll-Adresse (MIDI-CC, HID-Usage, OSC-Adress-Hash). */
   parameter: number;
+  /** Nachrichtenart: Note 10 und CC 10 sind zwei Bedienelemente. Leer (ältere Regeln) = jede. */
+  message?: 'note' | 'cc' | 'other';
   /** Applikations-Parameter, z. B. `mixer.channel1.volume`. */
   target: string;
   kind: MappingKind;
@@ -48,12 +50,19 @@ export interface MappedParameter {
 
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
+/** Art der Nachricht für den Regelabgleich; Drücken und Loslassen gehören zusammen. */
+export function mappingMessage(ev: ControlEvent): 'note' | 'cc' | 'other' {
+  if (ev.messageType === 'noteOn' || ev.messageType === 'noteOff') return 'note';
+  return ev.messageType === 'cc' ? 'cc' : 'other';
+}
+
 /** Prüft, ob eine Regel auf ein ControlEvent passt. */
 export function ruleMatches(rule: MappingRule, ev: ControlEvent): boolean {
   if (rule.sourceProtocol !== ev.sourceProtocol) return false;
   if (rule.sourceDevice && rule.sourceDevice !== ev.sourceDevice) return false;
   if (rule.channel && ev.channel !== 0 && rule.channel !== ev.channel) return false;
   if (rule.parameter !== ev.parameter) return false;
+  if (rule.message && rule.message !== mappingMessage(ev)) return false;
   if (rule.address && ev.address && !ev.address.startsWith(rule.address)) return false;
   return true;
 }
@@ -108,7 +117,9 @@ export class MappingEngine {
   }
 
   /** Verarbeitet ein ControlEvent und liefert alle getroffenen Parameter. */
-  map(ev: ControlEvent): MappedParameter[] {
+  map(event: ControlEvent): MappedParameter[] {
+    // Loslassen ist 0, auch wenn der Controller eine Release-Velocity mitschickt.
+    const ev = event.messageType === 'noteOff' && event.value !== 0 ? { ...event, value: 0 } : event;
     const out: MappedParameter[] = [];
     for (const rule of this.rules.values()) {
       if (!ruleMatches(rule, ev)) continue;

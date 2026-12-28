@@ -138,6 +138,16 @@ export function barStartSixteenth(bar: number, segs: readonly TempoSegment[]): n
   return s.startSixteenth + (b - s.bar) * barLengthSixteenths(s.timeSig);
 }
 
+/**
+ * Nächste Grenze eines Rasters aus `bars` Takten (ab Takt 1 gezählt) strikt
+ * nach der Position `pos` (16tel). Auf einer Grenze gilt die folgende.
+ */
+export function nextBarsBoundary(pos: number, bars: number, segs: readonly TempoSegment[]): number {
+  const n = Math.max(1, Math.round(bars));
+  const done = sixteenthToBarCount(Math.max(0, pos) + 1e-6, segs).bar - 1;
+  return barStartSixteenth((Math.floor(done / n) + 1) * n + 1, segs);
+}
+
 export function sixteenthToSeconds(pos: number, segs: readonly TempoSegment[]): number {
   const s = segmentAtSixteenth(pos, segs);
   return s.startSeconds + (pos - s.startSixteenth) * secondsPerSixteenth(s.bpm);

@@ -45,6 +45,7 @@ import { SpatialSendReturnNode } from './nodes/spatialSendReturnNode';
 import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_ON, backendMainLimiterSettings } from '../dsp/backendMainLimiter';
+import { MakeupRamp } from '../dsp/loudnessFollow';
 import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../dsp/backendMainMasterGain';
 import { deskMasterLevel } from '../mixer/deskChannel';
 import { sourceDspTargeted } from '../dsp/sourceDsp';
@@ -103,8 +104,18 @@ export class BackendMasterGainNode extends BaseNode {
   private target = 1;
   private masterGain = 1;
   private deskLevel = 1;
+  /** masterMONK „Lautheit angleichen“: folgt dem Wert des Backend-Main mit derselben Rampe. */
+  private makeup: MakeupRamp | null = null;
+  private makeupTarget = 0;
 
   constructor(id: string) { super(id, 'gain', 1, 1); }
+
+  /** Gain aus „Lautheit angleichen“ in dB, wie ihn der Backend-Main meldet (0 = aus). */
+  setMakeupDb(db: number): void {
+    if (!Number.isFinite(db)) return;
+    this.makeupTarget = db;
+    this.makeup?.setTarget(db);
+  }
 
   /** masterMONK-Gain (`backendMainMasterGain`, 0..2). */
   setTarget(value: number): void {
@@ -123,6 +134,8 @@ export class BackendMasterGainNode extends BaseNode {
     const len = input?.[0]?.length ?? ctx.bufferSize;
     if (this.gains.length !== len) this.gains = new Float32Array(len);
     this.ramp.fill(this.target, ctx.sampleRate, this.gains, len);
+    if (!this.makeup) { this.makeup = new MakeupRamp(ctx.sampleRate); this.makeup.setTarget(this.makeupTarget); }
+    if (!this.makeup.idle) for (let i = 0; i < len; i++) this.gains[i] *= this.makeup.advance();
     if (!input) { this.outputs[0].buffer = null; return; }
     const out = this.ensureOutput(input.length, len);
     for (let ch = 0; ch < input.length; ch++) {
@@ -132,7 +145,7 @@ export class BackendMasterGainNode extends BaseNode {
     this.outputs[0].buffer = out;
   }
 
-  reset(): void { this.ramp.reset(); this.outputs[0].buffer = null; }
+  reset(): void { this.ramp.reset(); this.makeup?.reset(); this.makeup?.setTarget(this.makeupTarget); this.outputs[0].buffer = null; }
 }
 
 export class V2MonitorGraph extends V2ChannelStripGraph {
@@ -551,9 +564,9 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   }
 
   /**
-   * Frühere Monitor-Mastering-Stufe (Kompressor + Limiter). TODO 3.5: Backend-Main
-   * hat keinen Master-Kompressor; die Stufe bildet nur noch den Backend-Limiter
-   * nach (`setMasterLimiter`). Aufrufe bleiben für die API-Stabilität erhalten,
+   * Frühere Monitor-Mastering-Stufe (Kompressor + Limiter). TODO 3.5: die
+   * Stufe bildet nur noch die Master-Stufe des Backend-Main nach (Kompressorstufe und
+   * Limiter mit deren Werten, `setMasterLimiter`), ohne eigene Regler. Aufrufe bleiben für die API-Stabilität erhalten,
    * ändern den Monitor aber nicht mehr (sonst wiche er von Main/PA ab).
    */
   setMasterMastering(_threshold: number, _ratio: number, _makeup: number, _ceiling: number): void {
@@ -565,7 +578,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
    * `backendMain` und Plugin-aktiv wie `mainProcessorSnapshot`. Default an; nur
    * gespeichertes `limiter.active: false` schaltet aus; Ceiling/Release/True-Peak wie Backend.
    */
-  setMasterLimiter(pluginActive: boolean, parameters: unknown): void {
+  setMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): void {
+    this.masterOutputGain.setMakeupDb(makeupDb);
     this.masterMastering.setBackendLimiter(backendMainLimiterSettings(pluginActive, parameters));
     // TODO 3.5 Lücke 4: dieselbe Nachricht trägt den Backend-Master-Gain (masterMONK `backendMain`).
     this.masterOutputGain.setTarget(backendMainMasterGain(pluginActive, parameters));

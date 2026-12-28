@@ -114,6 +114,9 @@ class PodTest(unittest.TestCase):
         self.assertTrue(result['requiresPluginLock'])
         self.assertEqual(json.loads(result['text'])['commands'],
                          [{'pluginId': 'transport', 'command': 'set_tempo(128)'}])
+        payload['instruction'] = 'Beispiele:\nAufgabe: Garage mit 131 BPM\n{}\nAufgabe: Setze das Tempo auf 130 BPM'
+        result = simulate('gui.execute', 'qwen3-4b', payload)
+        self.assertEqual(json.loads(result['text'])['commands'][0]['command'], 'set_tempo(130)')
 
 
 if __name__ == '__main__':

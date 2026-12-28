@@ -117,14 +117,27 @@ export function isActivatableTarget(target: unknown): boolean {
   return tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SUMMARY';
 }
 
+/** Apple-Gerät: ⌘ statt Strg (Mac, iPad/iPhone mit Tastatur). */
+export function isApplePlatform(platform: string): boolean {
+  return /Mac|iPhone|iPad|iPod/.test(platform);
+}
+
+/**
+ * Buchstabe laut Beschriftung – auf QWERTZ liegt Z auf `KeyY`, sonst wäre Strg+Z
+ * dort „Wiederholen“. Ohne lateinischen Buchstaben gilt die Lage der Taste.
+ */
+function letterOf(e: KeyLike): string {
+  return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key([A-Z])$/.exec(e.code)?.[1].toLowerCase() ?? '';
+}
+
 /** Taste → Aktion; null = nicht belegt (kein preventDefault). */
 export function resolveShortcut(e: KeyLike, isMac = false): ShortcutAction | null {
   const mod = isMac ? e.metaKey : e.ctrlKey;
   const otherMod = isMac ? e.ctrlKey : e.metaKey;
   if (otherMod || e.altKey) return null;
   if (mod) {
-    if (e.code === 'KeyZ') return e.shiftKey ? { kind: 'redo' } : { kind: 'undo' };
-    if (e.code === 'KeyY' && !e.shiftKey) return { kind: 'redo' };
+    if (letterOf(e) === 'z') return e.shiftKey ? { kind: 'redo' } : { kind: 'undo' };
+    if (letterOf(e) === 'y' && !e.shiftKey) return { kind: 'redo' };
     return null;
   }
   if (e.key === '?') return { kind: 'help' };
@@ -132,12 +145,12 @@ export function resolveShortcut(e: KeyLike, isMac = false): ShortcutAction | nul
   const side: DeckSide = e.shiftKey ? 'R' : 'L';
   const digit = /^Digit([1-8])$/.exec(e.code);
   if (digit) return { kind: 'hotCue', side, index: Number(digit[1]) - 1 };
-  switch (e.code) {
-    case 'Space': return e.shiftKey ? null : { kind: 'transport' };
-    case 'KeyM': return e.shiftKey ? null : { kind: 'metronome' };
-    case 'KeyI': return { kind: 'loopIn', side };
-    case 'KeyO': return { kind: 'loopOut', side };
-    case 'KeyL': return { kind: 'reloop', side };
+  if (e.code === 'Space') return e.shiftKey ? null : { kind: 'transport' };
+  switch (letterOf(e)) {
+    case 'm': return e.shiftKey ? null : { kind: 'metronome' };
+    case 'i': return { kind: 'loopIn', side };
+    case 'o': return { kind: 'loopOut', side };
+    case 'l': return { kind: 'reloop', side };
     default: return null;
   }
 }
@@ -178,6 +191,10 @@ export function runShortcut(a: ShortcutAction, d: ShortcutDeps): ShortcutResult 
 
 export const DECK_SHORTCUT_EVENT = 'am:deck-shortcut';
 /** K3: kurzer sichtbarer Hinweis, wenn eine Kürzel-/MIDI-Aktion verweigert wurde. */
+/** Kanalregler eines Controllers → mixerMONK (`detail`: `DeskChannelControl`). */
+export const DESK_CHANNEL_EVENT = 'studio-desk-channel';
+export interface DeskChannelControl { index: number; patch: { fader: number } | { pan: number } }
+
 export const DECK_NOTICE_EVENT = 'am:deck-notice';
 export const DENIED_NOTICE = 'Nur der mixerMONK-Halter kann Decks und Transport steuern.';
 export const METRONOME_TOGGLE_EVENT = 'am:metronome-toggle';

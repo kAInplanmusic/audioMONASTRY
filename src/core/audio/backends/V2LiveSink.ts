@@ -42,7 +42,7 @@ import type {SpatialPcmShared} from '../../spatial/v2/spatialPcmTransport';
 import type {SpatialVec2} from '../../spatial/v2/model';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
-import { StemCaptureRing, stemArmChannels, type StemCaptureData } from '../../capture/stemCaptureRing';
+import { StemCaptureRing, type StemCaptureData } from '../../capture/stemCaptureRing';
 import { CONTROL_OP, ControlRing, sharedMemoryAvailable, type ControlOp } from '../live/controlRing';
 import { METER_LAYOUT, isMainUnderrun, isSharedBuffer } from '../live/V2Meters';
 import type { V2SinkMessage, V2SynthVoice } from '../live/V2SinkEngine';
@@ -126,6 +126,8 @@ function monitorPlanKey(plan: MonitorRoutingPlan): string {
   return `${plan.source}|${plan.mon}|${plan.soloTrack ?? ''}|${plan.mainMonitorGain}|${plan.cueGain}|${cueKey}|${hp}`;
 }
 
+/** TODO J5: freier Blockvorrat des Stem-Abgriffs (Sekunden je Kanal, alle acht gleichzeitig) – deckt Aussetzer des Main-Threads. */
+const STEM_POOL_RESERVE_SECONDS = 4;
 const V2_SINK_PROCESSOR_NAME = 'v2-sink-processor';
 const V2_SINK_WORKLET_URL = '/worklets/v2SinkProcessor.js';
 
@@ -176,6 +178,12 @@ export interface V2StepInfo {
   timeSec: number;
   /** Dauer eines 16tel-Steps in Sekunden (für Drop-Quantisierung). */
   secondsPerStep: number;
+  /** TODO J5: vom Muster ausgelöste Kanäle (Bit 0 = channel1); 0 = keiner. */
+  triggered?: number;
+  /** TODO J5: im `frame` enthaltene Main-Latenz (s); die Stems liegen davor. */
+  latencySec?: number;
+  /** Absolute 16tel-Position seit dem Transport-Start (Takt 1 = 0); -1 = unbekannt. */
+  absStep?: number;
 }
 
 export class V2LiveSink {
@@ -200,29 +208,43 @@ export class V2LiveSink {
     return () => { clearInterval(timer); ring.enable(channel, false); };
   }
   /**
-   * TODO J5: kanalgetrennten Stem-Abgriff scharfschalten. Der Ring wird HIER
-   * (Main-Thread) vorab mit fester Kapazität angelegt; das Worklet schreibt
-   * nur, solange er scharf ist. `null` ohne aktiven Sink/SharedArrayBuffer.
+   * TODO J5: kanalgetrennten Stem-Abgriff aller acht Kanäle scharfschalten.
+   * Der Ring startet mit einer Reserve für alle Kanäle; weitere Poolstücke
+   * legt der Main-Thread nach, solange aufgenommen wird (Speicher folgt den
+   * klingenden Kanälen). `null` ohne aktiven Sink/SharedArrayBuffer.
    */
-  armStemCapture(seconds: number, activeChannels?: readonly number[]): StemCaptureRing | null {
+  armStemCapture(seconds: number): StemCaptureRing | null {
     if (!this.node || !this.context || !sharedMemoryAvailable()) return null;
-    const capacity = Math.ceil(Math.max(1, seconds) * this.context.sampleRate);
-    // Nur beim Scharfschalten aktive Kanäle bekommen Speicher; ohne Angabe alle acht.
-    const active = stemArmChannels(activeChannels, V2_CHANNELS.length);
-    const ring = StemCaptureRing.create(active.length, capacity, active);
+    const rate = this.context.sampleRate;
+    const reserveBlocks = V2_CHANNELS.length * STEM_POOL_RESERVE_SECONDS;
+    const ring = StemCaptureRing.create(V2_CHANNELS.length, Math.ceil(Math.max(1, seconds) * rate), null, {
+      blockFrames: Math.ceil(rate / 128) * 128, reserveBlocks, growBlocks: V2_CHANNELS.length,
+    });
     if (!this.post({ type: 'stem-capture-ring', buffer: ring.buffer })) return null;
+    this.endStemCapture();
     this.stemCaptureRing = ring;
+    this.stemPoolTimer = setInterval(() => {
+      for (let chunk = ring.growPool(reserveBlocks); chunk; chunk = ring.growPool(reserveBlocks)) {
+        this.post({ type: 'stem-capture-chunk', buffer: chunk });
+      }
+    }, 250);
     return ring;
   }
   /** TODO J5: Abgriff beenden; liefert die ausgerichteten Kanäle (oder null). */
   stopStemCapture(): StemCaptureData | null {
     const ring = this.stemCaptureRing;
     if (!ring) return null;
-    this.stemCaptureRing = null;
-    ring.stop();
+    this.endStemCapture();
     this.post({ type: 'stem-capture-stop' });
     return ring.read();
   }
+  private endStemCapture(): void {
+    this.stemCaptureRing?.stop();
+    this.stemCaptureRing = null;
+    if (this.stemPoolTimer !== null) clearInterval(this.stemPoolTimer);
+    this.stemPoolTimer = null;
+  }
+  private stemPoolTimer: ReturnType<typeof setInterval> | null = null;
   get stemCaptureArmed(): boolean { return this.stemCaptureRing !== null; }
   private stemCaptureRing: StemCaptureRing | null = null;
   private context: AudioContext | null = null;
@@ -337,7 +359,7 @@ export class V2LiveSink {
   private lastMasterReverb: [boolean, number, number, number, number] | null = null;
   private lastMasterDynamics: [boolean, number, number, number] | null = null;
   private lastMasterMastering: [number, number, number, number] | null = null;
-  private lastMasterLimiter: [boolean, unknown] | null = null;
+  private lastMasterLimiter: [boolean, unknown, number] | null = null;
 
   constructor(options: V2LiveSinkOptions = {}) {
     this.onFault = options.onFault ?? null;
@@ -646,8 +668,7 @@ export class V2LiveSink {
     }
     this.node = null;
     this.backendSourceRing = null;
-    this.stemCaptureRing?.stop();
-    this.stemCaptureRing = null;
+    this.endStemCapture();
     this.context = null;
     this.ring = null;
     // AUDIO-2026-11-06-002: der Prozessor (und seine Epoch-Zaehlung) ist weg.
@@ -966,9 +987,9 @@ export class V2LiveSink {
   }
 
   /** TODO 3.5: Backend-Main-Limiter (masterMONK aktiv + `backendMain`-Settings) im Monitor. */
-  setMasterLimiter(pluginActive: boolean, parameters: unknown): boolean {
-    this.lastMasterLimiter = [pluginActive, parameters];
-    return this.post({ type: 'master-limiter', active: pluginActive, parameters });
+  setMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): boolean {
+    this.lastMasterLimiter = [pluginActive, parameters, makeupDb];
+    return this.post({ type: 'master-limiter', active: pluginActive, parameters, ...(makeupDb !== 0 ? { value: makeupDb } : {}) });
   }
 
   /**
@@ -1343,7 +1364,15 @@ export class V2LiveSink {
     opts: { amount?: number; modIndex?: number } = {},
   ): boolean {
     if (!Number.isFinite(freq) || freq <= 0) return false;
+    this.synthSources.set(channel, { freq, voice });
     return this.post({ type: 'synth-source', channel, freq, voice, amount: opts.amount, modIndex: opts.modIndex });
+  }
+  private readonly synthSources = new Map<V2Channel, { freq: number; voice?: V2SynthVoice }>();
+
+  /** TODO J5: Klang, den ein Muster-Step auf dem Kanal auslöst (`null` = Sample). */
+  stepSource(channel: V2Channel, hasSample: boolean): { freq: number; voice?: V2SynthVoice } | null {
+    if (hasSample && !this.titleChannels.includes(channel)) return null;
+    return this.synthSources.get(channel) ?? null;
   }
 
   /** AUDIO-P0-001: Stummschaltung eines Kanals im V2-Sink. */
@@ -1442,7 +1471,7 @@ export class V2LiveSink {
       if (this.node !== node) return;
       const data = ev?.data as {
         type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown; values?: unknown;
-        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; epoch?: unknown;
+        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; absStep?: unknown; epoch?: unknown;
       } | null | undefined;
       if (!data) return;
       // AUDIO-2026-11-06-002: Meldungen tragen die Epoch ihres Laufs. Fehlt sie
@@ -1465,7 +1494,9 @@ export class V2LiveSink {
         const secondsPerStep = typeof data.secondsPerStep === 'number' && Number.isFinite(data.secondsPerStep)
           ? data.secondsPerStep
           : 0;
-        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep }); } catch (e) {
+        const triggered = typeof data.triggered === 'number' ? data.triggered : 0;
+        const latencySec = typeof data.latency === 'number' && data.latency >= 0 ? data.latency : 0;
+        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec, absStep: typeof data.absStep === 'number' ? data.absStep : -1 }); } catch (e) {
           console.warn('[v2-sink] Step-Callback fehlgeschlagen:', e);
         }
         return;
@@ -1716,7 +1747,7 @@ export class V2LiveSink {
    * ArrayBuffer, die übertragen statt geklont werden – nur für große, danach
    * im Main-Thread nicht mehr benötigte Daten.
    */
-  private post(message: V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }, transfer?: Transferable[]): boolean {
+  private post(message: V2SinkMessage | { type: 'backend-source-ring' | 'stem-capture-ring' | 'stem-capture-chunk'; buffer: SharedArrayBuffer } | { type: 'stem-capture-stop' }, transfer?: Transferable[]): boolean {
     if (!this.node || typeof this.node.port?.postMessage !== 'function') return false;
     try {
       if (transfer && transfer.length > 0) this.node.port.postMessage(message, transfer);

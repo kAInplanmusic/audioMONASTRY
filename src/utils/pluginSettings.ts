@@ -89,9 +89,21 @@ export function readPluginSettings<T = PluginSettings>(pluginId: string, opts: P
   return store.read<T>(pluginId, opts.section) ?? (opts.legacyKey ? storageGetJson<T>(opts.legacyKey) : null);
 }
 
+/** Bereiche, die nicht dem Terminal gehören: ▶/■ je Plugin und die gemeinsame Uhr des Pults. */
+const SHARED_SECTIONS = ['transport', 'clock'] as const;
+/** Terminals speichern ihren ganzen Stand ohne Bereich; fremde Bereiche bleiben dabei stehen. */
+function preserveSharedSections(next: object, previous: PluginSettings | null): object {
+  let out = next;
+  for (const section of SHARED_SECTIONS) {
+    if (previous && section in previous && !Object.hasOwn(out, section)) out = { ...out, [section]: previous[section] };
+  }
+  return out;
+}
+
 export function writePluginSettings(pluginId: string, settings: object, opts: PluginSettingsOptions = {}): void {
   const previous = store.read<PluginSettings>(pluginId);
-  const next = opts.section ? settings : preserveAutomationSettings(preserveMainSettings(pluginId, settings, previous), previous);
+  const next = opts.section ? settings
+    : preserveSharedSections(preserveAutomationSettings(preserveMainSettings(pluginId, settings, previous), previous), previous);
   store.write(pluginId, next as PluginSettings, opts.section);
   emitLocalPluginWrite(pluginId);
 }

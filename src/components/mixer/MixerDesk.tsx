@@ -51,6 +51,7 @@ import { personColor, personLabel, useSessionPeople } from '../../core/session/s
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { sanitizeMasterDeck } from '../../core/mixer/deckControls';
+import { DESK_CHANNEL_EVENT, type DeskChannelControl } from '../../core/input/shortcuts';
 import { DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckControllerProps, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
@@ -721,6 +722,13 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const deckShared = { masterDeck: s.deckMaster, setMasterDeck, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
   const deckL: DeckControllerProps = { ...deckShared, side: 'L', s: s.left, set: (p) => patchSide('left', p), otherCh: s.right.ch, keyText: formatDeckKey(deckKeyL), channelStrip: s.channels[s.left.ch], patchChannelStrip: (v) => patchChannel(s.left.ch, v) };
   const deckR: DeckControllerProps = { ...deckShared, side: 'R', s: s.right, set: (p) => patchSide('right', p), otherCh: s.left.ch, keyText: formatDeckKey(deckKeyR), channelStrip: s.channels[s.right.ch], patchChannelStrip: (v) => patchChannel(s.right.ch, v) };
+  const channelControl = useRef<(c: DeskChannelControl) => void>(() => {});
+  useEffect(() => { channelControl.current = (c) => { if (!disabled) patchChannel(c.index, c.patch); }; });
+  useEffect(() => {
+    const on = (e: Event) => channelControl.current((e as CustomEvent<DeskChannelControl>).detail);
+    window.addEventListener(DESK_CHANNEL_EVENT, on);
+    return () => window.removeEventListener(DESK_CHANNEL_EVENT, on);
+  }, []);
   useDeckActionEvents(deckL);
   useDeckActionEvents(deckR);
 

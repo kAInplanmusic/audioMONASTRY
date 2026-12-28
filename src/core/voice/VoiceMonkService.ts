@@ -7,7 +7,6 @@
  * V2-Ausgabe-Bridge in der SpatialScene veröffentlicht.
  */
 
-import { AiServiceFailure } from '../../utils/friendlyAiError';
 import { sessionMediaStore, type SessionMediaItem, type ISessionMediaStore } from '../session/SessionMediaStore';
 import { random } from '../../utils/random';
 import { WebSpeechTtsProvider, type ILiveSpeechProvider } from './WebSpeechTtsProvider';
@@ -15,7 +14,7 @@ import { renderVocalWav } from './melody';
 import { encodeWavMono } from '../../utils/wavEncode';
 import { SongGeneratorService, type ISongGenerator, type SongOptions } from './SongGenerator';
 import { type ISongOutputSink, songItemToAudioSource, V2EngineSongSink } from './SongOutputBridge';
-import { hfVoiceRequest, isBrowser } from './hfApi';
+import { hfVoiceRequest, isBrowser, throwIfPodMissing } from './hfApi';
 
 export interface VoiceOptions {
   gender?: 'male' | 'female';
@@ -195,7 +194,7 @@ export class VoiceMonkService {
       try {
         return { blob: await provider.synth(text, options), provider: provider.id };
       } catch (error) {
-        if (error instanceof AiServiceFailure) throw error;
+        throwIfPodMissing(error);
         // Nächster Provider.
       }
     }
@@ -238,7 +237,7 @@ export class VoiceMonkService {
         provider = p.id;
         break;
       } catch (error) {
-        if (error instanceof AiServiceFailure) throw error;
+        throwIfPodMissing(error);
         // Nächster Provider.
       }
     }

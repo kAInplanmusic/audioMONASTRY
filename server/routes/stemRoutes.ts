@@ -27,6 +27,7 @@
  * Optional (Tests): rp5Available, runStemTask, storage, writeLibrary.
  */
 import type { Express, Response } from 'express';
+import { UploadTooLargeError } from '../chunkedUpload.ts';
 import {
   classifyStemFailure,
   ingestFourStems,
@@ -192,6 +193,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
         });
       } catch (e) {
         if (idempotencyKey) stemJobStatus.set(idempotencyKey, 'timeout');
+        if (e instanceof UploadTooLargeError) return fail(res, 413, { code: 'UPLOAD_TOO_LARGE', message: e.message });
         if (e instanceof StemRequestError) return fail(res, 400, { code: e.code, message: e.message });
         return fail(res, 502, { code: 'STEM_PROXY_FAILED', message: 'stem-ai Proxy fehlgeschlagen: ' + ((e as Error).message ?? '') });
       } finally {

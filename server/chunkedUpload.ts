@@ -86,6 +86,14 @@ export interface ChunkUploadStatus {
   resumed: boolean;
 }
 
+/** Datei über der erlaubten Größe – die Routen antworten damit 413 statt 502. */
+export class UploadTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Datei zu groß (max. ${Math.round(maxBytes / 1024 / 1024)} MB).`);
+    this.name = 'UploadTooLargeError';
+  }
+}
+
 export class ChunkUploadError extends Error {
   readonly code:
     | 'UNKNOWN_UPLOAD'

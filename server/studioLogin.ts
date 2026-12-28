@@ -80,6 +80,25 @@ export function isGuardedPageRequest(req: Pick<Request, 'method' | 'path' | 'hea
 const escapeHtml = (s: string): string =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string);
 
+/** Internet Explorer (alle Versionen): lädt keine Module, das Studio bliebe dort eine leere Seite. */
+export function isInternetExplorer(userAgent: string): boolean {
+  return /\b(?:MSIE |Trident\/)/.test(userAgent);
+}
+
+/** Hinweis statt Anmeldung; bewusst nur altes HTML und CSS, damit ihn auch der Internet Explorer zeigt. */
+export function renderUnsupportedBrowserPage(): string {
+  return `<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>audioMONASTRY · Browser nicht unterstützt</title>
+<style>body{margin:0;background:#07070a;color:#e8e6f0;font:16px/1.5 sans-serif}div{max-width:480px;margin:80px auto;padding:0 24px}</style>
+</head><body><div>
+<h1>audioMONASTRY</h1>
+<p>Internet Explorer wird nicht unterstützt: Ihm fehlen die Audio-Funktionen, die das Studio braucht.</p>
+<p>Bitte Chrome, Edge, Firefox, Safari oder Opera in einer aktuellen Version verwenden.</p>
+</div></body></html>`;
+}
+
 export function renderLoginPage(opts: { next: string; error?: string; legalLinks?: boolean; name?: string }): string {
   const error = opts.error
     ? `<p class="err" role="alert">${escapeHtml(opts.error)}</p>`
@@ -175,6 +194,12 @@ export function registerStudioLoginRoutes(app: Express, deps: StudioLoginDeps): 
     res.setHeader('Cache-Control', 'no-store');
     res.send(renderLoginPage({ next, error, name, legalLinks: deps.legalLinks }));
   };
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (!isInternetExplorer(req.get('user-agent') ?? '') || !(req.path === '/login' || isGuardedPageRequest(req))) { next(); return; }
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).type('html').send(renderUnsupportedBrowserPage());
+  });
 
   app.get('/login', async (req, res) => {
     const next = safeNextPath(req.query?.next);

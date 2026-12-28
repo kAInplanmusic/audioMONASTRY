@@ -4,6 +4,8 @@ import { readPluginSettings } from '../utils/pluginSettings';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { subscribeLocalPluginWrite } from '../utils/pluginSettingsEvents';
+import { applyWaveformMessage } from './useBackendWaveform';
+import { mainLoudnessTarget, masterMainParameters } from '../core/dsp/loudnessFollow';
 import { deskMasterLevel } from '../core/mixer/deskChannel';
 
 /**
@@ -64,6 +66,8 @@ export function useMonitorSpatialReturn(enabled: boolean, modes: Record<string, 
  * TODO 3.5 / AGENTS.md #8: der lokale Monitor bildet den Backend-Main-Limiter nach.
  * Gleiche Autorität wie `mainProcessorSnapshot` (masterMONK-Halter im Modus PRO oder
  * gültige Delegation) und dieselben `backendMain`-Settings. Nur lesend.
+ * „Lautheit angleichen“: gemessen wird nur im Backend-Main; der Monitor fährt dessen
+ * gemeldeten Gain nach (dieses Gerät hört nicht immer alle Quellen des Main).
  */
 export function useMonitorMasterLimiter(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
   const grants = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
@@ -73,21 +77,29 @@ export function useMonitorMasterLimiter(enabled: boolean, modes: Record<string, 
   useEffect(() => {
     if (!enabled) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let makeupDb = 0;
     const apply = () => {
       if (timer) clearTimeout(timer);
       const now = Date.now();
       const delegated = masterMode === 'AUTO_AI' && !owner && Boolean(grant && grant.expiresAt > now);
       const active = mainProcessorActive('master', masterMode, owner, delegated);
-      const settings = readPluginSettings<Record<string, unknown>>('master');
-      audioEngine.setMonitorMasterLimiter(active, settings?.backendMain ?? {});
+      const parameters = masterMainParameters(readPluginSettings<Record<string, unknown>>('master'));
+      if (Number.isNaN(mainLoudnessTarget(active, parameters))) makeupDb = 0;
+      audioEngine.setMonitorMasterLimiter(active, parameters, makeupDb);
       if (active && grant && !owner) timer = setTimeout(apply, Math.max(0, grant.expiresAt - now) + 1);
     };
     apply();
     const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'master') apply(); });
     // Eigene Schreibvorgänge (Halter) kommen nicht als Server-Echo zurück.
     const offLocal = subscribeLocalPluginWrite('master', apply);
+    const offMakeup = webRTCManager.onWaveformPeak((msg) => {
+      const next = applyWaveformMessage(null, msg)?.makeupDb ?? makeupDb;
+      if (Math.abs(next - makeupDb) < 0.01) return;
+      makeupDb = next;
+      apply();
+    });
     const offSession = webRTCManager.onSessionState(apply);
-    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offSession(); };
+    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offMakeup(); offSession(); };
   }, [enabled, masterMode, owner, grant]);
 }
 

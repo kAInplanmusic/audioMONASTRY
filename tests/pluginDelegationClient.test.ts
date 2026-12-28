@@ -29,3 +29,15 @@ it('asynchronous settings effects retain authority outside a command scope, and 
   socket.emit.mockClear(); handlers.get('plugin-settings-rejected')!({ pluginId: 'eq', reason: 'valid delegation required' });
   expect(socket.emit).toHaveBeenCalledWith('resync-session');
 });
+it('undo, redo and gestures of the delegating user carry the current generation outside a running command', () => {
+  const record = { pluginId: 'eq', delegatedBy: manager.userId, aiRole: 'audio-brain', generationId: 'third', issuedAt: Date.now(), expiresAt: Date.now() + 10000 };
+  const receive = (records: typeof record[]) => handlers.get('plugin-delegations')!({ records });
+  receive([record]); socket.emit.mockClear();
+  manager.sendPluginUndo('eq'); manager.sendPluginRedo('eq'); manager.sendPluginUndoGesture('eq', 'begin');
+  expect(socket.emit.mock.calls.map(([event, data]) => [event, data.delegationGeneration])).toEqual([
+    ['plugin-undo', 'third'], ['plugin-redo', 'third'], ['plugin-undo-gesture', 'third']]);
+  receive([{ ...record, delegatedBy: 'someone-else' }]); socket.emit.mockClear();
+  manager.sendPluginUndo('eq'); // A foreign grant is never claimed.
+  expect(socket.emit).toHaveBeenCalledWith('plugin-undo', { pluginId: 'eq', delegationGeneration: undefined });
+  receive([]);
+});

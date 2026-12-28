@@ -1,6 +1,12 @@
+import { useEffect } from 'react';
 import { audioEngine } from '../utils/audioEngine';
-import { trackOfDeskChannel } from '../utils/deskTrack';
-import { DECK_SHORTCUT_EVENT, type ShortcutAction } from '../core/input/shortcuts';
+import { webMIDIAdapter } from '../core/adapters';
+import { controlHub } from '../core/hardware/ControlHub';
+import { mappingStore } from '../core/mapping/MappingStore';
+import { webMidiGranted } from '../utils/midiAccess';
+import { webRTCManager } from '../utils/WebRTCManager';
+import { isPluginSettingsHolder } from '../utils/pluginSettings';
+import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT, type DeskChannelControl, type ShortcutAction } from '../core/input/shortcuts';
 import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
 
 /**
@@ -22,11 +28,10 @@ export function applyMappedParameter(target: string, value01: number): boolean {
 
   const mixer = /^mixer\.(channel[1-8])\.(volume|pan)$/.exec(target);
   if (mixer) {
-    // „Kanal n" am Controller = Pultkanal n, egal welcher Eingang dort liegt.
-    const track = trackOfDeskChannel(Number(mixer[1].slice(7)));
-    if (!track) return false;
-    if (mixer[2] === 'volume') audioEngine.setChannelGain(track, v);
-    else audioEngine.setChannelPan(track, Math.max(-1, Math.min(1, v * 2 - 1)));
+    // „Kanal n" am Controller = Pultkanal n, egal welcher Eingang dort liegt. Der
+    // Pult-Stand ist die Quelle: nur so folgen Main/PA, Anzeige und die anderen Nutzer.
+    const detail: DeskChannelControl = { index: Number(mixer[1].slice(7)) - 1, patch: mixer[2] === 'volume' ? { fader: v } : { pan: v * 2 - 1 } };
+    window.dispatchEvent(new CustomEvent(DESK_CHANNEL_EVENT, { detail }));
     return true;
   }
 
@@ -49,7 +54,7 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   // Deck-Ereignis zu den halter-geprüften Handlern im CDJ-Skin
   // (core/mixer/deckActions.ts) – direkt am DeckPlayer gesetzte Werte
   // überschrieb sonst der Session-Abgleich, und Nicht-Halter wirkten mit.
-  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock|slip|master|jogTouch|jog)$/.exec(target);
+  const deckAction = /^deck\.(L|R)\.(play|cue|hotCue[A-H]?|tempo|loopIn|loopOut|loopToggle|loopHalve|loopDouble|beatJump|beatJump(?:Back|Fwd)(?:1|4|16)|quantize|keyLock|slip|master|jogTouch|jog)$/.exec(target);
   if (deckAction) {
     const side = deckAction[1] as 'L' | 'R';
     const action = deckAction[2];
@@ -58,8 +63,12 @@ export function applyMappedParameter(target: string, value01: number): boolean {
       window.dispatchEvent(new CustomEvent(DECK_SHORTCUT_EVENT, { detail: a }));
       return true;
     };
-    const jump = /^beatJump(Back|Fwd)(1|4|16)$/.exec(action);
-    if (jump) return toDeck({ kind: 'beatJump', side, beats: (jump[1] === 'Back' ? -1 : 1) * Number(jump[2]) });
+    // Ein Pad je Hot Cue; die Anschlagstärke spielt keine Rolle.
+    const pad = /^hotCue([A-H])$/.exec(action);
+    if (pad) return toDeck({ kind: 'hotCue', side, index: pad[1].charCodeAt(0) - 65, event: v > 0 ? 'down' : 'up' });
+    // Tasten wirken beim Drücken (auch leise Pads), nie noch einmal beim Loslassen:
+    // sonst schaltet EXIT den Loop wieder ein und ein Beat Jump springt doppelt.
+    if (v <= 0 && /^(play|loop|quantize|master)|^beatJump(Back|Fwd)/.test(action)) return true;
 
     switch (action) {
       // Taste: 127 = drücken, 0 = loslassen (CUE-Vorhören wie am CDJ).
@@ -83,22 +92,53 @@ export function applyMappedParameter(target: string, value01: number): boolean {
         const jumps = [-1, -0.5, 0.5, 1];
         return toDeck({ kind: 'beatJump', side, beats: jumps[Math.min(jumps.length - 1, Math.floor(v * jumps.length))] });
       }
-      // Umschalten nur beim Drücken, sonst hebt das Loslassen es wieder auf.
-      case 'quantize': return v >= 0.5 ? toDeck({ kind: 'quantize', side }) : true;
-      // Play/Pause nur beim Drücken; Key Lock folgt dem Wert (Session-Feld).
-      case 'play': return v >= 0.5 ? toDeck({ kind: 'play', side }) : true;
+      case 'quantize': return toDeck({ kind: 'quantize', side });
+      // Key Lock folgt dem Wert (Session-Feld).
+      case 'play': return toDeck({ kind: 'play', side });
       case 'keyLock': return toDeck({ kind: 'keyLock', side, on: v > 0.5 });
       case 'slip': return toDeck({ kind: 'slip', side, on: v > 0.5 });
-      // E3: MASTER nur beim Drücken (wie Play).
-      case 'master': return v >= 0.5 ? toDeck({ kind: 'master', side }) : true;
+      case 'master': return toDeck({ kind: 'master', side });
       // E4/G3: Teller-Berührung (Note an/aus) und Jog-Bewegung (0..1, Mitte 0,5).
       case 'jogTouch': return toDeck({ kind: 'jogTouch', side, on: v > 0 });
       case 'jog': return toDeck({ kind: 'jog', side, value: v });
     }
-    return false;
+    const jump = /^beatJump(Back|Fwd)(1|4|16)$/.exec(action);
+    return jump ? toDeck({ kind: 'beatJump', side, beats: (jump[1] === 'Back' ? -1 : 1) * Number(jump[2]) }) : false;
   }
 
   return false;
+}
+
+/**
+ * Verbindet den MIDI-Eingang mit den gelernten Zuordnungen (idempotent). Fragt den
+ * Browser um Zugriff; ohne vorhandene Erlaubnis nur nach einer Nutzeraktion aufrufen.
+ */
+export async function connectMidiMappings(): Promise<void> {
+  if (!controlHub.listStatus().some((s) => s.adapterId === webMIDIAdapter.id && s.connected)) await controlHub.connect(webMIDIAdapter.id);
+}
+
+/**
+ * Gelernte Zuordnungen wirken im ganzen Studio, nicht nur bei offenem
+ * Controller-Dashboard. Jede Nachricht geht direkt an ihr Ziel; über React-State
+ * gingen dicht aufeinanderfolgende (Drücken/Loslassen, Jog) verloren.
+ */
+export function useControlMappings(): void {
+  useEffect(() => {
+    controlHub.register(webMIDIAdapter);
+    const off = controlHub.onControlEvent((ev) => {
+      for (const m of mappingStore.engineRef.map(ev)) {
+        // Kanalregler gehören dem mixerMONK-Halter, Worklet-Parameter dem von dspMONK;
+        // Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
+        const denied = m.target.startsWith('mixer.') ? !webRTCManager.isMainOutOwner : m.target.startsWith('worklet.') && !isPluginSettingsHolder('dsp');
+        if (denied) window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
+        else applyMappedParameter(m.target, m.value01);
+      }
+    });
+    void mappingStore.load();
+    // Ohne erteilte Erlaubnis keine Nachfrage beim Start: MIDI AN oder das Dashboard verbinden dann.
+    void webMidiGranted().then((granted) => { if (granted) void connectMidiMappings(); });
+    return off;
+  }, []);
 }
 
 /** Listet die vom Dispatcher unterstützten Ziel-Pattern (für UI-Hinweise). */
@@ -111,8 +151,9 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'deck.R.play', description: 'Deck R Play' },
   { pattern: 'deck.L.cue', description: 'Deck L CUE' },
   { pattern: 'deck.R.cue', description: 'Deck R CUE' },
-  { pattern: 'deck.L.hotCue', description: 'Deck L Hot Cue (A-H)' },
-  { pattern: 'deck.R.hotCue', description: 'Deck R Hot Cue (A-H)' },
+  { pattern: 'deck.L.hotCue', description: 'Deck L Hot Cue (A-H je nach Wert)' },
+  { pattern: 'deck.R.hotCue', description: 'Deck R Hot Cue (A-H je nach Wert)' },
+  ...(['L', 'R'] as const).flatMap((side) => [...'ABCDEFGH'].map((l) => ({ pattern: `deck.${side}.hotCue${l}`, description: `Deck ${side} Hot Cue ${l}` }))),
   { pattern: 'deck.L.tempo', description: 'Deck L Tempo/Rate' },
   { pattern: 'deck.R.tempo', description: 'Deck R Tempo/Rate' },
   { pattern: 'deck.L.loopIn', description: 'Deck L Loop In' },

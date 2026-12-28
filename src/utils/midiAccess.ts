@@ -22,3 +22,14 @@ export async function requestWebMidiAccess(sysex = true): Promise<WebMidiAccessI
   const access = await navigator.requestMIDIAccess({ sysex });
   return { inputs: access.inputs.size, outputs: access.outputs.size };
 }
+
+/** Hat der Browser den MIDI-Zugriff schon erlaubt? Fragt nie nach. */
+export async function webMidiGranted(): Promise<boolean> {
+  if (!isWebMidiSupported()) return false;
+  try {
+    // `midi` fehlt in der TypeScript-Liste der Berechtigungsnamen.
+    return (await navigator.permissions.query({ name: 'midi', sysex: true } as unknown as PermissionDescriptor)).state === 'granted';
+  } catch {
+    return false;
+  }
+}

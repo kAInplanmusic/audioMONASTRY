@@ -96,6 +96,36 @@ jobs:
               labels: ['auto-detected', 'bug'],
             });
 
+  # TODO K2: Firefox und WebKit laden die App und zeigen die passenden Hinweise.
+  # Bewusst nicht blockierend, bis die ersten Läufe ausgewertet sind.
+  browser-matrix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Firefox und WebKit installieren
+        run: npx playwright install --with-deps firefox webkit
+
+      - name: Browser-Matrix (Firefox, WebKit)
+        env:
+          E2E_BROWSERS: firefox,webkit
+        run: |
+          matrix_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$matrix_token"
+          STUDIO_ACCESS_TOKEN="$matrix_token" npx playwright test tests/e2e/browserMatrix.spec.ts --timeout=60000
+
   # AM-E5-4: Real-Time-Deadline-/Stress-Langtest. Der vollständige
   # 24-h-Dropout-Lauf (0 Xruns bei 4-User-Last) bleibt Live; dieser Job ist
   # das automatisierte Nightly-Gate (Stress-Suite mit Playwright Chromium).
@@ -117,3 +147,33 @@ jobs:
 
       - name: Stress-Test (21 Plugins, 8000 Pattern-Loads, Play/Stop, FPS/Heap)
         run: npm run test:stress
+
+  # Zusammenarbeit im echten Browser: Session-Spiegelung, Sperren, Mixer-Übergabe, Nachzügler (collab) und
+  # dieselbe Session über schmale bzw. abreißende Leitungen (wan). Keine Flotte, kein WAN-/PA-Nachweis.
+  collab-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Playwright Chromium installieren
+        run: npx playwright install --with-deps chromium
+
+      - name: Kollaborations- und Netzprofil-Smoke
+        env:
+          AUDIOMONASTRY_TEST_RESET: '1' # Session zwischen den Tests zurücksetzen (nur außerhalb der Produktion wirksam)
+          FLEET_MAP_URL: 'https://127.0.0.1:9/' # der Testserver fragt nicht die Produktion nach Pods
+        run: |
+          studio_smoke_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$studio_smoke_token"
+          STUDIO_ACCESS_TOKEN="$studio_smoke_token" npx playwright test tests/e2e/collab.spec.ts tests/e2e/wan.spec.ts --timeout=90000

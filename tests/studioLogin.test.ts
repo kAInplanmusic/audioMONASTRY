@@ -43,6 +43,24 @@ const form = (body: Record<string, string>) => ({
 });
 
 describe('studioLogin', () => {
+  it('zeigt dem Internet Explorer einen Hinweis statt Anmeldung oder leerer Seite, auch mit gültigem Zugang', async () => {
+    const app = await startApp();
+    const get = (path: string, ua: string, cookie = '') => fetch(`${app.base}${path}`, { redirect: 'manual', headers: { 'user-agent': ua, accept: 'text/html', cookie } });
+    try {
+      for (const ua of ['Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko', 'Mozilla/5.0 (compatible; MSIE 10.0; Windows NT 6.2; Trident/6.0)']) {
+        for (const [path, cookie] of [['/', ''], ['/login', ''], ['/', `studio=${MASTER}`]]) {
+          const res = await get(path, ua, cookie);
+          expect(res.status).toBe(200);
+          const html = await res.text();
+          expect(html).toContain('Internet Explorer wird nicht unterstützt');
+          expect(html).not.toMatch(/<script|<form/);
+        }
+      }
+      const edge = await get('/login', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0');
+      expect(await edge.text()).toContain('<form');
+    } finally { await app.close(); }
+  });
+
   it('nimmt keine Anmeldung von einer fremden Seite an (Login-CSRF)', async () => {
     const app = await startApp();
     const login = async (headers: Record<string, string>) => {

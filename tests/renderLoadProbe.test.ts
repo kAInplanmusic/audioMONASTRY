@@ -15,6 +15,14 @@ describe('K1 Render-Last (Host-Proxy)', () => {
     const f = formatRenderLoad(s); expect(f.value).toBe('42 % (Spitze 90 %)'); expect(f.ok).toBe(true); expect(f.title).toContain('renderCapacity');
     stop(); stop = null; expect(started).toBe(false); expect(renderLoadStatus().source).toBe('none');
   });
+  it('nutzt playbackStats vor dem Uhrenvergleich und zählt ab Messbeginn', () => {
+    const t = timers(); const stats = { underrunEvents: 3, underrunDuration: 0.2 };
+    stop = startRenderLoadProbe({ sampleRate: 48000, playbackStats: stats, getOutputTimestamp: () => ({ contextTime: 0, performanceTime: 0 }) }, t.deps);
+    expect(formatRenderLoad(renderLoadStatus())).toMatchObject({ value: '0 Aussetzer', ok: true });
+    stats.underrunEvents = 5; stats.underrunDuration = 0.224; t.tick();
+    expect(renderLoadStatus().source).toBe('playbackStats');
+    const f = formatRenderLoad(renderLoadStatus()); expect(f.value).toBe('2 Aussetzer (24 ms)'); expect(f.ok).toBe(false); expect(f.title).toContain('playbackStats');
+  });
   it('zählt verspätete Quanten über getOutputTimestamp', () => {
     const t = timers(); let ctxTime = 0, perf = 0;
     stop = startRenderLoadProbe({ sampleRate: 48000, getOutputTimestamp: () => ({ contextTime: ctxTime, performanceTime: perf }) }, t.deps);

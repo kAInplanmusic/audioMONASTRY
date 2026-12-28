@@ -12,7 +12,10 @@ interface Track { /** Reused per-block buffers (Float32 aligned source, coverage
  * R20: truePeakL/truePeakR now populated from limiter True-Peak detection (4x oversampling).
  */
 interface MainWaveform { frame: number; frames: number; sampleRate: number; peakL: number; peakR: number; rmsL: number; rmsR: number; clipped: number; truePeakL?: number; truePeakR?: number }
-export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; missingSamplesByTrack: Map<string, number>; waveform: MainWaveform }
+/** Arbeit der Master-Stufe im Block (dB): größte Reduktion von Kompressorstufe und Limiter (fehlen bei
+ *  ausgeschaltetem Limiter), dazu der Gain aus „Lautheit angleichen“ (0 = aus). */
+export interface MainMasterReport { compressorDb?: number; limiterDb?: number; makeupDb: number }
+export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; missingSamplesByTrack: Map<string, number>; waveform: MainWaveform; master: MainMasterReport }
 /** R20: True-Peak to linear amplitude conversion factor. */
 const TP_LIN_FACTOR = Math.LN10 / 20;
 
@@ -188,6 +191,6 @@ export class BackendMainMixer {
       truePeakR: truePeakDb !== undefined ? truePeakLin : undefined
     };
     this.frame = end;
-    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, missingSamplesByTrack, waveform };
+    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, missingSamplesByTrack, waveform, master: { compressorDb: limiterReport?.compressorDb, limiterDb: limiterReport?.gainReductionDb, makeupDb: this.processors.lastReport.makeupDb } };
   }
 }

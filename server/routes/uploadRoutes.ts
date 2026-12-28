@@ -34,10 +34,12 @@ import {
   ChunkUploadError,
   ChunkedUploadStore,
   DEFAULT_CHUNK_SIZE,
+  UploadTooLargeError,
   uploadFingerprint,
   validateInitMeta,
   type ChunkUploadMeta,
 } from '../chunkedUpload.ts';
+import { base64JsonBody, MemoryBudget } from '../uploadMemory.ts';
 import express from 'express';
 import type { Express } from 'express';
 
@@ -48,6 +50,8 @@ export interface UploadDeps {
 }
 
 const UPLOAD_MAX_MB = Number(process.env.UPLOAD_MAX_MB || 100);
+/** Gleichzeitig im Speicher gehaltene Uploads (acht zu 32 MB); weitere warten. */
+const uploadMemory = new MemoryBudget(256 * 1024 * 1024);
 const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice', 'music']);
 const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|oga|opus|weba|m4a|aac|aiff|aif|mid)$/i;
 
@@ -180,7 +184,9 @@ export async function processSampleUpload(
     const scanResp = await fetch(deps.getMasterPlayerUrl() + '/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ data: data.toString('base64') }),
+      body: base64JsonBody(data),
+      // Ein hängender Player darf keinen Upload (und damit das Speicherbudget) festhalten.
+      signal: AbortSignal.timeout(60_000),
     });
     if (scanResp.ok) scan = await scanResp.json();
   } catch { /* master-player optional */ }
@@ -351,7 +357,11 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
     if (!req.is('multipart/form-data')) {
       return res.status(415).json({ status: 'error', message: 'Erwartet multipart/form-data mit Feld "file".' });
     }
+    let release = () => {};
+    const gone = new AbortController();
     try {
+      res.once('close', () => gone.abort());
+      release = await uploadMemory.acquire(Math.min(Number(req.headers['content-length']) || maxBytes, maxBytes), gone.signal);
       // P-2/P-8: Streaming-Parser mit Limit – bricht zu große Uploads WÄHREND
       // des Lesens ab, statt erst nach Buffer.concat zu prüfen.
       const { fields, files } = await parseMultipartStream(req, maxBytes);
@@ -368,10 +378,14 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
       // rohen SDK-Text „SignatureDoesNotMatch“. Die Ursache wird jetzt
       // klassifiziert: 503 = nicht konfiguriert (Client arbeitet lokal weiter),
       // 502 = konfiguriert, aber der Schreibzugriff scheitert (z. B. Signatur).
+      if (gone.signal.aborted) return; // Sender weg, während er auf Platz wartete.
       // INFRA-2026-11-06-001: lokale Ablagefehler NIE als R2-Fehler ausgeben.
       if (e instanceof LocalStorageError) {
         const failure = localStorageFailureBody(e);
         return res.status(failure.httpStatus).json(failure.body);
+      }
+      if (e instanceof UploadTooLargeError) {
+        return res.status(413).json({ status: 'error', code: 'UPLOAD_TOO_LARGE', message: e.message });
       }
       const writeError = toR2WriteError(e);
       const unconfigured = writeError.problem === 'not-configured' || writeError.problem === 'bucket-missing';
@@ -391,6 +405,8 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
         hint: r2ProblemHint(writeError.problem),
         message: `Upload fehlgeschlagen: ${writeError.message}`,
       });
+    } finally {
+      release();
     }
   });
 
@@ -474,9 +490,13 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
   // Abschluss: zusammensetzen und ueber DIESELBE Pipeline verarbeiten.
   app.post('/api/upload/chunk/:uploadId/complete', async (req, res) => {
     let assembled: { meta: ChunkUploadMeta; data: Buffer; sha256: string } | null = null;
+    let release = () => {};
     try {
+      const { size } = await chunkStore.status(String(req.params.uploadId));
+      release = await uploadMemory.acquire(size);
       assembled = await chunkStore.assemble(String(req.params.uploadId));
     } catch (error) {
+      release();
       // Unvollstaendig/inkonsistent: kommt gar nicht bis zur Verarbeitung.
       return res.status(chunkErrorStatus(error)).json(errorBody(error, 'COMPLETE_FAILED'));
     }
@@ -502,6 +522,8 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
         ...errorBody(error, 'PIPELINE_FAILED'),
         chunked: { uploadId: meta.uploadId, bytes: data.length, sha256, cleanedUp: false },
       });
+    } finally {
+      release();
     }
   });
 }

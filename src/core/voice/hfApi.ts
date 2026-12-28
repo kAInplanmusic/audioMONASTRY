@@ -7,12 +7,17 @@
  * die fertige Audio-Datei zurück und niemals einen Key.
  */
 
-import { AiServiceFailure, isAiServiceFailure } from '../../utils/friendlyAiError';
+import { friendlyAiError } from '../../utils/friendlyAiError';
 
 export type HfVoiceTask = 'tts' | 'sing' | 'song';
 
 export function isBrowser(): boolean {
   return typeof window !== 'undefined';
+}
+
+/** Eingeschaltete KI ohne erreichbaren Pod: klarer Fehler statt Ersatzklang (Betreiber 2026-12-26). */
+export function throwIfPodMissing(error: unknown): void {
+  if (error instanceof Error && error.message.includes('POD_UNAVAILABLE')) throw new Error(friendlyAiError('POD_UNAVAILABLE'), { cause: error });
 }
 
 export async function hfVoiceRequest(task: HfVoiceTask, payload: Record<string, unknown>): Promise<Blob> {
@@ -23,8 +28,7 @@ export async function hfVoiceRequest(task: HfVoiceTask, payload: Record<string, 
   });
   if (!resp.ok) {
     const detail = await resp.text().catch(() => '');
-    const message = `Voice-API ${task} HTTP ${resp.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`;
-    throw isAiServiceFailure(resp.status, detail) ? new AiServiceFailure(message) : new Error(message);
+    throw new Error(`Voice-API ${task} HTTP ${resp.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
   }
   return await resp.blob();
 }

@@ -1,9 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { useSamples } from '../context/SampleContext';
-import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
 import { useAudioAI } from '../hooks/useAudioAI';
-import { PitchDetector } from '../utils/PitchDetector';
+import { VoiceMidiRecorder } from '../core/voice/voiceMidiTake';
+import { buildRetroMidi } from '../core/capture/retroMidi';
+import { pluginAudioChannels } from '../core/audio/pluginChannelMap';
+import { readProjectTempoMap, readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { audioEngine } from '../utils/audioEngine';
 import { useAudio } from '../context/AudioContext';
 import { requestUserMedia } from '../utils/mediaDevices';
@@ -14,6 +16,7 @@ import { AmCard, AmSeg, AmToggle } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import { CountInControl, useCountIn } from './am/CountIn';
 import { markRecordingActive } from '../utils/analysisThrottle';
+import { friendlyAiError } from '../utils/friendlyAiError';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
@@ -30,6 +33,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const [voice, setVoice] = useState(saved.voice);
   const [isGenerating, setIsGenerating] = useState(false);
   const [hasResult, setHasResult] = useState(false);
+  const [resultUrl, setResultUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [ttsMode, setTtsMode] = useState<'AI' | 'SPEECH'>(saved.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
   // TODO 2.6 I2: Vorzähler-Einstellung im Session-Plugin-Stand.
   const countIn = useCountIn((readPluginSettings('voice') as { countInBars?: unknown } | null)?.countInBars);
@@ -43,7 +48,15 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     setTtsMode(next.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
   });
   const [isRecordingMidi, setIsRecordingMidi] = useState(false);
-  const midiIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const [midiHint, setMidiHint] = useState<string | null>(null);
+  const midiRecorderRef = useRef<VoiceMidiRecorder | null>(null);
+  /** Mikrofonanfrage läuft (kein zweiter Start). */
+  const midiPendingRef = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; midiRecorderRef.current?.stop(); midiRecorderRef.current = null; };
+  }, []);
   const { audioContext } = useAudio();
   // G6: Stimmaufnahme meldet sich als Aufnahme – Hintergrundanalyse pausiert.
   useEffect(() => (isRecordingMidi ? markRecordingActive() : undefined), [isRecordingMidi]);
@@ -54,34 +67,57 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     );
   }
 
+  /** Take beenden, Mikrofon freigeben, Noten als MIDI-Datei in die Bibliothek (Server). */
+  const finishMidiTake = () => {
+    const take = midiRecorderRef.current?.stop() ?? null;
+    midiRecorderRef.current = null;
+    setIsRecordingMidi(false);
+    if (!take) return;
+    const { smf, notes } = buildRetroMidi({
+      events: take.events,
+      window: { startSec: take.startSec, endSec: take.endSec, startBar: null },
+      bpm: audioEngine.getBpm(),
+      timeSignature: readProjectTimeSignature(),
+      tempoMap: readProjectTempoMap(),
+      transportStartSec: audioEngine.transportStartSeconds,
+    });
+    if (notes === 0) { setMidiHint('Kein Ton erkannt – nichts gespeichert'); return; }
+    const stamp = Date.now();
+    addSample({
+      id: `voice-midi-${stamp}`,
+      name: `Voice_${stamp}.mid`,
+      category: 'mids',
+      type: 'Recording (MIDI)',
+      url: URL.createObjectURL(new Blob([smf as BlobPart], { type: 'audio/midi' })),
+      description: 'Gesungene Töne aus VOICE→MIDI',
+      parameters: {},
+    });
+    setMidiHint(`${notes} Noten in der Bibliothek`);
+  };
+
   const startRecordingForMIDI = async () => {
     // TODO 2.6 I2: Stopp während des Vorzählens → abbrechen, nichts aufnehmen.
-    if (countIn.counting) { countIn.cancel(); return; }
-    if (isRecordingMidi) {
-        if (midiIntervalRef.current) clearInterval(midiIntervalRef.current);
-        setIsRecordingMidi(false);
-        return;
-    }
-
-    await requestUserMedia({ audio: true });
-    if (!audioContext) {
-        console.warn("AudioContext not available for PitchDetector.");
-        return;
-    }
-    if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
-    const detector = new PitchDetector(audioContext);
+    if (countIn.counting) { countIn.cancel(); midiRecorderRef.current?.stop(); midiRecorderRef.current = null; return; }
+    if (isRecordingMidi) { finishMidiTake(); return; }
+    if (midiPendingRef.current || (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId)) return;
+    // Kontext des V2-Sinks: in seiner Zeit kommt die Eins des Vorzählers.
+    const ctx = audioEngine.v2LiveSink.getAudioContext() ?? audioContext;
+    if (!ctx) { setMidiHint('Audio ist noch nicht gestartet'); return; }
+    setMidiHint(null);
+    midiPendingRef.current = true;
+    let stream: MediaStream;
+    try { stream = await requestUserMedia({ audio: true }); }
+    catch { setMidiHint('Kein Zugriff auf das Mikrofon'); return; }
+    finally { midiPendingRef.current = false; }
+    if (!mountedRef.current) { stream.getTracks().forEach((t) => t.stop()); return; }
+    const recorder = midiRecorderRef.current = new VoiceMidiRecorder(ctx, stream);
+    const channel = pluginAudioChannels('voice')[0];
 
     // Start sofort (Vorzähler aus) oder auf der Eins nach dem Vorzähler.
-    countIn.run(() => {
+    countIn.run((start) => {
       setIsRecordingMidi(true);
-      const interval = setInterval(() => {
-          detector.getNote();
-          // console.log("Detected Pitch ausgewertet");
-          audioEngine.triggerEvent('channel6', 0.8);
-      }, 100);
-
-      midiIntervalRef.current = interval as any;
-    });
+      recorder.start(channel, start.timeSec, (velocity) => audioEngine.triggerEvent(channel, velocity));
+    }, () => { recorder.stop(); midiRecorderRef.current = null; });
   };
 
 
@@ -89,42 +125,42 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
     setIsGenerating(true);
     setHasResult(false);
-    setTtsMode('AI');
+    setResultUrl(null);
+    setError(null);
 
     try {
-      await generateVoice(prompt, voice);
-      // Kurze Wartezeit für sichtbares Feedback (KI-Pfad).
-      await new Promise(r => setTimeout(r, 800));
-      setIsGenerating(false);
+      const result = await generateVoice(prompt, voice, style);
+      setTtsMode(result.url ? 'AI' : 'SPEECH');
       setHasResult(true);
-      setTtsMode('AI');
-
-      // Add generated vocal to library
-      const newSample: AudioSample = {
+      // Nur echtes Audio kommt in die Bibliothek; Web-Speech spricht direkt und hat keine Datei.
+      if (result.url) {
+        setResultUrl(result.url);
+        addSample({
           id: `vocal-${Date.now()}`,
           name: `Vocal_${voice}_${Date.now()}`,
           category: 'mids',
-          type: 'Vocal',
+          type: 'Voice',
+          url: result.url,
           description: `Generated vocal: "${prompt}"`,
-          tags: ["Vocal", "AI"],
-          parameters: {}
-      };
-      addSample(newSample);
-
-    } catch (error) {
-      // Fallback: Web Speech API (offline, zuverlässig) – KI-TTS ist unzuverlässig.
-      console.warn('KI-TTS fehlgeschlagen – Web-Speech-Fallback aktiv:', error);
+          tags: ['Vocal', 'AI'],
+          parameters: {},
+        });
+      }
+    } catch (e) {
+      setError(friendlyAiError(e instanceof Error ? e.message : String(e)));
+    } finally {
       setIsGenerating(false);
-      setHasResult(true);
-      setTtsMode('SPEECH');
-      // Direkt abspielbar über playResult() → speechSynthesis.
     }
   };
 
   const voices = ['FEMALE_ROBOTIC', 'MALE_GRITTY', 'ETHEREAL_CHOIR', 'DISTORTED_DEMON', 'AI_NEWSCASTER'];
 
-  // #12 Fertigstellung: Generierte Stimme hörbar abspielen (Web-Speech, offline).
+  // #12 Fertigstellung: erzeugte Datei abspielen, sonst Web-Speech (offline).
   const playResult = () => {
+    if (resultUrl) {
+      void new Audio(resultUrl).play().catch(() => { /* Autoplay-Block ignorieren */ });
+      return;
+    }
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       // Fallback: kurzer hörbarer Test-Oszillator über die AudioEngine.
       audioEngine.triggerEvent('channel6', 0.6);
@@ -163,10 +199,11 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
             {voices.map(v => <option key={v} value={v}>{v.replace('_', ' ')}</option>)}
           </select>
           <AmSeg label="Delivery Style" value={style} options={STYLE_OPTIONS} onChange={setStyle} />
-          <AmToggle on={isRecordingMidi || countIn.counting} onClick={() => void startRecordingForMIDI()} kind="m" title="Stimme aufnehmen und als MIDI auslösen">
+          <AmToggle on={isRecordingMidi || countIn.counting} onClick={() => void startRecordingForMIDI()} kind="m" title="Gesungene Töne aufnehmen: löst voiceMONK aus und legt eine MIDI-Datei in die Bibliothek">
             {isRecordingMidi || countIn.counting ? 'STOP REC' : 'VOICE→MIDI'}
           </AmToggle>
           <CountInControl bars={countIn.bars} onChange={countIn.setBars} count={countIn.count} counting={countIn.counting} hint={countIn.hint} disabled={locked || isRecordingMidi} />
+          {midiHint && <span className="am-hint am-mono" role="status">{midiHint}</span>}
           <button type="button" className="am-btn am-pri" onClick={generate} disabled={isGenerating || aiAvail.disabled}
             title={aiAvail.reason ?? undefined}>
             {isGenerating ? 'SYNTHESIZING …' : 'GENERATE VOCAL'}
@@ -185,7 +222,9 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
           <button type="button" className="am-tg am-on" onClick={playResult} disabled={!hasResult} aria-label="Take abspielen">▶</button>
           <div className="am-a-ell">
             <b>{hasResult ? 'Letzter Take' : 'Noch kein Take'}</b>
-            <div className="am-hint am-a-ell">{style} • {voice} · → biblioMONK</div>
+            <div className={`am-a-ell ${error ? 'am-a-err' : 'am-hint'}`} aria-live="polite" title={error ?? undefined}>
+              {error ?? `${style} • ${voice} · ${hasResult && !resultUrl ? 'nur Browser-Stimme, keine Datei' : '→ biblioMONK'}`}
+            </div>
           </div>
         </div>
       </AmCard>
