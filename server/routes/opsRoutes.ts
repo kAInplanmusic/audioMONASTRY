@@ -155,8 +155,8 @@ export function registerOpsRoutes(app: Express, deps: OpsDeps): void {
   // nach einem Deploy/Rollback von aussen pruefbar, WELCHE Version laeuft.
   // PROD-P1-F4: zusaetzlich Commit (kurzer SHA) und Build-Zeit. Die Version
   // allein aendert sich nicht mit jedem Commit - erst der Commit macht die
-  // Commit-Paritaet zwischen Flotte und Repo belegbar (Staleness-Gate im
-  // Portal-Worker und in scripts/hetzner/fleet-preflight.sh). Die Felder bleiben
+  // Commit-Paritaet zwischen Flotte und Repo belegbar (Staleness-Gate in
+  // deploy.sh und scripts/hetzner/fleet-preflight.sh). Die Felder bleiben
   // additiv und secretfrei; ohne Build-Arg steht dort `dev`/`unknown`.
   app.get('/api/health', (_req, res) => {
     // RC1-003: Der Wartungszustand gehoert in die Liveness-Antwort. Sonst sieht

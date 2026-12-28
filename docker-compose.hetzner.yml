@@ -126,7 +126,7 @@ services:
       # PROD-P1-F4: Build-Metadaten auch im Compose-Build (Kaltstart ohne
       # Rollen-Snapshot, Remote-Build). Die Werte setzt der Aufrufer -
       # deploy.sh exportiert sie, cloud-init exportiert sie aus dem geklonten
-      # Repo (git rev-parse --short HEAD, siehe Portal-Worker userData).
+      # Repo (git rev-parse --short HEAD).
       # Ohne sie stuende "unknown" in /api/health und die Commit-Paritaet waere
       # fuer diesen Knoten nicht pruefbar.
       args:
@@ -227,7 +227,7 @@ services:
     container_name: audiomonastry-master
     <<: *default-runtime
     # FLEET-WIRING: auf Hetzner-Knoten öffentlich publizieren (Firewall
-    # beschränkt den Zugriff auf die app-1-IP, siehe Portal /api/wire-fleet).
+    # beschränkt den Zugriff auf die app-1-IP, siehe scripts/hetzner/firewall-ensure.py).
     ports:
       - "8000:8000"
     environment:

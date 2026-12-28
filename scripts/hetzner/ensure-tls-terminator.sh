@@ -181,9 +181,8 @@ case "${CODE:-000}" in
     echo "   Antwort: ${PROBE:0:120}" >&2
     echo "   Das heisst: die Auth ist fail-closed und STUDIO_ACCESS_TOKEN fehlt auf dem Knoten." >&2
     echo "   Sofort:  grep -c '^STUDIO_ACCESS_TOKEN=' $DEPLOY_DIR/.env   (auf dem Knoten)" >&2
-    echo "   Dauerhaft: der Portal-Worker muss das Secret haben, sonst faellt es beim" >&2
-    echo "              naechsten Neuaufbau wieder weg:" >&2
-    echo "                wrangler secret put STUDIO_ACCESS_TOKEN --name audiomonastry-portal" >&2
+    echo "   Dauerhaft: das Secret muss im Produktions-Provider-Block stehen (scripts/production/fleet-env.py)," >&2
+    echo "              sonst faellt es beim naechsten Neuaufbau wieder weg." >&2
     echo "   Ein Container-Neustart genuegt NICHT: env_file wird nur beim Erzeugen gelesen." >&2
     exit 1
     ;;

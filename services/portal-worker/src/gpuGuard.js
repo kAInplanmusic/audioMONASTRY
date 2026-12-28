@@ -53,7 +53,7 @@ async function ownedGpus(env) {
 }
 
 /** Eigene GPUs löschen. `left` = Rest laut Inventar (0 = bestätigt leer). */
-export async function destroyOwnedGpus(env, known) {
+async function destroyOwnedGpus(env, known) {
   if (!env.VAST_API_KEY) return { deleted: 0, left: null, error: 'VAST_API_KEY fehlt' };
   const items = known ?? await ownedGpus(env);
   for (const item of items) {

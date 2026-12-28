@@ -7,8 +7,7 @@
  * waehrend das Repo auf `ae5e749` (20.09.) stand.
  *
  * Der Test haelt die vier Regeln fest, die das Staleness-Gate ausmachen, und
- * genau die Schreibweise, die auch der Portal-Worker
- * (tests/portalWorkerStaleness.test.ts) und die Shell
+ * genau die Schreibweise, die auch die Shell
  * (scripts/hetzner/lib/build-parity.sh, geprueft in
  * tests/test_hetzner_scripts.py) benutzen:
  *   1. gleich             -> ok

@@ -105,8 +105,7 @@ const UEBERNEHMEN = {
 /**
  * Namen, deren VORHANDENER Wert ueberschrieben werden darf - mit Begruendung.
  *
- * `CLOUDFLARE_API_TOKEN`: genau diesen Namen liest der Portal-Worker
- * (services/portal-worker/src/index.js:555). Der alte Wert hatte kein DNS-Recht,
+ * `CLOUDFLARE_API_TOKEN`: der alte Wert hatte kein DNS-Recht,
  * deshalb scheiterte die Verdrahtung mit "Cloudflare-Zone nicht gefunden"
  * (PROD-P0-F1). Jetzt steht dort das neue, gemessene Token.
  */

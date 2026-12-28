@@ -31,7 +31,7 @@ export type R2Env = Record<string, string | undefined>;
  *
  * Reihenfolge = Vorrang. `CFS3_*` steht vorn, weil das die in
  * `SSOT.md (Kapitel 5)`/`.env.hetzner.example` dokumentierte kanonische Familie
- * ist und der Portal-Worker die Rollen-.env daraus schreibt.
+ * ist.
  */
 export const R2_ENV_ALIASES: Record<R2ConfigField, readonly string[]> = {
   accessKeyId: [
@@ -73,10 +73,7 @@ export const R2_ENV_ALIASES: Record<R2ConfigField, readonly string[]> = {
 export type R2ConfigField = 'accessKeyId' | 'secretAccessKey' | 'endpoint' | 'bucket' | 'publicUrl' | 'accountId';
 
 /**
- * Kanonische Namen, die der Server aus der Rollen-/Knoten-`.env` erwartet.
- * `services/portal-worker` schreibt genau diese Namen (siehe
- * `tests/portalWorkerR2EnvParity.test.ts` – der Test hält beide Seiten zusammen,
- * damit Portal und Server nicht wieder auseinanderlaufen).
+ * Kanonische Namen, die der Server aus der Knoten-`.env` erwartet.
  */
 export const R2_CANONICAL_ENV_KEYS = {
   accessKeyId: 'CFS3_ACCESS_KEY',
@@ -321,5 +318,5 @@ export function formatR2DeviationWarning(deviation: R2Deviation[]): string {
     return `${d.field}: benutzt ${d.chosen} [${sources}]`;
   });
   return `Mehrere R2-Quellen widersprechen sich – ${parts.join('; ')}. `
-    + 'Die Rollen-`.env` (Portal) und die Knoten-`.env` müssen dasselbe Paar in derselben benannten Familie tragen.';
+    + 'Alle Knoten-`.env` müssen dasselbe Paar in derselben benannten Familie tragen.';
 }

@@ -91,16 +91,15 @@ describe('Studio-Session-Token – Cookie-Auslesen', () => {
     expect(studioTokenFromCookieHeader('')).toBe('');
   });
 
-  it('dekodiert URL-kodierte Werte (Portal nutzt encodeURIComponent)', () => {
+  it('dekodiert URL-kodierte Werte (encodeURIComponent)', () => {
     expect(studioTokenFromCookieHeader('studio=v1.123.a%2Eb')).toBe('v1.123.a.b');
   });
 });
 
-describe('Studio-Session-Token – Wire-Format (Vertrag zwischen Portal und Server)', () => {
+describe('Studio-Session-Token – Wire-Format (unabhängig nachgerechnet)', () => {
   it('Signatur ist exakt HMAC-SHA256(secret, `v1.<exp>`) als Hex', async () => {
-    // Unabhängig mit Node-Crypto nachgerechnet: der Cloudflare-Worker
-    // (services/portal-worker/src/index.js) signiert GENAU diese Zeichenkette.
-    // Weicht eine Seite ab, schlägt dieser Test an, bevor es im Betrieb klemmt.
+    // Unabhängig mit Node-Crypto nachgerechnet: ausgegebene
+    // Cookies müssen nach einem Update weiter gelten.
     const token = await signStudioSession(SECRET, { nowSec: NOW, ttlS: 60 });
     const expected = createHmac('sha256', SECRET).update(`v1.${NOW + 60}`).digest('hex');
     expect(token).toBe(`v1.${NOW + 60}.${expected}`);

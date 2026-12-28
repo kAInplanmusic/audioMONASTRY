@@ -126,7 +126,6 @@ server.ts
 ├── AI Orchestrator → ProviderRouter → RunPod endpoints
 ├── Session Manager → AuthoritativeSession → Socket.io
 ├── Plugin Locks → pluginMode.ts → Socket.io
-├── Fleet Wiring → fleetWiring.ts → RunPod REST
 ├── Routes (AI, Session, Media, Master, Voice, Stem, Admin, Ops, Agent)
 └── Metrics → LatencyHistogram → Prometheus
 

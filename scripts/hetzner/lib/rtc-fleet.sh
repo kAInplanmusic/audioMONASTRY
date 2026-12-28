@@ -24,9 +24,9 @@
 # =============================================================================
 
 # --- Werte, die Code und Firewall/Doku gemeinsam benutzen --------------------
-# Aenderung hier NUR zusammen mit provision.py, dem Portal-Worker und der
+# Aenderung hier NUR zusammen mit provision.py und der
 # Port-Tabelle in docs/HETZNER_DEPLOY.md (tests/test_hetzner_scripts.py prueft
-# alle vier Stellen gegeneinander).
+# alle Stellen gegeneinander).
 RTC_TURN_PORT="${RTC_TURN_PORT:-3478}"
 RTC_TURN_MIN_PORT="${RTC_TURN_MIN_PORT:-49152}"
 RTC_TURN_MAX_PORT="${RTC_TURN_MAX_PORT:-49201}"

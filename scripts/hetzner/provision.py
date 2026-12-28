@@ -142,7 +142,7 @@ def ensure_firewall(token: str, name: str, role: str = "app") -> int:
         # (docker-compose.turn.yml). Ohne diese Freigaben startet der Relay,
         # ist aber von aussen nicht erreichbar - /api/webrtc-config haette dann
         # turn:-Eintraege, die ins Leere zeigen. Die Zahlen stehen identisch in
-        # services/turn/turnserver.conf, im Portal-Worker und in
+        # services/turn/turnserver.conf und in
         # docs/HETZNER_DEPLOY.md; tests/test_hetzner_scripts.py haelt sie zusammen.
         rules += [
             {"direction": "in", "protocol": "udp", "port": "3478",
@@ -159,8 +159,8 @@ def ensure_firewall(token: str, name: str, role: str = "app") -> int:
         # stillem Durchfallen (INFRA-HETZNER-007: die Rolle `edge` wurde vorher
         # nirgends behandelt, obwohl sie in --help und der Konstitution steht):
         #   app    – 22/80/443 + ICMP genuegen (Caddy terminiert; die App bleibt intern)
-        #   ai     – host-nativ (stem-ai 8000); diesen Port oeffnet der
-        #            Portal-Worker NUR fuer die app-1-IP (`/api/wire-fleet`)
+        #   ai     – host-nativ (stem-ai 8000); dieser Port ist
+        #            nur fuer die app-1-IP gedacht (firewall-ensure.py)
         #   master – dito (master-player 8000, nur fuer app-1)
         #   edge   – Monitoring-Knoten: Grafana ist im Compose-Overlay nur auf
         #            127.0.0.1 veroeffentlicht (Zugriff per SSH-Tunnel), Prometheus/

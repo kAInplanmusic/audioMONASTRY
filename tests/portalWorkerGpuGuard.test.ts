@@ -9,13 +9,13 @@ const MIN = 60_000;
 type Gpu = { id: number; label: string | null };
 type Options = {
   gpus?: Gpu[]; stuck?: number[]; servers?: { name: string; status: string }[]; hetznerStatus?: number;
-  app?: () => Response; vastStatus?: number; state?: object; pause?: string; rentsOnServerDelete?: Gpu; env?: Record<string, unknown>;
+  app?: () => Response; vastStatus?: number; state?: object; pause?: string; env?: Record<string, unknown>;
 };
 
 const signal = (verdict: string, ageMin = 0) => () => Response.json({ verdict, activityAgeSec: ageMin * 60 });
 const down = () => { throw new TypeError('connect'); };
 
-function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app = down, vastStatus = 200, state, pause, rentsOnServerDelete: rented, env: extra }: Options = {}) {
+function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app = down, vastStatus = 200, state, pause, env: extra }: Options = {}) {
   const calls: string[] = [];
   let live = [...gpus];
   const kv = new Map<string, string>();
@@ -41,11 +41,11 @@ function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app =
     if (method === 'DELETE' && url.pathname.includes('/rrsets/')) { calls.push(`dns ${url.pathname.split('/').at(-2)}`); return Response.json({}); }
     if (url.pathname.endsWith('/create_image')) { calls.push('snapshot'); return Response.json({ action: { id: 1 }, image: { id: 1 } }); }
     if (url.pathname.startsWith('/v1/actions/')) return Response.json({ action: { status: 'success' } });
-    if (method === 'DELETE' && url.pathname.startsWith('/v1/servers/')) { calls.push('server-delete'); if (rented && !live.includes(rented)) live = [...live, rented]; return Response.json({}); }
+    if (method === 'DELETE' && url.pathname.startsWith('/v1/servers/')) { calls.push('server-delete'); return Response.json({}); }
     return Response.json({});
   }));
   const env = {
-    ADMIN_USER: 'a', ADMIN_PASSWORD: 'b', SESSION_SECRET: 'c', HCLOUD_TOKEN: 'd', STUDIO_ACCESS_TOKEN: 'studio', SCRAPE_TOKEN: 'scrape',
+    HCLOUD_TOKEN: 'd', STUDIO_ACCESS_TOKEN: 'studio', SCRAPE_TOKEN: 'scrape',
     VAST_API_KEY: 'vast-test-only', VAST_PAUSE_MS: '0',
     GPU_GUARD: {
       get: async (key: string, type?: string) => { const v = kv.get(key) ?? null; return v && type === 'json' ? JSON.parse(v) : v; },
@@ -55,13 +55,6 @@ function world({ gpus = [], stuck = [], servers = [], hetznerStatus = 200, app =
   };
   return {
     calls, live: () => live, state: () => JSON.parse(kv.get('state') ?? '{}'),
-    stop: async () => {
-      const login = await portalWorker.fetch(new Request('https://audiomonastry.de/api/login', {
-        method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://audiomonastry.de' }, body: JSON.stringify({ user: 'a', pass: 'b' }),
-      }), env);
-      const cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
-      return portalWorker.fetch(new Request('https://audiomonastry.de/api/stop', { method: 'POST', headers: { cookie } }), env);
-    },
     run: (now = T0) => { vi.setSystemTime(now); return portalWorker.scheduled({}, env); },
   };
 }
@@ -151,18 +144,6 @@ describe('GPU-Wächter im Portal-Cron', () => {
     const w = setup({ state: { instancesSince: 1, lastContact: 1 } });
     await w.run();
     expect(w.state()).toEqual({ checkedAt: new Date(T0).toISOString(), result: '0 GPUs', fleet: '0 Server' });
-  });
-});
-
-describe('POST /api/stop', () => {
-  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
-  it('löscht die GPUs vor den Servern und prüft danach noch einmal auf Nachmieten', async () => {
-    const w = world({ gpus: [...OWN, ...FOREIGN], servers: RUNNING, rentsOnServerDelete: { id: 3, label: 'audiomonastry-vast-voice-9' } });
-    const res = await w.stop();
-    expect(((await res.json()) as { gpus: object }).gpus).toEqual({ deleted: 3, left: 0 });
-    expect(w.live()).toEqual(FOREIGN);
-    const deletes = w.calls.filter((c) => c.includes('delete'));
-    expect(deletes).toEqual(['gpu-delete 1', 'gpu-delete 2', 'server-delete', 'server-delete', 'gpu-delete 3']);
   });
 });
 

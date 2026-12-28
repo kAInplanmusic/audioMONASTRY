@@ -4,7 +4,7 @@
  * Befund am 2026-09-20 (externe Instanz):
  *   curl -H "Origin: https://evil.example" http://<app>/webrtc-signaling/?EIO=4&transport=polling
  *   -> `Access-Control-Allow-Origin: *`
- * Ursache: `SIGNALING_ALLOWED_ORIGINS=*` (der Portal-Worker schrieb die Wildcard
+ * Ursache: `SIGNALING_ALLOWED_ORIGINS=*` (die Wildcard stand
  * fest in die Knoten-.env) – der einzige verbliebene Schutz war das
  * Handshake-Token.
  *
@@ -35,7 +35,7 @@ beforeAll(async () => {
   process.env.VITEST = 'true';
   process.env.SESSION_SECRET = 'test-session-secret-for-production-suite';
   process.env.STUDIO_ACCESS_TOKEN = 'test-studio-token';
-  // Genau die Konfiguration, die der Portal-Worker jetzt schreibt.
+  // Feste Allowlist wie auf den Knoten (scripts/production/fleet-env.py).
   process.env.SIGNALING_ALLOWED_ORIGINS = ALLOWED;
   vi.resetModules();
   const mod = await import('../server');

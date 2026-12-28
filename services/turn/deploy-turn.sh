@@ -19,7 +19,7 @@
 #
 # Firewall-Voraussetzung (Hetzner-Cloud-Firewall audiomonastry-sfu): udp/3478,
 # tcp/3478 und udp+tcp/49152-49201 oeffentlich. Die Zahlen stehen identisch in
-# scripts/hetzner/provision.py, services/portal-worker/src/index.js,
+# scripts/hetzner/provision.py,
 # docker-compose.turn.yml (Container-Variante) und docs/HETZNER_DEPLOY.md -
 # tests/test_hetzner_scripts.py haelt sie gegeneinander (F6, 2026-09-20).
 #

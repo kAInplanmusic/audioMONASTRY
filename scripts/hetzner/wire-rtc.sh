@@ -83,8 +83,8 @@ if [[ "$SECRET_STDIN" == "1" ]]; then
 fi
 secret="${secret//[[:space:]]/}"
 if [[ -z "$secret" ]]; then
-  # Dritte Quelle: der Wert, der schon auf dem Knoten liegt (z. B. vom
-  # Portal-Worker in die .env geschrieben, oder aus einem frueheren Lauf).
+  # Dritte Quelle: der Wert, der schon auf dem Knoten liegt (z. B. aus
+  # einem frueheren Lauf).
   # Bewusst VOR dem Fehlerfall: ein erneutes Verdrahten darf das Secret NICHT
   # rotieren (rotierende Secrets brechen laufende Clients).
   secret="$(rtc_env_get "$ENV_FILE" TURN_STATIC_AUTH_SECRET)"

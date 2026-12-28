@@ -319,7 +319,7 @@ export function r2ProblemHint(problem: R2ProblemCode | null): string {
     case 'credentials-shape':
       return 'Zugangspaar vorhanden, aber Format falsch (Access Key 32 Hex, Secret 64 Hex) – prüfen, ob der Wert nicht abgeschnitten/mit Anführungszeichen kopiert wurde.';
     case 'signature-mismatch':
-      return 'Access Key und Secret passen nicht zum Bucket/Endpoint. R2-API-Token-Paar im Portal-Secret UND in der Knoten-`.env` auf dasselbe Paar setzen (docs/OPS_RUNBOOK.md, Abschnitt „R2 (F2)“).';
+      return 'Access Key und Secret passen nicht zum Bucket/Endpoint. R2-API-Token-Paar im Produktions-Secret UND in der Knoten-`.env` auf dasselbe Paar setzen (docs/OPS_RUNBOOK.md, Abschnitt „R2 (F2)“).';
     case 'invalid-access-key':
       return 'Access Key ID existiert im R2-Konto nicht (gelöschtes/rotiertes Token). Neues R2-API-Token erzeugen und beide Quellen aktualisieren.';
     case 'access-denied':

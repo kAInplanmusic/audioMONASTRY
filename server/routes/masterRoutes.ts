@@ -44,7 +44,7 @@ import {
 import { inspectMasterPayload } from '../masterPayload';
 
 export interface MasterRouteDeps {
-  /** Basis-URL des Master-Players (Env MASTER_PLAYER_URL > Flotten-Ziel > Default). */
+  /** Basis-URL des Master-Players (Env MASTER_PLAYER_URL > Default). */
   getMasterPlayerUrl(): string;
   /** Grenzen für den Audio-Weg (Default: `MASTER_PAYLOAD_LIMITS`). */
   limits?: MasterPayloadLimits;

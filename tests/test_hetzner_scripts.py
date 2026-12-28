@@ -16,15 +16,14 @@ automatisch pruefen lassen:
   * INFRA-HETZNER-006: edge-1 startet NUR den Monitoring-Stack; die Summe der
     Speicher-Limits dieser Dienste passt in den Default-Typ cx23 (4 GB).
   * INFRA-HETZNER-007: Die Typ-/Rollen-Tabelle in SSOT.md (Kapitel 3) stimmt
-    mit beiden Code-Pfaden ueberein (CLI und Portal-Worker) und beide Pfade
-    lesen dieselben `FLEET_TYPE_*`-Overrides.
+    mit `provision-fleet.sh` ueberein (`FLEET_TYPE_*`-Overrides).
   * PROD-P3-F9: Der Idle-Shutdown-Timer ist installations- und nachweisfaehig -
     die Units liegen im REPO (`scripts/hetzner/systemd/`, kein Heredoc-Nachbau
     wie vorher), der Installer ist idempotent, aktiviert genau `daemon-reload` +
     `enable --now` des EIGENEN Timers und bricht ohne Token mit Klartext ab,
     BEVOR er Einheiten installiert (ein Timer ohne Token kann strukturell nie
     ausloesen = dieselbe Fehlerklasse wie der F9-Befund). Der Recreate-Pfad
-    (`bring-up-fleet.sh` Schritt 8 und der Portal-Wake) wird mit einem Fake-ssh
+    (`bring-up-fleet.sh` Schritt 8) wird mit einem Fake-ssh
     gefahren, der die Kommandozeile LOKAL ausfuehrt - kein Knoten, kein systemd,
     kein Shutdown.
 
@@ -144,7 +143,6 @@ DEPLOY_SH = ROOT / "deploy.sh"
 FLEET_PREFLIGHT = HETZNER / "fleet-preflight.sh"
 # INFRA-HETZNER-014: Cross-Node-Firewall-Regeln auf die aktuellen Knoten-IPs.
 FIREWALL_ENSURE = HETZNER / "firewall-ensure.py"
-PORTAL_WORKER = ROOT / "services" / "portal-worker" / "src" / "index.js"
 SERVER_FLEET_DOC = ROOT / "SSOT.md"
 COMPOSE_BASE = ROOT / "docker-compose.hetzner.yml"
 COMPOSE_MONITORING = ROOT / "docker-compose.monitoring.yml"
@@ -475,16 +473,13 @@ class FirewallWerkzeugeTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_turn_regeln_sind_identisch_mit_den_quellen(self) -> None:
-        """Die vier Regeln liegen in portal-worker, provision.py und dem Werkzeug -
+        """Die vier Regeln liegen in provision.py und dem Werkzeug -
         dieselben Zahlen, sonst oeffnet das Werkzeug etwas anderes als der Code."""
         ensure = self.ensure.read_text(encoding="utf-8")
         for port in ('"3478"', '"49152-49201"'):
             with self.subTest(port=port):
                 self.assertIn(port, ensure)
-        worker = (ROOT / "services" / "portal-worker" / "src" / "index.js").read_text(encoding="utf-8")
-        provision = (HETZNER / "provision.py").read_text(encoding="utf-8")
-        for source in (worker, provision):
-            self.assertIn("49152-49201", source)
+        self.assertIn("49152-49201", (HETZNER / "provision.py").read_text(encoding="utf-8"))
         # Trockenlauf per Default: schreiben nur mit --apply.
         self.assertIn('"--apply" in args', ensure)
         self.assertIn("Trockenlauf", ensure)
@@ -883,7 +878,6 @@ class IdleShutdownTimerTest(unittest.TestCase):
         # Kein stilles Schlucken mehr: ein Fehlschlag wird benannt.
         self.assertNotIn("install-idle-shutdown.sh' 2>/dev/null || true", bring_up)
         self.assertIn("Idle-Timer konnte auf $ip nicht installiert werden", bring_up)
-        self.assertIn("install-idle-shutdown.sh", PORTAL_WORKER.read_text(encoding="utf-8"))
 
         with tempfile.TemporaryDirectory(prefix="p3f9-recreate-") as tmpdir:
             tmp = pathlib.Path(tmpdir)
@@ -1051,15 +1045,6 @@ class EdgeMonitoringLimitsTest(unittest.TestCase):
         self.assertEqual(mixed, 4672)
         self.assertGreater(mixed, CX23_RAM_MIB)
 
-    def test_portal_worker_startet_dieselbe_liste(self) -> None:
-        text = PORTAL_WORKER.read_text(encoding="utf-8")
-        match = re.search(r"const MONITORING_SERVICES = \[([^\]]+)\]", text)
-        self.assertIsNotNone(match, "MONITORING_SERVICES fehlt im Portal-Worker")
-        assert match is not None
-        worker_services = re.findall(r"'([a-z0-9-]+)'", match.group(1))
-        self.assertEqual(worker_services, monitoring_service_list())
-        self.assertIn("-f docker-compose.monitoring.yml up -d ${MONITORING_SERVICES.join(' ')}", text)
-
     def test_grafana_ist_per_ssh_tunnel_erreichbar_ohne_firewall_regel(self) -> None:
         # Monitoring-Zugriff ohne 3000er-Firewall-Regel: Grafana wird nur auf
         # 127.0.0.1 veroeffentlicht (Zugriff per SSH-Tunnel), die uebrigen Dienste
@@ -1078,7 +1063,7 @@ class EdgeMonitoringLimitsTest(unittest.TestCase):
 
 
 class ServertypRollenDriftTest(unittest.TestCase):
-    """INFRA-HETZNER-007: eine Tabelle, zwei Pfade, dieselben Overrides."""
+    """INFRA-HETZNER-007: die Tabelle in SSOT.md und provision-fleet.sh nennen dasselbe."""
 
     ROLE_ORDER = ("app", "sfu", "media", "edge")
 
@@ -1087,53 +1072,32 @@ class ServertypRollenDriftTest(unittest.TestCase):
         found = dict(re.findall(r'TYPE_([A-Z]+)="\$\{FLEET_TYPE_\1:-([a-z0-9]+)\}"', text))
         return {role: found[role.upper()] for role in self.ROLE_ORDER if role.upper() in found}
 
-    def _worker_fleet(self) -> dict[str, dict[str, str]]:
-        text = PORTAL_WORKER.read_text(encoding="utf-8")
-        entries = re.findall(
-            r"\{\s*name:\s*'([^']+)'\s*,\s*type:\s*'([^']+)'\s*,\s*role:\s*'([^']+)'\s*\}",
-            text,
-        )
-        return {role: {"name": name, "type": typ} for name, typ, role in entries}
-
     def _doc_table(self) -> dict[str, dict[str, str]]:
         rows: dict[str, dict[str, str]] = {}
         for line in SERVER_FLEET_DOC.read_text(encoding="utf-8").splitlines():
             cells = [c.strip().strip("`") for c in line.strip().strip("|").split("|")]
-            if len(cells) == 6 and cells[0] in self.ROLE_ORDER:
+            if len(cells) == 5 and cells[0] in self.ROLE_ORDER and cells[2].startswith("FLEET_TYPE_"):
                 rows[cells[0]] = {
                     "name": cells[1],
                     "override": cells[2],
                     "cli": cells[3],
-                    "worker": cells[4],
                 }
         return rows
 
-    def test_beide_pfade_lesen_dieselben_overrides(self) -> None:
+    def test_dokumentierte_tabelle_stimmt_mit_provision_fleet_ueberein(self) -> None:
         cli = self._cli_defaults()
         self.assertEqual(set(cli), set(self.ROLE_ORDER), "provision-fleet.sh: Rollen/Overrides unvollstaendig")
-        worker = PORTAL_WORKER.read_text(encoding="utf-8")
-        self.assertIn("FLEET_TYPE_", worker, "Portal-Worker liest die Overrides nicht")
-        self.assertIn("FLEET_TYPE_${String(role).toUpperCase()}", worker)
-        self.assertEqual(set(self._worker_fleet()), set(self.ROLE_ORDER))
-
-    def test_dokumentierte_tabelle_stimmt_mit_beiden_pfaden_ueberein(self) -> None:
         rows = self._doc_table()
         self.assertEqual(set(rows), set(self.ROLE_ORDER), "SSOT.md (Kapitel 3): Rollen-Tabelle fehlt/unvollstaendig")
-        cli = self._cli_defaults()
-        worker = self._worker_fleet()
+        names = PROVISION_FLEET.read_text(encoding="utf-8")
         for role in self.ROLE_ORDER:
             with self.subTest(role=role):
-                row = rows[role]
-                self.assertEqual(row["override"], f"FLEET_TYPE_{role.upper()}")
-                self.assertEqual(row["cli"], cli[role])
-                self.assertEqual(row["worker"], worker[role]["type"])
-                self.assertEqual(row["name"], worker[role]["name"])
+                self.assertEqual(rows[role], {"name": f"audiomonastry-{role}-1",
+                                              "override": f"FLEET_TYPE_{role.upper()}", "cli": cli[role]})
+                self.assertRegex(names, rf'provision_one audiomonastry-{role}-1 +"\$TYPE_{role.upper()}" +{role} ')
 
     def test_alle_genannten_typen_sind_hetzner_typen(self) -> None:
-        types = set(self._cli_defaults().values())
-        types |= {entry["type"] for entry in self._worker_fleet().values()}
-        types |= {row["cli"] for row in self._doc_table().values()}
-        types |= {row["worker"] for row in self._doc_table().values()}
+        types = set(self._cli_defaults().values()) | {row["cli"] for row in self._doc_table().values()}
         self.assertTrue(types <= KNOWN_SERVER_TYPES, f"unbekannte Servertypen: {sorted(types - KNOWN_SERVER_TYPES)}")
 
     def _fleet_table_types(self, path: pathlib.Path, columns: int) -> dict[str, str]:
@@ -2013,7 +1977,7 @@ class RtcVerdrahtungTest(unittest.TestCase):
         self.assertIn("cap_drop", self.turn_compose.read_text(encoding="utf-8"))
 
     def test_portfreigaben_stimmen_in_allen_pfaden_ueberein(self) -> None:
-        # Vorlage (coturn) -> Firewall (CLI-Pfad + Portal-Worker) -> Bibliothek.
+        # Vorlage (coturn) -> Firewall (provision.py) -> Bibliothek.
         conf = self.turn_conf.read_text(encoding="utf-8")
         found: dict[str, str] = {}
         for key, pattern in (("min", r"^min-port=(\d+)"), ("max", r"^max-port=(\d+)"), ("listen", r"^listening-port=(\d+)")):
@@ -2024,10 +1988,9 @@ class RtcVerdrahtungTest(unittest.TestCase):
         listen_port = found["listen"]
 
         provision = (HETZNER / "provision.py").read_text(encoding="utf-8")
-        worker = PORTAL_WORKER.read_text(encoding="utf-8")
         lib = self.lib.read_text(encoding="utf-8")
         docs = (ROOT / "docs" / "HETZNER_DEPLOY.md").read_text(encoding="utf-8")
-        for name, text in (("provision.py", provision), ("portal-worker", worker), ("HETZNER_DEPLOY.md", docs)):
+        for name, text in (("provision.py", provision), ("HETZNER_DEPLOY.md", docs)):
             with self.subTest(source=name):
                 self.assertIn(relay_range, text)
                 self.assertIn(listen_port, text)
@@ -2084,27 +2047,7 @@ class RtcVerdrahtungTest(unittest.TestCase):
             if created:
                 env_file.unlink(missing_ok=True)
 
-    # --- Portal-Worker + Cloud-Init -----------------------------------------
-    def test_portal_worker_verdraehtet_die_sfu_rolle_ueber_wire_rtc(self) -> None:
-        worker = PORTAL_WORKER.read_text(encoding="utf-8")
-        self.assertIn("wire-rtc.sh sfu", worker)
-        self.assertIn("docker-compose.turn.yml", worker)
-        # Der alte Weg (private IP aus `hostname -I`) darf nicht zurueckkommen -
-        # geprueft wird die ausfuehrbare Form, nicht die Nennung im Kommentar.
-        self.assertNotIn("SFU_ANNOUNCED_IP=$(hostname -I", self._without_comments(worker))
-        self.assertNotIn("hostname -I", self._without_comments(worker))
-        # RTC-Schluessel sind Rollen-Konfiguration (App: Adresse + TURN, SFU: Secret).
-        for key in ("SFU_SIGNALING_URL", "TURN_URLS", "TURN_STATIC_AUTH_SECRET"):
-            with self.subTest(key=key):
-                self.assertIn(key, worker)
-
-    def test_portal_worker_meldet_fehlende_rtc_verdrahtung(self) -> None:
-        worker = PORTAL_WORKER.read_text(encoding="utf-8")
-        self.assertIn("export function rtcEnvWiring", worker)
-        # Der Report haengt an /api/wiring - sonst sieht ihn niemand.
-        self.assertIn("rtcEnvWiring(env)", worker)
-        self.assertIn("rtc,", worker)
-
+    # --- Cloud-Init -----------------------------------------
     def test_cloud_init_legt_die_oeffentliche_ip_ab(self) -> None:
         cloud = self.cloud_init.read_text(encoding="utf-8")
         self.assertIn("NODE_PUBLIC_IP=", cloud)
@@ -4984,21 +4927,12 @@ class MedienWerkzeugeInDerProvisionierungTest(TransferSandbox, unittest.TestCase
 
 
 # ---------------------------------------------------------------------------
-# Zwei Schreiber, dieselben vier Regeln (Portal-Wake <-> firewall-ensure)
+# firewall-ensure: Zielzustand der Querverkehrs-Regeln
 # ---------------------------------------------------------------------------
 
 
-def portal_wake_firewalls() -> list[dict]:
-    """Firewall-Zustand NACH einem Portal-Wake (`/api/wire-fleet`).
-
-    Regel fuer Regel die Fixture aus `tests/portalWorkerFleetPorts.test.ts`, wo
-    der ECHTE Worker-Codepfad genau diesen Zustand erzeugt: die Dienst-Ports
-    tragen die IP des zustaendigen Knotens UND ihre `description` - seit dem
-    Betreiberentscheid 2026-09-22 MERGT der Wake in die vorhandene Regel, statt
-    die Liste neu aufzubauen (deshalb liefern `app_firewall_rules`/
-    `ai_firewall_rules`/`master_firewall_rules` hier die AKTUELLEN IPs und ihre
-    Beschreibungen). Alles andere bleibt wie im Bestand.
-    """
+def aktuelle_firewalls() -> list[dict]:
+    """Firewall-Zustand, dessen Quellen schon auf die laufenden Knoten zeigen."""
     return [
         {"id": 4711, "name": "audiomonastry-app", "rules": app_firewall_rules(FLEET_TEST_IPS["edge"])},
         {"id": 4712, "name": "audiomonastry-ai", "rules": ai_firewall_rules(FLEET_TEST_IPS["app"])},
@@ -5008,15 +4942,8 @@ def portal_wake_firewalls() -> list[dict]:
     ]
 
 
-class PortalWakeVertragTest(unittest.TestCase):
-    """Der Portal-Wake und dieses Werkzeug muessen auf DENSELBEN Zustand zielen.
-
-    Kein Test kontaktiert Hetzner: die API-Basis zeigt auf den lokalen Stub.
-    Die Portal-Seite (echter Worker-Codepfad) haelt
-    `tests/portalWorkerFleetPorts.test.ts`; hier steht die Abgleich-Seite und der
-    Beweis, dass beide Seiten nach einem Lauf des jeweils anderen nichts zu tun
-    haben (Ergebnis-Idempotenz) bzw. dieselbe Quelle setzen (konfliktfrei).
-    """
+class FirewallZielzustandTest(unittest.TestCase):
+    """Kein Test kontaktiert Hetzner: die API-Basis zeigt auf den lokalen Stub."""
 
     TOKEN = "hcloud-nur-fuer-den-teststub-0000"
 
@@ -5031,25 +4958,20 @@ class PortalWakeVertragTest(unittest.TestCase):
             ),
         )
 
-    def test_kein_nachbessern_am_zustand_des_portal_wakes(self) -> None:
-        # Der Wake hat die Quellen schon auf die laufenden Knoten gesetzt: der
-        # Abgleich darf NICHTS schreiben (sonst liefen zwei Wahrheiten gegeneinander).
-        stub = _HetznerFleetStub(firewalls=portal_wake_firewalls())
+    def test_aktueller_zustand_wird_nicht_geschrieben(self) -> None:
+        stub = _HetznerFleetStub(firewalls=aktuelle_firewalls())
         with stub:
             result = self._run(stub)
         combined = result.stdout + result.stderr
 
         self.assertEqual(result.returncode, 0, combined)
-        self.assertEqual(stub.writes(), [], "kein Schreibaufruf auf dem Wake-Zustand")
+        self.assertEqual(stub.writes(), [], "kein Schreibaufruf bei aktuellem Zustand")
         self.assertEqual(stub.methods(), ["GET", "GET"])
         self.assertIn("unveraendert", result.stdout)
         self.assertIn("geaendert=0", result.stdout)
         self.assertIn("geprueft=3", result.stdout)
 
-    def test_beide_schreiber_zielen_auf_dieselbe_quelle(self) -> None:
-        # Nach dem Abgleich steht je Vertrags-Regel genau die IP des zustaendigen
-        # Knotens - dieselbe Zuordnung, die der Portal-Wake schreibt (dort gegen
-        # den echten Worker geprueft). Zwei Schreiber, ein Zielzustand.
+    def test_abgleich_setzt_die_ip_des_zustaendigen_knotens(self) -> None:
         stub = voller_flotten_stub()
         with stub:
             result = self._run(stub)
@@ -5063,32 +4985,9 @@ class PortalWakeVertragTest(unittest.TestCase):
                 )
         # Kein anderer Port wurde angelegt/entfernt (der Abgleich erfindet nichts).
         self.assertEqual(rule_set_of(stub.firewall("audiomonastry-ai")["rules"]),
-                         rule_set_of(portal_wake_firewalls()[1]["rules"]))
+                         rule_set_of(aktuelle_firewalls()[1]["rules"]))
 
-    def test_offene_regel_bleibt_beidseitig_unangetastet(self) -> None:
-        # BETREIBERENTSCHEID 2026-09-22 (SSOT PROD-P2-PORTAL-DRIFT): beide
-        # Schreiber lassen eine fuer 0.0.0.0/0 (bzw. ::/0) offene Vertrags-Regel
-        # stehen. Die frueher hier gepinnte Abweichung - der Portal-Wake verengte
-        # sie auf die App-Knoten-IP und verlor die `description` - ist damit
-        # behoben; wer eine Seite aendert, muss die andere mitziehen.
-        js = PORTAL_WORKER.read_text(encoding="utf-8")
-        py = FIREWALL_ENSURE.read_text(encoding="utf-8")
-        # Portal-Seite: MERGEN statt Ersetzen, offene Regel unangetastet.
-        self.assertIn("sources: 'merge'", js)
-        self.assertIn("skipOpen: true", js)
-        self.assertIn("MERGEN statt Ersetzen", js)
-        self.assertIn("description", js)
-        # ... und der alte Verengungs-Filter ist weg (sonst waere die Abweichung
-        # stillschweigend wieder da).
-        self.assertNotIn("ports.includes(String(r?.port ?? ''))", js)
-        self.assertNotIn("VERENGT", js)
-        # Diese Seite: dieselbe Politik - und der Hinweis nennt sie.
-        self.assertIn("fuer ALLE offen", py)
-        self.assertIn("Portal-Wake", py)
-        self.assertIn("Zweiter Schreiber", py)
-        self.assertIn("MERGEN statt Ersetzen", py)
-
-    def test_trockenlauf_ist_netzfrei_und_nennt_den_zweiten_schreiber(self) -> None:
+    def test_trockenlauf_ist_netzfrei(self) -> None:
         stub = voller_flotten_stub()
         with stub:
             result = self._run(stub, "--print-config")
@@ -5096,14 +4995,12 @@ class PortalWakeVertragTest(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0, combined)
         self.assertEqual(stub.requests, [], "--print-config darf keinen API-Aufruf machen")
-        self.assertIn("Zweiter Schreiber", combined)
-        self.assertIn("Portal-Wake", combined)
+        self.assertIn("Schreibt nur bei Abweichung", combined)
         self.assertNotIn(self.TOKEN, combined)
 
-    def test_hinweis_bei_offener_regel_nennt_den_portal_wake(self) -> None:
+    def test_offene_regel_bleibt_unangetastet_und_wird_gemeldet(self) -> None:
         # Quellen sind aktuell - nur der Port 8000 ist bewusst fuer ALLE offen.
-        # Dann darf NICHTS geschrieben werden (kein Verengen) und der Hinweis
-        # muss die Gegenposition des Portal-Wakes nennen.
+        # Betreiberentscheid 2026-09-22: dann wird NICHTS geschrieben (kein Verengen).
         rules = ai_firewall_rules(FLEET_TEST_IPS["app"])
         rules[2] = {"direction": "in", "protocol": "tcp", "port": "8000",
                     "source_ips": ["0.0.0.0/0", "::/0"], "description": "bewusst offen"}
@@ -5115,7 +5012,6 @@ class PortalWakeVertragTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, combined)
         self.assertEqual(stub.writes(), [], "eine offene Regel wird hier nicht verengt")
         self.assertIn("fuer ALLE offen", combined)
-        self.assertIn("Portal-Wake", combined)
 
     @staticmethod
     def _combined(result: subprocess.CompletedProcess) -> str:

@@ -269,7 +269,7 @@ zur Ausgabe** — Hörproben laufen ausschließlich über diesen Weg (2026-09-23
 | Master | `services/master-player/` | ffmpeg-Mastering, Analyse, Rendern |
 | Stem-KI (optional) | `services/stem-ai/` | lokale Stem-Trennung als Ersatzweg |
 | MIDI-Brücke | `services/midi-bridge/` | MIDI ↔ WebSocket |
-| Portal-Worker | `services/portal-worker/` | Cloudflare: Aufwecken, Proxy, Auto-Löschen |
+| Portal-Worker | `services/portal-worker/` | Cloudflare-Cron: löscht vergessene GPUs und die Flotte im Leerlauf |
 | SFU | `docker-compose.sfu.yml` | mediasoup, UDP 40000–40099 |
 | TURN | `docker-compose.turn.yml` | Relay für schwierige Netze |
 

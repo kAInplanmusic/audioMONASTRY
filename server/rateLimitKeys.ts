@@ -36,13 +36,9 @@
  * verwendet (32 Hex-Zeichen), die Identität selbst verlässt diese Datei nicht.
  *
  * ── Grenzen (bewusst offengelegt, nicht wegdefiniert) ─────────────────────────
- * 1. Session-Token OHNE `sub`: gekeyt wird dann das ganze Token. Das Portal
- *    (`services/portal-worker`, `studioSessionToken()`) signiert derzeit
- *    ausschließlich `v1.<exp>` – mit `STUDIO_SESSION_MODE=session` bekommt jeder
- *    Browser je Auslieferung ein NEUES Token (TTL 900 s) und damit ein frisches
- *    Budget. Für ein stabiles Budget müsste das Portal beim Signieren ein
- *    `sub` (Session-/Nutzerkennung) mitschicken. Bis dahin trägt die Trennung
- *    im Browser der Pfad 2 (`x-session-id`), weil der Client ihn mitschickt.
+ * 1. Session-Token OHNE `sub`: gekeyt wird dann das ganze Token. Die
+ *    Anmeldung am App-Server (`server/studioLogin.ts`) signiert immer ein `sub`;
+ *    ohne `sub` trägt Pfad 2 (`x-session-id`) die Trennung.
  * 2. `x-session-id` ist NICHT signiert, sondern nur hinter der Auth gültig:
  *    ein authentifizierter Client kann sein Budget durch Wechsel des
  *    Kennzeichens vervielfachen. Offener Punkt: das Kennzeichen an eine
@@ -191,9 +187,8 @@ export function resolveRateLimitIdentity(
  * for usability behind NAT. But paid RunPod/AI jobs must NEVER use that
  * untrusted header: changing it must not mint a fresh spending allowance.
  *
- * The portal currently signs tokens without a stable subject. Until a
- * verified subject is issued, use the normalized source-IP bucket for
- * subjectless tokens and master-token requests. A signed, verified `sub`
+ * Subjectless tokens and master-token requests use the normalized source-IP
+ * bucket. A signed, verified `sub`
  * gets a per-subject bucket. Auth middleware MUST validate the signature
  * before reaching these limiters; parsing here is not authentication.
  */

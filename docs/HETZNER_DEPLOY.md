@@ -95,8 +95,7 @@ horizontal (Load Balancer, Redis-Signaling, getrennte Services) oder vertikal
 **max. 5 Hetzner-Server** – Rollen `app` (Caddy + API + Signaling),
 `sfu` (mediasoup, RTP 40000–40099), `ai` (CPU-Fallback/Stem),
 `master` (master-player/FFmpeg) und `edge` (Monitoring-Stack); Typen per
-`FLEET_TYPE_<ROLLE>`-Env überschreibbar (CLI-Default `cx23`; Portal-Worker-Fallback
-`cx33` für app/sfu/ai, `cx23` für master/edge – verbindliche Tabelle:
+`FLEET_TYPE_<ROLLE>`-Env überschreibbar (verbindliche Tabelle:
 `SSOT.md`). GPU-Inferenz läuft **nicht**
 auf diesen Knoten, sondern auf **max. 8 RunPod-Rollen-Endpoints**.
 Laufende Flottenkosten (Hetzner + RunPod zusammen) **max. 10 €/h**, Zielband
@@ -146,14 +145,6 @@ HCLOUD_TOKEN=dein-token TARGET_IP=91.98.104.74 \
   python3 scripts/hetzner/dns_setup.py --domain audiomonastry.de
 ```
 
-> **Zwei DNS-Pfade – nicht gleichzeitig produktiv (INFRA-HETZNER-003):** Dieses
-> Skript schreibt die Zone bei **Hetzner DNS** (`api.hetzner.cloud`, seit
-> 27.05.2026 die gültige Console-API). Im Portalbetrieb läuft der Verkehr
-> dagegen über den **Cloudflare-Worker**: `audiomonastry.de` → Worker →
-> `origin.audiomonastry.de` (A-Record auf die aktuelle app-1-IP, synchronisiert
-> `POST /api/wire-fleet`). Wer den Worker-Pfad fährt, braucht dieses Skript
-> nicht; wer den Hetzner-Pfad fährt, braucht den Worker nicht.
-
 Beim Registrar müssen die Hetzner-Nameserver gesetzt sein:
 
 ```text
@@ -198,11 +189,11 @@ Was `deploy.sh` macht (Default `DEPLOY_MODE=docker`):
    deutlich schneller für stündlich abgerechnete Instanzen)
 4. Config (`docker-compose.hetzner.yml`, Services, Skripte) per rsync — **ohne
    `Caddyfile`** (INFRA-HETZNER-002: die Datei auf app-1 ist die Origin-TLS-Variante
-   `Caddyfile.origin` des Portal-Workers; ein rsync würde sie auf ACME zurückdrehen.
+   `Caddyfile.origin`; ein rsync würde sie auf ACME zurückdrehen.
    Bewusster Wechsel: `DEPLOY_INSTALL_CADDYFILE=1`)
 5. `.env` bleibt unangetastet, `DOMAIN=...` wird gesetzt. Upload der lokalen `.env`
    nur mit `DEPLOY_SYNC_ENV=1` (INFRA-HETZNER-001 — der Default ist `0`, weil die
-   Knoten-`.env` rollen-skopiert vom Portal-Worker kommt; bei `1` sichert das Skript
+   Knoten-`.env` rollen-skopiert ist; bei `1` sichert das Skript
    die vorhandene Remote-`.env` vorher nach `.env.bak-predeploy`)
 6. `docker compose up -d --no-build` (App + master-player) + Caddy
 7. **Health-Wait** auf `/api/health` + Smoke-Test + **Commit-Paritaet**
@@ -230,7 +221,7 @@ Wichtige Variablen:
 | `DEPLOY_REMOTE_BUILD` | `0` (`deploy.sh`) / **`1` im Flottenstart** | `1` = Remote-Build statt Image-Transfer (rsync-Delta + Build auf dem Knoten). `deploy.sh` defaultet auf `0`; `bring-up-fleet.sh` reicht per Default `1` durch (PERF-P1-005), abschaltbar per Umgebung |
 | `DEPLOY_PLATFORM` | leer | z. B. `linux/amd64` für Cross-Build (Apple Silicon → Hetzner x86) via buildx |
 | `DEPLOY_SMOKE` | `1` | Smoke-Test nach Deploy |
-| `DEPLOY_SYNC_ENV` | `0` | lokale `.env` hochladen — **überschreibt die rollen-skopierte Knoten-`.env`** (Portal-Worker), nur für frische Knoten ohne Portal setzen |
+| `DEPLOY_SYNC_ENV` | `0` | lokale `.env` hochladen — **überschreibt die rollen-skopierte Knoten-`.env`**, nur für frische Knoten setzen |
 | `DEPLOY_INSTALL_CADDYFILE` | `0` | `1` = Repo-Caddyfile (ACME) auf den Knoten laden und damit Origin-TLS ersetzen |
 | `DEPLOY_PRINT_CONFIG` | `0` | `1` = nur effektive Konfiguration ausgeben (Trockenlauf, kein Build/SSH) |
 | `DEPLOY_VERSION` | `package.json` | Versionsstempel im Image (`/api/health` → `version`) |
@@ -249,9 +240,8 @@ ssh root@IP 'docker tag audiomonastry:hetzner-rollback audiomonastry:hetzner && 
 ```
 
 > Nach einem Rollback läuft der Knoten **absichtlich** auf einem anderen Commit als das Repo:
-> Preflight, Portal-Wake und `deploy.sh` melden dann `Flotte laeuft Stand <alt>, Repo ist <neu>` und
-> blockieren ohne Freigabe (`--allow-stale` / `DEPLOY_ALLOW_STALE=1` / Worker-Variable
-> `ALLOW_STALE="1"`). Prüfen, welcher Stand läuft:
+> Preflight und `deploy.sh` melden dann `Flotte laeuft Stand <alt>, Repo ist <neu>` und
+> blockieren ohne Freigabe (`--allow-stale` / `DEPLOY_ALLOW_STALE=1`). Prüfen, welcher Stand läuft:
 > `curl -s https://audiomonastry.de/api/health | python3 -m json.tool` → `commit`/`buildTime`.
 
 > Ohne `DEPLOY_DOMAIN` wird nur HTTP auf der IP getestet – das geht im Desktop-Browser,
@@ -308,53 +298,12 @@ UPLOAD_MAX_MB=250
 > Ohne HTTPS (nur `http://IP:8080`) funktioniert die App zwar im Browser,
 > aber **getUserMedia (Mikrofon/WebRTC) wird auf iPhone/iPad blockiert**.
 
-### 4a. Fleet-Wake & Cloudflare-Portal (Produktionssetup audiomonastry.de)
+### 4a. Domain und TLS (audiomonastry.de)
 
-Die Produktionsdomain läuft **hinter dem Cloudflare-Portal-Worker** (`audiomonastry-portal`).
-Der Worker bedient `audiomonastry.de/*` und proxied App-Traffic an `origin.audiomonastry.de`
-(DNS-Record, der auf die **app-1-Floating-IP** zeigen muss). Zwei Fallstricke und ihre
-Lösung – beide am 2026-09-06 live verifiziert:
-
-**1) LE-ACME (http-01) kann hinter dem Worker nicht validieren:**
-Der Worker fängt `/.well-known/acme-challenge/*` ab und liefert 521/525 → Let's Encrypt
-bricht ab. Caddy loggt `acme_client … challenge failed … 521`.
-
-**Lösung: Cloudflare-Origin-Zertifikat statt LE.** Die Secrets dafür liegen im
-Worker-Store (`ORIGIN_CERT`/`ORIGIN_KEY`, base64-kodiert, siehe `.env.portal`).
-Installation auf app-1 (manuell oder automatisch – der Worker macht genau das in
-`userData()` für neue Knoten).
-`scripts/hetzner/Caddyfile.origin` ist dabei der **Rollen-Default** (Portal-Worker-Cloud-Init
-*und* `deploy.sh`); das ACME-`Caddyfile` kommt nur noch bewusst auf den Knoten
-(`DEPLOY_INSTALL_CADDYFILE=1`). Der komplette Betreiberweg – Cloudflare-Token
-(`Zone:DNS:Edit`), Zustandsprüfung per `bash scripts/hetzner/fleet-preflight.sh dns`,
-`origin`-A-Record, Zertifikat, Verifikation über die Domain – steht in
-**`docs/ORIGIN_TLS_DNS_RUNBOOK.md`**.
-
-```bash
-# Rechte: Verzeichnis 700, Schlüsseldateien 600 (nichts anderes darf sie lesen)
-# Zertifikate aus .env.portal dekodieren und auf app-1 legen:
-ssh root@<app-1-ip> 'mkdir -p /opt/audiomonastry/certs && chmod 700 /opt/audiomonastry/certs'
-echo "$ORIGIN_CERT" | base64 -d | ssh root@<app-1-ip> 'cat > /opt/audiomonastry/certs/origin.crt'
-echo "$ORIGIN_KEY"  | base64 -d | ssh root@<app-1-ip> 'cat > /opt/audiomonastry/certs/origin.key && chmod 600 /opt/audiomonastry/certs/origin.crt /opt/audiomonastry/certs/origin.key'
-# Caddyfile.origin installieren (Default: tls-Direktive auf das CF-Origin-Paar) + Caddy neu starten:
-ssh root@<app-1-ip> 'cp /opt/audiomonastry/scripts/hetzner/Caddyfile.origin /opt/audiomonastry/Caddyfile && cd /opt/audiomonastry && docker compose -f docker-compose.hetzner.yml up -d caddy && docker compose -f docker-compose.hetzner.yml restart caddy'
-```
-
-**2) origin.audiomonastry.de zeigt nach Fleet-Neuaufbau auf eine alte IP:**
-Der Worker löst `ORIGIN_HOST` per DNS auf. Nach jedem provision-Wurf (neue IPs)
-muss der A-Record `origin` auf die neue app-1-IP gesetzt werden – das macht
-normalerweise `POST /api/wire-fleet` am Portal (Login + „ANMELDEN & STARTEN"),
-alternativ manuell über die Cloudflare-API:
-
-```bash
-# Zone-ID via /zones?name=audiomonastry.de, dann:
-curl -X PATCH "https://api.cloudflare.com/client/v4/zones/<zone>/dns_records/<rec-id>" \
-  -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
-  -H "Content-Type: application/json" -d '{"content": "<neue-app-1-ip>"}'
-```
-
-Nach dem Wake: `curl https://audiomonastry.de/api/health` → `{"status":"ok"}`
-(mit Token-Header für geschützte Pfade, siehe Stress-/Smoke-Tests).
+Die Domain liegt auf Hetzner DNS und zeigt direkt auf app-1. `python3 scripts/production/wire-dns.py --apply` setzt die
+Records nach jedem Neuaufbau (neue IPs), `bash scripts/hetzner/fleet-preflight.sh dns` prüft sie. Caddy holt das Zertifikat
+per ACME; der Flottenstart (`production-deploy.yml`, `mode=fleet-up`) setzt dafür `DEPLOY_INSTALL_CADDYFILE=1`.
+Nach dem Start: `curl https://audiomonastry.de/api/health` → `{"status":"ok"}`.
 
 **SFU-Knoten (sfu-1) zusätzlich:** Damit der Browser→SFU-Media-Pfad hinter
 Cloudflare/NAT funktioniert, stehen in der Remote-`.env` auf sfu-1:
@@ -432,7 +381,7 @@ docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml -f docker
 | 22, 80, 443 | tcp | SSH/HTTP/HTTPS | ja |
 
 Die Zahlen stehen identisch in `scripts/hetzner/lib/rtc-fleet.sh`,
-`scripts/hetzner/provision.py`, `services/portal-worker/src/index.js` und hier;
+`scripts/hetzner/provision.py` und hier;
 `tests/test_hetzner_scripts.py` hält sie gegeneinander.
 
 ### Umgebungsvariablen
@@ -669,13 +618,6 @@ den Bestand**:
 
 **Kompatibilität für den Bestand (nichts bricht durch das Update):**
 
-- `services/portal-worker`: bildet alte Servernamen auf den kanonischen Namen ab
-  (`canonicalFleetName`) — eine Flotte, die noch `samplemonk-*` heißt, bleibt über
-  `/api/fleet-map`, Status und Stop bedienbar. Alt-Snapshots
-  (`samplemonk-snapshot-*`) werden weiter **gefunden** (schneller Start) und
-  weiter **aufgeräumt** (Retention); neu angelegt wird mit dem neuen Präfix.
-- `server.ts` (`fleetNodeAddress`): liest die Fleet-Map unter dem neuen Namen,
-  fällt auf den Altnamen zurück.
 - `scripts/hetzner/fleet-names.sh` (`fleet_name`/`fleet_candidates`): löst den
   tatsächlichen Knotennamen auf; `fleet-status.sh` prüft beide Schreibweisen,
   `delete-fleet.sh`/`lifecycle.sh` räumen **beide** auf (sonst bliebe ein
@@ -736,7 +678,7 @@ bleiben. Ein Watchdog, der nur den neuen Namen kennt, findet dort nichts.
 |---|---|---|
 | EINE Namensquelle | `scripts/hetzner/fleet-names.sh` | `FLEET_COMPOSE_PROJECT`, `FLEET_HOME`; `fleet_name_variants` (Passthrough — Server **und** Container **und** Projekt), `fleet_compose_project`. Seit der Ausmusterung (Nachtrag oben) gibt es nur noch die kanonische Schreibweise. |
 | Projektname deklarativ | `docker-compose.hetzner.yml` | top-level `name: audiomonastry` — der Projektname gilt auch für Handaufrufe und ist pfad-unabhängig. |
-| Projektname explizit im Aufruf | `deploy.sh`, `scripts/hetzner/bring-up-fleet.sh`, `scripts/hetzner/fleet-deploy-live.sh`, `scripts/hetzner/auto-repair.sh`, Portal-Worker (`userData`, Kaltstart) | jeder `docker compose`-Aufruf setzt `COMPOSE_PROJECT_NAME=audiomonastry`; `cloud-init.yaml` legt `/opt/audiomonastry` idempotent an (Pfad = Name). |
+| Projektname explizit im Aufruf | `deploy.sh`, `scripts/hetzner/bring-up-fleet.sh`, `scripts/hetzner/fleet-deploy-live.sh`, `scripts/hetzner/auto-repair.sh` | jeder `docker compose`-Aufruf setzt `COMPOSE_PROJECT_NAME=audiomonastry`; `cloud-init.yaml` legt `/opt/audiomonastry` idempotent an (Pfad = Name). |
 
 **Health-/Snapshot-/Lifecycle-Skripte lösen nur noch kanonisch auf**
 (seit der Ausmusterung gibt es keine zweite Schreibweise mehr):
@@ -1146,8 +1088,7 @@ normal, nur die Knoten erreichten sich gegenseitig nicht.
 
 **Warum sich das bei jedem Neuaufbau wiederholt.** Die Regeln entstehen beim
 Provisionieren bzw. beim Verdrahten aus festen Werten
-(`scripts/hetzner/provision.py`, `services/portal-worker/src/index.js` →
-`firewallRules`/`openFleetPorts`), und die Firewalls **überleben die Flotte**:
+(`scripts/hetzner/provision.py`), und die Firewalls **überleben die Flotte**:
 `delete-fleet.sh` löscht nur Server (nachgeprüft 2026-09-21), und
 `ensure_firewall`/`ensureFirewall` finden die Firewall beim nächsten Aufbau über
 ihren **Namen** wieder und schreiben nur einzelne Regeln nach. Jeder Neuaufbau
@@ -1166,9 +1107,7 @@ jetzt Teil des Flottenstarts statt ein Handgriff nach dem Start.
 Die Zuordnung wird **zur Laufzeit** aus `GET /servers` gebildet (Server-Namen
 `audiomonastry-<rolle>-1` → primäre IPv4) — keine festen Adressen im Skript.
 Rollen, die es in der laufenden Flotte nicht gibt, werden gemeldet statt geraten
-(Exit ≠ 0, ohne Schreibversuch). Dieselben Zahlen/Quellen stehen in
-`services/portal-worker/src/index.js`; `tests/test_hetzner_scripts.py` hält beide
-Seiten deckungsgleich.
+(Exit ≠ 0, ohne Schreibversuch). `tests/test_hetzner_scripts.py` prüft den Vertrag.
 
 ### Werkzeug
 
@@ -1195,7 +1134,7 @@ die IP des zuständigen Knotens, schickt die **vollständige** Regel-Liste per
 * eine Regel, die bereits für `0.0.0.0/0` offen ist, wird **nicht** auf den
   Knoten verengt (das wäre eine Bedeutungsänderung, kein IP-Wechsel);
 * fehlende Regeln werden **gemeldet**, aber nicht erfunden — ob ein Port offen
-  sein soll, entscheidet der Verdrahtungs-Pfad (`/api/wire-fleet` bzw.
+  sein soll, entscheidet der Aufbau (`provision.py` bzw.
   `firewall-ensure-*.py`).
 
 **Ausgabe** (IPs/Ports/Protokolle, nie Zugangsdaten — der Token erscheint nur als
@@ -1259,10 +1198,6 @@ Gegenprobe endet mit Exit ≠ 0.
   Flotte sowie die Vertragstests gegen den Stub. Der Fix der drei Firewalls
   wurde vorher mit dem Prototyp live gefahren (Zustand danach: „alle Quell-IPs
   aktuell“).
-* Ob der Portal-Wake (`/api/wire-fleet` → `openFleetPorts`) und dieser Abgleich
-  in **derselben** Sekunde laufen, ist nicht serialisiert: beide schreiben
-  Regeln. Der Abgleich liest vorher und prüft nachher; ein dazwischenlaufender
-  Schreiber würde als fehlgeschlagene Gegenprobe (Exit 3) sichtbar.
 * Firewalls kosten bei Hetzner nichts, sie werden beim Flotten-Abbau auch nicht
   gelöscht — der Regelbestand bleibt damit zwischen Sitzungen erhalten.
   Alt-Regeln aus früheren Namensschemata (`samplemonk-*`) sind mit der
@@ -1289,13 +1224,12 @@ Begründung, in dieser Reihenfolge:
    22/80/443/ICMP (plus RTP/TURN für die Rolle `sfu`), und `firewall-ensure.py`
    passt ausschließlich **vorhandene** Quell-IPs an — fehlende Regeln werden
    **gemeldet**, nicht erzeugt (Exit bleibt 0). Ein Reset beim Abbau würde beim
-   nächsten **CLI**-Aufbau (`bring-up-fleet.sh` ohne Portal-Wake) genau die Ports
+   nächsten **CLI**-Aufbau (`bring-up-fleet.sh`) genau die Ports
    fehlen lassen, deren Blockade INFRA-HETZNER-014 ausgelöst hat: edge→app:8080
    (Metrik-Scrape), app→ai:8000/11434, app→master:8000. Der Block wäre **stumm**,
    weil `/api/health` und die Domain weiter funktionieren.
 2. **Ein Löschen spart nichts und kostet Wiederaufbau.** Hetzner berechnet
-   Firewalls nicht. `provision.py:ensure_firewall` und der Portal-Worker
-   (`ensureFirewall`) finden sie über den **Namen** wieder — ein gelöschter
+   Firewalls nicht. `provision.py:ensure_firewall` findet sie über den **Namen** wieder — ein gelöschter
    Bestand wäre nur Mehrarbeit (und ein neues Risiko: Regeln, die beim Anlegen
    fehlen).
 3. **Der Abgleich existiert schon.** Schritt 3/9 des Flottenstarts zieht die
@@ -1317,49 +1251,6 @@ eine Rückfrage mit „n" erzeugt **gar keinen** API-Aufruf; ein zweiter Lauf (S
 schon weg) löscht nichts (idempotent). Der Entscheid selbst ist als Wächter im
 Test (`docs`-Prüfung) festgehalten — er verschwindet nicht unbemerkt.
 
-### Zusammenspiel Portal-Wake ↔ `firewall-ensure.py` (zwei Schreiber, vier Regeln)
-
-Beide Seiten schreiben **dieselben vier Regeln**. Seit dem Betreiberentscheid
-2026-09-22 (SSOT `PROD-P2-PORTAL-DRIFT`, `PROD-P0-PORTAL-FAILOPEN`) verhalten sie
-sich dabei **gleich**:
-
-| | Portal-Wake (`syncAppFirewall`, `openFleetPorts`) | `firewall-ensure.py` |
-|---|---|---|
-| Wann | bei jedem `/api/wake` und `/api/wire-fleet` | Schritt 3/9 im Flottenstart, sonst manuell |
-| Schreibverhalten | schreibt **nur bei Abweichung** (Punkt c des Entscheids) | schreibt **nur bei Abweichung** (2. Lauf = kein Schreibaufruf) |
-| Nachprüfung | keine (das Ergebnis steht im Wake-Report) | liest **frisch** zurück, Exit **3** bei Abweichung |
-| Offene Regel (`0.0.0.0/0`) | bleibt **unverändert** (MERGEN statt Ersetzen) | bleibt **unverändert** (Bedeutungsänderung, kein IP-Wechsel) |
-| `description` | bleibt erhalten | bleibt erhalten (Vergleichsform enthält sie) |
-| Fehlende Regel | legt sie mit der **gemessenen** app-1-IP an und meldet das laut | meldet sie nur („Regel fehlt", Exit 0) |
-
-Ergebnis-Idempotenz: beide erzeugen denselben Zielzustand — ein Portal-Wake auf
-einem frisch abgeglichenen Regelsatz schreibt **nichts** (`unchanged`), und
-`firewall-ensure` hat nach einem Wake **nichts zu tun** (`geaendert=0`). Genau das
-hält `PortalWakeVertragTest` (`tests/test_hetzner_scripts.py`, Python-Seite) und
-`tests/portalWorkerFleetPorts.test.ts` (Portal-Seite, echter Codepfad gegen eine
-Fake-Hetzner-API) fest.
-
-**Nicht serialisiert** (bewusst offen, unverändert aus der Vorgängerrunde): laufen
-Wake und Abgleich gleichzeitig, gilt „letzter Schreiber gewinnt" — der Abgleich
-macht das über die Gegenprobe sichtbar (Exit 3), der Wake nicht.
-
-**Befunde aus dieser Prüfung — umgesetzt am 2026-09-22** (Betreiberentscheid,
-Details in `docs/OPS_RUNBOOK.md`, Abschnitt „Portal-Firewall: die drei Regeln"):
-
-* `openFleetPorts` verengte eine für `0.0.0.0/0` **offene** Vertrags-Regel auf die
-  app-1-IP und verlor dabei ihre `description`. **Behoben:** der Wake **mergt**
-  seine IP in die vorhandene Quellliste (`sources: 'merge'`), eine offene Regel
-  bleibt unangetastet (`skipOpen: true`), Beschreibungen bleiben erhalten. Beide
-  Schreiber folgen damit derselben Politik (Punkt b).
-* Der Kommentar an `cloudflareIpRanges()` versprach „Cache leer lassen -> App-Firewall
-  bleibt zu (sicherer Ausfall)", tatsächlich fiel `firewallRules('app', [])` auf
-  `0.0.0.0/0` + `::/0` für 80/443 zurück — **weit offen**. **Behoben (fail-closed):**
-  ohne Cloudflare-IP-Liste werden 80/443 **weggelassen** (App bleibt zu) und der
-  Grund laut gemeldet (`appFirewall.ok=false`, `message`, Worker-Log). Ein Rückfall
-  auf `0.0.0.0/0` als Ausfallverhalten existiert nicht mehr (Punkt a).
-
----
-
 ## sfu-1: `audiomonastry-caddy` bleibt „Created" — bewusst dokumentiert (2026-09-21)
 
 **Befund.** Auf sfu-1 existiert ein Container `audiomonastry-caddy` im Zustand
@@ -1376,8 +1267,7 @@ der sfu-Firewall offen. `https://sfu.<domain>` antwortet mit **000** — auf 443
 lauscht nichts. Das ist der dokumentierte Zustand, nicht ein Defekt.
 
 **Warum die Definition bleibt (und nicht entfernt wird).** `caddy` steht im
-sfu-Start absichtlich in der Service-Liste (`bring-up-fleet.sh` Schritt 6 und 7,
-Portal-Worker): `wire-rtc.sh sfu` setzt `DOMAIN=<sfu-host>` und
+sfu-Start absichtlich in der Service-Liste (`bring-up-fleet.sh` Schritt 6 und 7): `wire-rtc.sh sfu` setzt `DOMAIN=<sfu-host>` und
 `SFU_SIGNALING_URL=https://sfu.<domain>`, und ein HTTPS-Signalisierungspfad
 braucht auf diesem Knoten einen Proxy mit Let's-Encrypt-Zertifikat (der
 Origin-CA-Weg gilt nur für app-1). Die Definition zu entfernen würde diesen Weg

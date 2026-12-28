@@ -60,7 +60,7 @@ function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/** Erzeugt ein Session-Token (Portal-Worker und Tests). */
+/** Erzeugt ein Session-Token (Anmeldung am App-Server und Tests). */
 export async function signStudioSession(
   secret: string,
   opts: { nowSec?: number; ttlS?: number; sub?: string } = {},

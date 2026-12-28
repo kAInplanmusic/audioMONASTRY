@@ -5,7 +5,7 @@
 # stop:  Erstellt für ALLE laufenden Server einen Instanz-Snapshot
 #        (`<name>-auto-<timestamp>`), wartet per Action-Poll auf Abschluss,
 #        räumt danach nach der Retention-Regel auf (SNAPSHOT_RETENTION, Default 2
-#        je Rolle – dieselbe Regel wie der Portal-Worker) und LÖSCHT dann die
+#        je Rolle – dieselbe Regel wie der Portal-Cron) und LÖSCHT dann die
 #        Server (0 €/Monat). Floating-IP bleibt reserviert.
 # prune: Räumt nur auf (ohne Snapshot/Stop). PRUNE_DRY_RUN=1 zeigt nur, was
 #        gelöscht WÜRDE – der Befehl schreibt dabei nichts.
@@ -24,11 +24,11 @@
 # Mit HCLOUD_TOKEN liest er den echten Bestand (nur GET), ohne Token zeigt er
 # den Plan anhand der kanonischen Namen. Die RunPod-Pods beendet die App selbst
 # (src/core/ai/orchestrator/fleetAutostop.ts); den App-Knoten kann sie nicht
-# selbst löschen – das bleibt dieser Weg (Betreiber bzw. Portal-Worker).
+# selbst löschen – das bleibt dieser Weg (Betreiber bzw. Portal-Cron).
 #
 # INFRA-HETZNER-010: Ohne diese Retention wuchs der Snapshot-Bestand bei jedem
 # `stop` um fünf Images (5 Rollen), weil der CLI-Pfad sie zwar anlegte, aber nie
-# aufräumte - nur der Portal-Worker hatte eine (services/portal-worker/src/index.js,
+# aufräumte - nur der Portal-Cron hatte eine (services/portal-worker/src/index.js,
 # SNAPSHOT_RETENTION=2 je Rolle). Erfasst werden beide Familien: die des Workers
 # (`<prefix>snapshot-<rolle>-<datum>`) und die eigene
 # (`<servername>-auto-<timestamp>`) - sonst wüchse der Bestand weiter.
@@ -58,7 +58,7 @@ done
 TS="$(date -u +%Y%m%d-%H%M)"
 
 # --- Retention + Wartezeit (INFRA-HETZNER-010) --------------------------------
-# SNAPSHOT_RETENTION: wie im Portal-Worker (dort fest 2) - hier per env
+# SNAPSHOT_RETENTION: wie im Portal-Cron (dort fest 2) - hier per env
 # ueberschreibbar, damit ein Knoten mit vielen Rollen nicht unbegrenzt Images
 # ansammelt (Snapshots kosten ~0,01 EUR/GB/Monat).
 SNAPSHOT_RETENTION="${SNAPSHOT_RETENTION:-2}"
@@ -93,7 +93,7 @@ wait_snapshot_action() {
   return 1
 }
 
-# Aufraeumen nach der Retentionsregel. Rollen-Erkennung wie im Portal-Worker:
+# Aufraeumen nach der Retentionsregel. Rollen-Erkennung wie im Portal-Cron:
 # Label `role`, sonst aus Name/Beschreibung (`<prefix>snapshot-<rolle>-<datum>`
 # bzw. `<servername>-auto-<timestamp>`). Prefix kommt aus fleet-names.sh.
 prune_snapshots() {

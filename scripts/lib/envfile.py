@@ -4,7 +4,7 @@ Gemeinsames .env-Lesen fuer die Standalone-Skripte in scripts/.
 ==============================================================
 Die Skripte sind bewusst einzeln aufrufbar (`python3 scripts/<name>.py`) und
 haben keine Paketstruktur; sie bringen daher ihren eigenen Schluessel-Wert-Leser
-mit. Der lag in vier Varianten vor (fleet-wire, fleet-wake-measure,
+mit. Der lag in vier Varianten vor (ehemalige Portal-Skripte,
 generate-mos-samples, verify-vision-endpoint, runpod-warm, runpod-lora-train,
 visual-lora-curate) - jetzt genau einmal hier.
 
@@ -61,18 +61,6 @@ def read_env_files(base: pathlib.Path, *names: str) -> Dict[str, str]:
             k, _, v = s.partition("=")
             env.setdefault(k.strip(), v.strip().strip('"').strip("'"))
     return env
-
-
-def read_required_env_file(path: pathlib.Path) -> Dict[str, str]:
-    """Wie `read_env_file`, aber eine fehlende Datei ist ein Fehler.
-
-    Fuer Werkzeuge, die ohne Deploy-Env nicht arbeiten koennen: ein stiller
-    Leerlauf (Login scheitert erst spaeter) waere schwerer zu deuten als ein
-    klarer FileNotFoundError.
-    """
-    if not path.exists():
-        raise FileNotFoundError(str(path))
-    return read_env_file(path)
 
 
 def env_from_file(path: pathlib.Path, name: str, default: str = "") -> str:

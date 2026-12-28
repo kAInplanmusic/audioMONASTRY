@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Sichert die TURN-Ports der Rolle sfu in der Hetzner-Firewall (idempotent).
 
-Warum: `services/portal-worker/src/index.js` (firewallRules) und
-`scripts/hetzner/provision.py` erwarten fuer die Rolle sfu die Ports 3478
+Warum: `scripts/hetzner/provision.py` erwartet fuer die Rolle sfu die Ports 3478
 udp/tcp (coturn-Signalisierung) und 49152-49201 udp/tcp (Relay). Die LIVE
 Firewall der Flotte hatte am 2026-09-20 nur 22/80/443/ICMP + RTP 40000-40099 -
 ohne diese vier Regeln kann kein Browser einen TURN-Relay aufbauen, egal wie
@@ -46,7 +45,7 @@ from fleetnodes import fleet_report, node_ipv4, server_name  # noqa: E402
 #: September-Flotte und zeigten nach dem Neuaufbau ins Leere (INFRA-HETZNER-021).
 #: `--ip` schlaegt die Aufloesung weiterhin.
 DEFAULT_ROLE = "sfu"
-#: Muss identisch mit portal-worker/firewallRules und provision.py sein.
+#: Muss identisch mit provision.py sein.
 TURN_RULES = (
     {"direction": "in", "protocol": "udp", "port": "3478", "source_ips": ["0.0.0.0/0", "::/0"]},
     {"direction": "in", "protocol": "tcp", "port": "3478", "source_ips": ["0.0.0.0/0", "::/0"]},

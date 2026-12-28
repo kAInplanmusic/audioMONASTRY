@@ -292,7 +292,7 @@ abgeleitet, nicht aus einer Vorlage:</p>
 <tr><td><strong>Stimme</strong> (Sprachaufnahme, Voice-Generator)</td><td>Sprachfunktionen</td><td>eigener Server → GPU-Endpunkt</td><td>Vast.ai (gemietete GPU-Server)</td></tr>
 <tr><td>Datei-Metadaten (Name, Tags, Tempo, Pfad)</td><td>Bibliothek, Suche</td><td>PostgreSQL, Region EU (Irland)</td><td>Supabase (Datenbankdienst)</td></tr>
 <tr><td>Verbindungsdaten, IP-Adresse</td><td>Betrieb, Zugangsschutz, Missbrauchsabwehr</td><td>eigener Server, Protokolle</td><td>Hetzner (Hosting und DNS, Rechenzentrum Nürnberg)</td></tr>
-<tr><td>Anmelde-Cookies (<code>portal</code>, <code>studio</code>)</td><td>Sitzung, Zugangsschutz</td><td>Browser</td><td>— (kein Dritter)</td></tr>
+<tr><td>Anmelde-Cookies (<code>studio</code>, <code>studio-name</code>)</td><td>Sitzung, Zugangsschutz</td><td>Browser</td><td>— (kein Dritter)</td></tr>
 <tr><td>Eingaben an KI-Funktionen</td><td>KI-Funktionen (Ideen, Presets, Analyse)</td><td>eigener Server → KI-Endpunkt</td><td>Vast.ai (gemietete GPU-Server), ggf. DeepSeek</td></tr>
 <tr><td>Telemetrie (Nutzungs-/Fehlerdaten)</td><td>Stabilität</td><td>eigener Server</td><td>Prometheus/Grafana (eigene Instanz)</td></tr>
 </tbody>

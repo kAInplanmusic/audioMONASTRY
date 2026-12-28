@@ -14,15 +14,14 @@
 # FIREWALL-LEBENSZYKLUS (Entscheid 2026-09-21, INFRA-HETZNER-014):
 # Server ja, FIREWALLS NEIN. Sie kosten bei Hetzner nichts, und der naechste
 # Aufbau BRAUCHT ihren Regelbestand:
-#   * provision.py (`ensure_firewall`) und der Portal-Worker (`ensureFirewall`)
-#     finden sie ueber den NAMEN wieder - ein geloeschter Bestand waere nur
+#   * provision.py (`ensure_firewall`) findet sie ueber den NAMEN wieder - ein geloeschter Bestand waere nur
 #     Mehrarbeit, kein Sicherheitsgewinn;
 #   * die Cross-Node-Regeln (app:8080 fuer edge-1, ai:8000 und
 #     master:8000 fuer app-1) legt die Provisionierung NICHT an -
 #     `firewall-ensure.py` gleicht ausschliesslich VORHANDENE Quell-IPs ab und
 #     meldet fehlende Regeln nur. Wer die Regeln beim Abbau entfernt, bekommt
 #     beim naechsten CLI-Aufbau einen STUMMEN Block (edge->app-Scrape,
-#     app->ai, app->master), bis der Portal-Wake laeuft;
+#     app->ai, app->master);
 #   * deshalb: der Abbau laesst alles stehen und LISTET die Firewalls hier nur
 #     auf (lesend). Veraltete Quell-IPs sind erwartet - Schritt 3/9 von
 #     bring-up-fleet.sh gleicht sie auf die neuen Knoten-IPs ab.
@@ -160,7 +159,7 @@ if [[ "${1:-}" != "--yes" ]]; then
   echo "Folgende Server werden ENDGÜLTIG gelöscht:"
   printf '  - %s\n' "${ALL_NAMES[@]}"
   echo "Floating-IPs: keine mehr im Projekt (seit 2026-09-21 wird fuer die App-Rolle keine angelegt;"
-  echo "  der Portal-Worker loescht vorhandene beim Flotten-Abbau selbst - sie kostete 3 EUR/Monat ohne Funktion)."
+  echo "  der Portal-Cron loescht vorhandene beim Flotten-Abbau selbst - sie kostete 3 EUR/Monat ohne Funktion)."
   echo "Firewalls und ihre Regeln: bleiben bestehen (kostenlos, Namens-Wiederverwendung beim naechsten"
   echo "  Aufbau; Schritt 3/9 des Flottenstarts gleicht die Quell-IPs ab) - docs/HETZNER_DEPLOY.md,"
   echo "  INFRA-HETZNER-014."
