@@ -175,6 +175,12 @@ describe('F7: CSP-Policy (Einheit)', () => {
     expect(dev.headerName).toBe('Content-Security-Policy-Report-Only');
   });
 
+  it('erlaubt die virtuelle Soundkarte „MONK Interface“ nur unter ihrer lokalen Adresse', () => {
+    const policy = buildCspPolicy({ DOMAIN: 'app.example' });
+    expect(directiveSources(policy.value, 'connect-src')).toContain('ws://127.0.0.1:47040');
+    expect(directiveSources(policy.value, 'img-src')).not.toContain('ws://127.0.0.1:47040');
+  });
+
   it('CSP_CONNECT_SRC übersteuert die Ableitung (Betreiber-Notausgang)', () => {
     const sources = buildConnectSources({ DOMAIN: 'app.example', CSP_CONNECT_SRC: "'self' https://nur-das.example" });
     expect(sources).toEqual(["'self'", 'https://nur-das.example']);

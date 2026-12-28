@@ -22,6 +22,7 @@ import {
 import { hotplugManager } from '../core/hardware/HotplugManager';
 import { hardwareDiagnostics } from '../core/hardware/diagnostics';
 import { audioEngine } from './audioEngine';
+import { MONK_INTERFACE_ID, isMonkInterfaceCard, monkInterface } from '../audio/spatial/monkInterface';
 
 export interface ManagedOutputDevice {
   deviceId: string;
@@ -76,7 +77,7 @@ class AudioDeviceManager {
     const prevOutputIds = new Set(this.outputs.map((d) => d.deviceId));
 
     this.outputs = devices
-      .filter((d) => d.kind === 'audiooutput')
+      .filter((d) => d.kind === 'audiooutput' && !isMonkInterfaceCard(d.label))
       .map((d) => ({
         deviceId: d.deviceId,
         label: d.label || d.deviceId || 'Unbekanntes Gerät',
@@ -116,6 +117,15 @@ class AudioDeviceManager {
   /** Letztes gewähltes Eingabegerät. */
   get currentInput(): string {
     return this.lastAppliedInput;
+  }
+
+  /**
+   * Auswahl des Nutzers in einer Soundkarten-Liste. „MONK Interface“ ist kein
+   * Browser-Gerät: es bekommt die Spatial-Kanäle, das bisherige Gerät spielt weiter.
+   */
+  async selectOutput(deviceId: string): Promise<boolean> {
+    monkInterface.setEnabled(deviceId === MONK_INTERFACE_ID);
+    return deviceId === MONK_INTERFACE_ID ? true : this.applyOutput(deviceId);
   }
 
   /**

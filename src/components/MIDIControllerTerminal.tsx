@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { random } from '../utils/random';
 import { Keyboard, Activity, Link2, RefreshCw, Cpu, Usb, Volume2 } from 'lucide-react';
 import { AudioSample } from '../data/samples';
@@ -13,6 +13,8 @@ import { MidiDeviceType } from '../config/midiDevices';
 import { useControlHub } from '../hooks/useControlHub';
 import { connectMidiMappings } from '../hooks/useMappingApply';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { MONK_INTERFACE_ID, monkInterface } from '../audio/spatial/monkInterface';
+import { MonkInterfaceOption } from './MonkInterfaceOption';
 
 /**
  * audioMONASTRY Hardware-Dashboard (controllerMONK)
@@ -50,6 +52,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
   const [activeProfile, setActiveProfile] = useState('APC40');
   const [soundOutputs, setSoundOutputs] = useState<ManagedOutputDevice[]>([]);
   const [activeOutput, setActiveOutput] = useState('');
+  const monkSelected = useSyncExternalStore(monkInterface.subscribe, () => monkInterface.getState().enabled);
   const [padMappings] = useState<Record<number, AudioSample>>({});
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- bewusst beibehalten (Runde 3)
@@ -78,7 +81,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
 
   const applyOutput = async (deviceId: string) => {
     setActiveOutput(deviceId);
-    await audioDeviceManager.applyOutput(deviceId);
+    await audioDeviceManager.selectOutput(deviceId);
   };
 
   // AUTO-ERKENNUNG: Sobald ein MIDI-Gerät mit bekanntem Profil erkannt wird,
@@ -274,7 +277,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
                ) : (
                  <>
                    <select
-                     value={activeOutput}
+                     value={monkSelected ? MONK_INTERFACE_ID : activeOutput}
                      onChange={(e) => applyOutput(e.target.value)}
                      className="w-full bg-neutral-800 text-[10px] text-white p-1.5 rounded border border-neutral-700"
                    >
@@ -284,6 +287,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
                          {d.label}{d.isXonar ? ' · XONAR U7 (8CH)' : ''}
                        </option>
                      ))}
+                     <MonkInterfaceOption />
                    </select>
                    {soundOutputs.filter((d) => d.isXonar).length > 0 && (
                      <div className="text-[9px] font-mono text-lime-400 leading-snug">
