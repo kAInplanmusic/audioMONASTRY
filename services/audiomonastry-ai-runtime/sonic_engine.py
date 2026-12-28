@@ -4,6 +4,27 @@ import json
 import sys
 import traceback
 
+TRUE_PEAK_CEILING_DB = -1.0
+
+
+def true_peak(audio):
+    """True-Peak (linear) von Samples x Kanaele, 4-fach ueberabgetastet wie in ITU-R BS.1770."""
+    import numpy as np
+    half = 24
+    n = np.arange(-half, half)
+    peak = float(np.abs(audio).max(initial=0.0))
+    for phase in (0.25, 0.5, 0.75):
+        taps = np.sinc(n+phase)*np.kaiser(2*half+1, 8.0)[:2*half]
+        for channel in audio.T:
+            peak = max(peak, float(np.abs(np.convolve(channel, taps/taps.sum())).max()))
+    return peak
+
+
+def limit_true_peak(audio, ceiling_db=TRUE_PEAK_CEILING_DB):
+    """Senkt die ganze Aufnahme gleichmaessig ab, bis der True-Peak die Grenze einhaelt; leisere Aufnahmen bleiben gleich."""
+    peak, ceiling = true_peak(audio), 10**(ceiling_db/20)
+    return audio if peak <= ceiling else (audio*(ceiling/peak)).astype(audio.dtype)
+
 
 def serve():
     state = None
@@ -59,7 +80,7 @@ def serve():
                     output = final.squeeze(0).T.numpy()[:length]
                     if not np.isfinite(output).all():
                         raise RuntimeError('SonicMaster returned nonfinite samples')
-                    sf.write(request['output'], output, 44100, subtype='FLOAT')
+                    sf.write(request['output'], limit_true_peak(output), 44100, subtype='FLOAT')
             print(json.dumps({'ok': True}), flush=True)
         except Exception as exc:
             print(json.dumps({'ok': False, 'error': type(exc).__name__+': '+str(exc)[:1200]}), flush=True)

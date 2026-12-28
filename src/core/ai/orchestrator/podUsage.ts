@@ -11,8 +11,8 @@
  * tatsächliche Mietpreis dieser Zeit, die Beträge einzelner Aufträge dürfen sich überlappen.
  *
  * VRAM kommt aus dem vorhandenen Pod-Weg `/vram/report` (kurzes Messfenster in einem
- * eigenen Thread des Pods, blockiert keinen Auftrag). GPU-Rechenlast in Prozent liefern
- * die heutigen Images nicht. Die App fragt nur ihre Pods, nie das Vast-Konto.
+ * eigenen Thread des Pods, blockiert keinen Auftrag), ebenso die GPU-Rechenlast in Prozent
+ * (`nvidia-smi`). Die App fragt nur ihre Pods, nie das Vast-Konto.
  */
 import { envNumber } from '../../../config/aiInfrastructure';
 import { POD_ROLE_IDS, type PodRoleId } from './podRouting';
@@ -39,6 +39,8 @@ export interface PodVramSample {
   totalMb: number;
   /** Spitze im letzten Messfenster (null = noch kein abgeschlossenes Fenster). */
   peakMb: number | null;
+  /** Mittlere GPU-Rechenlast im letzten Messfenster in Prozent (null = nicht gemessen; 0 = frei). */
+  gpuLoadPercent: number | null;
   sampledAt: number;
 }
 
@@ -123,9 +125,12 @@ export async function samplePodVram(pod: PodRoleId, base: string, token: string,
     const body = (await response.json()) as { gpu?: Record<string, unknown>; load?: Record<string, unknown> } | null;
     const { gpuVisible, usedMb, totalMb } = body?.gpu ?? {};
     if (gpuVisible === true && positive(totalMb) && typeof usedMb === 'number' && usedMb >= 0) {
-      const peakMb = body?.load?.running === true ? null : body?.load?.peakMb;
+      const done = body?.load?.running === true ? undefined : body?.load;
+      const peakMb = done?.peakMb;
+      const load = done?.avgUtilizationPercent;
       const e = entry(pod);
-      e.vram = { usedMb, totalMb, peakMb: positive(peakMb) ? peakMb : e.vram?.peakMb ?? null, sampledAt: now() };
+      e.vram = { usedMb, totalMb, peakMb: positive(peakMb) ? peakMb : e.vram?.peakMb ?? null,
+        gpuLoadPercent: typeof load === 'number' && load >= 0 && load <= 100 ? load : e.vram?.gpuLoadPercent ?? null, sampledAt: now() };
     }
     await fetchImpl(`${base}/vram/report`, {
       method: 'POST', headers, signal: AbortSignal.timeout(10_000),
@@ -184,6 +189,7 @@ export function podUsageMetricLines(now: number = Date.now()): string[] {
   series('audiomonastry_ai_pod_vram_used_megabytes', 'gauge', 'Belegter GPU-Speicher je Rolle (letzte Messung).', each((r) => r.vram?.usedMb ?? null));
   series('audiomonastry_ai_pod_vram_peak_megabytes', 'gauge', 'GPU-Speicherspitze im letzten Messfenster je Rolle.', each((r) => r.vram?.peakMb ?? null));
   series('audiomonastry_ai_pod_vram_total_megabytes', 'gauge', 'GPU-Speicher der Karte je Rolle.', each((r) => r.vram?.totalMb ?? null));
+  series('audiomonastry_ai_pod_gpu_load_percent', 'gauge', 'Mittlere GPU-Rechenlast im letzten Messfenster je Rolle.', each((r) => r.vram?.gpuLoadPercent ?? null));
   series('audiomonastry_ai_pod_vram_sampled_timestamp_seconds', 'gauge', 'Zeitpunkt der letzten GPU-Speichermessung (Unix).', each((r) => (r.vram ? Math.round(r.vram.sampledAt / 1000) : null)));
   return lines;
 }

@@ -62,13 +62,24 @@ describe('VRAM je Rolle', () => {
     ? new Response('{}', { status: 202 }) : new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch;
 
   it('liest Belegung und Spitze und startet das nächste Fenster', async () => {
-    const f = answer({ gpu: { gpuVisible: true, usedMb: 21_000, totalMb: 24_000 }, load: { running: false, peakMb: 23_100 } });
+    const f = answer({ gpu: { gpuVisible: true, usedMb: 21_000, totalMb: 24_000 }, load: { running: false, peakMb: 23_100, avgUtilizationPercent: 0 } });
     await samplePodVram('ears', 'https://pod', 't', f, () => 1_000);
-    expect(role('ears').vram).toEqual({ usedMb: 21_000, totalMb: 24_000, peakMb: 23_100, sampledAt: 1_000 });
+    expect(role('ears').vram).toEqual({ usedMb: 21_000, totalMb: 24_000, peakMb: 23_100, gpuLoadPercent: 0, sampledAt: 1_000 });
     const calls = vi.mocked(f).mock.calls;
     expect(calls).toHaveLength(2);
     expect(JSON.parse(String(calls[1][1]?.body))).toMatchObject({ action: 'start', durationSeconds: 20 });
     expect(podUsageMetricLines().join('\n')).toContain('audiomonastry_ai_pod_vram_used_megabytes{role="ears"} 21000');
+    expect(podUsageMetricLines().join('\n')).toContain('audiomonastry_ai_pod_gpu_load_percent{role="ears"} 0');
+  });
+
+  it('ältere Images ohne Auslastung: Wert unbekannt, laufendes Fenster behält den letzten', async () => {
+    const gpu = { gpuVisible: true, usedMb: 1, totalMb: 2 };
+    await samplePodVram('ears', 'https://pod', 't', answer({ gpu, load: { running: false, peakMb: 1 } }));
+    expect(role('ears').vram?.gpuLoadPercent).toBeNull();
+    expect(podUsageMetricLines().join('\n')).not.toContain('gpu_load_percent');
+    await samplePodVram('ears', 'https://pod', 't', answer({ gpu, load: { running: false, peakMb: 1, avgUtilizationPercent: 62.5 } }));
+    await samplePodVram('ears', 'https://pod', 't', answer({ gpu, load: { running: true, peakMb: 1, avgUtilizationPercent: 3 } }));
+    expect(role('ears').vram?.gpuLoadPercent).toBe(62.5);
   });
 
   it('ohne GPU oder bei Fehlern kein Wert, nie eine erfundene 0', async () => {

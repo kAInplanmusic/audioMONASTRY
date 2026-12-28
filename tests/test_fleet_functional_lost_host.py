@@ -63,14 +63,14 @@ class Usage(unittest.TestCase):
 
         def request(path, payload=None, timeout=0):
             sent.append((path, payload))
-            return 200, {'gpu': {'gpuVisible': True, 'usedMb': 20000, 'totalMb': 48000}, 'load': {'running': True, 'peakMb': 31000, 'sampleCount': 90}}
+            return 200, {'gpu': {'gpuVisible': True, 'usedMb': 20000, 'totalMb': 48000}, 'load': {'running': True, 'peakMb': 31000, 'sampleCount': 90, 'avgUtilizationPercent': 41.5, 'peakUtilizationPercent': 98.0}}
         pod = SimpleNamespace(request=request)
         with patch.object(fft, 'app_call', lambda *_a, **_k: (200, {}, self.STATUS)):
             fft.vram_window(pod)
             facts = fft.usage_facts(None, 'voice', pod)
         self.assertEqual('start', sent[0][1]['action'])
         self.assertIsNone(sent[1][1])      # lesen beendet das Fenster nicht
-        self.assertEqual({'usedMb': 20000, 'totalMb': 48000, 'peakMb': 31000, 'samples': 90}, facts['vram'])
+        self.assertEqual({'usedMb': 20000, 'totalMb': 48000, 'peakMb': 31000, 'gpuLoadAvgPercent': 41.5, 'gpuLoadPeakPercent': 98.0, 'samples': 90}, facts['vram'])
         self.assertEqual({'jobs': {'ok': 3, 'failed': 0}, 'busyMs': 9000, 'eurPerHour': 0.5, 'busyCostEur': 0.00125}, facts['app'])
 
     def test_failure_is_no_finding(self):
