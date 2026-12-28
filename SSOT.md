@@ -294,6 +294,8 @@ Keine Provisionierung. Belege `R4-P3-*`. Historische vollständige Matrix: `475f
 | 7 | song | I6 | `yue2-3b` | nicht betroffen; kein Ersatz |
 | 8 | vis | I7 | keine Modelle: Live-Visual-Renderer (Chromium + ffmpeg/NVENC), siehe `docs/VIS_RENDERER_PLAN.md` | Renderer-Rolle (`renderer: true` im Manifest) |
 
+**vis nur auf ganzen Rechnern (2026-12-28):** Zwei Hosts mit 1 von 8 Karten (102319, 147131) hatten kein NVENC, die ganzen Rechner 17898 und 142718 schon. `scripts/vast-fleet-plan.py` verlangt für vis `gpu_frac = 1`.
+
 ### Sieben native Zielimages und historische Herkunft
 
 **Diese Zielidentitäten sind geplant, nicht gebaut oder als pullbar attestiert.** Native Output-Digests sind unbekannt. Tagform: `ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast:<role>-f551f689d55a0564052928be41b971f5d5a2f575`, bestehende Recipe `services/audiomonastry-ai-runtime/Dockerfile.vast`. Die folgenden historischen Digests sind ausschließlich Herkunft/aktuelle Buildinputs, **keine startfreigegebenen nativen Images**. Opake Inhalte wurden nicht inspiziert; besonders I7 ist nicht aufgrund seines Namens als generatorfrei oder als laufender Renderer bewiesen. M2 bleibt offen. Unzulässige alte Inhalte verlangen sauberen nativen Neubau, keine Wiederherstellung von FLUX/Wan.

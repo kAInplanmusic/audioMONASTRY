@@ -116,8 +116,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 ### Phase 1 – Rest aus den Mieten vom 2026-12-26
 - [ ] **[A] Kaltstart mit schnellen Hosts bestätigen:** seit Miete 6 gelten 1000 Mbit/s für alle Rollen (studio 800); darunter riss der Download der größten Image-Schicht regelmäßig ab.
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
-- [ ] **[A] vis nur auf ganzen Rechnern – live bestätigen:** Die Hosts 102319 und 147131 (je 1 von 8 Karten) hatten kein NVENC, Host 17898 (ganzer Rechner) schon. Der Planer nimmt für vis seit 2026-12-28 nur `gpu_frac = 1`; Bestätigung im vis-Lauf der Generalprobe.
-- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
+- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.1 Rest – Betriebs-Gate live bestätigen:** `VAST_FLEET_GATE=operation` (Standard von `gpu-pods.py up`, siehe `SSOT.md`) ist fertig und getestet: eigene Frist je Rolle, eine gescheiterte Rolle beendet die anderen nicht. Live zusammen mit 2.3 prüfen.
