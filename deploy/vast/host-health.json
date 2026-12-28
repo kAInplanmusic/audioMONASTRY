@@ -98,6 +98,13 @@
       "reason": "nvenc-open-session-unsupported-device",
       "sourceRun": 51999350536,
       "excludeUntil": "2027-01-26T00:00:00+00:00"
+    },
+    {
+      "machineId": 147131,
+      "role": "vis",
+      "reason": "nvenc-open-session-unsupported-device",
+      "sourceRun": 52388410428,
+      "excludeUntil": "2027-01-28T00:00:00+00:00"
     }
   ]
 }

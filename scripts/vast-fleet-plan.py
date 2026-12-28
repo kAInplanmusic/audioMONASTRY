@@ -85,6 +85,9 @@ MIN_UPLOAD_MBPS = 200.0
 # Rollen, deren Image auf Blackwell-Karten real gelaufen ist (Mieten 2026-12-26). Neue Rollen erst nach Nachweis.
 BLACKWELL_PROVEN_ROLES = frozenset({'brain', 'song'})
 
+# NVENC nur auf ganzen Rechnern: beide vis-Hosts mit 1 von 8 Karten (102319, 147131) meldeten "unsupported device".
+WHOLE_MACHINE_ROLES = frozenset({'vis'})
+
 
 def query(pod, models, region='global'):
     result = {
@@ -103,6 +106,8 @@ def query(pod, models, region='global'):
     if pod.get('minDownloadMbps'):
         # Cold start must fit the readiness window (audio-brain / brain gate).
         result['inet_down'] = {'gte': float(pod['minDownloadMbps'])}
+    if pod['role'] in WHOLE_MACHINE_ROLES:
+        result['gpu_frac'] = {'eq': 1}
     if region == 'europe':
         result['geolocation'] = {'in': EUROPE}
     return result
@@ -169,6 +174,8 @@ def candidate(offer, pod, fleet, models):
     )
     if not all(checks):
         return None
+    if pod['role'] in WHOLE_MACHINE_ROLES and offer.get('gpu_frac') != 1:
+        return None
     # search.totalHour includes disk for allocated_storage; never add disk twice.
     hourly = offer.get('search', {}).get('totalHour', offer.get('dph_total'))
     if hourly is None or not math.isfinite(float(hourly)) or float(hourly) <= 0:
@@ -186,6 +193,7 @@ def candidate(offer, pod, fleet, models):
         'vramGiB': round(offer['gpu_ram'] / 1024, 2),
         'allocatedRamGiB': round(offer['cpu_ram'] / 1024, 2),
         'effectiveVcpus': offer['cpu_cores_effective'],
+        'gpuFraction': offer.get('gpu_frac'), 'cpu': offer.get('cpu_name'), 'cpuGhz': offer.get('cpu_ghz'),
         'cudaMax': offer['cuda_max_good'], 'location': offer.get('geolocation'),
         'reliability': offer.get('reliability2', offer.get('reliability')),
         'usdPerHourIncludingDisk': float(hourly),

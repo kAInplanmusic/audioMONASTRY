@@ -36,7 +36,7 @@ class VastPlanTests(unittest.TestCase):
 
     def test_blackwell_only_for_roles_whose_image_ran_there(self):
         # Miete 6 (2026-12-26): studio konnte auf RTX PRO 6000 Max-Q kein Modell laden (torch ohne sm_120).
-        offer = self.offer(gpu_name='RTX PRO 6000 Max-Q', gpu_ram=96 * 1024, cpu_ram=256 * 1024)
+        offer = self.offer(gpu_name='RTX PRO 6000 Max-Q', gpu_ram=96 * 1024, cpu_ram=256 * 1024, gpu_frac=1)
         for role in ('studio', 'ears', 'voice', 'music', 'audio-brain', 'vis'):
             self.assertIsNone(vast.candidate(offer, self.roles[role], self.fleet, self.models), role)
         candidate = vast.candidate(offer, self.roles['brain'], self.fleet, self.models)
@@ -78,8 +78,18 @@ class VastPlanTests(unittest.TestCase):
         self.assertIsNone(vast.candidate(self.offer(search={}, dph_total=None), self.roles['brain'], self.fleet, self.models))
 
     def test_vis_does_not_use_sm120_with_original_image(self):
-        self.assertIsNone(vast.candidate(self.offer(gpu_name='RTX 5090', gpu_ram=32 * 1024),
+        self.assertIsNone(vast.candidate(self.offer(gpu_name='RTX 5090', gpu_ram=32 * 1024, gpu_frac=1),
                                          self.roles['vis'], self.fleet, self.models))
+
+    def test_vis_rents_whole_machines_only(self):
+        # Mieten 51999350536 und 52388410428: auf 1 von 8 Karten gab es kein NVENC.
+        offer = {'gpu_name': 'RTX 4090', 'gpu_ram': 24 * 1024, 'cpu_ram': 256 * 1024, 'cpu_cores_effective': 32}
+        whole = vast.candidate(self.offer(**offer, gpu_frac=1.0), self.roles['vis'], self.fleet, self.models)
+        self.assertEqual(1.0, whole['gpuFraction'])
+        for shared in (.125, .5, None):
+            self.assertIsNone(vast.candidate(self.offer(**offer, gpu_frac=shared), self.roles['vis'], self.fleet, self.models), shared)
+        self.assertEqual({'eq': 1}, vast.query(self.roles['vis'], self.models)['gpu_frac'])
+        self.assertNotIn('gpu_frac', vast.query(self.roles['brain'], self.models))
 
     def test_brain_does_not_assume_ampere_fp8_compatibility(self):
         self.assertIsNone(vast.candidate(self.offer(gpu_name='A100 PCIE', gpu_ram=80 * 1024),
