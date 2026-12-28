@@ -47,7 +47,8 @@ ersten Fehler).
 | React.memo-Audit | `npm run check:memo` | `ci.yml` ✅ | keine | – |
 | Memory-Pressure-Gate (< 512 MB Heap-Delta) | `npm run check:memory` | nur `nightly.yml` ✅ | keine | – |
 | Stresstest (Playwright, FPS/Heap) | `npm run test:stress` | `nightly.yml` Job `stress-longtest` ✅, `live-stress.yml` (manuell) ✅ | keine; FPS-Gate läuft jetzt **während** der Last (P2-005) | – |
-| Übrige E2E-Specs (`smoke`, `audio-smoke`, `aiNegative`, `responsive`, `a11y`, `collab`, `performance`) | `npm run test:e2e*` | **nirgends automatisch** (nur lokal / manuell); `ci.yml` fährt nur `audio-smoke` | – | `STUDIO_ACCESS_TOKEN` (lokal aus `.env`) |
+| Kollaboration und Netzprofile (2–4 Browser-Kontexte; vier WAN-Profile, 1 Mbit/s, offline und zurück) | `npx playwright test tests/e2e/collab.spec.ts tests/e2e/wan.spec.ts` | `nightly.yml` Job `collab-smoke` ✅ | keine; ohne `AUDIOMONASTRY_TEST_RESET=1` läuft er ohne Session-Reset | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
+| Übrige E2E-Specs (`smoke`, `audio-smoke`, `aiNegative`, `responsive`, `a11y`, `performance`, …) | `npm run test:e2e*` | **nirgends automatisch** (nur lokal / manuell); `ci.yml` fährt nur `audio-smoke` | – | `STUDIO_ACCESS_TOKEN` (lokal aus `.env`) |
 | Bundle/`dist`-Build | `npm run build` | `ci.yml` ✅, `nightly.yml` ✅, `spatial-monk.yml` ✅ | keine | – |
 | Secret-Scan | gitleaks 8.30.1 (Version und Prüfsumme gepinnt), Ausnahmen in `.gitleaks.toml` | `ci.yml` Job `secret-scan` ✅ (aktueller Baum + jeder neue Commit; die alte Historie nicht) | keine | – |
 | Compose-Validierung (Deploy-Manifeste) | `bash scripts/validate-compose.sh` | `ci.yml` Job `compose` ✅ | keine | – |
@@ -95,7 +96,7 @@ Grenzen dieser Zeile, damit sie nicht für mehr gehalten wird, als sie ist:
    Ausrollen prüft `production-deploy.yml` deshalb selbst, ob `verify`, `weight-assets`,
    `browser-audio-smoke` und `Verify Summary` für den Commit grün sind (Modi `deploy`, `full`,
    `app-update`, `fleet-up`; `scripts/production/require-green-checks.py`). Alle anderen Modi laufen ohne.
-6. **Die E2E-Suite läuft in keinem Workflow vollständig** (nur `stress.spec.ts` im Nightly,
+6. **Die E2E-Suite läuft in keinem Workflow vollständig** (`stress`, `collab` und `wan` im Nightly,
    on-demand `live-stress.yml`).
 
 ## Pflege

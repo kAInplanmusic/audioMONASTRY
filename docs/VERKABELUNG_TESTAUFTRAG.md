@@ -42,7 +42,7 @@ Vorbereitung (einmalig): `git clone` des Repos, `git checkout main && git pull`,
 | --- | --- |
 | `scripts/sim/fake_pod.py` | Ersatz-Pod mit **demselben Vertrag** wie der echte Pod: HTTPS, `Authorization: Bearer AI_POD_TOKEN`, `/health`, `/ready`, `/models`, `POST /runsync`, `POST /run`, `GET /status/{id}`, `POST /cancel/{id}`. Kennt die Modelle seiner Rolle aus `deploy/gpu/pod-fleet.json`; ein Modell, das nicht auf der Rolle liegt, wird wie beim echten Pod mit Fehler abgelehnt. Protokolliert jeden Auftrag in `requests.jsonl` (Rolle, Task, Modell, Feldnamen der Eingabe – keine Inhalte). |
 | `scripts/sim/run_fake_fleet.sh [DIR]` | Startet die 8 Ersatz-Pods (brain, ears, voice, music, studio, audio-brain, song, vis) auf 18001–18008, erzeugt Zertifikate + `ca.pem` und schreibt die App-Umgebung `DIR/sim-runtime.env`. |
-| `scripts/sim/app-call-check.ts [OUT]` | Ruft über den **echten App-Code** (`VastProvider` + `podRouting`) jede GPU-Rolle (Teil A: `warmup`) und jedes Modell aus `MODEL_POD` mit der Rolle/Aufgabe auf, mit der die App es nutzt (Teil B, 24 Fälle). |
+| `scripts/sim/app-call-check.ts [OUT]` | Ruft über den **echten App-Code** (`VastProvider` + `podRouting`) jede GPU-Rolle (Teil A: `warmup`) und jedes Modell aus `MODEL_POD` mit der Rolle/Aufgabe auf, mit der die App es nutzt (Teil B, 23 Fälle). |
 | `scripts/sim/evaluate_wiring.py LOG` | Wertet `requests.jsonl` (+ `--app-calls`) gegen die Soll-Verdrahtung (`MODEL_POD` in `podRouting.ts`, `pod-fleet.json`) aus; `--md`/`--json` Bericht, Exit 0 = bestanden. |
 | `scripts/audit-wiring/*` | Statische Prüfungen (Routen, Events, KI-Aufgaben, Bedienelemente, Regler ohne Wirkung), siehe `../TODO.md` Abschnitt 6. |
 
@@ -112,22 +112,22 @@ kill $(cat sim/pids)
 ```
 Danach jede Variante aus der Matrix in einem **frischen** Ordner (`sim/B1`, `sim/B2`, …), z. B. `NO_PRICE=1 READY_TIMEOUT_MS=3000 bash scripts/sim/run_fake_fleet.sh sim/B1`.
 
-| ID | Variante (Umgebung) | Erwartetes Ergebnis | Referenzlauf 2026-11-19 (Sandbox) |
+| ID | Variante (Umgebung) | Erwartetes Ergebnis | Referenzlauf 2026-12-27 (lokal) |
 | --- | --- | --- | --- |
-| B0 | Standard | `passed: true`; 24 Modellaufträge, 0 Fehlleitungen, alle 21 `MODEL_POD`-Modelle angesprochen; `acestep-v15-shared` einmal auf voice, einmal auf music | **bestanden** (29 Aufträge inkl. 5 warmup) |
-| B1 | `NO_PRICE=1 READY_TIMEOUT_MS=3000` | **muss rot sein**: jeder Auftrag blockiert mit „… kosten Infinity €/h … AI-Budget“; kein einziger Auftrag erreicht einen Pod | rot wie erwartet (29 blockiert) |
-| B2 | `SKIP_ROLE=studio READY_TIMEOUT_MS=3000` | rot: genau die 6 studio-Modelle mit „Pod studio fehlt“, alle anderen grün | rot wie erwartet (6) |
+| B0 | Standard | `passed: true`; 23 Modellaufträge, 0 Fehlleitungen, alle 20 `MODEL_POD`-Modelle angesprochen; `acestep-v15-shared` einmal auf voice, einmal auf music | **bestanden** (28 Aufträge inkl. 5 warmup, 22,7 s) |
+| B1 | `NO_PRICE=1 READY_TIMEOUT_MS=3000` | **muss rot sein**: jeder Auftrag blockiert mit „Preis für Pod … fehlt … fail-closed“; kein einziger Auftrag erreicht einen Pod | rot wie erwartet (0 von 23, kein Auftrag am Pod) |
+| B2 | `SKIP_ROLE=studio READY_TIMEOUT_MS=3000` | rot: genau die 5 studio-Modelle mit „Pod studio fehlt“, alle anderen grün | rot wie erwartet (5) |
 | B3 | `FAIL_ROLE=ears FAIL_TASK=audio.analyze` | rot: genau beat-this, songformer, dsp-analysis mit Fehler; App reicht den Fehler durch, kein Absturz | rot wie erwartet (3) |
-| B4 | `READY_AFTER=10` | grün, aber erste Aufträge je Rolle warten ≈ 10 s (App pollt `/ready`); Wartezeit im Bericht notieren | nicht gelaufen |
-| B5 | `READY_AFTER=60 READY_TIMEOUT_MS=5000` | rot: App meldet Readiness-Frist im Log und übernimmt den Fehler der Job-Antwort. Der lokale Pod meldet `MODEL_UNAVAILABLE` und liefert kein Audio. | nicht gelaufen |
-| B6 | `LATENCY=40` | Aufträge der `LONG_RUNNING_TASKS` (song, stem.separate, audio.master …) laufen über `/run` + `/status` und kommen an; kurze Tasks über `/runsync`; Zeitverhalten notieren | nicht gelaufen |
-| B7 | falsches Token: nach dem Start `AI_POD_TOKEN` in `sim-runtime.env` ändern | rot: alle Aufträge 401; App meldet Auth-Fehler, **kein** Schlüssel im Log | nicht gelaufen |
+| B4 | `READY_AFTER=10` | grün, aber erste Aufträge je Rolle warten ≈ 10 s (App pollt `/ready`); Wartezeit im Bericht notieren | grün, 23 von 23 in 33,2 s |
+| B5 | `READY_AFTER=60 READY_TIMEOUT_MS=5000` | rot: App meldet Readiness-Frist im Log und übernimmt den Fehler der Job-Antwort. Der lokale Pod meldet `MODEL_UNAVAILABLE` und liefert kein Audio. | rot wie erwartet: 5 von 23 „not ready“, danach grün (60 s verstrichen) |
+| B6 | `LATENCY=40` | Aufträge der `LONG_RUNNING_TASKS` (song, stem.separate, audio.master …) laufen über `/run` + `/status` und kommen an; kurze Tasks über `/runsync`; Zeitverhalten notieren | grün, 23 von 23; 15 über `/run`, 13 über `/runsync`; 21,1 min |
+| B7 | falsches Token: nach dem Start `AI_POD_TOKEN` in `sim-runtime.env` ändern | rot: alle Aufträge 401; App meldet Auth-Fehler, **kein** Schlüssel im Log | rot wie erwartet: 28 × „worker HTTP 401“, kein Schlüssel im Log |
 
 ### Phase C – App-Server (HTTP) gegen Ersatz-Flotte (ca. 10 min)
 ```bash
 bash scripts/sim/run_fake_fleet.sh sim/C
 set -a; . sim/C/sim-runtime.env; set +a
-PORT=18080 AUDIOMONASTRY_DEV_NO_AUTH=1 npx tsx server.ts > sim/C/server.log 2>&1 &
+FLEET_MAP_URL=https://127.0.0.1:9/ PORT=18080 AUDIOMONASTRY_DEV_NO_AUTH=1 npx tsx server.ts > sim/C/server.log 2>&1 &
 curl -s http://127.0.0.1:18080/api/health
 curl -s http://127.0.0.1:18080/api/ai/fleet/status
 curl -s -X POST -H 'content-type: application/json' \
@@ -144,7 +144,7 @@ Ziel: Dasselbe wie Phase C, aber im Container mit `NODE_ENV=production` und echt
 docker build -t audiomonastry:wiring .
 bash scripts/sim/run_fake_fleet.sh sim/D
 TOKEN=$(python3 -c 'import secrets;print(secrets.token_urlsafe(40))')
-docker run -d --name am-wiring --network host --env-file sim/D/sim-runtime.env \
+docker run -d --name am-wiring --network host -e FLEET_MAP_URL=https://127.0.0.1:9/ --env-file sim/D/sim-runtime.env \
   -e NODE_EXTRA_CA_CERTS=/sim/ca.pem -e PORT=18080 -e NODE_ENV=production -e STUDIO_ACCESS_TOKEN="$TOKEN" \
   -v "$PWD/sim/D:/sim:ro" audiomonastry:wiring
 curl -s -H "x-studio-token: $TOKEN" http://127.0.0.1:18080/api/ai/fleet/status
@@ -153,7 +153,8 @@ Erwartet: ohne Header 401 (außer `/api/health`), mit Header wie Phase C. **Nich
 Variante D2 ohne Host-Netz: `HOST=172.17.0.1 bash scripts/sim/run_fake_fleet.sh sim/D2` (Zertifikat-SAN folgt `HOST`) und `docker run` mit `-p 18080:18080` statt `--network host`.
 
 ### Phase E – Browser, 4 Nutzer, Bedienelemente (ca. 30–60 min)
-App wie in Phase C laufen lassen (Ersatz-Flotte aktiv), dann:
+App wie in Phase C laufen lassen (Ersatz-Flotte aktiv), zusätzlich mit `STUDIO_ACCESS_TOKEN` (auch für Playwright) und `AUDIOMONASTRY_TEST_RESET=1`
+(ohne `NODE_ENV=production`, sonst gibt es keinen Session-Reset zwischen den Tests), dann:
 ```bash
 E2E_BASE_URL=http://127.0.0.1:18080 npx playwright test tests/e2e/collab.spec.ts tests/e2e/pluginPersistence.spec.ts \
   tests/e2e/operatorModes.spec.ts tests/e2e/pluginCloseSync.spec.ts tests/e2e/r17-takeover.spec.ts \
@@ -222,5 +223,5 @@ Hetzner: Server `am-wiring-test-*` löschen und prüfen, dass **nur** Ressourcen
 
 ## 8. Bekannte Grenzen
 - Ersatz-Pods antworten mit Platzhaltern (Stille-WAV, Text „simulated …“); ob Modelle *richtig* klingen, prüft nur Phase G bzw. ein Hörtest.
-- `vis`-Pod ist von der App nicht angesprochen (I10) – Phase B/C zeigen ihn ohne Aufträge; das ist ein bekannter TODO-Punkt, kein Testfehler.
+- `vis` bekommt in Phase B/C keine Aufträge: der Ersatz-Pod kennt die `/visual/*`-Wege (I10) nicht; die prüfen `tests/visPodBridge.test.ts` und `tests/visPodClient.test.ts`.
 - `GPU_ROLE_LIST` enthält noch die entfernten Rollen `imageHq`, `videoReal`, `videoAbstract`; ihr `warmup` endet mit „pod not ready/configured“ und zählt nicht als Fehler (TODO P0 MCP-Werkzeuge).
