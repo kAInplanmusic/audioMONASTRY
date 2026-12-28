@@ -192,7 +192,8 @@ export function collectPolicyHosts(env: EnvLike): string[] {
 export function buildConnectSources(env: EnvLike): string[] {
   const override = String(env.CSP_CONNECT_SRC ?? '').trim();
   if (override) return override.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean);
-  const sources = new Set<string>(['\'self\'', 'blob:']);
+  // Letzter Eintrag: „MONK Interface“, die virtuelle Soundkarte auf dem Rechner des Nutzers (TODO 5.3).
+  const sources = new Set<string>(['\'self\'', 'blob:', 'ws://127.0.0.1:47040']);
   for (const host of collectPolicyHosts(env)) {
     sources.add(host);
     if (host.startsWith('https://')) sources.add(host.replace('https://', 'wss://'));
