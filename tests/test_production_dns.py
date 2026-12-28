@@ -1,5 +1,13 @@
+import http.server
 import importlib.util
+import json
+import os
 from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
 import unittest
 import unittest.mock
 
@@ -78,6 +86,123 @@ class ProductionDnsTests(unittest.TestCase):
         self.nodes[0]['labels']['app'] = 'other'
         with self.assertRaisesRegex(RuntimeError,'OWNERSHIP'):
             dns.plan(self.nodes,[])
+
+
+class DeepTestSubdomainTests(unittest.TestCase):
+    """Deep-Test-DNS als echter Skriptlauf gegen eine nachgestellte Hetzner-API."""
+
+    def setUp(self):
+        prod = {name: {'name': name, 'type': 'A', 'ttl': 300, 'records': [{'value': '9.9.9.9'}]} for name in dns.HOSTS}
+        self.zone, self.writes = dict(prod), []
+        self.servers = [{'id': i, 'name': f'audiomonastry-{role}-1', 'status': 'running',
+                         'labels': {'app': 'audiomonastry', 'role': role}, 'public_net': {'ipv4': {'ip': f'5.5.5.{i}'}}}
+                        for i, role in enumerate(('app', 'sfu', 'media', 'edge'), 1)]
+        test = self
+
+        class Api(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                pass
+
+            def answer(self, method):
+                body = json.loads(self.rfile.read(int(self.headers.get('Content-Length') or 0)) or '{}')
+                path = self.path.split('?')[0]
+                if method != 'GET':
+                    test.writes.append((method, path))
+                code, reply = 200, {}
+                if path == '/v1/servers':
+                    reply = {'servers': test.servers}
+                elif path in ('/v1/primary_ips', '/v1/floating_ips'):
+                    reply = {path.rsplit('/', 1)[1]: []}
+                elif path.endswith('/rrsets') and method == 'POST':
+                    test.zone[body['name']] = body
+                elif '/rrsets/' in path:
+                    name, rtype = path.split('/rrsets/')[1].split('/')[:2]
+                    if rtype != 'A' or name not in test.zone:
+                        code = 404
+                    elif method == 'DELETE':
+                        del test.zone[name]
+                    elif path.endswith('set_records'):
+                        test.zone[name]['records'] = body['records']
+                    elif path.endswith('change_ttl'):
+                        test.zone[name]['ttl'] = body['ttl']
+                    else:
+                        reply = {'rrset': test.zone[name]}
+                elif path == '/v1/zones/audiomonastry.de':
+                    reply = {'zone': {'name': 'audiomonastry.de'}}
+                raw = json.dumps(reply).encode()
+                self.send_response(code)
+                self.send_header('Content-Length', str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self): self.answer('GET')
+            def do_POST(self): self.answer('POST')
+            def do_DELETE(self): self.answer('DELETE')
+
+        self.server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Api)
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def run_dns(self, *args):
+        env = {'PATH': os.environ['PATH'], 'HCLOUD_TOKEN': 'test', 'no_proxy': '*',
+               'HCLOUD_API_BASE': f'http://127.0.0.1:{self.server.server_port}/v1'}
+        return subprocess.run([sys.executable, ROOT / 'scripts/production/wire-dns.py', *args], cwd=self.tmp.name,
+                              env=env, capture_output=True, text=True, timeout=60)
+
+    def values(self):
+        return {name: rr['records'][0]['value'] for name, rr in self.zone.items()}
+
+    def test_subdomain_sets_and_removes_only_test_names(self):
+        production = {name: '9.9.9.9' for name in dns.HOSTS}
+        done = self.run_dns('--apply', '--subdomain', 'deeptest')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.values(), {**production, 'deeptest': '5.5.5.1', 'www.deeptest': '5.5.5.1',
+                                         'sfu.deeptest': '5.5.5.2', 'master.deeptest': '5.5.5.3'})
+        self.writes.clear()
+        self.assertEqual(self.run_dns('--apply', '--subdomain', 'deeptest').returncode, 0)
+        self.assertEqual(self.writes, [])                                    # zweiter Lauf schreibt nichts
+        self.servers.clear()                                                 # Flotte geloescht
+        self.assertEqual(self.run_dns('--prune', '--subdomain', 'deeptest').returncode, 0)
+        self.assertEqual(self.values(), production)
+
+    def test_scope_guard_refuses_production_and_foreign_names_before_any_write(self):
+        for bad in ('www', 'sfu', 'master', '@', '', 'a.b', 'Deep', '*', 'x/../sfu'):
+            for mode in ('--apply', '--prune'):
+                done = self.run_dns(mode, '--subdomain', bad)
+                self.assertNotEqual(done.returncode, 0, bad)
+                self.assertIn('DNS_SCOPE_INVALID', done.stderr, bad)
+        self.assertEqual(self.writes, [])
+
+    def test_fleet_start_stays_in_the_test_subdomain(self):
+        text = (ROOT / 'scripts/hetzner/bring-up-fleet.sh').read_text()
+        function = re.search(r'(?ms)^dns_subdomain\(\) \{.*?^\}', text).group()
+        scope = lambda domain: subprocess.run(['bash', '-c', function + '\ndns_subdomain "$1"', '_', domain], capture_output=True, text=True)
+        self.assertEqual((scope('audiomonastry.de').returncode, scope('audiomonastry.de').stdout), (0, ''))
+        self.assertEqual(scope('deeptest.audiomonastry.de').stdout.strip(), 'deeptest')
+        self.assertNotEqual(scope('fremd.example').returncode, 0)
+        self.assertNotIn('"https://sfu.audiomonastry.de"', text)              # SFU-Test folgt $DOMAIN
+
+    def test_t2_stops_before_provisioning_on_production_name_or_running_fleet(self):
+        text = (ROOT / 'scripts/hetzner/deep-test-run.sh').read_text()
+        functions = '\n'.join(re.search(rf'(?ms)^{name}\(\) \{{.*?^\}}', text).group() for name in ('fleet_servers', 't2'))
+        stubs = ('log() { :; }; curl() { printf "%s" "$ANSWER"; }; bash() { echo PROVISION; return 1; }; '
+                 'DNS_DOMAIN=audiomonastry.de; SUBDOMAIN=deeptest; HCLOUD_TOKEN=x; ')
+
+        def t2(domain, answer):
+            with tempfile.TemporaryDirectory() as root:
+                return subprocess.run(['bash', '-c', stubs + functions + '\nt2'], capture_output=True, text=True, timeout=30,
+                                      env={'PATH': os.environ['PATH'], 'RUNROOT': root, 'DEPLOY_DOMAIN': domain, 'ANSWER': answer}).stdout
+        free = '{"servers":[{"name":"pa-test-01"}]}'
+        self.assertIn('PROVISION', t2('deeptest.audiomonastry.de', free))
+        for domain, answer in (('audiomonastry.de', free), ('sfu.audiomonastry.de', free), ('x.fremd.example', free),
+                               ('deeptest.audiomonastry.de', '{"servers":[{"name":"audiomonastry-app-1"}]}'),
+                               ('deeptest.audiomonastry.de', '{"error":{}}'), ('deeptest.audiomonastry.de', '')):
+            out = t2(domain, answer)
+            self.assertIn('ABBRUCH-KRITERIUM', out, domain + answer)
+            self.assertNotIn('PROVISION', out)
 
 
 if __name__ == '__main__':

@@ -34,6 +34,7 @@ import { getCloudStatus, getR2Counters } from "../r2Health";
  */
 import { aiOrchestrator } from '../../src/core/ai/orchestrator/aiOrchestrator';
 import { podQueueStatus } from '../../src/core/ai/orchestrator/podJobQueue';
+import { podUsageMetricLines } from '../../src/core/ai/orchestrator/podUsage';
 import { formatLatencyHistogram } from '../../src/core/observability/latencyHistogram';
 import {
   createIdleWatcher,
@@ -354,6 +355,7 @@ export function registerOpsRoutes(app: Express, deps: OpsDeps): void {
           );
         }
       }
+      lines.push(...podUsageMetricLines());
       res.setHeader('Content-Type', 'text/plain; version=0.0.4; charset=utf-8');
       res.send(lines.join('\n') + '\n');
       return;

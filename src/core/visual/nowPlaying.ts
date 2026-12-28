@@ -10,13 +10,18 @@ export interface NowPlaying {
   title: string;
   /** Camelot („8A") aus der Analyse; leer, wenn unbekannt. */
   key: string;
+  /** Titel-URL, Deck und Kanalbus: daraus liest `visuals/trackClock.ts` die Taktlage des laufenden Titels. */
+  url?: string;
+  deck?: 'L' | 'R';
+  bus?: string;
 }
 
 let current: NowPlaying | null = null;
 const listeners = new Set<(value: NowPlaying | null) => void>();
 
 const same = (a: NowPlaying | null, b: NowPlaying | null) =>
-  a === b || (!!a && !!b && a.artist === b.artist && a.title === b.title && a.key === b.key);
+  a === b || (!!a && !!b && a.artist === b.artist && a.title === b.title && a.key === b.key
+    && a.url === b.url && a.deck === b.deck && a.bus === b.bus);
 
 export function setNowPlaying(next: NowPlaying | null): void {
   if (same(current, next)) return;

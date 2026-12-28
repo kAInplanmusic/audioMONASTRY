@@ -469,6 +469,8 @@ def app_cases(run, role):
         ],
         'voice': [
             ('app-tts', lambda s: app_audio(run, '/api/voice/tts', {'text': 'Am 17.09. um 20:30 Uhr startet das Set mit 128 BPM.', 'language': 'German'}, s, 1.5)),
+            # Dieselben Felder, die voiceMONK fuer eine Frauenstimme schickt: belegt den Stimmnamen am echten Modell.
+            ('app-tts-serena', lambda s: app_audio(run, '/api/voice/tts', {'text': 'Willkommen zur Generalprobe.', 'language': 'German', 'speaker': 'Serena', 'instruct': 'leise und ruhig sprechen'}, s, 0.8)),
             ('app-voicedesign', via('tts', 'qwen3-tts-voicedesign', {'text': 'Hands up, here comes the drop!', 'language': 'English', 'instruct': 'Energetic young female festival MC.'}, lambda r, s: check_audio(r, s, 0.8))),
             ('app-sound', lambda s: app_audio(run, '/api/sound/generate', {'kind': 'oneshot', 'prompt': 'Analog clap one-shot, dry and tight', 'durationSeconds': 3}, s, 1.0)),
             ('app-acestep-complete', via('song', 'acestep-v15-xl-base', {'aceTask': 'complete', 'tracks': ['strings'], 'contextAudio': [{'id': 'ctx', 'audioBase64': small['audioBase64']}], 'prompt': 'add warm strings'}, lambda r, s: check_audio(r, s, 3.0))),
@@ -563,6 +565,32 @@ def visual_app(run):
     return facts
 
 
+def vram_window(pod):
+    """Ein Messfenster ueber alle Faelle der Rolle (vis hat keine Modelle und keinen VRAM-Bericht)."""
+    try:
+        pod.request('/vram/report', {'action': 'start', 'durationSeconds': 600, 'intervalSeconds': 1, 'users': 1}, timeout=15)
+    except (OSError, ValueError):
+        pass
+
+
+def usage_facts(run, role, pod):
+    """Beiwerk fuer TODO 4.5: Speicherspitze vom Pod, Auftraege und Kosten aus der App. Faellt es aus, bleibt die Rolle gruen."""
+    facts = {}
+    try:
+        code, report = pod.request('/vram/report', timeout=15)
+        if code == 200 and report.get('gpu', {}).get('gpuVisible'):
+            load = report.get('load') or {}
+            facts['vram'] = {'usedMb': report['gpu'].get('usedMb'), 'totalMb': report['gpu'].get('totalMb'), 'peakMb': load.get('peakMb'), 'samples': load.get('sampleCount')}
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        roles = json.loads(app_call(run, '/api/ai/fleet/status', timeout=10)[2])['podUsage']['roles']
+        facts['app'] = next({k: r.get(k) for k in ('jobs', 'busyMs', 'eurPerHour', 'busyCostEur')} for r in roles if r['pod'] == role)
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        pass
+    return facts
+
+
 # --- Ablauf je Rolle -----------------------------------------------------------------------------------------------------------
 def test_role(run, role, pod, models, expected):
     row = run.roles[role]
@@ -573,6 +601,8 @@ def test_role(run, role, pod, models, expected):
     row['loaded'] = sorted(loaded)
     row['identityOk'] = set(loaded) == set(expected) and all(
         loaded[m].get('repository') == models[m].get('repository') and loaded[m].get('revision') == models[m].get('revision') for m in expected if m in loaded)
+    if role != 'vis':
+        vram_window(pod)
     for model, task, payload, check in direct_cases(role):
         run.case(role, 'A', model, lambda save, a=(model, task, payload, check): a[3](pod.infer(a[0], a[1], a[2]), save))
     if role == 'vis':
@@ -604,6 +634,7 @@ def test_role(run, role, pod, models, expected):
             run.roles[role].setdefault('cases', []).append({'phase': 'B', 'name': name, 'passed': False, 'error': 'App nicht bereit'})
             continue
         run.case(role, 'B', name, fn)
+    row['usage'] = usage_facts(run, role, pod)
 
 
 def start_app(run, state, image):

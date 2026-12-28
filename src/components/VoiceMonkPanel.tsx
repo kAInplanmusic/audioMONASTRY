@@ -25,7 +25,7 @@ export function VoiceMonkPanel({ userId, service = voiceMonkService }: VoiceMonk
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const options: VoiceOptions = { gender, character, loudness, model: getVoicePreset(presetId)?.hfModel };
+  const options: VoiceOptions = { gender, character, loudness, language: getVoicePreset(presetId)?.language };
 
   const applyPreset = (id: string) => {
     setPresetId(id);

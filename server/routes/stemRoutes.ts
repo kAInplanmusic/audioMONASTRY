@@ -115,6 +115,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
         return res.status(429).json({
           error: 'STEM_QUEUE_FULL',
           code: 'STEM_QUEUE_FULL',
+          message: `Es laufen schon ${stemActiveJobs} Stem-Trennungen. Bitte in etwa 30 Sekunden noch einmal versuchen.`,
           retryAfter: 30,
           queuePosition: stemActiveJobs - STEM_MAX_JOBS + 1,
         });
@@ -122,7 +123,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
 
       const idempotencyKey = (req.headers['x-idempotency-key'] as string | undefined)?.trim() || null;
       if (idempotencyKey && stemJobStatus.has(idempotencyKey)) {
-        return res.status(409).json({ error: 'DUPLICATE_REQUEST', code: 'DUPLICATE_REQUEST', idempotencyKey });
+        return res.status(409).json({ error: 'DUPLICATE_REQUEST', code: 'DUPLICATE_REQUEST', message: 'Diese Trennung läuft bereits.', idempotencyKey });
       }
 
       const jobId = `stem-${Date.now().toString(36)}-${(++stemJobSeq).toString(36)}`;

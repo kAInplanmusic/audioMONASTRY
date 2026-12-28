@@ -54,5 +54,33 @@ class VisWithoutNvenc(unittest.TestCase):
         self.assertEqual((1, 'ready', []), self.run_vis({1: False}))
 
 
+class Usage(unittest.TestCase):
+    """TODO 4.5: Speicherspitze und Kosten je Rolle stehen im Bericht; ein Ausfall kippt die Rolle nicht."""
+    STATUS = b'{"podUsage":{"roles":[{"pod":"ears","busyMs":1},{"pod":"voice","jobs":{"ok":3,"failed":0},"busyMs":9000,"eurPerHour":0.5,"busyCostEur":0.00125,"vram":null}]}}'
+
+    def test_reports_peak_and_cost(self):
+        sent = []
+
+        def request(path, payload=None, timeout=0):
+            sent.append((path, payload))
+            return 200, {'gpu': {'gpuVisible': True, 'usedMb': 20000, 'totalMb': 48000}, 'load': {'running': True, 'peakMb': 31000, 'sampleCount': 90}}
+        pod = SimpleNamespace(request=request)
+        with patch.object(fft, 'app_call', lambda *_a, **_k: (200, {}, self.STATUS)):
+            fft.vram_window(pod)
+            facts = fft.usage_facts(None, 'voice', pod)
+        self.assertEqual('start', sent[0][1]['action'])
+        self.assertIsNone(sent[1][1])      # lesen beendet das Fenster nicht
+        self.assertEqual({'usedMb': 20000, 'totalMb': 48000, 'peakMb': 31000, 'samples': 90}, facts['vram'])
+        self.assertEqual({'jobs': {'ok': 3, 'failed': 0}, 'busyMs': 9000, 'eurPerHour': 0.5, 'busyCostEur': 0.00125}, facts['app'])
+
+    def test_failure_is_no_finding(self):
+        def down(*_a, **_k):
+            raise OSError('weg')
+        pod = SimpleNamespace(request=down)
+        with patch.object(fft, 'app_call', down):
+            fft.vram_window(pod)
+            self.assertEqual({}, fft.usage_facts(None, 'voice', pod))
+
+
 if __name__ == '__main__':
     unittest.main()

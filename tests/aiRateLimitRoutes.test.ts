@@ -38,6 +38,10 @@ describe('GAP-4: /api/ai/* Rate-Limit', () => {
     expect(statuses.slice(3)).toEqual([429, 429]);
   });
 
+  it('die Statusabfrage der Rollen-Anzeige (alle 10 s) verbraucht kein Auftrags-Budget', async () => {
+    for (let i = 0; i < 6; i++) expect((await fetch(`${baseUrl}/api/ai/fleet/status`)).status).toBe(200);
+  });
+
   it('teure Routen (orchestrate) unterliegen demselben Limit', async () => {
     // Das Limit der Instanz ist bereits ausgeschöpft → 429 ohne Netzaufruf.
     const res = await fetch(`${baseUrl}/api/ai/orchestrate`, {

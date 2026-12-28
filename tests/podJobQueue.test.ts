@@ -138,6 +138,22 @@ describe('FLEET-P1-009: Warteschlange mit Priorität', () => {
   });
 });
 
+describe('Vier Nutzer, vier Plugins (TODO 4.8)', () => {
+  it('ein langer Auftrag auf einem Pod hält die anderen drei Pods nicht auf', async () => {
+    let finishSong = () => {};
+    const song = podQueue('song').run('default', 'song', () => new Promise<string>((resolve) => { finishSong = () => resolve('song'); }));
+    const others = await Promise.all([
+      podQueue('voice').run('tts', 'tts', async () => 'tts'),
+      podQueue('studio').run('default', 'stem', async () => 'stem'),
+      podQueue('audio-brain').run('default', 'gui', async () => 'gui'),
+    ]);
+    expect(others).toEqual(['tts', 'stem', 'gui']);
+    expect(podQueue('song').runningCount()).toBe(1);
+    finishSong();
+    expect(await song).toBe('song');
+  });
+});
+
 describe('FLEET-P1-009: Ende-zu-Ende über Provider (Pod-Modus, gemockte Flotte)', () => {
   let calls: Array<{ url: string; method: string; body?: unknown }> = [];
 

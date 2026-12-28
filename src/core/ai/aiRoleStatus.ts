@@ -37,7 +37,7 @@ export interface FleetStatusSnapshot {
     mode?: string;
     pods?: Array<{ pod?: string; state?: string; block?: string | null; error?: string | null }>;
   };
-  podHealth?: { roles?: Record<string, { inRotation?: boolean; lastError?: string | null }> };
+  podHealth?: { roles?: Record<string, { inRotation?: boolean; standby?: boolean; lastError?: string | null }> };
   roleRouting?: Record<string, { setting?: string; effective?: string }>;
 }
 
@@ -78,13 +78,14 @@ export function deriveAiRoleState(status: FleetStatusSnapshot | null, role: AiPo
     return info(role, 'sim', `Rolle ${role} läuft in der Simulation – keine echte Erzeugung.`);
   }
   const health = status.podHealth?.roles?.[role];
-  if (health && health.inRotation === false) {
+  if (health && health.inRotation === false && !health.standby) {
     return info(role, 'outOfRotation', `Rolle ${role} ist nach fehlgeschlagenem Health-Check aus der Rotation genommen`
       + (health.lastError ? ` (${health.lastError}).` : '.'));
   }
   const triggers = status.podStartTriggers;
   if (!triggers || triggers.mode !== 'pods') return info(role, 'ready');
   const pod = triggers.pods?.find((p) => p.pod === role);
+  if (health?.standby && pod?.state !== 'starting') return info(role, 'standby'); // im Leerlauf gestoppt, lokaler Stand hinkt nach
   switch (pod?.state) {
     case 'ready': return info(role, 'ready');
     case 'starting': return info(role, 'starting', `Rolle ${role} startet – der Auftrag wartet auf den Pod.`);

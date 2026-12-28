@@ -6,6 +6,7 @@
  * `POST /api/visual/pod/stop`          – Pod-Sitzung beenden
  * `POST /api/visual/pod/features`      – Feature-Set aus dem Main-Mix (30–60 Hz, ohne Stau)
  * `POST /api/visual/pod/control/:kind` – effects | look | phase | track (nur Trackdaten: Künstler, Titel, Tonart, Logo)
+ * `POST /api/visual/track-beats`       – Schläge/Takt-Einsen eines Bibliothekstitels von der Rolle `ears` (`server/trackBeats.ts`)
  *
  * Auth wie die übrigen Visual-Routen (Studio-Token per Header/Cookie). Der Pod-Token
  * verlässt den Server nie. Ein nicht verdrahteter Pod antwortet mit `ok:false`
@@ -14,6 +15,7 @@
 import { hasVerifiedSession, requesterOf } from '../requestIdentity.ts';
 import express from 'express';
 import type { VisPodBridge } from '../visPodBridge.ts';
+import type { TrackBeatsResult } from '../trackBeats.ts';
 import { PHASE_IDS } from '../../src/core/visual/visPhases';
 
 export interface VisPodRoutesDeps {
@@ -27,6 +29,8 @@ export interface VisPodRoutesDeps {
   /** Session-State der Pod-Bedienung (serverseitig, nicht auf dem Gerät). */
   loadControls?: () => VisPodControls;
   saveControls?: (controls: VisPodControls, userId: string) => void;
+  /** Schläge eines Titels; fehlt die Rolle, antwortet sie mit `ok:false` und der Client bleibt bei seinem Raster. */
+  trackBeats?: (url: string) => Promise<TrackBeatsResult>;
 }
 
 /** Nur Text und Logo-URL; alles andere wird verworfen. Der Pod prüft nochmals (`validate_track`). */
@@ -103,6 +107,13 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     if (!holder(req, res)) return;
     const result = await bridge.stop();
     res.status(200).json(result);
+  });
+
+  app.post('/api/visual/track-beats', json, async (req, res) => {
+    if (!holder(req, res)) return;
+    const url = (req.body as Record<string, unknown> | undefined)?.url;
+    if (typeof url !== 'string' || !url || url.length > 2048) return res.status(400).json({ ok: false, reason: 'TRACK_URL' });
+    res.json(deps.trackBeats ? await deps.trackBeats(url) : { ok: false, reason: 'EARS_NOT_AVAILABLE' });
   });
 
   app.post('/api/visual/pod/features', json, (req, res) => {

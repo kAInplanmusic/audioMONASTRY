@@ -26,6 +26,7 @@
 import { envNumber } from '../../../config/aiInfrastructure';
 import { aiLogger } from './aiLogger';
 import { isLegoJob, POD_ROLE_IDS, type PodRoleId } from './podRouting';
+import { startPodJob } from './podUsage';
 import { AiProviderError, type AiProviderId, type AiTask } from './types';
 
 export type PodJobClass = 'tts' | 'sfx' | 'default' | 'lego';
@@ -136,12 +137,15 @@ export class PodJobQueue {
           this.running.add(job);
           const onOuterAbort = () => controller.abort(outer?.reason);
           outer?.addEventListener('abort', onOuterAbort, { once: true });
+          const finishUsage = startPodJob(this.pod, label);
           fn(controller.signal).then(
             (value) => {
+              finishUsage(job.preempted ? 'failed' : 'ok');
               if (job.preempted) reject(this.preemptionError(providerId));
               else resolve(value);
             },
             (error: unknown) => {
+              finishUsage('failed');
               reject(job.preempted ? this.preemptionError(providerId) : error);
             },
           ).finally(() => {

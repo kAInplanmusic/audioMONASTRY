@@ -38,6 +38,14 @@ export function isPodUnavailable(err: unknown): boolean {
   return code === POD_UNAVAILABLE || code === 'NO_PROVIDER';
 }
 
+/** Auftrag lief gegen einen Pod, der weg ist: Verbindung gescheitert, aus der Rotation oder nicht bereit geworden. */
+export function isPodUnreachable(err: unknown): boolean {
+  if (isPodUnavailable(err)) return true;
+  const { code, message } = (err ?? {}) as { code?: unknown; message?: unknown };
+  return code === 'POD_OUT_OF_ROTATION' || code === 'POD_NOT_CONFIGURED' || message === 'fetch failed'
+    || String(message ?? '').startsWith('circuit breaker open');
+}
+
 /** Kurzer Grund für den Client: ohne Antworttext des Anbieters und ohne interne Adressen (DA-2026-10-17-014). */
 export function publicReason(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err ?? '');

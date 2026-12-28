@@ -64,6 +64,23 @@ describe('P0-1 · API-Authentifizierung', () => {
     resetAuthEnv({ NODE_ENV: 'test', STUDIO_ACCESS_TOKEN: 'test-studio-token' });
   });
 
+  it('angemeldete Nutzer (signierte Session) erreichen die Visual-Routen', async () => {
+    // Bis 2026-12-27 verlangten diese Routen zusätzlich den Master-Token: nach dem Login antwortete der Server mit 401,
+    // der Pod-Renderer startete nie und der Browser lieferte kein Bild nach /visual-out.
+    await startAppServer();
+    const { signStudioSession } = await import('../src/core/session/studioSession');
+    const session = await signStudioSession(process.env.SESSION_SECRET!, { ttlS: 60, sub: 'abc123' });
+    const call = (path: string, token: string, init: RequestInit = {}) =>
+      fetch(`${baseUrl}${path}`, { ...init, headers: { cookie: `studio=${token}`, ...(init.headers ?? {}) } });
+    expect((await call('/api/visual/status', session!)).status).toBe(200);
+    expect((await call('/api/visual/pod/status', session!)).status).toBe(200);
+    const jpeg = { method: 'POST', headers: { 'content-type': 'image/jpeg' }, body: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) };
+    expect((await call('/api/visual/frame', session!, jpeg)).status).not.toBe(401);
+    for (const path of ['/api/visual/status', '/api/visual/pod/status', '/api/visual/mjpeg']) {
+      expect((await call(path, 'v1.9999999999.abc.gefaelscht')).status, path).toBe(401);
+    }
+  });
+
   it('Request ohne Token → 401', async () => {
     await startAppServer();
     const res = await fetch(`${baseUrl}/api/metrics`);

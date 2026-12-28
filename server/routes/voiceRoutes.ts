@@ -29,7 +29,7 @@ import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../..
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
 import { isGpuTrafficAllowed } from '../../src/core/ai/aiGate';
 import { fleetMode } from '../../src/core/ai/orchestrator/podRouting';
-import { POD_UNAVAILABLE, UpstreamError, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { POD_UNAVAILABLE, UpstreamError, isPodUnavailable, isPodUnreachable, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
 
 // ===========================================================================
 // VoiceMONK / soundMONK / songMONK: serverseitige Proxy-Endpunkte
@@ -204,7 +204,7 @@ export function audioBufferFromWorkerResult(result: unknown, label: string): Buf
  * dokumentierte Rueckfall, der Grund wird aber laut geloggt (kein stiller
  * Wechsel). Ein `local`-Ergebnis zaehlt ebenfalls als nicht bedient.
  */
-async function voiceRoleBuffer(task: AiTask, input: Record<string, unknown>, signal: AbortSignal): Promise<Buffer | null> {
+async function voiceRoleBuffer(task: AiTask, input: Record<string, unknown>, signal: AbortSignal, failure: { error?: unknown } = {}): Promise<Buffer | null> {
   const model = roleTaskModel(task);
   if (!model || !roleCanRun(task)) return null;
   try {
@@ -215,7 +215,9 @@ async function voiceRoleBuffer(task: AiTask, input: Record<string, unknown>, sig
     // Der Nutzer ist weg: nicht noch einmal auf dem nächsten Weg rechnen.
     if (signal.aborted) throw err;
     const detail = err instanceof Error ? err.message : 'Unbekannter Fehler';
-    console.warn(`[voice] Rolle ${task} (${model}) fehlgeschlagen, Fallback auf die Runtime-URL:`, detail);
+    console.warn(`[voice] Rolle ${task} (${model}) fehlgeschlagen${voiceRuntimeUrl() ? ', Fallback auf die Runtime-URL' : ''}:`, detail);
+    // Ohne Runtime-URL ist das die eigentliche Ursache; ein nicht erreichbarer Pod wird als solcher gemeldet.
+    failure.error = isPodUnreachable(err) ? podUnavailable(task) : err;
     return null;
   }
 }
@@ -237,8 +239,10 @@ async function voiceTaskBuffer(
   /** DA-2026-10-17-013: bei einem Client-Override nur den Weg nehmen, der das Modell wirklich kennt. */
   allowRole = true,
 ): Promise<Buffer> {
-  const viaRole = allowRole ? await voiceRoleBuffer(task, roleInput, signal) : null;
+  const failure: { error?: unknown } = {};
+  const viaRole = allowRole ? await voiceRoleBuffer(task, roleInput, signal, failure) : null;
   if (viaRole) return viaRole;
+  if (failure.error && !voiceRuntimeUrl()) throw failure.error;
   if (!voiceRuntimeUrl() && podMissing(task)) throw podUnavailable(task);
   // YuE2 is the explicitly selected song generator. Never masquerade a different fallback as YuE2.
   if (task === 'song' && runtimeModel === 'yue2-3b' && envTrim('AI_FLEET_MODE') === 'pods') {
@@ -745,15 +749,17 @@ export function registerVoiceRoutes(app: Express): void {
       if (podMissing('audio.generate')) return sendUpstreamFailure(res, 'soundMONK', podUnavailable('audio.generate'));
       return res.status(503).json({ error: 'soundMONK: keine AI-Runtime konfiguriert', hint: 'VOICE_AI_RUNTIME_URL (eigene Runtime) oder SONG_AI_ACE_STEP_URL setzen' });
     }
+    const failure: { error?: unknown } = {};
     try {
       // RT-AUDIT-P1-014-F2: erst die Rolle voiceGen (Task audio.generate ->
       // Manifest-Modell moss-soundeffect-v2.0, der SFX-Handler des Workers).
-      const roleBuf = await voiceRoleBuffer('audio.generate', { prompt: inputs, maxDuration: duration }, signal);
+      const roleBuf = await voiceRoleBuffer('audio.generate', { prompt: inputs, maxDuration: duration }, signal, failure);
       if (roleBuf) return sendWavBuffer(res, roleBuf);
     } catch (roleErr) {
       if (signal.aborted) return;
       console.warn('[sound] Rolle audio.generate fehlgeschlagen, Fallback auf Runtime:', roleErr instanceof Error ? roleErr.message : roleErr);
     }
+    if (failure.error && !voiceRuntimeUrl()) return sendUpstreamFailure(res, 'sound generation', failure.error);
     try {
       const envSoundModel = (process.env.SOUND_AI_RUNTIME_MODEL || '').trim();
       // Nur Manifest-Modelle sind routbar; Default ist der SFX-Generator der voice-Rolle.
@@ -850,6 +856,7 @@ export function registerVoiceRoutes(app: Express): void {
       } catch (runtimeErr) {
         if (signal.aborted) return;
         lastError = runtimeErr instanceof Error ? runtimeErr.message : 'Unbekannter Fehler';
+        if (isPodUnavailable(runtimeErr)) return sendUpstreamFailure(res, 'songMONK', runtimeErr);
         console.warn(`[song] Runtime-Song (${runtimeModel}) fehlgeschlagen:`, lastError);
       }
     }
