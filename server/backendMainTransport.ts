@@ -23,6 +23,8 @@ export interface BackendMainTransportOptions<P> {
   /** Diagnostics only; no authorization or scheduling decisions derive from this callback. */
   onWorkerCreated?: (worker: BackendMainWorkerClient) => void;
   onMetrics?: (value: unknown) => void;
+  /** Messwerte des fertigen Main (Pegel, Arbeit der Master-Stufe) für alle Mitglieder, höchstens alle 100 ms; keine Audiodaten. */
+  onTelemetry?: (session: string, value: Record<string, unknown>) => void;
   encodeFlac?: (pcm: Buffer, sampleRate: BackendMainRate) => Promise<Buffer>;
   /**
    * Event-driven authorization cache (TODO 3.2). When given, the transport subscribes
@@ -40,6 +42,8 @@ const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 /** Nach einem Worker-Absturz startet die nächste Verbindung Main neu – höchstens so oft je Zeitfenster. */
 const MAIN_RESTART_LIMIT = 3;
 const MAIN_RESTART_WINDOW_MS = 10 * 60_000;
+/** Abstand der Messwerte an die Mitglieder (`onTelemetry`). */
+const TELEMETRY_MS = 100;
 interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
 interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; /** Zeitpunkte der Neustarts nach Absturz (performance.now). */ restarts: number[]; withheldBlocks: number; taintUntilFrame: number; resetAudioSource: (plugin: string) => Promise<number>; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
@@ -132,6 +136,23 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (source) evict(session, source, 'Main authorization expired', false);
       void resetAudioSource(plugin).catch(() => {});
     };
+    /** Spitzenwerte über das Meldeintervall halten, damit zwischen zwei Meldungen nichts verloren geht. */
+    let held: Record<string, number> | null = null, heldFrames = 0;
+    const report = (result: WorkerBlock): void => {
+      if (!options.onTelemetry) return;
+      const { peakL, peakR, rmsL, rmsR, clipped, truePeakL } = result.waveform;
+      const { compressorDb, limiterDb, makeupDb } = result.master ?? {};
+      const values = { peakL, peakR, rmsL, rmsR, clipped, truePeakL, compressorDb, limiterDb };
+      held ??= {};
+      for (const [key, value] of Object.entries(values)) {
+        if (value !== undefined) held[key] = key === 'clipped' ? (held[key] ?? 0) + value : Math.max(held[key] ?? 0, value);
+      }
+      heldFrames += result.frames;
+      if (heldFrames / session.mixer.sampleRate * 1000 < TELEMETRY_MS) return;
+      const value = { type: 'waveform-peak', ...held, ...(makeupDb !== undefined ? { makeupDb } : {}), frame: result.startFrame + result.frames - heldFrames, frames: heldFrames, sampleRate: session.mixer.sampleRate };
+      held = null; heldFrames = 0;
+      try { options.onTelemetry(id, value); } catch { /* Anzeige darf Main nie stoppen */ }
+    };
     const publish = async (result: WorkerBlock) => {
       if (session.failed || closed) return;
       currentBlock = result;
@@ -162,6 +183,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         }
       }
       if (contributorExpired) return withhold(`contributor authority changed: ${contributorExpired}`);
+      report(result);
       const receivers = [...session.clients].filter(c => c.access.role !== 'contributor' && c.ws.readyState === WebSocket.OPEN);
       if (!receivers.length) return;
       const pcm = Buffer.from(result.pcm), raw = session.raw, started = performance.now();

@@ -359,7 +359,7 @@ export class V2LiveSink {
   private lastMasterReverb: [boolean, number, number, number, number] | null = null;
   private lastMasterDynamics: [boolean, number, number, number] | null = null;
   private lastMasterMastering: [number, number, number, number] | null = null;
-  private lastMasterLimiter: [boolean, unknown] | null = null;
+  private lastMasterLimiter: [boolean, unknown, number] | null = null;
 
   constructor(options: V2LiveSinkOptions = {}) {
     this.onFault = options.onFault ?? null;
@@ -987,9 +987,9 @@ export class V2LiveSink {
   }
 
   /** TODO 3.5: Backend-Main-Limiter (masterMONK aktiv + `backendMain`-Settings) im Monitor. */
-  setMasterLimiter(pluginActive: boolean, parameters: unknown): boolean {
-    this.lastMasterLimiter = [pluginActive, parameters];
-    return this.post({ type: 'master-limiter', active: pluginActive, parameters });
+  setMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): boolean {
+    this.lastMasterLimiter = [pluginActive, parameters, makeupDb];
+    return this.post({ type: 'master-limiter', active: pluginActive, parameters, ...(makeupDb !== 0 ? { value: makeupDb } : {}) });
   }
 
   /**

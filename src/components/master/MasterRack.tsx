@@ -1,25 +1,32 @@
 /**
  * masterMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 15)
  * ==========================================================================
- * Eine Zeile, alles Nötige sichtbar: Preset · Signalkette · Regler der
- * Mastering-Stufe · Lautheit gegen Ziel · 12-Band-Klangbild.
- * Engine: `updateMasterMe` / `updateToneShiftEQ` (wie bisher). Stand in der
- * Session (`writePluginSettings('master', …)`, gleiche Felder wie zuvor).
- * Ceiling (`limiter_threshold`) und Stärke (`strength`) gehen zusätzlich an den
- * kanonischen masterMONK-Adapter (`setCanonicalPluginParameter`, nur Halter),
- * ebenso `target_loudness` und der Opt-in `loudness_follow` („Lautheit
- * angleichen“, Vorgabe aus; nur dann regelt der Adapter auf das Ziel nach).
+ * Eine Zeile, alles Nötige sichtbar: Preset · Signalkette · Lautheit gegen Ziel ·
+ * Regler, sortiert danach, wo sie wirken. Stand in der Session
+ * (`writePluginSettings('master', …)`, gleiche Felder wie zuvor).
+ *
+ * Wirkung:
+ * - Main, PA und Monitor: `target_loudness` + Opt-in `loudness_follow` („Lautheit
+ *   angleichen“, Vorgabe aus) lesen Backend-Main und Monitor aus der Session
+ *   (`core/dsp/loudnessFollow`); dazu Summenpegel und Limiter (`backendMain`).
+ * - Nur Export: Ceiling (`limiter_threshold`) und Stärke (`strength`) über den Bounce
+ *   (`plugins/bounceSettings`); Main und PA halten fest −1 dBTP.
+ * - Die übrigen Werte der Presets speichert die Session, sie wirken noch nirgends.
+ * Kein eigener EQ: Main und Monitor hören ausschließlich eqMONK (AGENTS.md #7/#8).
+ *
  * TODO J6: Zielprofil (Streaming/Club/Eigenes, `targetProfile` in der Session,
  * nur Halter) setzt Ziel + Ceiling; Vorschlag aus der integrierten Lautheit;
  * pegelgleicher A/B nur im lokalen Monitor (`audioEngine.setMasterCompare`).
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { isPluginSettingsHolder, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { MASTERING_PRESETS } from '../../data/masteringPresets';
+import { useBackendWaveform } from '../../hooks/useBackendWaveform';
 import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
+import { CompareWindow } from '../eqCompare';
 import { applyMasterProfile, formatMasterSuggestion, IntegratedLoudness, MASTER_PROFILES, MasterLevelMatch, masterSuggestionDb, type MasterAbSlot, type MasterProfileKey } from '../../plugins/masterProfiles';
 import { masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
@@ -38,7 +45,21 @@ function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'stren
   if ('loudness_follow' in me) setCanonicalPluginParameter('master', { name: 'loudness_follow', value: masterLoudnessFollow(me) });
 }
 
-const fmtHz = (f: number) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)}k` : `${f}`);
+/** Arbeit der Master-Stufe im fertigen Backend-Main (Kompressorstufe, dann Limiter); ohne Messung kein Ersatzwert. */
+function MainStageReadout({ follow }: { follow: boolean }) {
+  const { value, state } = useBackendWaveform();
+  if (state !== 'live' || !value) return <span className="am-hint" data-testid="master-reduction">Pegelreduktion Main: keine Messung</span>;
+  const { compressorDb, limiterDb, makeupDb } = value;
+  return (
+    <>
+      <span className="am-hint" data-testid="master-reduction" title="Größte Absenkung im fertigen Main: Kompressorstufe, danach True-Peak-Limiter">
+        {compressorDb === null || limiterDb === null ? 'Pegelreduktion Main: Limiter aus'
+          : `Pegelreduktion Main: Kompressor ${compressorDb.toFixed(1)} · Limiter ${limiterDb.toFixed(1)} dB`}
+      </span>
+      {(follow || makeupDb !== 0) && <span className="am-hint" data-testid="master-makeup">Angleichung Main: {makeupDb >= 0 ? '+' : '−'}{Math.abs(makeupDb).toFixed(1)} dB</span>}
+    </>
+  );
+}
 
 export const MasterRack = React.memo(function MasterRack() {
   const [init] = useState(restore);
@@ -53,18 +74,15 @@ export const MasterRack = React.memo(function MasterRack() {
   const [abGainDb, setAbGainDb] = useState(0);
   const integratedRef = useRef(new IntegratedLoudness());
   const levelMatchRef = useRef(new MasterLevelMatch());
+  const compareWindowRef = useRef(new CompareWindow(100));
   const holder = isPluginSettingsHolder('master');
 
   useEffect(() => {
-    audioEngine.updateMasterMe(init.me);
-    audioEngine.updateToneShiftEQ(init.tone as never);
     pushMasterLimiterParams({ ...init.me, loudness_follow: masterLoudnessFollow(init.me) ? 1 : 0 });
   }, [init]);
   // Externer Session-Stand (Undo/Redo, KI-Delegation) → Anzeige und Engine
   useLivePluginSettings<MasterRaw>('master', (raw) => {
     const next = restore(raw);
-    audioEngine.updateMasterMe(next.me);
-    audioEngine.updateToneShiftEQ(next.tone as never);
     pushMasterLimiterParams({ ...next.me, loudness_follow: masterLoudnessFollow(next.me) ? 1 : 0 });
     setPreset(next.preset); setMe(next.me); setTone(next.tone); setProfile(next.profile);
   });
@@ -74,7 +92,7 @@ export const MasterRack = React.memo(function MasterRack() {
   // Messung: Short-term für die Anzeige, Momentary → integrierte Lautheit (nur
   // während B ohne Ausgleich spielt, sonst würde A/B die Messung verfälschen).
   const abRef = useRef({ active: false, slot: 'B' as MasterAbSlot, gain: 0 });
-  abRef.current = { active: abActive, slot: abSlot, gain: abGainDb };
+  useLayoutEffect(() => { abRef.current = { active: abActive, slot: abSlot, gain: abGainDb }; });
   useEffect(() => {
     const id = window.setInterval(() => {
       setLufs(audioEngine.getLufsValue());
@@ -87,7 +105,9 @@ export const MasterRack = React.memo(function MasterRack() {
       }
       if (ab.active) {
         const lm = levelMatchRef.current;
-        lm.record(ab.slot, v.lufsS, ab.gain);
+        const inWindow = compareWindowRef.current.push(ab.gain);
+        if (inWindow === null) return;
+        lm.record(ab.slot, v.lufsS, inWindow);
         const next = lm.gainFor(ab.slot);
         if (Math.abs(next - ab.gain) >= 0.5) {
           setAbGainDb(next);
@@ -100,6 +120,7 @@ export const MasterRack = React.memo(function MasterRack() {
   // A/B: nur lokaler Monitor, flüchtig. Ende = wieder exakt B ohne Ausgleich.
   useEffect(() => {
     if (!abActive) return undefined;
+    compareWindowRef.current = new CompareWindow(100);
     const g = levelMatchRef.current.gainFor(abSlot);
     setAbGainDb(g);
     audioEngine.setMasterCompare(abSlot === 'A', g);
@@ -116,16 +137,7 @@ export const MasterRack = React.memo(function MasterRack() {
     // Ziel/Ceiling von Hand = eigenes Profil (sonst überschriebe das Profil den Wert).
     if (k === 'target_loudness' || k === 'limiter_threshold') setProfile('custom');
     setMe((p) => ({ ...p, [k]: v }));
-    audioEngine.updateMasterMe({ [k]: v });
     pushMasterLimiterParams({ [k]: v });
-  };
-  const setBand = (i: number, gain: number) => {
-    setTone((p) => {
-      const bands = p.bands.map((b, k) => (k === i ? { ...b, gain } : b));
-      const next = { ...p, bands } as ToneShift;
-      audioEngine.updateToneShiftEQ({ bands } as never);
-      return next;
-    });
   };
   const follow = masterLoudnessFollow(me);
   const toggleFollow = () => {
@@ -140,8 +152,6 @@ export const MasterRack = React.memo(function MasterRack() {
     setPreset(k);
     setMe(next);
     setTone(p.tone_shift);
-    audioEngine.updateMasterMe(next);
-    audioEngine.updateToneShiftEQ(p.tone_shift as never);
     pushMasterLimiterParams(next);
   };
   const applyProfile = (k: MasterProfileKey) => {
@@ -149,7 +159,6 @@ export const MasterRack = React.memo(function MasterRack() {
     const next = { ...applyMasterProfile(me, k), loudness_follow: follow ? 1 : 0 };
     setProfile(k);
     setMe(next);
-    audioEngine.updateMasterMe(next);
     pushMasterLimiterParams(next);
   };
   const suggestion = masterSuggestionDb(integrated, me.target_loudness);
@@ -164,38 +173,36 @@ export const MasterRack = React.memo(function MasterRack() {
           {(Object.keys(MASTERING_PRESETS) as PresetKey[]).map((k) => <option key={k} value={k}>{MASTERING_PRESETS[k].name}</option>)}
         </select>
         <div className="am-chainmini" aria-label="Kette">
-          {['Input', 'HP', 'EQ', 'Comp', 'Limiter'].map((n, i) => (
+          {['eqMONK', 'Pegel', 'Comp', 'Limiter'].map((n, i) => (
             <React.Fragment key={n}>{i > 0 && <span>→</span>}<b>{n}</b></React.Fragment>
           ))}
         </div>
       </AmCard>
-      <AmCard title="Mastering" style={{ flex: 1.4, minWidth: 360 }}>
-        <div className="am-knobs">
-          <AmKnob size="s" value={me.input_gain} min={-12} max={12} def={0} unit="db" label="Input" title="Eingangspegel" onChange={(v) => setParam('input_gain', v)} />
-          <AmKnob size="s" value={me.highpass_freq} min={10} max={120} def={30} log unit="hz" label="Low Cut" title="Hochpass" onChange={(v) => setParam('highpass_freq', v)} />
-          <AmKnob size="s" gold value={me.tilt_gain} min={-6} max={6} def={0} unit="db" label="Tilt" title="Klang kippen: dunkel ↔ hell" onChange={(v) => setParam('tilt_gain', v)} />
-          <AmKnob size="s" gold value={me.target_loudness} min={-20} max={-6} def={-10} unit="db" label="Ziel LUFS" title="Ziel-Lautheit" onChange={(v) => setParam('target_loudness', v)} />
-          <AmKnob size="s" value={me.strength} min={0} max={100} def={60} unit="int" label="Stärke" title="Stärke der Kompression" onChange={(v) => setParam('strength', v)} />
-          <AmKnob size="s" value={me.attack} min={0.5} max={30} def={5} unit="int" label="Attack" title="Attack in ms" onChange={(v) => setParam('attack', v)} />
-          <AmKnob size="s" value={me.release} min={20} max={300} def={80} unit="int" label="Release" title="Release in ms" onChange={(v) => setParam('release', v)} />
-          <AmKnob size="s" value={me.limiter_threshold} min={-6} max={0} def={-1} unit="db" label="Ceiling" title="Limiter-Obergrenze (True Peak)" onChange={(v) => setParam('limiter_threshold', v)} />
-        </div>
-      </AmCard>
-      <AmCard title="Lautheit" style={{ width: 230 }}>
+      <AmCard title="Lautheit · Main + PA" style={{ flex: 1, minWidth: 250 }}>
         <div className="am-loud">
           <div className="am-big">{hasLufs ? lufs.toFixed(1) : '–'}<small> LUFS</small></div>
           <div className="am-loudbar" aria-label={`Lautheit ${hasLufs ? lufs.toFixed(1) : 'keine Messung'}, Ziel ${me.target_loudness}`}>
             <i style={{ width: hasLufs ? pos(lufs) : '0%' }} />
             <b style={{ left: pos(me.target_loudness) }} title={`Ziel ${me.target_loudness} LUFS`} />
           </div>
+          <MainStageReadout follow={follow} />
           <select className="am-sel" aria-label="Zielprofil" value={profile} disabled={!holder} onChange={(e) => applyProfile(e.target.value as MasterProfileKey)}>
             {(Object.keys(MASTER_PROFILES) as MasterProfileKey[]).map((k) => <option key={k} value={k}>{MASTER_PROFILES[k].name}</option>)}
           </select>
-          <span className="am-hint">Ziel {me.target_loudness.toFixed(1)} LUFS · Ceiling {me.limiter_threshold.toFixed(1)} dBTP</span>
           <span className="am-hint" data-testid="master-suggestion" title="Integrierte Lautheit (BS.1770) gegen Ziel">
             Integriert {integrated !== null ? integrated.toFixed(1) : '–'} LUFS · {formatMasterSuggestion(suggestion)}
           </span>
-          <div className="am-knobs">
+          <div className="am-knobs" style={{ alignItems: 'center', justifyContent: 'flex-start' }}>
+            <AmKnob size="s" gold value={me.target_loudness} min={-20} max={-6} def={-10} unit="db" label="Ziel LUFS" title="Ziel-Lautheit" onChange={(v) => setParam('target_loudness', v)} />
+            <AmToggle
+              on={follow}
+              onClick={toggleFollow}
+              disabled={!holder}
+              ariaLabel="Lautheit angleichen"
+              title="Regelt den Pegel von Main, PA und Export vor dem Limiter langsam (±12 dB, 2 dB/s) auf das Ziel. Aus: Ziel nur als Anzeige."
+            >
+              Lautheit angleichen
+            </AmToggle>
             <AmToggle on={abActive} onClick={() => { setAbActive((v) => !v); setAbSlot('B'); }} ariaLabel="A/B-Vergleich" title="Nur dein lokales Abhören: A = ohne Mastering (pegelgleich zu B), B = gemastert.">A/B</AmToggle>
             {abActive && (
               <AmToggle on={abSlot === 'A'} onClick={() => setAbSlot((s) => (s === 'A' ? 'B' : 'A'))} ariaLabel="A oder B hören" title={`Hörst ${abSlot}${abSlot === 'A' ? ` (Ausgleich ${abGainDb.toFixed(1)} dB)` : ''}`}>
@@ -203,26 +210,24 @@ export const MasterRack = React.memo(function MasterRack() {
               </AmToggle>
             )}
           </div>
-          <AmToggle
-            on={follow}
-            onClick={toggleFollow}
-            disabled={!holder}
-            ariaLabel="Lautheit angleichen"
-            title="Regelt den Pegel langsam (±12 dB, 2 dB/s) auf das Ziel. Aus: Ziel nur als Anzeige."
-          >
-            Lautheit angleichen
-          </AmToggle>
         </div>
       </AmCard>
-      {/* P5/R16: dieser Browser-EQ wirkt ausschließlich auf das lokale Abhören.
-          Die PA hört den Backend-12-Band-EQ aus den Session-Settings von eqMONK. */}
-      <AmCard title="Monitor-EQ (nicht PA-wirksam) · 12 Bänder" style={{ flex: 1.2, minWidth: 380 }}>
-        <span className="am-hint" data-monitor-eq-note="local-only">Wirkt nur auf dein lokales Abhören. Auf die PA wirkt der 12-Band-EQ von eqMONK.</span>
-        <div className="am-bands">
-          {tone.bands.map((b, i) => (
-            <AmKnob key={i} size="xs" gold value={b.gain} min={-12} max={12} def={0} unit="db" label={fmtHz(b.freq)} title={`Band ${fmtHz(b.freq)} Hz`} onChange={(v) => setBand(i, v)} />
-          ))}
+      <AmCard title="Nur Export" style={{ width: 170 }}>
+        <div className="am-knobs">
+          <AmKnob size="s" value={me.strength} min={0} max={100} def={60} unit="int" label="Stärke" title="Stärke der Kompression im Export" onChange={(v) => setParam('strength', v)} />
+          <AmKnob size="s" value={me.limiter_threshold} min={-6} max={0} def={-1} unit="db" label="Ceiling" title="Limiter-Obergrenze (True Peak) im Export" onChange={(v) => setParam('limiter_threshold', v)} />
         </div>
+        <span className="am-hint">Main und PA halten fest −1 dBTP.</span>
+      </AmCard>
+      <AmCard title="Noch ohne Wirkung" style={{ flex: 1, minWidth: 240 }}>
+        <div className="am-knobs">
+          <AmKnob size="s" value={me.input_gain} min={-12} max={12} def={0} unit="db" label="Input" title="Eingangspegel" onChange={(v) => setParam('input_gain', v)} />
+          <AmKnob size="s" value={me.highpass_freq} min={10} max={120} def={30} log unit="hz" label="Low Cut" title="Hochpass" onChange={(v) => setParam('highpass_freq', v)} />
+          <AmKnob size="s" value={me.tilt_gain} min={-6} max={6} def={0} unit="db" label="Tilt" title="Klang kippen: dunkel ↔ hell" onChange={(v) => setParam('tilt_gain', v)} />
+          <AmKnob size="s" value={me.attack} min={0.5} max={30} def={5} unit="int" label="Attack" title="Attack in ms" onChange={(v) => setParam('attack', v)} />
+          <AmKnob size="s" value={me.release} min={20} max={300} def={80} unit="int" label="Release" title="Release in ms" onChange={(v) => setParam('release', v)} />
+        </div>
+        <span className="am-hint">Werte werden gespeichert, ändern aber weder Main noch Export. Klang: eqMONK.</span>
       </AmCard>
     </div>
   );

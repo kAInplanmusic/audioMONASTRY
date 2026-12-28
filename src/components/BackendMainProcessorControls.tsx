@@ -6,8 +6,6 @@ import { isMainProcessor, MAIN_SOURCE_IDS } from '../core/audio/backendMainProce
 
 type Values = Record<string, unknown>;
 const controls: Record<string, [string, string, number, number, number, number][]> = {
-  dsp: [['cutoff', 'Tiefpass Hz', 20, 20000, 10, 1000], ['resonance', 'Resonanz', 0.1, 1, 0.01, 0.5], ['depth', 'Filtertiefe', 0, 1, 0.01, 0], ['drive', 'Drive', 0, 1, 0.01, 0]],
-  effect: [['wet', 'Effektanteil', 0, 1, 0.01, 0], ['feedback', 'Feedback', 0, 0.9, 0.01, 0.6], ['rate', 'Rate', 0.05, 10, 0.01, 0.5], ['depth', 'Tiefe', 0, 1, 0.01, 0.5]],
   spatial: [['pan', 'Panorama', -1, 1, 0.01, 0], ['width', 'Stereobreite', 0, 2, 0.01, 1]],
   master: [['gain', 'Summenpegel', 0, 2, 0.01, 1]],
 };
@@ -25,8 +23,9 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
     const refresh = () => setValues(saved(pluginId));
     return webRTCManager.onSessionState(refresh);
   }, [pluginId]);
-  // eqMONK hat keinen eigenen Main-Abschnitt: sein 12-Band-Terminal ist der Haupt-EQ (AGENTS.md #7).
-  if (!isMainProcessor(pluginId) || pluginId === 'eq') return null;
+  // eqMONK: das 12-Band-Terminal ist der Haupt-EQ (AGENTS.md #7). effectMONK: das Rack schreibt
+  // den Main-Abschnitt selbst; dspMONK ebenso, hier bleibt nur die Wahl der Quelle.
+  if (!isMainProcessor(pluginId) || pluginId === 'eq' || pluginId === 'effect') return null;
   const change = (patch: Values) => {
     if (disabled) return;
     const defaults = Object.fromEntries((controls[pluginId] ?? []).map(([key, , , , , fallback]) => [key, fallback]));
@@ -60,6 +59,6 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
       <label className="text-xs">Stumm <input aria-label="mixer Main Stumm" type="checkbox" checked={channel.mute === true} onChange={e => writeChannel({ mute: e.target.checked })} /></label>
     </>}
     {pluginId === 'master' && <p className="text-xs opacity-70">Der Haupt-EQ der PA ist eqMONK (12 Bänder).</p>}
-    {(pluginId === 'effect' || pluginId === 'spatial') && <p className="text-xs opacity-70">Die Sends wählt der DJ im Main-Kanalzug von mixerMONK.</p>}
+    {pluginId === 'spatial' && <p className="text-xs opacity-70">Die Sends wählt der DJ im Main-Kanalzug von mixerMONK.</p>}
   </fieldset>;
 }

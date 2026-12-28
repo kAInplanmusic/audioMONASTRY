@@ -4,6 +4,7 @@
 // ungültigen Daten (wie vorher zod .parse).
 
 import { TRACK_ROLE_MAP, emptyPatterns } from '../types';
+import { isNum, isObj, isStr } from './validation';
 
 interface PresetTrack {
   id: string;
@@ -19,18 +20,6 @@ export interface Preset {
   tracks?: PresetTrack[];
   buses?: Array<{ id: string; effects?: Array<{ type: string; params?: Record<string, unknown> }>; output: string }>;
   connections?: Array<{ source: string; destination: string }>;
-}
-
-function isObj(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === 'object' && !Array.isArray(v);
-}
-
-function isStr(v: unknown): v is string {
-  return typeof v === 'string';
-}
-
-function isNum(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v);
 }
 
 function assert(cond: unknown, msg: string): asserts cond {

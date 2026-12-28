@@ -1,11 +1,13 @@
 import { BACKEND_MAIN_ADAPTERS, type BackendMainPluginId } from '../../src/core/audio/backendMainAdapter';
 import { spawn } from 'node:child_process';
-import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 
 const directory = process.env.R10_ARTIFACT_DIR ?? '/workspace/work/r10-data/app-proof';
 mkdirSync(directory, { recursive: true });
 const origin = 'http://127.0.0.1:8196';
+// Ohne gebaute Worklets gibt es keinen V2-Sink: jede Quelle bliebe stumm und der Lauf sähe wie ein App-Fehler aus.
+if (!existsSync('public/worklets/v2SinkProcessor.js')) throw new Error('Worklets fehlen: zuerst `node build-worklets.mjs` ausführen');
 const report: { scope: string; status: string; assertions: unknown[]; members?: unknown; error?: string } = {
   scope: 'Four actual Apps, their real UI play actions, automatic source adapters, actual backend and PA page. Fixed WAV input uses the existing player API; no output/packet fixture injection, no AI model request, WAN or physical PA measurement.',
   status: 'fail', assertions: [],
@@ -132,10 +134,11 @@ try {
     await pages[i].locator(`#rack-${plugin}[data-plugin-mode="ON"][data-plugin-owner="me"]`).waitFor({ timeout: 15000 });
   }
   const tracks = plugins.map(id => { const entry = BACKEND_MAIN_ADAPTERS[id]; if (entry.status !== 'available') throw new Error('Expected real source'); return entry.tapSource; });
-  await Promise.all(pages.map((page, i) => page.waitForFunction(async track => {
+  // Kein `waitForFunction` mit async-Prädikat: das Versprechen selbst gilt dort als wahr, es wurde nie gewartet.
+  await Promise.all(pages.map((page, i) => waitFor(() => page.evaluate(async track => {
     const modulePath = '/src/utils/audioEngine.ts'; const { audioEngine } = await import(modulePath);
     return audioEngine.v2LiveSink.isConnected && audioEngine.canLoadTrack(track);
-  }, tracks[i], { timeout: 15000 })));
+  }, tracks[i]), 15000)));
   const inputs = await Promise.all(pages.map((page, i) => page.evaluate(async track => {
     const modulePath = '/src/utils/audioEngine.ts';
     const { audioEngine } = await import(modulePath);
