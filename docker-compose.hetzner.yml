@@ -170,7 +170,7 @@ services:
       PORT: 8080
       SIGNALING_IDLE_TIMEOUT_MS: ${SIGNALING_IDLE_TIMEOUT_MS:-1200000}
       MASTER_PLAYER_URL: ${MASTER_PLAYER_URL:-}
-      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-100}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-250}
       # INFRA-2026-11-06-001: Ort der Server-Ablage (Bibliothek ohne R2) -
       # identisch zum Default in server/localMediaStore.ts (cwd/data/uploads).
       # Explizit gesetzt, damit `docker inspect` den Pfad zeigt und der

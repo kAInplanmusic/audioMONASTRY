@@ -78,6 +78,7 @@ import type { InstrumentPitchDef } from '../../instrument/itSynthVoice';
 import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_DESIGN, EQ_DEFAULT_SLOPE, sanitizeEqBandGains, sanitizeEqBandShapes, sanitizeEqChannelModes, sanitizeEqPreampDb, type EqBandType, type EqChannelMode } from '../../../../shared/eqBands';
 import { sanitizeTimeSignature } from '../live/V2Metronome';
 import { sanitizeTempoMap, tempoMapMessage, type TempoChange } from '../live/meter';
+import { RUBBER_BAND_MAX_RATE } from '../live/keyLockStretcher';
 import rubberBandWasmUrl from 'rubberband-wasm/dist/rubberband.wasm?url';
 
 /**
@@ -556,7 +557,8 @@ export class V2LiveSink {
       if (this.macroFilter !== 0) this.post({ type: 'master-macro-filter', value: this.macroFilter });
       if (this.deskMaster !== null) this.post({ type: 'desk-master', value: this.deskMaster });
       this.keyLockEngine = 'wsola';
-      void loadRubberBand().then((wasm) => {
+      // Über 64 kHz rechnet der Prozessor Key Lock mit WSOLA (`keyLockStretcher.ts`).
+      if (ctx.sampleRate <= RUBBER_BAND_MAX_RATE) void loadRubberBand().then((wasm) => {
         if (wasm && this.node === node) this.post({ type: 'keylock-wasm', wasm });
       });
       return true;

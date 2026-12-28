@@ -1,8 +1,10 @@
 /**
  * F2 Key Lock (Master Tempo): WSOLA-Time-Stretch für die DJ-Deck-Stimme im V2-Sink.
  *
- * Seit 2026-12-16 nur noch RÜCKFALL: primär dehnt Rubber Band R3 per WASM
- * (`rubberBandKeyLock.ts`); WSOLA greift, solange das WASM nicht geladen ist.
+ * Bis 64 kHz nur RÜCKFALL: dort dehnt Rubber Band R3 per WASM (`rubberBandKeyLock.ts`), WSOLA
+ * greift, solange das WASM nicht geladen ist. Darüber ist WSOLA der Hauptweg (Betreiber
+ * 2026-12-28, zwei Decks Rubber Band sprengen bei 96 kHz das Blockbudget) und rechnet mit
+ * längerem Korn und weiterem Suchbereich, sonst blieben Bässe nicht auf ihrer Tonhöhe.
  *
  * Arbeitet direkt auf dem geladenen Quellpuffer (kein Eingangs-Ringpuffer):
  * Zwei Hann-Körner (Fenster N, Hop N/2) lesen die Quelle mit der reinen
@@ -18,15 +20,14 @@
  * (`KEY_LOCK_STRETCH_LATENCY_SAMPLES` = 0, im PDC nichts zu kompensieren). Das
  * Kornzentrum ist auf die Zeitachse ausgerichtet; die hörbare Position weicht
  * durch die WSOLA-Suche um höchstens ±`KEY_LOCK_SEARCH_SAMPLES` Quellsamples
- * (≈ ±5,3 ms bei 48 kHz) ab, im Mittel 0 – diese Abweichung wird angegeben,
- * nicht versteckt.
+ * (≈ ±5,3 ms bei 48 kHz) ab, über 64 kHz Ausgabe um ±`WIDE_SEARCH_SEC`, im Mittel 0 –
+ * diese Abweichung wird angegeben, nicht versteckt.
  *
  * Allokationsfrei im Render-Pfad: alle Puffer entstehen im Konstruktor.
  */
 
 /** Kornlänge in Ausgabesamples (≈ 43 ms bei 48 kHz). */
 export const KEY_LOCK_WINDOW = 2048;
-const HOP = KEY_LOCK_WINDOW >> 1;
 /** WSOLA-Suchbereich ± in Quellsamples. */
 export const KEY_LOCK_SEARCH_SAMPLES = 256;
 /**
@@ -41,6 +42,10 @@ export function keyLockMaxDeviationSec(sourceRate: number): number {
   return KEY_LOCK_SEARCH_SAMPLES / sourceRate;
 }
 
+/** Ab hier (Ausgaberate, ausschließlich) ist WSOLA der Hauptweg, siehe oben. */
+export const RUBBER_BAND_MAX_RATE = 64_000;
+/** Suchbereich ± darüber: eine halbe Periode bei 45 Hz, damit auch Bässe phasenrichtig anschließen. */
+const WIDE_SEARCH_SEC = 0.011;
 const SEARCH_STEP = 2;
 const CORR_STRIDE = 8;
 
@@ -53,11 +58,13 @@ export interface KeyLockSource {
 }
 
 /** Periodisches Hann (Summe bei 50 % Überlappung exakt 1). */
-const WINDOW: Float32Array = (() => {
-  const w = new Float32Array(KEY_LOCK_WINDOW);
-  for (let i = 0; i < KEY_LOCK_WINDOW; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / KEY_LOCK_WINDOW);
+function hann(size: number): Float32Array {
+  const w = new Float32Array(size);
+  for (let i = 0; i < size; i++) w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / size);
   return w;
-})();
+}
+const WINDOW = hann(KEY_LOCK_WINDOW);
+const WIDE_WINDOW = hann(KEY_LOCK_WINDOW * 2);
 
 /** Liest Quellsample `i` mit Loop-Wicklung; außerhalb der Datei 0. */
 function at(buf: Float32Array, i: number, src: KeyLockSource): number {
@@ -94,6 +101,18 @@ function read(buf: Float32Array, pos: number, src: KeyLockSource): number {
 export const readKeyLockSource = read;
 
 export class KeyLockStretcher {
+  private readonly window: Float32Array;
+  private readonly hop: number;
+  /** Suchbereich ± in Ausgabesamples (× `pitchAdvance` = Quellsamples); 0 = `KEY_LOCK_SEARCH_SAMPLES`. */
+  private readonly wideSearch: number;
+
+  constructor(ctxRate = 48_000) {
+    const wide = ctxRate > RUBBER_BAND_MAX_RATE;
+    this.window = wide ? WIDE_WINDOW : WINDOW;
+    this.hop = this.window.length >> 1;
+    this.wideSearch = wide ? WIDE_SEARCH_SEC * ctxRate : 0;
+  }
+
   /** Kornanfang (Quellposition) und Fortschritt (Ausgabesamples) je Korn. */
   private startA = 0;
   private jA = 0;
@@ -112,8 +131,8 @@ export class KeyLockStretcher {
   reset(timeline: number, pitchAdvance: number): void {
     this.activeA = false;
     this.activeB = true;
-    this.jB = HOP;
-    this.startB = timeline - HOP * pitchAdvance;
+    this.jB = this.hop;
+    this.startB = timeline - this.hop * pitchAdvance;
     this.jA = 0;
     this.startA = 0;
   }
@@ -123,22 +142,22 @@ export class KeyLockStretcher {
    * `advance` = Zeitachsen-Schritt (rate × pitchAdvance).
    */
   tick(src: KeyLockSource, timeline: number, advance: number, pitchAdvance: number): void {
-    if (!this.activeB || this.jB >= KEY_LOCK_WINDOW) this.reset(timeline, pitchAdvance);
-    if (this.jB === HOP) this.startGrain(src, timeline, advance, pitchAdvance);
+    if (!this.activeB || this.jB >= this.window.length) this.reset(timeline, pitchAdvance);
+    if (this.jB === this.hop) this.startGrain(src, timeline, advance, pitchAdvance);
     const left = src.left;
     const right = src.right;
     let l = 0;
     let r = 0;
     if (this.activeA) {
-      const w = WINDOW[this.jA];
+      const w = this.window[this.jA];
       const p = this.startA + this.jA * pitchAdvance;
       const s = read(left, p, src);
       l += w * s;
       r += w * (right ? read(right, p, src) : s);
-      if (++this.jA >= KEY_LOCK_WINDOW) this.activeA = false;
+      if (++this.jA >= this.window.length) this.activeA = false;
     }
     {
-      const w = WINDOW[this.jB];
+      const w = this.window[this.jB];
       const p = this.startB + this.jB * pitchAdvance;
       const s = read(left, p, src);
       l += w * s;
@@ -156,30 +175,47 @@ export class KeyLockStretcher {
     this.activeA = true;
     // Natürliche Fortsetzung des laufenden Korns (Quellposition ab jetzt).
     const natural = this.startA + this.jA * pitchAdvance;
-    // Kornzentrum (in HOP Samples) auf die Zeitachse ausrichten.
-    const nominal = timeline + HOP * (advance - pitchAdvance);
-    const left = src.left;
-    let best = 0;
-    let bestScore = -Infinity;
+    // Kornzentrum (in `hop` Samples) auf die Zeitachse ausrichten.
+    const nominal = timeline + this.hop * (advance - pitchAdvance);
     const n0 = Math.floor(natural);
     const b0 = Math.floor(nominal);
-    for (let d = -KEY_LOCK_SEARCH_SAMPLES; d <= KEY_LOCK_SEARCH_SAMPLES; d += SEARCH_STEP) {
-      let dot = 0;
-      let energy = 1e-12;
-      for (let k = 0; k < HOP; k += CORR_STRIDE) {
-        const kk = Math.floor(k * pitchAdvance);
-        const x = at(left, b0 + d + kk, src);
-        dot += x * at(left, n0 + kk, src);
-        energy += x * x;
+    this.best = 0;
+    this.bestScore = -Infinity;
+    if (this.wideSearch === 0) {
+      for (let d = -KEY_LOCK_SEARCH_SAMPLES; d <= KEY_LOCK_SEARCH_SAMPLES; d += SEARCH_STEP) this.score(src, b0, n0, d, pitchAdvance, CORR_STRIDE);
+    } else {
+      // Weiter Bereich grob, dann um den besten Treffer genau: gleiche Rechenzeit wie oben.
+      const reach = Math.round(this.wideSearch * pitchAdvance);
+      const step = Math.max(1, reach >> 7);
+      for (let d = 0; d <= reach; d += step) {
+        this.score(src, b0, n0, d, pitchAdvance, CORR_STRIDE * 2);
+        if (d > 0) this.score(src, b0, n0, -d, pitchAdvance, CORR_STRIDE * 2);
       }
-      const score = dot / Math.sqrt(energy);
-      // Gleichstand (Stille): die kleinste Verschiebung, sonst käme der nächste Anschlag verfrüht/verspätet.
-      if (score > bestScore || (score === bestScore && Math.abs(d) < Math.abs(best))) {
-        bestScore = score;
-        best = d;
-      }
+      const coarse = this.best;
+      for (let d = coarse - step + 1; d < coarse + step; d++) this.score(src, b0, n0, d, pitchAdvance, CORR_STRIDE * 2);
     }
-    this.startB = nominal + best;
+    this.startB = nominal + this.best;
     this.jB = 0;
+  }
+
+  private best = 0;
+  private bestScore = -Infinity;
+  /** Ähnlichkeit des um `d` verschobenen Korns mit der natürlichen Fortsetzung; merkt sich die beste. */
+  private score(src: KeyLockSource, b0: number, n0: number, d: number, pitchAdvance: number, stride: number): void {
+    const left = src.left;
+    let dot = 0;
+    let energy = 1e-12;
+    for (let k = 0; k < this.hop; k += stride) {
+      const kk = Math.floor(k * pitchAdvance);
+      const x = at(left, b0 + d + kk, src);
+      dot += x * at(left, n0 + kk, src);
+      energy += x * x;
+    }
+    const score = dot / Math.sqrt(energy);
+    // Gleichstand (Stille): die kleinste Verschiebung, sonst käme der nächste Anschlag verfrüht/verspätet.
+    if (score > this.bestScore || (score === this.bestScore && Math.abs(d) < Math.abs(this.best))) {
+      this.bestScore = score;
+      this.best = d;
+    }
   }
 }

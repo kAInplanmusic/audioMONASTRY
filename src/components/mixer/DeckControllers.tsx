@@ -25,7 +25,7 @@ import { cueButton, hotCueClear, hotCueClick, masterAfterStop, masterDeckSyncInp
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
 import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
-import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
+import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopAfterJump, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 import { TitleSelect } from './TitleShelf';
 import { DeckWaveOverview, DeckWaveScroll } from './DeckWaves';
 import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
@@ -358,7 +358,10 @@ export function useDeckHandlers(p: DeckControllerProps) {
     if (act.kind === 'set') set({ cues: act.cues });
     else if (act.kind === 'jump') {
       if (event === 'down' && s.slip) deckPlayer.hotCueHold(act.position);
-      else audioEngine.deckSeek(p.side, act.position);
+      else {
+        putLoop(loopAfterJump(s.loop, act.position)); // mit gehaltenem Slip setzt der Player den Loop nur aus
+        audioEngine.deckSeek(p.side, act.position);
+      }
       if (!deckPlayer.getState().playing) audioEngine.deckPlay(p.side);
     }
   };

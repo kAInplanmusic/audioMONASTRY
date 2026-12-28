@@ -38,7 +38,7 @@ import type { MonitorRoutingPlan } from '../monitorRouting';
 import type { SfzRegion } from '../../instrument/sfzRegion';
 import type { ControlRingBuffers } from './controlRing';
 import { phaseDistortionSample } from '../../dsp/phaseDistortion';
-import { KeyLockStretcher } from './keyLockStretcher';
+import { KeyLockStretcher, RUBBER_BAND_MAX_RATE } from './keyLockStretcher';
 import { RubberBandKeyLock, type RubberBandExports } from './rubberBandKeyLock';
 import {
   configureElectricPiano,
@@ -332,7 +332,7 @@ interface V2DeckVoiceSlot {
 
 const EMPTY_SAMPLE = new Float32Array(0);
 
-function createDeckSlot(): V2DeckVoiceSlot {
+function createDeckSlot(ctxRate: number): V2DeckVoiceSlot {
   const outL = new Float32Array(128);
   const outR = new Float32Array(128);
   return {
@@ -352,7 +352,7 @@ function createDeckSlot(): V2DeckVoiceSlot {
       loopEnd: 0,
       keyLock: false,
       stretchMix: 0,
-      stretcher: new KeyLockStretcher(),
+      stretcher: new KeyLockStretcher(ctxRate),
     },
     outL,
     outR,
@@ -609,7 +609,7 @@ export class V2SinkEngine {
    * gleicher Monitor und gleicher Backend-Main-Quellabgriff), ist aber von der
    * Kanal-Sample-Stimme (`triggerEvent`/Pads) und vom anderen Deck getrennt.
    */
-  private readonly deckVoices: V2DeckVoiceSlot[] = [createDeckSlot(), createDeckSlot()];
+  private readonly deckVoices: V2DeckVoiceSlot[];
   /** Kanal-Sample-Stimme hat in diesem Block in sampleOut* geschrieben. */
   private readonly sampleOnChannel: boolean[] = [];
   /** sampleOut* des Kanals ist in diesem Block stereo. */
@@ -670,6 +670,7 @@ export class V2SinkEngine {
 
   constructor(sampleRate = 48000, blockSize = 128) {
     this.ctxSampleRate = sampleRate;
+    this.deckVoices = [createDeckSlot(sampleRate), createDeckSlot(sampleRate)];
     this.watchdog = new WorkletWatchdog(V2_CHANNELS.length, sampleRate, blockSize);
     this.studio = new V2MonitorGraph(sampleRate, blockSize);
     this.metronome = new V2Metronome(sampleRate);
@@ -893,7 +894,7 @@ export class V2SinkEngine {
         loopEnd: 0,
         keyLock: false,
         stretchMix: 0,
-        stretcher: new KeyLockStretcher(),
+        stretcher: new KeyLockStretcher(this.ctxSampleRate),
       });
     }
   }
@@ -960,7 +961,7 @@ export class V2SinkEngine {
    * werden hier, außerhalb des Render-Pfads, versorgt.
    */
   setKeyLockRubberBand(rb: RubberBandExports | null): void {
-    this.keyLockRubberBand = rb;
+    this.keyLockRubberBand = this.ctxSampleRate > RUBBER_BAND_MAX_RATE ? null : rb;
     for (const state of this.samplePlayback.values()) {
       this.dropRubberBand(state);
       if (state.keyLock) this.ensureRubberBand(state);

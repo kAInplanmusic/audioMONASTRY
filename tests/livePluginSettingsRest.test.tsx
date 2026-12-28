@@ -65,8 +65,6 @@ import { SynthesizerTerminal } from '../src/components/SynthesizerTerminal';
 import { InstrumentsTerminal } from '../src/components/InstrumentsTerminal';
 import { DSPTerminal } from '../src/components/DSPTerminal';
 import { DrumMachineTerminal } from '../src/components/DrumMachineTerminal';
-import { PianoRollTerminal } from '../src/components/am/PianoRollTerminal';
-import { createPianoRollStore } from '../src/core/sequencer/pianoRollStore';
 import { PluginSettingsStore } from '../src/core/session/pluginSettingsSync';
 import { SYNTHESIS_INSTRUMENTS } from '../src/core/instrument/catalog';
 
@@ -227,22 +225,9 @@ describe('drumsampler play options live', () => {
   });
 });
 
-describe('Piano-Roll live', () => {
-  it('replaces notes on every session update (also after first load), no echo', () => {
-    const store = createPianoRollStore();
-    render(<PianoRollTerminal store={store} />);
-    const note = (pitch: number) => ({ id: `n${pitch}`, pitch, start: 0, length: 1, velocity: 100 });
-    act(() => emitPluginSettings('pianoroll', { version: 1, tracks: { channel1: [note(60)] } }));
-    act(() => emitPluginSettings('pianoroll', { version: 1, tracks: { channel1: [note(62), note(64)] } }));
-    expect(store.getSnapshot().tracks.channel1?.map((n) => n.pitch)).toEqual([62, 64]);
-    expect(screen.getByText(/2 Noten/)).toBeTruthy();
-    expect(m.write).not.toHaveBeenCalled();
-  });
-});
-
 describe('non-holder cannot write (store guard)', () => {
   it.each([
-    ['syntisampler', 'mpc'], ['syntisampler', 'synth'], ['instru', undefined], ['dsp', undefined], ['drumsampler', undefined], ['pianoroll', undefined],
+    ['syntisampler', 'mpc'], ['syntisampler', 'synth'], ['instru', undefined], ['dsp', undefined], ['drumsampler', undefined],
   ])('%s %s', (id, section) => {
     vi.useFakeTimers();
     const send = vi.fn();

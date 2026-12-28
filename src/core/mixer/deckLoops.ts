@@ -59,6 +59,11 @@ export function reloopExit(loop: SessionLoop | null): ReloopResult {
   return { loop: { ...loop, on: true }, seekTo: loop.start };
 }
 
+/** Hot Cue: liegt das Ziel außerhalb des laufenden Loops, endet der Loop (wie am CDJ); er bleibt für Reloop erhalten. */
+export function loopAfterJump(loop: SessionLoop | null, position: number): SessionLoop | null {
+  return loop?.on && (position < loop.start || position >= loop.end) ? { ...loop, on: false } : loop;
+}
+
 /** Länge eines Beats in Sekunden oder null. */
 function beatSeconds(bpm: number | undefined): number | null {
   return bpm && fin(bpm) && bpm > 0 ? 60 / bpm : null;

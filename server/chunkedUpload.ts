@@ -2,7 +2,7 @@
  * audioMONASTRY · Chunked/Resumable Upload (FEAT-P3-003)
  * =====================================================================
  * Bisher gab es genau einen Weg fuer Uploads: `POST /api/upload/sample` mit
- * multipart/form-data in EINEM Request. Bei 100 MB Limit und mobilen Netzen ist
+ * multipart/form-data in EINEM Request. Bei 250 MB Limit und mobilen Netzen ist
  * das die ungluecklichste Variante: bricht die Verbindung bei 95 %, sind 95 %
  * weg und der Nutzer laedt von vorn hoch.
  *

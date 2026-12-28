@@ -281,7 +281,7 @@ VITE_CFR2_ACCOUNT_ID=...
 VITE_CFR2_BUCKET=audiomonastrysamples
 
 MASTER_PLAYER_URL=http://master-player:8000
-UPLOAD_MAX_MB=100
+UPLOAD_MAX_MB=250
 ```
 
 ### Datenbank / Storage – Stand
