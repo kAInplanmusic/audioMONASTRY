@@ -1,5 +1,5 @@
 import { controlBus } from '../core/events/ControlBus';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { Settings, Volume2, Mic, SlidersHorizontal, MonitorSpeaker, X } from 'lucide-react';
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { storageGet, storageSet } from '../utils/storage';
@@ -16,6 +16,8 @@ import { CloudStatusBadge } from './CloudStatusBadge';
 import { AiStartModeBadge } from './AiStartModeBadge';
 import { MIDIControllerTerminal } from './MIDIControllerTerminal';
 import { connectMidiMappings } from '../hooks/useMappingApply';
+import { MONK_INTERFACE_ID, isMonkInterfaceCard, monkInterface } from '../audio/spatial/monkInterface';
+import { MonkInterfaceOption, MonkInterfaceStatus } from './MonkInterfaceOption';
 
 /**
  * SettingsDialog – Audio-I/O & Device-Auswahl
@@ -100,6 +102,12 @@ const ContextConfigNote: React.FC = () => {
 export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = ({ open, onClose }) => {
   const { settings, update } = useAudioSettings();
   const [outputDevices, setOutputDevices] = useState<MediaDeviceInfo[]>([]);
+  const monkSelected = useSyncExternalStore(monkInterface.subscribe, () => monkInterface.getState().enabled);
+  // Gespeicherte Wahl nach dem Laden der Seite wieder aufnehmen.
+  useEffect(() => {
+    if (getStored().outputDeviceId === MONK_INTERFACE_ID) monkInterface.setEnabled(true);
+  }, []);
+  useEffect(() => (open ? monkInterface.watch() : undefined), [open]);
   const [inputDevices, setInputDevices] = useState<MediaDeviceInfo[]>([]);
   const [sinkSupported, setSinkSupported] = useState<boolean>(true);
   const [xonarCount, setXonarCount] = useState(0);
@@ -134,7 +142,7 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
     const refresh = () => {
       enumerateMediaDevices()
         .then(devs => {
-          const outs = devs.filter(d => d.kind === 'audiooutput');
+          const outs = devs.filter(d => d.kind === 'audiooutput' && !isMonkInterfaceCard(d.label || ''));
           setOutputDevices(outs);
           setInputDevices(devs.filter(d => d.kind === 'audioinput'));
           setXonarCount(outs.filter(d => isXonarU7(d.label || d.deviceId)).length);
@@ -167,7 +175,7 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
   const applyOutput = async (deviceId: string) => {
     update({ ...settings, outputDeviceId: deviceId, outputOverride: true });
     try {
-      await audioDeviceManager.applyOutput(deviceId);
+      await audioDeviceManager.selectOutput(deviceId);
     } catch (e) {
       console.warn('setSinkId fehlgeschlagen:', (e as Error).message);
     }
@@ -246,7 +254,7 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       onKeyDown={(e) => { if (e.key === 'Escape') onClose(); }}
     >
-      <div role="dialog" aria-modal="true" aria-label="Audio / I-O Einstellungen" className="w-full max-w-2xl bg-neutral-900 border border-neutral-700 rounded-2xl p-6 shadow-2xl">
+      <div role="dialog" aria-modal="true" aria-label="Audio / I-O Einstellungen" className="w-full max-w-2xl max-h-full overflow-y-auto bg-neutral-900 border border-neutral-700 rounded-2xl p-6 shadow-2xl">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-black text-white tracking-widest flex items-center gap-2">
             <Settings className="w-5 h-5 text-purple-500" /> AUDIO / I/O
@@ -263,14 +271,16 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
           <select
             id="settings-output-device"
             className="w-full bg-neutral-800 text-white p-2 rounded border border-neutral-700"
-            value={settings.outputDeviceId}
+            value={monkSelected ? MONK_INTERFACE_ID : settings.outputDeviceId === MONK_INTERFACE_ID ? '' : settings.outputDeviceId}
             onChange={e => applyOutput(e.target.value)}
           >
             <option value="">Browser-Standard</option>
             {outputDevices.map(d => (
               <option key={d.deviceId} value={d.deviceId}>{d.label || 'Audio-Ausgabegerät'}</option>
             ))}
+            <MonkInterfaceOption />
           </select>
+          <MonkInterfaceStatus />
           <p className="text-[10px] text-neutral-500 mt-1 font-mono">
             Engine: {latency.state} · {latency.sampleRate || '—'} Hz · Base {latency.baseLatencyMs.toFixed(1)} ms · Out {latency.outputLatencyMs.toFixed(1)} ms · RT {latency.roundTripMs.toFixed(1)} ms
             <span className="text-neutral-600"> (Browser-Metriken, keine Device-Garantie)</span>

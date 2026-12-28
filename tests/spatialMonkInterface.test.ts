@@ -44,6 +44,57 @@ describe('MONK Interface (virtuelles Testgerät)', () => {
   beforeEach(() => { FakeSocket.all = []; vi.useFakeTimers(); vi.stubGlobal('WebSocket', FakeSocket); });
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+  const LINUX = { userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/140' };
+  it('erscheint als Soundkarte, sobald das Programm antwortet, und verschwindet danach', () => {
+    vi.stubGlobal('navigator', LINUX);
+    const link = new MonkInterfaceLink();
+    expect(FakeSocket.all).toHaveLength(0); // ohne offene Liste keine Suche
+    const stop = link.watch();
+    last().open(); last().tell({ type: 'hello', version: 1 });
+    expect(link.getState()).toMatchObject({ available: true, enabled: false, status: 'off' });
+    expect(last()).toMatchObject({ closed: true, sent: [] }); // Suche belegt die Karte nicht
+    vi.advanceTimersByTime(3000);
+    expect(FakeSocket.all).toHaveLength(2);
+    last().onclose!();
+    expect(link.getState().available).toBe(false);
+    stop();
+    vi.advanceTimersByTime(20000);
+    expect(FakeSocket.all).toHaveLength(2);
+  });
+
+  it.each(['Windows NT 10.0', 'Macintosh; Intel Mac OS X', 'Linux; Android 16'])('sucht nicht auf fremden Systemen (%s)', (os) => {
+    vi.stubGlobal('navigator', { userAgent: `Mozilla/5.0 (${os})` });
+    new MonkInterfaceLink().watch();
+    expect(FakeSocket.all).toHaveLength(0);
+  });
+
+  it('gewählt: fordert die Raumausgabe erst an, wenn die Karte da ist, und findet sie nach einem Neustart wieder', () => {
+    const link = new MonkInterfaceLink(); const f = fakeSource();
+    link.setEnabled(true);
+    expect(link.isWanted()).toBe(false);
+    last().onclose!();
+    vi.advanceTimersByTime(3000);
+    last().open(); last().tell({ type: 'hello' });
+    expect(link.isWanted()).toBe(true);
+    link.attach(f.source, plan(16), 48000);
+    last().open(); last().tell({ type: 'hello' }); last().tell({ type: 'opened', channels: 16, sampleRate: 48000 });
+    expect(link.getState().status).toBe('connected');
+    last().tell({ type: 'device-lost', reason: 'umgestellt' });
+    expect(link.isWanted()).toBe(true); // kurzes Umstellen reißt den Monitor nicht ab
+    vi.advanceTimersByTime(2000);
+    last().onclose!(); // Programm beendet
+    expect(link.isWanted()).toBe(false);
+    link.detach();
+    vi.advanceTimersByTime(3000);
+    last().open(); last().tell({ type: 'hello' });
+    expect(link.isWanted()).toBe(true);
+    link.setEnabled(false);
+    expect(link.isWanted()).toBe(false);
+    const n = FakeSocket.all.length;
+    vi.advanceTimersByTime(20000);
+    expect(FakeSocket.all).toHaveLength(n);
+  });
+
   it('ist standardmäßig aus und öffnet keine Verbindung', () => {
     const link = new MonkInterfaceLink();
     link.attach(fakeSource().source, plan(16), 48000);
@@ -103,16 +154,17 @@ describe('MONK Interface (virtuelles Testgerät)', () => {
     link.setEnabled(true); link.attach(f.source, plan(24), 48000);
     last().open(); last().tell({ type: 'opened', channels: 24, sampleRate: 48000 });
     expect(f.consumers.size).toBe(1);
+    const before = FakeSocket.all.length;
     last().tell({ type: 'device-lost', reason: 'Gerät wurde abgezogen' });
     expect(f.consumers.size).toBe(0);
     expect(f.meter()).toBeNull();
     expect(link.getState()).toMatchObject({ status: 'connecting', notice: 'Gerät wurde abgezogen' });
     vi.advanceTimersByTime(2100);
-    expect(FakeSocket.all).toHaveLength(2);
+    expect(FakeSocket.all).toHaveLength(before + 1);
     link.setEnabled(false);
-    expect(FakeSocket.all[1].closed).toBe(true);
+    expect(last().closed).toBe(true);
     vi.advanceTimersByTime(10000);
-    expect(FakeSocket.all).toHaveLength(2);
+    expect(FakeSocket.all).toHaveLength(before + 1);
     expect(link.getState()).toMatchObject({ status: 'off', enabled: false });
   });
 

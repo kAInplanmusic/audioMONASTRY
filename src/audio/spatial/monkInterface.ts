@@ -7,8 +7,9 @@
  *   (nur 127.0.0.1). Subs kennt das Gerät nicht, sie werden nicht übertragen.
  * - Rückweg: das Gerät meldet Peak/RMS je Ausgang. Solange es läuft, zeigt die
  *   vorhandene Live-Anzeige diese Gerätewerte statt der internen Messung.
- * - Privat je Browser, nur Arbeitsspeicher (AGENTS.md 2.2), Standard aus. Main,
- *   PA, DJ-Stereo, Kopfhörer und Session bleiben unberührt.
+ * - Auswahl wie jede Soundkarte (Einstellungen → „Ausgabe (Soundkarte)“); der
+ *   Eintrag erscheint nur, solange das Programm auf diesem Rechner antwortet.
+ * - Privat je Browser. Main, PA, DJ-Stereo, Kopfhörer und Session bleiben unberührt.
  */
 import { openBrowserWebSocket } from '../../core/transport/browserWebSocket';
 import type { RoomMonitorPlan } from '../../core/spatial/v2/roomMonitorPlan';
@@ -16,12 +17,17 @@ import type { PostRouterSnapshot } from '../../core/spatial/v2/postRouterMeter';
 import { resolveRoomOutputRouting } from '../../core/spatial/v2/outputAdapter';
 import { virtualOutputRouting, VSO_BLOCK, type VirtualSpatialOutputConsumer } from '../../core/spatial/v2/virtualSpatialOutput';
 
+/** Eintrag in den Soundkarten-Listen (kein Browser-Gerät). */
+export const MONK_INTERFACE_ID = 'monk-interface';
+/** Dieselbe Karte als Betriebssystem-Gerät: der Browser gäbe dort nur Stereo aus, deshalb nicht doppelt listen. */
+export const isMonkInterfaceCard = (label: string): boolean => /^MONK Interface\b/.test(label);
 const MONK_INTERFACE_URL = 'ws://127.0.0.1:47040/';
 const MAGIC = 0x314b4e4d; // "MNK1"
 const HEADER_BYTES = 16;
 /** 4 × 128 Frames je Nachricht. */
 const BLOCKS_PER_MESSAGE = 4;
 const RETRY_MS = 2000;
+const PROBE_MS = 3000;
 /** Ohne Gerätemeldung länger als das gilt der Kanal als getrennt. */
 const METER_STALE_MS = 1000;
 /** Rückstau: lieber Blöcke auslassen (wird gezählt) als Verzug aufbauen. */
@@ -29,6 +35,8 @@ const MAX_BUFFERED_MS = 200;
 
 export type MonkInterfaceStatus = 'off' | 'waiting' | 'connecting' | 'connected';
 export interface MonkInterfaceState {
+  /** Das Programm antwortet auf diesem Rechner. */
+  available: boolean;
   enabled: boolean; status: MonkInterfaceStatus; channels: number;
   latencyMs: number | null; notice: string | null;
 }
@@ -53,7 +61,7 @@ function deviceChannelMap(p: RoomMonitorPlan): (number | null)[] {
 }
 
 export class MonkInterfaceLink {
-  private state: MonkInterfaceState = { enabled: false, status: 'off', channels: 0, latencyMs: null, notice: null };
+  private state: MonkInterfaceState = { available: false, enabled: false, status: 'off', channels: 0, latencyMs: null, notice: null };
   private readonly listeners = new Set<(s: MonkInterfaceState) => void>();
   private source: MonkInterfaceSource | null = null;
   private sampleRate = 0;
@@ -61,6 +69,9 @@ export class MonkInterfaceLink {
   private map: (number | null)[] = [];
   private roomKey = '';
   private ws: WebSocket | null = null;
+  private probe: WebSocket | null = null;
+  private probeTimer: ReturnType<typeof setInterval> | null = null;
+  private watchers = 0;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private unsubscribe: (() => void) | null = null;
   private meter: DeviceMeter | null = null;
@@ -81,10 +92,52 @@ export class MonkInterfaceLink {
     for (const l of this.listeners) l(this.state);
   }
 
+  /** Als Ausgabe gewählt und erreichbar: der Spatial-Monitor soll laufen. */
+  isWanted = (): boolean => this.state.enabled && this.state.available;
+
   setEnabled(enabled: boolean): void {
     if (enabled === this.state.enabled) return;
     this.emit({ enabled, notice: null, status: enabled ? 'waiting' : 'off' });
     if (enabled) this.connect(); else this.close();
+    this.syncProbe();
+  }
+  /**
+   * Nach dem Gerät suchen, solange eine Soundkarten-Liste offen ist. Nur auf
+   * Linux-Rechnern (anderswo gibt es das Programm nicht): Browser fragen beim
+   * ersten Zugriff auf ein lokales Programm um Erlaubnis.
+   */
+  watch(): () => void {
+    const ua = globalThis.navigator?.userAgent ?? '';
+    if (!/linux/i.test(ua) || /android/i.test(ua)) return () => {};
+    this.watchers++; this.syncProbe();
+    let on = true;
+    return () => { if (on) { on = false; this.watchers--; this.syncProbe(); } };
+  }
+  private syncProbe(): void {
+    const wanted = this.watchers > 0 || this.state.enabled;
+    if (wanted && this.probeTimer === null) {
+      this.probeTimer = setInterval(() => this.runProbe(), PROBE_MS);
+      this.runProbe();
+    } else if (!wanted && this.probeTimer !== null) {
+      clearInterval(this.probeTimer); this.probeTimer = null;
+      this.endProbe();
+    }
+  }
+  /** Kurz verbinden, Begrüßung abwarten, wieder schließen (belegt die Karte nicht). */
+  private runProbe(): void {
+    if (this.ws || this.retry !== null || this.probe) return;
+    let ws: WebSocket;
+    try { ws = openBrowserWebSocket(this.url); } catch { this.setAvailable(false); return; }
+    this.probe = ws;
+    ws.onmessage = (e) => { if (this.probe === ws && isHello(e.data)) { this.endProbe(); this.setAvailable(true); } };
+    ws.onclose = () => { if (this.probe === ws) { this.probe = null; this.setAvailable(false); } };
+  }
+  private endProbe(): void {
+    const ws = this.probe; this.probe = null;
+    if (ws) { ws.onmessage = ws.onclose = null; try { ws.close(); } catch { /* schon zu */ } }
+  }
+  private setAvailable(available: boolean): void {
+    if (available !== this.state.available) this.emit({ available });
   }
   /** Spatial-Monitor läuft (neu): Kanalzahl/Rate/Raum an das Gerät geben. */
   attach(source: MonkInterfaceSource, plan: RoomMonitorPlan, sampleRate: number): void {
@@ -115,7 +168,9 @@ export class MonkInterfaceLink {
 
   private connect(): void {
     if (!this.state.enabled || !this.source || !this.plan || this.ws) return;
+    this.endProbe();
     this.emit({ status: 'connecting' });
+    let greeted = false;
     let ws: WebSocket;
     try { ws = openBrowserWebSocket(this.url); } catch (e) { this.lost((e as Error).message); return; }
     this.ws = ws;
@@ -125,8 +180,15 @@ export class MonkInterfaceLink {
       ws.send(JSON.stringify({ type: 'open', version: 1, channels: this.plan.count,
         sampleRate: this.sampleRate, room: monkInterfaceRoom(this.plan) }));
     };
-    ws.onmessage = (e) => { if (this.ws === ws && typeof e.data === 'string') this.receive(e.data); };
-    ws.onclose = () => { if (this.ws === ws) this.lost(this.state.notice ?? 'MONK Interface nicht erreichbar (läuft es auf diesem Rechner?)'); };
+    ws.onmessage = (e) => {
+      if (this.ws !== ws || typeof e.data !== 'string') return;
+      if (isHello(e.data)) { greeted = true; this.setAvailable(true); } else this.receive(e.data);
+    };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.lost('MONK Interface nicht erreichbar');
+      if (!greeted) this.setAvailable(false);
+    };
   }
   private receive(text: string): void {
     let m: Record<string, unknown>;
@@ -195,6 +257,10 @@ export class MonkInterfaceLink {
     if (ws) { ws.onopen = ws.onmessage = ws.onclose = null; try { ws.close(); } catch { /* schon zu */ } }
     if (this.state.channels || this.state.latencyMs !== null) this.emit({ channels: 0, latencyMs: null });
   }
+}
+
+function isHello(data: unknown): boolean {
+  try { return typeof data === 'string' && (JSON.parse(data) as { type?: unknown }).type === 'hello'; } catch { return false; }
 }
 
 /** Eine Verbindung je Browser. */

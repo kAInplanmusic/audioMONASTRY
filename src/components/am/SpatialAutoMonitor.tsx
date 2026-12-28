@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {audioEngine} from '../../utils/audioEngine';
 import {roomMonitorPlan,roomMonitorStatusKey,type RoomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
 import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
@@ -23,11 +23,17 @@ function monitorPlanForRoom(room:SpatialRoomSetup|undefined):RoomMonitorPlan{
  * Optional (TODO 5.2/G7): the user's private headphone device (in-memory
  * selection) receives only the binaural monitor via its own audio element;
  * the shared AudioContext output, Main monitor and MAIN stay unchanged.
+ * Gewählte Soundkarte „MONK Interface“ (TODO 5.3): läuft auch ohne aktives
+ * spatialMONK, alle Quellen stehen dann mittig (vorderer Lautsprecher).
  */
 export function SpatialAutoMonitor({active,positions,room}:Props){
   const [mode,setMode]=useState<'stereo'|'binaural'|'starting'>('stereo');
   const [vsoLabel,setVsoLabel]=useState<string|null>(null);
   const [vsoChannels,setVsoChannels]=useState<string>('');
+  const monkWanted=useSyncExternalStore(monkInterface.subscribe,monkInterface.isWanted);
+  const run=active||monkWanted;
+  const activeRef=useRef(active);
+  useEffect(()=>{activeRef.current=active;},[active]);
   const positionsRef=useRef(positions);
   useEffect(()=>{positionsRef.current=positions;},[positions]);
   const roomRef=useRef(room);
@@ -52,8 +58,9 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       const r=roomRef.current??DEFAULT_ROOM_SETUP;
       const hw=r.widthM/2,hd=r.depthM/2;
       for(const [track,pos] of Object.entries(positionsRef.current)){
+        const on=pos.on&&activeRef.current;
         if(/^channel[1-8]$/.test(track))
-          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:pos.on?pos.x*hw:0,y:pos.on?pos.y*hd:0});
+          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:on?pos.x*hw:0,y:on?pos.y*hd:0});
       }
     };
     const pushStatus=(p:RoomMonitorPlan)=>{
@@ -67,7 +74,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     const reconcile=async()=>{
       const sink=audioEngine.v2LiveSink;
       const ctx=sink.getAudioContext();
-      const ready=active&&supported()&&sink.isConnected&&!!ctx&&ctx.state==='running';
+      const ready=run&&supported()&&sink.isConnected&&!!ctx&&ctx.state==='running';
       if(!ready){
         // Cancel even a pending async start before it can install a wet path.
         if(starting||controller.isActive||currentContext){++attempt;monkInterface.detach();controller.stop();}
@@ -88,7 +95,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         }
         pushStatus(wanted);
         monkInterface.updatePlan(wanted);
-        const positionsKey=JSON.stringify([positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
+        const positionsKey=JSON.stringify([activeRef.current,positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
         if(positionsKey!==previousPositions){
           previousPositions=positionsKey;
           pushPositions(sink);
@@ -117,7 +124,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         currentRevision=revision;
         planKey=wanted.key;planCount=wanted.count;statusKey='';
         pushStatus(wanted);
-        previousPositions=JSON.stringify([positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
+        previousPositions=JSON.stringify([activeRef.current,positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
         pushPositions(sink);
         retryAfter=0;
         monkInterface.attach(controller,wanted,ctx.sampleRate);
@@ -151,7 +158,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       monkInterface.detach();
       controller.stop();
     };
-  },[active]);
+  },[run]);
   return <p className="am-hint" role="status" aria-live="polite" data-testid="spatial-auto-monitor">
     User Monitor: {mode==='binaural'?'Binaural 2.0':mode==='starting'?'Spatial wird verbunden':'Stereo 2.0'}
     {mode==='binaural'&&vsoLabel?<span data-testid="spatial-virtual-output" data-simulated="true" title={`Gerätekanäle (simuliert): ${vsoChannels}`}> · {vsoLabel}</span>:null}
