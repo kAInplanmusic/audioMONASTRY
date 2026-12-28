@@ -106,7 +106,7 @@ describe('Paket H — Undo/Redo je Plugin über Socket.IO', () => {
     pa.off('output-probe');
     expect(await apply('ersatz')).toBe(false);
     expect(outputs()).toEqual(['ersatz']);
-    expect(pa.connected).toBe(false);
+    await waitFor(() => !pa.connected); // die Trennung kommt beim alten Gerät einen Netzschritt später an
   }, 20_000);
 
   it('Undo an Plugin A ändert B–D nicht und erreicht alle vier Nutzer', async () => {
