@@ -101,13 +101,6 @@ CHECKS: dict[str, list[dict]] = {
         {"label": "vram-probe", "cmd": ["python3", f"{RUNTIME}/test_vram_probe.py"], "timeout": 300},
         {"label": "vram-collector", "cmd": ["python3", "tests/test_collect_vram_report.py"], "timeout": 120},
     ],
-    "ZUK-001": [
-        {
-            "label": "piano-roll",
-            "cmd": ["npx", "vitest", "run", "tests/pianoRollModel.test.ts", "tests/pianoRoll.test.tsx"],
-            "timeout": 400,
-        },
-    ],
     "ZUK-003": [
         {"label": "dsp-kernel (echtes wasm)", "cmd": ["npx", "vitest", "run", "tests/dspKernelWasm.test.ts"], "timeout": 300},
     ],

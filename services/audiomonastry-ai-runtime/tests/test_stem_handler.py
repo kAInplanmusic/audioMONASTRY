@@ -422,8 +422,9 @@ class DispatchUndRoutingTest(unittest.TestCase):
         self.assertNotIn("status", entry)
         self.assertEqual(entry["quantization"], "bf16")
         self.assertEqual(entry["task"], "stem.separate")
-        mcp_ts = (RUNTIME_DIR.parent.parent / "src" / "core" / "ai" / "orchestrator" / "mcpRuntime.ts").read_text(encoding="utf-8")
-        self.assertIn("p.model ?? 'bs-roformer-sw-6stem'", mcp_ts)
+        # Die App trennt nur ueber POST /api/separate-stems; dort steht das Modell.
+        stem_ts = (RUNTIME_DIR.parent.parent / "server" / "stemSeparation.ts").read_text(encoding="utf-8")
+        self.assertIn("RP5_STEM_MODEL = 'bs-roformer-sw-6stem'", stem_ts)
 
     def test_alle_stem_specs_stehen_im_manifest(self):
         ids = {m["id"]: m for m in registry.read_manifest()["models"]}

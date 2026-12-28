@@ -84,7 +84,7 @@ enden, nicht am Wächter; das ist kein Nachweis, sondern ein Nebeneffekt.
 |---|---|---|
 | Upload-Chunk | 32 MB roh | `server/routes/uploadRoutes.ts:269` (`express.raw({ limit: '32mb' })`) |
 | JSON-Rümpfe | 50 MB | `server.ts:242` (`express.json({ limit: '50mb' })`) |
-| Probe-Upload | 100 MB (`UPLOAD_MAX_MB`) | `server/routes/uploadRoutes.ts:49,82` |
+| Probe-Upload | 250 MB (`UPLOAD_MAX_MB`) | `server/routes/uploadRoutes.ts:49,82` |
 | Chunk-Anfragen | 240/min | `server.ts:534` (`UPLOAD_CHUNK_RATE_LIMIT_MAX`) |
 
 Der Server **puffert vollständig**: `Buffer.concat(chunks)` (`server.ts:887`) und

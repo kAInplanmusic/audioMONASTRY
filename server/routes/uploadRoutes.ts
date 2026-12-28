@@ -49,7 +49,9 @@ export interface UploadDeps {
   parseMultipartStream: (req: import('http').IncomingMessage, maxFileBytes: number) => Promise<{ fields: Record<string, string>; files: { name: string; filename: string; contentType: string; data: Buffer }[] }>;
 }
 
-const UPLOAD_MAX_MB = Number(process.env.UPLOAD_MAX_MB || 100);
+const UPLOAD_MAX_MB = Number(process.env.UPLOAD_MAX_MB || 250);
+/** Der master-player nimmt höchstens 64 MB JSON an (`MAX_INPUT_BYTES`); Base64 macht ein Drittel mehr daraus. */
+const ANALYZE_MAX_BYTES = 47 * 1024 * 1024;
 /** Gleichzeitig im Speicher gehaltene Uploads (acht zu 32 MB); weitere warten. */
 const uploadMemory = new MemoryBudget(256 * 1024 * 1024);
 const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice', 'music']);
@@ -179,8 +181,9 @@ export async function processSampleUpload(
 
   // --- Scan (best effort über master-player, fällt bei Ausfall weich aus) ---
   let scan: any = null;
-  // Ganze Lieder nicht: 100 MB als Base64 an den Player zu schicken bremst den Main-Mix.
-  if (kind !== 'music') try {
+  // Ganze Lieder nicht: so viel Base64 an den Player zu schicken bremst den Main-Mix. Dateien über
+  // seinem Limit auch nicht, er lehnt sie ohnehin ab.
+  if (kind !== 'music' && data.length <= ANALYZE_MAX_BYTES) try {
     const scanResp = await fetch(deps.getMasterPlayerUrl() + '/analyze', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

@@ -99,7 +99,7 @@ export function TitleShelf({ disabled, quick, loadedUrls, sources }: TitleShelfP
         <input type="search" placeholder="Titel, Interpret oder BPM suchen" aria-label="Titel suchen" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className={byBpm ? 'am-on' : ''} aria-pressed={byBpm} onClick={() => setByBpm(!byBpm)}>BPM ↑</button>
         <button type="button" className={own ? 'am-on' : ''} aria-pressed={own} title="Nur selbst hochgeladene Lieder zeigen" onClick={() => setOwn(!own)}>Eigene</button>
-        <button type="button" className="dj-up" disabled={state.busy} title="Eigene Lieder hochladen (mehrere möglich, je bis 100 MB)" onClick={() => input.current?.click()}>＋ Hochladen</button>
+        <button type="button" className="dj-up" disabled={state.busy} title="Eigene Lieder hochladen (mehrere möglich, je bis 250 MB)" onClick={() => input.current?.click()}>＋ Hochladen</button>
         <input ref={input} type="file" hidden multiple accept={SONG_ACCEPT} aria-label="Lieder zum Hochladen wählen" onChange={(e) => upload(e.target.files)} />
       </div>
       {state.text ? <p className="dj-upstate" role="status">{state.text}</p> : null}

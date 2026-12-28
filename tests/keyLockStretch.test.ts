@@ -308,3 +308,47 @@ describe('F2 Key Lock mit Rubber Band (R3, WASM)', () => {
     expect(cls).not.toMatch(/\[\s*\]|\.slice\(|\.map\(/);
   });
 });
+
+describe('F2 Key Lock bei 96 kHz (WSOLA als Hauptweg, Betreiber 2026-12-28)', () => {
+  let rb: RubberBandExports;
+  beforeAll(async () => {
+    const bytes = readFileSync(new URL('../node_modules/rubberband-wasm/dist/rubberband.wasm', import.meta.url));
+    rb = await instantiateRubberBand(await WebAssembly.compile(bytes));
+  });
+  const HI = 96_000;
+  /** Tonhöhe (Hz) der Deck-Stimme aus der Phasendrehung gegen `f`, 1 s Einschwingen, 2 s Messung. */
+  function heardPitch(f: number, sourceRate: number, rate: number): number {
+    const e = new V2SinkEngine(HI, BLOCK);
+    e.setKeyLockRubberBand(rb);
+    expect(e.keyLockEngineLatency()).toBe(0);
+    const src = new Float32Array(sourceRate * 4);
+    for (let i = 0; i < src.length; i++) src[i] = 0.5 * Math.sin((2 * Math.PI * f * i) / sourceRate);
+    e.setSampleBuffer('channel1', src, null, sourceRate);
+    e.setSampleKeyLock('channel1', true);
+    expect(e.keyLockEngineLatency()).toBe(0); // Rubber Band bleibt über 64 kHz aus
+    e.triggerSample('channel1', { offset: 0, rate });
+    const outL = new Float32Array(BLOCK);
+    const priv = e as unknown as { samplePlayback: Map<string, unknown>; renderSampleBlock: Render };
+    const state = priv.samplePlayback.get('channel1')!;
+    const y = capture(() => priv.renderSampleBlock.call(e, state, outL, null, [outL], [outL, outL], BLOCK, HI)[0], (HI * 3) / BLOCK);
+    const win = HI / 10;
+    let phase = 0, last = 0, turned = 0;
+    for (let w = 0; w < 20; w++) {
+      let re = 0, im = 0;
+      for (let i = 0; i < win; i++) {
+        const t = HI + w * win + i, a = (2 * Math.PI * f * t) / HI;
+        re += y[t] * Math.cos(a); im += y[t] * Math.sin(a);
+      }
+      phase = Math.atan2(re, im);
+      if (w > 0) { let d = phase - last; d -= 2 * Math.PI * Math.round(d / (2 * Math.PI)); turned += d; }
+      last = phase;
+    }
+    return f + turned / (2 * Math.PI) / 1.9;
+  }
+
+  for (const sourceRate of [48_000, 96_000]) for (const f of [45, 60, 110, 440]) {
+    it(`${f} Hz aus einer ${sourceRate / 1000}-kHz-Datei bleibt bei ±6 % Tempo auf der Tonhöhe (±5 Cent)`, () => {
+      for (const rate of [0.94, 1.06]) expect(Math.abs(1200 * Math.log2(heardPitch(f, sourceRate, rate) / f)), `Rate ${rate}`).toBeLessThan(5);
+    });
+  }
+});
