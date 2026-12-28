@@ -1,34 +1,34 @@
 {
   "audio-brain": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:bb3ca29ba1e56d8f71dd5cbff3b0cf643b189a596e1702db9c5533dc4c12ac21",
-    "compressedBytes": 4221469565
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:8ff08252035e520afba37da669276ca2b8470506c2d04b27c5935dbb84144fc7",
+    "compressedBytes": 4221543081
   },
   "studio": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:1e2eb9045291457e21fcc26adec792a488a35c8f29e54de030d49b0e278a537c",
-    "compressedBytes": 8212157746
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:f011ccce868ac310a293bfff9b7a30306eb33ab9893704ade8209e03348da642",
+    "compressedBytes": 8212227647
   },
   "vis": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:021cf0902a0e165803cd69c46106f27b8c0174c042cf49eda66525e7a1214179",
-    "compressedBytes": 4551466296
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:ccb43211cea10bb3563b8c879f6ad8932edfc58c3d78eb10bdbdfc61cd6aeb88",
+    "compressedBytes": 4551547971
   },
   "voice": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:824f1c5d0912ec9a43dcf219385a48c8f44ca4f7a972a84b43adfe5922e81b89",
-    "compressedBytes": 4422631577
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:2b6485ec4c1bc140c91ffafaf4594018beebac7221dc9a403377eef2d9c5bb5d",
+    "compressedBytes": 4422731841
   },
   "music": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:824f1c5d0912ec9a43dcf219385a48c8f44ca4f7a972a84b43adfe5922e81b89",
-    "compressedBytes": 4422631577
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:2b6485ec4c1bc140c91ffafaf4594018beebac7221dc9a403377eef2d9c5bb5d",
+    "compressedBytes": 4422731841
   },
   "song": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:1f968b2bb206301205ed624294b35118d95dffff6a21562f53518393f492080c",
-    "compressedBytes": 4715092678
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:cc58ba2cee503e9cd0cfec7ae7f27e2dec724120dc6548f684bf26ab5a3872e4",
+    "compressedBytes": 4715156661
   },
   "brain": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:981caf3d2ca05bd6f0e8b05ef0c089fb10ea76ef5d8ead73ce01eee6e4bcd0cf",
-    "compressedBytes": 8589608063
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:60cfb96e2479a6faba0b6fa0a0a255b6e3f6081beb6abcb0c065603a291aa793",
+    "compressedBytes": 8589697457
   },
   "ears": {
-    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:97047fddd9320080b88cfb5e7497788eac0e126d7c1a7f1d059d691d0213dc83",
-    "compressedBytes": 4447362704
+    "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:977538072254d75c345d3728e47dc007852e8ee86f2f2ec5891b33f151c32c40",
+    "compressedBytes": 4447431142
   }
 }
