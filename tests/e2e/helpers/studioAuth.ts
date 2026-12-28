@@ -49,6 +49,13 @@ export async function newStudioContext(
 ): Promise<BrowserContext> {
   const ctx = await browser.newContext(options);
   const token = studioToken();
+  if (token && process.env.E2E_LOGIN === '1') {
+    // Wie echte Nutzer: jeder Kontext meldet sich an und hat damit ein eigenes Anfrage-Budget. Mit dem Master-Token
+    // teilen sich alle eines (gemessen 2026-12-28 gegen den Produktions-Build: HTTP 429 beim vierten Browser).
+    const login = await ctx.request.post(`${studioBaseUrl()}/login`, { form: { token }, maxRedirects: 0 });
+    if (login.status() !== 303) throw new Error(`Anmeldung fehlgeschlagen: HTTP ${login.status()}`);
+    return ctx;
+  }
   if (token) {
     const url = new URL(studioBaseUrl());
     await ctx.addCookies([{
@@ -85,7 +92,7 @@ export async function resetSession(): Promise<void> {
   const token = studioToken();
   const res = await fetch(`${studioBaseUrl()}/api/session/reset`, {
     method: 'POST',
-    headers: token ? { 'x-studio-token': token } : {},
+    headers: { 'x-session-id': 'e2e-reset', ...(token ? { 'x-studio-token': token } : {}) },
   });
   if (res.ok) return;
   // 404 = Schalter fehlt oder Produktion; 401 = Token passt nicht.
