@@ -342,6 +342,15 @@ jobs:
               n[(r["method"], d.get("status"), r["uri"].split("?")[0][:60], ua)] += 1
           for k, v in n.most_common(40): print(v, *k)'
           EOF
+          # Nebenserver melden app-1 ihre eigene Auslastung: dort steht, wer die Uhr angehalten hat.
+          for role in sfu media edge; do
+            IP="$(curl -fsS -H "Authorization: Bearer $HCLOUD_TOKEN" "https://api.hetzner.cloud/v1/servers?name=audiomonastry-$role-1" \
+              | python3 -c "import sys,json; s=json.load(sys.stdin)['servers']; print(s[0]['public_net']['ipv4']['ip'] if s else '')")"
+            [ -n "$IP" ] || continue
+            echo "== $role-1: Eintraege mit Auslastung"
+            ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=accept-new -o BatchMode=yes "root@$IP" \
+              "grep -E 'SIGNAL=unavailable|OPEN_SOCKETS=[1-9]|SSH=[1-9]|LOAD1=[1-9]|BUSY_CONTAINERS=[1-9]' /var/log/audiomonastry-idle-shutdown.log | tail -n 20; tail -n 1 /var/log/audiomonastry-idle-shutdown.log"
+          done
       - name: Echter Ton-Weg ueber den SFU-Knoten
         if: always() && inputs.mode == 'fleet-check'
         run: BASE_URL=https://sfu.audiomonastry.de node scripts/hetzner/sfu-rtp-run.mjs
