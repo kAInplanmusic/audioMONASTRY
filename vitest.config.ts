@@ -18,6 +18,9 @@ export default defineConfig({
     // 'production' ueberlebte beides. test.env gewinnt gegen process.env.
     env: {
       NODE_ENV: 'test',
+      // Der Server fragt beim Import die Fleet-Map ab. Ohne Angabe gingen die Tests an die echte Domain, und die
+      // späte Fehlermeldung nach Testende ließ den ganzen Lauf scheitern (EnvironmentTeardownError, 2026-12-28).
+      FLEET_MAP_URL: 'https://127.0.0.1:1/api/fleet-map',
     },
     // ARCH-PERF-001: Robuste Timeout-Budgets gegen Flaky-Timeouts unter
     // Volllast (Server-Integrationstests wie aiRoutes/aiSecurityPenTest

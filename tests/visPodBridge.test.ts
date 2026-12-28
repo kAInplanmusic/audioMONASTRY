@@ -162,8 +162,13 @@ describe('visPod routes', () => {
 });
 
 describe('visPod routes: nur der mixerMONK-Halter', () => {
-  async function withApp(fn: (base: string, saved: unknown[]) => Promise<void>) {
-    const { bridge } = makeBridge();
+  async function withApp(fn: (base: string, saved: unknown[], calls: Array<{ url: string; init?: RequestInit }>) => Promise<void>) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    // Der Strom bleibt offen wie beim echten Pod, sonst gilt die Sitzung als beendet.
+    const { bridge } = makeBridge({ fetchImpl: (async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return url.endsWith('/visual/stream') ? new Response(new ReadableStream()) : new Response('{"running":true}');
+    }) as unknown as typeof fetch });
     const saved: unknown[] = [];
     let store = { effects: 'auto' as const, phase: null as string | null };
     const app = express();
@@ -174,7 +179,7 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
       saveControls: (c) => { saved.push(c); store = c as typeof store; },
     });
     const server = app.listen(0);
-    try { await fn(`http://127.0.0.1:${(server.address() as { port: number }).port}`, saved); } finally { server.close(); }
+    try { await fn(`http://127.0.0.1:${(server.address() as { port: number }).port}`, saved, calls); } finally { await bridge.stop(); server.close(); }
   }
   const post = (url: string, user: string, body: unknown = {}) => fetch(url, {
     method: 'POST', headers: { 'x-session-id': user, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -189,6 +194,21 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
       expect(saved).toEqual([]);
       const st = await (await fetch(`${base}/api/visual/pod/status`, { headers: { 'x-session-id': 'guest' } })).json();
       expect(st.isHolder).toBe(false);
+    });
+  });
+
+  it('Trackdaten kommen bereinigt am Pod an (beim Start und beim Titelwechsel), werden aber nicht gespeichert', async () => {
+    await withApp(async (base, saved, calls) => {
+      const sent = (path: string) => calls.filter((c) => c.url.endsWith(path)).map((c) => JSON.parse(String(c.init?.body)));
+      const logoSrc = 'data:image/webp;base64,AAAA';
+      expect((await post(`${base}/api/visual/pod/start`, 'dj', { track: { title: 'Eins', logoSrc } })).status).toBe(200);
+      expect(sent('/visual/session')[0].track).toEqual({ title: 'Eins', logoSrc });
+      const raw = { artist: ' A\n', title: 'Zwei', key: '8A', logoSrc: 'http://fremd.example/x.png', cmd: 'x' };
+      expect((await post(`${base}/api/visual/pod/control/track`, 'dj', raw)).status).toBe(200);
+      expect((await post(`${base}/api/visual/pod/control/track`, 'dj', {})).status).toBe(200);
+      expect(sent('/visual/track')).toEqual([{ artist: 'A', title: 'Zwei', key: '8A' }, {}]);
+      expect((await post(`${base}/api/visual/pod/control/track`, 'guest', raw)).status).toBe(403);
+      expect(saved.every((c) => !JSON.stringify(c).includes('Zwei'))).toBe(true);
     });
   });
 

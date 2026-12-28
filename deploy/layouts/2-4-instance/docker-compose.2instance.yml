@@ -74,7 +74,7 @@ services:
       ENABLE_SFU: ${ENABLE_SFU:-0}
       MASTER_PLAYER_URL: ${MASTER_PLAYER_URL:-http://master-player:8000}
       SIGNALING_IDLE_TIMEOUT_MS: ${SIGNALING_IDLE_TIMEOUT_MS:-1200000}
-      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-100}
+      UPLOAD_MAX_MB: ${UPLOAD_MAX_MB:-250}
     read_only: true
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=256m

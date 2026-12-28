@@ -52,7 +52,8 @@ from restclient import BROWSER_UA  # noqa: E402
 
 TICKET = "FLEET-P1-011"
 GROUPS = {
-    "all": ["brain", "ears", "voice", "music", "studio", "audio-brain", "song", "vis"],
+    # ohne vis: kein Inferenzmodell, `role_request` lehnt die Rolle ab und beendete sonst den ganzen Lauf
+    "all": ["brain", "ears", "voice", "music", "studio", "audio-brain", "song"],
     "core": ["brain", "ears"],
     "generation": ["voice", "music", "studio", "song"],
 }
@@ -273,10 +274,13 @@ def resolve_urls(roles: List[str], overrides: Dict[str, str], env: EnvSource) ->
 def collect_role(role: str, base: str, token: str, load: Dict[str, Any],
                  duration: float, interval: float, users: int) -> Dict[str, Any]:
     """Ein Lastfenster: Sampler starten, 4 Nutzer fahren, Report abholen."""
-    started_status, started = http_json(base, "/vram/report", token, {
-        "action": "start", "durationSeconds": duration, "intervalSeconds": interval, "users": users,
-    }, timeout=30.0)
-    if started_status not in (202, 409):
+    window = {"action": "start", "durationSeconds": duration, "intervalSeconds": interval, "users": users}
+    started_status, started = http_json(base, "/vram/report", token, window, timeout=30.0)
+    if started_status == 409:
+        # Die laufende App misst selbst alle 45 s kurz (podUsage.ts); ihr Fenster ist nicht unsere Messung.
+        http_json(base, "/vram/report", token, {"action": "stop"}, timeout=30.0)
+        started_status, started = http_json(base, "/vram/report", token, window, timeout=30.0)
+    if started_status != 202:
         return {
             "report": {},
             "requests": summarize_requests([], load),

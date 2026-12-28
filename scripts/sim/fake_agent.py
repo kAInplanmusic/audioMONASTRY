@@ -92,7 +92,9 @@ def simulate(task, model, payload):
         catalog = payload.get('allowedPluginCommands')
         transport = catalog.get('transport', '') if isinstance(catalog, dict) else ''
         instruction = payload.get('instruction')
-        tempo = re.search(r'\b([1-9][0-9]{1,2})\s*BPM\b', instruction, re.I) if isinstance(instruction, str) else None
+        # Der App-Prompt enthaelt Beispiele mit eigenen Tempi; gemeint ist die letzte, echte Aufgabe.
+        request = instruction.rsplit('Aufgabe:', 1)[-1] if isinstance(instruction, str) else ''
+        tempo = re.search(r'\b([1-9][0-9]{1,2})\s*BPM\b', request, re.I)
         if (payload.get('format') == 'daw_commands' and isinstance(transport, str)
                 and re.search(r'\bset_tempo\s*\(', transport) and tempo and 60 <= int(tempo[1]) <= 240):
             commands.append({'pluginId': 'transport', 'command': f'set_tempo({tempo[1]})'})

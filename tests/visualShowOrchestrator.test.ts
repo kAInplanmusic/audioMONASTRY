@@ -233,7 +233,7 @@ describe('VisualMONK – Show-Merge (ffmpeg)', () => {
       expect(fromArtifact.name).toBe('Szene 1');
 
       // HTTP über injiziertes fetch
-      const fetchImpl = vi.fn(async () => ({ ok: true, status: 200, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer })) as unknown as typeof fetch;
+      const fetchImpl = vi.fn(async () => new Response(new Uint8Array([1, 2, 3]))) as unknown as typeof fetch;
       const fromHttp = await loadMergeSource({ url: 'https://example.test/clip.mp4' }, 2, { fetchImpl });
       expect(fromHttp.bytes.length).toBe(3);
 
@@ -244,7 +244,7 @@ describe('VisualMONK – Show-Merge (ffmpeg)', () => {
       await expect(
         loadMergeSource({ dataUri: `data:video/mp4;base64,${Buffer.alloc(MAX_MERGE_CLIP_BYTES + 4).toString('base64')}` }, 6),
       ).rejects.toMatchObject({ code: 'TOO_LARGE' });
-      const failingFetch = vi.fn(async () => ({ ok: false, status: 503, arrayBuffer: async () => new ArrayBuffer(0) })) as unknown as typeof fetch;
+      const failingFetch = vi.fn(async () => new Response(null, { status: 503 })) as unknown as typeof fetch;
       await expect(loadMergeSource({ url: 'https://example.test/x.mp4' }, 7, { fetchImpl: failingFetch })).rejects.toMatchObject({ code: 'FETCH_FAILED' });
     } finally {
       process.env.VISION_ARTIFACT_DIR = prevDir;

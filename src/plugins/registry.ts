@@ -19,7 +19,7 @@ const DropTerminal = lazy(() => import('../components/DropTerminal').then(m => (
 const LibraryTerminal = lazy(() => import('../components/LibraryTerminal').then(m => ({ default: m.LibraryTerminal })));
 const EQPluginTerminal = lazy(() => import('../components/EQPluginTerminal').then(m => ({ default: m.EQPluginTerminal })));
 const DSPTerminal = lazy(() => import('../components/DSPTerminal').then(m => ({ default: m.DSPTerminal })));
-const MasteringOverlay = lazy(() => import('../components/MasteringOverlay').then(m => ({ default: m.MasteringOverlay })));
+const MasterRack = lazy(() => import('../components/master/MasterRack').then(m => ({ default: m.MasterRack })));
 const StemExtractorTerminal = lazy(() => import('../components/StemExtractorTerminal').then(m => ({ default: m.StemExtractorTerminal })));
 // spatialMONK: eine Komponente, ein Session-Format (Raumzustand `room` + Demo `demo`).
 const SpatialRack = lazy(() => import('../components/am/SpatialRack').then(m => ({ default: m.SpatialRack })));
@@ -71,7 +71,7 @@ const COMPONENT_MAP: Record<string, any> = {
   spatial: SpatialRack,
   eq: EQPluginTerminal,
   dsp: DSPTerminal,
-  master: MasteringOverlay,
+  master: MasterRack,
   record: RecorderTerminal,
 };
 

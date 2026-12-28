@@ -43,6 +43,8 @@ export interface RecordingDownloadDeps {
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   decode: (data: ArrayBuffer) => Promise<AudioBuffer>;
   save: (blob: Blob, fileName: string, format: RecordExportFormat) => Promise<UserSaveResult>;
+  /** Der Server hat den Take abgelehnt (z. B. zu groß): dann ist die Kopie im Fenster die einzige. */
+  allowLocal?: boolean;
 }
 
 /** Nur Server-Adressen sind Quelle für den Download (keine `blob:`/`data:`-Kopien). */
@@ -127,7 +129,7 @@ export function parseWav(data: ArrayBuffer): ParsedWav | null {
 }
 
 async function fetchServerTake(url: string | undefined | null, deps: RecordingDownloadDeps): Promise<ArrayBuffer> {
-  if (!isServerAudioUrl(url)) {
+  if (!url || (!deps.allowLocal && !isServerAudioUrl(url))) {
     throw new RecordingDownloadError('NOT_ON_SERVER', 'Aufnahme ist noch nicht auf dem Server.');
   }
   try {
@@ -218,8 +220,9 @@ export async function downloadRecording(
 }
 
 /** Standard-Abhängigkeiten im Browser (Speichern über userExport.ts). */
-export function browserRecordingDownloadDeps(decode: RecordingDownloadDeps['decode']): RecordingDownloadDeps {
+export function browserRecordingDownloadDeps(decode: RecordingDownloadDeps['decode'], allowLocal = false): RecordingDownloadDeps {
   return {
+    allowLocal,
     fetch: (u, init) => fetch(u, init),
     decode,
     save: (blob, fileName, format) => saveBlobToUserFile(blob, fileName, format === 'flac' ? FLAC_FILE_TYPE : WAV_FILE_TYPE),

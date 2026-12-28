@@ -1,6 +1,6 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test';
 import { newStudioContext, resetSession } from './helpers/studioAuth';
-import { entryButton } from './helpers/studioNav';
+import { entryButton, rackRow, switchPluginOff, switchPluginOn } from './helpers/studioNav';
 
 /**
  * WAN-Profil-Smoke: vier Browser-Kontexte, jeder mit eigenem gedrosselten
@@ -65,6 +65,18 @@ test.beforeEach(async () => {
   await resetSession();
 });
 
+/** Beitritt über den Eingangsknopf; liefert die Dauer bis zum sichtbaren Studio in ms. */
+async function enterStudio(page: Page, timeout = 60_000): Promise<number> {
+  const t0 = Date.now();
+  await page.goto('/', { timeout });
+  await expect(page).toHaveTitle(/audioMONASTRY/, { timeout });
+  await entryButton(page).click();
+  await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout });
+  return Date.now() - t0;
+}
+
+const eqGain = (page: Page) => rackRow(page, 'eq').getByRole('slider', { name: 'EQ-Gain' }).first();
+
 test('vier gedrosselte Kontexte treten bei und sehen dieselbe volle Session', async ({ browser }) => {
   test.setTimeout(180_000);
   const contexts: BrowserContext[] = [];
@@ -77,14 +89,10 @@ test('vier gedrosselte Kontexte treten bei und sehen dieselbe volle Session', as
       contexts.push(ctx);
       pages.push(page);
 
-      const t0 = Date.now();
-      await page.goto('/');
-      await expect(page).toHaveTitle(/audioMONASTRY/, { timeout: 60_000 });
-      await entryButton(page).click();
-      await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 60_000 });
+      const joinMs = await enterStudio(page);
       test.info().annotations.push({
         type: 'wan-join',
-        description: `${profile.name} (${profile.latencyMs} ms, ${profile.mbit} Mbit/s): ${Date.now() - t0} ms bis Studio`,
+        description: `${profile.name} (${profile.latencyMs} ms, ${profile.mbit} Mbit/s): ${joinMs} ms bis Studio`,
       });
     }
 
@@ -94,5 +102,89 @@ test('vier gedrosselte Kontexte treten bei und sehen dieselbe volle Session', as
     }
   } finally {
     for (const ctx of contexts) await ctx.close();
+  }
+});
+
+/**
+ * Schmale Leitung: die App ist schon geladen (der Dev-Server liefert ungebündelte Module, ihr Ladevolumen sagt
+ * nichts über den Betrieb), ab dann läuft alles über 1 Mbit/s: Beitritt, Übernahme, Spiegelung in beide Richtungen.
+ */
+test('1 Mbit/s: Beitritt, Übernahme und Spiegelung funktionieren in beide Richtungen', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const fast = await newStudioContext(browser);
+  const slow = await newStudioContext(browser);
+  try {
+    const fastPage = await fast.newPage();
+    const slowPage = await slow.newPage();
+    await enterStudio(fastPage);
+    await slowPage.goto('/');
+    await expect(entryButton(slowPage)).toBeVisible({ timeout: 60_000 });
+    await throttle(slow, slowPage, { name: 'schmal', latencyMs: 100, mbit: 1 });
+    const t0 = Date.now();
+    await entryButton(slowPage).click();
+    await expect(slowPage.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 60_000 });
+    await expect(slowPage.getByText(/SESSION 2\/4/)).toBeVisible({ timeout: 60_000 });
+    test.info().annotations.push({ type: 'wan-join', description: `schmal (100 ms, 1 Mbit/s): ${Date.now() - t0} ms vom Klick bis 2/4` });
+
+    // Der schmale Teilnehmer stellt ein, der schnelle übernimmt genau diesen Stand.
+    await switchPluginOn(slowPage, 'eq', 'eqMONK');
+    await eqGain(slowPage).focus();
+    for (let i = 0; i < 4; i += 1) await eqGain(slowPage).press('ArrowUp');
+    await expect(rackRow(fastPage, 'eq')).toHaveAttribute('data-plugin-owner', 'other', { timeout: 15_000 });
+    await switchPluginOff(slowPage, 'eq', 'eqMONK');
+    await expect(rackRow(fastPage, 'eq')).toHaveAttribute('data-plugin-owner', 'none', { timeout: 15_000 });
+    await switchPluginOn(fastPage, 'eq', 'eqMONK');
+    await expect(eqGain(fastPage)).toHaveAttribute('aria-valuenow', '2', { timeout: 15_000 });
+    // Und zurück: die Übernahme des schnellen erreicht den schmalen.
+    await expect(rackRow(slowPage, 'eq')).toHaveAttribute('data-plugin-owner', 'other', { timeout: 15_000 });
+  } finally {
+    await fast.close();
+    await slow.close();
+  }
+});
+
+/**
+ * Aussetzer: der DJ (Mixer-Halter) ist kurz offline. Er behält den Mixer (Karenz am Server), und was die anderen
+ * in der Zwischenzeit geändert haben, gilt nach der Rückkehr auch bei ihm.
+ */
+test('offline und zurück: Mixer bleibt beim DJ, verpasste Änderungen kommen nach', async ({ browser }) => {
+  test.setTimeout(180_000);
+  const dj = await newStudioContext(browser);
+  const other = await newStudioContext(browser);
+  try {
+    const djPage = await dj.newPage();
+    const otherPage = await other.newPage();
+    await enterStudio(djPage);
+    await expect(rackRow(djPage, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+    await enterStudio(otherPage);
+    await expect(djPage.getByText(/SESSION 2\/4/)).toBeVisible({ timeout: 20_000 });
+
+    const cdp = await dj.newCDPSession(djPage);
+    await cdp.send('Network.enable');
+    const net = (offline: boolean) => cdp.send('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    await net(true);
+    const t0 = Date.now();
+    await expect(otherPage.getByText(/SESSION 1\/4/)).toBeVisible({ timeout: 60_000 });
+    test.info().annotations.push({ type: 'wan-offline', description: `Ausfall bei den anderen sichtbar nach ${Date.now() - t0} ms` });
+
+    // Während der DJ fehlt: der Mixer bleibt seiner, der andere stellt eqMONK ein und gibt ihn frei.
+    await expect(rackRow(otherPage, 'mixer')).toHaveAttribute('data-plugin-owner', 'other');
+    await switchPluginOn(otherPage, 'eq', 'eqMONK');
+    await eqGain(otherPage).focus();
+    for (let i = 0; i < 4; i += 1) await eqGain(otherPage).press('ArrowUp');
+    await expect(eqGain(otherPage)).toHaveAttribute('aria-valuenow', '2');
+    await switchPluginOff(otherPage, 'eq', 'eqMONK');
+
+    await net(false);
+    const t1 = Date.now();
+    await expect(otherPage.getByText(/SESSION 2\/4/)).toBeVisible({ timeout: 60_000 });
+    test.info().annotations.push({ type: 'wan-offline', description: `wieder verbunden nach ${Date.now() - t1} ms` });
+    await expect(rackRow(djPage, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 15_000 });
+    await expect(rackRow(otherPage, 'mixer')).toHaveAttribute('data-plugin-owner', 'other');
+    await switchPluginOn(djPage, 'eq', 'eqMONK');
+    await expect(eqGain(djPage)).toHaveAttribute('aria-valuenow', '2', { timeout: 15_000 });
+  } finally {
+    await dj.close();
+    await other.close();
   }
 });

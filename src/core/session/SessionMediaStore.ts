@@ -29,10 +29,18 @@ export interface ISessionMediaStore {
 
 export class MemorySessionMediaStore implements ISessionMediaStore {
   private items = new Map<string, SessionMediaItem>();
+  private listeners = new Set<(item: SessionMediaItem) => void>();
 
   add(item: SessionMediaItem): void {
     if (this.items.has(item.id)) throw new Error(`Media existiert bereits: ${item.id}`);
     this.items.set(item.id, { ...item, metadata: { ...item.metadata } });
+    for (const listener of this.listeners) listener(item);
+  }
+
+  /** Meldet jedes neue Medium (die Bibliothek legt es damit auf dem Server ab). */
+  onAdd(listener: (item: SessionMediaItem) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
   }
 
   get(id: string): SessionMediaItem | undefined {

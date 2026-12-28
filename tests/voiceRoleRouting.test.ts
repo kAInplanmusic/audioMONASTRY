@@ -39,6 +39,7 @@ const { startServer } = await import('../server');
 const roleCalls: { task: string; model: string; input: Record<string, unknown> }[] = [];
 const roleCanRunTask: Record<string, boolean> = { tts: true, sing: true, song: true, 'audio.generate': true };
 const roleFails: Record<string, boolean> = {};
+const roleUnreachable: Record<string, boolean> = {};
 const FAKE_WAV = Buffer.alloc(44, 7);
 
 function resetRoleState(): void {
@@ -48,6 +49,7 @@ function resetRoleState(): void {
   roleCanRunTask.song = true;
   roleCanRunTask['audio.generate'] = true;
   for (const key of Object.keys(roleFails)) delete roleFails[key];
+  for (const key of Object.keys(roleUnreachable)) delete roleUnreachable[key];
 }
 
 aiOrchestrator.providers.register({
@@ -59,6 +61,7 @@ aiOrchestrator.providers.register({
   estimateCostUsd: () => 0,
   run: async (task, model, input) => {
     roleCalls.push({ task, model, input: (input ?? {}) as Record<string, unknown> });
+    if (roleUnreachable[task]) throw new TypeError('fetch failed');
     if (roleFails[task]) throw new Error('Rolle absichtlich kaputt');
     return { audioBase64: FAKE_WAV.toString('base64'), sampleRate: 24000 };
   },
@@ -154,6 +157,16 @@ describe('RT-AUDIT-P1-014-F2 · Rollen-Weg ohne VOICE_AI_RUNTIME_URL', () => {
     expect(body.code).toBe('UPSTREAM_FAILED');
     expect(body.correlationId).toMatch(/^ai-/);
     expect(res.status).not.toBe(503);
+  });
+
+  it('Pod faellt waehrend des Auftrags weg: 503 POD_UNAVAILABLE statt unklarer 502', async () => {
+    resetRoleState();
+    for (const task of ['tts', 'song', 'audio.generate']) roleUnreachable[task] = true;
+    for (const path of ['/api/voice/tts', '/api/sound/generate', '/api/song/generate']) {
+      const res = await postJson(path, { text: 'x', prompt: 'x' });
+      expect(res.status, path).toBe(503);
+      expect((await res.json() as { code?: string }).code, path).toBe('POD_UNAVAILABLE');
+    }
   });
 
   it('sing laeuft ueber die Rolle music (acestep-v15-xl-turbo) und schickt den Noten-Prompt', async () => {

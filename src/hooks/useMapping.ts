@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { mappingStore } from '../core/mapping/MappingStore';
-import type { MappingKind, MappingRule } from '../core/mapping/MappingEngine';
+import { mappingMessage, type MappingKind, type MappingRule } from '../core/mapping/MappingEngine';
 import type { ControlEvent } from '../core/interfaces';
 
 /**
@@ -33,6 +33,7 @@ export const useMapping = () => {
       sourceDevice: ev.sourceDevice || undefined,
       channel: ev.channel > 0 ? ev.channel : undefined,
       parameter: ev.parameter,
+      message: mappingMessage(ev),
       target,
       kind,
     };

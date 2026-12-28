@@ -5,10 +5,10 @@
 # Orchestriert die Phasen T0–T5 in EINEM Lauf:
 #   T0  Preflight (lokal: Env, Snapshots, Kosten aus der Hetzner-Pricing-API)
 #   T1  Playwright-Infra reparieren + Trockenlauf ALLER Specs gegen die lokale App
-#   T2  Flotte (5 Knoten, Test-Subdomain, AI_MODE=off) deployen + Smoke
+#   T2  Flotte (4 Knoten, Test-Subdomain, AI_MODE=off) deployen + Smoke
 #   T3  Infra-Checks (Prometheus/Grafana/Timer/Security-Negativ/AI-OFF-Env)
 #   T4  Playwright gegen die HETZNER-Instanz (trace+video+screenshot, JSON+JUnit,
-#       Server-Logs einsammeln, AI-OFF-Netzprobe auf ai-1)
+#       Server-Logs einsammeln, AI-OFF-Netzprobe auf app-1)
 #   T5  Report docs/DEEPTEST-REPORT-<ts>.md + lifecycle.sh stop (IMMER, auch bei
 #       Fehler – über den EXIT-Trap)
 #
@@ -25,11 +25,11 @@
 #   * Frische-Beweis fuer JUnit: Report wird vor dem Lauf geloescht; bewertet wird
 #     nur, wenn er nach dem Phasenstart entstanden ist, Testfaelle enthaelt und
 #     waehrend der Bewertung unveraendert bleibt (junit_guard).
-#   * Kosten-Zeile je Phase (echte cx23-Stundensätze aus der Hetzner-Pricing-API,
+#   * Kosten-Zeile je Phase (echte Stundensätze der vier Rollen aus der Hetzner-Pricing-API,
 #     Fallback DEEPTEST_COST_EUR_H)
-#   * DNS-Vertrag (T2): der Subdomain-Pfad lief ueber Cloudflare (cf-dns-ensure.py,
-#     entfernt 2026-12-13, Domain jetzt auf Hetzner DNS). Bis zur Portierung
-#     bricht T2 fail-closed ab, statt Produktionsnamen zu beschreiben.
+#   * DNS-Vertrag (T2): bring-up-fleet.sh setzt ueber wire-dns.py --subdomain nur
+#     <sub> und www/sfu/master.<sub>; Produktionsnamen weist der Scope-Guard ab.
+#     Laeuft schon eine Flotte, bricht T2 ab (sonst wuerde sie umgebaut und gestoppt).
 #   * Observability (Betreiber-Pflicht): je Phase Timestamped-Log in
 #     ~/MONK/logs/deeptest-<ts>/phase-<n>.log + progress.json (Phase, Status,
 #     Zeit, Kosten-Schätzung); Playwright-Artefakte nach
@@ -61,7 +61,7 @@ PHASE_TIMEOUT="${DEEPTEST_PHASE_TIMEOUT:-}"              # globaler Override (le
 RETRIES=1                                                # stop-on-red mit GENAU EINEM Retry
 RUNROOT="${DEEPTEST_RUNROOT:-$HOME/MONK/logs/deeptest-$TS}"
 PWOUT="$REPO/test-results/e2e-hetzner/$TS"
-COST_EUR_H_FALLBACK="${DEEPTEST_COST_EUR_H:-0.013}"      # Fallback je Knoten, wenn Pricing-API scheitert
+COST_EUR_H_FALLBACK="${DEEPTEST_COST_EUR_H:-0.094}"      # Fallback je Knoten (deploy/live-audit-cost-bound.json / 4)
 V2_LIVE_SKIP="${V2_LIVE_SKIP:-1}"                        # Live-Gate-Spec im Autolauf skippen (skipped sichtbar)
 FROM="${DEEPTEST_FROM:-T0}"                              # --from
 STOP_AFTER="${DEEPTEST_STOP_AFTER:-}"                    # --stop-after
@@ -137,7 +137,7 @@ PY
 FLEET_UP=0           # LEGACY-Hinweis: der Trap liest $RUNROOT/.fleet-up (Subshell-sicher)
 PHASE_NUM=0
 CURRENT_LOG=""
-COST_PER_H="?"       # EUR/h für die GESAMTE Flotte (5 Knoten), T0-Ermittlung
+COST_PER_H="?"       # EUR/h für die GESAMTE Flotte (4 Knoten), T0-Ermittlung
 
 log() { printf '[%s] %s\n' "$(date +%H:%M:%S)" "$*"; }
 
@@ -148,19 +148,20 @@ ssh_root() {  # $1 IP  $2… Befehl
     -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "root@$ip" "$*"
 }
 
-# cx23-Stundensätze (gross) aus der Hetzner-Pricing-API -> t0-cost.txt Zeile.
+# Stundensätze (gross) der vier Rollen aus der Hetzner-Pricing-API -> t0-cost.txt Zeile.
 fleet_pricing_parse() {  # $1 = Pricing-JSON
   python3 - "$1" <<'PY'
 import json, sys
 d = json.loads(sys.argv[1])
 st = {x["name"]: x for x in d.get("pricing", {}).get("server_types", [])}
-per_node = None
-for p in (st.get("cx23") or {}).get("prices", []):
-    per_node = float(p["price_hourly"]["gross"])
-    break
-if per_node is None:
-    sys.exit(1)
-line = f"cx23-Satz: {per_node} EUR/h gross je Knoten -> 5 Knoten: {5*per_node:.4f} EUR/h"
+import os
+total = 0.0
+for role, default in (("APP", "cx43"), ("SFU", "cx33"), ("MEDIA", "cx43"), ("EDGE", "cx23")):  # wie provision-fleet.sh
+    prices = (st.get(os.environ.get("FLEET_TYPE_" + role) or default) or {}).get("prices")
+    if not prices:
+        sys.exit(1)
+    total += float(prices[0]["price_hourly"]["gross"])
+line = f"Tarifsumme app/sfu/media/edge -> 4 Knoten: {total:.4f} EUR/h"
 try:
     fp = d["pricing"]["floating_ips"]["prices"][0]
     line += f"; Floating-IP: {fp['price_monthly']['gross']} EUR/Monat"
@@ -181,12 +182,12 @@ fleet_cost_line() {  # $1 Dauer_s -> Klartext-Zeile
   if [[ "$up" = "1" && "$cph" != "?" ]]; then
     eur="$(python3 -c "print(f'{$cph * $dur / 3600:.2f}')")"
   elif [[ "$up" = "1" ]]; then
-    eur="$(python3 -c "print(f'{5 * $COST_EUR_H_FALLBACK * $dur / 3600:.2f}')")"
+    eur="$(python3 -c "print(f'{4 * $COST_EUR_H_FALLBACK * $dur / 3600:.2f}')")"
   else
     eur="0.00 (keine Flotte)"
   fi
   printf 'Kosten-Schätzung Phase: ~%s EUR (Flotte: %s; Satz/H: %s)' "$eur" \
-    "$([[ $up = 1 ]] && echo 5 Knoten || echo aus)" "$cph"
+    "$([[ $up = 1 ]] && echo 4 Knoten || echo aus)" "$cph"
 }
 
 # --- Hard-Timeout-Wrapper (eigene Prozessgruppe + Watchdog) -------------------
@@ -336,6 +337,9 @@ print(1 if running else 0)
       echo "$(date +%FT%TZ) Flotte laut API bereits weg (0 audiomonastry-*) – lifecycle stop übersprungen." >> "$RUNROOT/lifecycle-stop.log"
     fi
     local lrc=$?
+    # Testnamen nicht auf abgegebene Adressen zeigen lassen (nur <sub>, nie Produktionsnamen).
+    HCLOUD_TOKEN="${HCLOUD_TOKEN:-}" python3 scripts/production/wire-dns.py --prune --subdomain "$SUBDOMAIN" >> "$RUNROOT/lifecycle-stop.log" 2>&1 \
+      || log "TRAP-WARNUNG: Test-DNS nicht aufgeraeumt (wire-dns.py --prune --subdomain $SUBDOMAIN)."
     set -e
     if [[ $lrc -eq 0 ]]; then
       log "TRAP: lifecycle stop OK (Snapshots angelegt, Server gelöscht, 0 €/h)."
@@ -378,13 +382,13 @@ t0() {
     | python3 -c "import sys,json; d=json.load(sys.stdin); [print(' server:', s['name'], s.get('status')) for s in d.get('servers',[])]" \
     | tee "$RUNROOT/t0-servers.txt"
 
-  log "T0: Snapshots der 5 Rollen vorhanden? (bring-up braucht sie für den Schnellstart)"
+  log "T0: Snapshots der 4 Rollen vorhanden? (bring-up braucht sie für den Schnellstart)"
   curl -s -H "Authorization: Bearer $HCLOUD_TOKEN" 'https://api.hetzner.cloud/v1/images?per_page=50&sort=created:desc' -o "$RUNROOT/t0-images.json"
   python3 - "$RUNROOT/t0-images.json" <<'PY'
 import json, re, sys
 d = json.load(open(sys.argv[1]))
 imgs = [((i.get("name") or "") + " " + (i.get("description") or "")) for i in d.get("images", [])]
-for role in ("app", "sfu", "ai", "master", "edge"):
+for role in ("app", "sfu", "media", "edge"):
     hits = [s for s in imgs if re.search(rf"audiomonastry-{role}\b|audiomonastry-snapshot-{role}\b", s)]
     print(f"  Rolle {role}: {'Snapshot vorhanden (' + str(len(hits)) + ')' if hits else 'KEIN Snapshot-Treffer (bring-up fällt ggf. auf Neuaufbau)'}")
 PY
@@ -395,20 +399,20 @@ PY
   fleet_pricing_parse "$pricing" > "$RUNROOT/t0-cost.txt" 2>/dev/null || true
   if [[ -s "$RUNROOT/t0-cost.txt" ]]; then
     log "  $(cat "$RUNROOT/t0-cost.txt")"
-    python3 -c "import re;print(float(re.search(r'5 Knoten: ([0-9.]+)', open('$RUNROOT/t0-cost.txt').read()).group(1)))" \
-      > "$COST_FILE" 2>/dev/null || echo "$(python3 -c "print(5*$COST_EUR_H_FALLBACK)")" > "$COST_FILE"
+    python3 -c "import re;print(float(re.search(r'4 Knoten: ([0-9.]+)', open('$RUNROOT/t0-cost.txt').read()).group(1)))" \
+      > "$COST_FILE" 2>/dev/null || echo "$(python3 -c "print(4*$COST_EUR_H_FALLBACK)")" > "$COST_FILE"
   else
-    echo "$(python3 -c "print(5*$COST_EUR_H_FALLBACK)")" > "$COST_FILE"
-    echo "  Pricing-API nicht lesbar – Fallback-Satz 5×$COST_EUR_H_FALLBACK EUR/h."
+    echo "$(python3 -c "print(4*$COST_EUR_H_FALLBACK)")" > "$COST_FILE"
+    echo "  Pricing-API nicht lesbar – Fallback-Satz 4×$COST_EUR_H_FALLBACK EUR/h."
   fi
   # BEFUND (Lauf 2026-09-29): hier stand `print(f'{$COST_PER_H*3.5:.2f}')` –
   # $COST_PER_H ist im Skript nie gesetzt (bleibt "?"), deshalb brach die Zeile
   # mit einem SyntaxError ab und der Kostenausdruck war leer. Der echte Satz
-  # steht in $COST_FILE (5 Knoten).
+  # steht in $COST_FILE (4 Knoten).
   local cph_file
   cph_file="$(cat "$COST_FILE" 2>/dev/null || echo 0)"
   echo "  Geschätzter Voll-Lauf (Flotte ~3–4 h): $(awk -v c="$cph_file" 'BEGIN{printf "%.2f", (c+0)*3.5}') EUR."
-  log "T0: Betreiber-Freigaben sind laut Auftrag erteilt (Kosten OK, Subdomain, 5 Knoten, AI_MODE=off)."
+  log "T0: Betreiber-Freigaben sind laut Auftrag erteilt (Kosten OK, Subdomain, 4 Knoten, AI_MODE=off)."
 }
 
 # --- Frische-Beweis fuer JUnit-Reports ---------------------------------------
@@ -622,15 +626,25 @@ PY
 # =============================================================================
 # T2 – Flotte hochziehen (Subdomain, AI_MODE=off) + Smoke
 # =============================================================================
+fleet_servers() {  # stdin: GET /servers -> Namen der Flottenserver; unlesbar = Exit 1
+  python3 -c 'import json,sys; print(" ".join(s["name"] for s in json.load(sys.stdin)["servers"] if s["name"].startswith("audiomonastry-")))' 2>/dev/null
+}
 t2() {
-  # --- DNS-Vertrag -------------------------------------------------------------
-  # Der Deep-Test schrieb A-Records fuer *.$DEPLOY_DOMAIN mit Scope-Guard ueber
-  # Cloudflare (cf-dns-ensure.py). Seit 2026-12-13 liegt audiomonastry.de auf
-  # Hetzner DNS; scripts/production/wire-dns.py setzt nur die festen
-  # Produktionsnamen. Ohne Subdomain-faehigen Hetzner-Pfad darf T2 nicht laufen
-  # (sonst wuerden Produktionsnamen beschrieben) -> fail-closed.
-  echo "ABBRUCH-KRITERIUM: Deep-Test-Subdomain-DNS ($DEPLOY_DOMAIN) ist noch nicht auf Hetzner DNS portiert (TODO.md). Phase T2 bricht ab."
-  return 1
+  # Scope-Guard vor allen Kosten; wire-dns.py --subdomain prueft dasselbe vor jedem Schreiben.
+  case "$DEPLOY_DOMAIN" in
+    "www.$DNS_DOMAIN"|"sfu.$DNS_DOMAIN"|"master.$DNS_DOMAIN"|"$DNS_DOMAIN") echo "ABBRUCH-KRITERIUM: $DEPLOY_DOMAIN ist ein Produktionsname."; return 1 ;;
+    "$SUBDOMAIN.audiomonastry.de") ;;
+    *) echo "ABBRUCH-KRITERIUM: $DEPLOY_DOMAIN ist nicht $SUBDOMAIN.audiomonastry.de."; return 1 ;;
+  esac
+  # Die Testflotte traegt dieselben Servernamen wie die Produktion: eine laufende
+  # Flotte wuerde uebernommen (AI_MODE=off) und am Ende vom Trap geloescht. Beim
+  # Retry gehoeren die Server zu diesem Lauf (.fleet-up).
+  local running
+  if [[ ! -f "$RUNROOT/.fleet-up" ]]; then
+    running="$(curl -s -m 20 -H "Authorization: Bearer $HCLOUD_TOKEN" 'https://api.hetzner.cloud/v1/servers?per_page=50' | fleet_servers)" \
+      || { echo "ABBRUCH-KRITERIUM: Serverliste nicht lesbar - T2 startet nicht blind."; return 1; }
+    [[ -z "$running" ]] || { echo "ABBRUCH-KRITERIUM: Es laeuft schon eine Flotte ($running). T2 fasst sie nicht an."; return 1; }
+  fi
 
   log "T2: Flotte hochfahren (bring-up-fleet.sh --yes, DEPLOY_DOMAIN=$DEPLOY_DOMAIN, Snapshots 2026-09-25)"
   log "    Entlastung im Autolauf: Smoke/Stress/SFU-Echtpfad macht T2-Tail selbst, Deep-Test macht T4."
@@ -650,7 +664,7 @@ t2() {
 import json, sys
 d = json.load(open(sys.argv[1]))
 ips = {s["name"]: (s.get("public_net") or {}).get("ipv4", {}).get("ip", "") for s in d.get("servers", [])}
-want = ["app", "sfu", "ai", "master", "edge"]
+want = ["app", "sfu", "media", "edge"]
 out = {}
 for role in want:
     hits = [ip for n, ip in ips.items() if n == f"audiomonastry-{role}-1"]
@@ -662,10 +676,9 @@ sys.exit(1 if missing else 0)
 PY
   APP_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['app'])")"
   SFU_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['sfu'])")"
-  AI_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['ai'])")"
-  MASTER_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['master'])")"
+  MEDIA_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['media'])")"
   EDGE_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['edge'])")"
-  export APP_IP SFU_IP AI_IP MASTER_IP EDGE_IP
+  export APP_IP SFU_IP MEDIA_IP EDGE_IP
 
   # Nachweis: der oeffentliche Smoke-Host muss in DNS existieren (der Smoke in
   # T2-Tail laeuft gegen https://$DEPLOY_DOMAIN). Ohne diesen Record lief T2
@@ -685,7 +698,7 @@ PY
   echo "  DNS-Aufloesung $DEPLOY_DOMAIN -> ${app_host_ip:-<keine>}"
 
   log "T2: app-.env auf dem Knoten: AI_MODE=off erzwingen, kein VAST_API_KEY"
-  for ip in "$APP_IP" "$SFU_IP" "$AI_IP" "$MASTER_IP" "$EDGE_IP"; do
+  for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
     log "  AI-OFF auf $ip sichern (env + ggf. recreate)"
     ssh_root "$ip" 'cd /opt/audiomonastry \
       && { grep -q "^AI_MODE=" .env && sed -i "s|^AI_MODE=.*|AI_MODE=off|" .env || printf "AI_MODE=off\n" >> .env; } \
@@ -700,7 +713,7 @@ PY
   # und lassen die Container neu starten, damit er aus dem env_file gelesen wird.
   if [[ -n "${STUDIO_ACCESS_TOKEN:-}" ]]; then
     log "T2: STUDIO_ACCESS_TOKEN auf den Knoten schreiben (fail-closed vermeiden)"
-    for ip in "$APP_IP" "$SFU_IP" "$AI_IP" "$MASTER_IP" "$EDGE_IP"; do
+    for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
       ssh_root "$ip" "cd /opt/audiomonastry && \
         grep -q '^STUDIO_ACCESS_TOKEN=' .env && sed -i 's|^STUDIO_ACCESS_TOKEN=.*|STUDIO_ACCESS_TOKEN=${STUDIO_ACCESS_TOKEN}|' .env || printf 'STUDIO_ACCESS_TOKEN=%s\n' '${STUDIO_ACCESS_TOKEN}' >> .env" \
       && echo "  $ip: STUDIO_ACCESS_TOKEN gesetzt" || echo "  $ip: STUDIO_ACCESS_TOKEN konnte nicht gesetzt werden"
@@ -719,7 +732,7 @@ PY
   # Die Produktions-DEFAULTS bleiben unveraendert; nur der Testknoten bekommt
   # grosszuegige Werte, damit der Lauf seine eigene Last tragen kann.
   log "T2: Rate-Limits fuer den Autolauf anheben (nur Testknoten; Defaults unveraendert)"
-  for ip in "$APP_IP" "$SFU_IP" "$AI_IP" "$MASTER_IP" "$EDGE_IP"; do
+  for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
     ssh_root "$ip" 'cd /opt/audiomonastry \
       && for kv in API_RATE_LIMIT_MAX=100000 HEALTH_RATE_LIMIT_MAX=100000 \
                     UPLOAD_CHUNK_RATE_LIMIT_MAX=100000 AI_AGENT_RATE_LIMIT_MAX=100000 \
@@ -739,9 +752,8 @@ PY
   local FLEET_PROJ
   FLEET_PROJ="$(bash -c 'source scripts/hetzner/fleet-names.sh 2>/dev/null; fleet_compose_project' 2>/dev/null || echo audiomonastry)"
   log "T2: Container neu erstellen, damit die geaenderten env-Werte greifen (Projekt: $FLEET_PROJ)"
-  ssh_root "$APP_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_PROJ docker compose -f docker-compose.hetzner.yml up -d audiomonastry 2>&1 | tail -2" || true
+  ssh_root "$APP_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_PROJ docker compose -f docker-compose.hetzner.yml up -d audiomonastry master-player 2>&1 | tail -2" || true
   ssh_root "$SFU_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_PROJ docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml -f docker-compose.turn.yml up -d audiomonastry 2>&1 | tail -2" || true
-  ssh_root "$MASTER_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_PROJ docker compose -f docker-compose.hetzner.yml up -d master-player 2>&1 | tail -2" || true
   # Beleg: die Werte sind IM Container angekommen (nicht nur in der Datei).
   for pair in "app:$APP_IP" "sfu:$SFU_IP"; do
     rolle="${pair%%:*}"; ip="${pair##*:}"
@@ -772,8 +784,7 @@ PY
 t3() {
   APP_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['app'])")"
   SFU_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['sfu'])")"
-  AI_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['ai'])")"
-  MASTER_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['master'])")"
+  MEDIA_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['media'])")"
   EDGE_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['edge'])")"
 
   log "T3: Prometheus-Targets auf edge-1 (127.0.0.1:9090)"
@@ -786,7 +797,7 @@ t3() {
 
   log "T3: Idle-Shutdown- + Backup-Timer aktiv (Kostenbremse, Plan T3-Pflicht)"
   local timers_ok=1
-  for ip in "$APP_IP" "$SFU_IP" "$AI_IP" "$MASTER_IP" "$EDGE_IP"; do
+  for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
     ssh_root "$ip" 'systemctl is-active audiomonastry-idle-shutdown.timer' || timers_ok=0
   done
   ssh_root "$APP_IP" 'systemctl is-active audiomonastry-backup.timer 2>/dev/null || systemctl list-timers --no-pager | grep -i backup' || { echo "Backup-Timer auf app-1 fehlt"; timers_ok=0; }
@@ -812,15 +823,15 @@ t3() {
   [[ $pbad = 0 ]] || { echo "Portcheck rot"; return 1; }
 
   log "T3: AI-OFF-Env-Nachweis auf ALLEN Knoten (AI_MODE=off, kein VAST_API_KEY)"
-  for ip in "$APP_IP" "$SFU_IP" "$AI_IP" "$MASTER_IP" "$EDGE_IP"; do
+  for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
     local out
     out="$(ssh_root "$ip" 'grep -c "^AI_MODE=off$" /opt/audiomonastry/.env; grep -c "^VAST_API_KEY=" /opt/audiomonastry/.env || true')"
     echo "  $ip: AI_MODE=off Zeilen: $(echo "$out" | sed -n 1p), VAST_API_KEY Zeilen: $(echo "$out" | sed -n 2p)"
     [[ "$(echo "$out" | sed -n 1p)" = "1" && "$(echo "$out" | sed -n 2p)" = "0" ]] || { echo "AI-OFF-Env verletzt auf $ip"; return 1; }
   done
 
-  log "T3: conntrack/ip route Vorab-Probe auf ai-1 (Basis für T4-Differenz)"
-  ssh_root "$AI_IP" 'ip route get 1.1.1.1; conntrack -C 2>/dev/null || cat /proc/sys/net/netfilter/nf_conntrack_count' \
+  log "T3: conntrack/ip route Vorab-Probe auf app-1 (Basis für T4-Differenz)"
+  ssh_root "$APP_IP" 'ip route get 1.1.1.1; conntrack -C 2>/dev/null || cat /proc/sys/net/netfilter/nf_conntrack_count' \
     | tee "$RUNROOT/t3-ai1-baseline.txt" || true
 }
 
@@ -831,17 +842,18 @@ t4() {
   local BASE_URL="https://$DEPLOY_DOMAIN"  # lokal lesbar, keine Zuweisung nach außen
   APP_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['app'])")"
   SFU_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['sfu'])")"
-  AI_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['ai'])")"
-  MASTER_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['master'])")"
+  MEDIA_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['media'])")"
   EDGE_IP="$(python3 -c "import json;print(json.load(open('$RUNROOT/node-ips.json'))['edge'])")"
 
-  log "T4: Netz-Probe auf ai-1 scharf schalten (tcpdump, Fallback: ss/conntrack-Sampler)"
-  if ssh_root "$AI_IP" 'command -v tcpdump >/dev/null && systemd-run --unit=deeptest-ai-probe --collect tcpdump -i any -n -U -w /tmp/deeptest-ai-probe.pcap not tcp port 22' 2>/dev/null; then
+  # app-1 ist der einzige Knoten, der GPU-Pods ansprechen koennte. Er traegt auch den
+  # ganzen Testverkehr, darum zaehlen nur von ihm ausgehende Verbindungsaufbauten.
+  log "T4: Netz-Probe auf app-1 scharf schalten (tcpdump, Fallback: ss/conntrack-Sampler)"
+  if ssh_root "$APP_IP" 'command -v tcpdump >/dev/null && systemd-run --unit=deeptest-ai-probe --collect tcpdump -i any -n -U -w /tmp/deeptest-ai-probe.pcap "tcp[tcpflags] & (tcp-syn|tcp-ack) == tcp-syn and src host '"$APP_IP"' and not dst port 22"' 2>/dev/null; then
     echo "tcpdump-Probe via systemd-run aktiv" | tee "$RUNROOT/t4-ai-probe-mode.txt"
     PROBE=pcap
   else
     ( for i in $(seq 1 60); do
-        ssh_root "$AI_IP" 'ss -tunap 2>/dev/null | grep -v ":22 " ; echo "---"' >> "$RUNROOT/t4-ai1-ss-samples.log" 2>/dev/null
+        ssh_root "$APP_IP" 'ss -tunap 2>/dev/null | grep -v ":22 " ; echo "---"' >> "$RUNROOT/t4-ai1-ss-samples.log" 2>/dev/null
         sleep 30
       done ) &
     SAMPLER_PID=$!
@@ -868,19 +880,19 @@ t4() {
 
   log "T4: AI-OFF-Netzprobe auswerten"
   if [[ "${PROBE:-ss}" = "pcap" ]]; then
-    ssh_root "$AI_IP" 'systemctl stop deeptest-ai-probe.service 2>/dev/null; tcpdump -nn -r /tmp/deeptest-ai-probe.pcap 2>/dev/null | awk "{print \$3, \$5}" | grep -oE "\>[0-9.]+\." | sort -u | head -40; echo "PCAP_LINES=$(tcpdump -nn -r /tmp/deeptest-ai-probe.pcap 2>/dev/null | wc -l)"' \
+    ssh_root "$APP_IP" 'systemctl stop deeptest-ai-probe.service 2>/dev/null; tcpdump -nn -r /tmp/deeptest-ai-probe.pcap 2>/dev/null | awk "{print \$3, \$5}" | grep -oE "\>[0-9.]+\." | sort -u | head -40; echo "PCAP_LINES=$(tcpdump -nn -r /tmp/deeptest-ai-probe.pcap 2>/dev/null | wc -l)"' \
       | tee "$RUNROOT/t4-ai1-remote-dsts.txt"
-    ssh_root "$AI_IP" 'rm -f /tmp/deeptest-ai-probe.pcap'
+    ssh_root "$APP_IP" 'rm -f /tmp/deeptest-ai-probe.pcap'
   else
     tail -40 "$RUNROOT/t4-ai1-ss-samples.log" || true
   fi
-  ssh_root "$AI_IP" 'ss -tunp 2>/dev/null | grep -v ":22 " | grep -vE "127.0.0.1|::1" | head -20; echo "conntrack_count=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)"' \
+  ssh_root "$APP_IP" 'ss -tunp 2>/dev/null | grep -v ":22 " | grep -vE "127.0.0.1|::1" | head -20; echo "conntrack_count=$(cat /proc/sys/net/netfilter/nf_conntrack_count 2>/dev/null)"' \
     | tee "$RUNROOT/t4-ai1-final-flows.txt" || true
 
   log "T4: Server-Exzerpte einsammeln (app/master/sfu/edge: docker-Logfehler + journal err + Targets + fleet-status)"
   {
     echo "=== $(date -u +%FT%TZ) Server-Exzerpte (45 min Fenster) ==="
-    for ip in "$APP_IP" "$MASTER_IP" "$SFU_IP" "$EDGE_IP" "$AI_IP"; do
+    for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
       echo; echo "---- $ip: docker errors (45m) ----"
       ssh_root "$ip" 'docker ps --format "{{.Names}}" | while read -r c; do echo "## $c"; docker logs --since 45m "$c" 2>&1 | grep -iE "\[error\]|fatal|unhandled|exception" | tail -15; done' 2>/dev/null || echo "(ssh/logs nicht lesbar)"
       echo; echo "---- $ip: journalctl -p err (letzte 30) ----"
@@ -939,9 +951,9 @@ t5() {
     echo
     echo "- **Git-Deploy-SHA:** $GIT_SHA"
     echo "- **Test-Subdomain:** $BASE_URL (Produktionsdomain audiomonastry.de unberührt)"
-    echo "- **Flotte:** 5 Knoten (app/sfu/ai/master/edge, cx23, Snapshots 2026-09-25) – nach dem Lauf via lifecycle.sh stop wieder gelöscht (Snapshots verbleiben)"
-    echo "- **AI-OFF-Nachweis:** AI_MODE=off auf allen 5 Knoten (T3-Env-Check), Negativ-Suite (tests/e2e/aiNegative.spec.ts): /api/ai/* mit Token → 503 AI_DISABLED, ohne Token → fail-closed; Netzprobe auf ai-1 während der Suite: $(cat "$RUNROOT/t4-ai-probe-mode.txt" 2>/dev/null || echo 'n/a') – Auswertung t4-ai1-*.txt, keine RunPod-Ziele"
-    echo "- **Kosten-Schätzung:** $(cat "$RUNROOT/t0-cost.txt" 2>/dev/null || echo "Fallback-Satz: 5×$COST_EUR_H_FALLBACK EUR/h") · tatsächlich abgerechnet: Stunden der 5 Knoten bis lifecycle stop"
+    echo "- **Flotte:** 4 Knoten (app/sfu/media/edge, Snapshots 2026-09-25) – nach dem Lauf via lifecycle.sh stop wieder gelöscht (Snapshots verbleiben)"
+    echo "- **AI-OFF-Nachweis:** AI_MODE=off auf allen 4 Knoten (T3-Env-Check), Negativ-Suite (tests/e2e/aiNegative.spec.ts): /api/ai/* mit Token → 503 AI_DISABLED, ohne Token → fail-closed; Netzprobe auf app-1 während der Suite: $(cat "$RUNROOT/t4-ai-probe-mode.txt" 2>/dev/null || echo 'n/a') – Auswertung t4-ai1-*.txt, keine RunPod-Ziele"
+    echo "- **Kosten-Schätzung:** $(cat "$RUNROOT/t0-cost.txt" 2>/dev/null || echo "Fallback-Satz: 4×$COST_EUR_H_FALLBACK EUR/h") · tatsächlich abgerechnet: Stunden der 4 Knoten bis lifecycle stop"
     echo "- **T1 lokal (Trockenlauf):** $t1s"
     echo "- **T4 Hetzner (JUnit):** $summary"
     echo "- **Artefakte:** Traces/Videos/Screenshots: test-results/e2e-hetzner/$TS/ · Logs+progress.json: $RUNROOT"

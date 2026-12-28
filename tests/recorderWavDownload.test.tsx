@@ -105,4 +105,22 @@ describe('recordMONK – WAV-Download', () => {
     expect(init?.method).toBe('POST');
     expect(parseWav(await (init?.body as Blob).arrayBuffer())?.format).toBe('pcm24');
   });
+
+  it('AM-10: vom Server abgelehnter Bounce (zu groß) lässt sich trotzdem als Datei sichern', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:local/3', revokeObjectURL: () => undefined });
+    const wav = await encodeWavFromChannels([new Float32Array([0, 0.1, -0.1])], 48000).arrayBuffer();
+    const fetchMock = vi.fn(async (_u: string, _i?: RequestInit) => new Response(wav, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    addSample.mockClear();
+    saveBlob.mockClear();
+    addSample.mockImplementationOnce((s) => { library.set(s.id, { ...s, uploadFailed: true } as never); });
+    render(<RecorderTerminal />);
+    fireEvent.click(screen.getByText('BOUNCE DURCH DIE KETTE'));
+    await waitFor(() => expect(addSample).toHaveBeenCalledTimes(1));
+    const btn = await screen.findByLabelText(/^Als WAV herunterladen/) as HTMLButtonElement;
+    await waitFor(() => expect(btn.disabled).toBe(false));
+    fireEvent.click(btn);
+    await waitFor(() => expect(saveBlob).toHaveBeenCalledTimes(1));
+    expect(fetchMock).toHaveBeenCalledWith('blob:local/3', { cache: 'no-store' });
+  });
 });

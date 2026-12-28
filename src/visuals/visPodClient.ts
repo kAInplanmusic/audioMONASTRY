@@ -48,7 +48,7 @@ export interface VisPodClient {
   status(): Promise<VisPodStatus | null>;
 
   /** V8: Trackwechsel (Künstler, Titel, Tonart) an den Pod – nur Daten; ohne aktiven Pod ein No-op. */
-  setTrack(track: { artist?: string; title?: string; key?: string } | null): Promise<void>;
+  setTrack(track: { artist?: string; title?: string; key?: string; logoSrc?: string } | null): Promise<void>;
   /** Aus der Render-Schleife aufrufen; sendet höchstens mit `featureHz`. */
   pushFeatures(features: AudioFeatures, extra?: { beatPhase?: number; barPhase?: number }): boolean;
   readonly active: boolean;

@@ -21,6 +21,10 @@ import { sessionCredits } from '../../visuals/bankCredits';
 import { CreditsPanel } from './CreditsPanel';
 import { TEXTZEILEN_TRIGGER } from '../../visuals/prompts';
 import { createVisPodClient, transportPhases } from '../../visuals/visPodClient';
+import { createTrackClock } from '../../visuals/trackClock';
+import { createEffectStage, type EffectStage } from '../../visuals/effectStage';
+import { brandLogo, brandLogoDataUrl, loadBrandLogo } from '../../visuals/brandLogo';
+import type { TrackType } from '../../types';
 
 interface VisualMonkOverlayProps {
   onClose: () => void;
@@ -86,23 +90,37 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   // Pod-Sitzung starten; nicht verdrahtet/nicht bereit = Browser-Renderer bleibt
   // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
   const podRef = useRef(createVisPodClient());
+  const trackClockRef = useRef(createTrackClock({
+    deck: (side) => {
+      const player = audioEngine.getDeckPlayer(side), st = player.getState();
+      return player.hasVoice() && st.playing ? { position: player.getPosition(), rate: st.rate } : null;
+    },
+    grid: (bus) => {
+      const g = audioEngine.getBeatGrid(bus as TrackType);
+      return g && g.sampleRate > 0 ? { bpm: g.bpm, firstBeatSec: g.firstBeatOffsetSamples / g.sampleRate } : null;
+    },
+  }));
   // V8.6: Text-/Logo-Textur (nur bei Inhaltswechsel neu gezeichnet).
   const textCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const textRevRef = useRef(-1);
   const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
+  const podModeRef = useRef(podMode);
+  useEffect(() => { podModeRef.current = podMode; }, [podMode]);
   // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine
   // Effekt-/Phasen-/Look-Bedienung im UI. Nur der Mixer-Halter startet den Pod.
   useEffect(() => {
     const pod = podRef.current;
     let alive = true;
-    void pod.status().then((st) => {
+    // Logo zuerst (kleine Datei, gecacht): der erste Titel soll es schon zeigen können.
+    const podTrack = (np: NonNullable<ReturnType<typeof getNowPlaying>>) => ({ artist: np.artist, title: np.title, key: np.key, logoSrc: brandLogoDataUrl() });
+    void loadBrandLogo().then(() => pod.status()).then((st) => {
       if (!alive || !st) return;
       if (!st.isHolder) return; // Fremdnutzer starten nichts (Server antwortet sonst 403).
       const np = getNowPlaying();
-      void pod.start({ presetId: presetRef.current, ...(np ? { track: { artist: np.artist, title: np.title, key: np.key } } : {}) }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+      void pod.start({ presetId: presetRef.current, ...(np ? { track: podTrack(np) } : {}) }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
     });
     // V8: Trackwechsel im Mixer → Pod (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
-    const unsubscribe = subscribeNowPlaying((np) => { void pod.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null); });
+    const unsubscribe = subscribeNowPlaying((np) => { void pod.setTrack(np ? podTrack(np) : null); });
     return () => { alive = false; unsubscribe(); void pod.stop(); };
   }, []);
 
@@ -223,36 +241,33 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    let disposed = false;
     // Canvas2D ist der Referenzpfad; im GL-Modus gibt es keinen 2D-Kontext.
     const ctx = rendererMode === 'canvas2d' ? canvas.getContext('2d') : null;
     if (rendererMode === 'gl') {
       const gl = createWebGLVisualRenderer(canvas);
       glRendererRef.current = gl;
       setRendererKind(gl ? gl.kind : 'canvas2d');
-      if (!gl) setRendererError('WebGL nicht verfügbar – Canvas2D bleibt aktiv.');
+      // Zurück auf den Referenzpfad: ohne ihn bliebe die Fläche schwarz.
+      if (!gl) { setRendererError('WebGL nicht verfügbar – Canvas2D bleibt aktiv.'); setRendererMode('canvas2d'); return; }
     } else if (rendererMode === 'gpu') {
       // WebGPU ist asynchron (Adapter + Geraet) und wird ehrlich gemeldet, wenn
       // es fehlt - der Canvas bleibt dann beim 2D-Pfad.
-      let cancelled = false;
+      setRendererKind('canvas2d');
       void createWebGpuVisualRenderer(canvas).then((gpu) => {
-        if (cancelled) { gpu?.dispose(); return; }
+        if (disposed) { gpu?.dispose(); return; }
+        if (!gpu) { setRendererError('WebGPU nicht verfügbar – Canvas2D bleibt aktiv.'); setRendererMode('canvas2d'); return; }
         gpuRendererRef.current = gpu;
-        setRendererKind(gpu ? 'webgpu' : 'canvas2d');
-        if (!gpu) setRendererError('WebGPU nicht verfügbar – WebGL/Canvas2D bleibt aktiv.');
-        if (gpu) ctx?.clearRect(0, 0, canvas.width, canvas.height);
+        setRendererKind('webgpu');
       });
-      return () => {
-        cancelled = true;
-        gpuRendererRef.current?.dispose();
-        gpuRendererRef.current = null;
-      };
     } else {
       glRendererRef.current = null;
       setRendererKind('canvas2d');
     }
-    if (!ctx && !glRendererRef.current) return;
+    if (!ctx && rendererMode === 'canvas2d') return;
+    // V8: Effektkette für Bilder/Clips im Referenzpfad; erst mit der ersten Szene angelegt.
+    let stage: EffectStage | null | undefined;
 
-    let disposed = false;
     textRevRef.current = -1;
     let lastTapAttempt = 0;
 
@@ -268,9 +283,9 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         if (analyser) {
           analyserRef.current = analyser;
           busRef.current = new VisualFeatureBus(analyser, undefined, () =>
-            // VISUAL-P1-002: Tempo aus dem V2-Transport (0 wenn gestoppt) –
+            // VISUAL-P1-002: Tempo an der Transportposition (0 wenn gestoppt) –
             // Energie kommt aus dem Analyser, BPM darf nicht still 0 bleiben.
-            audioEngine.getIsPlaying() ? audioEngine.getBpm() : 0,
+            audioEngine.getTransportPosition() ? audioEngine.getTransportTempoNow().bpm : 0,
           );
           setAudioLinked(true);
         }
@@ -283,7 +298,10 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         features = IDLE_AUDIO_FEATURES;
       }
       // V3: dieselben Analyser-Werte an den Pod (30 Hz, ohne Stau, nicht im Audio-Thread).
-      const phases = audioEngine.getIsPlaying() ? transportPhases(audioEngine.getTransportTempoNow()) : null;
+      // V4: beim Auflegen zählt der Titel auf dem führenden Deck, sonst der Projekt-Transport. Dieselbe Taktlage im Browser.
+      const phases = trackClockRef.current.phases(getNowPlaying())
+        ?? (audioEngine.getTransportPosition() ? transportPhases(audioEngine.getTransportTempoNow()) : null);
+      if (phases) features = { ...features, ...phases };
       podRef.current.pushFeatures(features, phases ?? undefined);
 
       // V8: Palette (Tonart/Cover) und Modulation vom automatischen Regisseur (Stand des letzten Show-Ticks).
@@ -368,7 +386,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
           tc.width = canvas.width;
           tc.height = canvas.height;
           const tctx = tc.getContext('2d');
-          if (tctx) { drawTextLayer(tctx, tc.width, tc.height, text, null, ap?.frame.palette[0] ?? [1, 1, 1]); gl.setOverlay(tc); }
+          if (tctx) { drawTextLayer(tctx, tc.width, tc.height, text, brandLogo(), ap?.frame.palette[0] ?? [1, 1, 1]); gl.setOverlay(tc); }
         }
         gl.render(preset, drawParams, animTimeS, scene, { overlayOpacity: text?.opacity ?? 0 });
         // MEDIA-2026-11-04-005: erst wenn die Szene dekodiert ist, gilt sie als gezeigt.
@@ -377,7 +395,17 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         renderFrame(ctx, cssW, cssH, preset, drawParams, stateRef.current, animDt, !reducedMotionRef.current);
         // Canvas2D: Szene per drawImage über die Visualisierung (Crossfade).
-        if (showApi.playing && showApi.draw(ctx, cssW, cssH)) markCurrentShown();
+        if (showApi.playing) {
+          // Mit Pod ist dies nur die Vorschau: dort rechnet die GPU des Pods, nicht dieses Gerät.
+          const effectsOn = !!ap && !reducedMotionRef.current && podModeRef.current !== 'pod';
+          const scene = effectsOn ? showApi.frame() : null;
+          if (scene?.current && stage === undefined) stage = createEffectStage();
+          const staged = scene?.current && ap ? stage?.render(scene, ap, features, now, canvas.width, canvas.height) : null;
+          if (staged) ctx.drawImage(staged, 0, 0, cssW, cssH);
+          const active = staged ? stage!.effects.join(' ') : '';
+          if (canvas.dataset.effects !== active) canvas.dataset.effects = active;
+          if (staged || showApi.draw(ctx, cssW, cssH)) markCurrentShown();
+        }
         // V8.6: Text-/Logo-Ebene als letztes Bild (Deckkraft vom Regisseur, kein Blinken).
         const text2d = ap?.frame.text;
         if (text2d && text2d.opacity > 0.002) {
@@ -389,7 +417,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
             tc.width = cssW;
             tc.height = cssH;
             const tctx = tc.getContext('2d');
-            if (tctx) drawTextLayer(tctx, cssW, cssH, text2d, null, ap?.frame.palette[0] ?? [1, 1, 1]);
+            if (tctx) drawTextLayer(tctx, cssW, cssH, text2d, brandLogo(), ap?.frame.palette[0] ?? [1, 1, 1]);
           }
           ctx.drawImage(tc, 0, 0, cssW, cssH);
           ctx.restore();
@@ -404,10 +432,11 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       disposed = true;
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
-      if (glRendererRef.current) {
-        glRendererRef.current.dispose();
-        glRendererRef.current = null;
-      }
+      stage?.dispose();
+      glRendererRef.current?.dispose();
+      glRendererRef.current = null;
+      gpuRendererRef.current?.dispose();
+      gpuRendererRef.current = null;
       if (analyserRef.current) {
         try { audioEngine.disconnectVisualAnalyser(analyserRef.current); } catch { /* ignore */ }
         analyserRef.current = null;

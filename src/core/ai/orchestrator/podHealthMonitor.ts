@@ -23,6 +23,7 @@
  */
 import { aiLogger } from './aiLogger';
 import { fleetMode, podBaseUrl, podToken, POD_ROLE_IDS, type PodRoleId } from './podRouting';
+import { samplePodVram } from './podUsage';
 
 export interface PodHealthDeps {
   fetchImpl?: typeof fetch;
@@ -33,6 +34,8 @@ export interface PodHealthDeps {
   expectedModels?: (pod: PodRoleId) => readonly string[] | null;
   /** Ersatz anfordern (einmal je Ausfall). Mietet nicht selbst. */
   requestReplacement?: (pod: PodRoleId, info: { reason: string; failures: number }) => void | Promise<void>;
+  /** Abruf-Rolle, die im Leerlauf gestoppt ist oder gerade startet (TODO 4.1): kein Ausfall, kein Ersatz. */
+  standbyExpected?: (pod: PodRoleId) => boolean;
 }
 
 interface PodHealthEntry {
@@ -42,6 +45,8 @@ interface PodHealthEntry {
   lastOkAt: number | null;
   lastError: string | null;
   removedAt: number | null;
+  /** Herausgenommen, weil im Leerlauf gestoppt: startet mit dem nächsten Auftrag. */
+  standby: boolean;
   /** Offene Anforderung des laufenden Ausfalls (der Lifecycle-Worker mietet darauf nach). */
   replacementRequestedAt: number | null;
   /** Letzte Anforderung überhaupt; überlebt die Erholung und trägt die Abkühlzeit. */
@@ -51,7 +56,8 @@ interface PodHealthEntry {
 const REPLACEMENT_COOLDOWN_MS = 60 * 60_000;
 
 const entries = new Map<PodRoleId, PodHealthEntry>();
-let hooks: Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels'> = {};
+type PodHealthHooks = Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels' | 'standbyExpected'>;
+let hooks: PodHealthHooks = {};
 
 function env(name: string): string {
   if (typeof process === 'undefined' || !process.env) return '';
@@ -61,7 +67,7 @@ function env(name: string): string {
 function entry(pod: PodRoleId): PodHealthEntry {
   let e = entries.get(pod);
   if (!e) {
-    e = { inRotation: true, consecutiveFailures: 0, lastCheckAt: null, lastOkAt: null, lastError: null, removedAt: null, replacementRequestedAt: null, lastReplacementAt: null };
+    e = { inRotation: true, consecutiveFailures: 0, lastCheckAt: null, lastOkAt: null, lastError: null, removedAt: null, standby: false, replacementRequestedAt: null, lastReplacementAt: null };
     entries.set(pod, e);
   }
   return e;
@@ -86,7 +92,7 @@ export function isPodInRotation(pod: PodRoleId): boolean {
   return entries.get(pod)?.inRotation ?? true;
 }
 
-export function setPodHealthHooks(next: Pick<PodHealthDeps, 'requestReplacement' | 'expectedModels'>): void {
+export function setPodHealthHooks(next: PodHealthHooks): void {
   hooks = { ...next };
 }
 
@@ -123,7 +129,7 @@ export interface PodHealthTickReport {
 }
 
 function readmit(pod: PodRoleId, e: PodHealthEntry): void {
-  Object.assign(e, { inRotation: true, removedAt: null, replacementRequestedAt: null });
+  Object.assign(e, { inRotation: true, removedAt: null, standby: false, replacementRequestedAt: null });
   aiLogger.info('pod health: role readmitted after /ready + /models', { pod });
 }
 
@@ -172,8 +178,9 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
       report.removed.push(pod);
       aiLogger.warn('pod health: role removed from router', { pod, failures: e.consecutiveFailures, error: result.error });
     }
+    e.standby = !e.inRotation && Boolean((deps.standbyExpected ?? hooks.standbyExpected)?.(pod));
     const cooling = e.lastReplacementAt !== null && e.lastCheckAt - e.lastReplacementAt < REPLACEMENT_COOLDOWN_MS;
-    if (!e.inRotation && e.replacementRequestedAt === null && !cooling) {
+    if (!e.inRotation && !e.standby && e.replacementRequestedAt === null && !cooling) {
       e.replacementRequestedAt = e.lastReplacementAt = e.lastCheckAt;
       report.replacementRequested.push(pod);
       const request = deps.requestReplacement ?? hooks.requestReplacement;
@@ -187,6 +194,14 @@ export async function runPodHealthTick(deps: PodHealthDeps = {}): Promise<PodHea
   return report;
 }
 
+/** VRAM der zuletzt gesunden Rollen lesen (TODO 4.5) – nach dem Health-Check, nie Teil seines Ergebnisses. */
+export async function sampleHealthyPods(report: PodHealthTickReport, deps: PodHealthDeps = {}): Promise<void> {
+  const token = (deps.token ?? podToken)();
+  await Promise.all(report.checked
+    .filter((pod) => entries.get(pod)?.inRotation && entries.get(pod)?.lastError === null)
+    .map((pod) => samplePodVram(pod, (deps.baseUrl ?? podBaseUrl)(pod), token, deps.fetchImpl, deps.now)));
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 let recoveryTimer: ReturnType<typeof setInterval> | null = null;
@@ -198,7 +213,7 @@ export function startPodHealthMonitor(deps: PodHealthDeps = {}): () => void {
   timer = setInterval(() => {
     if (running) return;
     running = true;
-    void runPodHealthTick(deps).finally(() => { running = false; });
+    void runPodHealthTick(deps).then((report) => sampleHealthyPods(report, deps)).finally(() => { running = false; });
   }, podHealthIntervalMs());
   (timer as { unref?: () => void }).unref?.();
   let recovering = false;

@@ -69,8 +69,37 @@ export interface CaptureExpressionEvent {
   value: number;
 }
 
+/** TODO J5: vom Sequencer-Muster gespielter Step (eigener Ring, nur SMF-Export). */
+export interface CaptureSequenceEvent {
+  /** AudioContext-Zeit in Sekunden. */
+  time: number;
+  kind: 'sequence';
+  track: TrackType;
+  /** MIDI-Note; `-1` = Sample ohne Tonhöhe. */
+  note: number;
+  velocity: number;
+  /** Schlagzeugstimme (GM-Note, Kanal 10). */
+  drum: boolean;
+}
+
 /** Alles, was der SMF-Export aus dem Log lesen kann. */
-export type CaptureMidiEvent = CaptureEvent | CaptureExpressionEvent;
+export type CaptureMidiEvent = CaptureEvent | CaptureExpressionEvent | CaptureSequenceEvent;
+
+/** GM-Noten der Schlagzeugstimmen: Bassdrum, geschlossene Hi-Hat, Handclap. */
+const GM_DRUM: Readonly<Record<string, number>> = { kick: 36, hat: 42, clap: 39 };
+/** Anschlag der Muster-Steps im Worklet (`DEFAULT_STEP_VELOCITY`). */
+const SEQUENCE_VELOCITY = 0.8;
+const SEQUENCE_CHANNELS = 8;
+
+/**
+ * TODO J5: Klangquelle eines Muster-Kanals → Notencode: `-1` = Sample ohne
+ * Tonhöhe, < -1 = GM-Schlagzeugnote (negiert), sonst MIDI-Note der Stimme.
+ */
+export function sequenceNoteCode(source: { freq: number; voice?: string } | null): number {
+  if (!source) return CAPTURE_NO_NOTE;
+  const drum = source.voice ? GM_DRUM[source.voice] : undefined;
+  return drum === undefined ? freqToMidi(source.freq) : -drum;
+}
 
 const CAPTURE_LOG_CAPACITY = 4096;
 /** Standard-Fenster für den Pattern-Vorschlag. */
@@ -105,6 +134,10 @@ export class EventCaptureLog {
   private readonly expr: CaptureExpressionEvent[];
   private exprHead = 0;
   private exprCount = 0;
+  /** TODO J5: ein Slot je Step mit allen ausgelösten Kanälen (vorallokiert). */
+  private readonly seq: { time: number; latency: number; mask: number; notes: Int16Array }[];
+  private seqHead = 0;
+  private seqCount = 0;
 
   constructor(readonly capacity = CAPTURE_LOG_CAPACITY) {
     const cap = Math.max(1, Math.floor(capacity));
@@ -114,6 +147,42 @@ export class EventCaptureLog {
     }
     this.expr = new Array<CaptureExpressionEvent>(cap);
     for (let i = 0; i < cap; i++) this.expr[i] = { time: 0, kind: 'note-off', track: 'channel1', note: CAPTURE_NO_NOTE, value: 0 };
+    this.seq = Array.from({ length: cap }, () => ({ time: 0, latency: 0, mask: 0, notes: new Int16Array(SEQUENCE_CHANNELS) }));
+  }
+
+  /**
+   * TODO J5: gespielter Sequencer-Step (Meldung des Audio-Threads). `time` =
+   * hörbare Zeit am Main, `latency` = darin enthaltene Main-Latenz, `mask` =
+   * ausgelöste Kanäle (Bit 0 = channel1), `noteOf` = Notencode je Kanal.
+   * Berührt Hauptring, Quantisierung und Relay nicht; keine Allokation.
+   */
+  recordSequence(time: number, latency: number, mask: number, noteOf: (index: number) => number): void {
+    if (!Number.isFinite(time) || !mask) return;
+    const slot = this.seq[this.seqHead];
+    slot.time = time;
+    slot.latency = Number.isFinite(latency) ? latency : 0;
+    slot.mask = mask;
+    for (let c = 0; c < SEQUENCE_CHANNELS; c++) if (mask & (1 << c)) slot.notes[c] = noteOf(c);
+    this.seqHead = (this.seqHead + 1) % this.seq.length;
+    if (this.seqCount < this.seq.length) this.seqCount++;
+  }
+
+  /** Sequencer-Steps im Fenster; `stems` = Zeit vor der Main-Latenz (Kopie; Allokation nur hier). */
+  sequenceBetween(fromSec: number, toSec: number, stems = false): CaptureSequenceEvent[] {
+    const out: CaptureSequenceEvent[] = [];
+    const cap = this.seq.length;
+    const oldest = (this.seqHead - this.seqCount + cap) % cap;
+    for (let i = 0; i < this.seqCount; i++) {
+      const s = this.seq[(oldest + i) % cap];
+      const time = stems ? s.time - s.latency : s.time;
+      if (!(time >= fromSec && time <= toSec)) continue;
+      for (let c = 0; c < SEQUENCE_CHANNELS; c++) {
+        if (!(s.mask & (1 << c))) continue;
+        const code = s.notes[c];
+        out.push({ time, kind: 'sequence', track: `channel${c + 1}` as TrackType, note: code < -1 ? -code : code, velocity: SEQUENCE_VELOCITY, drum: code < 0 });
+      }
+    }
+    return out;
   }
 
   /** Anzahl der gehaltenen Note-Off/CC/Pitchbend-Ereignisse (≤ Kapazität). */
@@ -169,11 +238,37 @@ export class EventCaptureLog {
     return out;
   }
 
-  /** Hauptring + Ausdrucks-Ring im Fenster, chronologisch (nur für SMF-Export). */
-  midiEventsBetween(fromSec: number, toSec: number): CaptureMidiEvent[] {
-    const out: CaptureMidiEvent[] = [...this.eventsBetween(fromSec, toSec), ...this.expressionBetween(fromSec, toSec)];
+  /** Hauptring, Ausdrucks-Ring und Sequencer-Steps im Fenster, chronologisch (nur für SMF-Export). */
+  midiEventsBetween(fromSec: number, toSec: number, stems = false): CaptureMidiEvent[] {
+    const out: CaptureMidiEvent[] = [...this.eventsBetween(fromSec, toSec), ...this.expressionBetween(fromSec, toSec), ...this.sequenceBetween(fromSec, toSec, stems)];
     out.sort((a, b) => a.time - b.time);
+    // Pitchbend-Bereich (RPN 0), der vor dem Fenster gestellt wurde, an den Anfang.
+    for (const track of new Set(out.filter((e) => e.kind === 'pitchbend').map((e) => e.track))) {
+      const range = this.bendRangeBefore(track, fromSec);
+      if (!range) continue;
+      const cc = (note: number, value: number): CaptureExpressionEvent => ({ time: fromSec, kind: 'cc', track, note, value });
+      out.unshift(cc(101, 0), cc(100, 0), cc(6, range[0]), cc(38, range[1]), cc(101, 127), cc(100, 127));
+    }
     return out;
+  }
+
+  /** Letzter RPN-0-Wert [Halbtöne, Cent] der Spur vor `sec` (null = nie gestellt bzw. nicht mehr im Ring). */
+  private bendRangeBefore(track: TrackType, sec: number): [number, number] | null {
+    let msb = 127;
+    let lsb = 127;
+    let range: [number, number] | null = null;
+    const cap = this.expr.length;
+    const oldest = (this.exprHead - this.exprCount + cap) % cap;
+    for (let i = 0; i < this.exprCount; i++) {
+      const e = this.expr[(oldest + i) % cap];
+      if (e.kind !== 'cc' || e.track !== track || e.time >= sec) continue;
+      if (e.note === 101) msb = e.value;
+      else if (e.note === 100) lsb = e.value;
+      else if (e.note === 99 || e.note === 98) msb = lsb = 127;
+      else if (msb === 0 && lsb === 0 && e.note === 6) range = [e.value, 0];
+      else if (msb === 0 && lsb === 0 && e.note === 38 && range) range = [range[0], e.value];
+    }
+    return range;
   }
 
   /** Anzahl der aktuell gehaltenen Events (≤ Kapazität). */
@@ -231,6 +326,8 @@ export class EventCaptureLog {
     this.count = 0;
     this.exprHead = 0;
     this.exprCount = 0;
+    this.seqHead = 0;
+    this.seqCount = 0;
   }
 
   /**

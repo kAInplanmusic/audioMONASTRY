@@ -23,6 +23,13 @@ describe('MappingEngine: ruleMatches', () => {
     expect(ruleMatches(rule, ev({ sourceProtocol: 'hid' }))).toBe(false);
   });
 
+  it('unterscheidet Note und CC gleicher Nummer; ältere Regeln ohne Art gelten weiter für beide', () => {
+    expect(ruleMatches({ ...rule, message: 'cc' }, ev())).toBe(true);
+    expect(ruleMatches({ ...rule, message: 'cc' }, ev({ messageType: 'noteOn' }))).toBe(false);
+    expect(ruleMatches({ ...rule, message: 'note' }, ev({ messageType: 'noteOff' }))).toBe(true);
+    expect(ruleMatches(rule, ev({ messageType: 'noteOn' }))).toBe(true);
+  });
+
   it('filtert nach Gerät und Kanal, wenn gesetzt', () => {
     expect(ruleMatches({ ...rule, sourceDevice: 'dev-1' }, ev())).toBe(true);
     expect(ruleMatches({ ...rule, sourceDevice: 'dev-2' }, ev())).toBe(false);

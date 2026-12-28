@@ -110,6 +110,8 @@ class WebMIDIAdapter implements IHardwareAdapter {
       this.midiHandlers.set(port.id, handler);
       try {
         port.addEventListener?.('midimessage', handler as EventListener);
+        // Nur `onmidimessage` öffnet den Anschluss von selbst.
+        void port.open?.()?.catch(() => { /* Gerät belegt oder getrennt */ });
       } catch {
         // Fallback für sehr alte Implementierungen.
         port.onmidimessage = handler;

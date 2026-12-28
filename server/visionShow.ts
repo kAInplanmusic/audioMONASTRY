@@ -19,6 +19,7 @@
  *   zurückgegeben (kein Qualitätsverlust, keine Wartezeit).
  */
 
+import { fetchOutboundBuffer, OutboundUrlError } from '../src/core/ai/outboundUrl.ts';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -206,7 +207,7 @@ const ARTIFACT_PATH_PREFIX = '/api/ai/vision/artifact/';
 export async function loadMergeSource(
   entry: { url?: string; dataUri?: string; label?: string },
   index: number,
-  deps: { fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  deps: { fetchImpl?: typeof fetch; timeoutMs?: number; allowedHosts?: readonly string[] } = {},
 ): Promise<MergeSource> {
   const name = (entry.label || `clip-${index + 1}.mp4`).slice(0, 80);
   if (entry.dataUri) {
@@ -226,20 +227,21 @@ export async function loadMergeSource(
   }
 
   if (!/^https?:\/\//i.test(url)) throw new MergeError('BAD_SOURCE', `Clip ${index + 1}: nur http(s) oder dataUri erlaubt`);
-  const doFetch = deps.fetchImpl ?? fetch;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 30_000);
+  // Die Adresse kommt vom Client: nie interne Ziele, auch nicht über eine Weiterleitung.
   try {
-    const resp = await doFetch(url, { signal: controller.signal });
-    if (!resp.ok) throw new MergeError('FETCH_FAILED', `Clip ${index + 1}: HTTP ${resp.status}`);
-    const buf = Buffer.from(await resp.arrayBuffer());
-    if (buf.length === 0) throw new MergeError('BAD_SOURCE', `Clip ${index + 1}: leer`);
-    if (buf.length > MAX_MERGE_CLIP_BYTES) throw new MergeError('TOO_LARGE', `Clip ${index + 1}: groesser als 12 MB`);
-    return { name, bytes: buf };
+    const bytes = await fetchOutboundBuffer(url, {
+      baseUrl: url,
+      maxBytes: MAX_MERGE_CLIP_BYTES,
+      timeoutMs: deps.timeoutMs ?? 30_000,
+      ...(deps.fetchImpl ? { fetchImpl: deps.fetchImpl } : {}),
+      ...(deps.allowedHosts ? { allowedHosts: deps.allowedHosts.length > 0 ? deps.allowedHosts : ['none.invalid'] } : {}),
+    });
+    if (bytes.length === 0) throw new MergeError('BAD_SOURCE', `Clip ${index + 1}: leer`);
+    return { name, bytes };
   } catch (e) {
     if (e instanceof MergeError) throw e;
-    throw new MergeError('FETCH_FAILED', `Clip ${index + 1} nicht ladbar: ${String((e as Error).message).slice(0, 120)}`);
-  } finally {
-    clearTimeout(timer);
+    const code = e instanceof OutboundUrlError ? e.code : 'FETCH_FAILED';
+    if (code === 'TOO_LARGE') throw new MergeError('TOO_LARGE', `Clip ${index + 1}: groesser als 12 MB`);
+    throw new MergeError(code === 'FETCH_FAILED' || code === 'UPSTREAM_HTTP' ? 'FETCH_FAILED' : 'BAD_SOURCE', `Clip ${index + 1} nicht ladbar: ${code}`);
   }
 }

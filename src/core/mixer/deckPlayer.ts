@@ -160,10 +160,24 @@ export class DeckPlayer {
     this.notifyPositionChange();
   }
 
-  /** Aktive Loop als Stimmen-Bereich oder `null`. */
-  private activeLoop(): DeckVoiceLoop | null {
+  /** Eingeschaltete Loop oder `null`. */
+  private enabledLoop(): DeckVoiceLoop | null {
     const loop = this.state.currentLoop;
     return loop?.enabled && loop.end > loop.start ? { start: loop.start, end: loop.end } : null;
+  }
+
+  /**
+   * Loop, in dem die Stimme gerade läuft, oder `null`. Ein mit Slip gehaltener
+   * Hot Cue setzt die Loop aus, sonst klänge statt des Cues eine Stelle im Loop.
+   */
+  private activeLoop(): DeckVoiceLoop | null {
+    return this.slipHolds & SLIP_HOTCUE ? null : this.enabledLoop();
+  }
+
+  /** Stelle ab dem Loop-Ende in den Loop zurückgewickelt (wie die Stimme); davor unverändert. */
+  private static wrapInLoop(position: number, loop: DeckVoiceLoop | null): number {
+    if (!loop || position < loop.end) return position;
+    return loop.start + ((position - loop.start) % (loop.end - loop.start));
   }
 
   /** Startet die Stimme ab `offset`; bei Ablehnung bleibt das Deck gestoppt. */
@@ -184,13 +198,8 @@ export class DeckPlayer {
   /** Aktuelle Position aus dem Anker (inklusive Loop-Umlauf). */
   private computePosition(): number {
     if (!this.voice || !this.state.playing) return this.state.position;
-    let pos = this.anchorPosition + (this.voice.now() - this.anchorTime) * this.state.rate;
-    const loop = this.state.currentLoop;
-    if (loop?.enabled && loop.end > loop.start && pos >= loop.end) {
-      const len = loop.end - loop.start;
-      pos = loop.start + ((pos - loop.start) % len);
-    }
-    return Math.min(this.state.duration, pos);
+    const pos = this.anchorPosition + (this.voice.now() - this.anchorTime) * this.state.rate;
+    return Math.min(this.state.duration, DeckPlayer.wrapInLoop(pos, this.activeLoop()));
   }
 
   /**
@@ -205,7 +214,7 @@ export class DeckPlayer {
   /** Überträgt die aktive Loop auf die laufende Stimme (sample-genau im Worklet). */
   private applyLoop(): void {
     // G3: Loop an → Schatten starten; Loop aus → am Schatten weiterspielen.
-    if (this.activeLoop()) this.beginSlip(SLIP_LOOP);
+    if (this.enabledLoop()) this.beginSlip(SLIP_LOOP);
     else if (this.slipHolds & SLIP_LOOP) {
       this.endSlip(SLIP_LOOP);
       if (this.slipHolds === 0) return; // endSlip hat die Stimme schon ohne Loop neu gestartet
@@ -459,13 +468,19 @@ export class DeckPlayer {
     if (!this.state.buffer) return;
     const beatDuration = 60 / bpm;
     if (!(bpm > 0)) return;
-    this.seek(this.currentPosition() + beats * beatDuration);
+    // Über das Loop-Ende hinaus zählt der Sprung im Loop weiter. Vor `seek` wickeln:
+    // dessen Grenze am Titelende würde den Rest des Sprungs sonst abschneiden.
+    this.seek(DeckPlayer.wrapInLoop(this.currentPosition() + beats * beatDuration, this.activeLoop()));
   }
 
   /** Slip-Mode umschalten. Ausschalten verwirft einen laufenden Schatten. */
   setSlipMode(enabled: boolean): void {
     this.state.slipMode = enabled === true;
-    if (!this.state.slipMode) this.slipHolds = 0;
+    if (this.state.slipMode || this.slipHolds === 0) return;
+    this.holdPosition();
+    const loopPaused = (this.slipHolds & SLIP_HOTCUE) !== 0;
+    this.slipHolds = 0;
+    if (loopPaused && this.state.playing) this.voice?.setLoop(this.activeLoop());
   }
 
   /** Schattenposition (Slip), `null` ohne laufende Slip-Aktion. */
@@ -494,13 +509,17 @@ export class DeckPlayer {
     this.slipHolds |= reason;
   }
 
-  /** Beendet eine Slip-Aktion; die letzte springt an die Schattenposition. */
+  /**
+   * Beendet eine Slip-Aktion und springt an die Schattenposition, sobald nichts
+   * mehr gehalten wird. Läuft dabei noch eine Slip-Loop, geht es im Loop an der
+   * Stelle weiter, an der er ohne die Aktion stünde; der Schatten läuft weiter.
+   */
   private endSlip(reason: number): void {
     if (!(this.slipHolds & reason)) return;
     const target = this.getSlipPosition();
     this.slipHolds &= ~reason;
-    if (this.slipHolds !== 0 || target === null) return;
-    this.seek(target);
+    if ((this.slipHolds & ~SLIP_LOOP) !== 0 || target === null) return;
+    this.seek(DeckPlayer.wrapInLoop(target, this.activeLoop()));
   }
 
   /** Hot Cue halten (Slip): springt an `position`, der Schatten läuft weiter. */

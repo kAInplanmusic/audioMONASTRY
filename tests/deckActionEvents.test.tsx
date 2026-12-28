@@ -95,6 +95,18 @@ describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
     expect(set).not.toHaveBeenCalled();
   });
 
+  it('Hot Cue ohne Slip: außerhalb des laufenden Loops endet der Loop, innerhalb läuft er weiter', () => {
+    const loop = { start: 4, end: 6, on: true };
+    const set = setup(false, false, { loop, cues: [5, 8, -1, -1, -1, -1, -1, -1] });
+    act(() => { applyMappedParameter('deck.L.hotCue', 0.05); }); // A im Loop
+    expect(engine.deckSeek).toHaveBeenLastCalledWith('L', 5);
+    expect(set).not.toHaveBeenCalled();
+    act(() => { applyMappedParameter('deck.L.hotCue', 0); applyMappedParameter('deck.L.hotCue', 0.2); }); // B dahinter
+    expect(deck.restoreLoop).toHaveBeenLastCalledWith({ start: 4, end: 6, enabled: false });
+    expect(set).toHaveBeenCalledWith({ loop: { ...loop, on: false } });
+    expect(engine.deckSeek).toHaveBeenLastCalledWith('L', 8);
+  });
+
   it('E4/G3: MIDI Jog-Touch scratcht nur im Scratch-Modus, Jog setzt die Rate', () => {
     setup(false, false, { scratch: true });
     act(() => { applyMappedParameter('deck.L.jogTouch', 1); applyMappedParameter('deck.L.jog', 0.75); });

@@ -72,6 +72,7 @@ import { webRTCManager } from './utils/WebRTCManager';
 import { storageGetJson, storageSetJson } from './utils/storage';
 import { MetronomeControl } from './components/am/MetronomeControl';
 import { useShortcuts, ShortcutOverlay, ShortcutNotice } from './hooks/useShortcuts';
+import { useControlMappings } from './hooks/useMappingApply';
 
 /** Main-Visual an/aus – gilt für die ganze Session (Studio-Speicher am Server). */
 const VISUALS_KEY = 'am.visuals.on';
@@ -115,6 +116,7 @@ export default function App() {
 function AppComponent() {
   const { startAudio } = useAudio();
   const shortcuts = useShortcuts();
+  useControlMappings();
   const spatialMonitorPositions=useSyncExternalStore(subscribeSpatialMonitor,getSpatialMonitorSnapshot);
   const spatialRoom=useSyncExternalStore(subscribeSpatialRoom,getSpatialRoomSnapshot);
   const { moduleStates, setModuleState } = useModuleState();

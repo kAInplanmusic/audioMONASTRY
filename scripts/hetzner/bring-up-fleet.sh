@@ -49,6 +49,15 @@ if [[ -f .env.deploy ]]; then set -a; . ./.env.deploy; set +a; fi
 SSH_KEY="${DEPLOY_SSH_KEY:-$HOME/.ssh/id_ed25519}"
 DOMAIN="${DEPLOY_DOMAIN:-audiomonastry.de}"
 APP_URL="https://$DOMAIN"
+# Testflotte (<sub>.audiomonastry.de): DNS, SFU-Host und SFU-Test bleiben in der Subdomain.
+# Leer = Produktion; jede andere Domain liegt nicht in unserer Zone und bekommt keine Records.
+dns_subdomain() {
+  case "$1" in
+    audiomonastry.de) ;;
+    *.audiomonastry.de) echo "${1%.audiomonastry.de}" ;;
+    *) return 1 ;;
+  esac
+}
 
 # PERF-P1-005 (2026-09-21): der Image-Weg des App-Deploys (Schritt 5).
 # Gemessen: die Leitung Betreiber-Rechner -> Knoten macht ~1 MB/s hoch. Der
@@ -475,9 +484,19 @@ ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOS
 # Laufzeit (wire-rtc.sh -> lib/rtc-fleet.sh).
 step "7/9 RTC-Verdrahtung (ENABLE_SFU + SFU_ANNOUNCED_IP + TURN/coturn)"
 # DNS (Hetzner DNS, Zone audiomonastry.de) auf die neuen Knoten setzen (F6)
-HETZNER_PRODUCTION_TOKEN="${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" \
-  python3 scripts/production/wire-dns.py --apply \
-  || echo "  ⚠ DNS-Aktualisierung fehlgeschlagen (pruefen!)"
+if TEST_SUBDOMAIN="$(dns_subdomain "$DOMAIN")"; then
+  HETZNER_PRODUCTION_TOKEN="${HETZNER_PRODUCTION_TOKEN:-${HCLOUD_TOKEN:-}}" \
+    python3 scripts/production/wire-dns.py --apply ${TEST_SUBDOMAIN:+--subdomain "$TEST_SUBDOMAIN"} \
+    || echo "  ⚠ DNS-Aktualisierung fehlgeschlagen (pruefen!)"
+else
+  echo "  ⚠ $DOMAIN liegt nicht in der Zone audiomonastry.de - DNS bleibt unveraendert"
+fi
+# In der Testflotte gehoert auch die SFU-Adresse zur Subdomain (Caddyfile.sfu, wire-rtc.sh).
+SFU_ENV=""
+if [[ -n "$TEST_SUBDOMAIN" ]]; then
+  SFU_ENV="SFU_PUBLIC_URL=https://sfu.$DOMAIN "
+  ssh_host "$SFU_IP" "cd /opt/audiomonastry && sed -i '/^SFU_HOST=/d' .env && echo SFU_HOST=sfu.$DOMAIN >> .env"
+fi
 TURN_SECRET="${TURN_STATIC_AUTH_SECRET:-}"
 if [[ -z "$TURN_SECRET" ]]; then
   TURN_SECRET="$(openssl rand -hex 32)"
@@ -496,14 +515,14 @@ ssh_host_stdin() {
 
 echo "  sfu-1: ENABLE_SFU=1 + SFU_ANNOUNCED_IP (oeffentliche IP zur Laufzeit) + coturn …"
 printf '%s\n' "$TURN_SECRET" | ssh_host_stdin "$SFU_IP" \
-  "cd /opt/audiomonastry && bash scripts/hetzner/wire-rtc.sh sfu --secret-stdin" \
+  "cd /opt/audiomonastry && ${SFU_ENV}bash scripts/hetzner/wire-rtc.sh sfu --secret-stdin" \
   || echo "  ⚠ RTC-Verdrahtung auf sfu-1 fehlgeschlagen (pruefen!)"
 ssh_host "$SFU_IP" "cd /opt/audiomonastry && docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml -f docker-compose.turn.yml up -d caddy audiomonastry coturn" \
   || echo "  ⚠ Compose-Start (inkl. coturn) auf sfu-1 fehlgeschlagen (pruefen!)"
 
 echo "  app-1: SFU-Adresse + TURN_URLS in die .env, App neu hochfahren …"
 printf '%s\n' "$TURN_SECRET" | ssh_host_stdin "$APP_IP" \
-  "cd /opt/audiomonastry && SFU_PUBLIC_IP=$SFU_IP bash scripts/hetzner/wire-rtc.sh app --secret-stdin" \
+  "cd /opt/audiomonastry && ${SFU_ENV}SFU_PUBLIC_IP=$SFU_IP bash scripts/hetzner/wire-rtc.sh app --secret-stdin" \
   || echo "  ⚠ RTC-Verdrahtung auf app-1 fehlgeschlagen (pruefen!)"
 # INFRA-HETZNER-017: caddy MUSS mit in die Service-Liste. Stand hier nur
 # 'audiomonastry', wurde der TLS-Terminator auf app-1 nie erstellt - Schritt 9b
@@ -639,7 +658,7 @@ echo "  SFU-RTP-Echtpfad gegen sfu-1 ($SFU_IP) …"
 # SFU-DOMAIN. Voraussetzung ist der SIGNALING_ALLOWED_ORIGINS-Eintrag fuer den
 # Runner-Origin (http://127.0.0.1:8123, in .env.deploy + Override) und der
 # DNS-Eintrag sfu.audiomonastry.de (wire-dns.py), sonst holt Caddy kein Zertifikat.
-SIGNALING_URL="https://sfu.audiomonastry.de"
+SIGNALING_URL="https://sfu.$DOMAIN"
 STUDIO_ACCESS_TOKEN="${STUDIO_ACCESS_TOKEN:-}" BASE_URL="$SIGNALING_URL" node scripts/hetzner/sfu-rtp-run.mjs || echo "  ⚠ SFU-RTP-Test fehlgeschlagen (prüfen!)"
 
 # --- 9b. TLS-Terminator: PRUEFEN, nicht annehmen (PROD-P0-F1) -------------------

@@ -14,6 +14,7 @@ import { applyClipAction } from '../core/visual/clipRepeat';
 import { blendIndex } from '../core/visual/layerBlend';
 import { deriveSessionSeed } from '../visuals/visualDirector';
 import { poolEntryBySrc } from '../visuals/poolManifest';
+import { brandLogo } from '../visuals/brandLogo';
 
 /** Ein Element, das gezeichnet werden kann (Clip oder Standbild). */
 type ShowMedia = HTMLVideoElement | HTMLImageElement;
@@ -136,13 +137,13 @@ export function useVisualShow(): VisualShowApi {
   // Trackwechsel im Mixer → Regisseur (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
   useEffect(() => subscribeNowPlaying((np) => {
     trackRef.current = np;
-    autopilotRef.current?.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null, clockSRef.current);
+    autopilotRef.current?.setTrack(np ? { artist: np.artist, title: np.title, key: np.key, hasLogo: brandLogo() !== null } : null, clockSRef.current);
   }), []);
   const ensureAutopilot = useCallback((seed: number): VisualAutopilot => {
     if (!autopilotRef.current) {
       const ap = new VisualAutopilot(seed);
       const np = trackRef.current;
-      ap.setTrack(np ? { artist: np.artist, title: np.title, key: np.key } : null, clockSRef.current);
+      ap.setTrack(np ? { artist: np.artist, title: np.title, key: np.key, hasLogo: brandLogo() !== null } : null, clockSRef.current);
       autopilotRef.current = ap;
     }
     return autopilotRef.current;

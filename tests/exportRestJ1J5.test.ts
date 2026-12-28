@@ -1,10 +1,10 @@
 /**
  * TODO J1/J5 Rest: Bounce-Export folgt `record.exportFormat`, Stem-FLAC über die
- * Server-Route, Ring nur für aktive Kanäle, MIDI/Tempo-Map, ZIP („stored“).
+ * Server-Route, Ring mit fester Kanalzuordnung (Blockpool: stemBlockPool.test.ts), MIDI/Tempo-Map, ZIP („stored“).
  */
 import { describe, expect, it, vi } from 'vitest';
 import { encodeRecordExport, RECORD_FLAC_ENDPOINT } from '../src/utils/recordingDownload';
-import { StemCaptureRing, stemArmChannels } from '../src/core/capture/stemCaptureRing';
+import { StemCaptureRing } from '../src/core/capture/stemCaptureRing';
 import { buildStemExport, stemDownloadFiles, stemMidiEvents } from '../src/core/capture/stemExport';
 import { buildSmf, SMF_PPQ } from '../src/utils/smfWriter';
 import { buildStoreZip, crc32 } from '../src/utils/storeZip';
@@ -51,12 +51,7 @@ describe('J1 Bounce-Export im Recorder-Format', () => {
   });
 });
 
-describe('J5 Ring nur für aktive Kanäle', () => {
-  it('stemArmChannels: sortiert, eindeutig, Rückfall auf alle', () => {
-    expect(stemArmChannels([4, 0, 4, 9, -1], 8)).toEqual([0, 4]);
-    expect(stemArmChannels([], 8)).toHaveLength(8);
-    expect(stemArmChannels(undefined, 8)).toHaveLength(8);
-  });
+describe('J5 Ring mit Kanalzuordnung', () => {
   it('legt Speicher nur für aktive Kanäle an und meldet die Zuordnung', () => {
     const two = StemCaptureRing.create(2, 1024, [2, 5]);
     const eight = StemCaptureRing.create(8, 1024);

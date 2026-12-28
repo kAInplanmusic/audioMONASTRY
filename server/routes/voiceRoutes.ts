@@ -29,7 +29,7 @@ import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../..
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
 import { isGpuTrafficAllowed } from '../../src/core/ai/aiGate';
 import { fleetMode } from '../../src/core/ai/orchestrator/podRouting';
-import { POD_UNAVAILABLE, UpstreamError, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { POD_UNAVAILABLE, UpstreamError, isPodUnavailable, isPodUnreachable, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
 
 // ===========================================================================
 // VoiceMONK / soundMONK / songMONK: serverseitige Proxy-Endpunkte
@@ -204,16 +204,20 @@ export function audioBufferFromWorkerResult(result: unknown, label: string): Buf
  * dokumentierte Rueckfall, der Grund wird aber laut geloggt (kein stiller
  * Wechsel). Ein `local`-Ergebnis zaehlt ebenfalls als nicht bedient.
  */
-async function voiceRoleBuffer(task: AiTask, input: Record<string, unknown>): Promise<Buffer | null> {
+async function voiceRoleBuffer(task: AiTask, input: Record<string, unknown>, signal: AbortSignal, failure: { error?: unknown } = {}): Promise<Buffer | null> {
   const model = roleTaskModel(task);
   if (!model || !roleCanRun(task)) return null;
   try {
-    const { provider, result } = await aiOrchestrator.providers.run(task, model, input);
+    const { provider, result } = await aiOrchestrator.providers.run(task, model, input, signal);
     if (provider === 'local') return null;
     return audioBufferFromWorkerResult(result, `Rolle ${task} (${model})`);
   } catch (err) {
+    // Der Nutzer ist weg: nicht noch einmal auf dem nächsten Weg rechnen.
+    if (signal.aborted) throw err;
     const detail = err instanceof Error ? err.message : 'Unbekannter Fehler';
-    console.warn(`[voice] Rolle ${task} (${model}) fehlgeschlagen, Fallback auf die Runtime-URL:`, detail);
+    console.warn(`[voice] Rolle ${task} (${model}) fehlgeschlagen${voiceRuntimeUrl() ? ', Fallback auf die Runtime-URL' : ''}:`, detail);
+    // Ohne Runtime-URL ist das die eigentliche Ursache; ein nicht erreichbarer Pod wird als solcher gemeldet.
+    failure.error = isPodUnreachable(err) ? podUnavailable(task) : err;
     return null;
   }
 }
@@ -230,18 +234,21 @@ async function voiceTaskBuffer(
   runtimeModel: string,
   runtimeInput: Record<string, unknown>,
   roleInput: Record<string, unknown>,
+  signal: AbortSignal,
   timeoutMs = 180_000,
   /** DA-2026-10-17-013: bei einem Client-Override nur den Weg nehmen, der das Modell wirklich kennt. */
   allowRole = true,
 ): Promise<Buffer> {
-  const viaRole = allowRole ? await voiceRoleBuffer(task, roleInput) : null;
+  const failure: { error?: unknown } = {};
+  const viaRole = allowRole ? await voiceRoleBuffer(task, roleInput, signal, failure) : null;
   if (viaRole) return viaRole;
+  if (failure.error && !voiceRuntimeUrl()) throw failure.error;
   if (!voiceRuntimeUrl() && podMissing(task)) throw podUnavailable(task);
   // YuE2 is the explicitly selected song generator. Never masquerade a different fallback as YuE2.
   if (task === 'song' && runtimeModel === 'yue2-3b' && envTrim('AI_FLEET_MODE') === 'pods') {
     throw new UpstreamError('NO_AUDIO', 'YuE2-3B nicht bereit', 'YuE2 GPU handler/weights not ready; no silent MusicGen substitution');
   }
-  return voiceRuntimeInference(task, runtimeModel, runtimeInput, timeoutMs);
+  return voiceRuntimeInference(task, runtimeModel, runtimeInput, signal, timeoutMs);
 }
 
 /**
@@ -253,6 +260,7 @@ async function voiceRuntimeInference(
   task: string,
   model: string,
   input: Record<string, unknown>,
+  signal: AbortSignal,
   timeoutMs = 180_000,
 ): Promise<Buffer> {
   const base = voiceRuntimeUrl();
@@ -273,7 +281,7 @@ async function voiceRuntimeInference(
     },
     body: JSON.stringify({ task, model, input }),
     // Nie vor der Handler-Frist aus dem Manifest aufgeben (YuE2 1200 s, SonicMaster 960 s).
-    signal: AbortSignal.timeout(Math.max(timeoutMs, manifestTimeoutMs(model) ?? 0)),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(Math.max(timeoutMs, manifestTimeoutMs(model) ?? 0))]),
   });
   if (!resp.ok) {
     // DA-2026-10-17-014: Body nur ins Log, nicht in die Antwort.
@@ -290,6 +298,12 @@ async function voiceRuntimeInference(
     throw new UpstreamError('NO_AUDIO', `AI-Runtime ${model}: audioBase64 fehlt`, `${model}: Antwort ohne result.audioBase64`);
   }
   return Buffer.from(data.result.audioBase64, 'base64');
+}
+/** Bricht ab, sobald der Browser die Anfrage beendet – der Pod soll nicht für niemanden weiterrechnen. */
+function clientAbortSignal(res: Response): AbortSignal {
+  const abort = new AbortController();
+  res.on('close', () => { if (!res.writableEnded) abort.abort(); });
+  return abort.signal;
 }
 function sendWavBuffer(res: Response, buf: Buffer): void {
   res.setHeader('Content-Type', 'audio/wav');
@@ -329,8 +343,9 @@ export async function pollCompatibleTaskAudio(opts: {
   deadline: number;
   timeoutMs: number;
   label: string;
+  signal?: AbortSignal;
 }): Promise<Buffer> {
-  const { base, headers, taskId, deadline, timeoutMs, label } = opts;
+  const { base, headers, taskId, deadline, timeoutMs, label, signal } = opts;
   // DA-2026-10-17-010: Der query_result-Abruf liegt NICHT mehr ungeschuetzt im
   // Loop. Ein einzelner Timeout/ECONNRESET des Wrappers wirft sonst aus der
   // Funktion und der laufende GPU-Job verfaellt (Aufrufer sieht 502, obwohl bis
@@ -340,6 +355,7 @@ export async function pollCompatibleTaskAudio(opts: {
   let consecutiveErrors = 0;
   const MAX_CONSECUTIVE_POLL_ERRORS = 5;
   while (Date.now() < deadline) {
+    if (signal?.aborted) throw new UpstreamError('CANCELLED', `${label}: abgebrochen`);
     let queryResp: globalThis.Response;
     try {
       queryResp = await fetch(`${base}/query_result`, {
@@ -429,6 +445,7 @@ async function aceStepGenerateSong(input: {
   bpm?: number;
   durationSeconds: number;
   timeoutMs?: number;
+  signal: AbortSignal;
 }): Promise<Buffer> {
   const base = aceStepBaseUrl().replace(/\/+$/, '');
   if (!base) throw new Error('SONG_AI_ACE_STEP_URL fehlt');
@@ -448,7 +465,7 @@ async function aceStepGenerateSong(input: {
     method: 'POST',
     headers: aceStepHeaders(),
     body: JSON.stringify(releaseBody),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.any([input.signal, AbortSignal.timeout(60_000)]),
   });
   if (!releaseResp.ok) throw new Error(`ACE-Step release_task HTTP ${releaseResp.status}`);
   const releaseData = (await releaseResp.json()) as { data?: unknown; code?: number; error?: string | null };
@@ -461,7 +478,7 @@ async function aceStepGenerateSong(input: {
 
   // Poll bis Status 1 (ok) oder 2 (failed).
   return pollCompatibleTaskAudio({
-    base, headers: aceStepHeaders(), taskId, deadline, timeoutMs, label: 'ACE-Step',
+    base, headers: aceStepHeaders(), taskId, deadline, timeoutMs, label: 'ACE-Step', signal: input.signal,
   });
 }
 // ---------------------------------------------------------------------------
@@ -485,6 +502,7 @@ async function diffRhythmGenerateSong(input: {
   bpm?: number;
   durationSeconds: number;
   timeoutMs?: number;
+  signal: AbortSignal;
 }): Promise<Buffer> {
   const base = diffRhythmBaseUrl().replace(/\/+$/, '');
   if (!base) throw new Error('SONG_AI_DIFF_RHYTHM_URL fehlt');
@@ -503,7 +521,7 @@ async function diffRhythmGenerateSong(input: {
     method: 'POST',
     headers: diffRhythmHeaders(),
     body: JSON.stringify(releaseBody),
-    signal: AbortSignal.timeout(60_000),
+    signal: AbortSignal.any([input.signal, AbortSignal.timeout(60_000)]),
   });
   if (!releaseResp.ok) throw new Error(`DiffRhythm release_task HTTP ${releaseResp.status}`);
   const releaseData = (await releaseResp.json()) as { data?: unknown; code?: number; error?: string | null };
@@ -513,7 +531,7 @@ async function diffRhythmGenerateSong(input: {
 
   // Poll bis Status 1 (ok) oder 2 (failed) - derselbe Ablauf wie bei ACE-Step.
   return pollCompatibleTaskAudio({
-    base, headers: diffRhythmHeaders(), taskId, deadline, timeoutMs, label: 'DiffRhythm',
+    base, headers: diffRhythmHeaders(), taskId, deadline, timeoutMs, label: 'DiffRhythm', signal: input.signal,
   });
 }
 /** Sanitisiert Text/Prompts (kein Prompt-Injection-Rauschen, Länge begrenzt). */
@@ -617,7 +635,7 @@ export function registerVoiceRoutes(app: Express): void {
       instruct: cleanVoiceText(instruct, 500),
     };
     try {
-      const runtimeBuf = await voiceTaskBuffer('tts', runtimeModel, ttsInput, ttsInput, 180_000, allowRole);
+      const runtimeBuf = await voiceTaskBuffer('tts', runtimeModel, ttsInput, ttsInput, clientAbortSignal(res), 180_000, allowRole);
       return sendWavBuffer(res, runtimeBuf);
     } catch (err) {
       // DA-2026-10-17-014: generische Meldung + Correlation-ID, Detail im Log.
@@ -652,7 +670,7 @@ export function registerVoiceRoutes(app: Express): void {
       // VOICE-P1-001: auch der Singtext wird normalisiert (gleiche Aussprache-Regeln).
       // Bark singt am zuverlässigsten mit ♪-Noten-Prompt - auf beiden Wegen.
       const singText = `♪ ${normalizeForSpeech(clean)} ♪`;
-      const runtimeBuf = await voiceTaskBuffer('sing', runtimeModel, { text: singText }, { text: singText }, 180_000, allowRole);
+      const runtimeBuf = await voiceTaskBuffer('sing', runtimeModel, { text: singText }, { text: singText }, clientAbortSignal(res), 180_000, allowRole);
       return sendWavBuffer(res, runtimeBuf);
     } catch (err) {
       // DA-2026-10-17-014
@@ -686,6 +704,7 @@ export function registerVoiceRoutes(app: Express): void {
         runtimeModel,
         { prompt: inputs, maxDuration: duration },
         songRoleInput(songRequest),
+        clientAbortSignal(res),
         240_000,
         allowRole,
       );
@@ -707,6 +726,7 @@ export function registerVoiceRoutes(app: Express): void {
     const inputs = promptClean || SOUND_DEFAULT_PROMPTS[kindClean] || SOUND_DEFAULT_PROMPTS.beat;
     const duration = Math.max(2, Math.min(20, Number(durationSeconds) || 6));
     let lastError = '';
+    const signal = clientAbortSignal(res);
 
     // soundMONK-Upgrade: ACE-Step 1.5 (MIT) kann Beats/Loops/Atmo/One-Shots erzeugen.
     if (aceStepBaseUrl()) {
@@ -715,9 +735,11 @@ export function registerVoiceRoutes(app: Express): void {
           prompt: inputs,
           durationSeconds: duration,
           timeoutMs: 300_000,
+          signal,
         });
         return sendWavBuffer(res, aceBuf);
       } catch (aceErr) {
+        if (signal.aborted) return;
         lastError = aceErr instanceof Error ? aceErr.message : 'Unbekannter Fehler';
         console.warn('[sound] ACE-Step fehlgeschlagen, Fallback auf Runtime:', lastError);
       }
@@ -727,19 +749,22 @@ export function registerVoiceRoutes(app: Express): void {
       if (podMissing('audio.generate')) return sendUpstreamFailure(res, 'soundMONK', podUnavailable('audio.generate'));
       return res.status(503).json({ error: 'soundMONK: keine AI-Runtime konfiguriert', hint: 'VOICE_AI_RUNTIME_URL (eigene Runtime) oder SONG_AI_ACE_STEP_URL setzen' });
     }
+    const failure: { error?: unknown } = {};
     try {
       // RT-AUDIT-P1-014-F2: erst die Rolle voiceGen (Task audio.generate ->
       // Manifest-Modell moss-soundeffect-v2.0, der SFX-Handler des Workers).
-      const roleBuf = await voiceRoleBuffer('audio.generate', { prompt: inputs, maxDuration: duration });
+      const roleBuf = await voiceRoleBuffer('audio.generate', { prompt: inputs, maxDuration: duration }, signal, failure);
       if (roleBuf) return sendWavBuffer(res, roleBuf);
     } catch (roleErr) {
+      if (signal.aborted) return;
       console.warn('[sound] Rolle audio.generate fehlgeschlagen, Fallback auf Runtime:', roleErr instanceof Error ? roleErr.message : roleErr);
     }
+    if (failure.error && !voiceRuntimeUrl()) return sendUpstreamFailure(res, 'sound generation', failure.error);
     try {
       const envSoundModel = (process.env.SOUND_AI_RUNTIME_MODEL || '').trim();
       // Nur Manifest-Modelle sind routbar; Default ist der SFX-Generator der voice-Rolle.
       const runtimeModel = MANIFEST_MODEL_IDS.has(envSoundModel) ? envSoundModel : 'moss-soundeffect-v2.0';
-      const runtimeBuf = await voiceRuntimeInference(runtimeModel === 'moss-soundeffect-v2.0' ? 'audio.generate' : 'song', runtimeModel, { prompt: inputs, maxDuration: duration }, 240_000);
+      const runtimeBuf = await voiceRuntimeInference(runtimeModel === 'moss-soundeffect-v2.0' ? 'audio.generate' : 'song', runtimeModel, { prompt: inputs, maxDuration: duration }, signal, 240_000);
       return sendWavBuffer(res, runtimeBuf);
     } catch (err) {
       // DA-2026-10-17-014: kein `detail` mehr an den Client; Grund im Log.
@@ -773,6 +798,7 @@ export function registerVoiceRoutes(app: Express): void {
     if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
     const preferRuntime = modelChoice.override || (envTrim('AI_FLEET_MODE') === 'pods' && modelChoice.model === 'yue2-3b');
     let lastError = '';
+    const signal = clientAbortSignal(res);
 
     // ACE-Step 1.5 (MIT, komplette Vocal-Songs) – optional per Env aktivierbar.
     if (!preferRuntime && aceStepBaseUrl()) {
@@ -782,9 +808,11 @@ export function registerVoiceRoutes(app: Express): void {
           bpm: bpmClean || undefined,
           durationSeconds: duration,
           timeoutMs: 300_000,
+          signal,
         });
         return sendWavBuffer(res, aceBuf);
       } catch (aceErr) {
+        if (signal.aborted) return;
         lastError = aceErr instanceof Error ? aceErr.message : 'Unbekannter Fehler';
         console.warn('[song] ACE-Step fehlgeschlagen, Fallback auf DiffRhythm/Runtime:', lastError);
       }
@@ -799,9 +827,11 @@ export function registerVoiceRoutes(app: Express): void {
           bpm: bpmClean || undefined,
           durationSeconds: duration,
           timeoutMs: 300_000,
+          signal,
         });
         return sendWavBuffer(res, diffBuf);
       } catch (diffErr) {
+        if (signal.aborted) return;
         lastError = diffErr instanceof Error ? diffErr.message : 'Unbekannter Fehler';
         console.warn('[song] DiffRhythm fehlgeschlagen, Fallback auf Runtime:', lastError);
       }
@@ -818,12 +848,15 @@ export function registerVoiceRoutes(app: Express): void {
           runtimeModel,
           { prompt: inputs, maxDuration: duration },
           songRoleInput(songRequest),
+          signal,
           240_000,
           allowRole,
         );
         return sendWavBuffer(res, runtimeBuf);
       } catch (runtimeErr) {
+        if (signal.aborted) return;
         lastError = runtimeErr instanceof Error ? runtimeErr.message : 'Unbekannter Fehler';
+        if (isPodUnavailable(runtimeErr)) return sendUpstreamFailure(res, 'songMONK', runtimeErr);
         console.warn(`[song] Runtime-Song (${runtimeModel}) fehlgeschlagen:`, lastError);
       }
     }

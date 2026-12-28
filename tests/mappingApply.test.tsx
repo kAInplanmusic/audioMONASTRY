@@ -35,12 +35,18 @@ vi.mock('../src/utils/audioEngine', () => ({
   },
 }));
 
-const { applyMappedParameter, SUPPORTED_MAPPING_TARGETS } = await import('../src/hooks/useMappingApply');
-const { DECK_SHORTCUT_EVENT } = await import('../src/core/input/shortcuts');
+const { applyMappedParameter, connectMidiMappings, SUPPORTED_MAPPING_TARGETS, useControlMappings } = await import('../src/hooks/useMappingApply');
+const { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT } = await import('../src/core/input/shortcuts');
+const { controlHub } = await import('../src/core/hardware/ControlHub');
+const { webRTCManager } = await import('../src/utils/WebRTCManager');
 const { useMapping } = await import('../src/hooks/useMapping');
 const { mappingStore } = await import('../src/core/mapping/MappingStore');
 const { setMasterLevelWriter } = await import('../src/core/session/masterLevelSession');
+const { setPluginSettingsHolderCheck } = await import('../src/utils/pluginSettings');
 const deskMaster = vi.fn();
+/** Kanalregler laufen über den Pult-Stand (Main/PA, Anzeige, andere Nutzer), nicht direkt in die Engine. */
+const deskChannel = vi.fn();
+window.addEventListener(DESK_CHANNEL_EVENT, (e) => deskChannel((e as CustomEvent).detail));
 const masterGain = vi.fn();
 setMasterLevelWriter({ deskMaster: (v: number) => deskMaster(v), masterGain: (v: number) => masterGain(v) });
 
@@ -58,6 +64,7 @@ const ccEvent = (parameter = 21, value = 100): ControlEvent => ({
 beforeEach(() => {
   setChannelGain.mockClear();
   setChannelPan.mockClear();
+  deskChannel.mockClear();
   setMasterVolume.mockClear();
   setWorkletParam.mockClear();
   deskMaster.mockClear();
@@ -73,21 +80,22 @@ afterEach(() => {
 describe('Mapping-Anwendung (Dispatcher)', () => {
   it('setzt Kanal-Lautstärke und klemmt Werte auf 0..1', () => {
     expect(applyMappedParameter('mixer.channel3.volume', 0.4)).toBe(true);
-    expect(setChannelGain).toHaveBeenCalledWith('channel3', 0.4);
+    expect(deskChannel).toHaveBeenCalledWith({ index: 2, patch: { fader: 0.4 } });
 
     applyMappedParameter('mixer.channel1.volume', 5);
-    expect(setChannelGain).toHaveBeenLastCalledWith('channel1', 1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 0, patch: { fader: 1 } });
     applyMappedParameter('mixer.channel1.volume', -3);
-    expect(setChannelGain).toHaveBeenLastCalledWith('channel1', 0);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 0, patch: { fader: 0 } });
+    expect(setChannelGain).not.toHaveBeenCalled();
   });
 
   it('rechnet Pan von 0..1 auf -1..1 um', () => {
     applyMappedParameter('mixer.channel2.pan', 0.5);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', 0);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: 0 } });
     applyMappedParameter('mixer.channel2.pan', 1);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', 1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: 1 } });
     applyMappedParameter('mixer.channel2.pan', 0);
-    expect(setChannelPan).toHaveBeenLastCalledWith('channel2', -1);
+    expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: -1 } });
   });
 
   it('setzt Master-Lautstärke und generische Worklet-Parameter', () => {
@@ -184,6 +192,105 @@ describe('Deck-Ziele (MIDI-Learn G4)', () => {
     applyMappedParameter('deck.L.tempo', 1);
     expect(seen.map((d) => (d as { pitch: number }).pitch)).toEqual([0, -1, 1]);
     expect(deckStub.setRate).not.toHaveBeenCalled();
+  });
+});
+
+describe('Tasten und Pads eines Controllers (G4)', () => {
+  const seen: unknown[] = [];
+  const on = (e: Event) => seen.push((e as CustomEvent).detail);
+  beforeEach(() => { seen.length = 0; window.addEventListener(DECK_SHORTCUT_EVENT, on); });
+  afterEach(() => window.removeEventListener(DECK_SHORTCUT_EVENT, on));
+
+  it('jedes Pad hat seinen eigenen Hot Cue, auch bei leisem Anschlag', () => {
+    applyMappedParameter('deck.L.hotCueC', 0.05);
+    applyMappedParameter('deck.L.hotCueC', 0);
+    expect(seen).toEqual([{ kind: 'hotCue', side: 'L', index: 2, event: 'down' }, { kind: 'hotCue', side: 'L', index: 2, event: 'up' }]);
+    expect(applyMappedParameter('deck.L.hotCueI', 1)).toBe(false);
+  });
+
+  it('Loslassen löst keine zweite Aktion aus (sonst Reloop nach EXIT, doppelter Beat Jump)', () => {
+    for (const t of ['loopIn', 'loopOut', 'loopToggle', 'loopHalve', 'loopDouble', 'beatJumpFwd16', 'beatJumpBack4', 'play', 'quantize', 'master']) {
+      seen.length = 0;
+      applyMappedParameter(`deck.L.${t}`, 0.2);
+      applyMappedParameter(`deck.L.${t}`, 0);
+      expect(seen, t).toHaveLength(1);
+    }
+  });
+});
+
+describe('Studio-weite Anwendung (useControlMappings)', () => {
+  const seen: Array<{ kind: string; event?: string }> = [];
+  const notices: string[] = [];
+  const on = (e: Event) => seen.push((e as CustomEvent).detail);
+  const onNotice = (e: Event) => notices.push((e as CustomEvent).detail);
+  const midi = new EventTarget() as EventTarget & { id: string };
+  midi.id = 'port-1';
+  const send = (...bytes: number[]) => midi.dispatchEvent(Object.assign(new Event('midimessage'), { data: new Uint8Array(bytes) }));
+
+  beforeEach(async () => {
+    seen.length = 0; notices.length = 0;
+    window.addEventListener(DECK_SHORTCUT_EVENT, on);
+    window.addEventListener(DECK_NOTICE_EVENT, onNotice);
+    Object.defineProperty(navigator, 'requestMIDIAccess', {
+      configurable: true, value: vi.fn(async () => ({ inputs: new Map([['port-1', midi]]), outputs: new Map(), onstatechange: null })),
+    });
+    const rule = { sourceProtocol: 'midi' as const, kind: 'absolute' as const };
+    await mappingStore.replaceAll([
+      { ...rule, id: 'pad', parameter: 12, message: 'note', target: 'deck.L.hotCueA' },
+      { ...rule, id: 'fader', parameter: 12, message: 'cc', target: 'mixer.channel3.volume' },
+    ]);
+  });
+  afterEach(() => {
+    controlHub.disconnectAll();
+    window.removeEventListener(DECK_SHORTCUT_EVENT, on);
+    window.removeEventListener(DECK_NOTICE_EVENT, onNotice);
+    vi.restoreAllMocks();
+    Reflect.deleteProperty(navigator, 'requestMIDIAccess');
+  });
+
+  it('jede Nachricht wirkt einzeln; Note-Off mit Release-Velocity ist Loslassen; Note und CC gleicher Nummer sind getrennt', async () => {
+    renderHook(() => useControlMappings());
+    await connectMidiMappings();
+    send(0x90, 12, 40); send(0x80, 12, 64); // im selben Takt, wie bei einem kurzen Druck
+    expect(seen.map((a) => a.event)).toEqual(['down', 'up']);
+    expect(deskChannel).not.toHaveBeenCalled();
+  });
+
+  it('Kanalregler nur für den mixerMONK-Halter, sonst sichtbarer Hinweis', async () => {
+    renderHook(() => useControlMappings());
+    await connectMidiMappings();
+    send(0xb0, 12, 127);
+    expect(deskChannel).not.toHaveBeenCalled();
+    expect(notices).toEqual([DENIED_NOTICE]);
+    vi.spyOn(webRTCManager, 'isMainOutOwner', 'get').mockReturnValue(true);
+    send(0xb0, 12, 127);
+    expect(deskChannel).toHaveBeenCalledWith({ index: 2, patch: { fader: 1 } });
+    expect(seen).toEqual([]);
+  });
+
+  it('Worklet-Parameter nur für den dspMONK-Halter, sonst sichtbarer Hinweis', async () => {
+    await mappingStore.replaceAll([{ sourceProtocol: 'midi', kind: 'absolute', id: 'w', parameter: 21, message: 'cc', target: 'worklet.cutoff' }]);
+    renderHook(() => useControlMappings());
+    await connectMidiMappings();
+    setPluginSettingsHolderCheck(() => false);
+    send(0xb0, 21, 127);
+    expect(setWorkletParam).not.toHaveBeenCalled();
+    expect(notices).toEqual([DENIED_NOTICE]);
+    setPluginSettingsHolderCheck((id) => id === 'dsp');
+    send(0xb0, 21, 127);
+    setPluginSettingsHolderCheck(() => false);
+    expect(setWorkletParam).toHaveBeenCalledWith('cutoff', 1);
+    expect(notices).toHaveLength(1);
+  });
+
+  it('fragt beim Start nicht nach MIDI und meldet sich beim Verlassen ab', async () => {
+    const { unmount } = renderHook(() => useControlMappings());
+    await act(async () => { await Promise.resolve(); });
+    expect(navigator.requestMIDIAccess).not.toHaveBeenCalled();
+    await connectMidiMappings();
+    unmount();
+    send(0x90, 12, 40);
+    expect(seen).toEqual([]);
   });
 });
 

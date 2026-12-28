@@ -23,7 +23,7 @@
  * als Base64-String, `body.data` für /master und /analyze). Ein Binärweg hieße:
  * neuen Endpunkt in `server.py` entwerfen, Client umbauen, Serie/Parallel-Mischen
  * über mehrere Requests aufteilen – dreimal mehr Fläche für denselben Nutzen.
- * Der Deckel war nie die Übertragung (Caddy erlaubt 120 MB, der Dienst 64 MB),
+ * Der Deckel war nie die Übertragung (Caddy erlaubt 270 MB, der Dienst 64 MB),
  * sondern ausschließlich die 256-kB-Hülle im Proxy. Deshalb: eigene Grenze für
  * genau diese drei Routen statt neues Format (Entscheidung dokumentiert im
  * Abschlussbericht zu F3).

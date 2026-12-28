@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
-  RESERVED_BROWSER_COMBOS, SHORTCUTS, isTextInputTarget, resolveShortcut, runShortcut, type KeyLike, type ShortcutDeps,
+  RESERVED_BROWSER_COMBOS, SHORTCUTS, isApplePlatform, isTextInputTarget, resolveShortcut, runShortcut, type KeyLike, type ShortcutDeps,
 } from '../src/core/input/shortcuts';
 
 const k = (code: string, key = '', m: Partial<KeyLike> = {}): KeyLike =>
@@ -24,6 +24,20 @@ describe('K3 Tastaturkürzel', () => {
     expect(resolveShortcut(k('KeyL', 'l', { ctrlKey: true }))).toBeNull();
     expect(resolveShortcut(k('Digit1', '1', { ctrlKey: true }))).toBeNull();
     expect(resolveShortcut(k('KeyQ', 'q'))).toBeNull();
+  });
+
+  it('folgt der Beschriftung: Strg+Z auf QWERTZ liegt auf KeyY und bleibt Rückgängig', () => {
+    expect(resolveShortcut(k('KeyY', 'z', { ctrlKey: true }))).toEqual({ kind: 'undo' });
+    expect(resolveShortcut(k('KeyY', 'Z', { ctrlKey: true, shiftKey: true }))).toEqual({ kind: 'redo' });
+    expect(resolveShortcut(k('KeyZ', 'y', { ctrlKey: true }))).toEqual({ kind: 'redo' });
+    expect(resolveShortcut(k('Semicolon', 'm'))).toEqual({ kind: 'metronome' }); // AZERTY
+    // Kein lateinischer Buchstabe auf der Taste (kyrillisch): die Lage entscheidet.
+    expect(resolveShortcut(k('KeyZ', 'я', { ctrlKey: true }))).toEqual({ kind: 'undo' });
+  });
+
+  it('erkennt Apple-Geräte (⌘ statt Strg), auch iPad', () => {
+    for (const p of ['MacIntel', 'iPad', 'iPhone']) expect(isApplePlatform(p), p).toBe(true);
+    for (const p of ['Win32', 'Linux x86_64', '']) expect(isApplePlatform(p), p).toBe(false);
   });
 
   it('ignoriert Texteingaben (aiMONK-Feld, contenteditable)', () => {

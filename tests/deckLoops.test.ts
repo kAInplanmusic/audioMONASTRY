@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autoLoop, beatAtOrBefore, loopIn, loopOut, quantizeToBeat, reloopExit, sameLoop, sanitizeLoop } from '../src/core/mixer/deckLoops';
+import { autoLoop, beatAtOrBefore, loopAfterJump, loopIn, loopOut, quantizeToBeat, reloopExit, sameLoop, sanitizeLoop } from '../src/core/mixer/deckLoops';
 import { DeckPlayer } from '../src/core/mixer/deckPlayer';
 
 const clock = { bpm: 120, firstBeatSec: 0.1 }; // Beat = 0,5 s
@@ -63,5 +63,20 @@ describe('deckLoops', () => {
     expect(d.getState().currentLoop?.enabled).toBe(false);
     d.restoreLoop(null);
     expect(d.getState().currentLoop).toBeNull();
+  });
+});
+
+describe('Hot Cue und laufender Loop', () => {
+  const on = { start: 2, end: 4, on: true };
+  it('Ziel außerhalb: Loop endet und bleibt für Reloop erhalten', () => {
+    expect(loopAfterJump(on, 1.9)).toEqual({ ...on, on: false });
+    expect(loopAfterJump(on, 4)).toEqual({ ...on, on: false });
+  });
+  it('Ziel innerhalb, Loop aus oder keiner: unverändert', () => {
+    expect(loopAfterJump(on, 2)).toBe(on);
+    expect(loopAfterJump(on, 3.9)).toBe(on);
+    const off = { ...on, on: false };
+    expect(loopAfterJump(off, 9)).toBe(off);
+    expect(loopAfterJump(null, 9)).toBeNull();
   });
 });

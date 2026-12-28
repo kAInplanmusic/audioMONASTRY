@@ -33,7 +33,7 @@
 	}
 
 	request_body {
-		max_size 120MB
+		max_size 270MB
 	}
 
 	header {

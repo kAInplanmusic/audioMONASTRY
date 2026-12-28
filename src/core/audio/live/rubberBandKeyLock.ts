@@ -22,17 +22,22 @@
  * der angezeigten Deck-Position; dem PDC ist nichts hinzuzufügen
  * (`KEY_LOCK_STRETCH_LATENCY_SAMPLES` bleibt 0). Was bleibt:
  *  - Ratenänderungen (Pitch-Fader, Jog) wirken mit `latency` Ausgabesamples
- *    Verzögerung; die dabei entstehende Positionsabweichung wird über eine
- *    langsame Ratenkorrektur (≤ ±0,2 % ≈ ±3,5 Cent Tempo, Tonhöhe unberührt)
- *    zurückgeführt, Sprünge/Starts setzen exakt neu an.
- *  - Der Neustart kostet einmalig eine Vorlauf-Rechnung (`startPad` +
- *    `startDelay` Samples) im Block des Starts.
+ *    Verzögerung. Die Abweichung der nächsten Ausgabe von der Deck-Position ist
+ *    exakt bekannt (`positionError`) und wird über eine Ratenkorrektur ≤ ±1 %
+ *    (Tonhöhe unberührt) zurückgeführt. Ab 30 ms (Scratch) wird neu angesetzt.
+ *  - Ein Neustart rechnet rund 4096 Samples Vorlauf. Das passt nicht in einen
+ *    Render-Block (gemessen 9 ms bei 48 kHz, 26 ms bei 96 kHz) und wird deshalb
+ *    auf die folgenden Blöcke verteilt: bis Rubber Band bereitsteht (≈ 50 ms bei
+ *    48 kHz), klingt der WSOLA-Stretcher, dann wird übergeblendet. Start, Sprung
+ *    und Umschalten bleiben damit verzögerungsfrei und ohne Lastspitze.
+ *  - Loop gesetzt/gelöst: Was vorausgelesen, aber nicht mehr gültig ist, wird
+ *    verworfen und ebenso überbrückt.
  *
  * Allokationsfrei im Render-Pfad: WASM-Puffer und JS-Ring entstehen im
  * Konstruktor. Nur wenn der WASM-Speicher wächst (nicht im Echtzeit-Prozess von
  * Rubber Band, nur bei `rb_new`), werden die Ansichten einmal neu angelegt.
  */
-import { readKeyLockSource, type KeyLockSource } from './keyLockStretcher';
+import { KeyLockStretcher, readKeyLockSource, type KeyLockSource } from './keyLockStretcher';
 
 /** Rubber-Band-Optionen: RealTime | ThreadingNever | ChannelsTogether | EngineFiner (R3). */
 export const RUBBER_BAND_KEY_LOCK_OPTIONS = 0x00000001 | 0x00010000 | 0x10000000 | 0x20000000;
@@ -40,9 +45,12 @@ export const RUBBER_BAND_KEY_LOCK_OPTIONS = 0x00000001 | 0x00010000 | 0x10000000
 const CHUNK = 512;
 /** Ausgabe-Ring (Samples je Kanal). */
 const RING = 4096;
-/** Positionsregelung: Totzone und maximale Tempo-Korrektur. */
-const DRIFT_DEADBAND = 256;
-const MAX_CORRECTION = 0.002;
+/** Positionsregelung: Zeitkonstante (s), größte Tempo-Korrektur, Grenze für Neuansetzen (s). */
+const CORRECTION_SEC = 0.25;
+const MAX_CORRECTION = 0.01;
+const RESYNC_SEC = 0.03;
+/** Überblendung WSOLA ↔ Rubber Band (Samples). */
+const BRIDGE_XFADE = 256;
 
 export interface RubberBandExports {
   memory: WebAssembly.Memory;
@@ -98,10 +106,25 @@ export class RubberBandKeyLock {
   private discard = 0;
   private feedPos = 0;
   private ratio = 1;
-  /** Zeitachsen-Vorlauf der Einspeisung direkt nach dem Ausrichten (Quellsamples). */
-  private lead0 = 0;
-  private aligned = false;
-  private drift = 0;
+  /** Seit dem Ansetzen eingespeiste (ohne Vorlauf) und abgespielte Quellsamples. */
+  private fed = 0;
+  private elapsed = 0;
+  /** Vorlauf läuft noch; bis dahin klingt `bridge`. */
+  private priming = false;
+  private untilStep = 0;
+  private readonly stepEvery: number;
+  private readonly bridge = new KeyLockStretcher();
+  /** Anteil von Rubber Band 0..1 (Rest: `bridge`). */
+  private mix = 0;
+  /** Ausklang der alten Ausgabe beim Neuansetzen. */
+  private readonly tailL = new Float32Array(BRIDGE_XFADE);
+  private readonly tailR = new Float32Array(BRIDGE_XFADE);
+  private tailLeft = 0;
+  private tailMix = 0;
+  /** Loop-Grenzen, mit denen vorausgelesen wurde (Ende = Infinity ohne Loop). */
+  private loopStart = 0;
+  private loopEnd = Infinity;
+  private lastTimeline = 0;
   private disposed = false;
   private readonly ctxRate: number;
   /** Verarbeitungslatenz von Rubber Band (Ausgabesamples), per Vorauslesen ausgeglichen. */
@@ -112,6 +135,9 @@ export class RubberBandKeyLock {
   constructor(rb: RubberBandExports, ctxSampleRate: number) {
     this.rb = rb;
     this.ctxRate = ctxSampleRate;
+    // Ein Rechenschritt liefert rund 256 Samples: bis 48 kHz einer je 128er-Block; darüber
+    // reicht das Blockbudget dafür nicht, der Vorlauf dauert dann entsprechend länger.
+    this.stepEvery = ctxSampleRate > 64000 ? 192 : 128;
     this.st = rb.rb_new(ctxSampleRate, 2, RUBBER_BAND_KEY_LOCK_OPTIONS, 1, 1);
     rb.rb_set_max_process_size(this.st, CHUNK);
     this.inPtrs = rb.wasm_malloc(8);
@@ -145,7 +171,11 @@ export class RubberBandKeyLock {
       h[l0 + i] = s;
       h[r0 + i] = right ? readKeyLockSource(right, this.feedPos, src) : s;
       this.feedPos += pitchAdvance;
+      if (this.feedPos >= this.loopEnd) {
+        this.feedPos = this.loopStart + ((this.feedPos - this.loopStart) % (this.loopEnd - this.loopStart));
+      }
     }
+    this.fed += n * pitchAdvance;
     this.rb.rb_process(this.st, this.inPtrs, n, 0);
   }
 
@@ -175,64 +205,140 @@ export class RubberBandKeyLock {
     }
   }
 
-  /** Neustart an `timeline` mit Vorauslesen (Latenzausgleich, siehe Kopf). */
+  /** Neustart an `timeline` (Sprung/Start): ab sofort klingt die Brücke, Rubber Band rechnet vor. */
   reset(src: KeyLockSource, timeline: number, pitchAdvance: number, rate: number): void {
+    this.tailLeft = 0;
+    this.bridge.reset(timeline, pitchAdvance);
+    this.align(src, timeline, pitchAdvance, rate);
+  }
+
+  /** Setzt Rubber Band an `timeline` neu an; der Vorlauf folgt schrittweise in `tick`. */
+  private align(src: KeyLockSource, timeline: number, pitchAdvance: number, rate: number): void {
     const rb = this.rb;
     rb.rb_reset(this.st);
     this.ratio = 1 / rate;
     rb.rb_set_time_ratio(this.st, this.ratio);
     this.ringHead = 0;
     this.ringCount = 0;
-    this.drift = 0;
-    this.aligned = false;
+    this.mix = 0;
+    this.priming = true;
+    this.untilStep = this.stepEvery;
+    this.takeLoop(src);
     const pad = rb.rb_get_preferred_start_pad(this.st);
     this.discard = rb.rb_get_start_delay(this.st);
     this.feedPos = timeline - pad * pitchAdvance;
-    let left = pad;
+    this.fed = -pad * pitchAdvance;
+    this.elapsed = 0;
+    // Bis ein Sample vor dem ersten Rechenschritt puffert Rubber Band nur.
+    let left = rb.rb_get_samples_required(this.st) - 1;
     while (left > 0) {
       const n = Math.min(CHUNK, left);
       this.feed(src, n, pitchAdvance);
       left -= n;
     }
-    this.drain();
+  }
+
+  /** Setzt mitten im Lauf neu an und blendet die bisherige Ausgabe aus. */
+  private resync(src: KeyLockSource, timeline: number, advance: number, pitchAdvance: number): void {
+    if (this.mix > 0) {
+      if (this.ringCount < BRIDGE_XFADE) this.step(src, advance / pitchAdvance, pitchAdvance);
+      this.tailLeft = Math.min(BRIDGE_XFADE, this.ringCount);
+      this.tailMix = this.mix;
+      for (let i = 0; i < this.tailLeft; i++) {
+        const r = (this.ringHead + i) % RING;
+        this.tailL[BRIDGE_XFADE - this.tailLeft + i] = this.ringL[r];
+        this.tailR[BRIDGE_XFADE - this.tailLeft + i] = this.ringR[r];
+      }
+      if (this.mix >= 1) this.bridge.reset(timeline, pitchAdvance);
+    }
+    this.align(src, timeline, pitchAdvance, advance / pitchAdvance);
+  }
+
+  private takeLoop(src: KeyLockSource): void {
+    const region = src.loopEnd > src.loopStart;
+    this.loopStart = src.loop && region ? src.loopStart : 0;
+    this.loopEnd = src.loop ? (region ? src.loopEnd : src.left.length) : Infinity;
+  }
+
+  /** Loop geändert: gilt das schon Vorausgelesene noch? Übernimmt die neuen Grenzen. */
+  private loopChangeInvalidates(src: KeyLockSource, timeline: number, advance: number): boolean {
+    const front = timeline + this.fed - this.elapsed;
+    const oldEnd = this.loopEnd;
+    this.takeLoop(src);
+    return front >= oldEnd || front >= this.loopEnd || Math.abs(timeline - this.lastTimeline - advance) > 1;
   }
 
   /** Ein Ausgabesample (Schnittstelle wie `KeyLockStretcher.tick`). */
   tick(src: KeyLockSource, timeline: number, advance: number, pitchAdvance: number): void {
-    if (this.ringCount === 0) this.refill(src, timeline, advance, pitchAdvance);
-    if (this.ringCount === 0) {
-      this.outLValue = 0;
-      this.outRValue = 0;
-      return;
+    const end = src.loop ? (src.loopEnd > src.loopStart ? src.loopEnd : src.left.length) : Infinity;
+    if (end !== this.loopEnd || (src.loop && src.loopEnd > src.loopStart && src.loopStart !== this.loopStart)) {
+      if (this.loopChangeInvalidates(src, timeline, advance)) this.resync(src, timeline, advance, pitchAdvance);
     }
-    this.outLValue = this.ringL[this.ringHead];
-    this.outRValue = this.ringR[this.ringHead];
-    this.ringHead = (this.ringHead + 1) % RING;
-    this.ringCount--;
+    this.lastTimeline = timeline;
+    const rate = advance / pitchAdvance;
+    if (!this.priming && this.ringCount === 0) {
+      if (Math.abs(this.positionError(rate, pitchAdvance)) > RESYNC_SEC * this.ctxRate * pitchAdvance) {
+        this.resync(src, timeline, advance, pitchAdvance);
+      } else {
+        for (let guard = 0; guard < 64 && this.ringCount === 0; guard++) this.step(src, rate, pitchAdvance);
+      }
+    }
+    let l = 0;
+    let r = 0;
+    if (this.mix < 1 || this.tailLeft > 0) {
+      this.bridge.tick(src, timeline, advance, pitchAdvance);
+      l = this.bridge.outL;
+      r = this.bridge.outR;
+      if (this.tailLeft > 0) {
+        const i = BRIDGE_XFADE - this.tailLeft;
+        const m = (this.tailMix * this.tailLeft) / BRIDGE_XFADE;
+        l += (this.tailL[i] - l) * m;
+        r += (this.tailR[i] - r) * m;
+        this.tailLeft--;
+      }
+    }
+    if (this.priming) {
+      // Dieses Sample spielt die Brücke: Rubber Band überspringt es.
+      this.discard++;
+      if (--this.untilStep <= 0) {
+        this.untilStep = this.stepEvery;
+        this.step(src, rate, pitchAdvance);
+        this.priming = this.ringCount === 0;
+      }
+    } else if (this.ringCount > 0) {
+      this.mix = Math.min(1, this.mix + 1 / BRIDGE_XFADE);
+      l += (this.ringL[this.ringHead] - l) * this.mix;
+      r += (this.ringR[this.ringHead] - r) * this.mix;
+      this.ringHead = (this.ringHead + 1) % RING;
+      this.ringCount--;
+    }
+    this.elapsed += advance;
+    this.outLValue = l;
+    this.outRValue = r;
   }
 
-  private refill(src: KeyLockSource, timeline: number, advance: number, pitchAdvance: number): void {
-    const rate = advance / pitchAdvance;
-    if (!this.aligned && this.discard === 0) {
-      this.lead0 = this.feedPos - timeline;
-      this.aligned = true;
-    }
-    if (this.aligned) {
-      // Positionsregelung: Einspeisevorlauf gegenüber dem Ausrichtzeitpunkt (geglättet).
-      this.drift += 0.05 * (this.feedPos - timeline - this.lead0 - this.drift);
-    }
-    const excess = Math.abs(this.drift) > DRIFT_DEADBAND ? this.drift - Math.sign(this.drift) * DRIFT_DEADBAND : 0;
-    const corr = Math.max(-MAX_CORRECTION, Math.min(MAX_CORRECTION, -excess / (pitchAdvance * this.ctxRate)));
-    const ratio = 1 / (rate * (1 + corr));
-    if (Math.abs(ratio - this.ratio) > 1e-9) {
+  /**
+   * Abweichung (Quellsamples) der nächsten berechneten Ausgabe von der Stelle,
+   * an der das Deck beim Erklingen steht. Der nächste Analyserahmen liegt um
+   * `latency` hinter der Einspeisung und erklingt `latency` Samples nach dem
+   * letzten schon ausgegebenen.
+   */
+  private positionError(rate: number, pitchAdvance: number): number {
+    const front = this.fed + this.rb.rb_get_samples_required(this.st) * pitchAdvance;
+    return front - this.latency * pitchAdvance - this.elapsed - (this.latency + this.ringCount - this.discard) * rate * pitchAdvance;
+  }
+
+  /** Ein Rechenschritt von Rubber Band mit nachgeführtem Zeitverhältnis. */
+  private step(src: KeyLockSource, rate: number, pitchAdvance: number): void {
+    const corr = -this.positionError(rate, pitchAdvance) / (CORRECTION_SEC * this.ctxRate * pitchAdvance * rate);
+    const ratio = 1 / (rate * (1 + Math.max(-MAX_CORRECTION, Math.min(MAX_CORRECTION, corr))));
+    if (Math.abs(ratio - this.ratio) > 1e-6) {
       this.ratio = ratio;
       this.rb.rb_set_time_ratio(this.st, ratio);
     }
-    for (let guard = 0; guard < 64 && this.ringCount < 128; guard++) {
-      const req = this.rb.rb_get_samples_required(this.st);
-      this.feed(src, req > 0 ? Math.min(CHUNK, req) : 128, pitchAdvance);
-      this.drain();
-    }
+    const req = this.rb.rb_get_samples_required(this.st);
+    this.feed(src, Math.max(1, Math.min(CHUNK, req)), pitchAdvance);
+    this.drain();
   }
 
   /** Idempotent: gibt Rubber-Band-Zustand und WASM-Puffer frei. */

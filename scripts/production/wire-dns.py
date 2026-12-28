@@ -9,6 +9,7 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,6 +18,15 @@ DOMAIN = 'audiomonastry.de'
 # RRSet-Name (Hetzner: '@' ist der Apex) -> Rolle des Knotens
 HOSTS = {'@': 'app', 'www': 'app', 'sfu': 'sfu', 'master': 'media'}
 TTL = 300
+
+
+def scoped_hosts(subdomain):
+    """Hosts einer Testflotte: dieselben Rollen unter <sub>.DOMAIN; Produktionsnamen sind nie dabei."""
+    if not re.fullmatch(r'[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?', subdomain) or subdomain in HOSTS:
+        raise RuntimeError('DNS_SCOPE_INVALID:' + subdomain)
+    return {subdomain if name == '@' else name + '.' + subdomain: role for name, role in HOSTS.items()}
+
+
 API = os.environ.get('HCLOUD_API_BASE', 'https://api.hetzner.cloud/v1').rstrip('/') + '/'
 
 
@@ -34,10 +44,10 @@ def request(token, path, method='GET', body=None):
         raise RuntimeError('HETZNER_DNS_REQUEST_REJECTED:' + str(error.code)) from None
 
 
-def plan(servers, records):
+def plan(servers, records, hosts=HOSTS):
     """records: Liste von RRSets {name, type, ttl, records:[{value}]} der Zone."""
     result = []
-    for name, role in HOSTS.items():
+    for name, role in hosts.items():
         nodes = [s for s in servers if s['name'] == 'audiomonastry-' + role + '-1']
         if len(nodes) != 1 or nodes[0]['status'] != 'running' or any(
                 nodes[0]['labels'].get(k) != v for k, v in {'app':'audiomonastry','role':role}.items()):
@@ -57,9 +67,9 @@ def plan(servers, records):
     return result
 
 
-def zone_records(token):
+def zone_records(token, hosts=HOSTS):
     records = []
-    for name in HOSTS:
+    for name in hosts:
         for rtype in ('A', 'AAAA', 'CNAME'):
             data = request(token, 'zones/' + DOMAIN + '/rrsets/' + urllib.parse.quote(name, safe='@') + '/' + rtype)
             if data and data.get('rrset'):
@@ -80,14 +90,14 @@ def owned_addresses(token):
     return found
 
 
-def prune(token):
+def prune(token, hosts=HOSTS):
     """A-Records der festen Hosts loeschen, die auf abgegebene Adressen zeigen.
 
     Wer die Adresse als Naechster bekommt, koennte sonst ein gueltiges Zertifikat fuer die Domain holen
     und Logins abgreifen. `--apply` legt die Records beim naechsten Flottenstart neu an.
     """
     owned = owned_addresses(token)
-    stale = [r['name'] for r in zone_records(token)
+    stale = [r['name'] for r in zone_records(token, hosts)
              if r['type'] == 'A' and not {row['value'] for row in r['records']} & owned]
     for name in stale:
         request(token, f"zones/{DOMAIN}/rrsets/{urllib.parse.quote(name, safe='@')}/A", 'DELETE')
@@ -98,23 +108,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--apply', action='store_true')
     parser.add_argument('--prune', action='store_true', help='nur Records auf abgegebene Adressen loeschen')
+    parser.add_argument('--subdomain', help='Testflotte: nur <sub>, www/sfu/master.<sub> statt der Produktionsnamen')
     args = parser.parse_args()
+    hosts = HOSTS if args.subdomain is None else scoped_hosts(args.subdomain)
     token = os.environ.get('HETZNER_PRODUCTION_TOKEN') or os.environ.get('HCLOUD_TOKEN')
     if not token:
         raise RuntimeError('HETZNER_PRODUCTION_TOKEN_MISSING')
     if not request(token, 'zones/' + DOMAIN):
         raise RuntimeError('PRODUCTION_ZONE_MISSING')
     if args.prune:
-        print('DNS: verwaiste A-Records geloescht: ' + (', '.join(prune(token)) or 'keine'))
+        print('DNS: verwaiste A-Records geloescht: ' + (', '.join(prune(token, hosts)) or 'keine'))
         return
     servers = request(token, 'servers?per_page=50')['servers']
-    changes = plan(servers, zone_records(token))
+    changes = plan(servers, zone_records(token, hosts), hosts)
     report = {'applied':args.apply, 'zone':DOMAIN, 'provider':'hetzner-cloud-dns',
-              'records':changes, 'onlyProductionHostRecords':True}
+              'records':changes, 'onlyProductionHostRecords':args.subdomain is None}
     # Persist the complete before/after plan before the first reversible write.
     output = Path('production-evidence')
     output.mkdir(exist_ok=True)
-    (output / 'dns.json').write_text(json.dumps(report, indent=2) + '\n')
+    evidence = output / ('dns.json' if args.subdomain is None else 'dns-' + args.subdomain + '.json')
+    evidence.write_text(json.dumps(report, indent=2) + '\n')
     if args.apply:
         for item in changes:
             if not item['changed']:
@@ -127,10 +140,10 @@ def main():
             else:
                 request(token, f'zones/{DOMAIN}/rrsets', 'POST',
                         {'name': item['name'], 'type': 'A', 'ttl': TTL, **body})
-        if any(item['changed'] for item in plan(servers, zone_records(token))):
+        if any(item['changed'] for item in plan(servers, zone_records(token, hosts), hosts)):
             raise RuntimeError('DNS_POSTWRITE_VERIFICATION_FAILED')
         report['verificationPassed'] = True
-        (output / 'dns.json').write_text(json.dumps(report, indent=2) + '\n')
+        evidence.write_text(json.dumps(report, indent=2) + '\n')
     print(json.dumps(report, indent=2))
 
 

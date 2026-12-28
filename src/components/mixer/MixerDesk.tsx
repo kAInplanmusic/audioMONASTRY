@@ -51,6 +51,7 @@ import { personColor, personLabel, useSessionPeople } from '../../core/session/s
 import { useMainLevel } from '../../core/audio/mainLevel';
 import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
 import { sanitizeMasterDeck } from '../../core/mixer/deckControls';
+import { DESK_CHANNEL_EVENT, type DeskChannelControl } from '../../core/input/shortcuts';
 import { DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckControllerProps, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
 import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
@@ -638,12 +639,14 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
   // V8.6: führender Titel (Master-Deck, sonst erstes aktives Deck) für den automatischen Visual-Regisseur
   // (Text-Ebene, Palette aus Tonart). Nur Datenabgabe im Speicher, kein Bedienelement.
-  const onAirCh = (s.deckMaster === 'R' && s.right.on ? s.right : s.deckMaster === 'L' && s.left.on ? s.left : s.left.on ? s.left : s.right.on ? s.right : null)?.ch ?? -1;
+  const onAirDeck = s.deckMaster === 'R' && s.right.on ? 'R' as const : s.left.on ? 'L' as const : s.right.on ? 'R' as const : null;
+  const onAirCh = onAirDeck ? (onAirDeck === 'R' ? s.right : s.left).ch : -1;
   const onAirTrack = onAirCh >= 0 ? titles[onAirCh] ?? null : null;
   const onAirKey = onAirCh >= 0 ? camelots[onAirCh] ?? '' : '';
+  const onAirBus = onAirCh >= 0 ? trackOf(s.channels[onAirCh].input) ?? undefined : undefined;
   useEffect(() => {
-    setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey } : null);
-  }, [onAirTrack, onAirKey]);
+    setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey, url: onAirTrack.url, deck: onAirDeck ?? undefined, bus: onAirBus } : null);
+  }, [onAirTrack, onAirKey, onAirDeck, onAirBus]);
 
   /* ---- DJ-Ansicht ---- */
   const [djOpen, setDjOpen] = useState(false);
@@ -719,6 +722,13 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const deckShared = { masterDeck: s.deckMaster, setMasterDeck, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
   const deckL: DeckControllerProps = { ...deckShared, side: 'L', s: s.left, set: (p) => patchSide('left', p), otherCh: s.right.ch, keyText: formatDeckKey(deckKeyL), channelStrip: s.channels[s.left.ch], patchChannelStrip: (v) => patchChannel(s.left.ch, v) };
   const deckR: DeckControllerProps = { ...deckShared, side: 'R', s: s.right, set: (p) => patchSide('right', p), otherCh: s.left.ch, keyText: formatDeckKey(deckKeyR), channelStrip: s.channels[s.right.ch], patchChannelStrip: (v) => patchChannel(s.right.ch, v) };
+  const channelControl = useRef<(c: DeskChannelControl) => void>(() => {});
+  useEffect(() => { channelControl.current = (c) => { if (!disabled) patchChannel(c.index, c.patch); }; });
+  useEffect(() => {
+    const on = (e: Event) => channelControl.current((e as CustomEvent<DeskChannelControl>).detail);
+    window.addEventListener(DESK_CHANNEL_EVENT, on);
+    return () => window.removeEventListener(DESK_CHANNEL_EVENT, on);
+  }, []);
   useDeckActionEvents(deckL);
   useDeckActionEvents(deckR);
 

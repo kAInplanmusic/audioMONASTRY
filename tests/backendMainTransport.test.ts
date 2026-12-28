@@ -143,14 +143,14 @@ it('asks authorization once per receiver and block, and a revoke between blocks 
   const chunks: number[] = [];
   receiver.on('message', (data, binary) => { if (!binary) { const m = JSON.parse(data.toString()); if (m.type === 'chunk') chunks.push(m.sequence); } });
   await once(receiver, 'open');
-  const callsAtOpen = receiverCalls;
   while (chunks.length < 3) await new Promise(resolve => setTimeout(resolve, 10));
-  const seen = chunks.length; const calls = receiverCalls - callsAtOpen;
-  expect(calls).toBeLessThanOrEqual(seen + 1);
-  receiverAllowed = false; const revokedAt = chunks.length;
+  receiverAllowed = false; const allowedCalls = receiverCalls;
   const [code] = await once(receiver, 'close');
   expect(code).toBe(1008);
-  expect(chunks.length).toBeLessThanOrEqual(revokedAt + 1);
+  // Erst nach dem Schließen zählen: vorher kann unter Last ein erlaubter Block noch zum Empfänger unterwegs sein.
+  // Zwei Abfragen beim Verbinden, dann genau eine je Block; nach dem Widerruf eine abgelehnte und kein Block mehr.
+  expect(chunks.length).toBe(allowedCalls - 2);
+  expect(receiverCalls).toBe(allowedCalls + 1);
 });
 
 it('a source revoked between blocks is not published in the next block', async () => {

@@ -19,6 +19,7 @@ import { controlBus } from '../core/events/ControlBus';
 import React, { useState, useRef, useEffect } from 'react';
 import { useSamples } from '../context/SampleContext';
 import { usePluginState } from '../hooks/usePluginState';
+import { NO_AI_TAG } from '../data/samples';
 import { useAudioAI, type StemServerResult } from '../hooks/useAudioAI';
 import { routeStemToMixer } from '../utils/StemRouter';
 import { audioEngine } from '../utils/audioEngine';
@@ -126,7 +127,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
     setWarpOn(next.warp !== false);
     setTargetKey(TARGET_KEYS.includes(next.targetKey) ? next.targetKey : '');
   });
-  const [stemStatus, setStemStatus] = useState<{ provider: string; serverActive: boolean; rp5Active?: boolean; fourStemActive?: boolean; model?: string | null; estimateUsdPerSong: number } | null>(null);
+  const [stemStatus, setStemStatus] = useState<{ provider: string; serverActive: boolean; rp5Active?: boolean; fourStemActive?: boolean; model?: string | null; estimateUsdPerSong: number; maxUploadMb?: number } | null>(null);
   /** Ergebnis der letzten Trennung (Anzeige: Art, Spuren, Kanäle, Hinweise). */
   const [result, setResult] = useState<StemRunResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -186,7 +187,9 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
   const startExtraction = async () => { // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen
     if (!file || (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId)) return;
 
-    abortRef.current = new AbortController();
+    const abort = new AbortController();
+    const { signal } = abort;
+    abortRef.current = abort;
     setIsExtracting(true);
     setProgress(0);
     setError(null);
@@ -235,7 +238,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
     const runLocalOnnx = async (): Promise<StemRunResult | null> => {
       try {
         const real = await separateStemsWithDemucs(file, (p) => setProgress(p));
-        if (!real) return null;
+        if (!real || signal.aborted) return null;
         const channels: Record<string, TrackType> = {};
         (['vocals', 'drums', 'bass', 'other'] as const).forEach((stem) => {
           const ch = routeStemToMixer(stem, real[stem]);
@@ -246,6 +249,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
             category: stem === 'bass' ? 'bass' : 'mids',
             type: 'Stem',
             description: `HTDemucs (lokal, 4 Stems): ${stem} (${sourceName})`,
+            tags: ['stem', '4-stem-lokal'],
             url: real[stem],
             parameters: {},
           });
@@ -257,15 +261,20 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
       }
     };
 
+    // Zu groß für den Server: gleich sagen, nicht erst nach dem Hochladen.
+    const maxMb = stemStatus?.maxUploadMb;
     if (providerChoice !== 'local') {
+      const tooLarge: StemServerResult | null = maxMb && file.size > maxMb * 1024 * 1024
+        ? { status: 'error', code: 'UPLOAD_TOO_LARGE', message: `Datei zu groß für die Server-Trennung (max. ${maxMb} MB).` }
+        : null;
       const stream = streamStems(file, {
         mode: providerChoice === 'rp5' ? '5stem' : providerChoice === '4stem' ? '4stem' : 'auto',
         targetBpm: warpOn ? audioEngine.getBpm() : undefined,
         targetKey: warpOn && targetKey ? targetKey : undefined,
-        signal: abortRef.current.signal,
+        signal,
       });
-      let data: StemServerResult;
-      while (true) {
+      let data = tooLarge;
+      while (!data) {
         const step = await stream.next();
         if (step.done) { data = step.value; break; }
         if (typeof step.value === 'number') setProgress(step.value);
@@ -281,6 +290,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
       if (providerChoice !== 'auto') { fail(serverError); return; }
       // AUTO: Server-Fehler sichtbar lassen, nur die echte lokale 4-Stem-Trennung versuchen.
       const local = await runLocalOnnx();
+      if (signal.aborted) return;
       if (local) {
         finish({ ...local, notes: [`Server: ${serverError}`, ...local.notes] }, 'local');
         return;
@@ -291,14 +301,17 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
 
     // LOKAL: ONNX, danach DSP-Notfall (Frequenzbänder, ausdrücklich gekennzeichnet).
     const local = await runLocalOnnx();
+    if (signal.aborted) return;
     if (local) { finish(local, 'local'); return; }
     let bands: LocalStemUrls;
     try {
       bands = await splitStemsLocally(file, (p) => setProgress(p));
     } catch (err) {
+      if (signal.aborted) return;
       fail((err as Error).message || 'Stem-Extraktion fehlgeschlagen.');
       return;
     }
+    if (signal.aborted) return;
     const channels: Record<string, TrackType> = {};
     fiveStemLibraryEntries(sourceName, { stems: bands }).forEach((entry) => {
       const ch = routeStemToMixer(entry.key, entry.url);
@@ -310,6 +323,7 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
         type: 'Stem',
         description: `DSP-Notfall (Frequenzbänder, keine KI-Trennung): ${entry.key} aus ${sourceName}`,
         url: entry.url,
+        tags: ['stem', 'dsp-notfall', NO_AI_TAG],
         parameters: {},
       });
     });

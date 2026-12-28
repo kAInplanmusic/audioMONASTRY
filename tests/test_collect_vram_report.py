@@ -146,5 +146,31 @@ class PayloadTest(unittest.TestCase):
             self.assertGreater(len(load["input"]["audioBase64"]), 1000)
 
 
+class CollectTest(unittest.TestCase):
+    def test_gruppe_all_ist_messbar(self):
+        for role in collect.select_roles(collect.parse_args(["--group", "all"])):
+            collect.role_request(role)
+
+    def test_fremdes_messfenster_wird_beendet_statt_uebernommen(self):
+        """Die laufende App misst selbst (podUsage.ts): ihr Fenster darf nie als Lastmessung gelten."""
+        actions, starts = [], iter([409, 202])
+
+        def fake(base, path, token, payload=None, timeout=60.0):
+            if path == "/infer":
+                return 200, {"status": "success"}
+            actions.append(payload["action"])
+            if payload["action"] == "start":
+                return next(starts), {}
+            return 200, report()
+
+        original, collect.http_json = collect.http_json, fake
+        try:
+            result = collect.collect_role("ears", "https://pod", "t", {"task": "a", "model": "m", "input": {}}, 0.05, 0.5, 1)
+        finally:
+            collect.http_json = original
+        self.assertEqual(actions, ["start", "stop", "start", "wait"])
+        self.assertIsNone(result["error"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

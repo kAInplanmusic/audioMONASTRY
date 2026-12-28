@@ -27,7 +27,7 @@ import {
 } from "../../shared/schemas";
 import { AiTask, AiProviderError } from '../../src/core/ai/orchestrator/types';
 import { attachServerMetadata, parseLlmJsonObject } from '../../src/core/ai/llmJson';
-import { newCorrelationId, POD_UNAVAILABLE, sendUpstreamFailure, upstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { newCorrelationId, POD_UNAVAILABLE, publicReason, sendUpstreamFailure, upstreamFailure } from '../../src/core/ai/upstreamErrors';
 import {
   DropGenerationRequest,
   DropStyle,
@@ -70,7 +70,8 @@ import { DawExecutor } from '../../src/core/ai/dawExecutor';
 import { dropCache, type DropCache } from '../dropCache.ts';
 // DROP-P1-001: hoerbarer Drop (ACE-Step XL Turbo, RP3) inkl. eigenem Cache.
 import { generateDropAudio, type DropAudioDeps } from '../dropAudio.ts';
-import { SESSION_IDENTITY_HEADER } from '../rateLimitKeys.ts';
+import { requesterOf } from '../requestIdentity.ts';
+import { collectPolicyHosts } from '../csp.ts';
 import { mosHarness } from '../../src/core/ai/orchestrator/mosHarness';
 import { resolveVoiceModel } from '../../src/core/ai/orchestrator/voiceModelGate';
 import { normalizeStyleRanking, suggestStyleFromRanking } from '../../src/core/ai/vision/visualFeedback';
@@ -379,10 +380,12 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     }
     const b = parsed.data;
 
+    // Nur Hosts, von denen der Browser die Clips überhaupt zeigen darf (dieselbe Liste wie die CSP).
+    const clipHosts = collectPolicyHosts(process.env).map((h) => h.replace(/^https?:\/\//, '').replace(/:\d+$/, ''));
     const sources = [];
     for (let i = 0; i < b.clips.length; i++) {
       try {
-        sources.push(await loadMergeSource(b.clips[i], i));
+        sources.push(await loadMergeSource(b.clips[i], i, { allowedHosts: clipHosts }));
       } catch (e) {
         const err = e as MergeError;
         const code = err instanceof MergeError ? err.code : 'BAD_SOURCE';
@@ -552,7 +555,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
 
   // --- POST /api/ai/drop-audio  → dropMONK hoerbarer Drop (DROP-P1-001) ---
   // Request:  { prompt, bpm?, key?, bars?(4|8|16), durationSeconds?, seed?, name? }
-  //           Header x-session-id = Kollaborations-UserId (muss `drop` halten)
+  //           Aufrufer (signierte Anmeldung, sonst x-session-id) muss `drop` halten
   // Response: { libraryId, url, name, format, bpm, key, durationSeconds, seed,
   //             model: acestep-v15-xl-turbo, steps: 8, cached, costUsd }
   // Fehler:   400 INVALID_REQUEST · 423 DROP_NOT_HELD/DROP_LOCKED ·
@@ -560,7 +563,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   //           LIBRARY_UNAVAILABLE · 502 LIBRARY_SAVE_FAILED
   app.post('/api/ai/drop-audio', async (req, res) => {
     metrics.aiRequests += 1;
-    const requester = String(req.headers?.[SESSION_IDENTITY_HEADER] ?? '').trim();
+    const requester = requesterOf(req);
     const over = deps.dropAudio ?? {};
     const result = await generateDropAudio(req.body, requester, {
       runTask: over.runTask ?? ((task, model, input) => aiOrchestrator.runTask(task, model, input)),
@@ -806,15 +809,17 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   });
 
   // --- GET /api/ai/jobs + /api/ai/jobs/:jobId ---
+  // Die Fehlermeldung kann Text des Anbieters enthalten (DA-2026-10-17-014): Grund ja, Rohtext nur im Log.
+  const publicJob = <T extends { error: string | null }>(job: T): T => (job.error ? { ...job, error: publicReason(job.error) } : job);
   app.get('/api/ai/jobs', (req, res) => {
     const sessionId = String(req.query.sessionId ?? '').trim();
-    return res.json({ jobs: aiOrchestrator.jobs.list(sessionId || undefined) });
+    return res.json({ jobs: aiOrchestrator.jobs.list(sessionId || undefined).map(publicJob) });
   });
 
   app.get('/api/ai/jobs/:jobId', (req, res) => {
     const job = aiOrchestrator.jobs.get(String(req.params.jobId));
     if (!job) return res.status(404).json({ error: 'job not found' });
-    return res.json(job);
+    return res.json(publicJob(job));
   });
 
   // AI-P1-002: laufenden/wartenden AI-Job abbrechen (Slot wird sofort frei,
@@ -878,7 +883,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       }
       return res.json(report);
     } catch (err) {
-      return res.status(502).json({ error: err instanceof Error ? err.message : 'fleet wake failed' });
+      return sendUpstreamFailure(res, 'KI-Start', err);
     }
   });
 
@@ -987,7 +992,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     try {
       return res.json(await sleepFleet());
     } catch (err) {
-      return res.status(502).json({ error: err instanceof Error ? err.message : 'fleet sleep failed' });
+      return sendUpstreamFailure(res, 'KI-Stopp', err);
     }
   });
 

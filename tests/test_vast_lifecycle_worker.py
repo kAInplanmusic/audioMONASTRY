@@ -272,6 +272,17 @@ class CleanupExecutionTests(unittest.TestCase):
             self.assertEqual(st['rents']['voice'], [20000])
             self.assertEqual(w.decide({'voice': DOWN}, st, 20001), [])
 
+    def test_faster_poll_only_while_a_role_sleeps_or_wakes(self):
+        self.assertEqual(w.poll_interval({'rents': {'brain': [1]}}, 1000, 60), 60)  # heutiger Stand
+        self.assertEqual(w.poll_interval({'idleStops': {'voice': 1}}, 1000, 60), w.WAKE_POLL_S)
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 's.json'
+            w.write_state(sp, {'rents': {}, 'idleStops': {'voice': 1}})
+            self.run_cleanup(sp, True, fl=fleet(queued=['voice']), now=20000)
+            st = w.read_state(sp)
+            self.assertEqual(w.poll_interval(st, 20010, 60), w.WAKE_POLL_S)
+            self.assertEqual(w.poll_interval(st, 20000 + w.WAKE_WINDOW_S, 60), 60)
+
     def test_failed_stop_is_not_recorded(self):
         with tempfile.TemporaryDirectory() as d:
             sp = Path(d) / 's.json'

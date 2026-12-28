@@ -2,7 +2,7 @@
  * audioMONASTRY · Chunked/Resumable Upload (FEAT-P3-003)
  * =====================================================================
  * Bisher gab es genau einen Weg fuer Uploads: `POST /api/upload/sample` mit
- * multipart/form-data in EINEM Request. Bei 100 MB Limit und mobilen Netzen ist
+ * multipart/form-data in EINEM Request. Bei 250 MB Limit und mobilen Netzen ist
  * das die ungluecklichste Variante: bricht die Verbindung bei 95 %, sind 95 %
  * weg und der Nutzer laedt von vorn hoch.
  *
@@ -84,6 +84,14 @@ export interface ChunkUploadStatus {
   complete: boolean;
   /** true, wenn die Sitzung aus einer frueheren (auch serverseitig beendeten) Runde stammt. */
   resumed: boolean;
+}
+
+/** Datei über der erlaubten Größe – die Routen antworten damit 413 statt 502. */
+export class UploadTooLargeError extends Error {
+  constructor(maxBytes: number) {
+    super(`Datei zu groß (max. ${Math.round(maxBytes / 1024 / 1024)} MB).`);
+    this.name = 'UploadTooLargeError';
+  }
 }
 
 export class ChunkUploadError extends Error {

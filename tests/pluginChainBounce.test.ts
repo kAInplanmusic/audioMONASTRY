@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { bounceThroughPluginChain } from '../src/audio/pluginChainBounce';
 import { createPluginAdapters } from '../src/plugins/adapters';
@@ -169,5 +169,26 @@ describe('Bounce durch die Signalkette', () => {
     const yielded = await bounceThroughPluginChain(src, { ...options, yieldEveryBlocks: 1 });
     expect(Array.from(yielded.output[0])).toEqual(Array.from(sync.output[0]));
     expect(Array.from(yielded.output[1])).toEqual(Array.from(sync.output[1]));
+  });
+
+  it('ein ausfallendes Plugin wird gemeldet, das Signal bleibt hörbar und unverändert (AM-10)', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const adapters = createPluginAdapters();
+    let calls = 0;
+    // Verändert den halben Block und wirft dann – ab dem dritten Block.
+    adapters.effect = new TransformAdapter('effect', (v) => { calls += 1; if (calls > 128 * 2 + 64) throw new Error('kaputt'); return v * 0.5; }, 'PRO');
+    const src = source(128 * 100);
+    const res = await bounceThroughPluginChain(src, { sampleRate: SR, adapters, yieldEveryBlocks: 0 });
+    expect(res.failures).toEqual({ effect: 98 });
+    expect(warn).toHaveBeenCalledTimes(1);
+    for (let i = 0; i < 128 * 100; i++) expect(res.output[0][i]).toBe(i < 256 ? Math.fround(src[0][i] * 0.5) : src[0][i]);
+    warn.mockRestore();
+  });
+
+  it('langes Lied: das Ergebnis hält keine dritte Kopie (AM-10)', async () => {
+    const res = await bounceThroughPluginChain(source(SR * 60, 2), { sampleRate: SR, snapshots: masterGain(1) });
+    expect(res.failures).toEqual({});
+    // Eine Sicht auf den Arbeitspuffer (mit Latenz-Vorlauf), keine eigene Kopie.
+    expect(res.output[0].buffer.byteLength).toBeGreaterThan(res.output[0].byteLength);
   });
 });

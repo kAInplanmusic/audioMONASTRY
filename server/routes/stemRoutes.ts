@@ -27,6 +27,7 @@
  * Optional (Tests): rp5Available, runStemTask, storage, writeLibrary.
  */
 import type { Express, Response } from 'express';
+import { UploadTooLargeError } from '../chunkedUpload.ts';
 import {
   classifyStemFailure,
   ingestFourStems,
@@ -114,6 +115,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
         return res.status(429).json({
           error: 'STEM_QUEUE_FULL',
           code: 'STEM_QUEUE_FULL',
+          message: `Es laufen schon ${stemActiveJobs} Stem-Trennungen. Bitte in etwa 30 Sekunden noch einmal versuchen.`,
           retryAfter: 30,
           queuePosition: stemActiveJobs - STEM_MAX_JOBS + 1,
         });
@@ -121,7 +123,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
 
       const idempotencyKey = (req.headers['x-idempotency-key'] as string | undefined)?.trim() || null;
       if (idempotencyKey && stemJobStatus.has(idempotencyKey)) {
-        return res.status(409).json({ error: 'DUPLICATE_REQUEST', code: 'DUPLICATE_REQUEST', idempotencyKey });
+        return res.status(409).json({ error: 'DUPLICATE_REQUEST', code: 'DUPLICATE_REQUEST', message: 'Diese Trennung läuft bereits.', idempotencyKey });
       }
 
       const jobId = `stem-${Date.now().toString(36)}-${(++stemJobSeq).toString(36)}`;
@@ -191,6 +193,7 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
         });
       } catch (e) {
         if (idempotencyKey) stemJobStatus.set(idempotencyKey, 'timeout');
+        if (e instanceof UploadTooLargeError) return fail(res, 413, { code: 'UPLOAD_TOO_LARGE', message: e.message });
         if (e instanceof StemRequestError) return fail(res, 400, { code: e.code, message: e.message });
         return fail(res, 502, { code: 'STEM_PROXY_FAILED', message: 'stem-ai Proxy fehlgeschlagen: ' + ((e as Error).message ?? '') });
       } finally {

@@ -308,4 +308,32 @@ describe('TODO 3.5 (d): Limiter aus → klickfrei (reine Lookahead-Verzögerung 
     expect(maxStep).toBeLessThan(0.1 * 2 * Math.PI * 220 / SR * 1.01);
     expect(processor.lastReport.limiter).toBeUndefined();
   });
+
+  it('erstes Einschalten nach einem Start mit gespeichertem „aus“ springt nicht (Einblenden statt Leerlauf)', async () => {
+    const { masteringLookaheadSamples } = await import('../src/core/dsp/masteringDynamics');
+    const L = masteringLookaheadSamples(SR);
+    const block = 480, blocks = 40, frames = block * blocks, on = frames / 2;
+    const HZ = 233; // Umschaltpunkt nicht im Nulldurchgang
+    const src = new Float32Array(frames);
+    for (let f = 0; f < frames; f++) src[f] = Math.sin((2 * Math.PI * HZ * f) / SR) * 0.1;
+    const processor = new BackendMainProcessors(SR);
+    const out = new Float32Array(frames);
+    for (let b = 0; b < blocks; b++) {
+      const chunk = new Float32Array(block * 2);
+      for (let i = 0; i < block; i++) { chunk[2 * i] = src[b * block + i]; chunk[2 * i + 1] = src[b * block + i]; }
+      const res = processor.process(new Map([['song', chunk]]), masterOn({ limiter: { active: b >= blocks / 2 } }));
+      for (let i = 0; i < block; i++) out[b * block + i] = res[2 * i];
+    }
+    // Vorher: unverzögerter, bitgleicher Bypass.
+    expect([...out.subarray(0, on)]).toEqual([...src.subarray(0, on)]);
+    // Nach dem Einblenden (5 ms): reine Lookahead-Verzögerung wie im Monitor.
+    const fade = Math.round(SR * 0.005);
+    let maxErr = 0;
+    for (let f = on + fade; f < frames; f++) maxErr = Math.max(maxErr, Math.abs(out[f] - src[f - L]));
+    expect(maxErr).toBeLessThan(1e-6);
+    // Dazwischen kein Klick: höchstens Sinus-Schritt plus Anteil der Überblendung (Hub ≤ 0,2 über 5 ms).
+    let maxStep = 0;
+    for (let f = on; f < on + fade + 2; f++) maxStep = Math.max(maxStep, Math.abs(out[f] - out[f - 1]));
+    expect(maxStep).toBeLessThan((0.1 * 2 * Math.PI * HZ) / SR + 0.2 / fade);
+  });
 });

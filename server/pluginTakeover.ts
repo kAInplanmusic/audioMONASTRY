@@ -123,6 +123,12 @@ export class PluginTakeoverCoordinator {
     const { request } = entry;
     this.clear(request.id);
     if (this.deps.ownerOf(request.pluginId) !== request.fromUserId) return;
+    // Das Recht hängt am Mixer: wer ihn seit der Frage abgegeben hat oder nicht mehr
+    // da ist, bekommt das Plugin nicht mehr per Fristablauf.
+    if (this.deps.ownerOf('mixer') !== request.toUserId || !this.deps.isMember(request.toUserId)) {
+      this.record(request.pluginId, request.fromUserId, request.toUserId, 'denied');
+      return;
+    }
     const moved = await this.deps.transfer(request.pluginId, request.fromUserId, request.toUserId);
     if (!moved.ok) { this.record(request.pluginId, request.fromUserId, request.toUserId, 'denied'); return; }
     this.takenFrom.set(request.pluginId, request.fromUserId);
@@ -151,7 +157,10 @@ export class PluginTakeoverCoordinator {
    */
   async handleDisconnect(userId: string): Promise<void> {
     for (const [id, entry] of [...this.pending]) {
-      if (entry.request.toUserId === userId) this.clear(id);
+      if (entry.request.toUserId !== userId) continue;
+      this.clear(id);
+      // Dem Gefragten melden, dass die Frage erledigt ist (sein Dialog schließt).
+      this.record(entry.request.pluginId, entry.request.fromUserId, userId, 'denied');
     }
     for (const [pluginId, original] of [...this.takenFrom]) {
       if (this.deps.ownerOf(pluginId) !== userId) continue;
