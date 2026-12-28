@@ -183,7 +183,6 @@ async function startApp(overrides: Partial<StemDeps>, fields: Record<string, str
   const metrics = { stemRequests: 0, stemFailures: 0 };
   registerStemRoutes(app, {
     STEM_MAX_JOBS: 2,
-    fleetTargets: {},
     metrics,
     parseMultipartStream: async () => ({ fields, files: [{ name: 'file', filename: 'song.wav', contentType: 'audio/wav', data: AUDIO }] }),
     ...overrides,

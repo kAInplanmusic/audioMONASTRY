@@ -3,8 +3,7 @@
 
 Liest HCLOUD_TOKEN aus .env.deploy des Repos, ruft GET /firewalls ab und zeigt
 je Firewall die Regeln. Zusaetzlich wird gemeldet, ob die fuer die SFU-Rolle
-erwarteten TURN-/RTP-Ports fehlen (Quelle: services/portal-worker/src/index.js
-und scripts/hetzner/provision.py - dieselben Zahlen, eine Wahrheit).
+erwarteten TURN-/RTP-Ports fehlen (Quelle: scripts/hetzner/provision.py).
 Gibt NIE Token-Werte aus.
 """
 from __future__ import annotations

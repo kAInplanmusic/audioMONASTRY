@@ -77,8 +77,7 @@
     {"name": "modelManager", "location": "services/audiomonastry-ai-runtime/model_manager.py", "status": "ACTIVE"},
     {"name": "providerRouter", "location": "src/core/ai/orchestrator/providerRouter.ts", "status": "ACTIVE"},
     {"name": "sessionManager", "location": "src/core/session/authoritativeSession.ts", "status": "ACTIVE"},
-    {"name": "realtimeHub", "location": "server/realtime.ts", "status": "ACTIVE"},
-    {"name": "fleetWiring", "location": "server/fleetWiring.ts", "status": "ACTIVE"}
+    {"name": "realtimeHub", "location": "server/realtime.ts", "status": "ACTIVE"}
   ],
   "infrastructure": {
     "hetznerFleet": {"maxServers": 5, "roles": ["app", "sfu", "media", "edge", "master"], "currentCostEurPerHour": 0.054},

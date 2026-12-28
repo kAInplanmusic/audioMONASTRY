@@ -52,7 +52,7 @@ PLAN = [
     # Snapshot-ID wird NICHT mehr hier gepinnt (445415534/535/536 existieren
     # nicht mehr -> 422 image not found): resolve_snapshot() sucht je Rolle
     # das NEUESTE Image mit dem Token audiomonastry-snapshot-<rolle> in Name
-    # oder Beschreibung (gleiche Regel wie der Portal-Worker, snapshotRoleOf).
+    # oder Beschreibung (gleiche Regel wie der Portal-Cron, snapshotRoleOf).
     ("audiomonastry-app-1", "app", "cpx42", "app"),
     ("audiomonastry-sfu-1", "sfu", "cx33", "sfu"),
     ("audiomonastry-media-1", "media", "ccx23", "media"),

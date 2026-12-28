@@ -1,5 +1,8 @@
 # Sicherheit: Cookies, Token-Weitergabe und Workflow-Pinning
 
+> **Historisch (2026-12-28):** Der Portal-Worker und sein `portal`-Cookie sind gelöscht. Das `studio`-Cookie setzt der App-Server
+> (`server/studioLogin.ts`): signiertes Session-Token mit eigener Kennung, nie der Master-Token.
+
 Datum: 2026-09-11 · Scope: `services/portal-worker/src/index.js`, `server.ts`,
 `.github/workflows/*` · Methode: Code-Review + Messung (keine Vermutungen)
 

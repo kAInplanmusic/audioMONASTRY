@@ -57,7 +57,6 @@ import { resolveMainOutUserId } from './src/core/session/mainOutGuard';
 import { LatencyHistogram } from './src/core/observability/latencyHistogram';
 import { createSessionRuntime, DEFAULT_PLUGIN_LOCK_TTL_MS } from './server/sessionRuntime.ts';
 import { createRealtimeHub, type RealtimeHub } from './server/realtime.ts';
-import { createFleetWiring } from './server/fleetWiring.ts';
 import { initAiStartModeFromEnv } from './src/core/ai/orchestrator/aiStartMode';
 import { resolveRateLimitIdentity, resolveTrustedCostIdentity, SESSION_IDENTITY_HEADER } from './server/rateLimitKeys.ts';
 import { buildCspPolicy, buildReportingHeaders, CSP_REPORT_PATH } from './server/csp.ts';
@@ -134,26 +133,6 @@ app.use((req, res, next) => {
   next();
 });
 const PORT = Number(process.env.PORT || 8080);
-
-// ---------------------------------------------------------------------------
-// FLEET-WIRING: Ziel-URLs der Flotten-Knoten (master-player, stem-ai)
-// ---------------------------------------------------------------------------
-// Die Hetzner-IPs werden erst bei der Flotten-Erstellung vergeben. Deshalb
-// holt die App sie beim Start vom Portal-Worker (/api/fleet-map, geschützt
-// über den Studio-Token) und überschreibt damit die Default-/Env-Ziele.
-// Direkte Env-Variablen (MASTER_PLAYER_URL, STEM_AI_URL) haben
-// weiterhin Vorrang (explizit gesetzt > Flotten-Map > interner Default).
-// ---------------------------------------------------------------------------
-// ARCH-P2-002: Flotten-Verdrahtung (FLEET_MAP_URL, Ziel-Validierung, Altnamen-
-// Fallback) liegt in server/fleetWiring.ts. `fleetTargets` wird bewusst als
-// die Ziele zur Laufzeit, nicht als Kopie beim Start.
-const fleetWiring = createFleetWiring({});
-const fleetTargets = fleetWiring.targets;
-void fleetWiring.wire();
-
-// NOMEN-P1-001: fuer Tests und Aufrufer weiterhin direkt erreichbar.
-export { fleetNodeAddress, buildFleetTarget } from './server/fleetWiring.ts';
-
 
 // DCT-108: In-Process-Metriken (keine neuen Dependencies, keine Secrets/Samples).
 const metrics = {
@@ -1035,7 +1014,6 @@ registerAgentRoutes(app, { runner: new ResumableAgentRunner({ agent: serverAgent
 // unveraendert bleibt.
 registerStemRoutes(app, {
   STEM_MAX_JOBS,
-  fleetTargets,
   metrics,
   parseMultipartStream,
 });
@@ -1050,7 +1028,6 @@ registerStemRoutes(app, {
 // ===========================================================================
 const getMasterPlayerUrl = () =>
   (process.env.MASTER_PLAYER_URL || '').trim() ||
-  fleetTargets.masterPlayer ||
   'http://master-player:8000'; // NOSONAR: interner Docker-Netzwerk-Endpunkt ohne TLS
 
 // LEGO-P1-001: Musik-Kontext-Werkzeuge (music.lego/extract/complete/repaint)

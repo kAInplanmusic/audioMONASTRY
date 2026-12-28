@@ -172,7 +172,6 @@ jobs:
       - name: Kollaborations- und Netzprofil-Smoke
         env:
           AUDIOMONASTRY_TEST_RESET: '1' # Session zwischen den Tests zurücksetzen (nur außerhalb der Produktion wirksam)
-          FLEET_MAP_URL: 'https://127.0.0.1:9/' # der Testserver fragt nicht die Produktion nach Pods
         run: |
           studio_smoke_token="$(openssl rand -hex 32)"
           echo "::add-mask::$studio_smoke_token"

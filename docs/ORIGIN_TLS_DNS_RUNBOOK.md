@@ -1,5 +1,9 @@
 # Origin-TLS & DNS – Betreiber-Runbook (audiomonastry.de)
 
+> **Historisch (2026-12-28):** Der Cloudflare-Weg über den Portal-Worker ist gelöscht. Aktuell: `audiomonastry.de` liegt auf
+> Hetzner DNS und zeigt direkt auf app-1 (`scripts/production/wire-dns.py`), Caddy holt das Zertifikat per ACME.
+> Gültig bleibt nur, wer bewusst wieder ein Origin-Zertifikat hinter Cloudflare betreibt.
+
 Betriebsweg für den Produktionspfad: **Cloudflare → Portal-Worker → `origin.audiomonastry.de` → app-1 → Caddy (Origin-Zertifikat) → App**.
 
 Bereit heißt: `https://audiomonastry.de/api/health` antwortet **HTTP 200** mit **JSON** `{"status":"ok",...}`. Alles andere (522, HTML-Body, `starting-app`) ist *nicht* bereit.

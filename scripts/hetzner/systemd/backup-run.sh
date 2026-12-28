@@ -37,11 +37,11 @@ if [[ ! -d "$APP_DIR" ]]; then
 fi
 cd "$APP_DIR" || { log "FEHLER: cd $APP_DIR fehlgeschlagen."; exit 1; }
 
-# Secrets der Rolle app liegen in der Knoten-.env (der Portal-Worker schreibt sie
-# rollen-skopiert, inkl. der R2-Zugangsdaten). Fehlt sie, laeuft nur das lokale
+# Secrets der Rolle app liegen in der Knoten-.env (rollen-skopiert,
+# inkl. der R2-Zugangsdaten). Fehlt sie, laeuft nur das lokale
 # Backup - das wird gemeldet, nicht verschwiegen.
 if [[ -f .env ]]; then
-  # Die Knoten-.env ist eine kontrollierte Datei des Portal-Workers (KEY=VALUE).
+  # Die Knoten-.env ist eine kontrollierte Datei (KEY=VALUE).
   set -a
   . ./.env
   set +a

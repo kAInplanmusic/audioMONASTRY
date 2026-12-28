@@ -127,7 +127,7 @@ Danach jede Variante aus der Matrix in einem **frischen** Ordner (`sim/B1`, `sim
 ```bash
 bash scripts/sim/run_fake_fleet.sh sim/C
 set -a; . sim/C/sim-runtime.env; set +a
-FLEET_MAP_URL=https://127.0.0.1:9/ PORT=18080 AUDIOMONASTRY_DEV_NO_AUTH=1 npx tsx server.ts > sim/C/server.log 2>&1 &
+PORT=18080 AUDIOMONASTRY_DEV_NO_AUTH=1 npx tsx server.ts > sim/C/server.log 2>&1 &
 curl -s http://127.0.0.1:18080/api/health
 curl -s http://127.0.0.1:18080/api/ai/fleet/status
 curl -s -X POST -H 'content-type: application/json' \
@@ -144,7 +144,7 @@ Ziel: Dasselbe wie Phase C, aber im Container mit `NODE_ENV=production` und echt
 docker build -t audiomonastry:wiring .
 bash scripts/sim/run_fake_fleet.sh sim/D
 TOKEN=$(python3 -c 'import secrets;print(secrets.token_urlsafe(40))')
-docker run -d --name am-wiring --network host -e FLEET_MAP_URL=https://127.0.0.1:9/ --env-file sim/D/sim-runtime.env \
+docker run -d --name am-wiring --network host --env-file sim/D/sim-runtime.env \
   -e NODE_EXTRA_CA_CERTS=/sim/ca.pem -e PORT=18080 -e NODE_ENV=production -e STUDIO_ACCESS_TOKEN="$TOKEN" \
   -v "$PWD/sim/D:/sim:ro" audiomonastry:wiring
 curl -s -H "x-studio-token: $TOKEN" http://127.0.0.1:18080/api/ai/fleet/status

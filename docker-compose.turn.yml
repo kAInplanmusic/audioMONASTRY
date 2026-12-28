@@ -16,7 +16,7 @@
 # auf der öffentlichen IP des Knotens. Mit Docker-Portmapping müsste jeder einzelne
 # Relay-Port per iptables-Regel veroeffentlicht werden (dieselbe Falle, die bei den
 # SFU-RTP-Ports dokumentiert ist). Die Ports müssen in der Hetzner-Firewall der
-# Rolle sfu freigegeben sein (provision.py / Portal-Worker / docs/HETZNER_DEPLOY.md).
+# Rolle sfu freigegeben sein (provision.py / docs/HETZNER_DEPLOY.md).
 #
 # Die Konfigurationsdatei wird NICHT eingecheckt: sie enthaelt das
 # static-auth-secret. Sie liegt als `runtime/coturn/turnserver.conf` (0640) neben

@@ -506,11 +506,8 @@ endete in HTTP 500 exakt mit diesem Fehler.
    `CFS3_ACCESS_KEY`/`CFS3_SECRET_KEY` (bzw. `CFR2_*` als Legacy-Fallback). Auf
    app-1 lagen die Werte unter `CFS3_ACCESS_KEY_ID`/`CFS3_SECRET_ACCESS_KEY` –
    diese Namen wurden **still ignoriert**, der Aufruf fiel auf das (falsche)
-   `CFR2_*`-Paar aus der Rollen-`.env` zurück. Jetzt lesen Server und
-   Portal-Worker dieselbe Alias-Liste; der Portal-Worker schreibt EINE Herkunft
-   unter den kanonischen Namen **plus** Legacy-Spiegel mit identischem Wert
-   (`services/portal-worker/src/index.js` → `r2EnvLines`), und der Server nennt
-   die benutzte Quelle in der Health-Antwort.
+   `CFR2_*`-Paar aus der Rollen-`.env` zurück. Jetzt liest der
+   Server alle Aliasse und nennt die benutzte Quelle in der Health-Antwort.
 2. **Der Fehler war nur im Log sichtbar.** R2 wird jetzt mit einem **echten
    Probeobjekt** geprüft (PUT + DELETE unter `probes/r2-health-<stamp>.json`, mit
    Timeout), der Zustand steht als `cloud.r2` in `/api/metrics`, und der Autosave
@@ -522,7 +519,7 @@ endete in HTTP 500 exakt mit diesem Fehler.
 ```bash
 # 1. R2-API-Token im Cloudflare-Konto prüfen/neu erzeugen
 #    (R2 → Manage R2 API Tokens → Object Read & Write für den Bucket)
-#    und im Portal-Secret setzen (canonical ODER legacy, beides wird gelesen):
+#    und im Produktions-Secret setzen (canonical ODER legacy, beides wird gelesen):
 #      CFS3_ACCESS_KEY / CFS3_SECRET_KEY / CFS3_BUCKET / CFR2_ACCOUNT_ID
 #    ACHTUNG: liegen beide Familien mit VERSCHIEDENEN Werten vor, ist genau das
 #    die Ursache – der Server meldet die Abweichung laut (siehe unten).
@@ -534,7 +531,7 @@ npx tsx scripts/cloud/r2-health-check.ts
 npx tsx scripts/cloud/r2-health-check.ts --json        # maschinenlesbar
 npx tsx scripts/cloud/r2-health-check.ts --timeout=8000
 
-# 3. Rollen-`.env` neu erzeugen (Portal-Wake) oder die Werte auf dem Knoten setzen
+# 3. Rollen-`.env` neu erzeugen (Flottenstart) oder die Werte auf dem Knoten setzen
 #    /opt/audiomonastry/.env – EIN Paar pro Variable, keine Mischung beider Familien.
 
 # 4. Auf dem laufenden Knoten nachmessen (force = TTL-Cache aus, echte Probe):
@@ -564,7 +561,7 @@ EXIT=0
   ABWEICHUNG:    Mehrere R2-Quellen widersprechen sich – accessKeyId: benutzt CFS3_ACCESS_KEY
                  [CFS3_ACCESS_KEY(len=32, fp=3ba3f5f4) vs CFR2_ACCESS_KEY_ID(len=32, fp=cd93782b)].
   Betreiber:     Access Key und Secret passen nicht zum Bucket/Endpoint. R2-API-Token-Paar im
-                 Portal-Secret UND in der Knoten-`.env` auf dasselbe Paar setzen.
+                 Produktions-Secret UND in der Knoten-`.env` auf dasselbe Paar setzen.
 EXIT=1
 
 # Fall C – keine Credentials (--json): problem "not-configured",
@@ -800,9 +797,7 @@ drei Presets ergeben unterschiedliche Bilder, eine Show-Szene wird als
 
 ### Ablauf, der funktioniert
 
-1. **Wecken** (Portal): `POST /api/login` (ADMIN_USER/ADMIN_PASSWORD aus `.env.deploy`)
-   → Cookie `portal=…` **und** `studio=…`; dann `POST /api/wake`.
-   Messskript: `python3 scripts/fleet-wake-measure.py`, Verdrahtung: `python3 scripts/fleet-wire.py`.
+1. **Starten**: Workflow `production-deploy.yml` mit `mode=fleet-up`.
 2. **Auf den Knoten bringen**: `bash scripts/hetzner/fleet-deploy-live.sh <app-ip> 8080`
    (rsync des Repo-Stands ohne Knoten-`.env`, Image per `docker save | gzip | ssh docker load`,
    plus Test-Overlay, das den App-Port **nur an Loopback** veröffentlicht).
@@ -841,18 +836,6 @@ curl -s http://localhost:8080/api/health # MUSS die Knoten-Version melden (z. B.
 | Kein Reset-Hook + 7 Tests hintereinander | nach 4 belegten Plätzen öffnet der nächste Browser kein Studio mehr (`SESSION VOLL`) | Live-Beweise **pro Test** mit frischem Container fahren |
 | `POST /api/visual/frame` mit `image/png` | HTTP 415 `unsupported-type` | Der Route-Vertrag erlaubt `image/jpeg`, `image/webp`, `application/octet-stream` |
 
-### Wake→ready: Ziel < 90 s wird NICHT erreicht — vier Ursachen (gemessen)
-
-| # | Befund | Beleg |
-|---|---|---|
-| 1 | **Snapshots werden nie benutzt** → jeder Wake ist ein Kaltstart (cloud-init + Docker-Build) | `POST /api/wake` → `fallbackRoles: ["app","sfu","ai","master","edge"]`, `usedSnapshots: {}`, obwohl 5 Rollen-Snapshots `available` sind. Ursache: `snapshotRoleOf()` las nur `labels.role`; die Portal-Snapshots haben **leere Labels** und nur eine Beschreibung (`samplemonk-snapshot-app-2026-09-18[-live]`). **Behoben** in `services/portal-worker/src/index.js` + Test |
-| 2 | **Wake verdrahtet die Domain nicht** | `/api/status` bleibt dauerhaft `starting-app` mit `healthError: HTTP 522`; `origin.audiomonastry.de` zeigt nicht auf die neue app-IP. `wire-fleet` hilft nur, wenn der Worker-Token DNS darf (siehe 3) |
-| 3 | **Cloudflare-Token im Worker ist tot** — seit 2026-09-18 **sichtbar**: `startFleet` gibt `wiring` zurueck (`dns.ok=false` + Meldung), der Ladebildschirm warnt. Vorher verschluckte ein `console.warn` den Fehlschlag, der Betreiber sah nur `starting-app`/522 | `POST /api/wire-fleet` → `{"dns":{"ok":false,"message":"Cloudflare-Zone nicht gefunden"}}` (der Worker bekommt bei `/zones` eine leere Antwort). Der neu bereitgestellte Token darf Workers/KV/Zonen **lesen**, aber **kein DNS** (`/zones/<id>/dns_records` → *Authentication error*) |
-| 4 | **Idle-Shutdown schläft den Knoten vor der Erreichbarkeit** | app-1 war nach ~35 min `off` (Timer „idle=30 min"), obwohl die Domain nie erreichbar wurde. Für Beweissessions: `systemctl stop audiomonastry-idle-shutdown.timer` |
-
-Zusätzlich nützlich: die Floating-IP (`samplemonk-floating`, 46.225.253.71) war **nicht
-angehängt** — `POST /api/wake` tut das nicht.
-
 ### Zwei Live-Runden: 5/7 → 7/7 (Ursache der zwei Ausfaelle)
 
 Die erste Runde ergab 5/7. Die beiden Ausfaelle prueften ueber den Debug-Hook
@@ -864,32 +847,6 @@ produktionssichtbares Verhalten umgestellt (Resync per Reconnect,
 Main-Out-Vorbedingung per Spiegelung + Audit): **Dev 7/7 · Prod-Build 7/7 ·
 live 7/7**. Wer kuenftig gegen eine echte Instanz testet, findet die Falle im
 Runbook: Debug-Hooks sind dev-only.
-
-### Wake nach dem Worker-Deploy (2026-09-18, dritte Messung)
-
-Mit dem ausgerollten Worker (snapshotRoleOf-Fix + sichtbare Verdrahtung):
-
-```
-POST /api/wake -> HTTP 200 nach 2,4 s
-  usedSnapshots: [app, sfu, ai, master, edge]   # ALLE Rollen aus Snapshots
-  fallbackRoles: []                             # kein cloud-init, kein Build
-  wiring: { appFirewall:{ok:true},
-            dns:{ok:false, message:"Cloudflare-Zone nicht gefunden"},
-            ports:{ok:true} }
-```
-
-Der Knoten war nach ~45 s gesund; `state` bleibt `starting-app` mit HTTP 522, weil
-`ready` den Health-Check UEBER DIE DOMAIN verlangt und dem Token das DNS-Recht fehlt.
-Der Unterschied zu vorher: der Grund steht jetzt in der Antwort und im Ladebildschirm.
-
-### Snapshot-Wake: ~60 s statt ~5 min (gemessen in der zweiten Runde)
-
-Der zweite Wake benutzte Snapshots (`usedSnapshots: {app: …}`) und die App war nach
-**~60 s** erreichbar; der erste Wake (ohne Snapshots) brauchte ~5 min Kaltstart.
-Grund: die Snapshots vom 2026-09-11 tragen **keine Labels** (deshalb der
-Repo-Fix an `snapshotRoleOf`), die aus `/api/refresh-snapshots` tragen welche. Der
-Snapshot enthaelt den deployten Stand (Container + Overlay) — ein Restore bringt
-also Code **und** Geschwindigkeit.
 
 ### Was live bewiesen wurde (2026-09-18)
 
@@ -1048,8 +1005,7 @@ Repo-Fassung auseinander). Er ist **idempotent** und steuert `IDLE_MINUTES`,
 `CHECK_INTERVAL` und `IDLE_CHECK_URL` über die Umgebung.
 
 ```bash
-# Installation (bring-up-fleet.sh Schritt 8 macht das auf allen Knoten;
-# der Portal-Wake macht es auf app-1):
+# Installation (bring-up-fleet.sh Schritt 8 macht das auf allen Knoten):
 sudo bash scripts/hetzner/install-idle-shutdown.sh
 # Kontrolle - Nachweis statt Zusage:
 systemctl list-timers audiomonastry-idle-shutdown.timer
@@ -1100,9 +1056,8 @@ Timer (5 min) -> GET /api/idle-signal (Schwelle 900 s)
 Nachweis am Knoten: `curl -H "x-studio-token: ..." /api/idle-signal` meldet
 `idleThresholdSec = 900`; `systemctl list-timers` zeigt den Timer aktiv; im
 `wrangler.toml` des Portal-Workers steht `crons = ["*/5 * * * *"]`. Wieder
-aufwecken: `bash scripts/hetzner/bring-up-fleet.sh --yes` oder Portal
-`POST /api/wake` (danach aendern sich die IPs und der Worker verdrahtet
-`origin.<domain>` neu). Fuer eine Beweissession vorher
+aufwecken: `production-deploy.yml` mit `mode=fleet-up` (danach aendern sich die IPs,
+`wire-dns.py` setzt die Records neu). Fuer eine Beweissession vorher
 `systemctl stop audiomonastry-idle-shutdown.timer`.
 
 **CSP ist scharf (`CSP_MODE=enforce`).** Entscheidung des Ingenieurs nach
@@ -1117,8 +1072,7 @@ injiziertes Cloudflare-Skript - Proxy-Artefakt, kein App-Fehler). Nach dem
 Scharfstellen: derselbe Lauf (Landung + Studio mit allen 16 Plugins, 23
 Ressourcen, keine JS-Fehler) brachte **keinen einzigen neuen Verstoss** - die
 Policy blockiert also nichts aus der App. Rueckweg: `CSP_MODE=report-only` in der
-Knoten-`.env` + Recreate (identische Policy, nur anderer Header). Fuer Kaltstarts
-muss `CSP_MODE` als Portal-Secret mitgefuehrt werden.
+Knoten-`.env` + Recreate (identische Policy, nur anderer Header).
 
 Reproduktion des alten Befunds (lokal, beide Pfade ergeben 0 bei Exit-Code 0):
 
@@ -1136,7 +1090,7 @@ zeigen Reste abgebrochener Verbindungen, die der Sweep im nächsten Intervall en
 Der externe App-Test fand **fünf** Cloudflare-Fundstellen in zwei Dateien
 (`CLOUDFLARE_API_TOKEN`, `CF_API_KEY`, `CF_ACCOUNT_TOKEN` in `.env.deploy` und
 `.env.portal`). Bevor jemand einen Token „hinterlegt“ und dann auf einen
-Portal-Neustart wartet, sagt dieses Skript lesend, welcher überhaupt lebt:
+Neustart wartet, sagt dieses Skript lesend, welcher überhaupt lebt:
 
 ```bash
 python3 scripts/hetzner/cf-token-diagnose.py            # Zone audiomonastry.de (nur lesend)
@@ -1157,8 +1111,7 @@ solcher gekennzeichnet: für ihn ist `tokens/verify` die falsche Prüfung (er
 braucht `X-Auth-Email` + `X-Auth-Key`, und `CF_EMAIL` fehlt in den Dateien).
 
 Ergebnis am 2026-09-20: **alle fünf** antworten `1000 Invalid API Token`,
-Zonenzugriff 0 → `Zone:DNS:Edit` fehlt komplett. Das ist der Blocker für F1 und
-für das Portal-gesteuerte Flotten-Wake.
+Zonenzugriff 0 → `Zone:DNS:Edit` fehlt komplett. Das war der Blocker für F1.
 
 ## Flotten-Versorgung: Firewall, Images, Knoten-Stand (2026-09-20)
 
@@ -1173,7 +1126,7 @@ bash scripts/hetzner/fleet-status.sh                   # Knoten, Container, Comp
 ```
 
 `firewall-ensure-turn.py` ergänzt **nur** die vier Regeln 3478 udp/tcp und
-49152-49201 udp/tcp — dieselben Zahlen wie `portal-worker/firewallRules()` und
+49152-49201 udp/tcp — dieselben Zahlen wie
 `scripts/hetzner/provision.py`. Ohne sie kann kein Browser einen TURN-Relay
 aufbauen (am 2026-09-20 fehlten sie live, obwohl der Code sie erwartet).
 
@@ -1497,87 +1450,6 @@ curl -s -H "x-studio-token: $STUDIO_ACCESS_TOKEN" https://<domain>/api/metrics?f
 entfernen — Default) und denselben Compose-Aufruf wiederholen; die Policy selbst ist
 identisch, es wird nichts weiter geändert. Bei einer Blockade im enforce-Betrieb zuerst
 `/api/security/csp-reports` lesen (Direktive + Ziel stehen dort), dann zurückstellen.
-Wer den Kaltstart-Pfad (Portal-Worker) nutzt, muss `CSP_MODE` auch dort als Secret
-setzen, sonst fällt ein frisch geweckter Knoten auf den Default `report-only` zurück.
-
-## 13. Portal-Firewall: die drei Regeln (Betreiberentscheid 2026-09-22)
-
-Gilt für **beide** Schreiber der Cross-Node-Regeln — den Portal-Wake
-(`/api/wake`, `/api/wire-fleet` → `syncAppFirewall` + `openFleetPorts`) und
-`scripts/hetzner/firewall-ensure.py` (Schritt 3/9 im Flottenstart). SSOT-Items:
-`PROD-P0-PORTAL-FAILOPEN`, `PROD-P2-PORTAL-DRIFT`.
-
-### (a) Fail-closed: ohne Cloudflare-IP-Liste bleibt die App ZU
-
-Die 80/443-Regeln des App-Knotens entstehen aus `GET
-https://api.cloudflare.com/client/v4/ips` (1 h Cache). **Ist der Abruf nicht
-möglich oder liefert er eine leere Liste, werden die Regeln 80/443 WEGGELASSEN** —
-der Origin bleibt zu und ist dann auch über Cloudflare nicht erreichbar.
-
-* Es gibt **keinen** Rückfall auf `0.0.0.0/0`: das war der Defekt
-  (`firewallRules('app', [])` stellte den Origin weltweit offen, während der
-  Kommentar „App-Firewall bleibt zu" behauptete).
-* Der Grund ist **laut**: Worker-Log (`[portal] FAIL-CLOSED …`), im Wake-Report
-  `appFirewall.ok=false` + `appFirewall.message` + `wiring.message`, und
-  `/api/wake` bzw. `/api/wire-fleet` liefern HTTP 200 mit `ok:false`.
-* Die Cloudflare-Liste wird bei einem Fehlschlag **nicht** negativ gecacht (der
-  nächste Aufruf misst sofort wieder).
-* **Betriebliche Folge, bewusst akzeptiert:** ein Ausfall von
-  `api.cloudflare.com` schaltet die Domain ab, statt sie zu öffnen. Wer das
-  nicht will, muss den Abruf vorher reparieren (Proxy/Netz) — nicht die Regel
-  öffnen.
-
-```bash
-# Diagnose (lesend): sagt im Klartext, warum 80/443 fehlt
-curl -s -b <session-cookie> -X POST https://<domain>/api/wire-fleet | jq '.appFirewall, .message'
-#   -> appFirewall.ok=false, failClosed=true, message: "Cloudflare-IP-Liste nicht verfuegbar …"
-# Erholung: nichts tun als erneut wecken (der nächste Abruf misst frisch).
-```
-
-### (b) Mergen statt Ersetzen — fremde Regeln und `description` bleiben
-
-Die Politik von `firewall-ensure.py` ist der Vertrag; der Wake folgt ihr:
-
-* Die app-1-IP wird **in die vorhandene Quellliste aufgenommen** (`sources:
-  'merge'`) — nicht als einzige Quelle gesetzt.
-* Eine bereits für `0.0.0.0/0` (bzw. `::/0`) **offene** Regel bleibt
-  **unangetastet** (`skipOpen: true`); dort passiert nichts.
-* Die `description` einer Regel bleibt erhalten (auch beim 80/443-Pfad).
-* Sonderfall 80/443: hier **ersetzt** die gemessene Cloudflare-Liste die alten
-  Bereiche (Zweck des Cloudflare-Hops — sonst blieben abgelaufene Bereiche
-  stehen). Das ist keine Verengung einer offenen Vertrags-Regel.
-
-### (c) Kein Schreibaufruf ohne Änderung — und fehlende Regeln laut melden
-
-* `POST /firewalls/<id>/actions/set_rules` fällt **nur** bei echter Abweichung an
-  (Vergleich Richtung/Protokoll/Port/Quellen/`description`, Reihenfolge egal). Ein
-  zweiter Wake auf demselben Regelsatz schreibt **nichts** (`updated: {}`,
-  `unchanged: {…}`).
-* **Fehlt** eine Regel, wird sie mit der **gemessenen** Knoten-IP angelegt und
-  laut gemeldet (`notes` im Wake-Report + `console.warn`) — nie mit geratenen
-  oder offenen Quellen. Ist die app-1-IP unbekannt, bricht der Pfad ab
-  (`ok:false`, „app-1 hat noch keine IP") statt etwas zu erfinden.
-* Fehlt die edge-1-IP (Metrik-Port 8080), bleibt die Regel weg und der Grund
-  steht in `appFirewall.notes` — der Scrape meldet dann `down`, die App ist
-  deswegen aber nicht offen.
-
-**Nachweis (beide Richtungen, ohne Live-Infra):**
-
-```bash
-node node_modules/vitest/vitest.mjs run tests/portalWorkerFleetPorts.test.ts \
-  tests/portalWorkerFirewallMetrics.test.ts
-python3 tests/test_hetzner_scripts.py -k PortalWakeVertragTest
-```
-
-`tests/portalWorkerFleetPorts.test.ts` fährt den echten Worker-Codepfad gegen
-eine Fake-Hetzner-API (set_rules merkt sich den Zustand): fail-closed,
-MERGEN + erhaltene `description`, offene Regel unangetastet, „zweiter Lauf
-schreibt nichts". `PortalWakeVertragTest` hält die Python-Seite
-(`firewall-ensure.py`) auf demselben Zielzustand.
-
-**Wichtig für Änderungen an diesem Pfad:** die drei Regeln sind Betreiberentscheid
-— wer eine davon ändert, muss den jeweils anderen Schreiber mitziehen (die Tests
-beider Seiten fallen sonst).
 
 ## Bekannte Restrisiken aus dem Audit vom 2026-12-02 (bewusst, dokumentiert)
 

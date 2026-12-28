@@ -34,7 +34,7 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 | Modell-Identitäten und Revisions-Pins | `services/audiomonastry-ai-runtime/model_manifest.json` |
 | Vast-Images, Attestierung, Buildquelle | `deploy/vast/images.json`, `deploy/vast/image-attestation.json`, `deploy/vast/build-contract.json` |
 | Kostenobergrenze Live-Audit (R7) | `deploy/live-audit-cost-bound.json` |
-| Hetzner-Rollen und Servertypen | `scripts/hetzner/provision-fleet.sh`, `services/portal-worker/src/index.js` (Tabelle in Kapitel 3 wird dagegen getestet) |
+| Hetzner-Rollen und Servertypen | `scripts/hetzner/provision-fleet.sh` (Tabelle in Kapitel 3 wird dagegen getestet) |
 | Plugin-Registry (16 kanonische Plugins + 3 Systemmodule) | `src/plugins/registry.ts`, `src/plugins/pluginContract.ts`, `src/plugins/legacyAliases.ts` |
 | Worklets (Ladeliste) | `public/plugin-manifest.json` |
 | EQ-Bänder (appweit 12) | `shared/eqBands.ts` |
@@ -54,6 +54,7 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - Betreiberentscheidungen 2026-12-16 (aus `TODO.md` und der Übergabe übernommen): Den Vast-Schlüssel hält der Lifecycle-Worker, nie der App-Server; er mietet bei Ausfall selbst nach. Nach der Nutzung werden alle Instanzen gelöscht. Hedge-Hosts sind standardmäßig aus. Gemessen wird vom Hetzner-Messserver. vis rendert im Pod, Visuals laufen vollautomatisch ohne Bedienung (nur an/aus; kein Strobe, keine Cue-Liste). Time-Stretch: Rubber Band (GPL, privat). Asset-Tagging per Vision-Modell ist freigegeben. Guthaben 10–20 $ reichen. Hörtests, eigene Geräte und Vier-Personen-Test kommen zuletzt.
 - Vier Hetzner-Server reichen (Betreiber 2026-12-26): Der Lifecycle-Worker läuft auf edge-1 in eigener Datei (`/etc/audiomonastry-lifecycle/worker.env`), nie auf app-1. Reihenfolge beim Abbau: zuerst die GPUs, dann die Server. Der frühere Toten-Mann-Schalter auf eigenem Rechner entfällt; zweiter Halter des Vast-Schlüssels ist der GPU-Wächter im Portal (Cloudflare-Cron, Kapitel 5, 1c).
 - Release-Umfang v1.0.0 (Betreiber 2026-12-22): ein Knoten bzw. Koordinator, Main in Stereo, KI beim Start aus (`AI_MODE=off`) und erst nach bestandener Abnahme an.
+- Betreiberentscheidungen 2026-12-28: Das App-Zeichen bleibt automatisches Logo in den Visuals. Scheitert ein KI-Auftrag trotz laufender GPU, liefert die App weiter den gekennzeichneten Ersatzklang. Der Portal-Worker ist nur noch Abbau- und GPU-Wächter (Kapitel 5, 1c).
 - MIDI ist kein MONK: Einstellungen → MIDI-Runtime → Mapping → Routing → MONK/Transport/Parameter. MIDI/USB bleibt lokal beim DJ.
 - 16 Plugin-IDs + 3 Systemmodule (mastergraph/ai/perfor); die Registry ist die einzige Quelle.
 - Kein Feature gilt als erledigt, solange es nur im Zustand und nicht im hörbaren Pfad wirkt.
@@ -136,17 +137,16 @@ Start-/Readiness-Bedingungen: [AI_FLEET_STARTPLAN.md](AI_FLEET_STARTPLAN.md).
 
 #### Rollen + Servertypen der Hetzner-Provisionierung
 
-Beide Provisionierungspfade lesen `FLEET_TYPE_<ROLLE>`; die Fallbacks sind
-Konfiguration, keine Aussage zu vorhandenen Hosts. Quellen:
-`scripts/hetzner/provision-fleet.sh`, `services/portal-worker/src/index.js`.
+`scripts/hetzner/provision-fleet.sh` liest `FLEET_TYPE_<ROLLE>`; die Fallbacks sind
+Konfiguration, keine Aussage zu vorhandenen Hosts.
 `tests/test_hetzner_scripts.py::ServertypRollenDriftTest` prüft den Abgleich.
 
-| Rolle | Knotenname | Typ-Override (Env) | Fallback CLI | Fallback Portal-Worker | Zweck |
-|---|---|---|---|---|---|
-| `app` | `audiomonastry-app-1` | `FLEET_TYPE_APP` | `cx43` | `cx43` | Caddy + API + Signaling + master-player + TURN (keine Floating-IP; die letzte wurde am 2026-12-23 freigegeben) |
-| `sfu` | `audiomonastry-sfu-1` | `FLEET_TYPE_SFU` | `cx33` | `cx33` | mediasoup-SFU (RTP 40000–40099) |
-| `media` | `audiomonastry-media-1` | `FLEET_TYPE_MEDIA` | `cx43` | `cx43` | R2-Sync-Worker + Audio-Streaming-Cache + Mediendaten auf lokaler NVMe |
-| `edge` | `audiomonastry-edge-1` | `FLEET_TYPE_EDGE` | `cx23` | `cx23` | Monitoring-Stack (nur der Stack)
+| Rolle | Knotenname | Typ-Override (Env) | Fallback | Zweck |
+|---|---|---|---|---|
+| `app` | `audiomonastry-app-1` | `FLEET_TYPE_APP` | `cx43` | Caddy + API + Signaling + master-player + TURN (keine Floating-IP; die letzte wurde am 2026-12-23 freigegeben) |
+| `sfu` | `audiomonastry-sfu-1` | `FLEET_TYPE_SFU` | `cx33` | mediasoup-SFU (RTP 40000–40099) |
+| `media` | `audiomonastry-media-1` | `FLEET_TYPE_MEDIA` | `cx43` | R2-Sync-Worker + Audio-Streaming-Cache + Mediendaten auf lokaler NVMe |
+| `edge` | `audiomonastry-edge-1` | `FLEET_TYPE_EDGE` | `cx23` | Monitoring-Stack (nur der Stack)
 
 
 ### Historie und Grenzen
@@ -582,13 +582,15 @@ Fehlerklasse wie der F9-Befund).
 
 ### 1c. GPU-Wächter im Portal (`services/portal-worker/src/gpuGuard.js`)
 
-Läuft im Portal-Cron alle 5 Minuten, unabhängig von den Hetzner-Servern. Löscht alle Vast-Instanzen mit dem Präfix
+Der Portal-Worker ist seit 2026-12-28 nur noch dieser Cron-Wächter (Betreiberentscheid: Login, Start, Ladeseite und
+Weiterleitung gelöscht, kein Weg von außen). Er läuft alle 5 Minuten, unabhängig von den Hetzner-Servern. Löscht alle Vast-Instanzen mit dem Präfix
 `audiomonastry-vast-`, wenn die Flotte abgebaut wird, die App 45 Minuten nicht erreichbar ist oder nach Leerlauf (30 min)
 plus Karenz (45 min) noch GPUs laufen. Nie bei aktiver App. Die Zeiten sind Konstanten im Code. Lehnt die App beide Tokens
 ab, wird nicht gelöscht (sie lebt), das Ergebnis nennt den Fehler. GPU-Tests ohne App länger als 45 Minuten brauchen eine Pause.
 
 | Name | Bedeutung | Secret |
 |---|---|---|
+| `HCLOUD_TOKEN` | Portal-Secret; ohne ihn bleiben die Server stehen, die GPUs werden trotzdem überwacht | **ja** |
 | `VAST_API_KEY` | Portal-Secret; fehlt er, meldet jeder Lauf `FEHLER` | **ja** |
 | `SCRAPE_TOKEN`, `STUDIO_ACCESS_TOKEN` | Portal-Secrets, gleiche Werte wie in der App; eines von beiden muss passen | **ja** |
 | `GPU_GUARD` | KV-Bindung: `state` = Zeiten und letztes Ergebnis, `pause` = ISO-Zeitpunkt, höchstens 6 h voraus | nein |
@@ -623,17 +625,13 @@ ab, wird nicht gelöscht (sie lebt), das Ergebnis nennt den Fehler. GPU-Tests oh
 | `CFS3_PUBLIC_KEY` | `CFS3_PUBLIC_KEY` | – | S3-kompatibler Pfad | nein |
 
 **FIX F2 (2026-09-20) – eine Herkunft, Abweichungen laut:** `server/r2Config.ts`
-ist die EINZIGE Auflösung für beide Rollen-Quellen (Knoten-`.env` und Rollen-`.env`
-des Portal-Workers). Gelesen werden die oben genannten Aliasse; auf app-1 lagen die
+ist die EINZIGE Auflösung. Gelesen werden die oben genannten Aliasse; auf app-1 lagen die
 Werte unter `CFS3_ACCESS_KEY_ID`/`CFS3_SECRET_ACCESS_KEY`, die der Server vorher
 **still ignorierte** (Folge: `SignatureDoesNotMatch`). Liefern zwei gesetzte
 Variablen unterschiedliche Werte für dasselbe Feld, ist das eine gemeldete
 Abweichung (`/api/cloud/health` → `r2.credentials.deviation`, Warnung im Log,
 `docs/OPS_RUNBOOK.md` Abschnitt 12) – kein stilles Priorisieren. Werte erscheinen
-dabei nie im Klartext, nur als Fingerabdruck. Der Portal-Worker schreibt die
-kanonischen `CFS3_*`-Namen plus Legacy-Spiegel (`CFR2_*`) mit identischem Wert
-(`services/portal-worker/src/index.js` → `r2EnvLines`, geprüft in
-`tests/portalWorkerR2EnvParity.test.ts`).
+dabei nie im Klartext, nur als Fingerabdruck.
 
 ### 4. RunPod-GPU-Flotte (kanonisch `RP_*`)
 

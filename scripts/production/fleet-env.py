@@ -265,8 +265,7 @@ def main():
         'DEPLOY_DOMAIN': DOMAIN,
         'DEPLOY_SSH_KEY': os.environ.get('DEPLOY_SSH_KEY', str(Path.home() / '.ssh' / 'audiomonastry_ci')),
         'DEPLOY_INSTALL_CADDYFILE': '1',
-        # Ohne Portal-Worker gibt es keine rollen-skopierte Knoten-.env mit den
-        # App-Werten: deploy.sh laedt deshalb die hier gebaute .env hoch
+        # Auf frischen Knoten liegt noch keine .env mit den App-Werten: deploy.sh laedt deshalb die hier gebaute .env hoch
         # (gemessen 2026-12-13: sonst fehlten SESSION_SECRET, Supabase, R2, LEGAL_*).
         'DEPLOY_SYNC_ENV': '1',
         'STUDIO_ACCESS_TOKEN': node['STUDIO_ACCESS_TOKEN'],

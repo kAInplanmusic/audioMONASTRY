@@ -1,8 +1,8 @@
 /**
  * audioMONASTRY · Studio-Anmeldung direkt am App-Server
  * ======================================================
- * Warum: Das `studio`-Cookie setzte bisher nur der Cloudflare-Portal-Worker
- * (`POST /api/login`). Seit der Umstellung auf audiomonastry.de mit Hetzner-DNS
+ * Warum: Das `studio`-Cookie setzte früher nur der Cloudflare-Portal-Worker
+ * (`POST /api/login`, 2026-12-28 gelöscht). Seit der Umstellung auf audiomonastry.de mit Hetzner-DNS
  * hat der Worker keine Route mehr. Live belegt (Generalprobe 2026-12-13): Die
  * Oberfläche lud, aber jede API-Anfrage und die Signalisierung endeten mit 401
  * „unauthorized“. Niemand wurde Halter von mixerMONK, kein Plugin ließ sich

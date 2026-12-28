@@ -10,10 +10,9 @@
 # stand; der Session-Clock-Sync der Flotte ging nie an.
 #
 # Diese Bibliothek ist die EINE Shell-Umsetzung des Vergleichs (Spiegel von
-# `compareCommits` in `server/buildInfo.ts` und `commitParity()` im
-# Portal-Worker). Sie wird GESOURCET, nicht ausgefuehrt:
+# `compareCommits` in `server/buildInfo.ts`). Sie wird GESOURCET, nicht ausgefuehrt:
 #   * deploy.sh                          - nach dem Deploy (Health-Commit vs. Repo)
-#   * scripts/hetzner/fleet-preflight.sh - vor/nach dem Wake
+#   * scripts/hetzner/fleet-preflight.sh - laufender Knoten vs. Repo
 #   * tests/test_hetzner_scripts.py      - ueber echte bash-Aufrufe gegen einen
 #                                          lokalen HTTP-Stub (kein Netzzugriff)
 #
@@ -105,7 +104,7 @@ verify_build_parity() {
   body="$(curl -fsS --max-time 10 "$base_url/api/health" 2>/dev/null || true)"
   if [[ -z "$body" ]]; then
     echo "⚠️  Commit-Paritaet nicht pruefbar: $base_url/api/health nicht erreichbar."
-    echo "    (Direkter IP-Zugriff scheitert an der Cloudflare-only-Firewall - ueber die Portal-Domain oder per SSH pruefen.)"
+    echo "    (Direkter IP-Zugriff scheitert an der Firewall - ueber die Domain oder per SSH pruefen.)"
     return 0
   fi
   commit="$(json_field "$body" commit)"

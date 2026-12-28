@@ -41,8 +41,8 @@
 #
 # INFRA-HETZNER-009 - Zielpfad:
 #   Default ist der kanonische Pfad aus scripts/hetzner/fleet-names.sh
-#   (FLEET_HOME=/opt/audiomonastry) - derselbe Pfad wie deploy.sh, der
-#   Portal-Worker (Cloud-Init), auto-repair.sh und bring-up-fleet.sh.
+#   (FLEET_HOME=/opt/audiomonastry) - derselbe Pfad wie deploy.sh,
+#   auto-repair.sh und bring-up-fleet.sh.
 #   DEPLOY_REMOTE_DIR bleibt als Funktion erhalten (bewusster Zielpfad neben
 #   dem Default).
 #   Das Skript prueft vorher, aus welchem Verzeichnis der laufende

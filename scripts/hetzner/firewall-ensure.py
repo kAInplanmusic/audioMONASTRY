@@ -29,39 +29,18 @@ Soll-Vertrag (Rolle -> Firewall -> Ports; Quelle = IP des Knotens):
 
 Grenze: dieses Werkzeug LEGT KEINE Regeln AN und LOESCHT KEINE. Fehlt eine
 Regel ganz, wird das gemeldet (Exit bleibt 0) – ob ein Port offen sein soll,
-entscheidet der Verdrahtungs-Pfad (Portal-Worker `/api/wire-fleet` bzw.
+entscheidet der Aufbau (scripts/hetzner/provision.py bzw.
 scripts/hetzner/firewall-ensure-*.py). Rollen, die es in der laufenden Flotte
 nicht gibt, werden gemeldet statt geraten (Exit != 0, weil der Soll-Zustand
 dann nicht ableitbar ist).
 
-ZUSAMMENSPIEL MIT DEM PORTAL-WAKE (zwei Schreiber, dieselben drei Regeln):
-die Regeln ai:8000/master:8000 entstehen im Portal-Worker in
-`openFleetPorts()`, app:8080 in `syncAppFirewall()` (jeweils
-`POST /firewalls/<id>/actions/set_rules`) - dieselben Ports/Quellen wie CONTRACT
-hier. Beide Seiten sind ERGEBNIS-idempotent (derselbe Zielzustand) und seit dem
-Betreiberentscheid 2026-09-22 auch im Schreiben gleich:
+Geschrieben wird NUR bei Abweichung (zweiter Lauf = kein Schreibaufruf), danach
+wird frisch zurueckgelesen (Exit 3 bei Abweichung). Im Flottenstart laeuft dieses
+Werkzeug als Schritt 3/9 VOR den Rollen-Deploys (bring-up-fleet.sh).
 
-  * dieses Werkzeug schreibt NUR bei Abweichung (zweiter Lauf = kein
-    Schreibaufruf) und liest nach dem Schreiben frisch zurueck (Exit 3 bei
-    Abweichung);
-  * der Portal-Wake schreibt ebenfalls NUR bei Abweichung (Entscheid Punkt c);
-    eine Gegenprobe wie hier hat er nicht.
-
-Reihenfolge: im Flottenstart laeuft dieses Werkzeug als Schritt 3/9 VOR den
-Rollen-Deploys (bring-up-fleet.sh); der Portal-Wake laeuft in /api/wake und
-/api/wire-fleet. Beide sind NICHT serialisiert: laeuft ein Wake zwischen Lesen
-und Gegenprobe, faellt das als abweichende Gegenprobe (Exit 3) auf - statt als
-stiller Fehlzustand.
-
-ANGEGLICHEN (Betreiberentscheid 2026-09-22, SSOT PROD-P2-PORTAL-DRIFT): eine
-bereits fuer `0.0.0.0/0` (bzw. `::/0`) offene Vertrags-Regel wird hier NICHT auf
-den Knoten verengt (Bedeutungsaenderung) - und der Portal-Wake verengt sie seit
-diesem Entscheid EBENFALLS nicht mehr: er MERGT die app-1-IP in die vorhandene
-Quellliste (`sources: 'merge'`, `skipOpen: true`) und laesst eine offene Regel
-unangetastet. Auch die `description` bleibt auf beiden Seiten erhalten. Die
-frueher hier dokumentierte Abweichung (Verengung + verlorene Beschreibung) ist
-damit behoben; gepinnt in tests/portalWorkerFleetPorts.test.ts (Portal-Seite) und
-`PortalWakeVertragTest` in tests/test_hetzner_scripts.py (diese Seite).
+Eine bereits fuer `0.0.0.0/0` (bzw. `::/0`) offene Vertrags-Regel wird NICHT auf
+den Knoten verengt (Betreiberentscheid 2026-09-22): das waere eine Aenderung der
+Bedeutung, kein IP-Wechsel. Auch die `description` bleibt erhalten.
 
 Aufruf:
   python3 scripts/hetzner/firewall-ensure.py               # abgleichen + anwenden
@@ -101,8 +80,8 @@ EXIT_API = 2             # API-Fehler (HTTP/Netz)
 EXIT_GEGENPROBE = 3      # frisch zurueckgelesener Zustand weicht vom Ziel ab
 
 #: Soll-Vertrag: (Firewall-Suffix, Port, Rolle, deren IPv4 die einzige Quelle sein muss).
-#: Reihenfolge = Ausgabereihenfolge. Die Zahlen sind identisch mit
-#: services/portal-worker/src/index.js (firewallRules/openFleetPorts).
+#: Reihenfolge = Ausgabereihenfolge. Die Regeln legt
+#: scripts/hetzner/provision.py an.
 CONTRACT = (
     ("app", "8080", "edge"),
     ("ai", "8000", "app"),
@@ -253,11 +232,7 @@ def plan_firewall(firewall: dict, ips: dict[str, str]) -> dict:
             new_rules.append(dict(rule))
             hints.append(
                 f"tcp/{port}: fuer ALLE offen (0.0.0.0/0) - Regel unveraendert, "
-                f"die Quelle wird bewusst nicht eingeschraenkt. Der Portal-Wake "
-                f"(openFleetPorts) haelt es seit dem Betreiberentscheid 2026-09-22 "
-                f"genauso (MERGEN statt Ersetzen, offene Regel unangetastet) - die "
-                f"frueher hier dokumentierte Abweichung ist damit behoben, siehe "
-                f"docs/HETZNER_DEPLOY.md (INFRA-HETZNER-014, Zusammenspiel)"
+                f"die Quelle wird bewusst nicht eingeschraenkt"
             )
             continue
         replaced = [wanted if is_ipv4_host(entry) else entry for entry in current]
@@ -308,13 +283,7 @@ def print_contract() -> None:
     print(f"  Namenspraefix: {PREFIX}   (Rollen ohne Knoten werden gemeldet, nicht geraten)")
     print("  Abgleich im Flottenstart: Schritt 3/9 von scripts/hetzner/bring-up-fleet.sh")
     print("  Abschalten:  FLEET_FIREWALL_ENSURE=0 bash scripts/hetzner/bring-up-fleet.sh")
-    # Zusammenspiel mit dem zweiten Schreiber: der Portal-Wake setzt dieselben
-    # vier Regeln (openFleetPorts/syncAppFirewall). Der Trockenlauf nennt das,
-    # damit die Frage "wer schreibt wann" auch ohne Netz belegbar ist.
-    print("  Zweiter Schreiber: der Portal-Wake (/api/wake, /api/wire-fleet) setzt dieselben")
-    print("                     vier Regeln bei JEDEM Lauf neu; dieses Werkzeug schreibt nur")
-    print("                     bei Abweichung und prueft danach frisch zurueck (Gegenprobe).")
-
+    print("  Schreibt nur bei Abweichung und prueft danach frisch zurueck (Gegenprobe).")
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)

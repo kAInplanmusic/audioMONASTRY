@@ -11,10 +11,8 @@
 #   media-1   cx43   Rolle media   (R2-Sync-Worker + Audio-Streaming-Cache + NVMe)
 #   edge-1    cx23   Rolle edge    (NUR Monitoring-Stack)
 #
-# Dieselben Overrides liest der Portal-Worker (services/portal-worker/src/index.js,
-# fleetServerType) - dort als Worker-Variablen gesetzt, hier aus .env.deploy bzw.
-# der Umgebung. Die Rollen-/Typ-Tabelle in SSOT.md (Kapitel 3) nennt beide
-# Fallbacks; tests/test_hetzner_scripts.py haelt Code und Doku zusammen.
+# Overrides kommen aus .env.deploy bzw. der Umgebung. Die Rollen-/Typ-Tabelle in
+# SSOT.md (Kapitel 3) nennt die Fallbacks; tests/test_hetzner_scripts.py haelt Code und Doku zusammen.
 #
 # Alle Einheiten: stündlich abgerechnet, Auto-Shutdown installierbar.
 # Voraussetzung: HCLOUD_TOKEN in .env.deploy (oder Umgebung).
@@ -34,8 +32,7 @@ fi
 # Servertypen konfigurierbar (Hetzner-Knappheit: cx33/cx43/cx53 oft nicht verfügbar;
 # Fallback auf die 4-Rollen Vorgaben: app cx43, sfu cx33, media cx43, edge cx23).
 # Der Default ist NICHT beliebig: cx23 war zuvor gesetzt, nun explizite Typen per
-# FLEET_TYPE_<ROLLE> (INFRA-HETZNER-006/007). Dieselben Variablennamen liest der
-# Portal-Worker (services/portal-worker/src/index.js, fleetServerType).
+# FLEET_TYPE_<ROLLE> (INFRA-HETZNER-006/007).
 # F10: Namespace (Compose-Projekt, Zielpfad) kommt aus der EINEN Quelle
 # scripts/hetzner/fleet-names.sh - auch die neu angelegten Knoten tragen ihn.
 # shellcheck source=scripts/hetzner/fleet-names.sh
@@ -85,7 +82,7 @@ provision_one() {
 # Rollen + Typen: genau die Zeilen, die --print-config ohne API ausgibt.
 
 # KEINE Floating IP fuer die App-Rolle (2026-09-21 gemessen, 3,00 EUR/Monat gespart):
-#   * der DNS-Pfad nutzt die PRIMAERE IPv4 (`app.public_net.ipv4.ip`, portal-worker),
+#   * der DNS-Pfad nutzt die PRIMAERE IPv4 (scripts/production/wire-dns.py),
 #   * der Portal-Worker LOESCHT Floating IPs beim Flotten-Abbau selbst,
 #   * `configure-floating-ip.sh` (OS-Konfiguration, ohne NAT noetig) wird von keinem
 #     Deploy-Pfad aufgerufen - die IP war also zugewiesen, aber nirgends nutzbar.
@@ -93,8 +90,7 @@ provision_one() {
 provision_one audiomonastry-app-1    "$TYPE_APP" app    audiomonastry-app    none
 provision_one audiomonastry-sfu-1    "$TYPE_SFU" sfu    audiomonastry-sfu    none
 provision_one audiomonastry-media-1  "$TYPE_MEDIA" media audiomonastry-media  none
-# INFRA-HETZNER-007: edge-1 laeuft als Rolle `edge` (wie im Portal-Worker und in
-# der Konstitution) - vorher stand hier die Rolle `app`, obwohl der Knoten nur den
+# INFRA-HETZNER-007: edge-1 laeuft als Rolle `edge` (wie in der Konstitution) - vorher stand hier die Rolle `app`, obwohl der Knoten nur den
 # Monitoring-Stack traegt. Kein zusaetzlicher Firewall-Port: Grafana ist auf dem
 # Knoten nur auf 127.0.0.1 veroeffentlicht (docker-compose.monitoring.yml),
 # der Zugriff laeuft per SSH-Tunnel.
@@ -105,8 +101,8 @@ echo "=============================================================="
 echo "Flotte provisioniert. Deploy-Befehle:"
 echo "=============================================================="
 echo "  app-1:    DEPLOY_HOST=root@<app-1-ip>    DEPLOY_DOMAIN=audiomonastry.de DEPLOY_SYNC_ENV=1 bash deploy.sh"
-echo "            (DEPLOY_SYNC_ENV=1 nur fuer einen FRISCHEN Knoten ohne Portal - sonst"
-echo "             wuerde die rollen-skopierte Knoten-.env des Portal-Workers ersetzt, s. deploy.sh)"
+echo "            (DEPLOY_SYNC_ENV=1 nur fuer einen FRISCHEN Knoten - sonst"
+echo "             wuerde die rollen-skopierte Knoten-.env ersetzt, s. deploy.sh)"
 echo "  sfu-1:    DEPLOY_HOST=root@<sfu-1-ip>    DEPLOY_DOMAIN= bash deploy.sh  + docker-compose.sfu.yml"
 echo "  media-1:  R2-Sync-Worker + Audio-Streaming-Cache auf lokaler NVMe starten"
 echo "  edge-1:   SSH edge-1 -> Monitoring-Stack (nur der Stack) + Smoke-Tests"

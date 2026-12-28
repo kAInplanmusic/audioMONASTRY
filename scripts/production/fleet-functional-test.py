@@ -580,7 +580,8 @@ def usage_facts(run, role, pod):
         code, report = pod.request('/vram/report', timeout=15)
         if code == 200 and report.get('gpu', {}).get('gpuVisible'):
             load = report.get('load') or {}
-            facts['vram'] = {'usedMb': report['gpu'].get('usedMb'), 'totalMb': report['gpu'].get('totalMb'), 'peakMb': load.get('peakMb'), 'samples': load.get('sampleCount')}
+            facts['vram'] = {'usedMb': report['gpu'].get('usedMb'), 'totalMb': report['gpu'].get('totalMb'), 'peakMb': load.get('peakMb'),
+                             'gpuLoadAvgPercent': load.get('avgUtilizationPercent'), 'gpuLoadPeakPercent': load.get('peakUtilizationPercent'), 'samples': load.get('sampleCount')}
     except (OSError, ValueError, AttributeError):
         pass
     try:

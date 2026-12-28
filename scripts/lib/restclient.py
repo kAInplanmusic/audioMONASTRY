@@ -2,12 +2,8 @@
 """
 Gemeinsame HTTP-Bausteine der Standalone-Skripte in scripts/.
 =============================================================
-Drei Aufrufmuster lagen mehrfach wortgleich vor:
+Zwei Aufrufmuster lagen mehrfach wortgleich vor:
 
-  * `portal_request`     - Aufbau des Portal-/Worker-Requests (Cloudflare blockt
-                           Standard-urllib mit Fehler 1010, deshalb Browser-UA;
-                           Cookie optional). Zeitlimit und Fehlerbehandlung
-                           bleiben in den Skripten - die unterscheiden sich dort.
   * `runpod_request_text`- RunPod-REST mit Bearer-Token, roher Antworttext
   * `hcloud_api`         - Hetzner-Cloud-REST, Fehler als Dict `{_error, _body}`
 
@@ -17,7 +13,7 @@ Benutzung (laeuft direkt UND per importlib aus den Tests):
     _LIB = pathlib.Path(__file__).resolve().parents[0] / "lib"
     if str(_LIB) not in sys.path:
         sys.path.insert(0, str(_LIB))
-    from restclient import portal_request  # noqa: E402
+    from restclient import hcloud_api  # noqa: E402
 
 Die Skripte behalten ihre duennen lokalen Wrapper (`call`, `api`) - so bleiben
 Aufrufstellen und Test-Stubs unveraendert.
@@ -37,60 +33,6 @@ BROWSER_UA = (
 
 #: Hetzner-Cloud-REST-Basis (eine Quelle fuer die Firewall-Werkzeuge).
 HCLOUD_API = "https://api.hetzner.cloud/v1"
-
-
-def portal_request(
-    base: str,
-    path: str,
-    data: Optional[Dict[str, Any]] = None,
-    cookie: Optional[str] = None,
-    *,
-    method: Optional[str] = None,
-    user_agent: str = BROWSER_UA,
-) -> urllib.request.Request:
-    """Baut den JSON-Request fuer die Portal-API (Browser-UA, optional Cookie).
-
-    Ohne `method` entscheidet der Body: mit Body POST, ohne GET.
-    """
-    body = json.dumps(data).encode() if data is not None else None
-    request = urllib.request.Request(
-        base + path, data=body, method=method or ("POST" if data is not None else "GET"),
-    )
-    request.add_header("Content-Type", "application/json")
-    request.add_header("User-Agent", user_agent)
-    request.add_header("Accept", "application/json")
-    if cookie:
-        request.add_header("Cookie", cookie)
-    return request
-
-
-def portal_call(
-    base: str,
-    path: str,
-    data: Optional[Dict[str, Any]] = None,
-    cookie: Optional[str] = None,
-    *,
-    method: Optional[str] = None,
-    timeout: int = 30,
-    user_agent: str = BROWSER_UA,
-):
-    """Portal-Aufruf: (status, geparst|rohtext, Set-Cookie).
-
-    HTTP-Fehler kommen als `(status, Koerper[:200], '')` zurueck, Netzfehler als
-    `(0, 'Ausnahme: Meldung', '')` - ein Fehler bleibt so sichtbar, statt still
-    zu verschwinden. Werkzeuge mit eigenem Fehlermodell bauen ihren Request mit
-    `portal_request` selbst.
-    """
-    request = portal_request(base, path, data, cookie, method=method, user_agent=user_agent)
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as res:
-            raw = res.read().decode()
-            set_cookie = res.headers.get("Set-Cookie") or ""
-            return res.status, (json.loads(raw) if raw.strip().startswith("{") else raw), set_cookie
-    except urllib.error.HTTPError as err:
-        return err.code, err.read().decode()[:200], ""
-    except Exception as err:  # noqa: BLE001
-        return 0, f"{type(err).__name__}: {err}", ""
 
 
 def runpod_request_text(

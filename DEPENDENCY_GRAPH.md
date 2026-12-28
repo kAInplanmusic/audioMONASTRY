@@ -23,13 +23,11 @@ graph TD
     AIOrch[AI Orchestrator]
     SessionMgr[Session Manager]
     PluginLocks[Plugin Locks]
-    FleetWiring[Fleet Wiring]
     Routes[API Routes]
 
     Server --> AIOrch
     Server --> SessionMgr
     Server --> PluginLocks
-    Server --> FleetWiring
     Server --> Routes
 
     %% AI Layer
@@ -100,8 +98,6 @@ graph TD
     %% Cross-cutting
     StateSync <---> SessionMgr
     PluginLocks <---> SessionMgr
-    FleetWiring -.-> RunPodBrain
-    FleetWiring -.-> RunPodEars
 ```
 
 ## Plugin Signal Topology

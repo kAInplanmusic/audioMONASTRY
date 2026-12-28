@@ -1,25 +1,13 @@
 # =============================================================================
-# audioMONASTRY – Portal Worker (Weg A: 0 €/Monat)
+# audioMONASTRY – Abbau-Wächter (Cloudflare Worker, 0 €/Monat)
 # -----------------------------------------------------------------------------
-# Cloudflare Worker, der auf audiomonastry.de läuft:
-#   - Flotte AUS  -> Login-Seite + „Flotte starten"
-#   - Start läuft -> Ladebildschirm mit großer Zeit + Status-Schritten
-#   - Flotte AN   -> Reverse-Proxy auf app-1 (App/API/WebSocket)
-#   - Cron alle 5 min -> löscht zuerst die GPUs, dann die Flotte, sobald app-1
-#                        (Idle-Auto-Shutdown) ausgeschaltet wurde. Löscht vergessene
-#                        GPUs auch ohne Flotte (src/gpuGuard.js; braucht VAST_API_KEY).
+# Nur ein Cron, keine Adresse von außen. Alle 5 Minuten: zuerst die GPUs löschen,
+# dann die Flotte, sobald app-1 (Idle-Auto-Shutdown) ausgeschaltet wurde; vergessene
+# GPUs auch ohne Flotte (src/gpuGuard.js).
 #
-# Secrets (wrangler secret put / .dev.vars):
-#   ADMIN_USER, ADMIN_PASSWORD, SESSION_SECRET
-#   HCLOUD_TOKEN, SSH_PUBLIC_KEY, GITHUB_TOKEN
-#   SUPABASE_URL, SUPABASE_SERVICE_ROLE, SUPABASE_ANON_PUB
-#   R2 (FIX F2 – EINE Herkunft für beide Rollen-Quellen):
-#     CFR2_ACCOUNT_ID, CFR2_ACCESS_KEY_ID, CFR2_SECRET_ACCESS_KEY, CFR2_BUCKET, CFR2_PUBLIC_URL
-#     (Alterne Namen CFS3_ACCESS_KEY/CFS3_SECRET_KEY/CFS3_BUCKET/CFS3_ENDPOINT werden ebenso
-#      gelesen. Die Rollen-.env bekommt BEIDE Schreibweisen mit demselben Wert, damit Knoten-
-#      Skripte und Server dasselbe Paar sehen; widersprüchliche Werte im Secret werden laut gemeldet.)
-#   DEEPSEEK_API_KEY, AI_EXTERNAL_LLM_ALLOWLIST (nur deepseek-pro/deepseek-flash),
-#   VOICE_AI_RUNTIME_URL, VOICE_AI_RUNTIME_TOKEN (eigene AI-Runtime; RT-AUDIT-P1-014-F1)
+# Secrets (wrangler secret put): HCLOUD_TOKEN, VAST_API_KEY und
+# STUDIO_ACCESS_TOKEN oder SCRAPE_TOKEN (gleiche Werte wie in der App).
+# Veröffentlichen: npx wrangler deploy (Secrets bleiben erhalten).
 # =============================================================================
 name = "audiomonastry-portal"
 main = "src/index.js"
@@ -27,11 +15,7 @@ compatibility_date = "2026-08-30"
 workers_dev = false
 
 # KEINE Route (Betreiberentscheidung 2026-12-13): audiomonastry.de liegt auf
-# Hetzner DNS, nicht in einer Cloudflare-Zone. Eine Worker-Route braucht eine
-# Cloudflare-Zone; der Apex zeigt deshalb direkt auf app-1 (wire-dns.py), Caddy
-# terminiert TLS per ACME. Start/Abbau laufen ueber bring-up-fleet.sh bzw.
-# delete-fleet.sh. Wiederbelebung des Portals nur mit eigenem Cloudflare-Host
-# (offener Punkt in TODO.md).
+# Hetzner DNS und zeigt direkt auf app-1 (wire-dns.py), Caddy terminiert TLS per ACME.
 routes = []
 
 [triggers]
@@ -41,21 +25,3 @@ crons = ["*/5 * * * *"]
 [[kv_namespaces]]
 binding = "GPU_GUARD"
 id = "a0faacc8613e45ce98f6e844196695e8"
-
-# ---------------------------------------------------------------------------
-# PROD-P1-F4 - Staleness-Gate (Commit-Paritaet)
-# ---------------------------------------------------------------------------
-# Ist EXPECTED_COMMIT gesetzt, gilt die Flotte nur als "ready", wenn
-# /api/health denselben Commit meldet. Eine Abweichung erscheint als
-# state "stale" mit "Flotte laeuft Stand X, Repo ist Y" im Ladebildschirm -
-# kein Weiterleiten in das Studio (Befund 2026-09-20: app-1 lief zwei Tage
-# hinter dem Repo). "Nicht pruefbar" (Image vor F4 ohne commit-Feld) blockiert
-# NICHT, wird aber gemeldet.
-# ALLOW_STALE = "1" erlaubt den abweichenden Stand BEWUSST (nur mit Begruendung;
-# die Meldung bleibt sichtbar). Ohne beide Werte bleibt der Start moeglich,
-# /api/status meldet die Paritaet dann als "nicht pruefbar" - der CLI-Pfad
-# (scripts/hetzner/fleet-preflight.sh) uebergibt Erwartung + Freigabe je Aufruf.
-# Zum Setzen die Kommentarzeichen entfernen (auch das von [vars]):
-# [vars]
-# EXPECTED_COMMIT = "ae5e749"
-# ALLOW_STALE = "0"

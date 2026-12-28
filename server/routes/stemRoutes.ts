@@ -23,7 +23,7 @@
  * Wertkopie wuerde einfrieren.
  *
  * Gereicht werden: STEM_MAX_JOBS (Backpressure-Grenze), metrics (Zaehler in
- * server.ts), parseMultipartStream (auch /api/upload nutzt ihn) und fleetTargets.
+ * server.ts) und parseMultipartStream (auch /api/upload nutzt ihn).
  * Optional (Tests): rp5Available, runStemTask, storage, writeLibrary.
  */
 import type { Express, Response } from 'express';
@@ -50,7 +50,6 @@ interface StemMetrics {
 /** Von server.ts gereichte Abhaengigkeiten (siehe Modul-Kommentar). */
 export interface StemDeps {
   STEM_MAX_JOBS: number;
-  fleetTargets: { stemAi?: string };
   metrics: StemMetrics;
   parseMultipartStream: (req: import('http').IncomingMessage, maxFileBytes: number) => Promise<{ fields: Record<string, string>; files: { name: string; filename: string; contentType: string; data: Buffer }[] }>;
   rp5Available?: () => boolean;
@@ -76,7 +75,7 @@ function parseMode(raw: string | undefined): StemMode | null {
 }
 
 export function registerStemRoutes(app: Express, deps: StemDeps): void {
-  const { STEM_MAX_JOBS, fleetTargets, metrics, parseMultipartStream } = deps;
+  const { STEM_MAX_JOBS, metrics, parseMultipartStream } = deps;
   const rp5Available = deps.rp5Available ?? rp5StemAvailable;
   const runStemTask = deps.runStemTask ?? runStemTaskOnFleet;
 
@@ -85,8 +84,8 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
   const stemJobStatus = new Map<string, 'active' | 'pending' | 'success' | 'failed' | 'cancelled' | 'timeout'>();
 
   // P11: separater stem-ai (FastAPI/Demucs) Container – nur noch der 4-Stem-Modus.
-  const getStemAiUrl = () => (process.env.STEM_AI_URL || '').trim() || fleetTargets.stemAi || 'http://stem-ai:8000'; // NOSONAR: interner Docker-Netzwerk-Endpunkt ohne TLS
-  const stemAiActive = () => (process.env.ENABLE_STEMS || '').trim() === '1' && !!(process.env.STEM_AI_URL || fleetTargets.stemAi);
+  const getStemAiUrl = () => (process.env.STEM_AI_URL || '').trim() || 'http://stem-ai:8000'; // NOSONAR: interner Docker-Netzwerk-Endpunkt ohne TLS
+  const stemAiActive = () => (process.env.ENABLE_STEMS || '').trim() === '1' && !!process.env.STEM_AI_URL;
 
   const STEM_MAX_UPLOAD_MB = Number(process.env.STEM_MAX_UPLOAD_MB || 100);
 

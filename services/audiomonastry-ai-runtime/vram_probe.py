@@ -130,6 +130,7 @@ class DeviceSnapshot:
     torch_allocated_bytes: Optional[int] = None
     torch_reserved_bytes: Optional[int] = None
     torch_peak_allocated_bytes: Optional[int] = None
+    utilization_percent: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -143,6 +144,8 @@ class DeviceSnapshot:
             "torchAllocatedMb": to_mb(self.torch_allocated_bytes),
             "torchReservedMb": to_mb(self.torch_reserved_bytes),
             "torchPeakAllocatedMb": to_mb(self.torch_peak_allocated_bytes),
+            # Rechenlast laut nvidia-smi; None = unbekannt (0 heißt: gemessen und frei).
+            "utilizationPercent": self.utilization_percent,
             # Rohbytes: Aggregation rechnet damit exakt, ohne Rundungsverluste.
             "totalBytes": int(self.total_bytes),
             "usedBytes": int(self.used_bytes),
@@ -289,6 +292,7 @@ class LoadSampler:
                         "sumAllocatedBytes": 0,
                         "peakAllocatedBytes": 0,
                         "peakTorchReportedBytes": 0,
+                        "utilization": [],
                     },
                 )
                 used = int(device.get("usedBytes") or 0)
@@ -304,6 +308,8 @@ class LoadSampler:
                 reported_peak = device.get("torchPeakAllocatedBytes")
                 if reported_peak is not None:
                     entry["peakTorchReportedBytes"] = max(entry["peakTorchReportedBytes"], int(reported_peak))
+                if device.get("utilizationPercent") is not None:
+                    entry["utilization"].append(float(device["utilizationPercent"]))
 
         devices: List[Dict[str, Any]] = []
         for index in sorted(per_device):
@@ -326,6 +332,8 @@ class LoadSampler:
                 }
             )
 
+        # Auslastung der am stärksten belasteten Karte; ohne Messwert None.
+        loads = [per_device[i]["utilization"] for i in per_device if per_device[i]["utilization"]]
         # Summe über alle Karten (bei einer A40 ist das genau deren Spitze).
         peak_total = sum(per_device[i]["peakUsedBytes"] for i in per_device)
         avg_total = sum(
@@ -339,6 +347,8 @@ class LoadSampler:
             "avgMb": to_mb(avg_total) if devices else None,
             "peakBytes": peak_total if devices else None,
             "avgBytes": round(avg_total, 1) if devices else None,
+            "peakUtilizationPercent": max(max(values) for values in loads) if loads else None,
+            "avgUtilizationPercent": round(max(sum(values) / len(values) for values in loads), 1) if loads else None,
         }
 
     def state(self) -> Dict[str, Any]:
@@ -506,6 +516,17 @@ class VramProbe:
             )
         return devices
 
+    def _add_utilization(self, devices: List[DeviceSnapshot]) -> None:
+        """`utilization.gpu` je Karte nachtragen; ohne nvidia-smi oder bei `[N/A]` bleibt der Wert None."""
+        by_index: Dict[int, float] = {}
+        for row in self._smi(["index", "utilization.gpu"]) or []:
+            try:
+                by_index[int(row[0])] = float(row[1])
+            except (ValueError, IndexError):
+                continue
+        for device in devices:
+            device.utilization_percent = by_index.get(device.index)
+
     def snapshot(self) -> Dict[str, Any]:
         """Eine Momentaufnahme je Device. torch zuerst, nvidia-smi als Rückfall."""
         notes: List[str] = []
@@ -536,6 +557,8 @@ class VramProbe:
                 notes.append("fallback_nvidia-smi")
             else:
                 notes.append("no_gpu_visible")
+        if devices:
+            self._add_utilization(devices)
 
         snapshot = {
             "capturedAt": now_iso(),
@@ -648,6 +671,9 @@ class VramProbe:
             "usedMb": to_mb(used) if devices else None,
             "usedPercent": round(100.0 * used / total, 1) if total else None,
             "processPeakAllocatedMb": to_mb(process_peak) if devices else None,
+            "utilizationPercent": max(
+                (device["utilizationPercent"] for device in devices if device.get("utilizationPercent") is not None), default=None
+            ),
             "notes": list(snapshot.get("notes") or []),
         }
 

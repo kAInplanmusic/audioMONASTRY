@@ -1,5 +1,7 @@
 # SEC-P1-005 — Cloudflare-API-Token rotieren (Anleitung + Prüfprozedur)
 
+> **Historisch (2026-12-28):** Der Portal-Worker braucht keinen Cloudflare-Token mehr; DNS liegt bei Hetzner.
+
 **Entscheidung des Betreibers am 2026-09-23: gemeinsam rotieren.**
 Sie widerrufen im Dashboard, ich prüfe danach, dass kein alter Wert mehr im
 Dateisystem oder in der Git-Historie steht.

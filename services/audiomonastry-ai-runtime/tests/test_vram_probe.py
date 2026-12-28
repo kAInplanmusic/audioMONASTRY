@@ -120,6 +120,7 @@ def fake_smi(rows: dict, calls: list | None = None):
 
 SMI_ROWS = {
     "index,name,memory.total,memory.used": [["0", "NVIDIA A40", str(A40_TOTAL_MIB), "1200"]],
+    "index,utilization.gpu": [["0", "37"]],
     "driver_version": [["550.54.15"]],
 }
 
@@ -254,6 +255,26 @@ class SnapshotTest(unittest.TestCase):
         # nvidia-smi kennt nur die Gerätesicht, keine Prozess-Spitze.
         self.assertIsNone(snap["devices"][0]["torchAllocatedMb"])
         self.assertIsNone(snap["devices"][0]["torchPeakAllocatedMb"])
+
+    def test_gpu_auslastung_kommt_aus_nvidia_smi_und_bleibt_sonst_unbekannt(self):
+        def report(rows):
+            probe = VramProbe("ears", torch_module=FakeTorch(FakeCuda([a40(9000)])), smi_runner=rows)
+            clock = FakeClock()
+            probe.clock, probe.sleeper = clock, clock.sleep
+            probe.start_load(duration_s=2.0, interval_s=1.0, users=1)
+            self.assertTrue(probe.wait_for_load(5))
+            return probe.report()
+
+        values = iter(["0", "100", "50", "10", "10"])
+        measured = report(lambda fields: [["0", next(values)]] if "utilization.gpu" in fields else None)
+        self.assertEqual(measured["load"]["peakUtilizationPercent"], 100.0)
+        self.assertEqual(measured["load"]["avgUtilizationPercent"], 50.0)
+        self.assertEqual(measured["gpu"]["utilizationPercent"], 10.0)
+        for rows in (fake_smi({}), fake_smi({"index,utilization.gpu": [["0", "[N/A]"]]})):
+            unknown = report(rows)
+            self.assertIsNone(unknown["load"]["peakUtilizationPercent"])
+            self.assertIsNone(unknown["gpu"]["utilizationPercent"])
+            self.assertEqual(unknown["load"]["peakMb"], 9000.0)
 
     def test_treiberversion_kommt_aus_nvidia_smi(self):
         calls = []

@@ -31768,5 +31768,68 @@
     "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:97047fddd9320080b88cfb5e7497788eac0e126d7c1a7f1d059d691d0213dc83",
     "date": "2026-12-26T17:04:12.805140+00:00",
     "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/51978065440"
+  },
+  {
+    "id": "R5-IMAGE-audio-brain-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:8ff08252035e520afba37da669276ca2b8470506c2d04b27c5935dbb84144fc7",
+    "date": "2026-12-28T20:25:19.443175+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-studio-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:f011ccce868ac310a293bfff9b7a30306eb33ab9893704ade8209e03348da642",
+    "date": "2026-12-28T20:25:19.443308+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-vis-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:ccb43211cea10bb3563b8c879f6ad8932edfc58c3d78eb10bdbdfc61cd6aeb88",
+    "date": "2026-12-28T20:25:19.443393+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-voice-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:2b6485ec4c1bc140c91ffafaf4594018beebac7221dc9a403377eef2d9c5bb5d",
+    "date": "2026-12-28T20:25:19.443473+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-song-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:cc58ba2cee503e9cd0cfec7ae7f27e2dec724120dc6548f684bf26ab5a3872e4",
+    "date": "2026-12-28T20:25:19.443576+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-brain-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:60cfb96e2479a6faba0b6fa0a0a255b6e3f6081beb6abcb0c065603a291aa793",
+    "date": "2026-12-28T20:25:19.443652+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
+  },
+  {
+    "id": "R5-IMAGE-ears-70d216f53e3f",
+    "task": "M2",
+    "claim": "Actual registry build output; buildSourceSha256=03e56bc4d7da0aaf7971bbec5e059743f4f8d9e01a5b916006f9ac3b59657760",
+    "command": "docker/build-push-action canonical role target; model identity/import checks",
+    "output": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:977538072254d75c345d3728e47dc007852e8ee86f2f2ec5891b33f151c32c40",
+    "date": "2026-12-28T20:25:19.443726+00:00",
+    "source": "https://github.com/kAInplanmusic/audioMONASTRY/actions/runs/52376445240"
   }
 ]

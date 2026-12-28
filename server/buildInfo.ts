@@ -25,13 +25,10 @@
  * Die VergleichsREGEL (kurzer SHA trifft langen SHA) liegt bewusst mehrfach im
  * Repo, weil die Ausfuehrungsorte getrennt sind:
  *   * hier (`compareCommits`) fuer Server und Tests,
- *   * `commitParity()` im Portal-Worker (services/portal-worker/src/index.js,
- *     kann kein TypeScript importieren),
  *   * `build_parity_report` in scripts/hetzner/lib/build-parity.sh (deploy.sh,
  *     fleet-preflight.sh, tests/test_hetzner_scripts.py).
- * Alle drei muessen dieselbe Antwort liefern - die Tests
- * (tests/buildInfo.test.ts, tests/portalWorkerStaleness.test.ts,
- * tests/test_hetzner_scripts.py) halten das fest.
+ * Beide muessen dieselbe Antwort liefern - die Tests
+ * (tests/buildInfo.test.ts, tests/test_hetzner_scripts.py) halten das fest.
  */
 
 // RC1-008: best-effort-Ersatzstempel ohne Build-Args (fs-only, kein Subprozess).
@@ -149,7 +146,7 @@ export function normalizeCommit(value: string | null | undefined): string {
   return raw.slice(0, 40);
 }
 
-/** Ergebnis einer Commit-Paritaetspruefung (gleiche Form wie im Portal-Worker). */
+/** Ergebnis einer Commit-Paritaetspruefung. */
 export interface CommitParity {
   /** true = kein nachgewiesener Unterschied (auch "nicht pruefbar"). */
   ok: boolean;

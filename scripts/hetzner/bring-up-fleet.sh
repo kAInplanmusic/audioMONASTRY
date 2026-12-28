@@ -87,8 +87,7 @@ fi
 # stumm blockiert (von aussen unsichtbar, weil alles Oeffentliche ueber
 # Cloudflare laeuft). Schritt 3 gleicht die Quell-IPs deshalb gegen die
 # TATSAECHLICHEN Knoten-IPs ab (idempotent, atomar auf die Quell-IPs begrenzt).
-# Abschalten bewusst: FLEET_FIREWALL_ENSURE=0 (z. B. wenn der Abgleich schon im
-# Portal-Wake lief und der API-Token hier fehlt).
+# Abschalten bewusst: FLEET_FIREWALL_ENSURE=0 (z. B. wenn der API-Token hier fehlt).
 FLEET_FIREWALL_ENSURE="${FLEET_FIREWALL_ENSURE:-1}"
 
 # NOMEN-P1-001 / F10: Namen der laufenden Installation aufloesen (neu oder
@@ -317,15 +316,12 @@ for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
 done
 
 # --- 5. app-1 deployen --------------------------------------------------------
-# INFRA-HETZNER-001: DEPLOY_SYNC_ENV bleibt hier - wie im Preflight
-# (fleet-preflight.sh, apply_update) - ausdruecklich auf 0. Sonst laedt deploy.sh
+# INFRA-HETZNER-001: DEPLOY_SYNC_ENV bleibt hier ausdruecklich auf 0. Sonst laedt deploy.sh
 # die lokale Repo-.env hoch und ueberschreibt die rollen-skopierte Knoten-.env
 # (inkl. TRUST_PROXY=1, das nur die Rolle app bekommen darf) - der Flottenstart
-# haette damit die Rollentrennung des Portal-Workers aufgehoben. Beide Pfade
-# rufen deploy.sh also mit derselben Einstellung auf; wer bewusst synchronisieren
-# will, setzt DEPLOY_SYNC_ENV=1 in der Umgebung dieses Skripts.
+# haette damit die Rollentrennung aufgehoben. Wer bewusst synchronisieren will, setzt DEPLOY_SYNC_ENV=1 in der Umgebung dieses Skripts.
 step "5/9 app-1 deployen (Caddy + App + Signaling, HTTPS)"
-echo "  .env-Sync: DEPLOY_SYNC_ENV=${DEPLOY_SYNC_ENV:-0} (0 = Knoten-.env des Portal-Workers bleibt)"
+echo "  .env-Sync: DEPLOY_SYNC_ENV=${DEPLOY_SYNC_ENV:-0} (0 = Knoten-.env bleibt)"
 # TLS-Terminator: Stock-Image caddy:2.9-alpine (ACME HTTP-01/TLS-ALPN,
 # Domain audiomonastry.de auf Hetzner DNS). Kein Cloudflare-DNS-Plugin-Build mehr.
 ssh_host "$APP_IP" "docker pull -q caddy:2.9-alpine >/dev/null && echo '  ✓ Caddy-Image bereit'" \

@@ -59,13 +59,12 @@
 #        scripts/hetzner/provision.py erledigt das automatisch per Cloud-Init.
 #
 # INFRA-HETZNER-001 - warum DEPLOY_SYNC_ENV per Default 0 ist:
-#   Die .env auf einem Flotten-Knoten gehoert dem Portal-Worker und ist
-#   ROLLEN-SKOPIERT (services/portal-worker/src/index.js, envFile(): pro Rolle
-#   nur die noetigen Schluessel, TRUST_PROXY=1 z. B. ausschliesslich fuer die
-#   Rolle app). Die lokale Repo-.env enthaelt dagegen ALLES (Supabase, R2,
+#   Die .env auf einem Flotten-Knoten ist ROLLEN-SKOPIERT
+#   (pro Rolle nur die noetigen Schluessel, TRUST_PROXY=1 z. B. ausschliesslich
+#   fuer die Rolle app). Die lokale Repo-.env enthaelt dagegen ALLES (Supabase, R2,
 #   Replicate, Studio-Token ...). Ein Sync hebt damit die Rollentrennung auf und
 #   ersetzt Produktionswerte durch Entwicklerwerte - und zwar bei JEDEM
-#   Flottenstart. Wer bewusst synchronisieren will (frischer Knoten ohne Portal),
+#   Flottenstart. Wer bewusst synchronisieren will (frischer Knoten),
 #   setzt DEPLOY_SYNC_ENV=1: dann wird die vorhandene Remote-.env vorher nach
 #   .env.bak-predeploy gesichert und das Skript sagt laut, was es ueberschreibt.
 #
@@ -165,8 +164,8 @@ DEPLOY_REMOTE_DIR="${DEPLOY_REMOTE_DIR:-$FLEET_HOME}"
 # Container - kein zweiter Stack.
 COMPOSE_PROJECT="$(fleet_compose_project)"
 DEPLOY_DOMAIN="${DEPLOY_DOMAIN:-}"
-# INFRA-HETZNER-001: Default 0 - die Knoten-.env gehoert dem Portal-Worker
-# (rollen-skopiert, siehe Kopfkommentar). Sync nur explizit per DEPLOY_SYNC_ENV=1.
+# INFRA-HETZNER-001: Default 0 - die Knoten-.env ist rollen-skopiert
+# (siehe Kopfkommentar). Sync nur explizit per DEPLOY_SYNC_ENV=1.
 DEPLOY_SYNC_ENV="${DEPLOY_SYNC_ENV:-0}"
 DEPLOY_SMOKE="${DEPLOY_SMOKE:-1}"
 DEPLOY_PLATFORM="${DEPLOY_PLATFORM:-}"
@@ -389,7 +388,7 @@ echo "=== [2/5] Remote-Verzeichnis vorbereiten ($SSH_TARGET:$DEPLOY_REMOTE_DIR) 
 
 echo "=== [3/5] Config + Build-Kontext hochladen (rsync) ==="
 # INFRA-HETZNER-002: 'Caddyfile' steht bewusst NICHT in der Liste - die Datei auf
-# app-1 ist die Origin-TLS-Variante des Portal-Workers (Caddyfile.origin) und darf
+# app-1 ist die Origin-TLS-Variante (Caddyfile.origin) und darf
 # von einem Deploy nicht auf die ACME-Variante zurueckgedreht werden. Ein bewusster
 # Wechsel laeuft ueber DEPLOY_INSTALL_CADDYFILE=1 (siehe unten).
 RSYNC_EXCLUDES=(
@@ -455,7 +454,7 @@ else
     fi
   elif "${SSH[@]}" "$SSH_TARGET" "test -s $DEPLOY_REMOTE_DIR/certs/origin.crt && test -s $DEPLOY_REMOTE_DIR/certs/origin.key"; then
     # Kein stiller Fallback: hier wird nur GEPRUEFT, dass der Knoten die Zertifikate
-    # schon hat (Flottenstart/Portal-Worker) - geschrieben wird nichts.
+    # schon hat (Flottenstart) - geschrieben wird nichts.
     echo "   Hinweis: ORIGIN_CERT/ORIGIN_KEY sind nicht im env; die vorhandenen Zertifikate auf dem Knoten bleiben unveraendert."
     ORIGIN_CERT_INSTALLED="ja"
   else
@@ -476,8 +475,7 @@ fi
 echo "   Origin-Zertifikat installiert: $ORIGIN_CERT_INSTALLED"
 
 # --- .env auf den Server bringen (INFRA-HETZNER-001) ---
-# Default ist 0 (siehe Kopfkommentar): die Knoten-.env ist rollen-skopiert und
-# gehoert dem Portal-Worker. Ein Sync muss deshalb bewusst angefordert werden.
+# Default ist 0 (siehe Kopfkommentar): die Knoten-.env ist rollen-skopiert. Ein Sync muss deshalb bewusst angefordert werden.
 if [[ "$DEPLOY_SYNC_ENV" == "1" && -f ./.env ]]; then
   echo "⚠️  DEPLOY_SYNC_ENV=1: die lokale .env ERSETZT die rollen-skopierte .env auf $SSH_TARGET"
   echo "    Betroffen: $DEPLOY_REMOTE_DIR/.env (Rollen-Secrets wie TRUST_PROXY/STUDIO_ACCESS_TOKEN inklusive)"

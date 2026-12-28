@@ -32,7 +32,7 @@
 #   Installer schreibt die Schwelle deshalb aktiv (bestehende AKTIVE Werte des
 #   Betreibers bleiben unangetastet), und `check-idle-shutdown.sh` prueft es nach.
 #
-# Idempotent: ein zweiter Lauf ist erlaubt (Flottenstart, Reboot, Portal-Wake).
+# Idempotent: ein zweiter Lauf ist erlaubt (Flottenstart, Reboot).
 # Ein vorhandenes /etc/audiomonastry/idle-check.env mit GUELTIGEM Token bleibt
 # unangetastet (nur ein unbrauchbarer Wert wird ersetzt, INFRA-HETZNER-026);
 # der Token wird nie ueberschrieben und nie ausgegeben. Der Installer STOPPT

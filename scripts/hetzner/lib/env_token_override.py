@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""INFRA-HETZNER-027 (2): Portal-konsistente Tokens aus .env.deploy.
+"""INFRA-HETZNER-027 (2): einheitliche Tokens aus .env.deploy.
 
 Schreibt (nur auf stdout) die Zeilen STUDIO_ACCESS_TOKEN/SCRAPE_TOKEN aus der
 Deploy-Env. bring-up-fleet.sh sync_env nutzt das, um auf ALLEN Knoten dieselben
-Tokens zu setzen - das Repo-.env haelt davon verschiedene Werte, und der
-Portal-Worker validiert gegen die .env.deploy-Variante (gemessen 2026-10-18:
-/api/fleet-map 200 nur mit dem .env.deploy-Token).
+Tokens zu setzen - das Repo-.env haelt davon verschiedene Werte.
 
 Die Werte werden nie geloggt: der Aufrufer pipet stdout direkt in eine Datei
 bzw. per ssh-stdin auf den Knoten.
