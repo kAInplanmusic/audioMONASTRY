@@ -134,6 +134,8 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     const before = act();
     noteStudioPresence(3);
     expect(act()).toEqual(before);
+    // Zeitstempel haben Millisekunden-Raster: erst weiter, wenn eine neue Aktivität unterscheidbar ist.
+    await vi.waitUntil(() => Date.now() > (before.voice ?? 0), { interval: 1 });
     await ensurePodForJob('voice', 'tts' as never);
     const after = act();
     expect(after.voice).not.toBeNull();
