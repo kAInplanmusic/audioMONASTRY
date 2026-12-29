@@ -12,7 +12,7 @@ Aufruf:
     python3 scripts/migrate-r2-urls.py               # DB + Manifeste
     python3 scripts/migrate-r2-urls.py --json-only   # nur data/r2-pakete/*.json
 
-Umgebung: VITE_SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY (oder SB_SERVICE_ROLE)
+Umgebung: SB_URL + SUPABASE_SERVICE_ROLE_KEY (oder SB_SERVICE_ROLE)
 aus der `.env` des Repos. Es werden nur URLs mit dem Public-Host angefasst.
 """
 from __future__ import annotations
@@ -106,7 +106,7 @@ def main() -> None:
     a = ap.parse_args()
 
     e = env()
-    url = e.get("VITE_SUPABASE_URL") or e.get("VITE_SB_URL")
+    url = e.get("SB_URL") or e.get("SUPABASE_URL") or e.get("VITE_SUPABASE_URL")
     key = e.get("SUPABASE_SERVICE_ROLE_KEY") or e.get("SB_SERVICE_ROLE")
 
     total_db = 0

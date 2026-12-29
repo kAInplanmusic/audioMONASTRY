@@ -140,7 +140,7 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     // Default wie Backend (Betreiber 2026-12-15): Limiter an, −1 dBFS, kein Kompressor.
     expect(g.masterMastering.backendLimiterSettings).toEqual({ ...BACKEND_MAIN_LIMITER_ON });
     g.setMasterLimiter(true, { limiter: { active: true } });
-    expect(g.masterMastering.backendLimiterSettings).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(g.masterMastering.backendLimiterSettings).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true, compAttackSec: 0.01, compReleaseSec: 0.05 });
     // Frühere Monitor-Kompressor-Parameter ändern die Kette nicht mehr.
     g.setMasterMastering(-30, 20, 2, 0.3);
     expect(g.masterMastering.backendLimiterSettings?.ceilingDb).toBe(-1);
@@ -152,7 +152,10 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     expect(from(g.masterEq as never)).toBe(g.masterFx.outputs[0]);
     // TODO 3.5 Lücke 4: Master-Gain sitzt wie im Backend zwischen EQ und Limiter.
     expect(from(g.masterOutputGain as never)).toBe(g.masterEq.outputs[0]);
-    expect(from(g.masterDynamics as never)).toBe(g.masterOutputGain.outputs[0]);
+    expect(from(g.masterTone as never)).toBe(g.masterOutputGain.outputs[0]);
+    expect(from(g.masterDynamics as never)).toBe(g.masterTone.outputs[0]);
+    // A/B „ohne Mastering“ greift vor Input/Low Cut/Tilt ab.
+    expect((g.masterCompare as never as { inputs: Array<{ connections: unknown[] }> }).inputs[1].connections[0]).toBe(g.masterOutputGain.outputs[0]);
     expect(from(g.masterMastering as never)).toBe(g.masterDynamics.outputs[0]);
     expect(from(g.masterDsp as never)).toBe(g.mainBus.outputs[0]);
   });
@@ -165,6 +168,16 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     expect(peakOf(mon)).toBeLessThanOrEqual(ceiling + 1e-6);
     expect(peakOf(be)).toBeLessThanOrEqual(ceiling + 1e-6);
     expect(maxDiff(mon, be, 0)).toBe(0);
+  });
+
+  it('Input, Low Cut, Tilt, Attack und Release des Racks: Monitor = Backend, hörbar gegenüber neutral', () => {
+    const rack = { input_gain: 4, highpass_freq: 60, tilt_gain: 3, attack: 25, release: 200 };
+    const { mon, be } = renderBoth(LOUD, { rack }, true);
+    expect(maxDiff(mon, be, 0)).toBeLessThan(2e-5);
+    expect(maxDiff(be, renderBoth(LOUD, {}, true).be, 0)).toBeGreaterThan(0.01);
+    expect(peakOf(be)).toBeLessThanOrEqual(Math.pow(10, -1 / 20) + 1e-6);
+    // masterMONK aus: gespeicherte Rack-Werte bleiben ohne Wirkung, bitgleich zur Vorgabe.
+    expect(maxDiff(renderBoth(LOUD, { rack }, false).be, renderBoth(LOUD, {}, false).be, 0)).toBe(0);
   });
 
   it('Parität mit eigenem Ceiling (−3 dBFS) und ohne True-Peak', () => {

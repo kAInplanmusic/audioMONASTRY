@@ -235,7 +235,7 @@ def main() -> int:
     args = ap.parse_args()
 
     env = read_env(".env", ".env.deploy")
-    base = (env.get("VITE_SUPABASE_URL") or "").rstrip("/")
+    base = (env.get("SB_URL") or env.get("SUPABASE_URL") or env.get("VITE_SUPABASE_URL") or "").rstrip("/")
     key = env.get("SUPABASE_SERVICE_ROLE_KEY") or ""
     public = (env.get("CFR2_PUBLIC_URL") or env.get("CFS3_PUBLIC_URL") or "").rstrip("/")
     if args.rows:
@@ -249,7 +249,7 @@ def main() -> int:
         return 4 if errors else 0
 
     if not base or not key or not public:
-        print("Fehlt in .env: VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY / CFR2_PUBLIC_URL", file=sys.stderr)
+        print("Fehlt in .env: SB_URL / SUPABASE_SERVICE_ROLE_KEY / CFR2_PUBLIC_URL", file=sys.stderr)
         return 2
 
     if args.root:

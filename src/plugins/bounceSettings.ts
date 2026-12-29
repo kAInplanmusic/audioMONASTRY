@@ -7,12 +7,14 @@
  * (`readPluginSettings`, Server-Session) – nicht die UI-Adapter-Instanz (die nur
  * beim Halter beschrieben wird) und nie Browser-Speicher.
  *
- * Verdrahtet: masterMONK `limiter_threshold` + `strength` + `target_loudness` (dieselbe Auflösung
+ * Verdrahtet: masterMONK `limiter_threshold`, `strength`, `target_loudness` und die Rack-Werte
+ * Input, Low Cut, Tilt, Attack, Release (dieselbe Auflösung
  * wie `MasterRack`: gespeicherte Werte über dem aktiven Preset) und eqMONK
  * (12 SSOT-Gains/Q + `power`, wie `EQPluginTerminal` sie speichert). Weitere
  * Adapter kommen hinzu, sobald ihre Rack-Parameter den Adapter erreichen.
  */
 import { MASTERING_PRESETS } from '../data/masteringPresets';
+import { MASTER_RACK_PARAMS } from '../core/dsp/masterTone';
 import { applyMasterProfile, masterProfileKey, type MasterProfileKey } from './masterProfiles';
 import { readPluginSettings } from '../utils/pluginSettings';
 import { EQ_BANDS, EQ_BAND_COUNT, isEqBandType, resolveEqDesign, sanitizeEqChannelMode, sanitizeEqPreampDb, sanitizeEqSlope, toEqBandValues } from '../../shared/eqBands';
@@ -25,6 +27,9 @@ export type MasterPresetKey = keyof typeof MASTERING_PRESETS;
 export type MasterMe = (typeof MASTERING_PRESETS)[MasterPresetKey]['master_me'];
 export type MasterToneShift = (typeof MASTERING_PRESETS)[MasterPresetKey]['tone_shift'];
 export type MasterRaw = { activePreset?: unknown; masterMe?: unknown; toneShift?: unknown; targetProfile?: unknown };
+
+/** Rack-Werte, die der Master-Adapter (Bounce) auswertet. */
+export const MASTER_ADAPTER_PARAMS = ['limiter_threshold', 'strength', 'target_loudness', ...MASTER_RACK_PARAMS] as const;
 
 const FIRST = Object.keys(MASTERING_PRESETS)[0] as MasterPresetKey;
 
@@ -55,7 +60,7 @@ export function masterBounceSnapshot(raw: MasterRaw | null, state: PluginState =
   if (!raw) return null;
   const { me } = resolveMasterSettings(raw);
   const parameters: Record<string, number> = {};
-  for (const name of ['limiter_threshold', 'strength', 'target_loudness'] as const) {
+  for (const name of MASTER_ADAPTER_PARAMS) {
     const value = (me as Record<string, unknown>)[name];
     if (typeof value === 'number' && Number.isFinite(value)) parameters[name] = value;
   }

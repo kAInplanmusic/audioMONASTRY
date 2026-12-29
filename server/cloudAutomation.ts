@@ -69,7 +69,7 @@ function supabaseAdmin(): SupabaseClient | null {
  *
  * Bewusst OHNE `CFR2_PUBLIC_URL`: die Route `GET /api/media/r2/<key>` liegt
  * hinter der Studio-Auth, reicht Range-Requests durch und ueberlebt einen
- * Domainwechsel. `mediaProxyUrl()` in `src/lib/cloudConfig.ts` ist die
+ * Domainwechsel. `mediaProxyUrl()` (früher im Client) ist die
  * Client-Fassung; hier steht die Server-Kopie, weil dieses Modul kein
  * `import.meta.env` liest.
  */

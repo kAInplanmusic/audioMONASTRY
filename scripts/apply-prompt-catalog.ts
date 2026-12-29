@@ -36,7 +36,7 @@ function envAusDatei(): Record<string, string> {
 }
 
 const env = envAusDatei();
-const URL_ = env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+const URL_ = env.SUPABASE_URL || env.SB_URL || env.VITE_SUPABASE_URL;
 const KEY = env.SB_SERVICE_ROLE;
 if (!URL_ || !KEY) throw new Error('SUPABASE_URL/SUPABASE_URL+VITE und SB_SERVICE_ROLE muessen in .env stehen');
 

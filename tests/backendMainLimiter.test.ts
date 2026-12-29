@@ -268,11 +268,15 @@ describe('R18/R20 True-Peak Lookahead Limiter in backend master path', () => {
   });
 
   it('TODO 3.5: Limiter-Settings des Backends sind die gemeinsame Quelle des Monitors', () => {
-    expect(backendMainLimiterSettings(true, { limiter: { active: true } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(backendMainLimiterSettings(true, { limiter: { active: true } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true, compAttackSec: 0.01, compReleaseSec: 0.05 });
     // Betreiber 2026-12-15: Default an; masterMONK OFF → Defaults (an); nur gespeichertes false = aus.
-    expect(backendMainLimiterSettings(true, {})).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
-    expect(backendMainLimiterSettings(false, { limiter: { active: false, ceilingDb: -6 } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true });
+    expect(backendMainLimiterSettings(true, {})).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true, compAttackSec: 0.01, compReleaseSec: 0.05 });
+    expect(backendMainLimiterSettings(false, { limiter: { active: false, ceilingDb: -6 } })).toEqual({ active: true, ceilingDb: -1, releaseSec: 0.05, truePeak: true, compAttackSec: 0.01, compReleaseSec: 0.05 });
     expect(backendMainLimiterSettings(undefined, undefined).active).toBe(true);
+    // Rack-Regler Attack/Release (ms) treffen nur die Kompressorstufe, nie den Limiter-Release; masterMONK aus = Vorgabe.
+    expect(backendMainLimiterSettings(true, { rack: { attack: 25, release: 200 } })).toMatchObject({ compAttackSec: 0.025, compReleaseSec: 0.2, releaseSec: 0.05 });
+    expect(backendMainLimiterSettings(true, { rack: { attack: 1000, release: Number.NaN } })).toMatchObject({ compAttackSec: 0.03, compReleaseSec: 0.05 });
+    expect(backendMainLimiterSettings(false, { rack: { attack: 25 } }).compAttackSec).toBe(0.01);
     expect(backendMainLimiterSettings(true, { limiter: { active: false } }).active).toBe(false);
   });
 });

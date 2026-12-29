@@ -96,7 +96,7 @@ Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am
   Grenze: ≤ 25 % eines Kerns je Session für Mix+FLAC – 10 ms liegt mit 12,9 % darunter (FLAC je Block +24 ms/s gegenüber 100 ms durch STREAMINFO/Frame-Header, +1,4 % Datenrate). Je Block 3 WS-Nachrichten (Chunk-Meta, Audio, Waveform) und eine Berechtigungsabfrage je Quelle/Empfänger (3.2): bei 10 ms 100 Abfragen/s statt 10. Encoder-Ausfallschwellen (`encoder-delayed` ≥ 1 Block, `encoder-slow` > 80 %) skalieren mit der Blockdauer. Main-Vorlauf (1 s), Lückenrampen (fest 192 Samples wie bisher), Limiter-Lookahead/PDC und Widerruf „spätestens nächster Block“ (jetzt ≤ 10 ms) unverändert; Empfänger (`BackendMainPlayback`, 0,5 s Vorpuffer) sind größenunabhängig. Bitgleich zu 100 ms ohne Prozessoren und mit EQ/FX/Spatial/Mixer/Limiter inkl. Lücke und Paketversatz (`tests/backendMainBlockSize.test.ts`). Legitime Blockgrenzen-Abhängigkeiten: (1) DspFilterNode berechnet seine Hüllkurven-Koeffizienten an jedem Blockbeginn neu → gemessen ≤ 128 LSB (≈ −96 dBFS) allein, ≤ 6842 LSB (≈ −62 dBFS) nach Drive/FX-Feedback/Limiter; (2) Ausblenden vor einer Lücke an einer Blockgrenze nur, wenn Folgepakete schon vorliegen (siehe 3.1); (3) Prozessor-Snapshots wirken ab Blockbeginn (feinere Wirkung). Die Snapshot-/Prüfschleife der Transportschicht läuft weiter im 100-ms-Takt. Bench-Skript nicht eingecheckt (Messaufbau wie Test, Zeiten via `performance.now()`).
 
 ### 3.5 Architektur
-- [ ] **[A] masterMONK/dspMONK: Regler ohne Wirkung.** Input, Low Cut, Tilt, Attack, Release (masterMONK) sowie Kompressor und Limiter (dspMONK) werden nur gespeichert und sind so beschriftet; Ceiling und Stärke gelten nur im Export; die Klangfarben der Mastering-Presets wirken nirgends. Betreiberentscheidung: anschließen oder entfernen.
+- [ ] **[B] masterMONK:** Klangbänder der Mastering-Presets wirken nirgends (an eqMONK übergeben oder weglassen?); Ceiling und Stärke gelten nur im Export (Main hält fest −1 dBTP).
 
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
@@ -180,7 +180,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[B] Supabase-Werte im Browser-Bundle** (`cloudConfig`): Die App braucht sie nicht mehr, Preflight und Build-Args verlangen sie noch. Entfernen? (Vorschlag: ja)
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
 - [ ] **[B] Unterbrechungen auf echten Geräten** (Anruf, Bildschirmsperre, Kopfhörer ab); Mikrofon in Safari (WebKit bietet kein künstliches).
 

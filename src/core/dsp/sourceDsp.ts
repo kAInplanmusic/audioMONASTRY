@@ -5,6 +5,7 @@
  * Monitor (`SourceDspNode` im `V2MonitorGraph`): `DspFilterNode` (Tiefpass + Sättiger) mit
  * 5-ms-Cutoff-Gleiten, Parameter wie die Session-Settings `dsp.backendMain`, Ziel je Quelle
  * über `targets` (leer = alle Quellen) und eine lineare 5-ms-Wet-Rampe beim Ein-/Ausschalten.
+ * Dahinter Kompressor und Limiter (`SourceDynamics`, ohne Latenz).
  * Position in beiden Ketten: Quelle → dspMONK → DJ-Kanal-EQ → Kanalfilter → Fader/Pan → Summe.
  *
  * Keine Allokation im eingeschwungenen Block (Puffer nur bei geänderter Blocklänge);
@@ -13,6 +14,7 @@
 import { AudioPort } from '../audio/AudioGraph';
 import { DspFilterNode } from '../audio/nodes/processingNodes';
 import type { IProcessingContext } from '../audio/types';
+import { SourceDynamics } from './sourceDynamics';
 
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const num = (v: unknown, fallback: number, min: number, max: number): number =>
@@ -29,6 +31,7 @@ export function sourceDspTargeted(parameters: unknown, sourceId: string): boolea
 
 export class SourceDspStage {
   private node: DspFilterNode;
+  private readonly dynamics: SourceDynamics;
   private readonly port: AudioPort;
   private ctx: IProcessingContext;
   private wetValue = Number.NaN;
@@ -38,6 +41,7 @@ export class SourceDspStage {
 
   constructor(private readonly id: string, private readonly sampleRate: number) {
     this.node = this.makeNode();
+    this.dynamics = new SourceDynamics(sampleRate);
     this.port = new AudioPort(this.node, 'output', 'source-dsp-input');
     this.ctx = { sampleRate, bufferSize: 0, currentTime: 0, quantum: 0 };
   }
@@ -49,7 +53,7 @@ export class SourceDspStage {
   }
 
   /** Aktiv/Epoche hat gewechselt: frischer Filterzustand (Rampe bleibt). */
-  renew(): void { this.node = this.makeNode(); }
+  renew(): void { this.node = this.makeNode(); this.dynamics.reset(); }
 
   /** Zusatzlatenz des Sättiger-Oversamplings (0 ohne Drive oder bei Faktor 1). */
   get latencySamples(): number { return this.node.latencySamples; }
@@ -85,6 +89,8 @@ export class SourceDspStage {
     node.inputs[0].connections[0] = this.port;
     node.process(this.ctx);
     const out = node.outputs[0].buffer as Float32Array[];
+    // `out` gehört dem Knoten (nie der Eingangspuffer), darf also in place bearbeitet werden.
+    this.dynamics.process(out, n, p);
     for (let ch = 0; ch < channels.length; ch++) {
       const src = channels[ch], dst = out[ch];
       for (let i = 0; i < n; i++) dst[i] = src[i] + (dst[i] - src[i]) * wet[i];

@@ -5,6 +5,7 @@ import { requestMasterGainDb } from '../../core/session/masterLevelSession';
 import { v2MasteringLookaheadSamples } from '../../core/audio/live/v2Pdc';
 import { TRUE_PEAK_TAPS, TruePeakDetector } from '../../core/dsp/truePeak';
 import { KWeightingFilter, bs1770ChannelWeight } from '../../core/dsp/kWeighting';
+import { MasterToneStage, masterToneSettings } from '../../core/dsp/masterTone';
 import { LoudnessFollow, loudnessFollowTarget } from '../../core/dsp/loudnessFollow';
 
 /** Höchste unterstützte Rate für den vorallokierten Lookahead-Ring. */
@@ -26,6 +27,8 @@ interface LatencyCell { value: number }
  *   `processingNodes.latencySamplesAt`: inaktive Stufe = keine Latenz).
  * - Stereo-verkoppelte Hüllkurve: Zielgain je Frame aus max(|L|,|R|,…), gleitendes
  *   Minimum über das Lookahead-Fenster, identischer Gain auf allen Kanälen.
+ * - Input/Low Cut/Tilt (`input_gain`, `highpass_freq`, `tilt_gain`) laufen vor allem anderen durch
+ *   dieselbe Stufe wie Backend-Main und Monitor (`core/dsp/masterTone`); ohne Werte bitgleich.
  * - Attack/Release aus der Rate des Blocks (ms bleiben ratenunabhängig).
  * - Ceiling (`limiter_threshold`, dBTP) gilt als True-Peak: der Detektorpfad
  *   schätzt Zwischenwerte per 4×-Polyphasen-FIR (BS.1770-4, `core/dsp/truePeak`).
@@ -82,6 +85,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
   private readonly kWeights = new Float64Array(MAX_CHANNELS).fill(1);
   private kWeightsFor = -1;
   private readonly loudness = new LoudnessFollow(DEFAULT_SAMPLE_RATE);
+  private readonly tone = new MasterToneStage(DEFAULT_SAMPLE_RATE, MAX_CHANNELS);
 
   constructor() {
     const latency: LatencyCell = { value: MasterPluginAdapter.MANIFEST.latencySamples };
@@ -186,6 +190,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     const channels = block.channels;
     const chCount = Math.min(channels.length, MAX_CHANNELS);
     const frames = chCount > 0 ? channels[0].length : 0;
+    this.tone.process(channels, frames, masterToneSettings(true, this.parameters));
     if (chCount !== this.kWeightsFor) {
       for (let c = 0; c < MAX_CHANNELS; c++) this.kWeights[c] = bs1770ChannelWeight(c, chCount);
       this.kWeightsFor = chCount;
@@ -271,6 +276,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     this.lookahead = Math.min(RING_CAPACITY - 1, v2MasteringLookaheadSamples(sr));
     this.primed = true;
     this.loudness.setSampleRate(sr);
+    this.tone.setSampleRate(sr);
     for (const f of this.kFilters) f.setSampleRate(sr);
     this.resetDsp();
     this.updateLatency();
@@ -286,6 +292,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     for (const d of this.tp) d.reset();
     for (const f of this.kFilters) f.reset();
     this.loudness.reset();
+    this.tone.reset();
   }
 
   private updateLatency(): void {

@@ -5,6 +5,7 @@ import { MasteringDynamics } from '../src/core/dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBackendMainLimiter } from '../src/core/dsp/backendMainLimiter';
 import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../src/core/dsp/backendMainMasterGain';
 import { MainLoudnessStage, mainLoudnessTarget } from '../src/core/dsp/loudnessFollow';
+import { MasterToneStage, masterToneSettings } from '../src/core/dsp/masterTone';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
@@ -117,6 +118,7 @@ export class BackendMainProcessors {
   private masterGainScratch: Float32Array = new Float32Array(0);
   /** masterMONK „Lautheit angleichen“ (Opt-in): misst nach dem EQ, wirkt im Master-Gain vor dem Limiter. */
   private readonly loudness: MainLoudnessStage;
+  private readonly masterTone: MasterToneStage;
   /** R20: Pre-allocated output buffer for allocation-free processing. */
   private outputBuffer: Float32Array = new Float32Array(0);
 
@@ -124,6 +126,7 @@ export class BackendMainProcessors {
     if (!Number.isFinite(sampleRate) || sampleRate <= 0) throw new RangeError('Invalid sample rate');
     this.masterFilter = new SmoothedSwitchFilter(sampleRate);
     this.loudness = new MainLoudnessStage(sampleRate);
+    this.masterTone = new MasterToneStage(sampleRate);
     // Betreiber 2026-12-15: Limiter standardmäßig an – vorab anlegen (keine Allokation im ersten Block).
     this.limiter = new MasteringDynamics(sampleRate, 2, { truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak });
   }
@@ -147,6 +150,7 @@ export class BackendMainProcessors {
     this.buildMacroLatch.reset();
     this.masterGainRamp.reset();
     this.loudness.clearMeasurement();
+    this.masterTone.clearFilters();
     this.masterEqBus = stereo(this.scratchLength > 0 ? this.scratchLength : 0);
   }
 
@@ -344,6 +348,8 @@ export class BackendMainProcessors {
     const masterGains = this.masterGainScratch;
     // TODO 3.5 (c): Pult-Master-Fader (nur mit Mixer-Halter) in derselben Stufe/Rampe.
     const deskLevel = snapshot.mixer?.active ? deskMasterLevel(snapshot.mixer.parameters.masterLevel) : 1;
+    // masterMONK Input/Low Cut/Tilt: hinter eqMONK, vor Lautheitsmessung und Master-Gain; neutral = bitgleich.
+    this.masterTone.process(dry, n, masterToneSettings(master?.active, p.rack));
     this.masterGainRamp.fill(mainOutputGain(backendMainMasterGain(master?.active, p), deskLevel), this.sampleRate, masterGains, n);
     this.loudness.process(dry[0], dry[1], n, mainLoudnessTarget(master?.active, p), masterGains);
     if (this.outputBuffer.length !== length) this.outputBuffer = new Float32Array(length);

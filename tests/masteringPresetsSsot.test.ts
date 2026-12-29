@@ -64,6 +64,11 @@ describe('B6: Mastering-Presets nur auf den 12 SSOT-Frequenzen', () => {
         expect(Number.isFinite(b.gain) && Math.abs(b.gain) <= 12).toBe(true);
       });
     });
+    // „Neutral“ hatte nie eine frühere Kurve: alle Bänder 0 dB.
+    if (key === 'neutral') {
+      it('neutral: alle Bänder 0 dB', () => { expect(preset.tone_shift.bands.every((b) => b.gain === 0)).toBe(true); });
+      continue;
+    }
     it(`${key}: Kurvenabweichung zur früheren Kurve innerhalb der dokumentierten Grenze`, () => {
       const legacy: EqBandParams[] = LEGACY[key].map(([freq, gainDb, q, type]) => ({ type: type ?? 'peaking', freq, q, gainDb, matched: true }));
       const mapped: EqBandParams[] = preset.tone_shift.bands.map((b) => ({ type: b.type, freq: b.freq, q: b.q, gainDb: b.gain, matched: true }));

@@ -101,10 +101,10 @@ def main() -> None:
     if not data:
         return
     e = env()
-    url = (e.get("VITE_SUPABASE_URL") or e.get("VITE_SB_URL") or "").rstrip("/")
+    url = (e.get("SB_URL") or e.get("SUPABASE_URL") or e.get("VITE_SUPABASE_URL") or "").rstrip("/")
     key = e.get("SUPABASE_SERVICE_ROLE_KEY") or e.get("SB_SERVICE_ROLE") or ""
     if not (url and key):
-        sys.exit("Supabase nicht konfiguriert (VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)")
+        sys.exit("Supabase nicht konfiguriert (SB_URL / SUPABASE_SERVICE_ROLE_KEY)")
     if not a.yes:
         print("Trockenlauf — Beispiele:")
         for r in data[:3]:

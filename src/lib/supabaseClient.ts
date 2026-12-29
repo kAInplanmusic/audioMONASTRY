@@ -9,16 +9,14 @@
  * artist/url/lufs/file_size/parameters.
  *
  * Jetzt liest der Server: `GET /api/library` (Studio-Token/Cookie, service_role
- * bleibt serverseitig) liefert genau die Felder, die die UI braucht. Der
- * anon-Key wird fuer das Lesen nicht mehr gebraucht; die Migration
+ * bleibt serverseitig) liefert genau die Felder, die die UI braucht. Seit
+ * 2026-12-29 enthaelt das Bundle weder Supabase-URL noch anon-Key; die Migration
  * 016_library_rls_private.sql laesst anon nur noch Zeilen mit is_public=true
  * sehen (Bestand: keine).
  *
  * Schreib-/Sync-Pfade laufen weiterhin ueber die Server-API (unten) - der
  * Browser sieht nie einen service_role-/secret-Key.
  */
-import { cloudEnabled } from './cloudConfig';
-
 export interface CloudSampleRow {
   id: string;
   name: string;
@@ -95,18 +93,9 @@ export interface CloudQueryResult<T> {
  * Bewusst NICHT mehr an die VITE-Supabase-Werte gebunden: die Bibliothek kommt
  * vom eigenen Server (`/api/library`). Ist Supabase dort nicht konfiguriert,
  * antwortet die Route 503, und die Aufrufer fallen auf die Presets zurueck -
- * das ist die ehrliche Auskunft. Ein clientseitiges Gate auf den anon-Key
- * wuerde die Bibliothek genau dann abschalten, wenn der (fuer das Lesen nicht
- * mehr gebrauchte) Key aus dem Bundle entfernt wird.
+ * das ist die ehrliche Auskunft.
  */
 export const isCloudAvailable = (): boolean => true;
-
-/**
- * Nur Diagnose: sind im Build ueberhaupt Supabase-Werte gesetzt? Das Lesen
- * haengt nicht mehr daran (siehe isCloudAvailable). Bewusst exportiert: haelt
- * `cloudConfig.ts` (Build-Arg-Vertrag, tests/deployBuildArgs.test.ts) im Bundle.
- */
-export const cloudValuesPresent = cloudEnabled;
 
 export async function fetchCloudSamples(): Promise<CloudQueryResult<CloudSampleRow>> {
   const res = await loadLibrary();

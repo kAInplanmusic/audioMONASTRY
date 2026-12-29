@@ -320,15 +320,12 @@ docker_build() {
               --build-arg "BUILD_COMMIT=$APP_COMMIT"
               --build-arg "BUILD_TIME=$BUILD_TIME")
   # SEC-2026-11-06-002: .env* liegt NICHT mehr im Build-Kontext (.dockerignore).
-  # Die einzigen Build-Time-Werte daraus waren die OEFFENTLICHEN Frontend-Keys
-  # (Supabase-URL + anon key landen sowieso im Browser-Bundle) - sie gehen als
-  # Build-Arg mit, damit lokale Builds dasselbe Bundle erzeugen wie vorher.
+  # Frontend-Schalter gehen als Build-Arg mit. Supabase-Werte nicht: sie bleiben
+  # auf dem Server und gehoeren nicht ins Browser-Bundle.
   # Nichts anderes aus der .env wird gelesen; Secrets bleiben im Build-Arg-freien
   # Kontext und kommen erst zur Laufzeit per env_file in den Container.
-  # Beide Namenspaare, weil cloudConfig beide liest und die Knoten-Vorlage
-  # VITE_SB_* fuehrt, unsere lokale .env dagegen VITE_SUPABASE_*.
   local vite_key vite_alias
-  for vite_pair in "VITE_SUPABASE_URL:VITE_SB_URL" "VITE_SUPABASE_ANON_PUB:VITE_SB_ANON_PUB" "VITE_SOCKET_IO_SIGNALING_URL:VITE_SIGNALING_URL"; do
+  for vite_pair in "VITE_SOCKET_IO_SIGNALING_URL:VITE_SIGNALING_URL"; do
     vite_key="${vite_pair%%:*}"; vite_alias="${vite_pair##*:}"
     local vite_val=""
     if [[ -f "$context/.env" ]]; then

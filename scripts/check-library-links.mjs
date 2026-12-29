@@ -19,8 +19,8 @@ if (existsSync('.env')) {
   }
 }
 
-const SUPABASE_URL = env.VITE_SUPABASE_URL;
-const ANON = env.SUPABASE_PUBLISHABLE || env.VITE_SUPABASE_ANON_PUB;
+const SUPABASE_URL = env.SB_URL || env.SUPABASE_URL || env.VITE_SUPABASE_URL;
+const ANON = env.SUPABASE_PUBLISHABLE || env.SB_ANON_PUB || env.VITE_SUPABASE_ANON_PUB;
 const PUBLIC = (env.CFR2_PUBLIC_URL || env.CFS3_PUBLIC_URL || '').replace(/\/+$/, '');
 const BUCKET = env.CFS3_BUCKET;
 

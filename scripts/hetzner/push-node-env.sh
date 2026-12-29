@@ -5,7 +5,7 @@
 # BEFUND 2026-09-24, live gemessen:
 #   Die .env auf app-1 enthielt 8 PLATZHALTER und 7 leere Werte - also
 #   unersetzte Vorlagenwerte mit spitzen Klammern:
-#     SB_SERVICE_ROLE=<...>   SB_PUBLISHABLE=<...>   VITE_SB_ANON_PUB=<...>
+#     SB_SERVICE_ROLE=<...>   SB_PUBLISHABLE=<...>
 #     CFR2_ACCOUNT_ID=<...>   CFS3_ACCESS_KEY=<...>  CFS3_SECRET_KEY=<...>
 #   Gleichzeitig FEHLTEN die Namen, die der Server tatsaechlich liest
 #   (SUPABASE_URL 11x, SUPABASE_ANON_PUB 7x, SB_URL 4x).
@@ -48,8 +48,8 @@ SCHLUESSEL=(
 )
 
 # DERSELBE WERT UNTER MEHREREN NAMEN - und genau daran scheiterte es.
-# Der Server liest `SB_*`/`SUPABASE_*`, der Browser-Build `VITE_SB_*`/
-# `VITE_SUPABASE_*`, und die lokale .env fuehrt wieder andere Namen als die
+# Der Server liest `SB_*`/`SUPABASE_*`, der Browser-Build bekommt keine
+# Supabase-Werte, und die lokale .env fuehrt wieder andere Namen als die
 # Knoten-Vorlage. Am 2026-11-06 lagen die Werte lokal NUR als VITE_SUPABASE_URL,
 # VITE_SUPABASE_ANON_PUB und SUPABASE_SERVICE_ROLE_KEY - die Suche nach SB_URL
 # fand nichts, der Knoten blieb ohne Datenbank, /api/library antwortete 503.

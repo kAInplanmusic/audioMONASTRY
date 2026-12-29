@@ -227,7 +227,7 @@ jobs:
           LIVE=$(curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))")
           git fetch -q --unshallow --filter=blob:none origin
           python3 scripts/production/app-update-scope.py "$LIVE"
-          $SSH 'grep -E "^VITE_(SUPABASE_URL|SUPABASE_ANON_PUB|SB_URL|SB_ANON_PUB|V2_AUDIO_MODE|SOCKET_IO_SIGNALING_URL)=" /opt/audiomonastry/.env || true' > vite.env
+          $SSH 'grep -E "^VITE_(V2_AUDIO_MODE|SOCKET_IO_SIGNALING_URL)=" /opt/audiomonastry/.env || true' > vite.env
           set -a; . ./vite.env; set +a
           npm ci --no-audit --no-fund
           npm run build

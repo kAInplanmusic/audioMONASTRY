@@ -220,7 +220,7 @@ describe('F7: CSP-Policy (Einheit)', () => {
     expect(directiveSources(policy.value, 'img-src')).toContain('https://sfu.audiomonastry.de');
   });
 
-  it('nimmt die Browser-Aliase von Supabase/R2 auf (src/lib/cloudConfig.ts)', () => {
+  it('nimmt die alten VITE_-Namen von Supabase/R2 aus bestehenden Knoten-.env auf', () => {
     const hosts = collectPolicyHosts({
       VITE_SUPABASE_URL: 'https://alias.supabase.co',
       VITE_CFR2_PUBLIC_URL: 'https://pub-alias.r2.dev',

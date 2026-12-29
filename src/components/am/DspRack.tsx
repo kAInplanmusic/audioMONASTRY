@@ -1,14 +1,14 @@
 /**
- * dspMONK · Filter und Saturator (Main + PA), Kompressor und Limiter ohne Live-Weg
- * ================================================================================
- * Filter und Saturator sind die vier Parameter der Quellen-Stufe `SourceDspStage`
+ * dspMONK · Filter, Saturator, Kompressor und Limiter (Main + PA)
+ * ===============================================================
+ * Alle vier sind Parameter der Quellen-Stufe `SourceDspStage`
  * (`src/core/dsp/sourceDsp.ts`): Backend-Main und Monitor lesen sie aus dem
  * Session-Abschnitt `dsp.backendMain`. Der Schalter „Filter“ setzt `depth`
  * (Bypass bei depth = 0 und drive = 0), „Saturator“ setzt `drive`.
  * Welche Quellen sie bearbeiten, wählt `BackendMainProcessorControls` (`targets`).
  *
- * Kompressor und Limiter haben in dieser Stufe kein Gegenstück. Ihre Werte werden
- * gespeichert, aber nicht gerechnet; das steht so an der Karte.
+ * Kompressor und Limiter (Betreiber 2026-12-29 angeschlossen, `src/core/dsp/sourceDynamics.ts`)
+ * stehen dort als `compOn`/`compThreshold`/… und `limOn`/`limThreshold`/…, ohne Latenz.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
@@ -69,13 +69,13 @@ const DEFAULTS: DspState = {
 };
 
 // H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen).
-// Filter und Saturator zeigen den Main-Abschnitt; ohne ihn ist die Stufe aus.
+// Alle Schalter zeigen den Main-Abschnitt; ohne ihn ist die Stufe aus.
 function restore(full: Record<string, unknown> | null = readPluginSettings('dsp')): DspState {
   const raw = dspRackSettings(full) as Partial<DspState> | null;
   const main = (full?.backendMain ?? {}) as Record<string, unknown>;
   const num = (v: unknown, fallback: number) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
   const depth = num(main.depth, 0), drive = num(main.drive, 0);
-  const ceiling = raw?.limCeiling;
+  const ceiling = main.limCeiling ?? raw?.limCeiling;
   // The old 0.98 default was linear. A saved value in the dB control's
   // actual range remains valid, including 0 dB.
   const limCeiling = typeof ceiling === 'number' && Number.isFinite(ceiling)
@@ -84,12 +84,18 @@ function restore(full: Record<string, unknown> | null = readPluginSettings('dsp'
     : DEFAULT_LIMITER_CEILING_DB;
   return {
     ...DEFAULTS, ...raw, limCeiling,
+    compOn: main.compOn === true, limOn: main.limOn === true,
+    ...Object.fromEntries(DYNAMICS_VALUES.map((k) => [k, num(main[k], num(raw?.[k], DEFAULTS[k]))])),
     filterOn: depth > 0, depth: depth > 0 ? depth : DEFAULTS.depth,
     cutoff: num(main.cutoff, num(raw?.cutoff, DEFAULTS.cutoff)),
     resonance: num(main.resonance, num(raw?.resonance, DEFAULTS.resonance)),
     satOn: drive > 0, drive: drive > 0 ? drive : (num(raw?.drive, 0) || DEFAULTS.drive),
   };
 }
+
+/** Werte von Kompressor und Limiter, gleiche Namen in Rack und Main-Abschnitt. */
+const DYNAMICS_VALUES = ['compThreshold', 'compRatio', 'compMakeup', 'limThreshold', 'limRatio'] as const;
+const MAIN_KEYS = ['filterOn', 'cutoff', 'resonance', 'satOn', 'drive', 'compOn', 'limOn', 'limCeiling', ...DYNAMICS_VALUES] as const;
 
 /** dB-Wert (negativ) → linearer Pegel für den Limiter-Ceiling. */
 const dbToLin = (db: number) => Math.pow(10, db / 20);
@@ -112,11 +118,13 @@ function applyToEngine(s: DspState): void {
   } catch { /* Engine noch nicht bereit – Stand bleibt */ }
 }
 
-/** Filter/Saturator → `dsp.backendMain` (übrige Felder wie `targets` bleiben stehen). */
+/** Alle vier Module → `dsp.backendMain` (übrige Felder wie `targets` bleiben stehen). */
 function writeMain(s: DspState): void {
   const saved = readPluginSettings<Record<string, unknown>>('dsp', { section: 'backendMain' }) ?? {};
   writePluginSettings('dsp', {
     ...saved, cutoff: s.cutoff, resonance: s.resonance, depth: s.filterOn ? s.depth : 0, drive: s.satOn ? s.drive : 0,
+    compOn: s.compOn, limOn: s.limOn, limCeiling: s.limCeiling,
+    ...Object.fromEntries(DYNAMICS_VALUES.map((k) => [k, s[k]])),
   }, { section: 'backendMain' });
 }
 
@@ -149,7 +157,7 @@ export const DspRack = React.memo(function DspRack() {
 
   const patch = (p: Partial<DspState>) => {
     const next = { ...state, ...p };
-    if ('filterOn' in p || 'cutoff' in p || 'resonance' in p || 'satOn' in p || 'drive' in p) writeMain(next);
+    if (MAIN_KEYS.some((k) => k in p)) writeMain(next);
     applyToEngine(next);
     setState(next);
   };
@@ -228,7 +236,7 @@ export const DspRack = React.memo(function DspRack() {
                 <AmKnob size="s" value={state.compMakeup} min={0} max={24} def={0} unit="db" label="Makeup" title="Makeup-Gain" onChange={(v) => patch({ compMakeup: v })} disabled={!state.compOn} />
               </div>
               <p className="am-hint" style={{ marginTop: 8 }}>
-                Noch ohne Wirkung auf Main und Monitor; den Main begrenzt masterMONK.
+                Je Quelle, vor dem Pult; wirkt auf Main, PA und dein Abhören.
               </p>
             </>
           )}
@@ -246,7 +254,7 @@ export const DspRack = React.memo(function DspRack() {
                 <AmKnob size="s" value={state.limCeiling} min={MIN_LIMITER_CEILING_DB} max={0} def={DEFAULT_LIMITER_CEILING_DB} unit="db" label="Ceiling" title="Ausgangs-Obergrenze" onChange={(v) => patch({ limCeiling: v })} disabled={!state.limOn} />
               </div>
               <p className="am-hint" style={{ marginTop: 8 }}>
-                Noch ohne Wirkung auf Main und Monitor; den Main begrenzt masterMONK.
+                Je Quelle, vor dem Pult; Ceiling hält hart. Den fertigen Main schützt masterMONK.
               </p>
             </>
           )}

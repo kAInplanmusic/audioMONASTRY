@@ -11,7 +11,9 @@
  *   (`core/dsp/loudnessFollow`); dazu Summenpegel und Limiter (`backendMain`).
  * - Nur Export: Ceiling (`limiter_threshold`) und Stärke (`strength`) über den Bounce
  *   (`plugins/bounceSettings`); Main und PA halten fest −1 dBTP.
- * - Die übrigen Werte der Presets speichert die Session, sie wirken noch nirgends.
+ * - Main, PA, Monitor und Export: Input, Low Cut (10 Hz = aus), Tilt (`core/dsp/masterTone`) sowie
+ *   Attack/Release (Main und Monitor: Kompressorstufe; Export: Limiter). Betreiber 2026-12-29.
+ * - Die Klangbänder der Presets (`toneShift`) speichert die Session, sie wirken noch nirgends.
  * Kein eigener EQ: Main und Monitor hören ausschließlich eqMONK (AGENTS.md #7/#8).
  *
  * TODO J6: Zielprofil (Streaming/Club/Eigenes, `targetProfile` in der Session,
@@ -28,7 +30,7 @@ import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
 import { CompareWindow } from '../eqCompare';
 import { applyMasterProfile, formatMasterSuggestion, IntegratedLoudness, MASTER_PROFILES, MasterLevelMatch, masterSuggestionDb, type MasterAbSlot, type MasterProfileKey } from '../../plugins/masterProfiles';
-import { masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
+import { MASTER_ADAPTER_PARAMS, masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
 
 type PresetKey = MasterPresetKey;
 
@@ -37,8 +39,8 @@ function restore(raw: MasterRaw | null = readPluginSettings<MasterRaw>('master')
 }
 
 /** Limiter-Parameter des Rack-Stands an den kanonischen Adapter (nur Halter). */
-function pushMasterLimiterParams(me: Partial<Record<'limiter_threshold' | 'strength' | 'target_loudness' | 'loudness_follow', unknown>>): void {
-  for (const name of ['limiter_threshold', 'strength', 'target_loudness'] as const) {
+function pushMasterLimiterParams(me: Partial<Record<(typeof MASTER_ADAPTER_PARAMS)[number] | 'loudness_follow', unknown>>): void {
+  for (const name of MASTER_ADAPTER_PARAMS) {
     const value = me[name];
     if (typeof value === 'number' && Number.isFinite(value)) setCanonicalPluginParameter('master', { name, value });
   }
@@ -173,7 +175,7 @@ export const MasterRack = React.memo(function MasterRack() {
           {(Object.keys(MASTERING_PRESETS) as PresetKey[]).map((k) => <option key={k} value={k}>{MASTERING_PRESETS[k].name}</option>)}
         </select>
         <div className="am-chainmini" aria-label="Kette">
-          {['eqMONK', 'Pegel', 'Comp', 'Limiter'].map((n, i) => (
+          {['eqMONK', 'Eingang', 'Pegel', 'Comp', 'Limiter'].map((n, i) => (
             <React.Fragment key={n}>{i > 0 && <span>→</span>}<b>{n}</b></React.Fragment>
           ))}
         </div>
@@ -219,15 +221,15 @@ export const MasterRack = React.memo(function MasterRack() {
         </div>
         <span className="am-hint">Main und PA halten fest −1 dBTP.</span>
       </AmCard>
-      <AmCard title="Noch ohne Wirkung" style={{ flex: 1, minWidth: 240 }}>
+      <AmCard title="Eingang & Klang · Main + PA" style={{ flex: 1, minWidth: 240 }}>
         <div className="am-knobs">
-          <AmKnob size="s" value={me.input_gain} min={-12} max={12} def={0} unit="db" label="Input" title="Eingangspegel" onChange={(v) => setParam('input_gain', v)} />
-          <AmKnob size="s" value={me.highpass_freq} min={10} max={120} def={30} log unit="hz" label="Low Cut" title="Hochpass" onChange={(v) => setParam('highpass_freq', v)} />
-          <AmKnob size="s" value={me.tilt_gain} min={-6} max={6} def={0} unit="db" label="Tilt" title="Klang kippen: dunkel ↔ hell" onChange={(v) => setParam('tilt_gain', v)} />
-          <AmKnob size="s" value={me.attack} min={0.5} max={30} def={5} unit="int" label="Attack" title="Attack in ms" onChange={(v) => setParam('attack', v)} />
-          <AmKnob size="s" value={me.release} min={20} max={300} def={80} unit="int" label="Release" title="Release in ms" onChange={(v) => setParam('release', v)} />
+          <AmKnob size="s" value={me.input_gain} min={-12} max={12} def={0} unit="db" label="Input" title="Eingangspegel des Masterings (gerampt, vor dem Limiter)" onChange={(v) => setParam('input_gain', v)} />
+          <AmKnob size="s" value={me.highpass_freq} min={10} max={120} def={10} log unit="hz" label="Low Cut" title="Tiefe Störanteile abschneiden (12 dB/Oktave); 10 Hz = aus" onChange={(v) => setParam('highpass_freq', v)} />
+          <AmKnob size="s" value={me.tilt_gain} min={-6} max={6} def={0} unit="db" label="Tilt" title="Klang kippen um 1 kHz: dunkel ↔ hell" onChange={(v) => setParam('tilt_gain', v)} />
+          <AmKnob size="s" value={me.attack} min={0.5} max={30} def={10} unit="int" label="Attack" title="Attack der Kompressorstufe in ms" onChange={(v) => setParam('attack', v)} />
+          <AmKnob size="s" value={me.release} min={20} max={300} def={50} unit="int" label="Release" title="Release der Kompressorstufe in ms" onChange={(v) => setParam('release', v)} />
         </div>
-        <span className="am-hint">Werte werden gespeichert, ändern aber weder Main noch Export. Klang: eqMONK.</span>
+        <span className="am-hint">Wirkt auf Main, PA, dein Abhören und den Export. Einzelne Bänder: eqMONK.</span>
       </AmCard>
     </div>
   );

@@ -45,11 +45,12 @@ import { SpatialSendReturnNode } from './nodes/spatialSendReturnNode';
 import { FxSendReturnNode, type EffectSendParamName } from './nodes/fxSendReturnNode';
 import { masteringLookaheadSamples } from '../dsp/masteringDynamics';
 import { BACKEND_MAIN_LIMITER_ON, backendMainLimiterSettings } from '../dsp/backendMainLimiter';
+import { masterToneSettings } from '../dsp/masterTone';
 import { MakeupRamp } from '../dsp/loudnessFollow';
 import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../dsp/backendMainMasterGain';
 import { deskMasterLevel } from '../mixer/deskChannel';
 import { sourceDspTargeted } from '../dsp/sourceDsp';
-import { MacroFilterNode, SourceDspNode } from './nodes/mainParityNodes';
+import { MacroFilterNode, MasterToneNode, SourceDspNode } from './nodes/mainParityNodes';
 import { SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
@@ -158,7 +159,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly fxSendReturn: FxSendReturnNode;
   /** TODO 3.5 Lücke 5: Spatial-Send/Return wie Backend-Main (Stereo-Matrix pan/width). */
   readonly spatialSendReturn: SpatialSendReturnNode;
-  /** Master-Kette (TODO 3.5, wie Backend-Main): DSP (nur Makro 1) → Hochpass → ModMatrix (aus) → Reverb/FX (nur Makro 3) → EQ → Master-Gain → Dynamics (aus) → Backend-Limiter. */
+  /** Master-Kette (TODO 3.5, wie Backend-Main): DSP (nur Makro 1) → Hochpass → ModMatrix (aus) → Reverb/FX (nur Makro 3) → EQ → Master-Gain → Input/Low Cut/Tilt → Dynamics (aus) → Backend-Limiter. */
   readonly masterEq: ParametricEqNode;
   readonly masterDsp: DspFilterNode;
   /** Altpfad `setMasterDsp`-Hochpass (≤ 20 Hz = Bypass); Makro 1 läuft über `masterMacroFilter`. */
@@ -175,6 +176,8 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   readonly masterDynamics: DynamicsNode;
   /** TODO 3.5 Lücke 4: Backend-Master-Gain nach dem EQ (gemeinsame Quelle). */
   readonly masterOutputGain: BackendMasterGainNode;
+  /** masterMONK Input/Low Cut/Tilt, Rechnung wie Backend-Main. Hinter dem Master-Gain, damit A/B „ohne Mastering“ davor abgreift. */
+  readonly masterTone: MasterToneNode;
   readonly masterMastering: MasteringNode;
   /** TODO J6: pegelgleicher A/B des masterMONK – nur lokaler Monitor. */
   readonly masterCompare: MasteringCompareNode;
@@ -249,6 +252,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.masterDynamics = new DynamicsNode('master:dynamics');
     this.masterDynamics.setEnabled(false);
     this.masterOutputGain = new BackendMasterGainNode('master:backend-gain');
+    this.masterTone = new MasterToneNode('master:tone', sampleRate);
     this.masterMastering = new MasteringNode('master:mastering', sampleRate);
     // TODO 3.5 / AGENTS.md #8: die Master-Stufe ist der Backend-Main-Limiter
     // (gemeinsame Quelle `backendMainLimiter.ts`). Default wie Backend: AN
@@ -282,6 +286,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.addNode(this.masterReverb);
     this.graph.addNode(this.masterFx);
     this.graph.addNode(this.masterDynamics);
+    this.graph.addNode(this.masterTone);
     this.graph.addNode(this.masterOutputGain);
     this.graph.addNode(this.masterMastering);
     this.graph.addNode(this.masterCompare);
@@ -300,11 +305,12 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
     this.graph.connect(this.masterReverb.outputs[0], this.masterFx.inputs[0]);
     this.graph.connect(this.masterFx.outputs[0], this.masterEq.inputs[0]);
     this.graph.connect(this.masterEq.outputs[0], this.masterOutputGain.inputs[0]);
-    this.graph.connect(this.masterOutputGain.outputs[0], this.masterDynamics.inputs[0]);
+    this.graph.connect(this.masterOutputGain.outputs[0], this.masterTone.inputs[0]);
+    this.graph.connect(this.masterTone.outputs[0], this.masterDynamics.inputs[0]);
     this.graph.connect(this.masterDynamics.outputs[0], this.masterMastering.inputs[0]);
     // TODO J6: A/B-Stufe nur im Abhörweg; `main` bleibt der MasteringNode-Ausgang.
     this.graph.connect(this.masterMastering.outputs[0], this.masterCompare.inputs[0]);
-    this.graph.connect(this.masterDynamics.outputs[0], this.masterCompare.inputs[1]);
+    this.graph.connect(this.masterOutputGain.outputs[0], this.masterCompare.inputs[1]);
     // TODO K1: Watchdog je Master-Insert (EQ/DSP/FX/Mastering): NaN/Inf oder
     // Dauerübersteuerung über +12 dBFS → transparenter Bypass dieses Inserts.
     this.processorWatchdog = new WorkletWatchdog(
@@ -581,6 +587,7 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   setMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): void {
     this.masterOutputGain.setMakeupDb(makeupDb);
     this.masterMastering.setBackendLimiter(backendMainLimiterSettings(pluginActive, parameters));
+    this.masterTone.setSettings(masterToneSettings(pluginActive, (parameters as { rack?: unknown } | null)?.rack));
     // TODO 3.5 Lücke 4: dieselbe Nachricht trägt den Backend-Master-Gain (masterMONK `backendMain`).
     this.masterOutputGain.setTarget(backendMainMasterGain(pluginActive, parameters));
   }

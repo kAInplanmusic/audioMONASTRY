@@ -14,7 +14,7 @@ Aufruf:
     python3 scripts/library-import-music.py --yes           # schreiben
     python3 scripts/library-import-music.py --manifest data/r2-pakete/musik-paket-....json --yes
 
-Voraussetzung: SUPABASE_SERVICE_ROLE_KEY + VITE_SUPABASE_URL in der `.env`
+Voraussetzung: SUPABASE_SERVICE_ROLE_KEY + SB_URL in der `.env`
 (der anon-Key darf nur lesen). Der Key wird nie ausgegeben.
 
 Exit: 0 ok · 2 Konfiguration · 4 Schreibfehler.
@@ -145,11 +145,11 @@ def main() -> int:
     args = ap.parse_args()
 
     env = read_env(".env", ".env.deploy")
-    base = (env.get("VITE_SUPABASE_URL") or "").rstrip("/")
+    base = (env.get("SB_URL") or env.get("SUPABASE_URL") or env.get("VITE_SUPABASE_URL") or "").rstrip("/")
     key = env.get("SUPABASE_SERVICE_ROLE_KEY") or ""
     public = (env.get("CFR2_PUBLIC_URL") or env.get("CFS3_PUBLIC_URL") or "").rstrip("/")
     if not base or not key:
-        print("Fehlt: VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY in .env", file=sys.stderr)
+        print("Fehlt: SB_URL / SUPABASE_SERVICE_ROLE_KEY in .env", file=sys.stderr)
         return 2
     if not public:
         print("Fehlt: CFR2_PUBLIC_URL in .env", file=sys.stderr)

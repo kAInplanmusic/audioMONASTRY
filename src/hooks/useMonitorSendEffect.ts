@@ -31,8 +31,10 @@ export function useMonitorSendEffect(enabled: boolean, modes: Record<string, str
     };
     apply();
     const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'effect' || msg?.pluginId === 'mixer') apply(); });
+    const offLocal = subscribeLocalPluginWrite('effect', apply);
+    const offLocal2 = subscribeLocalPluginWrite('mixer', apply);
     const offSession = webRTCManager.onSessionState(apply);
-    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offLocal2(); offSession(); };
   }, [enabled, effectMode, owner, grant]);
 }
 
@@ -57,8 +59,10 @@ export function useMonitorSpatialReturn(enabled: boolean, modes: Record<string, 
     };
     apply();
     const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'spatial' || msg?.pluginId === 'mixer') apply(); });
+    const offLocal = subscribeLocalPluginWrite('spatial', apply);
+    const offLocal2 = subscribeLocalPluginWrite('mixer', apply);
     const offSession = webRTCManager.onSessionState(apply);
-    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offLocal2(); offSession(); };
   }, [enabled, mode, owner, grant]);
 }
 
@@ -146,7 +150,8 @@ export function useMonitorSourceDsp(enabled: boolean, modes: Record<string, stri
     };
     apply();
     const offSettings = webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { if (msg?.pluginId === 'dsp') apply(); });
+    const offLocal = subscribeLocalPluginWrite('dsp', apply);
     const offSession = webRTCManager.onSessionState(apply);
-    return () => { if (timer) clearTimeout(timer); offSettings(); offSession(); };
+    return () => { if (timer) clearTimeout(timer); offSettings(); offLocal(); offSession(); };
   }, [enabled, mode, owner, grant]);
 }

@@ -29,8 +29,7 @@ services/*/target
 # Kontext kommt, landet auch im Image-Layer. Deshalb sind alle .env* komplett
 # ausgeschlossen; Ausnahmen sind ausschliesslich die committeten Beispiel-Dateien
 # (ohne echte Werte). `vite build` liest seine oeffentlichen VITE_*-Werte deshalb
-# per --build-arg (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_PUB /
-# VITE_V2_AUDIO_MODE), nicht mehr aus einer Datei im Kontext.
+# per --build-arg (z. B. VITE_V2_AUDIO_MODE), nicht mehr aus einer Datei im Kontext.
 # Reihenfolge ist bindend: Docker wertet die letzte passende Regel, `!` hebt
 # einen vorherigen Ausschluss wieder auf.
 .env

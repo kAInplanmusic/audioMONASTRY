@@ -15,6 +15,12 @@ function toneShift(tilt: number, gains: readonly number[]): ToneShift {
 }
 
 export const MASTERING_PRESETS = {
+  /** Vorgabe ohne gespeicherten Stand: masterMONK zu öffnen darf den Klang des Main nicht ändern (Low Cut 10 Hz = aus). */
+  'neutral': {
+    name: 'Neutral',
+    master_me: { input_gain: 0, highpass_freq: 10, tilt_gain: 0, target_loudness: -10, strength: 65, attack: 10, release: 50, limiter_threshold: -1 },
+    tone_shift: toneShift(0, [])
+  },
   'techno_club': {
     name: 'Techno Club',
     master_me: { input_gain: 0, highpass_freq: 25, tilt_gain: -1.5, target_loudness: -10, strength: 65, attack: 5, release: 80, limiter_threshold: -1 },

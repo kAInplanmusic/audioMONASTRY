@@ -117,6 +117,8 @@ You are tasked with maintaining, improving, or developing the following plugin e
 * **Ausnahme DJ-Kanal-EQ (Betreiber 2026-12-15):** jeder mixerMONK-Pultkanal hat einen eigenen Hi/Mid/Low-EQ wie ein DJ-Mischpult. Er sitzt im Kanalzug vor der Summe, also vor eqMONK, und wirkt immer (Monitor und Backend-Main gleich, eine gemeinsame Rechnung in `src/core/mixer/deskChannel.ts`). eqMONK mit seinen 12 Bändern arbeitet darüber auf der Summe. Kein weiterer eigener EQ.
 * **Presets (Betreiber 2026-12-15):** EQ-/Mastering-Presets nutzen ausschließlich die 12 Frequenzen aus `shared/eqBands.ts`; keine eigenen Preset-Frequenzen.
 
+* **Ausnahme masterMONK Eingang & Klang (Betreiber 2026-12-29 „anschließen“):** Low Cut und Tilt (dazu Input, Attack, Release) des Racks wirken als eine gemeinsame Stufe (`src/core/dsp/masterTone.ts`) hinter eqMONK in Main, Monitor und Export; neutral = bitgleich. Das ist kein weiterer Band-EQ; die Klangbänder der Mastering-Presets bleiben ohne Wirkung.
+
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.
 * **Maßgebliche Kette (Betreiber 2026-12-15):** das Mastering des Backend-Main ist die Wahrheit für Main/PA. Der Browser-Monitor bildet diese Kette nach und weicht nicht davon ab.

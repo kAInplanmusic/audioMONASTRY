@@ -48,7 +48,7 @@ describe('dspMONK-Rack', () => {
     // Alter lokaler Stand „an“ ohne Main-Wert: die Stufe ist in Wahrheit aus.
     expect(main('dsp')).toEqual({ targets: ['drop'] });
     fireEvent.click(screen.getByRole('button', { name: 'Filter ein/aus' }));
-    expect(main('dsp')).toEqual({ targets: ['drop'], cutoff: 900, resonance: 0.5, depth: 0.2, drive: 0 });
+    expect(main('dsp')).toMatchObject({ targets: ['drop'], cutoff: 900, resonance: 0.5, depth: 0.2, drive: 0, compOn: false, limOn: false });
     fireEvent.click(screen.getByRole('button', { name: 'Modul Saturator' }));
     fireEvent.click(screen.getByRole('button', { name: 'Saturator ein/aus' }));
     expect(main('dsp')).toMatchObject({ depth: 0.2, drive: 0.3 });
@@ -56,5 +56,17 @@ describe('dspMONK-Rack', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Modul Filter' }));
     fireEvent.click(screen.getByRole('button', { name: 'Filter ein/aus' }));
     expect(main('dsp')).toMatchObject({ depth: 0, drive: 0 });
+  });
+
+  it('Kompressor und Limiter schalten den Main; alter Rack-Stand „an“ ohne Main-Wert zeigt aus', () => {
+    m.saved.dsp = { rack: { compOn: true, compThreshold: -30, limOn: true } };
+    render(<DspRack />);
+    fireEvent.click(screen.getByRole('button', { name: 'Modul Kompressor' }));
+    expect(screen.getByRole('button', { name: 'Kompressor ein/aus' }).getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(screen.getByRole('button', { name: 'Kompressor ein/aus' }));
+    expect(main('dsp')).toMatchObject({ compOn: true, compThreshold: -30, compRatio: 3, compMakeup: 0, limOn: false });
+    fireEvent.click(screen.getByRole('button', { name: 'Modul Limiter' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Limiter ein/aus' }));
+    expect(main('dsp')).toMatchObject({ compOn: true, limOn: true, limThreshold: -6, limRatio: 20, limCeiling: -1 });
   });
 });

@@ -134,16 +134,9 @@ services:
         BUILD_COMMIT: ${AUDIOMONASTRY_COMMIT:-unknown}
         BUILD_TIME: ${AUDIOMONASTRY_BUILD_TIME:-unknown}
         # SEC-2026-11-06-002: .env* ist aus dem Build-Kontext ausgeschlossen. Die
-        # oeffentlichen Frontend-Keys (Supabase-URL + anon key, landen ohnehin im
-        # Browser-Bundle) werden hier aus der Compose-Interpolation (.env im
+        # Frontend-Schalter werden hier aus der Compose-Interpolation (.env im
         # Projektverzeichnis bzw. exportierte Variablen) an den Build durchgereicht.
-        # Beide Namenspaare: die Knoten-.env fuehrt VITE_SB_*, lokale .env
-        # VITE_SUPABASE_*. cloudConfig liest beide; fehlt eins, ist
-        # cloudEnabled im Bundle false.
-        VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-${VITE_SB_URL:-}}
-        VITE_SUPABASE_ANON_PUB: ${VITE_SUPABASE_ANON_PUB:-${VITE_SB_ANON_PUB:-}}
-        VITE_SB_URL: ${VITE_SB_URL:-${VITE_SUPABASE_URL:-}}
-        VITE_SB_ANON_PUB: ${VITE_SB_ANON_PUB:-${VITE_SUPABASE_ANON_PUB:-}}
+        # Supabase-Werte gehoeren nicht dazu: sie bleiben auf dem Server.
         VITE_V2_AUDIO_MODE: ${VITE_V2_AUDIO_MODE:-}
         VITE_SOCKET_IO_SIGNALING_URL: ${VITE_SOCKET_IO_SIGNALING_URL:-}
     image: audiomonastry:hetzner

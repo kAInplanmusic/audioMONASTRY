@@ -24,9 +24,9 @@ afterEach(() => {
 describe('dspMONK limiter ceiling', () => {
   it.each([
     { stored: null, expectedDb: -1 },
-    { stored: { limOn: true, limCeiling: 0.98 }, expectedDb: -1 },
-    { stored: { limOn: true, limCeiling: -6 }, expectedDb: -6 },
-    { stored: { limOn: true, limCeiling: 0 }, expectedDb: 0 },
+    { stored: { limCeiling: 0.98, backendMain: { limOn: true } }, expectedDb: -1 },
+    { stored: { backendMain: { limOn: true, limCeiling: -6 } }, expectedDb: -6 },
+    { stored: { limCeiling: 0, backendMain: { limOn: true } }, expectedDb: 0 },
   ])('applies $expectedDb dB to the engine for $stored', ({ stored, expectedDb }) => {
     readPluginSettings.mockReturnValue(stored);
     render(<DspRack />);
@@ -47,7 +47,7 @@ describe('dspMONK limiter ceiling', () => {
   });
 
   it('liest den neuen Abschnitt `rack` vor alten flachen Schlüsseln', () => {
-    readPluginSettings.mockReturnValue({ limOn: true, limCeiling: -3, rack: { limOn: true, limCeiling: -6 } });
+    readPluginSettings.mockReturnValue({ limOn: true, limCeiling: -3, rack: { limOn: true, limCeiling: -6 }, backendMain: { limOn: true } });
     render(<DspRack />);
     expect(setMasteringParams).toHaveBeenLastCalledWith(expect.objectContaining({ ceiling: 10 ** (-6 / 20) }));
   });

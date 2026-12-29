@@ -85,6 +85,7 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - **Controller (2026-12-27):** Gelernte MIDI-Zuordnungen wirken studio-weit. Kanalregler schreiben in den Pult-Stand (Main/PA, Anzeige, andere Nutzer), nicht direkt in die lokale Engine; `mixer.*` nur für den mixerMONK-Halter, `worklet.*` nur für den dspMONK-Halter.
 - **Transportposition (2026-12-27):** eine Quelle, `audioEngine.getTransportPosition()` (16tel ab Takt 1 samt Tempo-Map; beim Halter aus der Worklet-Uhr, sonst aus der gemeinsamen Phase). `Tone.Transport.seconds` nicht verwenden: diese Uhr läuft seit dem Audiostart.
 - **Aufnahme und Tempo (2026-12-29):** Eine Take-Lane gehört zu Bereich **und** Tempo der Aufnahme; anderes Tempo ergibt eine eigene Lane. Comp-Wahl je Takt oder je Schlag. Punch rechnet über `audioEngine.audibleTransportStart()`, auch ohne eigenen Transport. Tempo-Rampen sind normale Wechsel, einer je Takt (höchstens 32); der Audio-Thread kennt keine Rampen. Im Stem-MIDI fehlen Steps, deren Kanal im Mitschnitt stumm blieb. Pads und Drums sind One-Shots ohne Note-Off; CC und Pitchbend nimmt nur instrumentMONK auf, weil nur er sie umsetzt.
+- **Regler angeschlossen (Betreiber 2026-12-29):** masterMONK Input, Low Cut (10 Hz = aus), Tilt, Attack und Release wirken auf Main, Monitor und Export (`src/core/dsp/masterTone.ts`, `backendMainLimiter.ts`); Vorgabe ist das Preset „Neutral“, Öffnen ändert den Klang nicht. dspMONK Kompressor und Limiter laufen je Quelle ohne Latenz (`src/core/dsp/sourceDynamics.ts`, Abschnitt `dsp.backendMain`), im Main und im Monitor. Ceiling und Stärke bleiben beim Export: der Main hält fest −1 dBTP.
 - KI ist per Einstellung abschaltbar; dann laufen nur die Hetzner-Server und kein GPU-Aufruf.
 - Kostenrahmen: GPU-Flotte ≤ 8 €/h (≤ 2 €/h je GPU, Betriebsziel 5–7,5 €/h), Gesamt inkl. Hetzner ≤ 10 €/h, Storage/Snapshots ≤ 5 €/Monat, max. 5 Hetzner-Server, 50 € je Testsession (R5). Löschen statt Stoppen ist Standard.
 - Locks und Delegation: B2B-Lock je Plugin, mixerMONK immer an mit genau einem Halter; R5-Delegation nur mit einem Koordinator. Redis-Freigabe und -Übergabe laufen atomar (Lua); Delegation und DJ-Übernahme sind bei geteiltem Lock-Backend fail-closed gesperrt.
@@ -554,7 +555,7 @@ Quelle ist `model_manifest.json`; Runtime und Server lesen dieselben Felder (`sr
 | `TURN_STATIC_AUTH_SECRET` | `TURN_STATIC_AUTH_SECRET` | .env | nein | – | non-empty | server/webrtcConfig.ts | **ja** |
 | `TURN_URLS` | `TURN_URLS` | .env | nein | – | URL | server/webrtcConfig.ts | nein |
 | `VISION_ARTIFACT_DIR` | `VISION_ARTIFACT_DIR` | .env | nein | system temp | Pfad | server/visionArtifacts.ts | nein |
-| `VITE_ENABLE_LOCAL_EMBEDDINGS` | `VITE_ENABLE_LOCAL_EMBEDDINGS` | Vite | nein | – | boolean | src/lib/cloudConfig.ts | nein |
+| `VITE_ENABLE_LOCAL_EMBEDDINGS` | `VITE_ENABLE_LOCAL_EMBEDDINGS` | Vite | nein | – | boolean | src/utils/LocalEmbeddingProvider.ts | nein |
 | `SCRAPE_TOKEN` | `SCRAPE_TOKEN` | .env | nein | – | 16+ Zeichen empfohlen | server.ts (Lese-Metriken: `/api/metrics`, `/api/online`, `/api/idle-signal`), Prometheus, Hetzner-Idle-Timer | **ja** |
 | `UPLOAD_CHUNK_DIR` | `UPLOAD_CHUNK_DIR` | .env | nein | `<tmp>/audiomonastry-uploads` | Pfad | server/chunkedUpload.ts (Teil-Uploads) | nein |
 | `UPLOAD_CHUNK_RATE_LIMIT_MAX` | dito | .env | nein | `240` | Nummer/min | server.ts (eigener Limiter fuer Chunk-Uploads) | nein |
@@ -616,18 +617,20 @@ ab, wird nicht gelöscht (sie lebt), das Ergebnis nennt den Fehler. GPU-Tests oh
 |---|---|---|---|---|---|
 | `SB_URL` | `SB_URL` | `SUPABASE_URL` | nein (offline-fähig) | src/config/supabaseKeys.ts, server.ts | nein |
 | `SB_SERVICE_ROLE` | `SB_SERVICE_ROLE` | `SUPABASE_SERVICE_ROLE` | nein | server.ts (Server-Schreibzugriff) | **ja** |
-| `SB_ANON_PUB` | `SB_ANON_PUB` | `SUPABASE_ANON_PUB` | nein | src/lib/supabaseClient.ts | nein (publishable) |
-| `SB_PUBLISHABLE` | `SB_PUBLISHABLE` | – | nein | src/lib/supabaseClient.ts | nein (publishable) |
+| `SB_ANON_PUB` | `SB_ANON_PUB` | `SUPABASE_ANON_PUB` | nein | src/config/supabaseKeys.ts (Server) | nein (publishable) |
+| `SB_PUBLISHABLE` | `SB_PUBLISHABLE` | – | nein | src/config/supabaseKeys.ts (Server) | nein (publishable) |
 | `SB_SECRET` | `SB_SECRET` | `SUPABASE_SECRET` | nein | server.ts | **ja** |
 | `SB_PAT` | `SB_PAT` | `SUPABASE_PAT` | nein | scripts (Migrationen) | **ja** |
-| `VITE_SB_URL` / `VITE_SUPABASE_URL` | beide akzeptiert | – | nein | Browser-Bundle | nein |
-| `VITE_SB_ANON_PUB` / `VITE_SUPABASE_ANON_PUB` | beide akzeptiert | – | nein | Browser-Bundle | nein (publishable) |
+
+Seit 2026-12-29 (Betreiber) stehen keine Supabase-Werte mehr im Browser-Bundle: der Browser fragt nur den eigenen Server
+(`/api/library`, `/api/cloud/*`). `vite.config.ts` lässt nur die dort gelisteten `VITE_*`-Präfixe durch; der Launch-Preflight
+(Schritt 5) baut mit gesetzten Werten und schlägt fehl, wenn sie im Bundle auftauchen.
 
 ### 3. Cloudflare R2 (kanonisch `CFR2_*`/`CFS3_*`)
 
 | Erwartet | Verwendet | Alias (Warnung) | Komponenten | Secret |
 |---|---|---|---|---|
-| `CFR2_ACCOUNT_ID` | `CFR2_ACCOUNT_ID` | `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCOUNT_ID` | server/cloud.ts, src/lib/cloudConfig.ts | nein |
+| `CFR2_ACCOUNT_ID` | `CFR2_ACCOUNT_ID` | `CLOUDFLARE_ACCOUNT_ID`, `CF_ACCOUNT_ID` | server/cloud.ts | nein |
 | `CFR2_ACCESS_KEY_ID` | `CFR2_ACCESS_KEY_ID` | `CLOUDFLARE_ACCESS_KEY_ID` | R2-Schreibpfad | **ja** |
 | `CFR2_SECRET_ACCESS_KEY` | `CFR2_SECRET_ACCESS_KEY` | `CLOUDFLARE_SECRET_ACCESS_KEY` | R2-Schreibpfad | **ja** |
 | `CFR2_BUCKET` | `CFR2_BUCKET` | – | server/cloud.ts | nein |

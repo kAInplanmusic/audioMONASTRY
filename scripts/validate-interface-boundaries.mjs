@@ -47,7 +47,6 @@ const ALLOWED = new Set([
   'core/edge/EdgeDspClient.ts',    // Edge-Transport-Adapter (WebSocket)
   'context/AudioContext.tsx',      // App-Initialisierung (bewusst)
   'lib/supabaseClient.ts',         // Datenbank-Client (Cloud-Anbindung)
-  'lib/cloudConfig.ts',
   'workers/visualizerWorker.ts',   // Web-Worker (Compute-Auslagerung)
 ]);
 

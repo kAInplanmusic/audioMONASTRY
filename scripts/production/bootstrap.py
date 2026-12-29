@@ -114,9 +114,9 @@ def main():
             'SFU_ANNOUNCED_IP':config['nodes']['sfu'],'ENABLE_SFU':'1' if role=='sfu' else '0'})
         url=updates.get('SUPABASE_URL') or existing.get('SUPABASE_URL') or existing.get('SB_URL') or existing.get('VITE_SUPABASE_URL') or existing.get('VITE_SB_URL')
         if not url or not url.startswith('https://'):raise RuntimeError('SUPABASE_URL_INVALID')
-        anon=updates.get('SUPABASE_ANON_PUB') or existing.get('VITE_SUPABASE_ANON_PUB') or existing.get('VITE_SB_ANON_PUB')
+        anon=updates.get('SUPABASE_ANON_PUB') or existing.get('SUPABASE_ANON_PUB') or existing.get('SB_ANON_PUB') or existing.get('SB_PUBLISHABLE') or existing.get('VITE_SUPABASE_ANON_PUB') or existing.get('VITE_SB_ANON_PUB')
         assert anon
-        updates.update(SUPABASE_URL=url,SB_URL=url,SUPABASE_ANON_PUB=anon,SB_ANON_PUB=anon,VITE_SUPABASE_URL=url,VITE_SB_URL=url,VITE_SUPABASE_ANON_PUB=anon,VITE_SB_ANON_PUB=anon)
+        updates.update(SUPABASE_URL=url,SB_URL=url,SUPABASE_ANON_PUB=anon,SB_ANON_PUB=anon)
         if role=='app':updates['MASTER_PLAYER_URL']='http://master-player:8000'
         env_merge(updates)
         # Use the same credential pair for every legacy alias still present.

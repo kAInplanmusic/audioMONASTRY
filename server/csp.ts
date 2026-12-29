@@ -77,11 +77,10 @@ const URL_ENV_KEYS = [
   'SUPABASE_URL',
   'SB_URL',
   'VITE_SB_URL',
-  // Browser-Alias derselben Supabase-URL (src/lib/cloudConfig.ts:38) - die
-  // kanonische Liste kennt `VITE_SUPABASE_URL` gleichberechtigt.
+  // Alter Name derselben Supabase-URL in bestehenden Knoten-.env.
   'VITE_SUPABASE_URL',
   'CFR2_PUBLIC_URL',
-  // Browser-Alias der R2-Public-URL (src/lib/cloudConfig.ts:48).
+  // Alter Name der R2-Public-URL in bestehenden Knoten-.env.
   'VITE_CFR2_PUBLIC_URL',
   /**
    * SFU-Signalisierung: der Server reicht `SFU_SIGNALING_URL` als `sfu.url` an
@@ -108,9 +107,8 @@ const URL_ENV_KEYS = [
 const ORIGIN_ENV_KEYS = ['API_ALLOWED_ORIGINS', 'SIGNALING_ALLOWED_ORIGINS', 'CSP_ALLOWED_ORIGINS'];
 
 /**
- * R2-Anbindung: Account-ID und Bucket, aus denen der Client seinen S3-Endpunkt
- * SELBST bildet (`src/lib/cloudConfig.ts:53`:
- * `https://<bucket>.<account>.r2.cloudflarestorage.com`). Dieselbe Ableitung
+ * R2-Anbindung: Account-ID und Bucket ergeben den S3-Endpunkt
+ * `https://<bucket>.<account>.r2.cloudflarestorage.com`. Ableitung
  * hier, damit die Policy den Host kennt, den der Browser tatsaechlich anspricht
  * (Presign-/Upload-Pfade) – und weil `src/utils/mediaUrlGuard.ts` genau diesen
  * Host als vertrauenswuerdiges Medienziel durchlaesst.
@@ -138,7 +136,7 @@ function hostSource(raw: unknown): string {
   }
 }
 
-/** S3-Endpunkt des R2-Buckets – dieselbe Ableitung wie im Client (cloudConfig.ts). */
+/** S3-Endpunkt des R2-Buckets. */
 function r2BucketHost(env: EnvLike): string {
   const firstValue = (keys: string[]) =>
     keys.map((key) => String(env[key] ?? '').trim()).find((value) => value.length > 0) ?? '';

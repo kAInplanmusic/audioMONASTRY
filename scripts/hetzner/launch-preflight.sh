@@ -119,46 +119,29 @@ else
   printf '%s\n' "$envfiles" | grep -v '\.example$' | sed 's/^/       /'
 fi
 
-step "5/9  VITE-Werte kommen als Build-Arg an (der stille Killer)"
-# Simuliert den Container: kein .env im Kontext, nur die Variablen, die compose
-# bzw. deploy.sh als Build-Arg durchreichen. Danach muss die Supabase-URL im
-# Bundle stehen, sonst ist cloudEnabled im Produkt false.
-# Erster NICHT-leerer Treffer: die Knoten-Vorlage fuehrt beide Namen, einer ist
-# oft leer - `grep -m1` wuerde genau den leeren erwischen.
-first_set() {
-  local pat="$1" line
-  while IFS= read -r line; do
-    local val="${line#*=}"; val="${val%\"}"; val="${val#\"}"
-    [ -n "$val" ] && { printf '%s' "$val"; return 0; }
-  done < <(grep -E "$pat" .env 2>/dev/null)
-}
-SB_URL=$(first_set '^VITE_(SB_URL|SUPABASE_URL)=')
-SB_ANON=$(first_set '^VITE_(SB_ANON_PUB|SUPABASE_ANON_PUB)=')
-if [ -z "$SB_URL" ] || [ -z "$SB_ANON" ]; then
-  warn "keine Supabase-Werte in .env - Cloud-Pfade bleiben aus (bewusst?)"
-else
-  if [ "$DO_BUILD" -eq 1 ]; then
-    safety="$(mktemp)"; cp .env "$safety"
-    mv .env .env.preflight-hidden
-    VITE_SB_URL="$SB_URL" VITE_SB_ANON_PUB="$SB_ANON" VITE_V2_AUDIO_MODE=v2 \
-      npm run build >/tmp/preflight-build.log 2>&1
-    rc=$?
-    mv .env.preflight-hidden .env; rm -f "$safety"
-    if [ $rc -ne 0 ]; then
-      fail "Produktions-Build ohne .env schlaegt fehl (Log: /tmp/preflight-build.log)"
-    elif grep -rq "$SB_URL" dist/assets/ 2>/dev/null; then
-      ok "Bundle enthaelt die Supabase-URL (Build-Arg-Pfad funktioniert)"
-    else
-      fail "Bundle enthaelt die Supabase-URL NICHT - cloudEnabled waere in Produktion false"
-    fi
-    if node scripts/check-bundle-size.mjs >/tmp/preflight-bundle.log 2>&1; then
-      ok "Bundle-Budget eingehalten ($(grep -oE 'Startlast \(eager\): [0-9]+ Dateien = [0-9.]+ MB' /tmp/preflight-bundle.log | head -1))"
-    else
-      fail "Bundle-Budget ueberschritten (/tmp/preflight-bundle.log)"
-    fi
+step "5/9  Keine Supabase-Werte im Browser-Bundle"
+# Der Browser fragt nur den eigenen Server. Der Build bekommt die Werte hier
+# absichtlich als VITE_-Variablen gesetzt: tauchen sie trotzdem im Bundle auf,
+# greift die Praefix-Liste in vite.config.ts nicht mehr.
+if [ "$DO_BUILD" -eq 1 ]; then
+  probe_url="https://preflight-probe.supabase.co"; probe_key="sb_publishable_preflight_probe"
+  VITE_SB_URL="$probe_url" VITE_SUPABASE_URL="$probe_url" VITE_SB_ANON_PUB="$probe_key" \
+    VITE_SUPABASE_ANON_PUB="$probe_key" VITE_V2_AUDIO_MODE=v2 npm run build >/tmp/preflight-build.log 2>&1
+  rc=$?
+  if [ $rc -ne 0 ]; then
+    fail "Produktions-Build schlaegt fehl (Log: /tmp/preflight-build.log)"
+  elif grep -rqE "preflight-probe\.supabase\.co|$probe_key" dist/assets/ 2>/dev/null; then
+    fail "Bundle enthaelt Supabase-Werte - envPrefix in vite.config.ts pruefen"
   else
-    ok "Supabase-Werte vorhanden (Build-Pruefung mit --build aktivieren)"
+    ok "Bundle ist frei von Supabase-Werten"
   fi
+  if node scripts/check-bundle-size.mjs >/tmp/preflight-bundle.log 2>&1; then
+    ok "Bundle-Budget eingehalten ($(grep -oE 'Startlast \(eager\): [0-9]+ Dateien = [0-9.]+ MB' /tmp/preflight-bundle.log | head -1))"
+  else
+    fail "Bundle-Budget ueberschritten (/tmp/preflight-bundle.log)"
+  fi
+else
+  ok "uebersprungen (mit --build aktivieren)"
 fi
 
 step "6/9  R2/Bucket-Zustand (privat + gleiche Origin)"

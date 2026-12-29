@@ -530,7 +530,7 @@ export const LibraryTerminal = React.memo(function LibraryTerminal() {
         <QuickImportPanel />
         <div className="am-bibcloud">
           <CloudStatusBadge />
-          <span className={`am-vb ${cloudEnabled ? 'am-on' : ''}`} title="Externe Sample-/Musik-Datenbank (Supabase, Lesen via anon-key)">
+          <span className={`am-vb ${cloudEnabled ? 'am-on' : ''}`} title="Externe Sample-/Musik-Datenbank (Supabase, Zugriff nur über den Server)">
             CLOUD {cloudEnabled ? 'READ' : 'OFF'}
           </span>
           <button type="button" className="am-tg" onClick={() => { void handleCloudSync(); }} disabled={cloudBusy} title="Eingebaute Presets in die externe Datenbank syncen">SYNC</button>

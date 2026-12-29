@@ -46,7 +46,7 @@ describe('open terminals follow external plugin settings', () => {
 
   it('dspMONK shows and applies the new limiter state', () => {
     render(<DspRack />);
-    act(() => emitPluginSettings('dsp', { limOn: true, limCeiling: -6 }));
+    act(() => emitPluginSettings('dsp', { backendMain: { limOn: true, limCeiling: -6 } }));
     expect(m.setMasteringParams).toHaveBeenLastCalledWith(expect.objectContaining({ ceiling: 10 ** (-6 / 20), ratio: 20 }));
     fireEvent.click(screen.getByRole('button', { name: 'Modul Limiter' }));
     expect(screen.getByRole('button', { name: 'Limiter ein/aus' }).getAttribute('aria-pressed')).toBe('true');

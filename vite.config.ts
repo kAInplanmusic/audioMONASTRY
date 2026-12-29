@@ -22,8 +22,16 @@ function workletIntegrity(command: string): Record<string, string> {
   return JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
 }
 
+/**
+ * Nur diese Umgebungsvariablen duerfen ins Browser-Bundle. Vite bettet sonst JEDE `VITE_*`-Variable
+ * ein, sobald ein Modul `import.meta.env` als Ganzes liest. Cloud-Zugaenge (Supabase, R2) gehoeren
+ * nicht dazu: der Browser fragt nur den eigenen Server (Betreiber 2026-12-29).
+ */
+const CLIENT_ENV_PREFIXES = ['VITE_API_', 'VITE_ENABLE_', 'VITE_ICE_', 'VITE_SFU_', 'VITE_SIGNALING_', 'VITE_SOCKET_IO_', 'VITE_TURN_', 'VITE_V2_'];
+
 export default defineConfig(({ command }) => {
   return {
+    envPrefix: CLIENT_ENV_PREFIXES,
     plugins: [
       react(),
       tailwindcss(),

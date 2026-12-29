@@ -102,9 +102,10 @@ class ProductionFleetEnvTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         node = (folder / '.env').read_text()
         self.assertNotIn('alt-', node)
+        self.assertNotIn('VITE_SB_', node)  # Supabase-Werte gehoeren nicht in den Browser-Build
         for name in ('SUPABASE_SERVICE_ROLE', 'SB_SERVICE_ROLE'):
             self.assertIn(f"{name}={new['SUPABASE_SECRET']}\n", node)
-        for name in ('SUPABASE_ANON_PUB', 'SB_PUBLISHABLE', 'VITE_SB_ANON_PUB'):
+        for name in ('SUPABASE_ANON_PUB', 'SB_PUBLISHABLE'):
             self.assertIn(f"{name}={new['SUPABASE_PUBLISHABLE']}\n", node)
         self.assertNotIn(new['SUPABASE_SECRET'], result.stdout + result.stderr)
         with unittest.mock.patch.dict(os.environ, {**base, 'SUPABASE_SECRET': new['SUPABASE_PUBLISHABLE'], 'SUPABASE_PUBLISHABLE': ''}):

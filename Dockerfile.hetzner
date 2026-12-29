@@ -31,13 +31,9 @@ RUN npm ci --no-audit --no-fund
 
 COPY . .
 # SEC-2026-11-06-002: .env* ist per .dockerignore ausgeschlossen (Ausnahmen:
-# *.example). Die oeffentlichen Frontend-Keys kommen als Build-Arg; leer =
-# same-origin/offline (Remote-Builds ueber deploy.sh haben ohnehin nie eine .env
+# *.example). Die Frontend-Schalter kommen als Build-Arg, Cloud-Zugaenge nie;
+# leer = same-origin (Remote-Builds ueber deploy.sh haben ohnehin nie eine .env
 # im Kontext, weil rsync sie ausschliesst).
-ARG VITE_SUPABASE_URL=""
-ARG VITE_SUPABASE_ANON_PUB=""
-ARG VITE_SB_URL=""
-ARG VITE_SB_ANON_PUB=""
 ARG VITE_V2_AUDIO_MODE=""
 ARG VITE_SOCKET_IO_SIGNALING_URL=""
 # Fail-fast: bricht ab, bevor ein Secret in einem Layer landet (z. B. wenn
@@ -46,9 +42,7 @@ RUN node -e "const fs=require('fs');const bad=fs.readdirSync('.').filter(f=>/^\.
 # Build + Prod-Deps in EINEM Layer (spart Image-Groesse):
 #   npm prune --omit=dev entfernt Dev-Dependencies (esbuild/tsc/…),
 #   mediasoup/socket.io/tone bleiben als Runtime-Dependencies erhalten.
-RUN VITE_SUPABASE_URL="$VITE_SUPABASE_URL" \
-    VITE_SUPABASE_ANON_PUB="$VITE_SUPABASE_ANON_PUB" \
-    VITE_V2_AUDIO_MODE="$VITE_V2_AUDIO_MODE" \
+RUN VITE_V2_AUDIO_MODE="$VITE_V2_AUDIO_MODE" \
     npm run build \
     && npm prune --omit=dev \
     && npm cache clean --force

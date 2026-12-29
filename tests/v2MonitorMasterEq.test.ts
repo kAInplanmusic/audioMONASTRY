@@ -67,7 +67,8 @@ describe('TODO 2.4 A1 · 12-Band-Haupt-EQ im Monitor-Main-Weg', () => {
     expect(graph.masterFx.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterEq]);
     // TODO 3.5 Lücke 4: Master-Gain wie Backend-Main zwischen EQ und Limiter-Stufe.
     expect(graph.masterEq.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterOutputGain]);
-    expect(graph.masterOutputGain.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
+    expect(graph.masterOutputGain.outputs[0].connections.map((p) => p.node)).toContain(graph.masterTone);
+    expect(graph.masterTone.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
   });
 
   it('bei 0 dB bitgleich zu einem nie gesetzten EQ und ohne Zusatzlatenz', () => {

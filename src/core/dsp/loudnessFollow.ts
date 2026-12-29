@@ -15,6 +15,7 @@
  * Reiner Gain ohne Verzögerung; aus = keine Rechnung im Audioweg (bitgleich). Allokationsfrei.
  */
 import { KWeightingFilter } from './kWeighting';
+import { masterRackParameters } from './masterTone';
 
 /** 100-ms-Hops, Momentary = 4 Hops, Short-term = 30 Hops. */
 const HOP_SEC = 0.1;
@@ -40,13 +41,15 @@ export function loudnessFollowTarget(follow: unknown, target: unknown): number {
 
 /**
  * masterMONK-Session-Settings → Parameter der Master-Stufe: der Abschnitt `backendMain` plus das
- * Lautheitsziel des Racks (`masterMe`). Gleiche Auswertung in Backend-Main und Monitor.
+ * Lautheitsziel und `rack` (Input, Low Cut, Tilt, Attack, Release aus `masterMe`). Gleiche Auswertung in Backend-Main und Monitor.
  */
 export function masterMainParameters(settings: unknown): Record<string, unknown> {
   const all = rec(settings);
   const main = rec(all.backendMain), me = rec(all.masterMe);
   const loudnessTarget = loudnessFollowTarget(me.loudness_follow, me.target_loudness);
-  return Number.isNaN(loudnessTarget) ? main : { ...main, loudnessTarget };
+  const rack = masterRackParameters(me);
+  if (Number.isNaN(loudnessTarget) && !rack) return main;
+  return { ...main, ...(Number.isNaN(loudnessTarget) ? {} : { loudnessTarget }), ...(rack ? { rack } : {}) };
 }
 
 /** Ziel der Master-Stufe; NaN, wenn masterMONK aus/nicht gehalten ist oder nicht angleicht. */
