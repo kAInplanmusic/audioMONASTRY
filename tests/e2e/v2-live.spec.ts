@@ -6,18 +6,8 @@ import { entryButton, collectErrors, navButton } from './helpers/studioNav';
  *
  * Dieser Test setzt den V2-Modus, startet die App und prüft Play/Stop gegen
  * den echten AudioWorklet-Pfad (`v2LiveSink` + `V2SampleClock` im Browser).
- *
- * WICHTIG: In Headless-/Container-Umgebungen kann Chromium keinen echten
- * `AudioWorkletNode` aus Tone.js konstruieren („parameter 1 is not of type
- * BaseAudioContext“). Der Test ist deshalb als Live-Gate markiert und muss auf
- * einem audio-fähigen Browser bzw. gegen die echte Deployment-Instanz laufen.
  */
-// Live-Gate nur ausführen, wenn ein echter Audio-fähiger Browser verfügbar ist
-// (DISPLAY gesetzt, kein CI). In Headless-/Container-Umgebungen bleibt der Test
-// bewusst geskippt – genau wie im V2TODO §6 gefordert.
-const LIVE_GATE_ACTIVE = Boolean(process.env.DISPLAY) && process.env.CI !== 'true' && process.env.V2_LIVE_SKIP !== '1';
-
-(LIVE_GATE_ACTIVE ? test : test.skip)('V2 Live: AudioEngine im V2-Modus, V2LiveSink verbunden, Play/Stop real', async ({ page }) => {
+test('V2 Live: AudioEngine im V2-Modus, V2LiveSink verbunden, Play/Stop real', async ({ page }) => {
   const { pageErrors, consoleErrors } = collectErrors(page);
 
   // Bundle laden und V2-Modus VOR dem Audio-Start aktivieren.

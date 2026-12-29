@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 /**
@@ -66,6 +67,7 @@ export default defineConfig({
     baseURL: BASE_URL,
     trace: 'retain-on-failure',
     ...(storageState ? { storageState } : {}),
+    ...(process.env.E2E_CHROMIUM_PATH ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH } } : {}),
   },
   expect: { timeout: 20_000 },
   webServer: E2E_BASE_URL
@@ -77,5 +79,7 @@ export default defineConfig({
         url: `${PROD_URL}/api/health`,
         reuseExistingServer: !process.env.CI,
         timeout: 300_000,
+        // Der Produktions-Build startet ohne SESSION_SECRET nicht; hier genügt ein Wegwerfwert.
+        env: { SESSION_SECRET: process.env.SESSION_SECRET || randomBytes(32).toString('hex') },
       },
 });

@@ -1,3 +1,4 @@
+import { DESIGN_WIDTH } from '../../src/core/ui/deviceLayout';
 import { test, expect, devices, type Page } from '@playwright/test';
 import { entryButton } from './helpers/studioNav';
 
@@ -28,6 +29,9 @@ async function startStudio(page: Page) {
   await page.goto('/');
   await entryButton(page).click();
   await expect(page.locator(TOOLBAR)).toBeVisible({ timeout: 30_000 });
+  // Handy und Pad zeichnen die Studio-Kopie in fester Breite; der Browser übernimmt die neue
+  // Viewport-Angabe erst nach rund 100 ms. Gemessen wird danach.
+  await page.waitForFunction((w) => document.documentElement.dataset.device === 'desktop' || Math.abs(document.documentElement.clientWidth - w) <= 4, DESIGN_WIDTH);
 }
 
 /** Dokument-Overflow in CSS-Pixeln (scrollWidth - clientWidth). */

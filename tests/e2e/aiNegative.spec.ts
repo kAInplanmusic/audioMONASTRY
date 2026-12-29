@@ -147,13 +147,3 @@ test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
     expect(res.status(), 'compose ist der bewusst AI-freie Lokal-Pfad').toBe(200);
   });
 });
-
-// Live-Gate: echter AudioContext (DISPLAY + kein CI). Im Deep-Test-Lauf wird
-// V2_LIVE_SKIP=1 gesetzt -> skipped statt still grün.
-const LIVE_GATE_ACTIVE = Boolean(process.env.DISPLAY) && process.env.CI !== 'true' && process.env.V2_LIVE_SKIP !== '1';
-test.describe('Live-Gate (aus tests/e2e/v2-live.spec.ts, hier gebündelt als @ai-Laufentscheidung)', () => {
-  (LIVE_GATE_ACTIVE ? test : test.skip)('@ai v2-live läuft nur mit echtem Audio-fähigen Browser', async ({ page }) => {
-    await page.goto('/');
-    await expect(page).toHaveTitle(/audio/i);
-  });
-});

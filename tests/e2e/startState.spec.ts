@@ -7,12 +7,10 @@ import { resetSession } from './helpers/studioAuth';
  *  - 0 sichtbare Plugin-Terminals (kein Rack-Streifen ist aufgeklappt),
  *  - alle Grid-Icons inaktiv (kein `aria-current`),
  *  - Mixer-Sonderfall entfernt: auch mixerMONK startet OFF,
- *  - Master läuft ins Silence-Gate (`-Infinity` dB, 50-ms-Rampe) → Stille.
+ *  - am Tonausgang kommt nichts an, bis jemand etwas startet.
  *
  * Die 60-s-RMS-Messung selbst deckt `tests/goldenAudio.test.ts` (P0-4) ab.
  */
-const SILENCE_RAMP = 0.05;
-
 async function openStudio(page: Page): Promise<void> {
   await page.goto('/');
   await entryButton(page).click();
@@ -20,17 +18,29 @@ async function openStudio(page: Page): Promise<void> {
     .toBeVisible({ timeout: 15_000 });
 }
 
-/** Zeichnet alle Silence-Gate-Rampen (50 ms) des Masters auf. */
-async function instrumentSilenceGate(page: Page, ramp: number): Promise<void> {
-  await page.addInitScript((rampSec) => {
-    (window as { __silenceRamps?: number[] }).__silenceRamps = [];
-    const original = AudioParam.prototype.setTargetAtTime;
-    AudioParam.prototype.setTargetAtTime = function patched(value, startTime, timeConstant) {
-      if (timeConstant === rampSec) (window as { __silenceRamps?: number[] }).__silenceRamps?.push(value);
-      return original.call(this, value, startTime, timeConstant);
-    };
-  }, ramp);
+/** Hört alles mit, was am Tonausgang des Browsers ankommt (Spitzenwert seit dem letzten Lesen). */
+async function tapOutput(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const connect = AudioNode.prototype.connect as (...a: unknown[]) => unknown;
+    const taps: AnalyserNode[] = [];
+    (window as unknown as { __taps: AnalyserNode[] }).__taps = taps;
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+      const res = connect.apply(this, args);
+      if (args[0] === this.context.destination && !(this.context instanceof OfflineAudioContext)) {
+        const tap = this.context.createAnalyser();
+        tap.fftSize = 32768;
+        connect.call(this, tap);
+        taps.push(tap);
+      }
+      return res;
+    } as typeof AudioNode.prototype.connect;
+  });
 }
+const outputPeak = (page: Page) => page.evaluate(() => Math.max(0, ...(window as unknown as { __taps: AnalyserNode[] }).__taps.map((tap) => {
+  const buf = new Float32Array(tap.fftSize);
+  tap.getFloatTimeDomainData(buf);
+  return buf.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+})));
 
 // Test-Isolation: Der serverautoritative Session-State lebt laenger als ein
 // Browser-Kontext. Ohne Reset bluten Modul-Zustaende aus vorherigen Specs in diesen
@@ -103,12 +113,26 @@ test('P0-1/COLLAB-P0-004: mixerMONK startet aktiv und laesst sich nicht schliess
     .toHaveAttribute('aria-current', 'page');
 });
 
-test('P0-1: Master startet im Silence-Gate (kein Rauschen auf Main)', async ({ page }) => {
-  await instrumentSilenceGate(page, SILENCE_RAMP);
+test('P0-1: nach dem Betreten ist der Ausgang still, ein gespielter Klang kommt an', async ({ page }) => {
+  await tapOutput(page);
   await openStudio(page);
-
-  const ramps = await page.evaluate(() => (window as { __silenceRamps?: number[] }).__silenceRamps ?? []);
-  test.skip(ramps.length === 0, 'Kein Audio-Graph in dieser Browser-Umgebung');
-  // Letzte Silence-Gate-Rampe muss stumm sein, solange kein Plugin aktiv ist.
-  expect(ramps[ramps.length - 1]).toBe(Number.NEGATIVE_INFINITY);
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(400);
+    expect(await outputPeak(page), 'kein Ton ohne Bedienung').toBe(0);
+  }
+  // Gegenprobe: dieselbe Messstelle hört wirklich etwas, sobald ein Klang kommt.
+  interface Engine {
+    connectV2LiveOutput(): Promise<boolean>; setChannelGain(c: string, g: number): void;
+    v2LiveSink: { playOneShot(c: string, id: string, d: () => Float32Array, rate: number, v: number): boolean };
+  }
+  type Win = { __audioMonastry: { audioEngine: Engine } };
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__audioMonastry.audioEngine.connectV2LiveOutput()), { timeout: 20_000 }).toBe(true);
+  await page.evaluate(() => (window as unknown as Win).__audioMonastry.audioEngine
+    .v2LiveSink.playOneShot('channel1', 'e2e-ton', () => new Float32Array(48000 * 12).map((_, i) => 0.4 * Math.sin(2 * Math.PI * 440 * i / 48000)), 48000, 1));
+  await expect.poll(async () => {
+    // Das Pult schließt leere Kanäle beim Laden wieder.
+    await page.evaluate(() => (window as unknown as Win).__audioMonastry.audioEngine.setChannelGain('channel1', 1));
+    await page.waitForTimeout(100);
+    return outputPeak(page);
+  }, { timeout: 10_000 }).toBeGreaterThan(0.01);
 });

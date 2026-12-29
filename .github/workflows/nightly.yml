@@ -196,3 +196,42 @@ jobs:
           tc qdisc show dev lo | grep netem
           STUDIO_ACCESS_TOKEN="$studio_smoke_token" npx playwright test tests/e2e/wan.spec.ts --timeout=180000
           sudo tc qdisc del dev lo root
+
+  # Alle übrigen Browsertests gegen den eigenen Server. Neue Specs laufen automatisch mit; ausgenommen sind nur die
+  # mit eigenem Job oder Workflow und `visual` (Bildvergleich ohne gültige Vorlagen, siehe TODO.md).
+  browser-suite:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Playwright Chromium installieren
+        run: npx playwright install --with-deps chromium
+
+      - name: Browsertests
+        env:
+          AUDIOMONASTRY_TEST_RESET: '1'
+        run: |
+          suite_token="$(openssl rand -hex 32)"
+          echo "::add-mask::$suite_token"
+          mapfile -t specs < <(ls tests/e2e/*.spec.ts | grep -vE '/(audio-smoke|browserMatrix|collab|performance|release-output|spatialFourUsers|stress|visual|wan)\.spec\.ts$')
+          STUDIO_ACCESS_TOKEN="$suite_token" npx playwright test "${specs[@]}" --shard=${{ matrix.shard }}/3 --timeout=60000
+
+      # Eigener Produktions-Build; die CPU-Messung braucht die Maschine für sich.
+      - name: CPU-Last im Browser (< 70 %)
+        if: matrix.shard == 1
+        run: npm run test:e2e:perf
