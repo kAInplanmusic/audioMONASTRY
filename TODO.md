@@ -41,9 +41,11 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
 
 Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix.test.ts`, `tests/pluginControlEffect.test.ts`): Vertrag, Bypass, Snapshot und Sperren aller 16 Plugins grün. Offen ist der Weg vom Regler zum Klang:
-- [ ] **[A] P1 dropMONK:** Profil-Drops steuern Worklets an, die es im V2-Weg nicht gibt (`src/utils/dropAudioBridge.ts`); im Main klingen nur Audio-Drops. LOOP und Pad-PITCH wirken nicht, der Crossfade nur im Monitor. Erst entscheiden (Abschnitt 9).
-- [ ] **[A] P1 syntisamplerMONK:** DX7 und Granular sind stumm (`/plugins/synth_core.wasm` fehlt), Cutoff trifft die Stimme von instruMONK, Slice/Loop/Reverse wirken nicht. Erst entscheiden (Abschnitt 9).
-- [ ] **[A] P1 voiceMONK/songMONK:** ▶ ist nur private Vorschau; in den Main geht es nur über Bibliothek und Pult. Erst entscheiden (Abschnitt 9).
+- [ ] **[A] P1 dropMONK neu:** Drops automatisch vorschlagen, DJ gibt frei, zwei Arten (Spur auf anderes Lied, laufendes Lied teilen); LOOP und Pad-PITCH anschließen. Heute steuern Profil-Drops Worklets an, die es im V2-Weg nicht gibt (`src/utils/dropAudioBridge.ts`).
+- [ ] **[A] P1 syntisamplerMONK:** Slice, Loop, Reverse, Granular, DX7 und weitere eigene Synths bauen. Heute stumm (`/plugins/synth_core.wasm` fehlt), Cutoff trifft die Stimme von instruMONK.
+- [ ] **[A] P1 voiceMONK/songMONK:** Erzeugtes für den DJ in der Session bereitlegen und in die Bibliothek kopieren; ▶ bleibt privat beim Halter.
+- [ ] **[A] P1 KI-Schalter und Rechte:** KI-Modus bei eqMONK/dspMONK entfernen; aiMONK für jeden, nur auf selbst gehaltene Plugins; „KI aus“ = lokaler Ersatz; eigener Visuals-Schalter; An/Aus nur als Halter; Flotte nur Mixer-Halter; 25 s Karenz der Delegation; `/api/ai/agent/runs` entfernen.
+- [ ] **[A] P1 Vis-Agent:** `visAgent.ts` an den Visuals-Renderer anschließen; `vastVisual.ts`, `visionPrompt.ts` und übrigen alten Bild-/Video-Code löschen.
 - [ ] **[A] P2 mixerMONK:** „Stumm“ je Quelle wirkt im Main, nicht im Monitor; die Fade-Befehle ändern nur den Stand, `fade_in_main` meint immer Kanal 1.
 - [ ] **[A] P2 instruMONK:** ein hineingezogenes Sample gilt als geladen, wird aber nie gespielt.
 - [ ] **[A] P2 voiceMONK ohne KI:** Server-Ersatzweg verliert den Stil, die Browser-Stimme ignoriert die Stimmenwahl (`VoiceGenTerminal.tsx`).
@@ -226,13 +228,7 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 Getroffene Entscheidungen, auch der Release-Umfang v1.0.0, stehen in `SSOT.md` Kapitel 2.
 
-- [ ] **[B] dropMONK:** Was sollen Profil-Drops im Main tun (sie müssten Regler ändern, die andere halten)? LOOP und PITCH bauen oder entfernen?
-- [ ] **[B] syntisamplerMONK:** DX7, Granular, Slice, Loop, Reverse bauen oder die Regler entfernen?
-- [ ] **[B] voiceMONK/songMONK:** ▶ private Vorschau lassen oder live auf dem eigenen Kanal?
-- [ ] **[B] KI-Modus von eqMONK und dspMONK:** Standardaufgabe „Automate a filter sweep“ gibt es dort nicht mehr und meldet alle 90 s einen Fehler. Welche Aufgabe stattdessen?
-- [ ] **[B] „KI aus“:** auch laufende Aufträge abbrechen, den Visuals-Pod sperren und eine eigene Runtime (`VOICE_AI_RUNTIME_URL`) sperren?
-- [ ] **[B] An/Aus eines freien Plugins:** heute darf das jedes Mitglied ohne Sperre (`server/realtime.ts`); AGENTS.md Abschnitt 5 verlangt eine Sperre.
-- [ ] **[B] Vis-Regie-Agent und alter Bild-/Video-Code** (`visAgent.ts`, `vastVisual.ts`, `visionPrompt.ts`): einbinden oder löschen?
+Zurzeit keine; die Antworten vom 2026-12-29 stehen in `SSOT.md` Kapitel 2, ihre Umsetzung in 2.3.
 
 ### 9a. Rack-Design
 
