@@ -16,8 +16,8 @@ const B = { name: 'Testtitel B', url: '/api/media/r2/b.wav', bpm: 120, tone: 500
 type Title = typeof A;
 
 /** 180 s Mono-WAV: Kick auf jedem Beat und ein Dauerton. */
-function wav(t: Title): Buffer {
-  const sr = 24_000, n = sr * 180, out = Buffer.alloc(44 + n * 2);
+function wav(t: Pick<Title, 'bpm' | 'tone'>, seconds = 180): Buffer {
+  const sr = 24_000, n = sr * seconds, out = Buffer.alloc(44 + n * 2);
   out.write('RIFF', 0); out.writeUInt32LE(36 + n * 2, 4); out.write('WAVEfmt ', 8);
   out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
   out.writeUInt32LE(sr, 24); out.writeUInt32LE(sr * 2, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
@@ -158,6 +158,46 @@ test('Vorschlag → DJ hört privat vor, lehnt ab oder nimmt an; nur Angenommene
     console.log(`Nach Annehmen auf Main: ${(await loudest(main, B.tone, 1500)).toFixed(1)} dB`);
     await expect.poll(() => level(main, B.tone), { timeout: 60_000 }).toBeLessThan(-90);
     expect(await level(main, A.tone), 'Titel A läuft weiter').toBeGreaterThan(-60);
+  } catch (e) {
+    for (const c of ctx) for (const p of c.pages()) console.log(p.url(), (await p.locator('body').innerText().catch(() => '')).slice(0, 600));
+    throw e;
+  } finally { for (const c of ctx) await c.close().catch(() => undefined); }
+});
+
+test('voiceMONK: ▶ hört nur der Halter; die Erzeugung liegt beim DJ und kommt über dessen Kanal auf Main', async ({ browser }) => {
+  const size = { viewport: { width: 1920, height: 1080 } }, tone = 3000;
+  const ctx = [await newStudioContext(browser, size), await newStudioContext(browser, size), await newStudioContext(browser)];
+  try {
+    const dj = await openStudio(ctx[0]);
+    await expect(rackRow(dj, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 30_000 });
+    const main = await ctx[2].newPage();
+    await main.addInitScript(listen);
+    await main.goto('/master-out');
+    await main.getByRole('button', { name: 'Main-Ausgabe aktivieren' }).click();
+    await expect(main.getByText(/Backend-Main (verbunden|aktiv)/)).toBeVisible({ timeout: 30_000 });
+    const voice = await openStudio(ctx[1]);
+    await voice.route('**/api/voice/tts', (r) => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav({ bpm: 120, tone }, 12) }));
+    await switchPluginOn(voice, 'voice', 'voiceMONK');
+    await rackRow(voice, 'voice').getByRole('button', { name: 'Sprechen' }).click();
+    const entry = dj.getByTestId('for-dj').locator('li').filter({ hasText: 'voiceMONK' });
+    await expect(entry).toHaveCount(1, { timeout: 30_000 });
+
+    await voice.getByRole('button', { name: 'voiceMONK vorhören', exact: true }).click();
+    await expect.poll(() => level(voice, tone), { timeout: 20_000, intervals: [150] }).toBeGreaterThan(-60);
+    const [private_, atMain] = await Promise.all([loudest(voice, tone, 3000), loudest(main, tone, 5000)]);
+    console.log(`voiceMONK ▶: Halter ${private_.toFixed(1)} dB, Main ${atMain.toFixed(1)} dB`);
+    expect(atMain).toBeLessThan(-90);
+    await voice.getByRole('button', { name: 'voiceMONK Vorhören stoppen' }).click();
+
+    await entry.getByRole('button', { name: 'Auf freien Kanal' }).click();
+    const input = dj.getByLabel(/^Eingang Kanal/);
+    const values = () => input.evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).value));
+    await expect.poll(async () => (await values()).indexOf('title')).toBeGreaterThanOrEqual(0);
+    await dj.waitForTimeout(2000);
+    expect(await level(main, tone), 'geladen ist noch nicht gespielt').toBeLessThan(-90);
+    await dj.getByLabel(`Kanal ${(await values()).indexOf('title') + 1} auf Main spielen`).click();
+    await expect.poll(() => level(main, tone), { timeout: 30_000, intervals: [150] }).toBeGreaterThan(-60);
+    console.log(`nach dem Auflegen auf Main: ${(await loudest(main, tone, 1500)).toFixed(1)} dB`);
   } catch (e) {
     for (const c of ctx) for (const p of c.pages()) console.log(p.url(), (await p.locator('body').innerText().catch(() => '')).slice(0, 600));
     throw e;
