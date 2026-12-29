@@ -15,7 +15,8 @@ function validatedObjects(settings:unknown):Snapshot{
   // Seit 2026-12-15 leben Quellpositionen in `room.sources` (Meter) und `enabled`.
   const room=(settings as {room?:unknown}).room;
   const enabled=(settings as {enabled?:unknown}).enabled;
-  if((!objects||typeof objects!=='object')&&room&&typeof room==='object'&&enabled&&typeof enabled==='object'){
+  // Ohne gespeicherten Raum gilt der Standardraum: eine aktivierte Quelle zählt trotzdem.
+  if((!objects||typeof objects!=='object')&&enabled&&typeof enabled==='object'){
     const r=normalizeRoomSetup(room);
     const derived:Record<string,SpatialMonitorObject>={};
     for(const [id,on] of Object.entries(enabled as Record<string,unknown>)){

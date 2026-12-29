@@ -27,6 +27,10 @@ describe('spatial local monitor state',()=>{
     publishSpatialMonitor({channel1:{x:0,y:0,on:false}});
     expect(callback).toHaveBeenCalledTimes(1);
   });
+  it('eine aktivierte Quelle zählt auch, wenn der Raum nie verändert wurde (Standardraum)',()=>{
+    settingsEvents.listener?.({setup:'2.0',enabled:{channel1:true,channel2:false}});
+    expect(getSpatialMonitorSnapshot()).toEqual({channel1:{x:0,y:0,on:true},channel2:{x:0,y:0,on:false}});
+  });
   it('clears a stale active source when the session snapshot is empty',()=>{
     publishSpatialMonitor({channel1:{x:0,y:0,on:true}});
     settingsEvents.listener?.(null);

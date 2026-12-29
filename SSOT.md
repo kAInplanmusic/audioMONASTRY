@@ -1013,6 +1013,8 @@ Stand 2026-12-15 (Monitor, TODO 5.2): `virtualBinauralMonitorProcessor` faltet o
 
 Stand 2026-12-29: Neben „🎧 3D“ lässt sich ein eigenes Kopfprofil als SOFA-Datei laden (`sofaHrirSet.ts`, Leser `jsfive`, gemeinfrei, nur bei Bedarf geladen; bleibt bis zum Neuladen im Arbeitsspeicher). Genutzt werden die Messrichtungen auf Ohrhöhe (höchstens ±10°, Lücken höchstens 20°), umgerechnet auf 5°-Raster ohne Spiegelung, 5,3 ms Länge, Pegel wie der Standardkopf; Ankunftszeit und Verlauf werden getrennt gemittelt. Unbrauchbare Dateien werden mit Grund abgelehnt, das alte Profil bleibt. Der Regler „Raum“ (`monitorRoom.ts`, persönlich gespeichert, Standard 0) fügt Entfernung (1/r, Gesamtleistung gleich), vier Wandreflexionen je Lautsprecher und einen kurzen Nachhall (0,25–0,6 s nach Raumgröße) hinzu. Beides nur im privaten Kopfhörerweg. Höhenrichtungen bleiben außerhalb des 2D-Ziels.
 
+Browser-Nachweis 2026-12-29 (`tests/e2e/spatialFourUsers.spec.ts`, echtes Chromium, Dev-Server): vier Nutzer gleichzeitig mit je 32 Kanälen, Kopfhörer-3D und Raum ohne fehlenden Block, Anzeigeverzug unter 40 ms; Lock, Übergabe und Wechsel 32 → 16 → 24 kommen bei allen an; 12/16/24/32 bei 48 und 96 kHz in Echtzeit. Der Monitor startet mit dem ersten Ton des jeweiligen Browsers. Demo-Bahnen laufen im Monitor jedes Nutzers (`spatialDemoFollower.ts`), nicht nur beim Halter. Stille Lautsprecher überspringt die Faltung.
+
 **Fix: Worklet-Modul-Laden pro AudioContext:**
 
 ```ts

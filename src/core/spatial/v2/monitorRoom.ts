@@ -19,6 +19,7 @@ const HEAD_RADIUS_M = 0.0875;
 const MAX_DELAY_S = 0.3;
 const TAPS = 8; // 4 Wände × 2 Ohren
 const LATE_LEVEL = 0.35;
+const MAX_BLOCK = 128;
 
 interface TapSet { delay: Int32Array; gain: Float32Array; lateDelay: Int32Array; lateFeedback: Float32Array }
 
@@ -35,6 +36,11 @@ export class MonitorRoomStage {
   private readonly line: Float32Array[];
   private readonly mask: number;
   private write = 0;
+  /** Samples in Folge ohne Ton je Kanal: ab Pufferlänge ist die Leitung leer. */
+  private readonly quiet: Int32Array;
+  private readonly dry = new Float32Array(MAX_BLOCK);
+  private readonly earlyL = new Float32Array(MAX_BLOCK);
+  private readonly earlyR = new Float32Array(MAX_BLOCK);
   private readonly late: Float32Array[];
   private readonly lateMask: number;
   private readonly damp = new Float64Array(4);
@@ -50,6 +56,7 @@ export class MonitorRoomStage {
     let size = 1; while (size < sampleRate * MAX_DELAY_S) size <<= 1;
     this.mask = size - 1;
     this.line = Array.from({ length: channels }, () => new Float32Array(size));
+    this.quiet = new Int32Array(channels).fill(size);
     let lateSize = 1; while (lateSize < sampleRate * 0.12) lateSize <<= 1;
     this.lateMask = lateSize - 1;
     this.late = Array.from({ length: 4 }, () => new Float32Array(lateSize));
@@ -95,13 +102,14 @@ export class MonitorRoomStage {
 
   private clear(): void {
     for (const l of this.line) l.fill(0);
+    this.quiet.fill(this.mask + 1);
     for (const l of this.late) l.fill(0);
     this.damp.fill(0); this.stale = false;
   }
 
   reset(): void { this.clear(); this.wet = 0; }
 
-  /** Raumanteil zu `l`/`r` addieren. Ohne Anteil kostet der Aufruf nichts. */
+  /** Raumanteil zu `l`/`r` addieren (höchstens 128 Frames). Ohne Anteil kostet der Aufruf nichts. */
   addInto(input: readonly Float32Array[], l: Float32Array, r: Float32Array, frames: number): void {
     if (this.pending && this.wet === 0) { this.active = this.pending; this.pending = null; }
     const set = this.active;
@@ -112,29 +120,37 @@ export class MonitorRoomStage {
     const [d0, d1, d2, d3] = this.late;
     const goal = this.pending ? 0 : this.target;
     let w = this.write, wet = this.wet;
-    for (let n = 0; n < frames; n++, w++) {
-      const at = w & mask;
-      let sum = 0, el = 0, er = 0;
-      for (let c = 0; c < this.channels; c++) {
-        const line = this.line[c], x = input[c][n], v = x === x && x < 1e6 && x > -1e6 ? x : 0;
-        line[at] = v; sum += v;
-        for (let t = c * TAPS; t < (c + 1) * TAPS; t += 2) {
-          el += line[(w - delay[t]) & mask] * gain[t];
-          er += line[(w - delay[t + 1]) & mask] * gain[t + 1];
-        }
+    const dry = this.dry, earlyL = this.earlyL, earlyR = this.earlyR;
+    dry.fill(0); earlyL.fill(0); earlyR.fill(0);
+    for (let c = 0; c < this.channels; c++) {
+      const line = this.line[c], x = input[c];
+      let silent = true;
+      for (let n = 0; n < frames; n++) if (x[n] !== 0) { silent = false; break; }
+      if (silent && this.quiet[c] > mask) continue;
+      this.quiet[c] = silent ? this.quiet[c] + frames : 0;
+      for (let n = 0; n < frames; n++) {
+        const s = x[n], v = s === s && s < 1e6 && s > -1e6 ? s : 0;
+        line[(w + n) & mask] = v; dry[n] += v;
       }
+      for (let t = c * TAPS; t < (c + 1) * TAPS; t++) {
+        const g = gain[t], from = (w - delay[t]) & mask, out = (t & 1) === 0 ? earlyL : earlyR;
+        if (from + frames <= line.length) for (let n = 0; n < frames; n++) out[n] += line[from + n] * g;
+        else for (let n = 0; n < frames; n++) out[n] += line[(from + n) & mask] * g;
+      }
+    }
+    for (let n = 0; n < frames; n++, w++) {
       // Vier Verzögerungen über eine Hadamard-Matrix gekoppelt, Höhen klingen schneller ab.
       const a = damp[0] += 0.6 * (d0[(w - lateDelay[0]) & lateMask] * lateFeedback[0] - damp[0]);
       const b = damp[1] += 0.6 * (d1[(w - lateDelay[1]) & lateMask] * lateFeedback[1] - damp[1]);
       const c = damp[2] += 0.6 * (d2[(w - lateDelay[2]) & lateMask] * lateFeedback[2] - damp[2]);
       const d = damp[3] += 0.6 * (d3[(w - lateDelay[3]) & lateMask] * lateFeedback[3] - damp[3]);
       // 1e-20: hält den ausklingenden Hall aus dem langsamen Zahlenbereich heraus.
-      const feed = sum * scale + 1e-20, q = w & lateMask;
+      const feed = dry[n] * scale + 1e-20, q = w & lateMask;
       d0[q] = (a + b + c + d) * 0.5 + feed; d1[q] = (a - b + c - d) * 0.5 + feed;
       d2[q] = (a + b - c - d) * 0.5 - feed; d3[q] = (a - b - c + d) * 0.5 + feed;
       if (wet < goal) wet = Math.min(goal, wet + this.step);
       else if (wet > goal) wet = Math.max(goal, wet - this.step);
-      l[n] += (el + a - c) * wet; r[n] += (er + b - d) * wet;
+      l[n] += (earlyL[n] + a - c) * wet; r[n] += (earlyR[n] + b - d) * wet;
     }
     this.write = w & 0x3fffffff; this.wet = wet;
   }

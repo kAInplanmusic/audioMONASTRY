@@ -164,6 +164,25 @@ describe('Raumanteil im Kopfhörer', () => {
   });
 });
 
+describe('Stille Lautsprecher werden übersprungen', () => {
+  it('Faltung und Raum klingen gleich, wenn Kanäle verstummen und wiederkommen', () => {
+    // Vergleich: dieselben Kanäle, aber ein unhörbar kleiner Wert verhindert das Überspringen.
+    const make = () => { const conv = new BinauralHrirConvolver(12, 48000, 128, { hrirSet: hrirSetFromSofa(sofa(), 48000) }); conv.setDirections(Array.from({ length: 12 }, (_, i) => i * 30), new Array(12).fill(0.3), true);
+      const room = new MonitorRoomStage(12, 48000); room.configure(plan(), 0); room.setAmount(1); return { conv, room }; };
+    const a = make(), b = make();
+    let worst = 0, loud = 0;
+    for (let block = 0; block < 500; block++) {
+      const on = (c: number) => (block + c * 7) % 160 < 20;
+      const input = Array.from({ length: 12 }, (_, c) => new Float32Array(128).map((_v, n) => (on(c) ? 0.3 * Math.sin((block * 128 + n) * 0.03 * (c + 1)) : 0)));
+      const kept = input.map((x) => x.map((v) => v || 1e-30));
+      const out = [a, b].map(({ conv, room }, i) => { const y = conv.process(i ? kept : input).map((x) => x.slice()); room.addInto(i ? kept : input, y[0], y[1], 128); return y; });
+      for (let n = 0; n < 128; n++) { worst = Math.max(worst, Math.abs(out[0][0][n] - out[1][0][n]), Math.abs(out[0][1][n] - out[1][1][n])); loud = Math.max(loud, Math.abs(out[0][0][n])); }
+    }
+    expect(loud).toBeGreaterThan(0.05);
+    expect(worst).toBeLessThan(1e-6);
+  });
+});
+
 describe('Worklet: Profil und Raum im laufenden Betrieb', () => {
   it('wechselt klickfrei und lässt den Bypass bitgleich', () => {
     const make = () => { const p = new VirtualBinauralMonitorProcessor() as unknown as { port: { onmessage: (e: unknown) => void; postMessage: (m: { type: string }) => void }; process: (i: Float32Array[][], o: Float32Array[][]) => boolean };

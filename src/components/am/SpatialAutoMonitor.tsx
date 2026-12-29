@@ -8,6 +8,11 @@ import {getBinauralMonitorSettings,subscribeBinauralMonitorSettings} from '../..
 import {failHeadphoneOutput,getHeadphoneSelection,setActiveHeadphoneOutput,subscribeHeadphoneSelection} from '../../audio/spatial/headphoneDeviceSelection';
 import {monkInterface} from '../../audio/spatial/monkInterface';
 import {spatialRecorder} from '../../audio/spatial/spatialRecorder';
+import {SpatialDemoFollower} from '../../audio/spatial/spatialDemoFollower';
+import {DEMO_SECTION} from '../../core/spatial/v2/demoMotion';
+import {localToServerMs} from '../../core/audio/live/sharedTransportClock';
+import {masterClock} from '../../core/clock/MonastryMasterClock';
+import {readPluginSettings,subscribeSpatialSettings} from '../../utils/pluginSettings';
 import {spatialDevicePlayback} from '../../audio/spatial/spatialDevicePlayback';
 import {virtualSpatialOutputLabel,virtualSpatialOutputLayout} from '../../core/spatial/v2/virtualSpatialOutput';
 
@@ -56,13 +61,18 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     // TODO 5.2: privater HRIR-Binaural-Schalter (bleibt über Neuaufbau erhalten).
     controller.setBinaural(getBinauralMonitorSettings());
     const unsubscribeBinaural=subscribeBinauralMonitorSettings((s)=>controller.setBinaural(s));
+    const demo=new SpatialDemoFollower();
+    const readDemo=()=>activeRef.current?readPluginSettings('spatial',{section:DEMO_SECTION}):null;
+    const pushDemo=(sink:typeof audioEngine.v2LiveSink,ctx:AudioContext)=>demo.update(sink,readDemo(),
+      roomRef.current??DEFAULT_ROOM_SETUP,ctx.currentTime,localToServerMs(performance.now(),masterClock.getServerOffsetMs()));
     const pushPositions=(sink:typeof audioEngine.v2LiveSink)=>{
       const r=roomRef.current??DEFAULT_ROOM_SETUP;
       const hw=r.widthM/2,hd=r.depthM/2;
       for(const [track,pos] of Object.entries(positionsRef.current)){
         const on=pos.on&&activeRef.current;
         if(/^channel[1-8]$/.test(track))
-          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,{x:on?pos.x*hw:0,y:on?pos.y*hd:0});
+          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,
+            (on?demo.fixedPosition(track,r):null)??{x:on?pos.x*hw:0,y:on?pos.y*hd:0});
       }
     };
     const pushStatus=(p:RoomMonitorPlan)=>{
@@ -99,6 +109,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         pushStatus(wanted);
         monkInterface.updatePlan(wanted);
         spatialDevicePlayback.updateRoom(roomRef.current??DEFAULT_ROOM_SETUP);
+        if(pushDemo(sink,ctx))previousPositions='';
         const positionsKey=JSON.stringify([activeRef.current,positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
         if(positionsKey!==previousPositions){
           previousPositions=positionsKey;
@@ -129,6 +140,8 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         planKey=wanted.key;planCount=wanted.count;statusKey='';
         pushStatus(wanted);
         previousPositions=JSON.stringify([activeRef.current,positionsRef.current,roomRef.current?.widthM,roomRef.current?.depthM]);
+        demo.reset();
+        pushDemo(sink,ctx);
         pushPositions(sink);
         retryAfter=0;
         monkInterface.attach(controller,wanted,ctx.sampleRate);
@@ -153,11 +166,19 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     // AudioContext and sink lifecycle are owned by the engine, not the rack.
     // Polling is only a compatibility fallback until the sink exposes lifecycle events.
     const timer=window.setInterval(()=>{void reconcile();},1000);
+    let demoSeen=JSON.stringify(readDemo());
+    const unsubscribeDemo=subscribeSpatialSettings(()=>{
+      const next=JSON.stringify(readDemo());
+      if(next===demoSeen)return;
+      demoSeen=next;
+      void reconcile();
+    });
     const unsubscribeDevice=subscribeHeadphoneSelection(()=>{void reconcile();});
     return ()=>{
       cancelled=true;
       unsubscribeBinaural();
       unsubscribeDevice();
+      unsubscribeDemo();
       setActiveHeadphoneOutput(null);
       window.clearInterval(timer);
       ++attempt;

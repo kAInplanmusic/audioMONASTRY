@@ -41,7 +41,18 @@ export class ComplexFft {
       if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; }
     }
     const sign = inverse ? 1 : -1;
-    for (let len = 2; len <= n; len <<= 1) {
+    // Die ersten beiden Stufen brauchen keine Multiplikation (Drehfaktoren ±1, ±i).
+    let first = 2;
+    if (n >= 4) {
+      first = 8;
+      for (let i = 0; i < n; i += 4) {
+        const ar = re[i] + re[i + 1], ai = im[i] + im[i + 1], br = re[i] - re[i + 1], bi = im[i] - im[i + 1];
+        const cr = re[i + 2] + re[i + 3], ci = im[i + 2] + im[i + 3], dr = re[i + 2] - re[i + 3], di = im[i + 2] - im[i + 3];
+        re[i] = ar + cr; im[i] = ai + ci; re[i + 2] = ar - cr; im[i + 2] = ai - ci;
+        re[i + 1] = br - sign * di; im[i + 1] = bi + sign * dr; re[i + 3] = br + sign * di; im[i + 3] = bi - sign * dr;
+      }
+    }
+    for (let len = first; len <= n; len <<= 1) {
       const half = len >> 1, step = n / len;
       for (let i = 0; i < n; i += len) {
         for (let k = 0; k < half; k++) {
@@ -54,6 +65,12 @@ export class ComplexFft {
       }
     }
   }
+}
+
+/** Nur exakte Nullen; endet beim ersten Ton. */
+function isSilent(x: Float32Array): boolean {
+  for (let n = 0; n < x.length; n++) if (x[n] !== 0) return false;
+  return true;
 }
 
 /** Kernsatz: [kanal][partition][ohr] Halbspektren (B+1 Bins), re/im getrennt. */
@@ -85,6 +102,8 @@ export class BinauralHrirConvolver {
   private readonly fdlRe: Float64Array;
   private readonly fdlIm: Float64Array;
   private fdlHead = 0;
+  /** Blöcke in Folge ohne Ton je Kanalpaar: ist die ganze Historie still, entfällt die Rechnung. */
+  private readonly quiet: Int32Array;
   private active: KernelSet;
   private fading: KernelSet;
   private pending: KernelSet;
@@ -113,6 +132,7 @@ export class BinauralHrirConvolver {
     this.bins = blockSize + 1;
     this.fftRe = new Float64Array(2 * blockSize); this.fftIm = new Float64Array(2 * blockSize);
     this.prev = Array.from({ length: channels }, () => new Float32Array(blockSize));
+    this.quiet = new Int32Array(channels / 2);
     const fdlLen = channels * this.partitions * this.bins;
     this.fdlRe = new Float64Array(fdlLen); this.fdlIm = new Float64Array(fdlLen);
     const kLen = channels * this.partitions * 2 * this.bins;
@@ -176,6 +196,7 @@ export class BinauralHrirConvolver {
     const accL = acc[0], accR = acc[1];
     accL.fill(0); accR.fill(0);
     for (let c = 0; c < this.channels; c++) {
+      if (this.quiet[c >> 1] > P) continue;
       for (let p = 0; p < P; p++) {
         const slot = (this.fdlHead - p + P) % P;
         const x = (c * P + slot) * bins;
@@ -214,6 +235,10 @@ export class BinauralHrirConvolver {
     for (let c = 0; c < this.channels; c += 2) {
       const a = input[c], b = input[c + 1], pa = this.prev[c], pb = this.prev[c + 1];
       if (a.length !== B || b.length !== B) throw new RangeError('Invalid PCM block shape');
+      const silent = isSilent(a) && isSilent(b);
+      // Vorgängerblock und alle P Spektren sind dann schon null.
+      if (silent && this.quiet[c >> 1] > P) continue;
+      this.quiet[c >> 1] = silent ? this.quiet[c >> 1] + 1 : 0;
       const re = this.fftRe, im = this.fftIm;
       for (let n = 0; n < B; n++) {
         re[n] = pa[n]; im[n] = pb[n];
@@ -249,7 +274,7 @@ export class BinauralHrirConvolver {
   /** Eingangshistorie löschen (Steuerpfad, z. B. beim Einschalten). */
   reset(): void {
     for (const p of this.prev) p.fill(0);
-    this.fdlRe.fill(0); this.fdlIm.fill(0);
+    this.fdlRe.fill(0); this.fdlIm.fill(0); this.quiet.fill(0);
     this.output[0].fill(0); this.output[1].fill(0);
     if (this.pendingReady) {
       const t = this.active; this.active = this.pending; this.pending = t; this.pendingReady = false;
