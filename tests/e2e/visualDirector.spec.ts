@@ -38,7 +38,9 @@ const stats = (page: Page) => page.evaluate(() => {
 const ids = (s: Stats | null) => (Array.isArray(s?.look?.effects) ? s.look.effects.map((e) => e.id).sort().join(' ') : String(s?.look?.effects));
 
 async function enter(page: Page): Promise<void> {
-  const clip = readFileSync(new URL('./fixtures/clip.webm', import.meta.url));
+  // Standbild-Verlauf von links dunkel nach rechts hell, für jede Szene derselbe: Szenenwechsel, Clipstelle und Rechnerlast
+  // ändern am Bild nichts. Harte Kanten taugen hier nicht, weil die Spiegelachse des Effekts bis zu 3 % wandert.
+  const clip = readFileSync(new URL('./fixtures/verlauf.webm', import.meta.url));
   const audio = song();
   await page.route('**/api/ai/vision/bank/**', (r) => r.fulfill({ status: 200, contentType: 'video/webm', body: clip }));
   await page.route('**/api/media/r2/**', (r) => r.fulfill({ status: 200, contentType: 'audio/wav', headers: { 'cross-origin-resource-policy': 'same-origin' }, body: audio }));
@@ -80,21 +82,20 @@ const picture = (page: Page, selector: string) => page.evaluate((sel) => {
 const CANVAS = '[data-testid="visual-canvas"]';
 const BEAMER = 'video, img[alt^="Visual-Fallback"]';
 
-/**
- * Wie weit ist das Bild von Links-rechts-Symmetrie entfernt (0 = gespiegelt)? Median aus zehn Aufnahmen.
- * Der Effekt „Spiegel“ macht jedes Bild symmetrisch, der Clip selbst ist es nicht – das ist unabhängig von der Clipstelle messbar.
- */
+/** Zeilen der Bildmitte; Titel und Logo stehen immer im oberen oder unteren Drittel. */
+const MIDDLE = [6, 7, 8, 9, 10, 11];
+/** Wie weit ist das Bild von Links-rechts-Symmetrie entfernt (0 = gespiegelt)? Median aus fünf Aufnahmen. */
 async function asymmetry(page: Page, selector: string): Promise<number> {
   const values: number[] = [];
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 5; i += 1) {
     const p = await picture(page, selector);
     expect(p).not.toBeNull();
     let sum = 0;
-    for (let y = 0; y < 18; y += 1) for (let x = 0; x < 16; x += 1) sum += Math.abs(p![y * 32 + x] - p![y * 32 + 31 - x]);
-    values.push(sum / (18 * 16));
+    for (const y of MIDDLE) for (let x = 0; x < 16; x += 1) sum += Math.abs(p![y * 32 + x] - p![y * 32 + 31 - x]);
+    values.push(sum / (MIDDLE.length * 16));
     await page.waitForTimeout(150);
   }
-  return values.sort((x, y) => x - y)[5];
+  return values.sort((x, y) => x - y)[2];
 }
 
 test.beforeEach(async () => { await resetSession(); });
@@ -141,14 +142,15 @@ test('Regie folgt der Musik, wirkt auf Vorschau und /visual-out, Handeingriff ha
     await wish('ohne Effekte');
     await expect(canvas).toHaveAttribute('data-effects', '', { timeout: 15_000 });
     await expect(dialog.getByRole('status')).toContainText('ohne Effekte');
-    await out.waitForTimeout(2_500);
-    const plain = [await asymmetry(page, CANVAS), await asymmetry(out, BEAMER)];
+    // Der Verlauf ist ungespiegelt zu sehen, auf der Vorschau und (mit Übertragungsverzug) auf dem Beamer.
+    // 0,3 wird erst nach dem Ende der Überblendung erreicht (fertig: rund 0,5), so misst niemand mitten im Übergang.
+    const views = [[page, CANVAS], [out, BEAMER]] as const;
+    const plain = [0, 0], mirrored = [1, 1];
+    for (const [i, [p, sel]] of views.entries()) await expect.poll(async () => (plain[i] = await asymmetry(p, sel)), { timeout: 20_000 }).toBeGreaterThan(0.3);
     await wish('bitte spiegeln');
     await expect(canvas).toHaveAttribute('data-effects', 'mirrorquad', { timeout: 15_000 });
-    await out.waitForTimeout(2_500);
-    const mirrored = [await asymmetry(page, CANVAS), await asymmetry(out, BEAMER)];
+    for (const [i, [p, sel]] of views.entries()) await expect.poll(async () => (mirrored[i] = await asymmetry(p, sel)), { timeout: 20_000 }).toBeLessThan(plain[i] * 0.6);
     console.info(`[regie] Asymmetrie ohne Effekte / gespiegelt: Vorschau ${plain[0].toFixed(3)} / ${mirrored[0].toFixed(3)}, Beamer ${plain[1].toFixed(3)} / ${mirrored[1].toFixed(3)}`);
-    for (const i of [0, 1]) expect(mirrored[i]).toBeLessThan(plain[i] * 0.6);
     await wish('spiel mir ein Lied');
     await expect(dialog.getByRole('status')).toContainText('Nicht verstanden');
 
