@@ -15,9 +15,11 @@ import type { AddressInfo } from 'node:net';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ demucs: vi.fn(), bands: vi.fn(), loadTrackSample: vi.fn() }));
+const m = vi.hoisted(() => ({ demucs: vi.fn(), bands: vi.fn(), loadTrackSample: vi.fn(),
+  handoff: vi.fn(async (_a: string, _p: Record<string, unknown>, _id?: string) => ({ ok: true })), seconds: null as number | null }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));
-vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user' } }));
+vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user', requestHandoff: m.handoff } }));
+vi.mock('../src/utils/audioAnalyzer', async (orig) => ({ ...(await orig<Record<string, unknown>>()), audibleSeconds: async () => m.seconds }));
 vi.mock('../src/context/AudioContext', () => ({ useAudio: () => ({ audioContext: null }) }));
 vi.mock('../src/ai/localDemucs', () => ({ separateStemsWithDemucs: m.demucs }));
 vi.mock('../src/utils/stemSplitter', () => ({ splitStemsLocally: m.bands }));
@@ -94,6 +96,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await rm(mediaDir, { recursive: true, force: true });
   await mkdir(mediaDir, { recursive: true });
+  m.seconds = null; m.handoff.mockClear();
   ai = {}; seen.library = []; desk = []; blobs.clear();
   let n = 0;
   vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { const u = `blob:test/${++n}`; blobs.set(u, b as Blob); return u; });
@@ -179,6 +182,55 @@ describe('voiceMONK → Bibliothek → Mischpult', () => {
     await screen.findByText(/keine Datei/);
     expect(generated('Vocal')).toHaveLength(0);
     Reflect.deleteProperty(window, 'speechSynthesis');
+  });
+});
+
+describe('Für den DJ', () => {
+  const song = () => {
+    mount(<SongMonkTerminal />);
+    fireEvent.change(screen.getByLabelText('Song-Prompt'), { target: { value: 'Dunkler Techno' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Song generieren' }));
+  };
+
+  it('ein fertiger Song liegt einmal in der Bibliothek und einmal beim DJ, mit Server-Adresse', async () => {
+    m.seconds = 12.4;
+    ai['/api/song/generate'] = () => jsdomBlob(audio(80));
+    song();
+    const sample = await stored('songmonk');
+    await waitFor(() => expect(m.handoff).toHaveBeenCalledTimes(1));
+    expect(m.handoff.mock.calls[0]).toEqual(['propose', expect.objectContaining({ origin: 'song', audio: expect.objectContaining({ url: sample.url, seconds: 12.4 }) }), 'song']);
+    expect(generated('songmonk')).toHaveLength(1);
+    expect((await serverList()).filter((s) => s.url === sample.url)).toHaveLength(1);
+  });
+
+  it('eine Stimme liegt beim DJ', async () => {
+    m.seconds = 2;
+    ai['/api/voice/tts'] = () => jsdomBlob(audio(81));
+    mount(<VoiceMonkPanel userId="u" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sprechen' }));
+    const sample = await stored('tts');
+    await waitFor(() => expect(m.handoff).toHaveBeenCalledTimes(1));
+    expect(m.handoff.mock.calls[0]).toEqual(['propose', expect.objectContaining({ origin: 'voice', audio: expect.objectContaining({ url: sample.url }) }), 'voice']);
+  });
+
+  it('stumme oder leere Antwort: kein Eintrag, nirgends', async () => {
+    m.seconds = 0;
+    ai['/api/song/generate'] = () => jsdomBlob(audio(0));
+    song();
+    expect(await screen.findByText(/kein Ton/)).toBeTruthy();
+    expect(generated('songmonk')).toHaveLength(0);
+    expect(await serverList()).toHaveLength(0);
+    expect(m.handoff).not.toHaveBeenCalled();
+  });
+
+  it('nicht gespeichert: der DJ bekommt nichts angeboten', async () => {
+    m.seconds = 5;
+    ai['/api/song/generate'] = () => jsdomBlob(audio(82));
+    ai['/api/upload'] = () => json(507, { error: 'Speicher voll' });
+    ai['/api/library'] = () => json(507, { error: 'Speicher voll' });
+    song();
+    expect(await screen.findByText(/Nicht gespeichert/, {}, { timeout: 15_000 })).toBeTruthy();
+    expect(m.handoff).not.toHaveBeenCalled();
   });
 });
 

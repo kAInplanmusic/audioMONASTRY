@@ -77,13 +77,14 @@ export const DropProposals = React.memo(function DropProposals() {
     return () => window.clearInterval(t);
   }, [autoDrops]);
 
-  const stemKey = stems.map((s) => s.url).join('\n');
+  // Tempo und Tonart fehlen noch: hier nachrechnen, laufende Titel zuerst.
+  const factUrls = [...new Set([...live, ...stems].map((s) => s.url))].join('\n');
   useEffect(() => {
-    if (!autoDrops || !stemKey) return;
+    if (!autoDrops || !factUrls) return;
     let off = false;
-    void (async () => { for (const url of stemKey.split('\n')) { if (off) return; if (!readStoredAnalysis(url)) await analyzeMusic(url); } })();
+    void (async () => { for (const url of factUrls.split('\n')) { if (off) return; if (!readStoredAnalysis(url)) await analyzeMusic(url); } })();
     return () => { off = true; };
-  }, [autoDrops, stemKey]);
+  }, [autoDrops, factUrls]);
 
   const fresh = async () => {
     for (const e of openRef.current) await withdrawDrop(e.id);

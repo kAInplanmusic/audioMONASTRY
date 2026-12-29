@@ -15,7 +15,7 @@ import { analyzeMusic, type TrackAnalysis } from './audioAnalyzer';
 import { audioEngine } from './audioEngine';
 
 /** Verständliche Meldung, warum ein Drop nicht geht. */
-export class DropError extends Error {}
+class DropError extends Error {}
 
 const DROP_BUS = SOURCE_CHANNEL.drop;
 interface Track { pcm: Pcm; facts: TrackAnalysis; grid: Grid }

@@ -21,9 +21,9 @@ export interface DeskNow { by: string; at: number; bpm: number; titles: DeskNowT
 
 export const SPLIT_STYLES = ['riser', 'stutter', 'halftime', 'break'] as const;
 export type SplitStyle = (typeof SPLIT_STYLES)[number];
-export const PAD_CURVE_KINDS = ['cutoff', 'space', 'drive', 'density', 'level'] as const;
+const PAD_CURVE_KINDS = ['cutoff', 'space', 'drive', 'density', 'level'] as const;
 export type PadCurveKind = (typeof PAD_CURVE_KINDS)[number];
-export const PAD_CURVE_SHAPES = ['linear', 'exponential', 'logarithmic', 's-curve', 'stepped'] as const;
+const PAD_CURVE_SHAPES = ['linear', 'exponential', 'logarithmic', 's-curve', 'stepped'] as const;
 export type PadCurveShape = (typeof PAD_CURVE_SHAPES)[number];
 /** Verlauf eines Klangparameters über die Pad-Länge (alles 0..1). */
 export interface PadCurve { kind: PadCurveKind; shape: PadCurveShape; from: number; to: number; start: number; end: number }
@@ -72,11 +72,11 @@ export const handoffText = (v: unknown, max: number): string =>
   (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '');
 
 /** Nur Adressen auf dem Server bzw. in der Ablage – nie `blob:`/`data:` eines Geräts. */
-export function isServerAudioUrl(v: unknown): v is string {
+function isServerAudioUrl(v: unknown): v is string {
   return typeof v === 'string' && v.length <= 2048 && !/[\s\\]/.test(v) && (/^\/(?!\/)/.test(v) || /^https?:\/\/[^/]+\//.test(v));
 }
 
-export function sanitizeTitleRef(v: unknown): DeskTitleRef | null {
+function sanitizeTitleRef(v: unknown): DeskTitleRef | null {
   const r = rec(v), channel = int(r.channel, 0, 7);
   return channel === null || !isServerAudioUrl(r.url) ? null : { channel, url: r.url, name: handoffText(r.name, 120) || 'Titel' };
 }

@@ -26,7 +26,7 @@ export const positionAt = (desk: Pick<DeskNow, 'at'>, t: DeskNowTitle, now: numb
   t.position + (t.playing ? (Math.max(0, now - desk.at) / 1000) * t.rate : 0);
 
 /** Mittlere Wellenform-Energie (0..1) zwischen zwei Stellen, gemessen am lautesten Teil. */
-export function energyBetween(f: TrackFacts, from: number, to: number): number {
+function energyBetween(f: TrackFacts, from: number, to: number): number {
   const peaks = f.peaks ?? [];
   if (!peaks.length || !(f.duration > 0)) return 0.5;
   const a = Math.max(0, Math.floor((from / f.duration) * peaks.length)), b = Math.max(a + 1, Math.ceil((to / f.duration) * peaks.length));
