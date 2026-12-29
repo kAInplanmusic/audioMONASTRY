@@ -40,6 +40,16 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 ### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
 
+Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix.test.ts`, `tests/pluginControlEffect.test.ts`): Vertrag, Bypass, Snapshot und Sperren aller 16 Plugins grün. Offen ist der Weg vom Regler zum Klang:
+- [ ] **[A] P1 dropMONK:** Profil-Drops steuern Worklets an, die es im V2-Weg nicht gibt (`src/utils/dropAudioBridge.ts`); im Main klingen nur Audio-Drops. LOOP und Pad-PITCH wirken nicht, der Crossfade nur im Monitor. Erst entscheiden (Abschnitt 9).
+- [ ] **[A] P1 syntisamplerMONK:** DX7 und Granular sind stumm (`/plugins/synth_core.wasm` fehlt), Cutoff trifft die Stimme von instruMONK, Slice/Loop/Reverse wirken nicht. Erst entscheiden (Abschnitt 9).
+- [ ] **[A] P1 voiceMONK/songMONK:** ▶ ist nur private Vorschau; in den Main geht es nur über Bibliothek und Pult. Erst entscheiden (Abschnitt 9).
+- [ ] **[A] P2 mixerMONK:** „Stumm“ je Quelle wirkt im Main, nicht im Monitor; die Fade-Befehle ändern nur den Stand, `fade_in_main` meint immer Kanal 1.
+- [ ] **[A] P2 instruMONK:** ein hineingezogenes Sample gilt als geladen, wird aber nie gespielt.
+- [ ] **[A] P2 voiceMONK ohne KI:** Server-Ersatzweg verliert den Stil, die Browser-Stimme ignoriert die Stimmenwahl (`VoiceGenTerminal.tsx`).
+- [ ] **[A] P2 Befehle mit Erfolgsmeldung ohne volle Wirkung:** drumsampler `kit` (nur Engine, nicht Session), spatial `setup`/`mode` (nur lokale Engine), `eq.shift_gain`, während der 15-Band-EQ eqMONK umgeht, MIDI-Ziele `worklet.*` und `cc_*`.
+- [ ] **[A] P2 Sampler:** Sequenzer spielt nur das Muster des gewählten Pads; der erste Schlag eines Pads kann beim Dekodieren zu spät kommen.
+
 ### 2.4 EQ (eqMONK 10, masterMONK 15 Bänder seit 2026-12-29; Einträge davor meinen den alten 12-Band-Satz)
 
 **Regel (Betreiber 2026-12-02, steht in SSOT.md Kapitel 2):** Der lokale Monitor hat keinen eigenen EQ. Hört ein Nutzer nur seinen Monitor-/Cue-Anteil, kommt der Klang ohne EQ. Ist Main im Monitor mit drin, wirkt auf diesen Anteil der Haupt-EQ (derselbe Bandsatz wie Backend-Main/PA). Stand 2026-12-13: A1–A3 erledigt – `V2MonitorGraph.masterEq` ist ein 12-Band-`ParametricEqNode` mit den SSOT-Specs (IDs `b0`…`b11` wie Backend), Nachricht `master-eq-bands` (`V2LiveSink → v2SinkProcessor → V2SinkEngine → V2MonitorGraph`, Prüfung `sanitizeEqBandGains` in `shared/eqBands.ts`, Wiedereinspielen in `syncMasterChain`), flache Bänder werden übersprungen, Cue-Weg ohne EQ getestet (`tests/v2MonitorMasterEq.test.ts`). Stand 2026-12-14: A4 und A6 erledigt – Low/Mid/High-Altpfad entfernt (`setEqBand(index, gain)` auf SSOT-Index, `masterMeHighpass` → Band 0); `EqPluginAdapter` rechnet die 12-Band-Kette aus `shared/eqMath.ts`, der Bounce bekommt die eqMONK-Session-Settings (`eqBounceSnapshot`).
@@ -181,6 +191,10 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 7. Qualitätssicherung und Aufräumen
 
+- [ ] **[A] P2 Bildvergleich `visual.spec.ts`:** Vorlagen von 10/2026 passen weder zur Oberfläche noch zum Dateinamen (`-chromium-linux`); er läuft nirgends. Vorlagen auf dem CI-Runner neu erzeugen, wenn die Oberfläche steht, oder Test und Bilder entfernen.
+- [ ] **[A] P2 KI-Fristen:** `AI_JOB_TIMEOUT_MS` (120 s) ist kürzer als die Frist langer Modelle; lange Songs können über Orchestrate abbrechen.
+- [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor). Die Offline-Simulation kennt die Mastering-Befehle noch nicht.
+- [ ] **[B] KI-Güte messen (kostet Geld, nur mit Ja):** alle 19 Rollen sind nur statisch geprüft, Eval-Stand `UNCHECKED`; dazu Spitzenlast des studio-Pods (≤ 42 GB nicht belegt).
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
 - [ ] **[B] Unterbrechungen auf echten Geräten** (Anruf, Bildschirmsperre, Kopfhörer ab); Mikrofon in Safari (WebKit bietet kein künstliches).
 
@@ -211,6 +225,14 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 ## 9. Offene Entscheidungen für den Betreiber
 
 Getroffene Entscheidungen, auch der Release-Umfang v1.0.0, stehen in `SSOT.md` Kapitel 2.
+
+- [ ] **[B] dropMONK:** Was sollen Profil-Drops im Main tun (sie müssten Regler ändern, die andere halten)? LOOP und PITCH bauen oder entfernen?
+- [ ] **[B] syntisamplerMONK:** DX7, Granular, Slice, Loop, Reverse bauen oder die Regler entfernen?
+- [ ] **[B] voiceMONK/songMONK:** ▶ private Vorschau lassen oder live auf dem eigenen Kanal?
+- [ ] **[B] KI-Modus von eqMONK und dspMONK:** Standardaufgabe „Automate a filter sweep“ gibt es dort nicht mehr und meldet alle 90 s einen Fehler. Welche Aufgabe stattdessen?
+- [ ] **[B] „KI aus“:** auch laufende Aufträge abbrechen, den Visuals-Pod sperren und eine eigene Runtime (`VOICE_AI_RUNTIME_URL`) sperren?
+- [ ] **[B] An/Aus eines freien Plugins:** heute darf das jedes Mitglied ohne Sperre (`server/realtime.ts`); AGENTS.md Abschnitt 5 verlangt eine Sperre.
+- [ ] **[B] Vis-Regie-Agent und alter Bild-/Video-Code** (`visAgent.ts`, `vastVisual.ts`, `visionPrompt.ts`): einbinden oder löschen?
 
 ### 9a. Rack-Design
 
