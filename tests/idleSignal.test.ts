@@ -157,17 +157,29 @@ describe('F9: Idle-Entscheidung (reine Funktion)', () => {
     const app = watcher.evaluate(facts({ lastActivityAtMs, nowMs: NOW + 2 * MINUTE }), 'app-1');
     expect(app.idleForMs).toBe(31 * MINUTE);
     expect(app.decision.shutdown).toBe(true);
-    // Der meldende Knoten behaelt seine eigene Nachlaufzeit.
-    expect(watcher.evaluate(facts({ lastActivityAtMs, nowMs: NOW + 2 * MINUTE }), 'edge-1').idleForMs).toBe(2 * MINUTE);
   });
 
   it('eigene Last von app-1 und Arbeit in der App schuetzen app-1 weiterhin volle 30 Minuten', () => {
-    for (const [override, caller] of [[{ sshSessions: 1 }, 'app-1'], [{ busyContainers: 1 }, 'app-1'],
+    for (const [override, caller] of [[{ sshSessions: 1 }, 'app-1'],
       [{ activeJobs: 1 }, 'edge-1'], [{ onlineSockets: 1 }, 'edge-1']] as const) {
       const watcher = createIdleWatcher();
       watcher.evaluate(facts(override), caller);
       expect(watcher.evaluate(facts({ nowMs: NOW + 29 * MINUTE }), 'app-1').decision.shutdown).toBe(false);
       expect(watcher.evaluate(facts({ nowMs: NOW + 30 * MINUTE }), 'app-1').decision.shutdown).toBe(true);
+    }
+  });
+
+  it('eine einzelne Lastspitze setzt die Uhr nicht zurueck, anhaltende Last schon (Live-Test 2026-12-28)', () => {
+    for (const load of [{ busyContainers: 1 }, { load1: 1 }, { openSockets: 1 }]) {
+      const spike = createIdleWatcher();
+      expect(spike.evaluate(facts(load), 'app-1').decision.shutdown).toBe(false);
+      expect(spike.evaluate(facts({ nowMs: NOW + 5 * MINUTE }), 'app-1').decision.shutdown).toBe(true);
+      const sustained = createIdleWatcher();
+      sustained.evaluate(facts(load), 'app-1');
+      const at = NOW + 5.5 * MINUTE;
+      sustained.evaluate(facts({ ...load, nowMs: at }), 'app-1');
+      expect(sustained.evaluate(facts({ nowMs: at + 29 * MINUTE }), 'app-1').decision.shutdown).toBe(false);
+      expect(sustained.evaluate(facts({ nowMs: at + 30 * MINUTE }), 'app-1').decision.shutdown).toBe(true);
     }
   });
 

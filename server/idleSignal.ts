@@ -213,6 +213,9 @@ export interface IdleWatcher {
   lastResult(): IdleWatchResult | null;
 }
 
+/** Zwei aufeinanderfolgende Prüfungen des Timers (alle 5 min, live bis 5,5 min) gelten als anhaltende Last. */
+const SUSTAINED_LOAD_MS = 7 * 60_000;
+
 /**
  * Laufzeit: hält NUR `idleSince` — die Idle-Dauer ergibt sich aus Zeitstempeln,
  * nicht aus einem Zählerfile. Deshalb braucht der Timer auf dem Knoten keinen
@@ -226,6 +229,7 @@ export function createIdleWatcher(options: { now?: () => number } = {}): IdleWat
   // sfu-1, media-1 und edge-1 fragen ebenfalls app-1 und setzten sonst deren Uhr zurück (Live-Test 2026-12-28).
   let appBusyAtMs = 0;
   const hostBusyAtMs = new Map<string, number>();
+  const hostLoadSeenAtMs = new Map<string, number>();
   let last: IdleWatchResult | null = null;
 
   return {
@@ -249,8 +253,13 @@ export function createIdleWatcher(options: { now?: () => number } = {}): IdleWat
         // counting it as newly busy on every poll would delay shutdown to ~60m.
         if (evaluation.verdict === 'active') {
           if ((normalized.activeJobs ?? 0) > 0 || normalized.onlineSockets > 0) appBusyAtMs = now;
-          if (normalized.openSockets > 0 || normalized.sshSessions > 0 || normalized.load1 >= 1
-            || normalized.busyContainers > 0) hostBusyAtMs.set(caller, now);
+          if (normalized.sshSessions > 0) hostBusyAtMs.set(caller, now);
+          // Eine einzelne Messung (ein Container kurz über 5 % CPU) verhindert nur diese Abschaltung. Die
+          // vollen 30 Minuten danach gibt es erst, wenn auch die Prüfung davor Last sah (Live-Test 2026-12-28).
+          if (normalized.openSockets > 0 || normalized.load1 >= 1 || normalized.busyContainers > 0) {
+            if (now - (hostLoadSeenAtMs.get(caller) ?? -Infinity) <= SUSTAINED_LOAD_MS) hostBusyAtMs.set(caller, now);
+            hostLoadSeenAtMs.set(caller, now);
+          }
         }
       }
       const idleForMs = evaluation.idle && idleSince !== null ? Math.max(0, now - idleSince) : 0;
@@ -265,7 +274,7 @@ export function createIdleWatcher(options: { now?: () => number } = {}): IdleWat
       return last;
     },
     idleSinceMs: () => idleSince,
-    reset() { idleSince = null; appBusyAtMs = 0; hostBusyAtMs.clear(); last = null; },
+    reset() { idleSince = null; appBusyAtMs = 0; hostBusyAtMs.clear(); hostLoadSeenAtMs.clear(); last = null; },
     lastResult: () => last,
   };
 }
