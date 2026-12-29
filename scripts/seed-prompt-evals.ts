@@ -36,7 +36,7 @@ console.log(
   `${seed.plugin_prompt_versions.length} plugin_prompt_versions → test-results/system-prompts-seed.json`,
 );
 console.log(
-  `prompt-coverage – ${totals.rollen} Rollen (${summary.pluginRollen} Plugin-Rollen + Planer + Bild/Video), ` +
+  `prompt-coverage – ${totals.rollen} Rollen (${summary.pluginRollen} Plugin-Rollen + Planer), ` +
   `${totals.systemprompts} Systemprompts, ${totals.fewShots} Few-Shots, ${totals.mcpTools} MCP-Tools, ` +
   `${totals.evalCases} Eval-Fälle, ${totals.mitMatrixGate} mit Matrix-Gate, ${totals.unchecked} UNCHECKED ` +
   '→ test-results/prompt-coverage.json',

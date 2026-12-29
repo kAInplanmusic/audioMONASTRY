@@ -39,6 +39,7 @@ import {
   roleCoverageRows,
 } from '../src/core/ai/orchestrator/promptRoles';
 import { buildPromptEvalSeed, missingRolePrompts, PROMPT_ROLE_IDS } from '../src/core/ai/orchestrator/promptSeed';
+import { validateExecutorOutput } from '../src/core/ai/dawExecutor';
 import { gradePlanAnswer } from '../src/core/ai/orchestrator/evalGrading';
 import { createDefaultMcpRuntime } from '../src/core/ai/orchestrator/mcpRuntime';
 import { MoaAgent } from '../src/core/ai/MoaAgent';
@@ -150,6 +151,22 @@ describe('Few-Shots sind gültige Pläne (Bewertung durch den echten Grader)', (
       const firstGrade = gradePlanAnswer(roleId, PLUGIN_COMMAND_CATALOG[roleId], JSON.stringify([first.answer]));
       expect(firstGrade.exactMatch, `${roleId}: erstes Beispiel ist nicht exakt`).toBe(true);
     }
+  });
+
+  it('jeder Few-Shot (auch des Planers) besteht die Prüfung des Executors, also mit echten Werten', () => {
+    for (const roleId of ROLE_IDS) {
+      for (const { answer } of ROLE_PROMPT_SPECS[roleId].fewShots) {
+        const checked = validateExecutorOutput(JSON.stringify({ commands: [answer] }));
+        expect(checked.errors, `${roleId}: ${answer.command}`).toEqual([]);
+        expect(checked.commands[0].command).toBe(answer.command);
+      }
+    }
+  });
+
+  it('kein Rollenprompt nennt alte Bandzahlen, und die Bandgrenzen stehen drin', () => {
+    for (const roleId of ROLE_IDS) expect(ROLE_PROMPT_SPECS[roleId].systemPrompt, roleId).not.toMatch(/\b(12|36)[ -]band/i);
+    expect(ROLE_PROMPT_SPECS.eq.systemPrompt).toContain('eq bands: 1-10');
+    expect(ROLE_PROMPT_SPECS.master.systemPrompt).toContain('masterBands: 1-15');
   });
 
   it('der Negativ-Eval-Fall fällt unter den Mindest-Score (erfundenes Kommando)', () => {

@@ -2,7 +2,7 @@
 // evalMatrix – Eval-Suite je Plugin mit Mindest-Score (P3-3 / GAP-5)
 // ----------------------------------------------------------------------------
 // Verbindliche Quelle für
-//   * die 21 Plugin-IDs (Reihenfolge aus src/plugins/registry.ts),
+//   * die 18 Rollen-IDs (16 Plugins, ai, perfor) (Reihenfolge aus src/plugins/registry.ts),
 //   * den Mindest-Score je Plugin (Gate für `npm run eval:ai` und Nightly-CI),
 //   * die Eval-Task-Zuordnung.
 // Bewusst frei von React-/Browser-Importen, damit Node-Skripte (scripts/*.ts)

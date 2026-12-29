@@ -18,6 +18,7 @@
  * Modells passiert im Skript (`scripts/eval-ai.ts`).
  */
 import { normalizeJsonObject } from '../llmJson';
+import { splitCatalogEntry } from '../dawExecutor';
 
 /** Geparste Plan-Antwort eines Modells. */
 export interface PlanAnswer {
@@ -78,8 +79,7 @@ function normalizeCommand(raw: string): string {
  * `catalog` sind die rohen Katalog-Einträge (z. B. "gain(level), pan(value), status").
  */
 export function gradePlanAnswer(pluginId: string, catalog: string | undefined, answer: unknown): PlanGrade {
-  const commands = String(catalog ?? '')
-    .split(',')
+  const commands = splitCatalogEntry(String(catalog ?? ''))
     .map((entry) => normalizeCommand(entry))
     .filter(Boolean);
   const expected = commands[0] ?? 'status';

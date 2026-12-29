@@ -30,12 +30,8 @@
   (`src/core/ai/orchestrator/promptStore.ts`). Der Planer-Prompt existierte
   bisher nur als Text in `docs/AI_PROMPTS.md`; jetzt ist er als Konstante
   (`MOA_GLOBAL_SYSTEM_PROMPT`) materialisiert und Teil des DB-Seeds.
-* **Bild-/Video-Rollen (3):** `imageHq`, `videoReal`, `videoAbstract`
-  (`GPU_ROLE_IDS`, `src/config/aiInfrastructure.ts`). Sie sind **keine**
-  Plugin-Rollen: Bild/Video entstehen über die deterministischen Prompt-Bauer
-  `buildVisionPrompt()`/`buildMotionPrompt()` (`src/core/ai/vision/visionPrompt.ts`),
-  nicht über einen LLM-Systemprompt. Der Katalog hält für sie den Bau-Vertrag
-  (Eingaben, Stile, Grenzen, MCP-Tool) fest.
+* **Bild-/Video-Rollen (0):** `imageHq`, `videoReal`, `videoAbstract` sind seit
+  2026-11-13 stillgelegt (`RETIRED_VISUAL_GPU_ROLE_IDS`) und nicht im Katalog.
 
 Sprache: Deutsch + englische Keywords (D18).
 
@@ -43,31 +39,28 @@ Sprache: Deutsch + englische Keywords (D18).
 
 | Rolle (ID) | Art | Systemprompt (Version) | Few-Shots | MCP-Tools | Eval-Fälle | Min-Score | Status |
 |---|---|---|---|---|---|---|---|
-| mixer | plugin-monk | v2 (968 Zeichen) | 3 | 3 | 4 | 4.50 | UNCHECKED |
-| drop | plugin-monk | v2 (833 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| song | plugin-monk | v2 (739 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| effect | plugin-monk | v2 (711 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| syntisampler | plugin-monk | v2 (1074 Zeichen) | 3 | 5 | 6 | 4.00 | UNCHECKED |
-| drumsampler | plugin-monk | v2 (1043 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| instru | plugin-monk | v2 (652 Zeichen) | 1 | 1 | 2 | 4.00 | UNCHECKED |
-| biblio | plugin-monk | v2 (917 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| voice | plugin-monk | v2 (907 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| sound | plugin-monk | v2 (686 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| stem | plugin-monk | v2 (703 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| spatial | plugin-monk | v2 (777 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| eq | plugin-monk | v2 (616 Zeichen) | 1 | 1 | 2 | 4.50 | UNCHECKED |
-| dsp | plugin-monk | v2 (617 Zeichen) | 1 | 1 | 2 | 4.50 | UNCHECKED |
-| master | plugin-monk | v2 (727 Zeichen) | 2 | 2 | 3 | 4.50 | UNCHECKED |
-| record | plugin-monk | v2 (823 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| ai | system-module | v2 (685 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
-| perfor | system-module | v2 (843 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
-| moa | planner | v2 (1113 Zeichen) | 2 | 0 | 2 | 4.00 * | UNCHECKED |
-| imageHq | gpu-role | v2 (623 Zeichen) | 3 | 4 | 2 | 4.00 * | UNCHECKED |
-| videoReal | gpu-role | v2 (744 Zeichen) | 3 | 3 | 2 | 4.00 * | UNCHECKED |
-| videoAbstract | gpu-role | v2 (762 Zeichen) | 3 | 3 | 2 | 4.00 * | UNCHECKED |
+| mixer | plugin-monk | v3 (882 Zeichen) | 3 | 3 | 4 | 4.50 | UNCHECKED |
+| drop | plugin-monk | v3 (819 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| song | plugin-monk | v3 (780 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| effect | plugin-monk | v3 (659 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| syntisampler | plugin-monk | v3 (935 Zeichen) | 3 | 5 | 6 | 4.00 | UNCHECKED |
+| drumsampler | plugin-monk | v3 (913 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| instru | plugin-monk | v3 (635 Zeichen) | 1 | 1 | 2 | 4.00 | UNCHECKED |
+| biblio | plugin-monk | v3 (860 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| voice | plugin-monk | v3 (916 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| sound | plugin-monk | v3 (646 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| stem | plugin-monk | v3 (670 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| spatial | plugin-monk | v3 (770 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| eq | plugin-monk | v3 (1021 Zeichen) | 2 | 2 | 3 | 4.50 | UNCHECKED |
+| dsp | plugin-monk | v3 (1926 Zeichen) | 3 | 5 | 6 | 4.50 | UNCHECKED |
+| master | plugin-monk | v3 (1726 Zeichen) | 3 | 6 | 7 | 4.50 | UNCHECKED |
+| record | plugin-monk | v3 (748 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| ai | system-module | v3 (648 Zeichen) | 2 | 2 | 3 | 4.00 | UNCHECKED |
+| perfor | system-module | v3 (826 Zeichen) | 3 | 3 | 4 | 4.00 | UNCHECKED |
+| moa | planner | v3 (2332 Zeichen) | 2 | 0 | 2 | 4.00 * | UNCHECKED |
 
-**Summen:** 22 Rollen · 22 Systemprompts · 52 Few-Shots · 53 MCP-Tools ·
-69 Eval-Fälle · 18 Rollen mit Matrix-Gate · 22 × UNCHECKED (kein Report = kein
+**Summen:** 19 Rollen · 19 Systemprompts · 47 Few-Shots · 52 MCP-Tools ·
+72 Eval-Fälle · 18 Rollen mit Matrix-Gate · 19 × UNCHECKED (kein Report = kein
 erfundener Score).
 
 `*` = für diese Rolle gibt es **keinen** Eintrag in `EVAL_PLUGIN_IDS`, also kein
@@ -78,9 +71,9 @@ verbindliches Gate. Der gezeigte Wert ist der Default von `evalSpecFor()`
 
 | Spalte | Quelle | Bedeutung |
 |---|---|---|
-| Systemprompt (Version) | `promptRoles.composeRoleSystemPrompt()` | v2 = Rollensatz (`PLUGIN_MOA_SYSTEM_PROMPTS`) + „Erlaubte Kommandos“ + Fehlerregel + Antwortformat + Few-Shots. v1 war der nackte Rollensatz. |
-| Few-Shots | `PLUGIN_COMMAND_CATALOG` je Rolle | Ein Beispiel pro Kommando (gedeckelt auf 3), Eingabe aus `PLUGIN_MOA_TASKS`, Antwort ein gültiger JSON-Plan. |
-| MCP-Tools | `mcpRuntime.createDefaultMcpRuntime()` | Tool-Namen werden tatsächlich registriert (`${rolle}.${kommando}`; Bild/Video: `image.*`, `video_real.*`, `video_abstract.*`). |
+| Systemprompt (Version) | `promptRoles.composeRoleSystemPrompt()` | v3 = Rollensatz (`PLUGIN_MOA_SYSTEM_PROMPTS`) + „Erlaubte Kommandos“ mit Wertebereichen + Fehlerregel + Antwortformat + Few-Shots. v1 war der nackte Rollensatz. |
+| Few-Shots | `PLUGIN_COMMAND_CATALOG` je Rolle | Ein Beispiel pro Kommando (gedeckelt auf 3), Antwort ein JSON-Plan mit echten Werten, geprüft durch `validateExecutorOutput()`. |
+| MCP-Tools | `mcpRuntime.createDefaultMcpRuntime()` | Tool-Namen werden tatsächlich registriert (`${rolle}.${kommando}`). |
 | Eval-Fälle | `promptRoles.evalCasesFor()` | Ein Fall je Katalog-Kommando + 1 Negativ-Fall (erfundenes Kommando muss unter das Gate fallen). |
 | Min-Score | `evalMatrix.PLUGIN_EVAL_MATRIX` | Gate für `npm run eval:ai` und die Nightly-CI. |
 | Status | `test-results/ai-eval-report.json` | PASS/FAIL/UNCHECKED – ohne Report UNCHECKED. |
@@ -122,7 +115,7 @@ verbindliches Gate. Der gezeigte Wert ist der Default von `evalSpecFor()`
    gewachsen; der Katalog übernimmt sie unverändert, damit Tool-Aufruf und
    Endpoint zusammenpassen.
 5. **„21 Kern-Kommandos“** (Kommentare in `eval-ai.ts`, alte Prompt-Doku): der
-   Katalog führt heute 43 Kommandos über 18 Rollen. Die Zahl in der Doku war
+   Katalog führt heute 52 Kommandos über 18 Rollen. Die Zahl in der Doku war
    überholt.
 6. **GPU-Rollen `brain`, `ears`, `voiceGen`, `music`, `orchestrator`** haben
    MCP-Tools (`audio.*`, `music.*`, `agent.orchestrate`), aber keinen Eintrag in

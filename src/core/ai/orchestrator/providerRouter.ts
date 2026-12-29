@@ -72,8 +72,8 @@ class LocalProvider implements IAiProvider {
 // - mixer: gain, fade_in_main, channel
 // - drop: pattern, auto_drop, status
 // - song: generate, status
-// - eq: automate, preset(name)
-// - master: preset, status (DSP-basiertes Mastering)
+// - eq: shift_gain(bands, deltaDb)
+// - master: preset, status
 // - spatial: setup(id), mode
 // - syntisampler: note(freq), trigger, pattern_four, pattern_random, pattern_break
 // - drumsampler: kit(kit), pattern_random, trigger

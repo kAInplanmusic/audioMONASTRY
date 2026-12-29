@@ -13,11 +13,11 @@
 //   * Rollen-IDs (Plugins)   → `EVAL_PLUGIN_IDS` (src/core/ai/orchestrator/evalMatrix.ts)
 //   * Rollensatz             → `PLUGIN_MOA_SYSTEM_PROMPTS` (src/utils/prompts.ts)
 //   * Kommandos              → `PLUGIN_COMMAND_CATALOG`   (MCP-Name: `${rolle}.${kommando}`)
-//   * Aufgaben               → `PLUGIN_MOA_TASKS`
+//   * Aufgaben               → `EXAMPLES` (hier), sonst `PLUGIN_MOA_TASKS`
 //   * Min-Score              → `PLUGIN_EVAL_MATRIX`
 //   * Planer-Rolle           → `MOA_GLOBAL_PROMPT_KEY` (promptStore) + docs/AI_PROMPTS.md §1
 //   * GPU-Rollen (Bild/Video) → `GPU_ROLE_IDS` (src/config/aiInfrastructure.ts)
-//   * Bild-/Video-Prompt-Bau → `buildVisionPrompt`/`buildMotionPrompt`/`VISION_STYLES`
+//   * Bild-/Video-Rollen     → stillgelegt (`RETIRED_VISUAL_GPU_ROLE_IDS`), kein Eintrag im Katalog
 //
 // ABDECKUNG IST EIN VERTRAG: `roleCoverageGaps()` muss leer sein. Die Tests in
 // `tests/promptCatalog.test.ts` machen einen fehlenden Eintrag rot.
@@ -32,14 +32,15 @@ import {
 import { MOA_GLOBAL_PROMPT_KEY } from './promptStore';
 import { GPU_ROLE_IDS } from '../../../config/aiInfrastructure';
 import { VISION_STYLES } from '../vision/visionPrompt';
-import { splitCatalogEntry } from '../dawExecutor';
+import { commandValueHint, splitCatalogEntry } from '../dawExecutor';
 
 /**
  * Version der Prompt-Fassung im Katalog.
  *   v1 = reiner Rollensatz (`PLUGIN_MOA_SYSTEM_PROMPTS`, Altbestand)
  *   v2 = Rollensatz + Kommandoliste + Fehlerregel + Antwortformat + Few-Shots
+ *   v3 = zusätzlich Wertebereiche und Beispiele mit echten Werten; Mastering-Kette, 10/15 Bänder
  */
-export const ROLE_PROMPT_VERSION = 2;
+export const ROLE_PROMPT_VERSION = 3;
 
 /** Art der Rolle – steuert, welche Vertragsfelder verpflichtend sind. */
 type RoleKind = 'plugin-monk' | 'system-module' | 'planner' | 'gpu-role';
@@ -49,7 +50,7 @@ export type RoleEvalStatus = 'PASS' | 'FAIL' | 'UNCHECKED';
 
 /** Ein Few-Shot-Beispiel der Rolle (Kommando stammt aus dem Kommando-Katalog). */
 interface PromptFewShot {
-  /** Nutzeraufgabe (deutsch) – aus `PLUGIN_MOA_TASKS`. */
+  /** Nutzeraufgabe; die Werte der Antwort stehen darin. */
   task: string;
   /** Erwartete Plan-Antwort; `command` ist ein Katalog-Kommando bzw. ein MCP-Tool der Rolle. */
   answer: { pluginId: string; command: string; prompt: string };
@@ -91,7 +92,7 @@ interface RoleEvalCase {
 export interface RolePromptSpec {
   roleId: string;
   kind: RoleKind;
-  /** v1/v2 – siehe `ROLE_PROMPT_VERSION`. */
+  /** Siehe `ROLE_PROMPT_VERSION`. */
   version: number;
   /**
    * Vollständiger Systemprompt der Rolle. Für `kind: 'gpu-role'` ist das der
@@ -151,19 +152,66 @@ function fallbackCommandFor(roleId: string): string | null {
 /** Höchstzahl Few-Shots je Rolle (ein Beispiel pro Kommando, gedeckelt). */
 export const MAX_FEW_SHOTS_PER_ROLE = 3;
 
-/** Few-Shots werden aus Katalog-Kommandos + bestehender Aufgabe abgeleitet. */
+/**
+ * Beispiel je Kommando: Aufgabe und die Antwort mit echten Werten daraus. Der rohe Katalogeintrag („gain(db)“)
+ * brächte dem Modell Variablennamen statt Werte bei. Jede Antwort muss die Prüfung des Executors bestehen
+ * (tests/promptCatalog.test.ts).
+ */
+const EXAMPLES: Readonly<Record<string, readonly [task: string, command: string]>> = {
+  'mixer.gain': ['Set the mixer to -6 dB', 'gain(-6)'],
+  'mixer.fade_in_main': ['Fade in over 8 seconds', 'fade_in_main(8)'],
+  'mixer.channel': ['Select channel 3', 'channel(3)'],
+  'drop.pattern': ['Load the Energy Buildup drop', 'pattern(energy_buildup)'],
+  'drop.auto_drop': ['Do an automatic drop', 'auto_drop'],
+  'song.generate': ['Make a song: dark warehouse techno with 130 BPM', 'generate(dark warehouse techno with 130 BPM)'],
+  'effect.automate': ['Automate a filter sweep', 'automate'],
+  'syntisampler.note': ['Play a tone at 440 Hz', 'note(440)'],
+  'syntisampler.trigger': ['Trigger the sample', 'trigger'],
+  'syntisampler.pattern_four': ['Four on the floor', 'pattern_four'],
+  'drumsampler.kit': ['Load the TR-808 kit', 'kit(tr-808)'],
+  'drumsampler.pattern_random': ['Roll a random drum pattern', 'pattern_random'],
+  'drumsampler.trigger': ['Trigger the drum pad', 'trigger'],
+  'instru.program': ['Load MIDI program 33', 'program(33)'],
+  'biblio.sync': ['Sync the library', 'sync'],
+  'biblio.search': ['Search the library for kick', 'search(kick)'],
+  'biblio.load': ['Load the selected asset', 'load'],
+  'voice.speak': ['Say: Welcome to the night', 'speak(Welcome to the night)'],
+  'voice.sing': ['Sing: silver rain', 'sing(silver rain)'],
+  'voice.song': ['Vocal song with the text: we rise', 'song(we rise)'],
+  'sound.trigger': ['Trigger a sound', 'trigger'],
+  'stem.separate': ['Prepare stem separation', 'separate'],
+  'spatial.setup': ['Load speaker setup 8.0', 'setup(8.0)'],
+  'spatial.mode': ['Room mode separation', 'mode(SEPARATION)'],
+  'eq.shift_gain': ['Take 2 dB off the highs', 'shift_gain(9-10, -2)'],
+  'eq.automate': ['Automate an EQ sweep', 'automate'],
+  'dsp.stage_on': ['Switch the dspMONK limiter on', 'stage_on(limiter)'],
+  'dsp.stage_set': ['Set the dspMONK limiter ceiling to -2 dB', 'stage_set(limiter.ceiling, -2)'],
+  'dsp.filter_set': ['Filter 1: high-pass at 30 Hz', 'filter_set(1, highpass, 30, 0)'],
+  'master.preset': ['Load the Techno Club mastering preset', 'preset(techno_club)'],
+  'master.eq_shift': ['masterMONK EQ: 1 dB more bass', 'eq_shift(1-5, 1)'],
+  'master.stage_on': ['Switch the bus compressor on', 'stage_on(comp)'],
+  'record.start': ['Start recording', 'start'],
+  'record.stop': ['Stop recording', 'stop'],
+  'ai.plan': ['Plan a suitable action', 'plan'],
+  'perfor.mode': ['Show the spectrogram', 'mode(SPECTROGRAM)'],
+  'perfor.reset': ['Reset the performance values', 'reset'],
+};
+
+function exampleFor(roleId: string, entry: string): readonly [task: string, command: string] {
+  const name = commandNameOf(entry);
+  return EXAMPLES[`${roleId}.${name}`] ?? [name === 'status' ? `Status of ${roleId}` : PLUGIN_MOA_TASKS[roleId] ?? name, entry];
+}
+
+/** Few-Shots: ein Beispiel je Katalog-Kommando in Katalogreihenfolge. */
 function fewShotsFor(roleId: string): PromptFewShot[] {
-  const task = PLUGIN_MOA_TASKS[roleId] ?? `Optimiere dieses Modul (${roleId})`;
-  return commandsFor(roleId)
-    .slice(0, MAX_FEW_SHOTS_PER_ROLE)
-    .map((entry, index) => {
-      const name = commandNameOf(entry);
-      return {
-        task: index === 0 ? task : `${task} – Kommando ${name}`,
-        answer: { pluginId: roleId, command: entry, prompt: `${name} für ${roleId}` },
-        note: `Beispiel aus PLUGIN_COMMAND_CATALOG (${roleId}: ${entry})`,
-      };
-    });
+  return commandsFor(roleId).slice(0, MAX_FEW_SHOTS_PER_ROLE).map((entry) => {
+    const [task, command] = exampleFor(roleId, entry);
+    return {
+      task,
+      answer: { pluginId: roleId, command, prompt: task },
+      note: `Beispiel aus PLUGIN_COMMAND_CATALOG (${roleId}: ${entry})`,
+    };
+  });
 }
 
 /** Negativ-Kommando der Eval-Fälle: bewusst NICHT im Katalog. */
@@ -225,6 +273,7 @@ function composeRoleSystemPrompt(roleId: string): string {
 export function roleCommandBlock(roleId: string): string {
   const catalog = PLUGIN_COMMAND_CATALOG[roleId] ?? 'status';
   const fallback = fallbackCommandFor(roleId);
+  const values = commandValueHint(roleId);
   const errorRule = fallback
     ? `Error handling: if a command is unavailable, choose '${fallback}' and report the error in the "prompt" field.`
     : 'Error handling: if a command is unavailable, report the error in the "prompt" field, do not repeat the command, and use nothing other than those allowed above.';
@@ -235,6 +284,7 @@ export function roleCommandBlock(roleId: string): string {
   return [
     '## Allowed commands (these only, syntax command(parameter))',
     `${roleId}: ${catalog}`,
+    ...(values ? [`Values: ${values}`] : []),
     '',
     '## Error rule',
     errorRule,
@@ -262,23 +312,14 @@ export const MOA_GLOBAL_SYSTEM_PROMPT = [
   '',
   '## Allowed commands (these only, syntax command(parameter))',
   Object.entries(PLUGIN_COMMAND_CATALOG).map(([id, cmds]) => `${id}: ${cmds}`).join('; '),
+  `Values: ${commandValueHint()}`,
   '',
   '## Response format',
   'Answer ONLY as a JSON array, without explanation and without markdown: [{"pluginId":"string","command":"string","prompt":"string"}]',
 ].join('\n');
 
 function plannerFewShots(): PromptFewShot[] {
-  return EVAL_PLUGIN_IDS.slice(0, 2).map((pluginId, index) => ({
-    task: index === 0
-      ? `${PLUGIN_MOA_TASKS[pluginId] ?? pluginId} (Rolle ${pluginId})`
-      : `${PLUGIN_MOA_TASKS[pluginId] ?? pluginId} – Kommando ${commandNameOf(commandsFor(pluginId)[0] ?? 'status')}`,
-    answer: {
-      pluginId,
-      command: commandsFor(pluginId)[0] ?? 'status',
-      prompt: PLUGIN_MOA_TASKS[pluginId] ?? pluginId,
-    },
-    note: `Rollen-Beispiel aus PLUGIN_COMMAND_CATALOG (${pluginId})`,
-  }));
+  return EVAL_PLUGIN_IDS.slice(0, 2).map((pluginId) => fewShotsFor(pluginId)[0]);
 }
 
 /** Removed generator roles; the current vis service only renders existing media. */

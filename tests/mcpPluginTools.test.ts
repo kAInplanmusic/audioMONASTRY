@@ -25,6 +25,12 @@ describe('P3-2: Plugin-MCP-Tools im mcpRuntime', () => {
     expect(tools.find((t) => t.name === 'mixer.gain')).toMatchObject({ category: 'plugin', permission: 'WRITE' });
   });
 
+  it('zerlegt Befehle mit zwei Parametern nicht in Phantom-Werkzeuge', () => {
+    const names = createRuntime([]).listTools().map((t) => t.name);
+    expect(names).toContain('eq.shift_gain');
+    expect(names.filter((name) => !/^[\w.-]+$/.test(name))).toEqual([]);
+  });
+
   it('registriert die expliziten P3-2-Aliase (mixer.set_channel, synth.play_note, …)', () => {
     const runtime = createRuntime([]);
     expect(runtime.hasTool('mixer.set_channel')).toBe(true);

@@ -25,6 +25,7 @@ import { AiProviderError, MCP_PERMISSION_LEVEL } from './types';
 import { isToolArgsFailure, validateToolArgs } from '../toolArgs';
 import { publicReason, UpstreamError, upstreamFailure } from '../upstreamErrors';
 import { PLUGIN_COMMAND_CATALOG } from '../../../utils/prompts';
+import { parseCatalogEntry } from '../dawExecutor';
 
 export interface McpToolSpec {
   name: string;
@@ -219,7 +220,7 @@ export function createDefaultMcpRuntime(deps: {
   // und an den Client-Pfad durchgereicht (keine Fake-Audio-Tools).
   // ---------------------------------------------------------------------------
   const catalogCommands = Object.entries(PLUGIN_COMMAND_CATALOG).flatMap(([pluginId, cmds]) =>
-    cmds.split(',').map((part) => ({ pluginId, action: part.trim().split('(')[0].trim() })).filter((c) => c.action),
+    parseCatalogEntry(cmds).map(({ name: action }) => ({ pluginId, action })),
   );
 
   for (const { pluginId, action } of catalogCommands) {

@@ -47,6 +47,7 @@ import {
 import { evaluationStore } from '../src/core/ai/orchestrator/evaluationStore';
 import { aiPersistence } from '../src/core/ai/orchestrator/aiPersistence';
 import { PLUGIN_COMMAND_CATALOG } from '../src/utils/prompts';
+import { parseCatalogEntry } from '../src/core/ai/dawExecutor';
 import { readOpenAiSse } from '../src/core/ai/LlmRouter';
 import {
   BRAIN_TTFT_WARM_LIMIT_MS,
@@ -64,10 +65,7 @@ interface CaseSpec {
 }
 
 function commandsOf(pluginId: string): string[] {
-  return String(PLUGIN_COMMAND_CATALOG[pluginId] ?? '')
-    .split(',')
-    .map((c) => c.trim().split('(')[0].trim())
-    .filter(Boolean);
+  return parseCatalogEntry(PLUGIN_COMMAND_CATALOG[pluginId] ?? '').map((command) => command.name);
 }
 
 function buildCases(): CaseSpec[] {
