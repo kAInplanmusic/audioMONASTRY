@@ -72,9 +72,10 @@ export function useMoaRun({
       const lines = executed.map((r) => {
         // P0-2/P0-8: geplante Plugin-Aktionen wirklich ins Audio-Routing geben.
         if (withRouting && plan.provider !== 'local-rules' && r.handled && r.pluginId) {
-          const cmd = String(r.step.command ?? '');
-          if (/an|ein|aktiv/i.test(cmd)) routeModuleState(r.pluginId, 'AUTO_AI');
-          if (/aus|stopp|deaktiv/i.test(cmd)) routeModuleState(r.pluginId, 'OFF');
+          // Nur der Befehlsname zählt: „an“/„aus“ stecken auch in channel(3) oder einem Sprechtext.
+          const action = String(r.step.command ?? '').split('(')[0].trim().toLowerCase();
+          if (action === 'activate') routeModuleState(r.pluginId, 'AUTO_AI');
+          if (action === 'deactivate') routeModuleState(r.pluginId, 'OFF');
         }
         return `${r.handled ? '✓' : '✗'} ${r.pluginId || r.step.pluginId}: ${r.step.command}${r.error ? ` (${r.error})` : ''}`;
       });

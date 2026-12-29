@@ -43,11 +43,11 @@ export function MoaAssistant({ pluginId, onActivity, autoMode = false, onFailure
       activity.current?.(true);
       const input = moaTaskForPlugin(pluginId);
       try {
-        const plan = await moaAgent.plan(`${pluginId}: ${input}`);
+        const plan = await moaAgent.plan(`${pluginId}: ${input}`, canonicalId);
         if (!current()) return;
-        const proposed: MoaStep[] = plan.steps.length ? plan.steps : [{ pluginId, command: input, prompt: input }];
+        // Leerer Plan (kaputtes JSON, leere Antwort) = nichts tun; die Aufgabe selbst ist kein Befehl.
         // A plugin's KI switch delegates only this plugin, never the whole rack.
-        const steps = proposed.filter(step => resolveCanonicalPluginId(step.pluginId) === canonicalId)
+        const steps: MoaStep[] = plan.steps.filter(step => resolveCanonicalPluginId(step.pluginId) === canonicalId)
           .map(step => ({ ...step, pluginId: canonicalId }));
         const { results, cancelled } = await webRTCManager.runDelegated(delegation, () => moaAgent.executePlanGated({ ...plan, steps }, actorId,
           step => current() && resolveCanonicalPluginId(step.pluginId) === canonicalId, { signal,

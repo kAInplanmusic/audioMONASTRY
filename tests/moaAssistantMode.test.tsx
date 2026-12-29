@@ -50,6 +50,12 @@ describe('existing plugin automation follows KI delegation', () => {
     expect(signal.aborted).toBe(true);
     expect(fixture.execute.mock.calls[0][2](step('eq'))).toBe(false);
   });
+  it('does nothing on an empty plan instead of running the task text as a command', async () => {
+    fixture.plan.mockResolvedValue({ provider: 'fixture', steps: [] });
+    render(<MoaAssistant pluginId="eq" autoMode />); await tick();
+    expect(fixture.plan).toHaveBeenCalledOnce();
+    expect(fixture.execute.mock.calls.flatMap(([executed]) => executed.steps)).toEqual([]);
+  });
   it('does not plan in manual mode or execute after the session identity changes', async () => {
     const view = render(<MoaAssistant pluginId="eq" autoMode={false} />); await tick();
     expect(fixture.plan).not.toHaveBeenCalled();
@@ -71,6 +77,8 @@ describe('Runde4 A: the three additional plugin scopes use only explicit delegat
     view.rerender(<MoaAssistant pluginId={pluginId} autoMode />); await tick();
     expect(fixture.plan).toHaveBeenCalledOnce();
     expect(fixture.plan.mock.calls[0][0]).toContain(pluginId + ':');
+    // Zweites Argument wählt den Rollenprompt; ohne es plante jedes Plugin mit dem allgemeinen Prompt.
+    expect(fixture.plan.mock.calls[0][1]).toBe(pluginId);
     expect(fixture.execute.mock.calls[0][0].steps).toEqual([step(pluginId)]);
     expect(fixture.execute.mock.calls[0][1]).toBe('session-holder');
     view.rerender(<MoaAssistant pluginId={pluginId} autoMode={false} />);
