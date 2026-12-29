@@ -200,6 +200,18 @@ describe('VISUAL-P1-001 · MJPEG-Client', () => {
     expect(onError).toHaveBeenCalledWith('Netz weg');
   });
 
+  it('schickt nach stop() kein schon begonnenes Bild mehr nach', async () => {
+    const { impl, calls } = fakeFetch([{ body: { viewers: 1 } }]);
+    const publisher = createFallbackPublisher({
+      getCanvas: () => fakeCanvas,
+      token: 'tok',
+      fetchImpl: impl,
+      encodeFrame: async () => { publisher.stop(); return blob(); },
+    });
+    expect((await publisher.tick()).sent).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
   it('startet und stoppt den Zyklus idempotent', () => {
     const { impl } = fakeFetch([]);
     const publisher = createFallbackPublisher({ getCanvas: () => null, token: 'tok', fetchImpl: impl });

@@ -178,8 +178,9 @@ test('Regie folgt der Musik, wirkt auf Vorschau und /visual-out, Handeingriff ha
     await dialog.getByRole('button', { name: 'SCHLIESSEN' }).click();
     await expect(dialog).toHaveCount(0);
     expect(await stats(page)).toBeNull();
+    await page.waitForTimeout(500); // eine schon laufende Anfrage darf noch enden
     const late: string[] = [];
-    page.on('request', (r) => { if (/\/api\/visual\/(director|pod|frame)/.test(r.url())) late.push(r.url()); });
+    page.on('request', (r) => { if (/\/api\/visual\/(director|pod|frame|status)/.test(r.url())) late.push(r.url()); });
     await page.waitForTimeout(3_000);
     expect(late).toEqual([]);
     expect(errors).toEqual([]);

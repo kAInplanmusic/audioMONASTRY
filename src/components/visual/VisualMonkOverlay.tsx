@@ -140,6 +140,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
    * Zuschauerzahl) - ohne Zuschauer wird kein Frame enkodiert.
    */
   const fallbackPublisherRef = useRef<ReturnType<typeof createFallbackPublisher> | null>(null);
+  // Fenster zu = Visuals aus: ohne dies fragte der Publisher den Server bis zum Neuladen weiter nach Zuschauern.
+  useEffect(() => () => { fallbackPublisherRef.current?.stop(); fallbackPublisherRef.current = null; }, []);
 
   // VISUAL-P1-005/P1-008: Renderer-Umschalter. Canvas2D bleibt die Referenz,
   // WebGL das Upgrade. Seit VISUAL-P1-008 zeichnet auch der GL-Pfad Show-Szenen
