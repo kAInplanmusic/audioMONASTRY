@@ -74,7 +74,7 @@ describe('RC1-003 · Kill-Switch', () => {
       for (const path of [
         '/api/ai/generate',
         '/api/ai/fleet/wake',
-        '/api/ai/agent/runs',
+        '/api/ai/mode',
         '/api/voice/tts',
         '/api/sound/generate',
         '/api/separate-stems',

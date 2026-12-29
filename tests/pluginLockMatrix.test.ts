@@ -1,3 +1,4 @@
+import { hasAiMode } from '../src/core/session/pluginDelegation';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { io, type Socket } from 'socket.io-client';
@@ -109,7 +110,8 @@ describe.each([...CANONICAL_PLUGIN_IDS, ...ALIASES])('Sperre %s', (id) => {
 
   it('Delegation: nur kanonische Quelle, nur eigene gültige Generation, Übernahme widerruft', async () => {
     const granted = await delegation(a, { action: 'start', pluginId: id });
-    if (!canonical || id === 'mixer') {
+    // mixerMONK, eqMONK und dspMONK haben keinen KI-Modus (Betreiber 2026-12-29).
+    if (!canonical || !hasAiMode(id)) {
       expect(granted.ok).toBe(false);
       expect(await runtime.resolveLockOwner(id)).toBe('human-a');
       return;

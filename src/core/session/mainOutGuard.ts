@@ -120,6 +120,10 @@ export function canSetModuleState(
       reason: `Modul ist von ${lockOwner} gehalten - nur der Halter darf den Zustand aendern`,
     };
   }
+  // Betreiber 2026-12-29: schalten, starten und stoppen darf nur, wer das Plugin hält (mixer: Main-Out-Prüfung oben).
+  if (!isMainOutPlugin(id) && !lockOwner) {
+    return { allowed: false, reason: 'Plugin zuerst übernehmen - nur der Halter darf es schalten' };
+  }
   return { allowed: true };
 }
 

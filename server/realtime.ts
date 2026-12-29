@@ -38,6 +38,8 @@ import {
   MIXER_NEVER_CLOSES,
   validateMainOutPayload,
 } from '../src/core/session/mainOutGuard';
+import { getAiOperatingMode, onAiOperatingModeChange } from '../src/core/ai/aiGate';
+import { VISUALS_SWITCH_KEY } from '../src/core/visual/visualsSwitch';
 import { assignSessionSlots } from '../src/core/session/sessionSlots';
 import {
   PluginLockSocketSchema,
@@ -178,6 +180,8 @@ export interface RealtimeDeps {
    * Optional; Fehler stören den Socket-Pfad nie.
    */
   onPluginActivity?: (pluginId: string) => void;
+  /** Der Mixer-Halter hat den Visuals-Schalter bewegt (Stand steht im Studio-Speicher). */
+  onVisualsSwitch?: () => void;
   /**
    * AUDIT-2026-12-02 (Kill-Switch-Sockellücke): Ist der Wartungsschalter aktiv,
    * nimmt der Handshake keine NEUEN Socket-Verbindungen mehr an
@@ -243,6 +247,15 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     verifyStudioSession,
   } = deps;
   const log = deps.log ?? ((message: string) => console.log(message));
+  /** Flotte, KI-Betriebsart und Visuals schaltet nur der Mixer-Halter (Betreiber 2026-12-29). */
+  const mayControlFleet = (data: any): boolean => {
+    const userId = String(data?.sessionUserId ?? '');
+    return Boolean(userId) && sessionRuntime.session.lockOwner('mixer') === userId;
+  };
+  const onVisualsSwitch = (): void => {
+    try { deps.onVisualsSwitch?.(); } catch (e) { warn('[visuals] Schalter:', (e as Error).message); }
+  };
+  const aiSwitchState = () => ({ mode: getAiOperatingMode() });
   /** R17: one takeover coordinator per session room, shared by all its sockets. */
   const takeoverCoordinators = new Map<string, PluginTakeoverCoordinator>();
   // Nummer/Farbe je Nutzer (sessionSlots.ts), gilt für alle Verbindungen dieser Session.
@@ -707,6 +720,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           return;
         }
         // K-2: Aktive Locks an den neuen Teilnehmer synchronisieren (Legacy-Format).
+        socket.emit('ai-switch', aiSwitchState());
         socket.emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
         socket.emit('plugin-locks-sync', {
           roomId: SESSION_ROOM_ID,
@@ -1056,6 +1070,8 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         // P1-007: mit geteiltem Store den Halter FRISCH lesen - der lokale
         // Spiegel kann bis zu einen Sweep alt sein, und dann duerfte ein
         // entthronter Halter hier noch schreiben.
+        // Halter im Moment des Eintreffens: ein direkt folgendes `plugin-unlock` darf das eigene „Aus“ nicht überholen.
+        const heldOnArrival = sessionRuntime.session.lockOwner(pluginId) === senderUserId;
         const delegation = sessionRuntime.delegations.get(pluginId);
         const delegated = sessionRuntime.delegations.valid({ pluginId, generationId: data?.delegationGeneration }, senderUserId, pluginId);
         if (((delegation || data?.delegationGeneration) && !delegated) || (state === 'AUTO_AI' && pluginId !== 'mixer' && !delegated)) {
@@ -1069,9 +1085,12 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'locked by other' });
           return;
         }
-        // ROLLENSYSTEM ENTFERNT: keine Rollen-Prüfung für PRO/OFF/AUTO_AI mehr.
-        // Jeder Session-User darf Plugins schalten; Locks + Main-Out-Schutz
-        // (unten) regeln die Exklusivität.
+        // Betreiber 2026-12-29: schalten, starten und stoppen darf nur der Halter (oder seine gültige KI-Delegation).
+        if (lockOwner !== senderUserId && !heldOnArrival && !delegated && pluginId !== MIXER_NEVER_CLOSES) {
+          addServerAudit(senderUserId, senderRole, 'PLUGIN_STATE', false, pluginId);
+          socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'not held' });
+          return;
+        }
         // P0-1: Main-Out-Schutz – mixer/master-Zustand ändert nur der MixerMONK
         // (Main-Out-Owner). Andere User dürfen den Main-Out nicht schalten,
         // auch nicht auf OFF (OFF würde das Main-Signal abwürgen).
@@ -1208,6 +1227,10 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (!canMutateSessionSocket(socket.data)) return;
         const key = String((data as { key?: unknown })?.key ?? '');
         const value = (data as { value?: unknown })?.value;
+        if (key === VISUALS_SWITCH_KEY && !mayControlFleet(socket.data)) {
+          socket.emit('store-rejected', { key, reason: 'mixer-holder-only' });
+          return;
+        }
         const result = sessionRuntime.session.storeSet(key, typeof value === 'string' ? value : '', String(socket.data?.sessionUserId ?? ''));
         if ('reason' in result) {
           socket.emit('store-rejected', { key, reason: result.reason });
@@ -1215,15 +1238,18 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         }
         sessionRuntime.persist();
         socket.to(editorsRoom(roomId)).emit('store-update', { key, value });
+        if (key === VISUALS_SWITCH_KEY) onVisualsSwitch();
       });
       socket.on('store-remove', (data: unknown) => {
         markSocketActivity();
         const roomId = socket.data?.sessionRoom;
         if (!canMutateSessionSocket(socket.data)) return;
         const key = String((data as { key?: unknown })?.key ?? '');
+        if (key === VISUALS_SWITCH_KEY && !mayControlFleet(socket.data)) return;
         if (!sessionRuntime.session.storeRemove(key)) return;
         sessionRuntime.persist();
         socket.to(editorsRoom(roomId)).emit('store-update', { key, value: null });
+        if (key === VISUALS_SWITCH_KEY) onVisualsSwitch();
       });
 
       // Beständige Plugins (Betreiber 2026-10-06): der Halter speichert den Stand
@@ -1516,7 +1542,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         // Abgerissene Verbindung (WLAN-Aussetzer, App-Wechsel am iPhone): kurz warten, sonst verliert der DJ den
         // Mixer mitten im Set. Wer selbst geht (Abmelden, Tab bewusst getrennt), gibt sofort frei.
         const lost = !/namespace disconnect/.test(String(reason)) && !isListenerMode(normalizeSessionMode(socket.data?.sessionMode))
-          && reconnectGraceMs > 0 && sessionRuntime.session.userHoldsAnyLock(userId);
+          && reconnectGraceMs > 0 && (sessionRuntime.session.userHoldsAnyLock(userId) || sessionRuntime.delegations.heldBy(userId));
         if (lost) {
           socket.to(`session:${roomId}`).emit('peer-left', { roomId, socketId: socket.id, userId });
           broadcastSessionMembers(`session:${roomId}`);
@@ -1874,10 +1900,12 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     io.to(room).emit('session-state', { ...snapshot });
     sessionRuntime.persist();
   };
+  // Jeder sieht denselben KI-Schalter, auch wenn ihn der Serverstart oder der Betrieb bewegt.
+  const offAiSwitch = onAiOperatingModeChange(() => { io.to(editorsRoom('studio-session')).emit('ai-switch', aiSwitchState()); });
   sessionRuntime.delegations.onChange = broadcastDelegations;
   const delegationSweep = setInterval(() => { sessionRuntime.delegations.all(); }, 1000);
   delegationSweep.unref?.();
-  io.on('close', () => { clearInterval(delegationSweep); sessionRuntime.delegations.onChange = () => {}; });
+  io.on('close', () => { offAiSwitch(); clearInterval(delegationSweep); sessionRuntime.delegations.onChange = () => {}; });
   return {
     getSfuHealth: () => ({ ...sfuHealth }),
     io,

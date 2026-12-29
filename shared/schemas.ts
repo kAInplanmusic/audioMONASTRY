@@ -118,9 +118,9 @@ export const AiExecutorSchema = z.object({
  * INFRA-FEAT-001/002: Betriebsmodus der AI-Flotte (der Schalter mit echter
  * Wirkung). `off` stoppt jeden RunPod-Aufruf, `on-no-visuals` lässt die
  * immer-Rollen laufen und sperrt die Visual-Rollen, `on-with-visuals` erlaubt
- * Visuals bei Abruf.
+ * Visuals bei Abruf, `pseudo-gpu` („KI aus“) ist der lokale Ersatz ohne Vast.
  */
-export const AiOperatingModeSchema = z.enum(['off', 'on-no-visuals', 'on-with-visuals']);
+export const AiOperatingModeSchema = z.enum(['off', 'on-no-visuals', 'on-with-visuals', 'pseudo-gpu']);
 
 export const AiModeRequestSchema = z.object({
   mode: AiOperatingModeSchema,

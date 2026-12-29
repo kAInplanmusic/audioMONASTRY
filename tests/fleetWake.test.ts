@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { setVisualsSource } from '../src/core/ai/aiGate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetFleetWakeState, fleetStatus, sessionWakeRoles, sleepFleet, wakeFleet } from '../src/core/ai/orchestrator/fleetWake';
 import { __resetAiGate, setAiOperatingMode } from '../src/core/ai/aiGate';
@@ -47,8 +48,8 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     expect(calls).toHaveLength(existingRoles.length);
     expect(calls.every(call => call.method === 'GET' && call.url.endsWith('/ready'))).toBe(true);
   });
-  it('studio startup uses all eight selected physical roles, including the existing-media vis service', async () => {
-    configureFleet();
+  it('studio startup uses all eight selected physical roles, including the existing-media vis service while Visuals are on', async () => {
+    configureFleet(); setVisualsSource(() => true);
     const report = await onSessionStartPods();
     expect(report.blocked).toBeNull();
     expect(report.pods.map(pod => pod.pod)).toEqual([...POD_ROLE_IDS]);
@@ -100,7 +101,7 @@ describe('native Vast fleet replaces retired serverless workersMin/warmup contro
     expect(calls).toEqual([]);
   });
   it('an unavailable role sets a wake signal for the lifecycle worker and fails cleanly after the ready timeout', async () => {
-    configureFleet(); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '2500'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
+    configureFleet(); setVisualsSource(() => true); vi.stubEnv('AI_POD_READY_TIMEOUT_MS', '2500'); vi.stubEnv('AI_POD_READY_POLL_MS', '10');
     readyUp = false;
     const pending = onSessionStartPods();
     await vi.waitFor(() => {

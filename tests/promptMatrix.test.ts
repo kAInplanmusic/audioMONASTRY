@@ -30,7 +30,8 @@ describe('GAP-5: Prompt-/Trainings-Matrix je Plugin', () => {
     for (const id of ALL_PLUGINS) {
       expect(PLUGIN_COMMAND_CATALOG[id], `catalog:${id}`).toBeTruthy();
       expect(PLUGIN_MOA_SYSTEM_PROMPTS[id], `prompt:${id}`).toBeTruthy();
-      expect(PLUGIN_MOA_TASKS[id], `task:${id}`).toBeTruthy();
+      // eqMONK und dspMONK haben keinen KI-Modus, also keine Automatik-Aufgabe.
+      expect(Boolean(PLUGIN_MOA_TASKS[id]), `task:${id}`).toBe(!['eq', 'dsp'].includes(id));
     }
   });
 

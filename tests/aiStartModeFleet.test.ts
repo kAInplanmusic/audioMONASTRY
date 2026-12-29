@@ -4,6 +4,7 @@
  * Tiering-Regel. Kein echter Vast-Aufruf: `fetch` ist gemockt und muss in den
  * Simulations-/Sperrpfaden unberührt bleiben.
  */
+import { setVisualsSource } from '../src/core/ai/aiGate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetAiGate, getAiOperatingMode, setAiOperatingMode } from '../src/core/ai/aiGate';
 import {
@@ -77,10 +78,11 @@ describe('0.4 CPU-Fallback (pseudo-gpu) ist degraded und nie ein GPU-Erfolg', ()
   });
 
   it('schlägt fehl, wenn pseudo-gpu "ready" liefert (Session-Start, Job, Wake)', async () => {
+    // Ohne Visuals-Schalter gehört der vis-Pod nicht zum Session-Start.
     setAiOperatingMode('pseudo-gpu', { source: 'test' });
     const report = await onSessionStartPods();
     expect(report.blocked).toBe('simulation');
-    expect(report.pods.length).toBe(POD_ROLE_IDS.length);
+    expect(report.pods.length).toBe(POD_ROLE_IDS.length - 1);
     expect(report.pods.every((p) => p.state !== 'ready')).toBe(true);
     await expect(ensurePodForJob('brain', 'llm')).rejects.toBeInstanceOf(PodWakeBlockedError);
     const wake = await wakeFleet({ purpose: 'session' });
@@ -117,18 +119,18 @@ describe('S2-U Startmodi', () => {
     expect((fleetStatus() as any).startMode.startMode).toBe('ai-simulation');
   });
 
-  it('"AI on" ohne Guthabenbericht des Lifecycle-Workers bleibt aus (fail-closed, kein Vast-Aufruf)', async () => {
+  it('"AI on" ohne Guthabenbericht des Lifecycle-Workers bleibt beim lokalen Ersatz (fail-closed, kein Vast-Aufruf)', async () => {
     const status = await applyAiStartMode('ai-on');
     expect(status.health).toBe('blocked');
     expect(status.message).toMatch(/kein Guthabenbericht des Lifecycle-Workers/);
-    expect(getAiOperatingMode()).toBe('off');
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('veralteter Worker-Bericht sperrt; ein frischer Bericht hebt die eigene Startsperre einmal auf', async () => {
     await noteWorkerCredit(50, Date.now() - 11 * 60 * 1000);
     expect((await applyAiStartMode('ai-on')).message).toMatch(/veraltet/);
-    expect(getAiOperatingMode()).toBe('off');
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
     expect(await noteWorkerCredit(Number.NaN)).toBe(false);
     expect(await noteWorkerCredit(50)).toBe(true);
     expect(aiStartModeStatus().aiOnVerified).toBe(true);
@@ -136,15 +138,15 @@ describe('S2-U Startmodi', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('ein Worker-Bericht hebt ein manuelles Aus nie auf', async () => {
+  it.each(['off', 'pseudo-gpu'] as const)('ein Worker-Bericht hebt ein manuelles %s nie auf', async (mode) => {
     await applyAiStartMode('ai-on');
-    await verifyAiOnSwitch('off'); // POST /api/ai/mode {mode:'off'}
-    setAiOperatingMode('off', { source: 'api' });
+    await verifyAiOnSwitch(mode); // POST /api/ai/mode
+    setAiOperatingMode(mode, { source: 'api' });
     await noteWorkerCredit(50);
-    expect(getAiOperatingMode()).toBe('off');
+    expect(getAiOperatingMode()).toBe(mode);
   });
 
-  it('"AI on" mit zu wenig, unlesbarem oder nicht prüfbarem Guthaben bleibt aus', async () => {
+  it('"AI on" mit zu wenig, unlesbarem oder nicht prüfbarem Guthaben bleibt beim lokalen Ersatz', async () => {
     const low = await applyAiStartMode('ai-on', { minCreditUsd: 10, checkAccount: async () => ({ creditUsd: 3 }) });
     expect(low.health).toBe('blocked');
     expect(low.message).toMatch(/unter Mindestguthaben/);
@@ -153,7 +155,7 @@ describe('S2-U Startmodi', () => {
     const err = await applyAiStartMode('ai-on', { checkAccount: async () => { throw new Error('HTTP 401'); } });
     expect(err.health).toBe('blocked');
     expect(err.message).toMatch(/HTTP 401/);
-    expect(getAiOperatingMode()).toBe('off');
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
     expect(aiStartModeStatus().health).toBe('blocked');
   });
 
@@ -229,6 +231,7 @@ describe('3.4 vis blockiert den gemeinsamen Start nie (Tier 2)', () => {
 
   it('vis ohne Preis und ohne URL: übrige Rollen starten, nur vis ist gesperrt', async () => {
     setAiOperatingMode('on-no-visuals', { source: 'test' });
+    setVisualsSource(() => true);
     priceAll(['vis']);
     delete process.env.VAST_POD_URL_VIS;
     const report = await onSessionStartPods();
@@ -241,6 +244,7 @@ describe('3.4 vis blockiert den gemeinsamen Start nie (Tier 2)', () => {
 
   it('ein hängender vis-Pod wird nicht abgewartet', async () => {
     setAiOperatingMode('on-no-visuals', { source: 'test' });
+    setVisualsSource(() => true);
     priceAll();
     fetchMock.mockImplementation(async (url: string) => (String(url).includes('vispod1')
       ? new Promise<Response>(() => {})

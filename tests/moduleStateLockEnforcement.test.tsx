@@ -67,7 +67,6 @@ vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: wrtc }));
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: { setIdleSilence: vi.fn(), readMeterValues: () => null } }));
 vi.mock('../src/core/pluginAudioRouter', () => ({ routeModuleState: vi.fn() }));
 vi.mock('../src/core/ai/aiMode', () => ({ setAiModeFromModuleState: vi.fn() }));
-vi.mock('../src/core/ai/aiGate', () => ({ setAiOperatingModeForModuleState: vi.fn() }));
 
 import { ModuleStateProvider, useModuleState } from '../src/context/ModuleStateContext';
 
@@ -158,27 +157,27 @@ describe('DA-2026-09-29-044: Lock am zentralen Setter (Verdrahtung)', () => {
     expect(wrtc.sent).toHaveLength(1);
   });
 
-  it('ohne Lock bleibt das Modul frei', () => {
+  it('ohne Lock oder mit einem Lock ohne Halter ändert niemand etwas', () => {
     mount();
     setze('eq', 'PRO');
-    expect(zustand('eq')).toBe('PRO');
-  });
-
-  it('ein Lock ohne Halter (Geister-Lock) sperrt niemanden aus', () => {
-    mount();
+    expect(zustand('eq')).toBeUndefined();
     broadcast('lock', { pluginId: 'dsp', lockedBy: '' });
     setze('dsp', 'PRO');
-    expect(zustand('dsp')).toBe('PRO');
+    expect(zustand('dsp')).toBeUndefined();
+    expect(wrtc.sent).toHaveLength(0);
   });
 
-  it('nach dem Unlock darf der vorher blockierte Nutzer wieder schreiben', () => {
+  it('nach dem Unlock schreibt der vorher blockierte Nutzer erst mit eigenem Lock', () => {
     mount();
     broadcast('lock', { pluginId: 'eq', lockedBy: 'user-a' });
     setze('eq', 'PRO');
     expect(zustand('eq'), 'gesperrt: keine Aenderung').toBeUndefined();
     broadcast('unlock', { pluginId: 'eq' });
     setze('eq', 'PRO');
-    expect(zustand('eq'), 'entsperrt: Aenderung greift').toBe('PRO');
+    expect(zustand('eq'), 'frei, aber nicht übernommen').toBeUndefined();
+    broadcast('lock', { pluginId: 'eq', lockedBy: 'user-me' });
+    setze('eq', 'PRO');
+    expect(zustand('eq'), 'übernommen: Aenderung greift').toBe('PRO');
   });
 
   it('der Ersatz-Sync (Locks-Snapshot) setzt den Schatten ebenfalls', () => {

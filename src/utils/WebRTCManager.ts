@@ -1,5 +1,6 @@
 import type { DeskNowTitle, HandoffEntry, HandoffState } from '../core/session/djHandoff';
 import { setAudioSession } from '../core/platform/audioSession';
+import { applyServerAiMode } from '../core/ai/aiMode';
 import { openBrowserWebSocket } from '../core/transport/browserWebSocket';
 import type { PrivateMonitorSignal } from '../core/audio/monitor/privateMonitorTransport';
 import type { PluginDelegation } from '../core/session/pluginDelegation';
@@ -623,6 +624,7 @@ class WebRTCManager {
     // Clock-Sync: Antwort des Servers an die Horcher weitergeben (siehe sendClockPing).
     this.socket.on('clock-pong', (data: any) => this.clockPongListeners.forEach((l) => l(data)));
     this.socket.on('monitor-signal', (signal: PrivateMonitorSignal) => { this.monitorSignalListeners.forEach(listener => listener(signal)); });
+    this.socket.on('ai-switch', (data: unknown) => applyServerAiMode(data));
     this.socket.on('plugin-lock', (data: any) => this.pluginLockListeners.forEach((l) => l(data)));
     // Ein zweites Gerät will diese Main-Ausgangsadresse: Lebenszeichen, sonst gibt der Server sie frei.
     this.socket.on('output-probe', (ack?: () => void) => { ack?.(); });

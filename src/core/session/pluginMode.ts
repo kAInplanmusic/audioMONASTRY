@@ -14,6 +14,8 @@
  * KI gibt den menschlichen Lock nach serverattestierter Delegation frei; ein neuer Halter widerruft die Generation.
  */
 
+import { hasAiMode } from './pluginDelegation';
+
 export type PluginMode = 'OFF' | 'ON' | 'AI';
 export const PLUGIN_MODE_LABELS: Record<PluginMode, string> = { OFF: 'Aus', ON: 'An', AI: 'KI' };
 
@@ -49,7 +51,7 @@ export function nextModeStep(id: string, mode: PluginMode, owner: string | null,
   if (owner && owner !== me) return { kind: 'denied', reason: `Belegt von ${owner}. Übernehmen kann nur der DJ per Anfrage.` };
   if (!owner) return { kind: 'acquire' };
   if (mode === 'OFF') return { kind: 'activate' };
-  if (mode === 'ON') return { kind: 'automate' };
+  if (mode === 'ON' && hasAiMode(id)) return { kind: 'automate' };
   return { kind: 'release' };
 }
 
@@ -59,10 +61,12 @@ export function pluginPanelOpen(id: string, mode: PluginMode, owner: string | nu
   return mode !== 'OFF' && owner === me;
 }
 
+const onChoice = (id: string): string => (hasAiMode(id) ? 'An oder KI' : 'An');
+
 /** Text für Nutzer, die das Plugin nicht bedienen (eingeklappte Zeile). */
 export function pluginSummary(id: string, mode: PluginMode, owner: string | null, me: string, ownerName = owner ?? ''): string {
   if (id === MIXER_ID) return owner === me ? '' : owner ? `Gehalten von ${ownerName}. Nur der Halter bedient den Mixer und startet Ton auf Main.` : 'Wird gerade vergeben.';
-  if (!owner) return mode !== 'OFF' ? 'Läuft ohne Halter. Betriebsmodus wählen, um es zu übernehmen.' : 'Frei. An oder KI wählen, um es zu aktivieren.';
+  if (!owner) return mode !== 'OFF' ? 'Läuft ohne Halter. Betriebsmodus wählen, um es zu übernehmen.' : `Frei. ${onChoice(id)} wählen, um es zu aktivieren.`;
   if (owner !== me) return `Gehalten von ${ownerName} · ${mode}.`;
-  return mode === 'OFF' ? 'Aus (Bypass). An oder KI wählen, um es zu aktivieren.' : '';
+  return mode === 'OFF' ? `Aus (Bypass). ${onChoice(id)} wählen, um es zu aktivieren.` : '';
 }

@@ -11,6 +11,7 @@ import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDra
 import { UndoRedoControls } from './UndoRedoControls';
 import { beginPluginGesture, endPluginGesture } from '../utils/pluginSettings';
 import { CaptureAutomationControls } from './CaptureAutomationControls';
+import { hasAiMode } from '../core/session/pluginDelegation';
 
 const VIEW_KEY = 'audiomonastry_view';
 function readFolded(): string[] {
@@ -84,7 +85,7 @@ function usePluginPlaying(id: string, enabled: boolean): boolean {
   return playing;
 }
 
-const MODES: PluginMode[] = ['OFF', 'ON', 'AI'];
+const MODES: readonly PluginMode[] = ['OFF', 'ON', 'AI'];
 
 /**
  * RackRow – ein Plugin-Streifen nach docs/UI_SPEC.md und dem Entwurf
@@ -195,7 +196,7 @@ export const RackRow = React.memo(function RackRow({
             <em style={{ color: 'var(--c)' }}>{name.replace(/MONK$/, '')}</em>MONK
           </h2>
           <div className="am-chips3" role="group" aria-label={`${name} Betriebsmodus`}>
-            {MODES.map((m) => (
+            {MODES.filter((m) => m !== 'AI' || id === 'mixer' || hasAiMode(id)).map((m) => (
               <button type="button" key={m} aria-pressed={m === mode}
                 aria-label={`${name} ${m === 'AI' ? 'KI-gesteuert' : PLUGIN_MODE_LABELS[m]}`}
                 disabled={locked || !onModeChange}

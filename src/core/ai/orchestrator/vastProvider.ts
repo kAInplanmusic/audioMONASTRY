@@ -4,7 +4,7 @@
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { GPU_ROLES, TASKS_WITHOUT_POD_HANDLER, LONG_RUNNING_TASKS, type GpuRoleDefinition } from './endpointRegistry';
-import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback } from '../aiGate';
+import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback, onAiOperatingModeChange } from '../aiGate';
 import { getModelDefinition } from './modelRegistry';
 import { AiProviderError, isCallerFault, type AiProviderId, type AiTask, type IAiProvider } from './types';
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
@@ -140,8 +140,27 @@ export class VastProvider implements IAiProvider {
   }
 
   private async execute(task: AiTask, model: string, input: unknown,
-                        signal: AbortSignal | undefined, forceAsync: boolean): Promise<unknown> {
+                        callerSignal: AbortSignal | undefined, forceAsync: boolean): Promise<unknown> {
     this.assertConfigured(task, model, input);
+    // „KI aus“ bricht auch laufende und wartende bezahlte Aufträge ab (Betreiber 2026-12-29).
+    const switchedOff = new AbortController();
+    const target = podRoleFor(this.roleId, task, model, input);
+    const stopWatching = onAiOperatingModeChange(() => {
+      try { this.assertSwitchedOn(target); } catch (error) { switchedOff.abort(error); }
+    });
+    try {
+      return await this.executeOn(task, model, input, callerSignal, switchedOff.signal, forceAsync);
+    } catch (error) {
+      if (switchedOff.signal.aborted && !callerSignal?.aborted) throw switchedOff.signal.reason;
+      throw error;
+    } finally {
+      stopWatching();
+    }
+  }
+
+  private async executeOn(task: AiTask, model: string, input: unknown, callerSignal: AbortSignal | undefined,
+                          switchSignal: AbortSignal, forceAsync: boolean): Promise<unknown> {
+    const signal = callerSignal ? AbortSignal.any([callerSignal, switchSignal]) : switchSignal;
     // Vor dem Wecken abweisen: sonst startet ein bezahlter Pod für einen sicheren Fehlschlag.
     if (task !== 'warmup' && !getModelDefinition(model)) {
       throw new AiProviderError(this.id, 'INVALID_MODEL', `Modell ${model} gehört nicht zur Flotte`, false);
@@ -286,6 +305,9 @@ export class VastProvider implements IAiProvider {
 
   /** KI-Schalter und Rollenschalter: darf jetzt ein Auftrag an diesen Pod gehen? */
   private assertSwitchedOn(pod: PodRoleId | null): void {
+    if (isPseudoGpuFallback()) {
+      throw new AiProviderError(this.id, 'AI_DISABLED', 'KI ist ausgeschaltet, es läuft der lokale Ersatz.', false);
+    }
     try { assertRoleAllowed(this.roleId, 'vast'); } catch (error) {
       if (error instanceof AiGateError) throw new AiProviderError(this.id, error.code, error.message, false);
       throw error;

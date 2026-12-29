@@ -25,6 +25,9 @@ import { BackendMainProcessorControls } from './components/BackendMainProcessorC
 import { isMainProcessor } from './core/audio/backendMainProcessorSettings';
 import { RackRow } from './components/RackRow';
 import { headerIconStatus } from './components/HeaderPluginIcon';
+import { hasAiMode } from './core/session/pluginDelegation';
+import { VISUALS_SWITCH_KEY as VISUALS_KEY } from './core/visual/visualsSwitch';
+import { AiSwitch } from './components/AiSwitch';
 import { nextModeStep, pluginModeOf, pluginOwnerOf, pluginPanelOpen, pluginSummary, type PluginMode } from './core/session/pluginMode';
 import { isPluginSynced, isSyncPlugin, pluginSyncVersion, setPluginSync, subscribePluginSync } from './core/session/pluginSync';
 import { TECHNO_PRESETS } from './presets';
@@ -45,7 +48,7 @@ import { SettingsDialog } from './components/SettingsDialog';
 import { OutputsPanel } from './components/OutputsPanel';
 import { Gauge } from 'lucide-react';
 import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstallHint, setNativeViewport } from './hooks/useDeviceLayout';
-import { flushPluginSettings, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
+import { flushPluginSettings, isPluginSettingsHolder, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
 import { subscribePluginSettings } from './utils/pluginSettingsEvents';
 import { parseSharedClock, SHARED_CLOCK_SECTION } from './core/audio/live/sharedTransportClock';
 import { mainClickAlign, resolveMainListenPath } from './core/audio/live/followClickAlign';
@@ -72,9 +75,6 @@ import { storageGetJson, storageSetJson } from './utils/storage';
 import { MetronomeControl } from './components/am/MetronomeControl';
 import { useShortcuts, ShortcutOverlay, ShortcutNotice } from './hooks/useShortcuts';
 import { useControlMappings } from './hooks/useMappingApply';
-
-/** Main-Visual an/aus – gilt für die ganze Session (Studio-Speicher am Server). */
-const VISUALS_KEY = 'am.visuals.on';
 
 // Rack-Reihenfolge (ARCH-PLUGIN-001, 16 echte MONKs):
 //   DJ:        mixer(1) · drop(2) · song(3) · effect(4)
@@ -297,7 +297,7 @@ function AppComponent() {
   }, [pluginLocks, moduleStates, requestLock, releaseLock, setModuleState, modeClaims, modeIntents]);
   const cycleMode = useCallback((id: string) => {
     const mode = pluginModeOf(id, moduleStates[id], pluginLocks[id]);
-    void selectMode(id, mode === 'OFF' ? 'ON' : mode === 'ON' ? 'AI' : 'OFF');
+    void selectMode(id, mode === 'OFF' ? 'ON' : mode === 'ON' && hasAiMode(id) ? 'AI' : 'OFF');
   }, [moduleStates, pluginLocks, selectMode]);
 
   // UI2-P0-003: SYNC-Zustand (Standard an) fuer spielende Plugins.
@@ -549,7 +549,8 @@ function AppComponent() {
       setBpm(snap.bpm);
     }
     Object.entries(snap.moduleStates ?? {}).forEach(([id, s]) => {
-      if (s === 'OFF' || s === 'AUTO_AI' || s === 'PRO') setModuleState(id, s);
+      // Nur selbst gehaltene Plugins; KI braucht eine eigene Freigabe und kommt nie aus einem Snapshot.
+      if ((s === 'OFF' || s === 'PRO') && isPluginSettingsHolder(id)) setModuleState(id, s);
     });
   }, [setModuleState]);
 
@@ -873,6 +874,7 @@ function AppComponent() {
                       <span key={p.userId}><i aria-hidden="true" style={{ ['--u' as string]: p.color }} />{p.name}{p.me ? ' (du)' : ''}</span>
                     ))}
                   </div>
+                  <AiSwitch mainHolder={mainHolder} onNotice={setModeNotice} />
                   <a className="am-mi" href="/logout">Name ändern oder abmelden</a>
                   <div className="am-mi am-mi-row"><OutputsPanel /> <span>Ausgänge (Main Audio, Main Visual, Nutzer)</span></div>
                   <div className="am-mi am-mi-row"><Scratchpad /> <span>Projekt-Clipboard</span></div>
@@ -1024,7 +1026,7 @@ function AppComponent() {
                 // Eintrag zum Modul, wird es aktiviert (ON). Nur der Halter darf das.
                 if (!ownedByMe || id === 'mixer') return;
                 if (entry.id === id && (entry.state === 'ON' || entry.state === 'PRO' || entry.state === 'AUTO_AI' || entry.state === 'AI')) {
-                  setModuleState(id, entry.state === 'AUTO_AI' || entry.state === 'AI' ? 'AUTO_AI' : 'PRO');
+                  setModuleState(id, (entry.state === 'AUTO_AI' || entry.state === 'AI') && hasAiMode(id) ? 'AUTO_AI' : 'PRO');
                 }
               }}
             >

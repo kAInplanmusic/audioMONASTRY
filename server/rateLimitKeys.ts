@@ -1,7 +1,7 @@
 /**
  * audioMONASTRY · Rate-Limit-Identität (F5-Fix)
  * =============================================
- * Warum: `apiLimiter`/`agentLimiter`/`uploadChunkLimiter`/`expensiveLimiter`
+ * Warum: `apiLimiter`/`uploadChunkLimiter`/`expensiveLimiter`
  * nahmen bisher den **Studio-Token selbst** als Schlüssel
  * (`studioKeyGenerator = studioTokenFromRequest(req) || ip`). Der Master-Token
  * ist aber bei allen Beteiligten DERSELBE: die vier Browser-Nutzer einer

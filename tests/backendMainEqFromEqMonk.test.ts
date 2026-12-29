@@ -57,18 +57,16 @@ describe('Backend-Main EQ is fed by eqMONK session settings', () => {
     expect(run()).toEqual(expected);
   });
 
-  it('accepts a delegated write while the generation is valid and rejects it after revoke', async () => {
+  it('has no AI delegation; only the holder writes and leaving means bypass', async () => {
     const { runtime, write, render } = setup();
-    await runtime.acquirePluginLock('eq', 'a');
-    const grant = runtime.delegations.start('eq', 'a');
     const flat = render();
-    expect(write('a', boost(12), grant.generationId).ok).toBe(true);
-    const boosted = render();
-    expect(boosted / flat).toBeGreaterThan(2);
-    runtime.delegations.revoke('eq');
-    expect(write('a', boost(-12), grant.generationId).ok).toBe(false);
-    expect(runtime.session.getPluginSettings('eq')?.settings.gains).toEqual(boost(12).gains);
-    // Widerruf: keine Autorität mehr → Bypass.
+    await runtime.acquirePluginLock('eq', 'a');
+    expect(() => runtime.delegations.start('eq', 'a')).toThrow();
+    runtime.session.applyEvent({ id: crypto.randomUUID(), type: 'plugin-state', senderUserId: 'a', pluginId: 'eq', state: 'PRO' });
+    expect(write('a', boost(12)).ok).toBe(true);
+    expect(render() / flat).toBeGreaterThan(2);
+    await runtime.releasePluginLock('eq', 'a');
+    expect(write('a', boost(-12)).ok).toBe(false);
     expect(render()).toBeCloseTo(flat, 9);
   });
 

@@ -78,6 +78,8 @@ export class PluginDelegationAuthority {
     this.changed(pluginId, 'handed-back');
     return applied.accepted;
   }
+  /** Läuft für diesen Nutzer gerade eine KI-Delegation? */
+  heldBy(actorId: string): boolean { return this.all().some((record) => record.delegatedBy === actorId); }
   revokeUser(actorId: string): void { for (const record of [...this.records.values()]) if (record.delegatedBy === actorId) this.revoke(record.pluginId, 'actor-left'); }
   clear(): void { for (const id of [...this.records.keys()]) this.revoke(id, 'session-ended'); }
 }
