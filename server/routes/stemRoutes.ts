@@ -27,6 +27,8 @@
  * Optional (Tests): rp5Available, runStemTask, storage, writeLibrary.
  */
 import type { Express, Response } from 'express';
+import { isAiDisabled } from '../../src/core/ai/aiGate';
+import { AI_DISABLED, AI_DISABLED_MESSAGE } from '../../src/core/ai/upstreamErrors';
 import { UploadTooLargeError } from '../chunkedUpload.ts';
 import {
   classifyStemFailure,
@@ -210,10 +212,11 @@ export function registerStemRoutes(app: Express, deps: StemDeps): void {
     // Ergebnis erscheinen. Ohne expliziten fallback-Provider -> 503 (kein
     // Fake-Erfolg); der Stub selbst markiert jede Antwort mit simulated: true.
     if ((process.env.STEM_AI_PROVIDER || '').trim() !== 'fallback') {
+      const off = isAiDisabled();
       res.status(503).json({
         status: 'error',
-        code: 'NO_STEM_PROVIDER',
-        message: 'Kein Stem-Provider konfiguriert: RP5 (stems-Pod, AI_FLEET_MODE=pods + RP_POD_ID_STEMS) oder 4-Stem-Modus (ENABLE_STEMS=1).',
+        code: off ? AI_DISABLED : 'NO_STEM_PROVIDER',
+        message: off ? AI_DISABLED_MESSAGE : 'Kein Server für die Stem-Trennung erreichbar: studio-Pod (KI-Flotte) oder 4-Stem-Modus (ENABLE_STEMS=1).',
       });
       return;
     }
