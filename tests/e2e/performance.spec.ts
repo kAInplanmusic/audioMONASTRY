@@ -35,7 +35,9 @@ async function openStudio(page: Page): Promise<void> {
   await expect(page).toHaveTitle(/audioMONASTRY/);
   // Tolerant gegen den Vite-Dep-Optimierungs-Reload: nach einem solchen Reload
   // steht wieder der Startbildschirm da, sonst ist das Studio schon offen.
+  // Der Startknopf erscheint erst nach dem `load`-Ereignis: auf eines von beiden warten, nicht nur nachsehen.
   const startButton = entryButton(page);
+  await expect(startButton.or(page.getByTitle('mixerMONK')).first()).toBeVisible({ timeout: 30_000 });
   if ((await startButton.count()) > 0) await startButton.first().click();
   await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 30_000 });
 }

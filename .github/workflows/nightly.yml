@@ -229,9 +229,12 @@ jobs:
           suite_token="$(openssl rand -hex 32)"
           echo "::add-mask::$suite_token"
           mapfile -t specs < <(ls tests/e2e/*.spec.ts | grep -vE '/(audio-smoke|browserMatrix|collab|performance|release-output|spatialFourUsers|stress|visual|wan)\.spec\.ts$')
-          STUDIO_ACCESS_TOKEN="$suite_token" npx playwright test "${specs[@]}" --shard=${{ matrix.shard }}/3 --timeout=60000
+          STUDIO_ACCESS_TOKEN="$suite_token" npx playwright test "${specs[@]}" --shard=${{ matrix.shard }}/3 --timeout=60000 --trace off # Aufzeichnung bremst Mausbewegungen: Jogwheel-Drehzahl fällt von 2× auf 1,1×
 
       # Eigener Produktions-Build; die CPU-Messung braucht die Maschine für sich.
       - name: CPU-Last im Browser (< 70 %)
         if: matrix.shard == 1
-        run: npm run test:e2e:perf
+        run: |
+          perf_token="$(openssl rand -hex 32)" # der Produktionsserver lässt ohne Anmeldung niemanden ins Studio
+          echo "::add-mask::$perf_token"
+          STUDIO_ACCESS_TOKEN="$perf_token" npm run test:e2e:perf
