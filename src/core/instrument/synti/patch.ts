@@ -206,3 +206,16 @@ export function visibleLayerKeys(l: Pick<SyntiLayer, 'source' | 'shape' | 'uniso
   keys.push('vel');
   return keys;
 }
+
+/** Regler des ganzen Klangs, die gerade wirken (LFO nur mit Weg, Echo-Zeit nur mit Echo …). */
+export function visiblePatchKeys(p: Pick<SyntiPatch, 'routes' | 'delay' | 'reverb'>): PatchNumberKey[] {
+  const used = (source: number): boolean => p.routes.some((r) => r.source === source && r.depth !== 0);
+  return [
+    'gain', 'width', 'glide', 'drive', 'chorus', 'delay', 'reverb',
+    ...(p.delay > 0 ? ['delayTime', 'delayFb'] as const : []),
+    ...(p.reverb > 0 ? ['reverbSize'] as const : []),
+    ...(used(1) ? ['lfo1Shape', 'lfo1Rate'] as const : []),
+    ...(used(2) ? ['lfo2Shape', 'lfo2Rate'] as const : []),
+    ...(used(3) ? ['modA', 'modD'] as const : []),
+  ];
+}

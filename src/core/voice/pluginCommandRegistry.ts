@@ -147,7 +147,7 @@ function registerDefaultVoiceCommands(): void {
   const playSynthNote = async (ctx: { intent: { parameters: Record<string, number | string> } }) => {
     const freq = Number(ctx.intent.parameters.freq ?? 440);
     const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.noteOnWorklet(Math.max(20, Math.min(20000, freq)), 0.8, 'saw');
+    audioEngine.noteOnWorklet(Math.max(20, Math.min(20000, freq)), 0.8);
   };
   voiceControlService.registerPluginCommand('syntisampler', 'note', playSynthNote, ['note', 'ton', 'freq']);
 

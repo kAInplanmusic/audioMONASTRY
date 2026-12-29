@@ -28,6 +28,8 @@ export interface PadTrack {
   semis?: number[];
   /** 0..1: jeder zweite Schritt kommt um bis zu einen halben Schritt später. */
   swing?: number;
+  /** Pad ohne Klang: spielt stattdessen diese MIDI-Note auf dem Synth. */
+  note?: number;
 }
 
 export interface SyntiPattern {
@@ -42,6 +44,8 @@ export type SyntiMessage =
   | { kind: 'tables'; data: Float32Array }
   | { kind: 'sample'; id: string; sample: SyntiSample }
   | { kind: 'drop'; id: string }
+  /** Derselbe Klang bekommt eine neue Adresse (Aufnahme liegt jetzt auf dem Server). */
+  | { kind: 'rename'; from: string; id: string }
   | { kind: 'patch'; patch: SyntiPatch; fm: (Dx7Patch | null)[] }
   | { kind: 'pads'; pads: (PadSpec | null)[] }
   | { kind: 'pattern'; pattern: SyntiPattern | null }
@@ -92,6 +96,14 @@ export class SyntiBank {
       case 'tables': this.synth.setTables(m.data); break;
       case 'sample': this.samples.set(m.id, m.sample); this.applyPatch(); break;
       case 'drop': this.samples.delete(m.id); break;
+      case 'rename': {
+        const sample = this.samples.get(m.from);
+        if (!sample) break;
+        this.samples.delete(m.from);
+        this.samples.set(m.id, sample);
+        this.specs = this.specs.map((s) => (s?.id === m.from ? { ...s, id: m.id } : s));
+        break;
+      }
       case 'patch': this.patch = m.patch; this.fm = m.fm; this.fx.set(m.patch); this.applyPatch(); break;
       case 'pads': {
         // Ein laufender Loop, dessen Schalter aus geht oder dessen Klang wechselt, endet sofort.
@@ -137,19 +149,19 @@ export class SyntiBank {
   step(abs: number, offset: number, stepSamples: number): void {
     const p = this.pattern;
     if (!p) return;
-    if (p.notes.length > 0 && p.notes[abs % p.notes.length] > 0) this.enqueue(offset, -1, abs % p.notes.length, p.gate * stepSamples);
+    this.gateSamples = Math.max(64, Math.round(p.gate * stepSamples));
+    if (p.notes.length > 0 && p.notes[abs % p.notes.length] > 0) this.enqueue(offset, -1, abs % p.notes.length);
     for (let t = 0; t < p.tracks.length; t++) {
       const track = p.tracks[t];
       const at = abs % track.velocity.length;
       if (!(track.velocity[at] > 0)) continue;
       const late = abs & 1 ? (track.swing ?? 0) * 0.5 * stepSamples : 0;
-      this.enqueue(offset + Math.round(late), t, at, 0);
+      this.enqueue(offset + Math.round(late), t, at);
     }
   }
 
   private gateSamples = 0;
-  private enqueue(dueIn: number, track: number, step: number, gate: number): void {
-    if (track < 0) this.gateSamples = Math.max(64, Math.round(gate));
+  private enqueue(dueIn: number, track: number, step: number): void {
     for (let i = 0; i < QUEUE; i++) {
       if (this.dueIn[i] >= 0) continue;
       this.dueIn[i] = dueIn; this.dueTrack[i] = track; this.dueStep[i] = step;
@@ -167,7 +179,9 @@ export class SyntiBank {
       return;
     }
     const track = p.tracks[this.dueTrack[i]];
-    if (track) this.startPad(track.slot, track.velocity[step] ?? 0, track.semis?.[step] ?? 0, true);
+    if (!track) return;
+    if (track.note) this.synth.noteOn(track.note, track.velocity[step] ?? 0, this.gateSamples);
+    else this.startPad(track.slot, track.velocity[step] ?? 0, track.semis?.[step] ?? 0, true);
   }
 
   /** Rechnet `length` Samples nach `left/right`. `false` = still (Kanal bleibt frei). */

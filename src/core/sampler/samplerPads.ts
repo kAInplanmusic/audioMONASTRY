@@ -1,26 +1,13 @@
 /**
- * audioMONASTRY · syntisamplerMONK – Pads je Bank (UI-2026-11-06-003)
- * ==================================================================
- * Der Sampler hat 16 Pads, und die Bank (A/B) ist bisher NUR eine Sicht des
- * Sequencers gewesen: `pads` war ein einziges Array, und das Audio-Ziel eines
- * Pads war `SAMPLE_TRACKS[i % 4]` ohne Bankbezug. Folge: Bank B Pad 1 schrieb
- * sein Sample auf denselben Kanal wie Bank A Pad 1 und überschrieb es – zwei
- * Bänke, ein Klang.
+ * syntisamplerMONK · Pads des Samplers
+ * ====================================
+ * Zwei Bänke mit je 16 Pads. Ein Pad hat einen Klang (URL aus der Bibliothek),
+ * einen Ausschnitt (`start`/`end`, z. B. ein Slice), eine Schleife im Ausschnitt,
+ * Rückwärtslauf, Tonhöhe, Pegel und Panorama. Alles gehört zum Session-Stand –
+ * wer das Plugin übernimmt, hat dieselben Pads.
  *
- * Hier steht deshalb die eine Wahrheit über Pads:
- *  - jede Bank hat ihren EIGENEN Pad-Zustand (16 Pads, eigener Name/Füllstand),
- *  - jede (Bank, Pad)-Kombination hat ein deterministisches Audio-Ziel aus dem
- *    Kanal-Pool ihrer Bank (`BANK_TRACKS`), Bank A und B teilen sich keinen
- *    Kanal,
- *  - die Ablage enthält nur Regler (Slice/Loop/Reverse/Pitch) je Bank; Audio
- *    (Objekt-URLs) und Füllstände sind Sitzungszustand und werden nicht
- *    persistiert (eine blob:-URL ist nach dem Neuladen tot).
- *
- * Reine Funktionen ohne DOM/Engine – damit ist das Mapping ohne AudioContext
- * testbar (`tests/samplerPads.test.ts`).
+ * Reine Funktionen ohne DOM/Engine.
  */
-import type { TrackType } from '../../types';
-
 export type SamplerBank = 'A' | 'B';
 export const SAMPLER_BANKS: readonly SamplerBank[] = ['A', 'B'];
 export const PAD_COUNT = 16;
@@ -33,178 +20,109 @@ export const PAD_COLORS: readonly string[] = [
   '#d946ef', '#ec4899', '#f472b6', '#fb923c',
 ];
 
-/**
- * Audio-Ziele je Bank. Vier Sample-Stimmen pro Bank, disjunkt zwischen den
- * Bänken: Bank A nutzt die Kanäle 4/5/6/8 (syntisampler-Rolle), Bank B die
- * übrigen 1/2/3/7. Innerhalb einer Bank teilen sich die Pads die vier Stimmen
- * (mehr Sample-Kanäle gibt der Mixer nicht her) – welches Sample eine Stimme
- * gerade hält, entscheidet `auditionPad` beim Anschlag anhand der Pad-URL.
- */
-export const BANK_TRACKS: Readonly<Record<SamplerBank, readonly TrackType[]>> = {
-  A: ['channel4', 'channel5', 'channel6', 'channel8'],
-  B: ['channel1', 'channel2', 'channel3', 'channel7'],
-};
-
 export interface SamplerPad {
   name: string;
-  filled: boolean;
-  color: string;
-  slice: number;
-  loop: boolean;
-  reverse: boolean;
-  pitch: number;
-  /** Sample dieses Pads (Objekt-URL); nur zur Laufzeit, nicht persistiert. */
+  /** Klang des Pads; leer = Pad frei. */
   url?: string;
-  /** Länge des aufgenommenen Samples in Sekunden (Anzeige). */
+  /** Kennung in der Bibliothek: eine frische Aufnahme bekommt darüber ihre Server-Adresse. */
+  sampleId?: string;
   seconds?: number;
   bpm?: number;
   key?: string;
-  analyzing?: boolean;
+  /** Ausschnitt 0..1 im Klang. */
+  start: number;
+  end: number;
+  loop: boolean;
+  /** Schleife 0..1 im Klang, innerhalb des Ausschnitts. */
+  loopStart: number;
+  loopEnd: number;
+  /** Überblendung der Schleife in ms. */
+  cross: number;
+  reverse: boolean;
+  /** Halbtöne. */
+  pitch: number;
+  level: number;
+  pan: number;
 }
 
 export type PadsByBank = Record<SamplerBank, SamplerPad[]>;
-/** Persistierter Reglerstand eines Pads (ohne Audio/Füllstand). */
-type PadTuning = Pick<SamplerPad, 'slice' | 'loop' | 'reverse' | 'pitch'>;
-export type PadsTuning = Record<SamplerBank, PadTuning[]>;
 
-/** Eindeutiger Schlüssel eines Pads über beide Bänke. */
-export const padSlot = (bank: SamplerBank, index: number): string => `${bank}:${index}`;
+/** Kürzester Ausschnitt bzw. kürzeste Schleife. */
+export const MIN_SPAN = 0.001;
 
-/** Audio-Ziel eines Pads – bank- und padspezifisch, deterministisch. */
-export const padTrack = (bank: SamplerBank, index: number): TrackType => {
-  const tracks = BANK_TRACKS[bank] ?? BANK_TRACKS.A;
-  const i = Number.isFinite(index) ? Math.abs(Math.trunc(index)) : 0;
-  return tracks[i % tracks.length];
-};
+export const padName = (index: number): string => `PAD ${String(index + 1).padStart(2, '0')}`;
 
-const emptyPads = (): SamplerPad[] =>
-  PAD_COLORS.map((color, i) => ({
-    name: `PAD ${String(i + 1).padStart(2, '0')}`,
-    filled: false,
-    color,
-    slice: 1,
-    loop: false,
-    reverse: false,
-    pitch: 0,
-  }));
+export const emptyPad = (index: number): SamplerPad => ({
+  name: padName(index), start: 0, end: 1, loop: false, loopStart: 0, loopEnd: 1, cross: 10, reverse: false, pitch: 0, level: 0.9, pan: 0,
+});
 
+const emptyPads = (): SamplerPad[] => Array.from({ length: PAD_COUNT }, (_, i) => emptyPad(i));
 export const emptyPadsByBank = (): PadsByBank => ({ A: emptyPads(), B: emptyPads() });
 
 /** Erstes freies Pad (Index) oder -1, wenn alle belegt sind. */
 export function firstFreePad(pads: readonly SamplerPad[]): number {
-  for (let i = 0; i < pads.length; i++) if (!pads[i]?.filled) return i;
-  return -1;
-}
-
-/**
- * Ändert genau ein Pad einer Bank. Die andere Bank bleibt referenzgleich –
- * ein Capture in Bank B löst kein Neuzeichnen von Bank A aus.
- */
-export function updateBankPad(
-  state: PadsByBank,
-  bank: SamplerBank,
-  index: number,
-  patch: Partial<SamplerPad>,
-): PadsByBank {
-  const pads = state[bank];
-  if (!pads || index < 0 || index >= pads.length) return state;
-  return {
-    ...state,
-    [bank]: pads.map((p, i) => (i === index ? { ...p, ...patch } : p)),
-  };
+  return pads.findIndex((p) => !p.url);
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
+const num = (v: unknown, min: number, max: number, def: number): number =>
+  (typeof v === 'number' && Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : def);
 
-/** Übernimmt nur bekannte Regler mit passendem Typ (kein fremder Stand bricht das Pad). */
-function mergeTuning(base: PadTuning, saved: unknown): PadTuning {
-  const out: PadTuning = { ...base };
-  if (!isRecord(saved)) return out;
-  const slice = saved.slice;
-  if (typeof slice === 'number' && Number.isFinite(slice)) out.slice = Math.max(1, Math.min(4, Math.round(slice)));
-  if (typeof saved.loop === 'boolean') out.loop = saved.loop;
-  if (typeof saved.reverse === 'boolean') out.reverse = saved.reverse;
-  const pitch = saved.pitch;
-  if (typeof pitch === 'number' && Number.isFinite(pitch)) out.pitch = Math.max(-12, Math.min(12, Math.round(pitch)));
-  return out;
-}
-
-/**
- * Liest den gespeicherten Stand. Neu: `{ A: [...], B: [...] }`.
- * Alt: ein einzelnes 16er-Array (die frühere Fassung) → gilt für Bank A.
- */
-export function padsFromSettings(saved: unknown): PadsByBank {
-  const base = emptyPadsByBank();
-  const apply = (bank: SamplerBank, list: unknown) => {
-    if (!Array.isArray(list)) return;
-    base[bank] = base[bank].map((p, i) => ({ ...p, ...mergeTuning(p, list[i]) }));
+/** Beliebige Daten auf ein gültiges Pad bringen; Schleife liegt immer im Ausschnitt. */
+export function sanitizePad(raw: unknown, index: number): SamplerPad {
+  const base = emptyPad(index);
+  if (!isRecord(raw)) return base;
+  const start = num(raw.start, 0, 1 - MIN_SPAN, 0);
+  const end = num(raw.end, start + MIN_SPAN, 1, 1);
+  const loopStart = num(raw.loopStart, start, end - MIN_SPAN, start);
+  const loopEnd = num(raw.loopEnd, loopStart + MIN_SPAN, end, end);
+  const pad: SamplerPad = {
+    name: typeof raw.name === 'string' && raw.name ? raw.name.slice(0, 80) : base.name,
+    start, end, loop: raw.loop === true, loopStart, loopEnd,
+    cross: num(raw.cross, 0, 200, base.cross),
+    reverse: raw.reverse === true,
+    pitch: Math.round(num(raw.pitch, -24, 24, 0)),
+    level: num(raw.level, 0, 1.5, base.level),
+    pan: num(raw.pan, -1, 1, 0),
   };
-  if (Array.isArray(saved)) {
-    apply('A', saved);
-  } else if (isRecord(saved)) {
-    apply('A', saved.A);
-    apply('B', saved.B);
-  }
-  return base;
+  if (typeof raw.url === 'string' && raw.url) pad.url = raw.url;
+  if (typeof raw.sampleId === 'string') pad.sampleId = raw.sampleId;
+  if (typeof raw.key === 'string') pad.key = raw.key;
+  if (typeof raw.seconds === 'number' && Number.isFinite(raw.seconds)) pad.seconds = raw.seconds;
+  if (typeof raw.bpm === 'number' && Number.isFinite(raw.bpm)) pad.bpm = raw.bpm;
+  return pad;
+}
+
+/** Ändert genau ein Pad einer Bank; alles andere bleibt referenzgleich. */
+export function updateBankPad(state: PadsByBank, bank: SamplerBank, index: number, patch: Partial<SamplerPad>): PadsByBank {
+  const pads = state[bank];
+  if (!pads || index < 0 || index >= pads.length) return state;
+  return { ...state, [bank]: pads.map((p, i) => (i === index ? sanitizePad({ ...p, ...patch }, i) : p)) };
+}
+
+/** Gespeicherter Stand: `{ A: [...], B: [...] }`; ein einzelnes Array (alte Fassung) gilt für Bank A. */
+export function padsFromSettings(saved: unknown): PadsByBank {
+  const lists = Array.isArray(saved) ? { A: saved } : isRecord(saved) ? saved : {};
+  const read = (list: unknown): SamplerPad[] => emptyPads().map((p, i) => (Array.isArray(list) ? sanitizePad(list[i], i) : p));
+  return { A: read((lists as Record<string, unknown>).A), B: read((lists as Record<string, unknown>).B) };
 }
 
 /**
- * H1: übernommenen Session-Stand (nur Regler) live auf die vorhandenen Pads
- * legen. Pad-Klänge (`filled`, URL) bleiben unberührt – sie sind kein Teil des
- * Session-Stands. Unveränderte Pads bleiben referenzgleich.
+ * Verteilt die Slices eines Pads auf dieses und die folgenden Pads. `bounds`
+ * sind Grenzen 0..1 im Klang; was hinter Pad 16 läge, entfällt. Jedes Slice ist
+ * ein eigenes Pad mit eigenem Muster und eigener Tonhöhe.
  */
-export function applyPadsTuning(state: PadsByBank, saved: unknown): PadsByBank {
-  const lists: Partial<Record<SamplerBank, unknown>> = Array.isArray(saved) ? { A: saved } : isRecord(saved) ? { A: saved.A, B: saved.B } : {};
-  let changed = false;
-  const next = { ...state };
-  (['A', 'B'] as const).forEach((bank) => {
-    const list = lists[bank];
-    if (!Array.isArray(list)) return;
-    const pads = state[bank].map((p, i) => {
-      const t = mergeTuning(p, list[i]);
-      if (t.slice === p.slice && t.loop === p.loop && t.reverse === p.reverse && t.pitch === p.pitch) return p;
-      changed = true;
-      return { ...p, ...t };
-    });
-    next[bank] = pads;
-  });
-  return changed ? next : state;
-}
-
-/** Persistierbarer Stand: nur Regler je Bank (16 Einträge je Bank). */
-export function padsToSettings(state: PadsByBank): PadsTuning {
-  const tuning = (pads: readonly SamplerPad[]): PadTuning[] =>
-    pads.map(({ slice, loop, reverse, pitch }) => ({ slice, loop, reverse, pitch }));
-  return { A: tuning(state.A), B: tuning(state.B) };
-}
-
-/** Strukturelle Sicht auf die Engine, die `auditionPad` braucht (testbar ohne Engine). */
-export interface PadAudioApi {
-  getTrackSampleUrl(track: TrackType): string | null;
-  loadTrackSample(track: TrackType, url: string | null): Promise<void>;
-  /** `rate` = Abspielgeschwindigkeit (1 = Original). */
-  triggerEvent(track: TrackType, velocity?: number, rate?: number): void;
-}
-
-/**
- * Schlägt ein Pad an. Hält der Ziel-Track noch ein anderes Sample, wird das
- * Pad-Sample zuerst nachgeladen – sonst spielte das Pad den Klang eines anderen
- * Pads derselben Bank (die vier Stimmen werden geteilt).
- */
-export async function auditionPad(
-  api: PadAudioApi,
-  track: TrackType,
-  pad: SamplerPad,
-  velocity = 0.9,
-  stepPitch = 0,
-): Promise<void> {
-  if (!pad.filled) return;
-  if (pad.url && api.getTrackSampleUrl(track) !== pad.url) {
-    await api.loadTrackSample(track, pad.url);
-  }
-  // Halbtöne als Abspielgeschwindigkeit. (Früher verschob „Pitch“ das Panorama des ganzen Kanals – dauerhaft.)
-  const pitch = (pad.pitch ?? 0) + stepPitch;
-  if (pitch === 0) api.triggerEvent(track, velocity);
-  else api.triggerEvent(track, velocity, 2 ** (pitch / 12));
+export function spreadSlices(state: PadsByBank, bank: SamplerBank, index: number, bounds: readonly number[]): PadsByBank {
+  const source = state[bank]?.[index];
+  if (!source?.url || bounds.length < 2) return state;
+  const base = source.name.replace(/ · \d+$/, '');
+  return {
+    ...state,
+    [bank]: state[bank].map((p, i) => {
+      const k = i - index;
+      if (k < 0 || k >= bounds.length - 1) return p;
+      return sanitizePad({ ...source, name: `${base} · ${k + 1}`, start: bounds[k], end: bounds[k + 1], loopStart: bounds[k], loopEnd: bounds[k + 1] }, i);
+    }),
+  };
 }

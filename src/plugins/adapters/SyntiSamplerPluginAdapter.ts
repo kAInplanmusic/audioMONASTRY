@@ -21,10 +21,8 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
 
   /**
    * Block-Verarbeitung für syntisampler:
-   * Sample-/Instrument-Playback kann im Block ohne Sample-Daten nicht umgesetzt werden.
-   * Deshalb wird hier nur Gain (0..2, Vorgabe 1) und Velocity-Skalierung (0..1, Vorgabe 1)
-   * als Pegel-Steuerung implementiert. Pitch-Verschiebung ohne Resampling ist im Block nicht möglich
-   * und wird bewusst nicht erfunden – die echte Synth-Engine läuft im Worklet.
+   * Synth, Pads und Muster rechnet `SyntiBank` im V2-Worklet; hier bleibt die
+   * Pegel-Steuerung: Gain (0..2, Vorgabe 1) und Velocity-Skalierung (0..1, Vorgabe 1).
    * In-place, keine Allokation.
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
@@ -34,7 +32,7 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
   protected override onParameter(parameter: PluginParameterValue): void {
     if (parameter.name === 'note') {
       const freq = this.numberParam(parameter, 440, 20, 20000);
-      this.audio.noteOnWorklet(freq, 0.8, 'saw');
+      this.audio.noteOnWorklet(freq, 0.8);
     }
   }
 
