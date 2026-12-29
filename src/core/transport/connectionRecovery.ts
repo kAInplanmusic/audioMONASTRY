@@ -11,6 +11,8 @@
  *                                Exponential-Backoff; nach `maxAttempts`: aufgeben
  *   disconnected (mit Karenz)  → warten, erst nach `disconnectGraceMs` handeln
  *   closed                     → nichts (bewusst geschlossen)
+ *   new/checking zu lange      → wie `failed` (gehen alle ICE-Kandidaten verloren, meldet
+ *                                der Browser nie einen Ausfall und bliebe ewig auf `new`)
  *
  * `now` wird injiziert → testbar ohne Timer.
  */
@@ -37,6 +39,8 @@ export interface RecoveryPolicy {
   disconnectGraceMs: number;
   /** Erster Ausfall: nur ICE-Restart statt kompletter Neuaufbau. */
   restartIceOnFirstFailure: boolean;
+  /** So lange darf ein Verbindungsaufbau dauern, dann gilt er als gescheitert. */
+  setupTimeoutMs: number;
 }
 
 export const RECOVERY_DEFAULTS: RecoveryPolicy = {
@@ -45,6 +49,7 @@ export const RECOVERY_DEFAULTS: RecoveryPolicy = {
   maxDelayMs: 15_000,
   disconnectGraceMs: 3_000,
   restartIceOnFirstFailure: true,
+  setupTimeoutMs: 10_000,
 };
 
 type RecoveryAction = 'none' | 'wait' | 'restart-ice' | 'reconnect' | 'gave-up';
@@ -63,6 +68,8 @@ export interface RecoveryInput {
   now: number;
   /** Wie lange `disconnected` schon beobachtet wird (ms); 0 wenn unbekannt. */
   disconnectedForMs?: number;
+  /** Dauer des laufenden Aufbaus (ms); 0 wenn unbekannt. */
+  setupForMs?: number;
 }
 
 export function createRecoveryState(): RecoveryState {
@@ -86,7 +93,7 @@ function backoffDelay(attempts: number, policy: RecoveryPolicy): number {
 export function nextRecoveryDecision(
   state: RecoveryState,
   input: RecoveryInput,
-  policy: RecoveryPolicy = RECOVERY_DEFAULTS,
+  policy: Partial<RecoveryPolicy> = RECOVERY_DEFAULTS,
 ): RecoveryDecision {
   const p = { ...RECOVERY_DEFAULTS, ...policy };
 
@@ -114,7 +121,7 @@ export function nextRecoveryDecision(
       };
     }
     // Karenz überschritten → wie ein Ausfall behandeln.
-  } else if (input.ice !== 'failed' && input.connection !== 'failed') {
+  } else if (input.ice !== 'failed' && input.connection !== 'failed' && (input.setupForMs ?? 0) < p.setupTimeoutMs) {
     // new/checking/connecting … → abwarten, kein Eingriff.
     return { state, action: 'none', delayMs: 0, reason: 'in-progress' };
   }

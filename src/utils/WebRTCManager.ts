@@ -14,12 +14,17 @@ import { setSessionIdentity } from '../core/session/sessionIdentity';
 import { createPluginRevisionTracker } from '../core/session/pluginRevisionTracker';
 import { rtcConfig, refreshIceConfig } from '../config/webrtc';
 import {
+  RECOVERY_DEFAULTS,
   createRecoveryState,
+  isConnectionHealthy,
   nextRecoveryDecision,
   type IceConnectionStateLike,
   type PeerConnectionStateLike,
   type RecoveryState,
 } from '../core/transport/connectionRecovery';
+
+/** Sitzungskennung aus der `o=`-Zeile; ein ICE-Neustart behält sie, ein neuer Aufbau nicht. */
+const sdpSessionId = (sdp: unknown): string => (typeof sdp === 'string' ? /^o=\S+ (\S+)/m.exec(sdp)?.[1] ?? '' : '');
 
 type SessionPeer = { socketId: string; userId: string };
 type SessionInfo = { members: SessionPeer[]; full: boolean; joined: boolean; slots?: Record<string, number>; names?: Record<string, string> };
@@ -103,6 +108,8 @@ class WebRTCManager {
   // COLLAB-P0-003: ICE-/Verbindungs-Recovery je Peer (Backoff, kein Doppel-PC).
   private recoveryStates = new Map<string, RecoveryState>();
   private recoveryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Peers mit bereits geplantem Neuaufbau. */
+  private recoveryPlanned = new Set<string>();
 
   private sessionUserId = `user-${random().toString(36).slice(2, 8)}`;
 
@@ -774,6 +781,9 @@ class WebRTCManager {
         member.socketId === data?.sender && member.userId === this.mainOutUserId)) return;
       // senderMode is overwritten by server/realtime.ts from socket.data.sessionMode.
       this.remoteModes.set(data.sender, normalizeSessionMode(data?.senderMode));
+      // Die Gegenseite hat neu aufgebaut (andere SDP-Sitzung): die alte Verbindung samt ihrem Timer ist hinfällig.
+      const known = sdpSessionId(this.peerConnections.get(data.sender)?.remoteDescription?.sdp);
+      if (known && known !== sdpSessionId(data.offer?.sdp)) this.closePeerConnection(data.sender);
       const pc = this.createPeerConnection(data.sender);
       // Race-Guard: Bei simultanem Beitritt kann ein zweites Offer eintreffen,
       // während bereits ein Offer verarbeitet wird. Nur im Zustand 'stable'
@@ -828,8 +838,7 @@ class WebRTCManager {
       this.setDelegations([]);
       this.delegationExecution.clear();
       // Peers werden serverseitig per 'peer-left' benachrichtigt; lokal sauber aufräumen.
-      this.peerConnections.forEach((pc) => { try { pc.close(); } catch { /* noop */ } });
-      this.peerConnections.clear();
+      for (const id of [...this.peerConnections.keys()]) this.closePeerConnection(id);
       this.dataChannels.clear();
       this.sessionMembers = [];
       this.sessionJoined = false;
@@ -907,13 +916,30 @@ class WebRTCManager {
     pc.onconnectionstatechange = () => this.handlePeerConnectionState(targetId, pc);
 
     this.peerConnections.set(targetId, pc);
+    this.watchSetup(targetId, pc);
     return pc;
+  }
+
+  /** Meldet einen Aufbau, der weder gelingt noch scheitert, nach der Frist als Ausfall. */
+  private watchSetup(targetId: string, pc: RTCPeerConnection): void {
+    this.scheduleRecovery(targetId, RECOVERY_DEFAULTS.setupTimeoutMs, () => {
+      if (this.peerConnections.get(targetId) === pc) this.handlePeerConnectionState(targetId, pc, RECOVERY_DEFAULTS.setupTimeoutMs);
+    });
+  }
+
+  /** Genau eine Seite baut auf: der Zuhörer gegenüber dem DJ, sonst die kleinere Socket-ID (Glare-Schutz). */
+  private initiatesTo(targetId: string): boolean {
+    if (isListenerMode(this.sessionMode())) return true;
+    if (isListenerMode(this.remoteModes.get(targetId) ?? 'member')) return false;
+    const selfId = this.socket?.id ?? '';
+    return !selfId || targetId >= selfId;
   }
 
   private closePeerConnection(targetId: string) {
     const timer = this.recoveryTimers.get(targetId);
     if (timer) { clearTimeout(timer); this.recoveryTimers.delete(targetId); }
     this.recoveryStates.delete(targetId);
+    this.recoveryPlanned.delete(targetId);
     const pc = this.peerConnections.get(targetId);
     if (pc) { try { pc.close(); } catch { /* noop */ } }
     this.peerConnections.delete(targetId);
@@ -935,14 +961,23 @@ class WebRTCManager {
    * COLLAB-P0-003: entscheidet anhand der reinen Zustandsmaschine, ob gewartet,
    * ein ICE-Restart oder ein Reconnect nötig ist – mit Backoff und Obergrenze.
    */
-  private handlePeerConnectionState(targetId: string, pc: RTCPeerConnection): void {
+  private handlePeerConnectionState(targetId: string, pc: RTCPeerConnection, setupForMs = 0): void {
+    if (this.peerConnections.get(targetId) !== pc) return;
     const state = this.recoveryStates.get(targetId) ?? createRecoveryState();
     const ice = pc.iceConnectionState as IceConnectionStateLike;
     const connection = ((pc as { connectionState?: string }).connectionState ?? 'unknown') as PeerConnectionStateLike;
+    // Ein Ausfall meldet sich zweimal (ICE- und Verbindungszustand); er zählt als ein Versuch.
+    const healthy = isConnectionHealthy(ice, connection);
+    if (!healthy && this.recoveryPlanned.has(targetId)) return;
+    if (healthy) {
+      const timer = this.recoveryTimers.get(targetId);
+      if (timer) { clearTimeout(timer); this.recoveryTimers.delete(targetId); }
+      this.recoveryPlanned.delete(targetId);
+    }
     const disconnectedForMs = (state as RecoveryState & { disconnectedSince?: number }).disconnectedSince
       ? Date.now() - (state as RecoveryState & { disconnectedSince?: number }).disconnectedSince!
       : 0;
-    const decision = nextRecoveryDecision(state, { ice, connection, now: Date.now(), disconnectedForMs });
+    const decision = nextRecoveryDecision(state, { ice, connection, now: Date.now(), disconnectedForMs, setupForMs });
     const nextState = decision.state as RecoveryState & { disconnectedSince?: number };
     if (ice === 'disconnected' && !nextState.disconnectedSince) nextState.disconnectedSince = Date.now();
     if (ice !== 'disconnected' && connection !== 'disconnected') delete nextState.disconnectedSince;
@@ -960,7 +995,11 @@ class WebRTCManager {
     }
     const action = decision.action;
     if (action === 'restart-ice' || action === 'reconnect') {
-      this.scheduleRecovery(targetId, decision.delayMs, () => { void this.recoverPeer(targetId, action); });
+      this.recoveryPlanned.add(targetId);
+      this.scheduleRecovery(targetId, decision.delayMs, () => {
+        this.recoveryPlanned.delete(targetId);
+        void this.recoverPeer(targetId, action);
+      });
     }
   }
 
@@ -971,9 +1010,9 @@ class WebRTCManager {
       const restart = (pc as unknown as { restartIce?: () => void })?.restartIce;
       if (pc && typeof restart === 'function') {
         try { restart.call(pc); } catch { /* Kontext evtl. schon zu */ }
+        this.watchSetup(targetId, pc);
         // Nur der deterministische Initiator erneuert das Offer (Glare-Schutz).
-        const selfId = this.socket?.id ?? '';
-        if (isListenerMode(this.sessionMode()) || !selfId || targetId >= selfId) {
+        if (this.initiatesTo(targetId)) {
           try {
             const offer = withMusicOpus(await pc.createOffer({ iceRestart: true }));
             await pc.setLocalDescription(offer);
@@ -985,7 +1024,7 @@ class WebRTCManager {
       // Kein restartIce verfügbar → wie Reconnect behandeln.
     }
     this.closePeerConnection(targetId);
-    await this.connectToPeer(targetId);
+    if (this.initiatesTo(targetId)) await this.connectToPeer(targetId);
   }
 
   public async connectToPeer(targetId: string) {

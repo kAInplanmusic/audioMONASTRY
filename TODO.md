@@ -44,7 +44,7 @@ Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix
 - [ ] **[A] P1 dropMONK neu:** Drops automatisch vorschlagen, DJ gibt frei, zwei Arten (Spur auf anderes Lied, laufendes Lied teilen); LOOP und Pad-PITCH anschließen. Heute steuern Profil-Drops Worklets an, die es im V2-Weg nicht gibt (`src/utils/dropAudioBridge.ts`).
 - [ ] **[A] P1 syntisamplerMONK:** Slice, Loop, Reverse, Granular, DX7 und weitere eigene Synths bauen. Heute stumm (`/plugins/synth_core.wasm` fehlt), Cutoff trifft die Stimme von instruMONK.
 - [ ] **[A] P1 voiceMONK/songMONK:** Erzeugtes für den DJ in der Session bereitlegen und in die Bibliothek kopieren; ▶ bleibt privat beim Halter.
-- [ ] **[A] P1 Vis-Agent:** `visAgent.ts` an den Visuals-Renderer anschließen; `vastVisual.ts`, `visionPrompt.ts` und übrigen alten Bild-/Video-Code löschen.
+- [ ] **[A] P1 vis-Pod mit Clips:** Beim Start eine Szenenliste mitgeben, damit Effekte und Szenenwahl der Regie auch auf dem Pod wirken; danach am echten Pod prüfen.
 - [ ] **[A] P2 mixerMONK:** „Stumm“ je Quelle wirkt im Main, nicht im Monitor; die Fade-Befehle ändern nur den Stand, `fade_in_main` meint immer Kanal 1.
 - [ ] **[A] P2 instruMONK:** ein hineingezogenes Sample gilt als geladen, wird aber nie gespielt.
 - [ ] **[A] P2 voiceMONK ohne KI:** Server-Ersatzweg verliert den Stil, die Browser-Stimme ignoriert die Stimmenwahl (`VoiceGenTerminal.tsx`).

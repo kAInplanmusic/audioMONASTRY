@@ -125,3 +125,35 @@ test('2 echte Browser: Offer/Answer, State-Sync und Mikrofon', async () => {
     await browserB.close();
   }
 });
+
+test('verlorene ICE-Kandidaten: die Verbindung baut sich nach der Frist selbst neu auf', async () => {
+  test.setTimeout(90_000);
+  const browser = await chromium.launch({ args: FAKE_MEDIA_ARGS });
+  try {
+    const pages: Page[] = [];
+    for (let i = 0; i < 2; i += 1) {
+      const page = await (await newStudioContext(browser, { permissions: ['microphone'] })).newPage();
+      // Wie bei nicht auflösbaren Kandidaten: der Browser meldet nie einen Ausfall, ICE bleibt auf „new“.
+      await page.addInitScript(() => {
+        const add = RTCPeerConnection.prototype.addIceCandidate;
+        RTCPeerConnection.prototype.addIceCandidate = function (this: RTCPeerConnection, ...args: unknown[]) {
+          return (window as any).__iceThrough ? (add as any).apply(this, args) : Promise.resolve();
+        } as typeof add;
+      });
+      await openStudio(page);
+      pages.push(page);
+    }
+    test.skip(!(await pages[0].evaluate(() => '__webRTCManager' in window)), 'Diagnose-Hook nur im Entwicklungs-Build');
+    const states = (page: Page) => page.evaluate(() =>
+      Object.values((window as any).__webRTCManager.getPeerConnectionStates()).map((s: any) => `${s.ice}/${s.datachannel}`));
+    await expect.poll(async () => (await states(pages[1])).length, { timeout: 15_000 }).toBe(1);
+    await pages[0].waitForTimeout(5_000);
+    for (const page of pages) {
+      expect((await states(page))[0]).toMatch(/^new\//);
+      await page.evaluate(() => { (window as any).__iceThrough = true; });
+    }
+    for (const page of pages) await expect.poll(() => states(page), { timeout: 30_000 }).toEqual(['connected/open']);
+  } finally {
+    await browser.close();
+  }
+});
