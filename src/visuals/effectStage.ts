@@ -8,8 +8,9 @@
  */
 import type { VisualAutopilot } from '../core/visual/autopilot';
 import { blendParams, mapAudioToParams } from '../core/visual/audioReactive';
-import { createDirector, directEffects } from '../core/visual/effects/registry';
+import { createDirector, directEffects, orderPicks, type EffectPick } from '../core/visual/effects/registry';
 import { applyLayerRole } from '../core/visual/layerRoles';
+import type { VisualLook } from '../core/visual/visAgent';
 import { createMediaFxRenderer } from '../core/visual/mediaFx';
 import type { AudioFeatures, VisualParams } from '../core/visual/types';
 
@@ -18,7 +19,7 @@ type Media = HTMLVideoElement | HTMLImageElement;
 export interface StageScene { current: Media | null; previous: Media | null; fade: number; blend?: number; topOpacity?: number }
 
 export interface EffectStage {
-  render(scene: StageScene, autopilot: VisualAutopilot, features: AudioFeatures, nowMs: number, width: number, height: number): HTMLCanvasElement | null;
+  render(scene: StageScene, autopilot: VisualAutopilot, features: AudioFeatures, nowMs: number, width: number, height: number, look?: VisualLook | null): HTMLCanvasElement | null;
   /** Effekt-IDs des letzten Bildes (Diagnose). */
   readonly effects: readonly string[];
   dispose(): void;
@@ -45,7 +46,7 @@ export function createEffectStage(canvas: HTMLCanvasElement = document.createEle
 
   return {
     get effects() { return effects; },
-    render(scene, autopilot, features, nowMs, width, height) {
+    render(scene, autopilot, features, nowMs, width, height, look) {
       const media = scene.current;
       if (lost || !media || !usable(media)) return null;
       if (canvas.width !== width || canvas.height !== height) fx.resize(width, height);
@@ -53,9 +54,14 @@ export function createEffectStage(canvas: HTMLCanvasElement = document.createEle
       const frame = autopilot.frame;
       const target = mapAudioToParams(applyLayerRole(features, media instanceof HTMLVideoElement ? 'clip' : 'image'), frame.preset, timeS);
       params = params ? blendParams(params, target, SMOOTHING) : target;
-      const directed = directEffects(director, features, nowMs, autopilot.directorKey, { max: frame.phase.maxEffects, seed: autopilot.seed });
-      director = directed.state;
-      const picks = autopilot.modulate(directed.picks, features);
+      // Regie-Vorgabe wie auf dem Pod: feste Liste (Musikbezug steckt in den Shadern), aus, oder automatische Wahl.
+      let picks: EffectPick[] = [];
+      if (Array.isArray(look?.effects)) picks = orderPicks(look.effects);
+      else if (look?.effects !== 'off') {
+        const directed = directEffects(director, features, nowMs, autopilot.directorKey, { max: frame.phase.maxEffects, seed: autopilot.seed });
+        director = directed.state;
+        picks = autopilot.modulate(directed.picks, features);
+      }
       effects = picks.map((p) => p.id);
       const previous = scene.previous && scene.previous !== media && usable(scene.previous) ? scene.previous : null;
       fx.render(frame.preset, autopilot.modulateParams(params, features), features, timeS,

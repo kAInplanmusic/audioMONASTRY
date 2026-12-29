@@ -50,7 +50,6 @@ export interface LargeJsonBodyRoute {
  * Routen mit nachweislich grossen JSON-Bodies.
  *
  * Geprueft am 2026-10-30 gegen die Schemas in `shared/schemas.ts`:
- *   * `AiVideoSchema.imageBase64` erlaubt 20 000 000 Zeichen (~20 MB),
  *   * `AiShowMergeSchema` erlaubt 10 Clips x 4 000 000 Zeichen (~40 MB),
  *   * `CloudUploadJsonSchema.dataBase64` ist unbegrenzt (Audio als base64),
  *   * `SessionAutosaveEnvelopeSchema.payload` ist `z.unknown()` (Session-Snapshot
@@ -63,11 +62,6 @@ export interface LargeJsonBodyRoute {
  * JSON-Parser ohnehin nicht angefasst.
  */
 export const LARGE_JSON_BODY_ROUTES: readonly LargeJsonBodyRoute[] = [
-  {
-    path: '/api/ai/vision/video',
-    limit: API_JSON_LIMIT_LARGE,
-    reason: 'AiVideoSchema.imageBase64 bis 20 MB (Bild -> Video)',
-  },
   {
     path: '/api/ai/vision/show/merge',
     limit: API_JSON_LIMIT_LARGE,

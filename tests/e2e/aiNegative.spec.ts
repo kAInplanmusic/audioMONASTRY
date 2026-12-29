@@ -6,8 +6,8 @@ import { test, expect } from '@playwright/test';
  *
  * 1. Kein Token  -> geschützte /api/* sind fail-closed (401/403, NIE 2xx).
  *    Ausnahme /api/health: bewusst offen (404 wäre hier ein Fehler).
- * 2. Mit Studio-Token -> RunPod-backed AI-Routen antworten 503 mit
- *    code=AI_DISABLED (Killschalter aiGate; src/core/ai/aiGate.ts).
+ * 2. Mit Studio-Token -> generate-drop meldet AI_DISABLED oder den lokalen Weg
+ *    (Killschalter aiGate; src/core/ai/aiGate.ts).
  * 3. /api/ai/compose bleibt 200 (deterministischer Lokal-Generator, kein Netz) –
  *    ist er rot, wurde die Route an die AI-Kette angeschlossen (Isolation brich).
  * 4. v2-live (Live-Gate, echten AudioContext nötig) läuft NUR bei aktivem Gate
@@ -25,9 +25,8 @@ const BASE = process.env.E2E_BASE_URL?.replace(/\/$/, '') ?? 'http://localhost:8
 /**
  * LAUF-SCOPE dieser Negativ-Suite (Befund Deep-Test T1, 2026-09-29).
  *
- * Die drei Nachweise unten pruefen Eigenschaften der DEPLOYED Flotte:
+ * Die Nachweise unten pruefen Eigenschaften der DEPLOYED Flotte:
  *   * das Studio-Gate antwortet ohne Token fail-closed (401/403),
- *   * RunPod-Routen antworten 503 AI_DISABLED (AI_MODE=off),
  *   * generate-drop meldet AI_DISABLED.
  *
  * Der LOKALE Dev-Server kann das nicht zeigen – und zwar absichtlich:
@@ -46,11 +45,9 @@ const AI_OFF_PROOF_ACTIVE =
 const AI_OFF_PROOF_REASON =
   'Nur gegen die deployed AI-OFF-Flotte beweisbar (T4: AI_OFF_PROOF=1/E2E_BASE_URL); lokaler Dev-Server ist per Konstruktion fail-open bzw. fahert AI_MODE aus der lokalen .env.';
 
-/** RunPod-backed Vision-Routen + ein gültiger Payload je Route (Schema genügt). */
+/** Visuals-Route mit Serverarbeit (Show zusammenfügen); leere Liste, damit ohne Gate nichts gerendert wird. */
 const VISION_ROUTES: Array<{ path: string; body: Record<string, unknown> }> = [
-  { path: '/api/ai/vision', body: { prompt: 'deeptest negativ-probe' } },
-  { path: '/api/ai/vision/video', body: { imageBase64: 'A'.repeat(100) } },
-  { path: '/api/ai/vision/clip', body: { prompt: 'deeptest negativ-probe' } },
+  { path: '/api/ai/vision/show/merge', body: { clips: [] } },
 ];
 
 test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
@@ -84,7 +81,7 @@ test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
     }
   });
 
-  test('@ai-negativ RunPod-Routen ohne Token liefern nie 2xx (Studio-Gate zuerst)', async ({ request }) => {
+  test('@ai-negativ Visuals-Routen ohne Token liefern nie 2xx (Studio-Gate zuerst)', async ({ request }) => {
     const headers = { 'x-studio-token': '' };
     for (const route of VISION_ROUTES) {
       const res = await request.post(`${BASE}${route.path}`, { data: route.body, headers });
@@ -98,28 +95,10 @@ test.describe('AI-OFF-Nachweis (Negativ-Suite)', () => {
       if (status === 400) {
         test.info().annotations.push({ type: 'remission', description: `${route.path}: 400 (Schema vor Gate) – kein Gate-Beweis` });
       } else {
-        expect(status === 401 || status === 403 || status === 405 || status === 410 || status === 503,
+        expect(status === 401 || status === 403 || status === 405 || status === 503,
           `${route.path}: fail-closed (401/403/503) erwartet, erhalten: HTTP ${status}`).toBe(true);
       }
       expect([200, 201, 202, 204], `${route.path} ohne Token antwortete erfolgreich!`).not.toContain(status);
-    }
-  });
-
-  test('@ai-negativ Vision-Routen mit Token antworten 503 code=AI_DISABLED', async ({ request }) => {
-    test.skip(!AI_OFF_PROOF_ACTIVE, AI_OFF_PROOF_REASON);
-    test.skip(!TOKEN, 'STUDIO_ACCESS_TOKEN fehlt (CI ohne .env) – AI_DISABLED-Beweis braucht den Token');
-    const headers = { 'x-studio-token': TOKEN };
-    for (const route of VISION_ROUTES) {
-      const res = await request.post(`${BASE}${route.path}`, { data: route.body, headers });
-      const status = res.status();
-      if (status === 410) continue; // abgeschaffte Erzeugung (VISUAL_GENERATION_RETIRED)
-      // aiRoutes.ts: code AI_DISABLED/NO_ENDPOINT/NO_KEY -> httpStatus 503.
-      expect(status, `${route.path}: 503 AI_DISABLED erwartet, erhalten ${status}`).toBe(503);
-      let code = '';
-      try {
-        code = String(((await res.json()) as { code?: string }).code ?? '');
-      } catch { /* Body kein JSON – code bleibt leer */ }
-      expect(code, `${route.path}: code=AI_DISABLED erwartet, erhalten '${code}'`).toBe('AI_DISABLED');
     }
   });
 

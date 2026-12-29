@@ -333,4 +333,54 @@ describe('COLLAB-P0-005: Basisrevision im Plugin-State', () => {
     expect(stateEmits.length).toBeGreaterThanOrEqual(1);
     expect(stateEmits[0].baseRevision).toBeLessThanOrEqual(0);
   });
+
+  describe('Wiederherstellung der Peer-Verbindung', () => {
+    const manager = webRTCManager as any;
+    const setup = (selfId: string, targetId: string) => {
+      vi.useFakeTimers();
+      testSocket.id = selfId;
+      testSocket.emit.mockClear();
+      manager.socket = testSocket;
+      manager.sfuMode = false;
+      const pc = manager.createPeerConnection(targetId);
+      return { pc, offers: () => testSocket.emit.mock.calls.filter((c) => c[0] === 'offer').length };
+    };
+    const cleanup = (targetId: string) => { manager.closePeerConnection(targetId); vi.useRealTimers(); };
+
+    it('ein Aufbau ohne jede Meldung des Browsers wird nach der Frist erneuert, nur von einer Seite', async () => {
+      const a = setup('a', 'b');
+      await vi.advanceTimersByTimeAsync(9_000);
+      expect(a.offers()).toBe(0);
+      await vi.advanceTimersByTimeAsync(2_100);
+      expect(a.offers()).toBe(1); // ICE-Neustart
+      await vi.advanceTimersByTimeAsync(12_100);
+      expect(a.offers()).toBe(2); // dann Neuaufbau
+      expect(manager.peerConnections.get('b')).not.toBe(a.pc);
+      cleanup('b');
+
+      const z = setup('z', 'b');
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(z.offers()).toBe(0);
+      cleanup('b');
+    });
+
+    it('eine gelungene Verbindung wird nicht angefasst', async () => {
+      const { pc, offers } = setup('a', 'b');
+      pc.iceConnectionState = 'connected';
+      pc.oniceconnectionstatechange();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(offers()).toBe(0);
+      expect(manager.peerConnections.get('b')).toBe(pc);
+      cleanup('b');
+    });
+
+    it('ein Ausfall, den der Browser zweimal meldet, zählt als ein Versuch', () => {
+      const { pc } = setup('a', 'b');
+      Object.assign(pc, { iceConnectionState: 'failed', connectionState: 'failed' });
+      pc.oniceconnectionstatechange();
+      pc.onconnectionstatechange();
+      expect(manager.recoveryStates.get('b').attempts).toBe(1);
+      cleanup('b');
+    });
+  });
 });

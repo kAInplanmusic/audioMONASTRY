@@ -91,6 +91,8 @@ describe('ARCH-P2-002 · Session-Laufzeit', () => {
     expect(map.mixer.lockedBy).toBe('user-3');
     expect(typeof map.mixer.timestamp).toBe('number');
     expect(map.mixer.ttl).toBeGreaterThan(0);
+    // Ohne `active` verwarfen die Clients den Abgleich und vergaßen ihre eigenen Sperren.
+    expect(map.mixer.active).toBe(true);
     runtime.stop();
   });
 

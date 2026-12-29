@@ -39,7 +39,7 @@ import {
   validateMainOutPayload,
 } from '../src/core/session/mainOutGuard';
 import { getAiOperatingMode, onAiOperatingModeChange } from '../src/core/ai/aiGate';
-import { VISUALS_SWITCH_KEY } from '../src/core/visual/visualsSwitch';
+import { MIXER_HOLDER_KEYS, VISUALS_SWITCH_KEY } from '../src/core/visual/visualsSwitch';
 import { assignSessionSlots } from '../src/core/session/sessionSlots';
 import {
   PluginLockSocketSchema,
@@ -1227,7 +1227,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (!canMutateSessionSocket(socket.data)) return;
         const key = String((data as { key?: unknown })?.key ?? '');
         const value = (data as { value?: unknown })?.value;
-        if (key === VISUALS_SWITCH_KEY && !mayControlFleet(socket.data)) {
+        if (MIXER_HOLDER_KEYS.has(key) && !mayControlFleet(socket.data)) {
           socket.emit('store-rejected', { key, reason: 'mixer-holder-only' });
           return;
         }
@@ -1245,7 +1245,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         const roomId = socket.data?.sessionRoom;
         if (!canMutateSessionSocket(socket.data)) return;
         const key = String((data as { key?: unknown })?.key ?? '');
-        if (key === VISUALS_SWITCH_KEY && !mayControlFleet(socket.data)) return;
+        if (MIXER_HOLDER_KEYS.has(key) && !mayControlFleet(socket.data)) return;
         if (!sessionRuntime.session.storeRemove(key)) return;
         sessionRuntime.persist();
         socket.to(editorsRoom(roomId)).emit('store-update', { key, value: null });
@@ -1895,7 +1895,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
   const broadcastDelegations = () => {
     const room = editorsRoom('studio-session');
     io.to(room).emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
-    io.to(room).emit('plugin-locks-sync', { locks: Object.fromEntries(Object.entries(sessionRuntime.legacyLockMap()).map(([id, lock]) => [id, { ...lock, active: true }])) });
+    io.to(room).emit('plugin-locks-sync', { locks: sessionRuntime.legacyLockMap() });
     const snapshot = sessionRuntime.session.snapshot();
     io.to(room).emit('session-state', { ...snapshot });
     sessionRuntime.persist();

@@ -33,7 +33,7 @@ import {
  */
 export const PLUGIN_IDS = EVAL_PLUGIN_IDS;
 
-/** Alle Rollen des Prompt-Katalogs (Plugins + Planer + Bild/Video-GPU-Rollen). */
+/** Alle Rollen des Prompt-Katalogs (Plugins + Planer). */
 export const PROMPT_ROLE_IDS = ROLE_IDS;
 
 /** Wird geworfen, wenn eine verbindliche Rolle keinen Systemprompt hat. */

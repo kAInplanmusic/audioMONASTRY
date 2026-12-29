@@ -36,13 +36,17 @@ import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerUploadRoutes } from './server/routes/uploadRoutes.ts';
 import { registerMediaProxyRoutes } from './server/routes/mediaProxyRoutes.ts';
 import { registerOpsRoutes } from './server/routes/opsRoutes.ts';
-import { setVisualsSource, visualsEnabled } from './src/core/ai/aiGate';
+import { isPseudoGpuFallback, isRoleAllowed, setVisualsSource, visualsEnabled } from './src/core/ai/aiGate';
 import { VISUALS_SWITCH_KEY, visualsSwitchOn } from './src/core/visual/visualsSwitch';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
 import { activePodIds, adoptRunningPods, markPodActivity, noteStudioPresence, onVisualsSwitchedOn, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { createTrackBeats } from './server/trackBeats.ts';
+import { createVisDirector } from './server/visDirector.ts';
+import { createVisLlm } from './src/core/visual/visAgentLlm';
+import { brainModelDefaults, llmRouter } from './src/core/ai/LlmRouter';
+import type { AiTask } from './src/core/ai/orchestrator/types';
 import { isPodInRotation, setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
 import { registerMediaRoutes } from './server/routes/mediaRoutes.ts';
@@ -91,6 +95,7 @@ import { VisualFrameHub } from './server/visualStream.ts';
 import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
 import { DEFAULT_VIS_POD_CONTROLS, VIS_POD_CONTROLS_STORE_KEY, registerVisPodRoutes, type VisPodControls } from './server/routes/visPodRoutes.ts';
 import { VisPodBridge } from './server/visPodBridge.ts';
+import { podScenes } from './server/visPodScenes.ts';
 import { podBaseUrl, podToken } from './src/core/ai/orchestrator/podRouting';
 
 // DCT-101: Stem-Queue-Backpressure – harte Grenze für parallele Demucs-Jobs.
@@ -900,10 +905,22 @@ registerVisualRoutes(app, {
 });
 registerVisPodRoutes(app, {
   bridge: visPodBridge,
+  scenes: () => podScenes(),
   // V4: Taktlage des laufenden Titels; nur auf einer ohnehin laufenden Rolle, kein Weckgrund.
   trackBeats: createTrackBeats({
     available: () => activePodIds().includes('ears') && isPodInRotation('ears'),
     analyze: async (audioBase64) => (await aiOrchestrator.providers.run('audio.analyze', 'beat-this', { audioBase64 })).result,
+  }),
+  // Regie der Visuals: Modellvorschläge nur auf laufenden Rollen, über den vorhandenen Modellweg samt Kostenbuch.
+  direct: createVisDirector({
+    llm: createVisLlm({
+      runPod: async (task, model, payload, signal) => (await aiOrchestrator.providers.run(task as AiTask, model, payload, signal)).result,
+      complete: (req) => llmRouter.complete(req),
+      smallModel: brainModelDefaults().executor,
+    }),
+    visualsEnabled,
+    modelAllowed: () => isRoleAllowed('brain') && !isPseudoGpuFallback(),
+    running: (tier) => { const pod = tier === 'small' ? 'audio-brain' : 'brain'; return activePodIds().includes(pod) && isPodInRotation(pod); },
   }),
   mixerHolder: () => sessionRuntime.session.lockOwner('mixer'),
   visualsOn: visualsEnabled,

@@ -28,13 +28,13 @@ import { EFFECT_IDS } from './effects/registry';
 import type { PoolEnergy, PoolMood } from '../../visuals/poolManifest';
 
 export type AgentMode = 'off' | 'auto';
-type Section = 'intro' | 'build' | 'drop' | 'break' | 'outro' | 'unknown';
+export type Section = 'intro' | 'build' | 'drop' | 'break' | 'outro' | 'unknown';
 export type Tier = 'rules' | 'small' | 'large';
 
 const MOODS: readonly PoolMood[] = ['duester', 'cool', 'lustig', 'neutral'];
 const ENERGIES: readonly PoolEnergy[] = ['ruhig', 'mittel', 'hart'];
 
-interface MusicState {
+export interface MusicState {
   bpm: number;
   /** Geglättete Energie 0..1. */
   energy: number;
@@ -43,7 +43,7 @@ interface MusicState {
   sectionIndex: number;
 }
 
-interface VisualLook {
+export interface VisualLook {
   effects: 'auto' | 'off' | Array<{ id: string; amount: number }>;
   maxEffects: number;
   presetId: string | null;

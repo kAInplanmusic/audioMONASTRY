@@ -8,6 +8,8 @@ import {
   type ShowState,
 } from '../core/visual/showOrchestrator';
 import type { AudioFeatures } from '../core/visual/types';
+import { MIN_CUT_MS, steerScene, withDwell, type ShowDirection } from '../core/visual/visDirection';
+import { presetById } from '../core/visual/visualPresets';
 import { VisualAutopilot } from '../core/visual/autopilot';
 import { getNowPlaying, subscribeNowPlaying, type NowPlaying } from '../core/visual/nowPlaying';
 import { applyClipAction } from '../core/visual/clipRepeat';
@@ -55,7 +57,8 @@ export interface VisualShowApi {
    * Videos; Befund 2026-09-29).
    */
   setFrozen: (frozen: boolean) => void;
-  tick: (nowMs: number, features: AudioFeatures) => void;
+  /** `direction`: Vorgabe der Regie; ohne sie laufen die Phasen-Makros allein. */
+  tick: (nowMs: number, features: AudioFeatures, direction?: ShowDirection | null) => void;
   /** V8: automatischer Regisseur (Palette, Modulation, Text-Ebene); läuft in `tick` auch ohne laufende Show. Kein Bedienelement. */
   autopilot: () => VisualAutopilot | null;
   /** Zeichnet die Show auf den Canvas. true = es wurde etwas gezeichnet. */
@@ -133,6 +136,9 @@ export function useVisualShow(): VisualShowApi {
   // V8: automatischer Regisseur (Phasen-Makros, Clip-Tempo/Beat-Repeat); gleicher Kern wie auf dem vis-Pod.
   const autopilotRef = useRef<VisualAutopilot | null>(null);
   const clockSRef = useRef(0);
+  // Überblendzeit der laufenden Szene: beim Wechsel festgehalten, damit eine neue Regie-Vorgabe die Blende nicht springen lässt.
+  const directedFadeRef = useRef<number | null>(null);
+  const dwellRef = useRef<{ list: ShowScene[]; minDwellS: number; scenes: ShowScene[] } | null>(null);
   const trackRef = useRef<NowPlaying | null>(getNowPlaying());
   // Trackwechsel im Mixer → Regisseur (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
   useEffect(() => subscribeNowPlaying((np) => {
@@ -275,7 +281,7 @@ export function useVisualShow(): VisualShowApi {
   const startShow = useCallback(() => {
     const list = scenesRef.current;
     if (list.length === 0) {
-      setError('Keine Szene in der Show – erst "SZENE +" oder "CLIP AUS TEXT".');
+      setError('Keine Szene in der Show: Die Clip-Bank liefert keine Clips.');
       return;
     }
     setError('');
@@ -304,12 +310,15 @@ export function useVisualShow(): VisualShowApi {
     setMediaPlaying(false);
   }, [setMediaPlaying]);
 
-  const tick = useCallback((nowMs: number, features: AudioFeatures) => {
+  const tick = useCallback((nowMs: number, features: AudioFeatures, direction?: ShowDirection | null) => {
     featuresRef.current = features;
     clockSRef.current = nowMs / 1000;
+    const look = direction?.look ?? null;
+    const basePreset = look?.presetId ? presetById(look.presetId) : null;
+    if (!look) directedFadeRef.current = null;
     if (!playingRef.current) {
       // Ohne laufende Show: Regisseur läuft für Palette/Modulation/Text des generativen Felds weiter.
-      ensureAutopilot(stateRef.current.seed ?? sessionSeed()).step(features, nowMs / 1000, { index: -1, kind: undefined, fade: 1, elapsedS: 0, fadeS: 0.8, clipPosS: 0 }, null);
+      ensureAutopilot(stateRef.current.seed ?? sessionSeed()).step(features, nowMs / 1000, { index: -1, kind: undefined, fade: 1, elapsedS: 0, fadeS: 0.8, clipPosS: 0 }, basePreset);
       return;
     }
     const list = scenesRef.current;
@@ -319,8 +328,27 @@ export function useVisualShow(): VisualShowApi {
     const seed = stateRef.current.seed ?? sessionSeed();
     const autopilot = ensureAutopilot(seed);
     // V8.3: Phasen-Makro der erkannten Musikphase steuert Standzeit, Überblendung und Taktbindung.
+    // Die Regie geht vor (Standzeit, Überblendung); kurze Clips laufen dann bis zur Mindeststandzeit als Schleife.
     const showOpts = { ...autopilot.currentPhase.show, seed };
-    const result = tickShow(stateRef.current, list, features, nowMs, showOpts);
+    let timed = list;
+    if (look) {
+      showOpts.minDwellS = look.minDwellS;
+      showOpts.fadeS = directedFadeRef.current ??= look.fadeS;
+      if (dwellRef.current?.list !== list || dwellRef.current.minDwellS !== look.minDwellS) {
+        dwellRef.current = { list, minDwellS: look.minDwellS, scenes: withDwell(list, look.minDwellS) };
+      }
+      timed = dwellRef.current.scenes;
+      // Schnitt zum Abschnittswechsel: die Regie hat die Taktgrenze schon abgewartet.
+      if (direction?.cut && nowMs - stateRef.current.startedAtMs >= MIN_CUT_MS) {
+        Object.assign(showOpts, { minDwellS: 0, onsetThreshold: 0, quantize: 'off' });
+      }
+    }
+    const result = tickShow(stateRef.current, timed, features, nowMs, showOpts);
+    if (look && result.advanced) {
+      result.state = steerScene(list, stateRef.current, result.state, look);
+      result.sceneIndex = result.state.index;
+      directedFadeRef.current = look.fadeS;
+    }
     {
       const idx = Math.min(Math.max(result.sceneIndex, 0), Math.max(0, list.length - 1));
       const scene = list[idx];
@@ -328,7 +356,7 @@ export function useVisualShow(): VisualShowApi {
       const video = scene?.kind === 'clip' && media instanceof HTMLVideoElement ? media : null;
       const af = autopilot.step(features, nowMs / 1000, {
         index: idx, kind: scene?.kind, fade: result.fade, elapsedS: result.elapsedS, fadeS: showOpts.fadeS, clipPosS: video ? video.currentTime : 0,
-      }, null);
+      }, basePreset);
       // V8.4: Clip-Tempo an BPM, gelegentlich Freeze/Stutter auf dem Takt – nicht unter Reduced-Motion (angehalten).
       if (video && !frozenRef.current) applyClipAction(video, af.clip);
     }
@@ -376,7 +404,7 @@ export function useVisualShow(): VisualShowApi {
     if (!scene) return false;
 
     const elapsedS = Math.max(0, (clockNow() - stateRef.current.startedAtMs) / 1000);
-    const fadeS = 0.8;
+    const fadeS = Math.max(0.01, directedFadeRef.current ?? 0.8);
     // Angehalten (Reduced-Motion): kein Crossfade – die Szene steht voll deckend,
     // damit aufeinanderfolgende Frames identisch sind.
     const fade = frozenRef.current ? 1 : Math.min(1, elapsedS / fadeS);
@@ -406,7 +434,7 @@ export function useVisualShow(): VisualShowApi {
 
     const elapsedS = Math.max(0, (clockNow() - stateRef.current.startedAtMs) / 1000);
     const ap = autopilotRef.current;
-    const fadeS = ap?.currentPhase.show.fadeS ?? 0.8;
+    const fadeS = directedFadeRef.current ?? ap?.currentPhase.show.fadeS ?? 0.8;
     // Angehalten (Reduced-Motion): die Szene steht voll deckend (kein Crossfade).
     const fade = frozenRef.current ? 1 : fadeS <= 0 ? 1 : Math.min(1, elapsedS / fadeS);
     const prevSrc = prevSrcRef.current;

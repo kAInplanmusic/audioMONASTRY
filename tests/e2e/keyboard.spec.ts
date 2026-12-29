@@ -99,15 +99,15 @@ test.describe('Keyboard-Hotkeys (P1-6): Space, Ctrl/Cmd+1..9, Eingabefelder', ()
     await entryButton(page).click();
     await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 20_000 });
 
-    const eq = rackRow(page, 'eq');
-    await expect(eq).toHaveAttribute('data-plugin-mode', 'OFF');
+    const effect = rackRow(page, 'effect');
+    await expect(effect).toHaveAttribute('data-plugin-mode', 'OFF');
     for (const [choice, expected] of [['An', 'ON'], ['KI-gesteuert', 'AI'], ['Aus', 'OFF']] as const) {
-      await modeButton(page, 'eqMONK', choice).focus();
+      await modeButton(page, 'effectMONK', choice).focus();
       await page.keyboard.press('Enter');
-      await expect(eq).toHaveAttribute('data-plugin-mode', expected);
+      await expect(effect).toHaveAttribute('data-plugin-mode', expected);
     }
     // Zustand ist auch ohne Farbe erkennbar.
-    await expect(modeButton(page, 'eqMONK', 'Aus')).toHaveAttribute('aria-pressed', 'true');
+    await expect(modeButton(page, 'effectMONK', 'Aus')).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('Hotkeys brechen Eingabefelder nicht (Space tippt Leerzeichen, Ctrl+1 togglet ohne die Eingabe zu verändern)', async ({ page }) => {

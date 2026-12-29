@@ -96,16 +96,6 @@ const TOOL_ARG_POLICIES: Readonly<Record<string, ToolArgPolicy>> = {
   'music.generate': { allow: GENERATION_ARGS },
   'music.remix': { allow: GENERATION_ARGS },
   'music.drop': { allow: GENERATION_ARGS },
-  'image.generate': { allow: GENERATION_ARGS },
-  'image.img2img': { allow: GENERATION_ARGS },
-  'image.keyframes': { allow: GENERATION_ARGS },
-  'image.upscale': { allow: GENERATION_ARGS },
-  'video_real.text2video': { allow: GENERATION_ARGS },
-  'video_real.img2video': { allow: GENERATION_ARGS },
-  'video_real.loop': { allow: GENERATION_ARGS },
-  'video_abstract.text2video': { allow: GENERATION_ARGS },
-  'video_abstract.img2video': { allow: GENERATION_ARGS },
-  'video_abstract.glitch': { allow: GENERATION_ARGS },
   'agent.orchestrate': { allow: ['request', 'execute', 'maxSteps', 'task', 'prompt'] },
   // `music.lego|extract|complete|repaint` stehen bewusst NICHT hier: sie
   // validieren ihre Argumente bereits selbst per Zod (strikt, mit Wertebereichen

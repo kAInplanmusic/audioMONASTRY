@@ -82,6 +82,13 @@ describe('nextRecoveryDecision', () => {
     expect(nextRecoveryDecision(state, input('closed', 'closed')).action).toBe('none');
   });
 
+  it('behandelt einen Aufbau, der nie einen Ausfall meldet, nach der Frist wie einen Ausfall', () => {
+    const at = (setupForMs: number) => nextRecoveryDecision(createRecoveryState(), input('new', 'new', { setupForMs }));
+    expect(at(RECOVERY_DEFAULTS.setupTimeoutMs - 1).action).toBe('none');
+    expect(at(RECOVERY_DEFAULTS.setupTimeoutMs).action).toBe('restart-ice');
+    expect(nextRecoveryDecision(createRecoveryState(), input('connected', 'connected', { setupForMs: 60_000 })).action).toBe('none');
+  });
+
   it('respektiert eine eigene Policy (Backoff-Deckel, kein ICE-Restart)', () => {
     const policy = { maxAttempts: 5, baseDelayMs: 1_000, maxDelayMs: 2_500, disconnectGraceMs: 0, restartIceOnFirstFailure: false };
     const first = nextRecoveryDecision(createRecoveryState(), input('failed', 'failed'), policy);
