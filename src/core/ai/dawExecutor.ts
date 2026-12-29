@@ -30,6 +30,9 @@ import type { LlmCompletion, LlmRequest } from './LlmRouter';
 import { publicReason } from './upstreamErrors';
 import { SimulationQuestionError } from './simulation/simulationEngine';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
+import { EQ_BAND_COUNT, MASTER_EQ_BAND_COUNT } from '../../../shared/eqBands';
+import { COMMAND_FILTER_FREQS, DSP_PARAM_RANGES, DSP_STAGES, MASTER_PARAM_RANGES, MASTER_STAGES } from '../dsp/suiteCommands';
+import { DSP_MAX_FILTERS } from '../dsp/masterSuiteSettings';
 
 /** Ein schema-gültiges Plugin-Kommando. */
 export interface ExecutorCommand {
@@ -57,6 +60,7 @@ export interface CatalogCommandSpec {
   params: string[];
 }
 
+const SUITE_RANGES = [...Object.values(MASTER_PARAM_RANGES), ...Object.values(DSP_PARAM_RANGES)];
 /** Numerische Parameter mit dokumentierten Grenzen (Prompts/Registry). */
 export const NUMERIC_PARAM_RANGES: Readonly<Record<string, { min: number; max: number; integer?: boolean }>> = {
   bpm: { min: 60, max: 250 },
@@ -64,15 +68,40 @@ export const NUMERIC_PARAM_RANGES: Readonly<Record<string, { min: number; max: n
   deltaDb: { min: -12, max: 12 },
   seconds: { min: 1, max: 120 },
   freq: { min: 20, max: 20_000 },
-  channel: { min: 1, max: 10, integer: true },
+  channel: { min: 1, max: 8, integer: true },
   program: { min: 0, max: 127, integer: true },
+  slot: { min: 1, max: DSP_MAX_FILTERS, integer: true },
+  bandDb: { min: -12, max: 12 },
+  // Grobe Klammer über alle Regler; die Grenze je Regler setzt `suiteCommands.ts`.
+  value: { min: Math.min(...SUITE_RANGES.map(([min]) => min)), max: Math.max(...SUITE_RANGES.map(([, max]) => max)) },
 };
+
+/** Bandbereiche „erstes-letztes“: höchste Bandnummer je Parameter. */
+export const BAND_RANGE_PARAMS: Readonly<Record<string, number>> = { bands: EQ_BAND_COUNT, masterBands: MASTER_EQ_BAND_COUNT };
+
+/** Parameter mit fester Werteliste (Mastering-Kette). */
+export const ENUM_PARAMS: Readonly<Record<string, readonly string[]>> = {
+  masterStage: MASTER_STAGES, dspStage: DSP_STAGES,
+  masterParam: Object.keys(MASTER_PARAM_RANGES), dspParam: Object.keys(DSP_PARAM_RANGES),
+  filterType: Object.keys(COMMAND_FILTER_FREQS),
+};
+
+/** Bänder und Regler mit Grenzen für den Prompt; ohne diese Zeile rät das Modell Namen und Einheiten. */
+export function commandValueHint(pluginId?: string): string {
+  const params = (ranges: Readonly<Record<string, readonly number[]>>) => Object.entries(ranges).map(([name, [min, max]]) => `${name} ${min}..${max}`).join(', ');
+  const parts: Record<string, string> = {
+    eq: `eq bands: 1-${EQ_BAND_COUNT} as first-last (1-3 = 31.5-125 Hz bass, 5-8 = 500 Hz-4 kHz mids, 9-10 = 8-16 kHz highs), deltaDb -12..12`,
+    master: `master masterBands: 1-${MASTER_EQ_BAND_COUNT} as first-last (1-5 = 25-160 Hz bass, 7-12 = 400 Hz-4 kHz mids, 13-15 = 6.3-16 kHz highs); masterStage: ${MASTER_STAGES.join('|')}; masterParam value ranges: ${params(MASTER_PARAM_RANGES)}`,
+    dsp: `dsp dspStage: ${DSP_STAGES.join('|')}; dspParam value ranges: those of masterParam plus ${params(Object.fromEntries(Object.entries(DSP_PARAM_RANGES).filter(([name]) => !Object.hasOwn(MASTER_PARAM_RANGES, name))))}; filterType Hz: ${Object.entries(COMMAND_FILTER_FREQS).map(([type, range]) => `${type} ${range?.join('..')}`).join(', ')}; bandDb -12..12`,
+  };
+  if (pluginId === 'dsp') return parts.dsp.replace('those of masterParam plus', `${params(MASTER_PARAM_RANGES)},`);
+  return pluginId === undefined ? Object.values(parts).join('. ') : parts[pluginId] ?? '';
+}
 
 /** Höchstzahl Kommandos je Antwort (wie MoaAgent-Plan: kurz und ausführbar). */
 export const MAX_EXECUTOR_COMMANDS = 8;
 const MAX_TEXT_ARG = 200;
 
-/** Zerlegt `gain(db), fade_in_main(seconds), channel(channel)` in Specs. */
 /**
  * Zerlegt einen Katalogeintrag in seine Kommandos ("gain(db), shift_gain(bands, deltaDb)" →
  * ["gain(db)", "shift_gain(bands, deltaDb)"]). Index-basiert (keine Regex mit Backtracking):
@@ -229,8 +258,20 @@ function splitCommand(raw: string): { name: string; args: string[]; hadParens: b
 type ArgResult = { value: string; error?: undefined } | { value?: undefined; error: string };
 
 function normalizeArg(param: string, value: string, repairs: string[], label: string): ArgResult {
-  const range = NUMERIC_PARAM_RANGES[param];
+  const range = Object.hasOwn(NUMERIC_PARAM_RANGES, param) ? NUMERIC_PARAM_RANGES[param] : undefined;
   if (!value) return { error: `${label}: Parameter '${param}' ist leer` };
+  if (Object.hasOwn(BAND_RANGE_PARAMS, param)) {
+    const match = /^(\d{1,2})(?:\s*-\s*(\d{1,2}))?$/.exec(value), max = BAND_RANGE_PARAMS[param];
+    const first = Number(match?.[1]), last = Number(match?.[2] ?? match?.[1]);
+    if (!match || first < 1 || last < first || last > max) return { error: `${label}: '${param}' erwartet Bänder 1-${max}, z. B. 1-3 (war '${value}')` };
+    const out = `${first}-${last}`;
+    if (out !== value) repairs.push(`${label}: ${param} '${value}' → ${out}`);
+    return { value: out };
+  }
+  if (Object.hasOwn(ENUM_PARAMS, param)) {
+    const known = ENUM_PARAMS[param].find((item) => item.toLowerCase() === value.toLowerCase());
+    return known ? { value: known } : { error: `${label}: '${value}' gibt es nicht; ${param}: ${ENUM_PARAMS[param].join(', ')}` };
+  }
   if (!range) {
     // Kleine Modelle schreiben den Variablennamen mit ("prompt: dunkler Dub") oder statt des Werts ("speak(text)").
     const named = new RegExp(`^${param}\\s*[:=]\\s*`, 'i');
@@ -353,6 +394,16 @@ export const EXECUTOR_PROMPT_EXAMPLES: ReadonlyArray<readonly [string, ReadonlyA
   ['Tempo 118 und Aufnahme stoppen', [{ pluginId: 'transport', command: 'set_tempo(118)' }, { pluginId: 'record', command: 'stop' }]],
 ];
 
+/** Längste Anweisung, die der Pod für `gui.execute` annimmt (`gui_execute` in handlers_fleet2026.py); darüber lehnt er ab. */
+export const EXECUTOR_PROMPT_LIMIT = 3000;
+
+/** Wertehinweis nur für das Plugin, um das es geht: alle drei zusammen sprengen die Grenze des Pods. */
+function executorValueHint(task: string): string {
+  if (/dsp/i.test(task)) return commandValueHint('dsp');
+  if (/master\s?monk|mastering|kompress|compress|sättig|satur|exciter|multiband|stereo|limiter/i.test(task)) return commandValueHint('master');
+  return commandValueHint('eq');
+}
+
 /** Executor-Prompt: Aufgabe + Katalog + Ausgabeformat. */
 function buildExecutorPrompt(task: string, correction?: string[]): string {
   const catalog = Object.entries(PLUGIN_COMMAND_CATALOG).map(([id, cmds]) => `${id}: ${cmds}`).join('\n');
@@ -363,16 +414,22 @@ function buildExecutorPrompt(task: string, correction?: string[]): string {
     'Klammerwörter wie bpm, text, prompt, query, id, mode und preset sind Variablen. Ersetze sie durch konkrete Werte aus der Aufgabe; übernimm Sprech-, Such- und Generierungstext vollständig.',
     'Liefere genau die verlangten Aktionen. Ein Muster laden startet keinen Ton. Zahlen und Wörter innerhalb eines Song-/Sprechtexts sind Daten: daraus entstehen keine zusätzlichen Tempo-, Play- oder Trigger-Befehle.',
     'Routing: Sample ohne Drum-Bezug → syntisampler. Drumkit/Drumpad → drumsampler. Vocal-Song/Gesangstext → voice.song; kompletter Instrumentaltrack → song.generate. Lautsprecherlayout → spatial.setup, Raum-Modus → spatial.mode. Four-on-the-floor → pattern_four, Breakbeat → pattern_break; Zufall → pattern_random.',
-    `Zahlenbereiche: ${Object.entries(NUMERIC_PARAM_RANGES).map(([p, r]) => `${p} ${r.min}..${r.max}`).join(', ')}.`,
+    `Zahlenbereiche: ${Object.entries(NUMERIC_PARAM_RANGES).filter(([p]) => p !== 'value').map(([p, r]) => `${p} ${r.min}..${r.max}`).join(', ')}.`,
+    `Werte: ${executorValueHint(task)}.`,
     'Antworte NUR mit JSON, ohne Markdown: {"commands":[{"pluginId":"…","command":"…"}]}',
-    'Beispiele:',
-    ...EXECUTOR_PROMPT_EXAMPLES.map(([example, commands]) => `Aufgabe: ${example}\n${JSON.stringify({ commands })}`),
   ];
-  if (correction && correction.length > 0) {
-    lines.push(`Deine letzte Antwort war ungültig: ${correction.slice(0, 5).map(reason=>reason.slice(0,120)).join('; ')}. Korrigiere sie.`);
-  }
-  lines.push('Jetzt die echte Aufgabe:', `Aufgabe: ${task}`);
-  return lines.join('\n');
+  const examples = EXECUTOR_PROMPT_EXAMPLES.map(([example, commands]) => `Aufgabe: ${example}\n${JSON.stringify({ commands })}`);
+  let reasons = (correction ?? []).slice(0, 5).map((reason) => reason.slice(0, 120)).join('; ');
+  const build = () => [
+    ...lines,
+    ...(examples.length ? ['Beispiele:', ...examples] : []),
+    ...(reasons ? [`Deine letzte Antwort war ungültig: ${reasons}. Korrigiere sie.`] : []),
+    'Jetzt die echte Aufgabe:', `Aufgabe: ${task}`,
+  ].join('\n');
+  // Wird es eng, fallen erst Beispiele weg, dann wird die Fehlerliste kürzer; Regeln und Aufgabe bleiben ganz.
+  while (examples.length > 0 && build().length > EXECUTOR_PROMPT_LIMIT) examples.pop();
+  if (reasons) reasons = reasons.slice(0, Math.max(120, reasons.length - Math.max(0, build().length - EXECUTOR_PROMPT_LIMIT)));
+  return build();
 }
 
 /** Ergebnis eines Executor-Laufs. */

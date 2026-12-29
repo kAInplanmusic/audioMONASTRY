@@ -33,6 +33,7 @@ import { type LlmCompletion, type LlmRequest } from './LlmRouter';
 import { completeLlm } from './clientLlm';
 import { voiceControlService } from '../voice/VoiceControlService';
 import { moaCommandCatalog, moaSystemPromptForPlugin } from '../../utils/prompts';
+import { commandValueHint } from './dawExecutor';
 import { MOA_GLOBAL_PROMPT_KEY, promptStore, type PromptStore } from './orchestrator/promptStore';
 
 export interface MoaStep {
@@ -303,6 +304,7 @@ export class MoaAgent {
       ? this.planCatalog
       : moaCommandCatalog();
     const role = this.systemPromptFor(pluginId);
+    const values = this.planCatalog?.trim() ? '' : commandValueHint(pluginId || undefined);
     const timeoutMs = Number.isFinite(this.planTimeoutMs) && this.planTimeoutMs > 0
       ? this.planTimeoutMs
       : envNumber('AI_AGENT_PLAN_TIMEOUT_MS', DEFAULT_PLAN_TIMEOUT_MS);
@@ -310,6 +312,7 @@ export class MoaAgent {
       prompt:
         `${role} Zerlege die Aufgabe in klare Einzelschritte. ` +
         `Du darfst NUR diese Plugin-IDs und Kommandos verwenden (Syntax command(parameter)): ${catalog}. ` +
+        (values ? `Werte: ${values}. ` : '') +
         `Antworte NUR als JSON-Array (keine Erklärung, kein Markdown): ` +
         `[{"pluginId":"string","command":"string","prompt":"string"}] . ` +
         (context ? `Kontext (Session-/Projektzustand): ${context.slice(0, 2000)}. ` : '') +

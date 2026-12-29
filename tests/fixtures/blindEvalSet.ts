@@ -19,7 +19,7 @@ export const BLIND_EVAL_SET: readonly FreeformCase[] = [
   { task: 'Zeig mir Kanal 7', expected: [c('mixer', 'channel(7)')] },
   { task: 'Da fehlt untenrum Bass', expected: [c('eq', 'shift_gain(1-3, 2)')] },
   { task: 'Bitte die Mitten etwas absenken', expected: [c('eq', 'shift_gain(5-8, -1)')] },
-  { task: 'More treble', expected: [c('eq', 'shift_gain(10-12, 2)')] },
+  { task: 'More treble', expected: [c('eq', 'shift_gain(9-10, 2)')] },
   { task: 'Too much bass', expected: [c('eq', 'shift_gain(1-3, -2)')] },
   { task: 'Leg einen Breakbeat drunter', expected: [c('syntisampler', 'pattern_break')] },
   { task: 'Kick straight on every beat', expected: [c('syntisampler', 'pattern_four')] },

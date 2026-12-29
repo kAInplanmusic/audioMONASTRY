@@ -143,16 +143,16 @@ function freeText(original: string): ExecutorCommand | null {
 }
 
 const REGIONS: ReadonlyArray<readonly [RegExp, string]> = [
-  [/\b(sub)?(bass|bässe|basse|tiefen|low ?end|lows)\b/, '1-3'], [/\b(mitten|mids?|midrange)\b/, '5-8'], [/\b(höhen|highs?|treble|hochton)\b/, '10-12'],
+  [/\b(sub)?(bass|bässe|basse|tiefen|low ?end|lows)\b/, '1-3'], [/\b(mitten|mids?|midrange)\b/, '5-8'], [/\b(höhen|highs?|treble|hochton)\b/, '9-10'],
 ];
 const UP = /\b(mehr|anheben|heb\w*|erhöh\w*|fetter|kräftiger|druckvoller|rauf|höher|boost|more|raise|zu wenig|fehl\w*|zu dünn|add)\b/;
 const DOWN = /\b(weniger|absenken|senk\w*|reduzier\w*|runter|tiefer|raus|cut|less|reduce|lower|zu viel|zu laut|out of|dröhn\w*|too much)\b/;
 const CHARACTER: ReadonlyArray<readonly [RegExp, string, number]> = [
-  [/\b(dumpf|muffig|dull|muffled)\b/, '10-12', 2], [/\b(schrill|scharf|harsch|zischt|harsh|shrill|spitz)\b/, '10-12', -2],
+  [/\b(dumpf|muffig|dull|muffled)\b/, '9-10', 2], [/\b(schrill|scharf|harsch|zischt|harsh|shrill|spitz)\b/, '9-10', -2],
   [/\b(mumpfig|matschig|muddy|boomy)\b/, '4-5', -2], [/\b(dünn|thin)\b/, '1-3', 2],
 ];
 
-/** Klangwünsche → eqMONK (12 SSOT-Bänder). Ohne Zahl ±2 dB, „etwas“ ±1, „deutlich/viel“ ±4. */
+/** Klangwünsche → eqMONK (10 Bänder, `shared/eqBands.ts`). Ohne Zahl ±2 dB, „etwas“ ±1, „deutlich/viel“ ±4. */
 function tone(text: string): ExecutorCommand | null {
   let bands: string | undefined, sign = 0;
   for (const [pattern, range] of REGIONS) if (pattern.test(text)) { if (bands) return null; bands = range; }

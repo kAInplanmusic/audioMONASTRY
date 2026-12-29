@@ -219,16 +219,27 @@ export class VoiceControlService {
       ]))};
     }
 
+    if (spec && spec.params.length > 0 && lower === actionName && Object.keys(parameters).length === 0) {
+      return { userId, pluginId, action: actionName, command: normalized, handled: false, error: `${actionName} braucht: ${spec.params.join(', ')}` };
+    }
+
     const exact = this.pluginCommands.find((c) => c.pluginId === pluginId && c.action === canonicalAction);
+    // Befehlsform ohne passenden Befehl = erfunden. Das Stichwort-Raten unten ist nur für freie Sätze; es machte
+    // aus einem erfundenen `reset_master(all)` ein echtes `preset`.
+    if (!exact && /^[a-z][\w.-]*(?:\(.*\)|_\w*)$/su.test(lower)) {
+      return { userId, pluginId, action: '', command: normalized, handled: false, error: `Unbekannter oder unvollständiger Befehl '${normalized.slice(0, 80)}'` };
+    }
     // Keyword-Match mit Prioritäts-Score: längste/spezifischste Übereinstimmung
     // gewinnt (z. B. auto_drop mit 'automatisch'+'passend'+'drop' > pattern mit 'drop').
     let keyword:
       | { candidate: PluginCommandRegistration; score: number }
       | undefined;
     if (!exact) {
+      // Kurze Stichwörter („an“, „aus“, „on“) nur als ganzes Wort: „Kanal“ ist kein „an“.
+      const words = new Set(lower.split(/[^\p{L}\d]+/u));
       for (const candidate of this.pluginCommands) {
         if (candidate.pluginId !== pluginId) continue;
-        const matched = (candidate.keywords ?? []).filter((k) => lower.includes(k.toLowerCase()));
+        const matched = (candidate.keywords ?? []).filter((k) => k.length <= 3 ? words.has(k.toLowerCase()) : lower.includes(k.toLowerCase()));
         if (matched.length === 0) continue;
         const score = matched.reduce((sum, k) => sum + k.length, 0) + matched.length;
         if (!keyword || score > keyword.score) keyword = { candidate, score };
@@ -239,22 +250,12 @@ export class VoiceControlService {
       // NLU-Fallback (aiMONK, lokales Brain): freie Sprache -> {action, parameters}
       const nlu = await localNluIntent(command, pluginId);
       if (nlu?.action) {
-        const nluMatch = this.pluginCommands.find((c) => c.pluginId === pluginId && c.action === nlu.action);
-        if (nluMatch) {
-          const nluIntent: VoiceIntent = {
-            action: nluMatch.action as VoiceIntent['action'],
-            targets: [pluginId],
-            parameters: { ...parameters, ...(nlu.parameters ?? {}) },
-            confidence: 0.92,
-            raw: command,
-          };
-          try {
-            await nluMatch.handler({ userId, pluginId: nluMatch.pluginId, intent: nluIntent });
-            return { userId, pluginId: nluMatch.pluginId, action: nluMatch.action, command: normalized, handled: true };
-          } catch (error) {
-            return { userId, pluginId, action: nluMatch.action, command: normalized, handled: false,
-              error: error instanceof Error ? error.message : String(error) };
-          }
+        // Modellantwort: nur Katalog-Befehle, mit derselben Prüfung und denselben Grenzen wie jeder andere Befehl.
+        const nluSpec = parseCatalogEntry(PLUGIN_COMMAND_CATALOG[pluginId] ?? '').find((item) => item.name === nlu.action);
+        if (nluSpec && this.pluginCommands.some((c) => c.pluginId === pluginId && c.action === nluSpec.name)) {
+          const args = nluSpec.params.map((name) => nlu.parameters?.[name] ?? '').join(', ');
+          const result = await this.executePluginCommand(userId, pluginId, `${nluSpec.name}(${args})`, parameters);
+          return { ...result, command: normalized };
         }
       }
       return { userId, pluginId, action: '', command: normalized, handled: false, error: 'Kein Plugin-Kommando' };

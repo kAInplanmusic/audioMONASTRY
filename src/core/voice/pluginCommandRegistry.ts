@@ -15,6 +15,7 @@
 import { voiceControlService } from './VoiceControlService';
 import type { TrackType } from '../../types';
 import { controlBus } from '../events/ControlBus';
+import { isEqBandSet, toEqBandQs, toEqBandValues } from '../../../shared/eqBands';
 
 /** Verbindliche Plugin-IDs (ARCH-PLUGIN-001: 16 MONKs + System-Module). */
 export const PLUGIN_COMMAND_IDS: readonly string[] = Object.freeze([
@@ -70,20 +71,25 @@ function registerDefaultVoiceCommands(): void {
   voiceControlService.registerPluginCommand('mixer', 'gain', async (ctx) => {
     // TODO 3.5: mixerMONK-Pegel = Pult-Master-Fader im Session-Stand (nur Mixer-Halter).
     const { requestDeskMasterLevelDb } = await import('../session/masterLevelSession');
-    const db = Number(ctx.intent.parameters.db ?? ctx.intent.parameters.gain ?? -6);
-    if (Number.isFinite(db)) requestDeskMasterLevelDb(Math.max(-48, Math.min(12, db)));
+    const db = Number(ctx.intent.parameters.db ?? ctx.intent.parameters.gain);
+    if (!Number.isFinite(db)) throw new Error('Pegel braucht einen Wert in dB, zum Beispiel gain(-6).');
+    requestDeskMasterLevelDb(Math.max(-48, Math.min(12, db)));
   }, ['gain', 'lautstärke', 'pegel', 'volume']);
 
   // --- spatialMONK ------------------------------------------------------------
   voiceControlService.registerPluginCommand('spatial', 'setup', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const id = String(ctx.intent.parameters.id ?? ctx.intent.parameters.setup ?? 'stereo');
+    const { SPATIAL_SETUPS } = await import('../../utils/spatialMath');
+    const id = String(ctx.intent.parameters.id ?? ctx.intent.parameters.setup ?? '');
+    // Unbekanntes würde der Spatial-Bus still durch 10.0 ersetzen.
+    if (!SPATIAL_SETUPS.some((setup) => setup.id === id)) throw new Error(`Unbekanntes Raumformat. Möglich: ${SPATIAL_SETUPS.map((setup) => setup.id).join(', ')}.`);
     audioEngine.setSpatialSetup(id);
   }, ['setup', 'spatial', 'layout']);
   voiceControlService.registerPluginCommand('spatial', 'mode', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const mode = String(ctx.intent.parameters.mode ?? 'SEPARATION');
-    audioEngine.setSpatialMode(mode as 'ON_TOP' | 'SEPARATION');
+    const mode = String(ctx.intent.parameters.mode ?? '').toUpperCase();
+    if (mode !== 'ON_TOP' && mode !== 'SEPARATION') throw new Error('Raum-Modus: ON_TOP oder SEPARATION.');
+    audioEngine.setSpatialMode(mode);
   }, ['mode', 'modus']);
 
   // --- instruMONK (ARCH-PLUGIN-001) -------------------------------------------
@@ -98,18 +104,11 @@ function registerDefaultVoiceCommands(): void {
     const { audioEngine } = await import('../../utils/audioEngine');
     audioEngine.automateEffect('depth', 0.8, 0.5); // zipper-frei
   });
-  voiceControlService.registerPluginCommand('effect', 'automate', async () => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.automateEffect('depth', 0.8, 0.5);
-  }, ['automat', 'filter', 'sweep']);
-  voiceControlService.registerPluginCommand('dsp', 'automate', async () => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.automateDsp('drive', 0.7, 0.5);
-  }, ['automat', 'filter', 'sweep']);
-  voiceControlService.registerPluginCommand('eq', 'automate', async () => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.automateEqBandGain(2, 6, 0.5);
-  }, ['automat', 'filter', 'sweep']);
+  // Die alten Einzel-Worklets von effect/dsp/eq liegen in keinem Signalweg mehr; eine Rampe dorthin wäre ein stiller Leer-Erfolg.
+  const noSweep = (hint: string) => () => { throw new Error(`Automatische Fahrt gibt es hier nicht. Stattdessen: ${hint}.`); };
+  voiceControlService.registerPluginCommand('effect', 'automate', noSweep('Regler in effectMONK'), ['automat', 'filter', 'sweep']);
+  voiceControlService.registerPluginCommand('dsp', 'automate', noSweep('stage_on, stage_set oder filter_set'), ['automat', 'filter', 'sweep']);
+  voiceControlService.registerPluginCommand('eq', 'automate', noSweep('shift_gain(1-3, 2)'), ['automat', 'filter', 'sweep']);
 
   voiceControlService.registerPluginCommand('eq', 'shift_gain', async ({ intent }) => {
     const [{ audioEngine }, settings, eq] = await Promise.all([
@@ -122,8 +121,10 @@ function registerDefaultVoiceCommands(): void {
       'eq', { legacyKey: 'eq-state' },
     );
     if (saved?.power === false) throw new Error('EQ zuerst aktivieren.');
-    const gains = eq.shiftEqGains(saved?.gains ?? [], String(intent.parameters.bands), Number(intent.parameters.deltaDb));
-    const qs = saved?.qs ?? [];
+    const old = saved?.gains;
+    // Alter Stand mit 12 oder 36 Bändern: nach Frequenz übernehmen, nicht nach Bandnummer.
+    const gains = eq.shiftEqGains(isEqBandSet(old) ? toEqBandValues(old, 0) : old ?? [], String(intent.parameters.bands), Number(intent.parameters.deltaDb));
+    const qs = isEqBandSet(saved?.qs) ? toEqBandQs(saved.qs) : saved?.qs ?? [];
     audioEngine.updateToneShiftEQ({ bands: eq.eqPluginBands(gains, qs), preampDb: saved?.preampDb });
     settings.writePluginSettings('eq', { ...saved, gains });
     controlBus.emit(eq.EQ_GAINS_CHANGED_EVENT, gains);
@@ -294,23 +295,47 @@ function registerDefaultVoiceCommands(): void {
       import('../../utils/pluginSettingsEvents'),
     ]);
     if (!settings.isPluginSettingsHolder('master')) throw new Error('Plugin zuerst selbst übernehmen.');
-    const wanted = String(ctx.intent.parameters.preset ?? '').toLowerCase();
+    const plain = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    const wanted = plain(String(ctx.intent.parameters.preset ?? ''));
     const entries = Object.entries(MASTERING_PRESETS) as [string, { master_me: Record<string, number>; eq: readonly number[] }][];
-    const match = entries.find(([k]) => k.toLowerCase() === wanted) ?? entries[0];
-    if (match) {
-      const preset = match[1];
-      // Nur der Session-Stand: Rack, Main und Export lesen ihn.
-      const saved = settings.readPluginSettings('master');
-      const follow = (saved?.masterMe as { loudness_follow?: unknown } | undefined)?.loudness_follow;
-      settings.writePluginSettings('master', { ...saved, activePreset: match[0],
-          suite: { ...(saved?.suite as object | undefined), eq: presetEq(preset.eq) },
-        masterMe: { ...preset.master_me, ...(follow !== undefined ? { loudness_follow: follow as number } : {}) } });
-      const next = settings.readPluginSettings('master');
-      if (next) emitPluginSettings('master', next, { local: true });
-    }
+    const match = entries.find(([k]) => plain(k) === wanted) ?? (wanted.length >= 3 ? entries.find(([k]) => plain(k).includes(wanted)) : undefined);
+    if (!match) throw new Error(`Unbekanntes Mastering-Preset. Möglich: ${entries.map(([k]) => k).join(', ')}.`);
+    const preset = match[1];
+    // Nur der Session-Stand: Rack, Main und Export lesen ihn.
+    const saved = settings.readPluginSettings('master');
+    const follow = (saved?.masterMe as { loudness_follow?: unknown } | undefined)?.loudness_follow;
+    settings.writePluginSettings('master', { ...saved, activePreset: match[0],
+        suite: { ...(saved?.suite as object | undefined), eq: presetEq(preset.eq) },
+      masterMe: { ...preset.master_me, ...(follow !== undefined ? { loudness_follow: follow as number } : {}) } });
+    const next = settings.readPluginSettings('master');
+    if (next) emitPluginSettings('master', next, { local: true });
   }, ['preset', 'master', 'mastering']);
 
-  // TODO 2.4 C2 Rest: „Master EQ“ ist eqMONK (Haupt-EQ der PA); masterMONK hat kein shift_gain mehr.
+  // Mastering-Kette (`suite`) von masterMONK und dspMONK. „Master EQ“ in freier Sprache bleibt eqMONK
+  // (localDawCommands). Der Lautsprecher-Ausgang (`output`) ist bewusst nicht erreichbar.
+  const editSuite = async (id: 'master' | 'dsp', edit: (cmds: typeof import('../dsp/suiteCommands'), suite: Record<string, unknown>) => Record<string, unknown>) => {
+    const [cmds, settings, { emitPluginSettings }] = await Promise.all([
+      import('../dsp/suiteCommands'),
+      import('../../utils/pluginSettings'),
+      import('../../utils/pluginSettingsEvents'),
+    ]);
+    if (!settings.isPluginSettingsHolder(id)) throw new Error('Plugin zuerst selbst übernehmen.');
+    settings.writePluginSettings(id, edit(cmds, settings.readPluginSettings(id, { section: 'suite' }) ?? {}), { section: 'suite' });
+    const next = settings.readPluginSettings(id);
+    if (next) emitPluginSettings(id, next, { local: true });
+  };
+  voiceControlService.registerPluginCommand('master', 'eq_shift', ({ intent }) => editSuite('master', (cmds, suite) =>
+    cmds.shiftMasterEq(suite, String(intent.parameters.masterBands), Number(intent.parameters.deltaDb))));
+  for (const id of ['master', 'dsp'] as const) {
+    for (const on of [true, false]) {
+      voiceControlService.registerPluginCommand(id, on ? 'stage_on' : 'stage_off', ({ intent }) => editSuite(id, (cmds, suite) =>
+        cmds.switchStage(id, suite, String(intent.parameters[`${id}Stage`]), on)));
+    }
+    voiceControlService.registerPluginCommand(id, 'stage_set', ({ intent }) => editSuite(id, (cmds, suite) =>
+      cmds.setStageParam(id, suite, String(intent.parameters[`${id}Param`]), Number(intent.parameters.value))));
+  }
+  voiceControlService.registerPluginCommand('dsp', 'filter_set', ({ intent: { parameters: p } }) => editSuite('dsp', (cmds, suite) =>
+    cmds.setDspFilter(suite, Number(p.slot), String(p.filterType), Number(p.freq), Number(p.bandDb))));
 
   // recordMONK = recordingMONK.
   voiceControlService.registerPluginCommand('record', 'start', async () => {
@@ -323,6 +348,7 @@ function registerDefaultVoiceCommands(): void {
   // perforMONK = performanceMONK (System-Modul).
   voiceControlService.registerPluginCommand('perfor', 'mode', async (ctx) => {
     const mode = String(ctx.intent.parameters.mode ?? 'OSCILLOSCOPE').toUpperCase();
+    if (mode !== 'OSCILLOSCOPE' && mode !== 'SPECTROGRAM') throw new Error('Monitor-Modus: OSCILLOSCOPE oder SPECTROGRAM.');
     controlBus.emit('monk:visualizer-mode', mode);
   }, ['mode', 'visual', 'visualizer', 'scope']);
   voiceControlService.registerPluginCommand('perfor', 'reset', async () => {
@@ -367,11 +393,15 @@ function registerDefaultVoiceCommands(): void {
   const CHANNEL_IDS = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'];
   voiceControlService.registerPluginCommand('mixer', 'channel', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const channel = String(ctx.intent.parameters.channel ?? 'channel1');
-    if (!CHANNEL_IDS.includes(channel)) return;
+    // Katalog und Werkzeuge liefern die Kanalnummer, ältere Aufrufer 'channel3'.
+    const channel = `channel${String(ctx.intent.parameters.channel ?? '').replace(/^channel/, '')}`;
+    if (!CHANNEL_IDS.includes(channel)) throw new Error('Kanal 1–8 angeben.');
+    if (typeof ctx.intent.parameters.gain !== 'number' && typeof ctx.intent.parameters.pan !== 'number') {
+      throw new Error('Kanal allein ändert nichts: Pegel oder Panorama fehlen.');
+    }
     const { trackOfDeskChannel } = await import('../../utils/deskTrack');
     const track = trackOfDeskChannel(CHANNEL_IDS.indexOf(channel) + 1);
-    if (!track) return;
+    if (!track) throw new Error('Der Kanal ist frei.');
     if (typeof ctx.intent.parameters.gain === 'number') {
       audioEngine.setChannelGain(track, Math.max(0, Math.min(1.5, Number(ctx.intent.parameters.gain))));
     }
