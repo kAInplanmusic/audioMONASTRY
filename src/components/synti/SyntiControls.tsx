@@ -36,7 +36,8 @@ export function SoundPicker({ label, value, onPick, textures = false, empty }: {
 }) {
   const { samples } = useSamples();
   const music = useMusicCatalog();
-  const own = samples.filter((s) => s.url);
+  // Schichten merken sich nur die Adresse: eine Aufnahme ist dort erst nach dem Hochladen wählbar.
+  const own = samples.filter((s) => s.url && !(textures && s.url.startsWith('blob:')));
   const known = value && (TEXTURES.some((t) => t.url === value.url) || own.some((s) => s.url === value.url) || music.some((m) => m.url === value.url));
   return (
     <select className="am-sel am-c-grow" aria-label={label} title={label} value={value?.url ?? ''}

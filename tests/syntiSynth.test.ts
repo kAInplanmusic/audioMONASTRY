@@ -93,7 +93,7 @@ describe('Schicht-Synth', () => {
       routes: [{ source: 1, target: 1, depth: 0.6 }, { source: 2, target: 3, depth: 0.6 }, { source: 3, target: 0, depth: 0.3 }],
       lfo1Rate: 6, lfo2Rate: 5,
     };
-    const render = (p: object) => {
+    const render = (p: Record<string, unknown>) => {
       const bank = bankWith(p);
       bank.handle({ kind: 'note', on: true, note: 48, velocity: 0.8, gate: 0.2 });
       return run(bank, 0.9, [[0.3, () => bank.handle({ kind: 'note', on: true, note: 72, velocity: 0.8, gate: 0.2 })]]);

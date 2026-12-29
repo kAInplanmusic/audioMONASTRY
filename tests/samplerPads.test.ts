@@ -1,154 +1,71 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  BANK_TRACKS,
-  PAD_COUNT,
-  SAMPLER_BANKS,
-  emptyPadsByBank,
-  firstFreePad,
-  padSlot,
-  padTrack,
-  padsFromSettings,
-  padsToSettings,
-  updateBankPad,
-  auditionPad,
-  type SamplerPad,
-  type PadsByBank,
+  PAD_COUNT, SAMPLER_BANKS, emptyPad, emptyPadsByBank, firstFreePad, padsFromSettings, sanitizePad, spreadSlices, updateBankPad,
 } from '../src/core/sampler/samplerPads';
+import { samplerSlot } from '../src/core/instrument/synti/settings';
 import { captureToClip } from '../src/core/sampler/samplerCapture';
 import type { CaptureResult } from '../src/core/capture/captureSession';
 
 /**
- * UI-2026-11-06-003 (b): Pad-Mapping und Pad-Zustand je Bank.
- *
- * Vorher war `pads` EIN Array, die Bank wirkte nur auf Sequencer/UI, und das
- * Audio-Ziel war `SAMPLE_TRACKS[i % 4]` ohne Bankbezug: Bank B Pad 1 schrieb auf
- * denselben Track wie Bank A Pad 1 und überschrieb dessen Sample. Hier wird die
- * reine Zuordnung/der Zustand geprüft, damit die Regression ohne AudioContext
- * reproduzierbar bleibt.
+ * Pads des Samplers: Zustand je Bank, gültige Ausschnitte und Schleifen,
+ * Slices auf Pads. Jedes Pad hat einen eigenen Platz im Klangerzeuger; früher
+ * teilten sich mehrere Pads einen Track und überschrieben sich gegenseitig.
  */
-
-const pad = (over: Partial<SamplerPad> = {}): SamplerPad => ({
-  name: 'PAD 01', filled: false, color: '#fff', slice: 1, loop: false, reverse: false, pitch: 0, ...over,
-});
-
-describe('Sampler-Pad-Mapping (bank- und padspezifisch)', () => {
-  it('hat 16 Pads je Bank und zwei Bänke', () => {
+describe('Pads je Bank', () => {
+  it('hat 16 Pads je Bank und zwei Bänke, jedes mit eigenem Platz im Klangerzeuger', () => {
     expect(SAMPLER_BANKS).toEqual(['A', 'B']);
-    expect(PAD_COUNT).toBe(16);
-    const pads = emptyPadsByBank();
-    expect(pads.A).toHaveLength(16);
-    expect(pads.B).toHaveLength(16);
-    expect(pads.A[0].filled).toBe(false);
-  });
-
-  it('Pickt für dieselbe Pad-Nummer in Bank A und B verschiedene Audio-Ziele', () => {
-    for (let i = 0; i < PAD_COUNT; i++) {
-      expect(padTrack('A', i), `Pad ${i + 1}`).not.toBe(padTrack('B', i));
-    }
-    // Bank A und B teilen sich keinen Track – sonst überschreibt eine Bank die andere.
-    const a = new Set(BANK_TRACKS.A);
-    const b = new Set(BANK_TRACKS.B);
-    for (const t of b) expect(a.has(t)).toBe(false);
-  });
-
-  it('nutzt innerhalb einer Bank alle vorgesehenen Stimmen und bleibt deterministisch', () => {
-    const seen = new Set<string>();
-    for (let i = 0; i < PAD_COUNT; i++) {
-      seen.add(padTrack('A', i));
-      expect(padTrack('A', i)).toBe(padTrack('A', i));
-    }
-    expect([...seen].sort()).toEqual([...BANK_TRACKS.A].sort());
-  });
-
-  it('Pad-Slots sind je (Bank, Pad) eindeutig', () => {
-    const slots = new Set<string>();
+    const pads = emptyPadsByBank(), slots = new Set<number>();
     for (const bank of SAMPLER_BANKS) {
-      for (let i = 0; i < PAD_COUNT; i++) slots.add(padSlot(bank, i));
+      expect(pads[bank]).toHaveLength(PAD_COUNT);
+      for (let i = 0; i < PAD_COUNT; i++) slots.add(samplerSlot(bank, i));
     }
-    expect(slots.size).toBe(SAMPLER_BANKS.length * PAD_COUNT);
-    expect(padSlot('A', 0)).toBe('A:0');
+    expect(slots.size).toBe(32);
+    expect(Math.max(...slots)).toBeLessThan(32);
   });
-});
 
-describe('Pad-Zustand je Bank', () => {
   it('ein Schreibzugriff auf Bank A lässt Bank B unverändert', () => {
     const base = emptyPadsByBank();
-    const next = updateBankPad(base, 'A', 0, { filled: true, name: 'CAP A1' });
-    expect(next).not.toBe(base);
-    expect(next.A[0].filled).toBe(true);
-    expect(next.A[0].name).toBe('CAP A1');
-    expect(next.B[0].filled).toBe(false);
-    expect(next.B[0].name).toBe('PAD 01');
-    // Unveränderte Bank bleibt referenzgleich (kein unnötiges Re-Render).
+    const next = updateBankPad(base, 'A', 0, { url: 'blob:x', name: 'CAP A1' });
+    expect(next.A[0]).toMatchObject({ url: 'blob:x', name: 'CAP A1' });
     expect(next.B).toBe(base.B);
-    expect(base.A[0].filled).toBe(false);
+    expect(next.A[1]).toBe(base.A[1]);
+    expect(base.A[0].url).toBeUndefined();
   });
 
   it('findet das erste freie Pad einer Bank, -1 wenn alle belegt sind', () => {
-    const pads = [pad({ filled: true }), pad(), pad()];
-    expect(firstFreePad(pads)).toBe(1);
-    expect(firstFreePad([pad({ filled: true })] as SamplerPad[])).toBe(-1);
+    const full = { ...emptyPad(0), url: 'blob:x' };
+    expect(firstFreePad([full, emptyPad(1)])).toBe(1);
+    expect(firstFreePad([full])).toBe(-1);
     expect(firstFreePad([])).toBe(-1);
   });
 
-  it('persistiert Regler je Bank und liest das alte Ein-Array als Bank A', () => {
-    const state: PadsByBank = emptyPadsByBank();
-    state.A[2] = { ...state.A[2], slice: 3, loop: true, pitch: -5 };
-    state.B[4] = { ...state.B[4], reverse: true };
-    const saved = padsToSettings(state);
-    expect(saved.A).toHaveLength(16);
-    expect(saved.B).toHaveLength(16);
-    expect(saved.A[2]).toMatchObject({ slice: 3, loop: true, pitch: -5 });
-    expect(saved.B[4]).toMatchObject({ reverse: true });
-    // Nur Regler, keine Audio-URLs/flüchtigen Füllstände.
-    expect(Object.keys(saved.A[0]).sort()).toEqual(['loop', 'pitch', 'reverse', 'slice']);
-
-    const restored = padsFromSettings(saved);
-    expect(restored.A[2]).toMatchObject({ slice: 3, loop: true, pitch: -5 });
-    expect(restored.B[4].reverse).toBe(true);
-    expect(restored.A[2].filled).toBe(false);
-
-    const legacy = padsFromSettings([{ slice: 2, loop: true }]);
-    expect(legacy.A[0]).toMatchObject({ slice: 2, loop: true });
-    expect(legacy.B[0].slice).toBe(1);
-  });
-});
-
-describe('auditionPad – das Pad spielt sein eigenes Sample', () => {
-  const api = (loadedUrl: string | null) => ({
-    getTrackSampleUrl: vi.fn(() => loadedUrl),
-    loadTrackSample: vi.fn(async () => {}),
-    triggerEvent: vi.fn(),
+  it('Stand kommt mit Klang und Ausschnitt zurück; das alte Ein-Array gilt als Bank A', () => {
+    const state = emptyPadsByBank();
+    state.A[2] = { ...state.A[2], url: '/s/1', start: 0.25, end: 0.5, loop: true, loopStart: 0.3, loopEnd: 0.4, pitch: -5 };
+    state.B[4] = { ...state.B[4], url: '/s/2', reverse: true };
+    expect(padsFromSettings(JSON.parse(JSON.stringify(state)))).toEqual(state);
+    const legacy = padsFromSettings([{ loop: true, pitch: 3 }]);
+    expect(legacy.A[0]).toMatchObject({ loop: true, pitch: 3 });
+    expect(legacy.B[0]).toEqual(emptyPad(0));
+    expect(padsFromSettings('kaputt')).toEqual(emptyPadsByBank());
   });
 
-  it('lädt das Pad-Sample nach, wenn der Ziel-Track ein anderes Sample hält', async () => {
-    const a = api('blob://anderes');
-    await auditionPad(a, 'channel5', pad({ filled: true, url: 'blob://pad-b1' }));
-    expect(a.loadTrackSample).toHaveBeenCalledWith('channel5', 'blob://pad-b1');
-    expect(a.triggerEvent).toHaveBeenCalledWith('channel5', expect.any(Number));
-    // Reihenfolge: erst laden, dann triggern (sonst spielt das alte Sample).
-    const loadOrder = (a.loadTrackSample as unknown as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder[0];
-    const trigOrder = (a.triggerEvent as unknown as { mock: { invocationCallOrder: number[] } }).mock.invocationCallOrder[0];
-    expect(loadOrder).toBeLessThan(trigOrder);
+  it('hält die Schleife immer im Ausschnitt und fängt kaputte Werte ab', () => {
+    const p = sanitizePad({ start: 0.5, end: 0.6, loopStart: 0.1, loopEnd: 0.9, pitch: 99, level: Number.NaN, pan: -7, cross: 1e9 }, 0);
+    expect(p).toMatchObject({ start: 0.5, end: 0.6, loopStart: 0.5, loopEnd: 0.6, pitch: 24, level: 0.9, pan: -1, cross: 200 });
+    const q = sanitizePad({ start: 0.9, end: 0.1 }, 0);
+    expect(q.end).toBeGreaterThan(q.start);
   });
 
-  it('lädt nicht erneut, wenn der Track schon das Pad-Sample hält', async () => {
-    const a = api('blob://pad-b1');
-    await auditionPad(a, 'channel1', pad({ filled: true, url: 'blob://pad-b1' }));
-    expect(a.loadTrackSample).not.toHaveBeenCalled();
-    expect(a.triggerEvent).toHaveBeenCalledTimes(1);
-  });
-
-  it('triggert ein leeres Pad nicht und spielt Pitch als Tonhöhe (Halbtöne)', async () => {
-    const empty = api(null);
-    await auditionPad(empty, 'channel1', pad());
-    expect(empty.triggerEvent).not.toHaveBeenCalled();
-
-    const pitched = api('blob://x');
-    await auditionPad(pitched, 'channel1', pad({ filled: true, url: 'blob://x', pitch: 12 }), 0.9, 0);
-    expect(pitched.triggerEvent).toHaveBeenLastCalledWith('channel1', 0.9, 2);
-    await auditionPad(pitched, 'channel1', pad({ filled: true, url: 'blob://x', pitch: -7 }), 0.9, -5);
-    expect(pitched.triggerEvent).toHaveBeenLastCalledWith('channel1', 0.9, 0.5);
+  it('SLICE belegt dieses und die folgenden Pads und läuft nicht über Pad 16 hinaus', () => {
+    const state = updateBankPad(emptyPadsByBank(), 'A', 14, { url: 'blob:x', name: 'Break', reverse: true });
+    const next = spreadSlices(state, 'A', 14, [0, 0.25, 0.5, 0.75, 1]);
+    expect(next.A[14]).toMatchObject({ name: 'Break · 1', start: 0, end: 0.25, loopStart: 0, loopEnd: 0.25, reverse: true });
+    expect(next.A[15]).toMatchObject({ name: 'Break · 2', start: 0.25, end: 0.5, url: 'blob:x' });
+    expect(next.A).toHaveLength(16);
+    expect(next.A[13]).toBe(state.A[13]);
+    // Ohne Klang gibt es nichts zu schneiden.
+    expect(spreadSlices(state, 'A', 0, [0, 0.5, 1])).toBe(state);
   });
 });
 

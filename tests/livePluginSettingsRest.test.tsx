@@ -11,8 +11,8 @@ const m = vi.hoisted(() => ({
   read: vi.fn((): unknown => null),
   lock: { active: false, lockedBy: null as string | null },
   engine: {
-    setSwing: vi.fn(), setDrumKit: vi.fn(), automateItSynthParam: vi.fn(), setGranularParams: vi.fn(),
-    setFm6Patch: vi.fn(), setWorkletParam: vi.fn(), setDynamicsParams: vi.fn(),
+    setSwing: vi.fn(), setDrumKit: vi.fn(), automateItSynthParam: vi.fn(),
+    setWorkletParam: vi.fn(), setDynamicsParams: vi.fn(),
   },
   instLoad: vi.fn(async () => {}),
   samples: { samples: [], addSample: () => {}, pendingSample: null, setPendingSample: () => {}, takeoverRequest: null, clearTakeoverRequest: () => {} },
@@ -32,9 +32,6 @@ vi.mock('../src/hooks/useMidiClockOut', () => ({
   useMidiClockOut: () => ({ ports: [], connected: false, enabled: false, setEnabled: () => {}, outputId: '', setOutputId: () => {},
     clockOut: { stop: () => {}, start: () => {}, setBpm: () => {}, isRunning: () => false, emitStep: () => {} } }),
 }));
-vi.mock('../src/audio/wasm/WasmPluginHost', () => ({
-  WasmPluginHost: class { loadPlugin() { return Promise.reject(new Error('kein wasm')); } setParameter() {} dispose() {} },
-}));
 vi.mock('../src/components/Scratchpad', () => ({ Scratchpad: () => null, default: () => null }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
 vi.mock('../src/core/instrument/InstrumentBackend', () => ({
@@ -52,7 +49,7 @@ vi.mock('../src/utils/audioEngine', async (orig) => ({
       if (prop === 'getSequencerPatterns') return () => null;
       if (prop === 'getAudioHealth') return () => ({ state: 'running', sampleRate: 48000, baseLatencyMs: 0 });
       if (prop === 'v2LiveSink') return null;
-      if (prop === 'ensureSynthGraph') return async () => {};
+      if (prop === 'synti') return { onStep: () => () => {}, sampleStatus: () => null, subscribe: () => () => {}, noteOff: () => {} };
       return () => undefined;
     },
   }),
@@ -78,58 +75,48 @@ const steps = (on: number[], n = 16) => Array.from({ length: n }, (_, i) => on.i
 describe('syntisampler › MPC live', () => {
   const state = (swing: number, on: number[]) => ({ mpc: { bank: 'A', seqCount: 16, swing, patterns: { 'A:0': steps(on) }, padSamples: {} } });
 
-  it('follows an outside update (UI + engine swing) without echo', () => {
+  it('folgt einem fremden Stand (Schritte, Swing) ohne Echo; Undo stellt ihn wieder her', () => {
     render(<McpTerminal />);
-    m.write.mockClear(); m.engine.setSwing.mockClear();
-    act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
-    expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
-    expect(m.engine.setSwing).toHaveBeenLastCalledWith(0.4);
-    expect(m.write).not.toHaveBeenCalled();
-  });
-
-  it('undo result restores the engine swing', () => {
-    render(<McpTerminal />);
-    act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
-    act(() => emitPluginSettings('syntisampler', state(0.1, [5])));
     m.write.mockClear();
     act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
-    expect(m.engine.setSwing).toHaveBeenLastCalledWith(0.4);
+    expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
+    expect(screen.getByRole('slider', { name: /Swing/ }).getAttribute('aria-valuetext')).toBe('40%');
+    act(() => emitPluginSettings('syntisampler', state(0.1, [5])));
+    act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
     expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
     expect(m.write).not.toHaveBeenCalled();
+    // Der Swing der MPC gilt nur für ihre Pads, nicht für den Transport.
+    expect(m.engine.setSwing).not.toHaveBeenCalled();
   });
 
-  it('new holder starts with the session state (no default write before load)', () => {
+  it('neuer Halter beginnt mit dem Stand der Session (kein Vorgabe-Schreiben beim Öffnen)', () => {
     m.read.mockImplementation(() => ({ bank: 'B', seqCount: 16, swing: 0.3, patterns: {}, padSamples: {} }));
     render(<McpTerminal />);
-    expect(m.write).not.toHaveBeenCalledWith('syntisampler', expect.objectContaining({ bank: 'A' }), { section: 'mpc' });
-    expect(m.engine.setSwing).toHaveBeenCalledWith(0.3);
+    expect(screen.getByRole('heading', { name: /Bank B/ })).toBeTruthy();
+    expect(m.write).not.toHaveBeenCalled();
   });
 });
 
 describe('syntisampler › Synth live', () => {
-  const synth = (cutoff: number, on: number[], targetChannel = 'channel4') => ({
-    synth: { cutoff, decay: 0.2, engine: 'FM', targetChannel, seq: Array.from({ length: 16 }, (_, i) => (on.includes(i) ? 440 : 0)),
-      seqSemi: 0, fm6PatchIdx: 1, grainSize: 512, grainDensity: 20, grainPitch: 1, grainFreeze: false },
+  const synth = (cutoff: number, on: number[]) => ({
+    synth: { patch: { name: 'Fremd', layers: [{ source: 'va', filter: 2, cutoff }] }, notes: Array.from({ length: 16 }, (_, i) => (on.includes(i) ? 60 : 0)) },
   });
 
-  it('applies engine, routing, steps, FM patch and granular params without echo', () => {
+  it('folgt Klang und Noten ohne Echo; Undo stellt den Cutoff wieder her', () => {
     render(<SynthesizerTerminal />);
-    m.write.mockClear(); m.engine.automateItSynthParam.mockClear();
-    act(() => emitPluginSettings('syntisampler', synth(3000, [1], 'channel6')));
-    expect(m.engine.automateItSynthParam).toHaveBeenLastCalledWith('cutoff', 3000, 0.02);
-    expect(m.engine.setGranularParams).toHaveBeenLastCalledWith(expect.objectContaining({ grainSize: 512 }));
-    expect(m.engine.setFm6Patch).toHaveBeenCalledTimes(1);
-    expect((screen.getByLabelText('Routing-Ziel') as HTMLSelectElement).value).toBe('channel6');
+    m.write.mockClear();
+    const cutoff = () => screen.getByRole('slider', { name: /^Eckfrequenz/ }).getAttribute('aria-valuetext');
+    act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
+    const shown = cutoff();
     expect(screen.getByLabelText('Step 2 aus')).toBeTruthy();
+    expect((screen.getByLabelText('Klang wählen') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Fremd');
+    act(() => emitPluginSettings('syntisampler', synth(800, [])));
+    expect(cutoff()).not.toBe(shown);
+    act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
+    expect(cutoff()).toBe(shown);
     expect(m.write).not.toHaveBeenCalled();
-  });
-
-  it('undo result restores the engine cutoff', () => {
-    render(<SynthesizerTerminal />);
-    act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
-    act(() => emitPluginSettings('syntisampler', synth(800, [1])));
-    act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
-    expect(m.engine.automateItSynthParam).toHaveBeenLastCalledWith('cutoff', 3000, 0.02);
+    // Der Cutoff gehört syntisamplerMONK allein: instruMONK hört nichts davon.
+    expect(m.engine.automateItSynthParam).not.toHaveBeenCalled();
   });
 });
 

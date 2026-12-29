@@ -1,34 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createBandlimitedTable, createMipMaps, createMorphWavetables, sampleWavetable } from '../src/core/instrument/wavetable';
 import { createTonewheelTable, LeslieSim } from '../src/core/instrument/tonewheel';
 import { humanize, renderHat, renderKick, renderSnare } from '../src/core/instrument/drumSynth';
-
-describe('AUDIO-3 Wavetable-Synthese (produktionsreif)', () => {
-  it('erzeugt aliasfreie bandlimited Tabelle mit Peak-Normalisierung', () => {
-    const t = createBandlimitedTable([1, 0.5, 0.25], 2048);
-    expect(t.length).toBe(2048);
-    let peak = 0;
-    for (let i = 0; i < t.length; i++) peak = Math.max(peak, Math.abs(t[i]));
-    expect(peak).toBeGreaterThan(0.99);
-    expect(peak).toBeLessThanOrEqual(1.001);
-  });
-
-  it('erzeugt Mip-Maps durch Halbierung bis < 8 Samples', () => {
-    const mips = createMipMaps(createBandlimitedTable([1], 2048));
-    expect(mips.length).toBeGreaterThanOrEqual(8);
-    expect(mips[mips.length - 1].length).toBeLessThan(8 * 2);
-  });
-
-  it('morpht deterministisch zwischen Sinus und Sägezahn', () => {
-    const { sine, saw } = createMorphWavetables(256);
-    const a = sampleWavetable(sine, saw, 0, 0.25, 0);
-    const b = sampleWavetable(sine, saw, 1, 0.25, 0);
-    const mid = sampleWavetable(sine, saw, 0.5, 0.25, 0);
-    expect(mid).toBeGreaterThan(Math.min(a, b) - 0.0001);
-    expect(mid).toBeLessThan(Math.max(a, b) + 0.0001);
-    expect(Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(mid)).toBe(true);
-  });
-});
 
 describe('AUDIO-4 Tonewheel-Orgel + Leslie (produktionsreif)', () => {
   const DEFAULT_DRAWBARS: [number, number, number, number, number, number, number, number, number] = [8, 8, 8, 8, 8, 8, 8, 8, 8];

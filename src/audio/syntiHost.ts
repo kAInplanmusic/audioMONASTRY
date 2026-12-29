@@ -99,6 +99,7 @@ export class SyntiHost {
 
   private push(): void {
     if (!this.deps.canPlay()) { this.sendPattern(null); return; }
+    if (this.live && this.deps.isConnected()) { this.sendState(); return; }
     void this.ensureLive().then((ok) => { if (ok && this.owned && this.deps.canPlay()) this.sendState(); });
   }
 
@@ -226,6 +227,7 @@ export class SyntiHost {
 
   private async play(message: SyntiMessage): Promise<void> {
     if (!this.deps.canPlay()) return;
+    if (this.live && this.deps.isConnected()) { this.deps.post(message); return; }
     if (await this.ensureLive()) this.deps.post(message);
   }
 

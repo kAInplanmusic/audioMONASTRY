@@ -10,9 +10,6 @@ import type { InstrumentDefinition } from '../src/core/instrument/types';
 
 function makeDeps(_node: unknown = null, _ready = true) {
   const sink = { 
-    setSynthSource: vi.fn(), 
-    synthTrigger: vi.fn(), 
-    stopSample: vi.fn(),
     itAllNotesOff: vi.fn(),
     itAutomate: vi.fn()
   } as unknown as V2LiveSink;
@@ -40,21 +37,6 @@ describe('toPitchDef', () => {
 });
 
 describe('InstrumentNoteBridge', () => {
-  it('routet Note-On/Off an den V2-Sink (Bus des syntisamplerMONK, geklemmt)', () => {
-    const { deps, sink } = makeDeps();
-    const b = new InstrumentNoteBridge(deps);
-    b.noteOn(99999, 0);
-    expect(sink.setSynthSource).toHaveBeenCalledWith('channel4', 20000, 'lead');
-    expect(sink.synthTrigger).toHaveBeenCalledWith('channel4', 0.2);
-    b.noteOff();
-    expect(sink.stopSample).toHaveBeenCalledWith('channel4');
-    // Gewähltes Ziel des Synth-Terminals.
-    b.noteOn(220, 0.7, 'channel6');
-    expect(sink.synthTrigger).toHaveBeenLastCalledWith('channel6', 0.7);
-    b.noteOff('channel6');
-    expect(sink.stopSample).toHaveBeenLastCalledWith('channel6');
-  });
-
   it('sendet All-Notes-Off/Automation nur mit bereitem Worklet', () => {
     const { deps, sink } = makeDeps();
     const b = new InstrumentNoteBridge(deps);

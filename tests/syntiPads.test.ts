@@ -50,8 +50,10 @@ describe('Sampler-Pads', () => {
     const bank = bankWithPad(data, { start: 0.25, end: 0.5 });
     tap(bank);
     const { left } = run(bank, 0.5);
-    expect(left.findLastIndex((v) => v !== 0)).toBeGreaterThan(11990);
-    expect(left.findLastIndex((v) => v !== 0)).toBeLessThan(12000);
+    let last = left.length - 1;
+    while (last >= 0 && left[last] === 0) last--;
+    expect(last).toBeGreaterThan(11990);
+    expect(last).toBeLessThan(12000);
     // Kein Wert der Nachbarn (−0,5) ist zu hören.
     expect(Math.min(...left)).toBeGreaterThan(-0.03);
   });
