@@ -33,6 +33,20 @@ describe('VisualMONK – Vision-Prompt', () => {
     for (const s of VISION_STYLES) expect(VISION_STYLE_SUFFIX[s]).toBeTruthy();
   });
 
+  it.each(VISION_STYLES)('%s: deterministisch, vollständig auch bei Überlänge und Extremwerten, ohne Strobe', (style) => {
+    const extreme = { text: 'Titel '.repeat(500), style, bpm: 1e9, energy: 1e9, moodTags: Array(50).fill('x'.repeat(200)) };
+    for (const input of [{ style }, { text: 'Hafen', style, bpm: 128, energy: 0.5 }, extreme, { ...extreme, bpm: Number.NaN, energy: -Infinity }]) {
+      const prompt = buildVisionPrompt(input);
+      expect(buildVisionPrompt(input)).toBe(prompt);
+      expect(prompt.endsWith(VISION_STYLE_SUFFIX[style])).toBe(true);
+      expect(prompt.length).toBeLessThanOrEqual(1200);
+      expect(prompt).not.toMatch(/strob|flicker|flash|blink|NaN|Infinity/i);
+    }
+  });
+
+  it('alle 12 Stile bleiben bei gleichem, langem Text unterscheidbar', () => {
+    expect(new Set(VISION_STYLES.map((style) => buildVisionPrompt({ text: 'a'.repeat(5000), style }))).size).toBe(12);
+  });
 
 });
 

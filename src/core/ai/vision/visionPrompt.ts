@@ -1,8 +1,8 @@
 /**
  * audioMONASTRY · VisualMONK – Prompt-Bau fuer die generative Bild-KI
  * ===================================================================
- * Baut aus Text, Stil und optionalen Audio-Features einen Prompt fuer den
- * FLUX-Worker. Bewusst **rein** (keine Netz-/KI-Aufrufe), damit die Abbildung
+ * Baut aus Text, Stil und optionalen Audio-Features einen Bild-Prompt. Die Erzeugung ist stillgelegt
+ * (2026-11-13), es gibt derzeit keinen produktiven Aufrufer. Bewusst **rein** (keine Netz-/KI-Aufrufe), damit die Abbildung
  * testbar ist und nicht von einem Modell abhaengt.
  */
 
@@ -86,11 +86,12 @@ export function buildVisionPrompt(input: VisionPromptInput): string {
   }
 
   const style = input.style && VISION_STYLE_SUFFIX[input.style] ? VISION_STYLE_SUFFIX[input.style] : '';
-  if (style) parts.push(style);
 
-  const prompt = parts.join(', ').replace(/\s+/g, ' ').trim();
+  // Gekürzt wird der freie Text, nie der Stil: sonst sähen bei langem Text alle Stile gleich aus.
+  const body = parts.join(', ').replace(/\s+/g, ' ').trim().slice(0, MAX_PROMPT - (style ? style.length + 2 : 0));
+  const prompt = [body, style].filter(Boolean).join(', ');
   const fallback = 'abstract ambient visual, soft gradients, subtle motion, dark background';
-  return (prompt || fallback).slice(0, MAX_PROMPT);
+  return prompt || fallback;
 }
 
 /** Audio-Features, die den Stil automatisch waehlen (aus dem Feature-Bus). */

@@ -89,7 +89,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   // V3 (Betreiber 2026-12-16): Renderer im vis-Pod. Visuals an = Overlay offen =
   // Pod-Sitzung starten; nicht verdrahtet/nicht bereit = Browser-Renderer bleibt
   // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
-  const podRef = useRef(createVisPodClient());
+  const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
+  const podRef = useRef(createVisPodClient({ onLost: () => setPodMode('browser') }));
   const trackClockRef = useRef(createTrackClock({
     deck: (side) => {
       const player = audioEngine.getDeckPlayer(side), st = player.getState();
@@ -103,7 +104,6 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   // V8.6: Text-/Logo-Textur (nur bei Inhaltswechsel neu gezeichnet).
   const textCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const textRevRef = useRef(-1);
-  const [podMode, setPodMode] = useState<'pod' | 'browser'>('browser');
   const podModeRef = useRef(podMode);
   useEffect(() => { podModeRef.current = podMode; }, [podMode]);
   // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine

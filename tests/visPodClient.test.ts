@@ -31,6 +31,27 @@ describe('visPodClient', () => {
     expect(urls).toContain('/api/visual/pod/stop');
   });
 
+  it('Pod fällt mitten in der Show aus: genau eine Meldung, dann Browser-Betrieb', async () => {
+    let t = 0, outcome: string | null = 'sent';
+    const onLost = vi.fn();
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (!url.endsWith('/features')) return new Response('{}');
+      if (outcome === null) throw new Error('net');
+      return new Response(JSON.stringify({ ok: outcome === 'sent', outcome }), { status: 202 });
+    }) as unknown as typeof fetch;
+    const c = createVisPodClient({ fetchImpl, now: () => t, onLost });
+    await c.start();
+    const push = async () => { t += 100; const sent = c.pushFeatures(IDLE_AUDIO_FEATURES); await new Promise((r) => setTimeout(r, 0)); return sent; };
+    // Volle Leitung oder ein Netzruckler ist kein Ausfall.
+    for (const state of ['sent', 'dropped', null]) { outcome = state; expect(await push()).toBe(true); }
+    expect(onLost).not.toHaveBeenCalled();
+    outcome = 'inactive';
+    await push();
+    expect(c.active).toBe(false);
+    expect(await push()).toBe(false);
+    expect(onLost).toHaveBeenCalledOnce();
+  });
+
   it('stop during pending start wins', async () => {
     let resolve: (r: Response) => void = () => {};
     const fetchImpl = vi.fn((url: string) => url.endsWith('/start') ? new Promise<Response>((r) => { resolve = r; }) : Promise.resolve(new Response('{}'))) as unknown as typeof fetch;

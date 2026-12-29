@@ -38,6 +38,8 @@ export interface VisPodClientOptions {
   fetchImpl?: typeof fetch;
   now?: () => number;
   featureHz?: number;
+  /** Der Pod ist mitten in der Show ausgefallen; ab jetzt zeichnet der Browser. */
+  onLost?: () => void;
 }
 
 export interface VisPodClient {
@@ -124,7 +126,17 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
         } : {}),
         ...(extra ?? {}),
       };
-      void post('/api/visual/pod/features', payload).finally(() => { inFlight -= 1; });
+      const gen = generation;
+      void post('/api/visual/pod/features', payload)
+        // `inactive` = der Server hat den Pod-Strom verloren. Netzfehler und volle Leitung zählen nicht.
+        .then(async (res) => {
+          const reply = res?.ok ? (await res.json()) as { outcome?: string } : null;
+          if (reply?.outcome !== 'inactive' || gen !== generation || !active) return;
+          active = false;
+          options.onLost?.();
+        })
+        .catch(() => { /* unlesbare Antwort: nächstes Set entscheidet */ })
+        .finally(() => { inFlight -= 1; });
       return true;
     },
   };
