@@ -70,6 +70,7 @@ import { COUNT_IN_EVENT_DONE, COUNT_IN_EVENT_NONE } from '../../core/audio/live/
 import { V2StepQueue, V2_STEP_QUEUE_CAPACITY } from '../../core/audio/live/V2StepQueue';
 import { DRUM_PATTERN_ROLES, V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
+import { SyntiBank } from '../../core/instrument/synti/syntiBank';
 import { SfzVoiceBankCore, type SfzSourceMap } from '../../core/instrument/sfzVoiceBankCore';
 import { V2RenderFaultGuard } from '../../core/audio/live/V2RenderFaultGuard';
 import { watchdogReasonName, PROCESSOR_WATCHDOG_PLUGINS, type WatchdogReason } from '../../core/audio/live/workletWatchdog';
@@ -130,6 +131,18 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private readonly engine = new V2SinkEngine(sampleRate, 128);
   private spatialTransport:SpatialPcmTransport|null=null;
   private readonly clock = new V2SampleClock({ sampleRate, stepCount: 16, bpm: 120, swing: 0, gate: 0.9 });
+  /** syntisamplerMONK: entsteht mit der ersten Nachricht des Plugins. */
+  private synti: SyntiBank | null = null;
+  private syntiBlock: Float32Array[] = [];
+  private syntiHasPattern = false;
+  private readonly syntiStepMsg = { type: 'synti-step', absStep: 0 };
+  /**
+   * Folger mit eigener Quelle: seine Muster laufen auf der echten gemeinsamen Uhr, nicht auf der um die
+   * Main-Verzögerung nachgestellten Klick-Uhr – das Backend legt alle Quellen nach Serverzeit übereinander.
+   */
+  private readonly sourceClock = new V2SampleClock({ sampleRate, stepCount: 16, bpm: 120, swing: 0, gate: 0.9 });
+  private sourcePosition = NaN;
+  private sourceNextAbs = 0;
   /** Busse mit Bibliothekstitel: ein Step-Muster löst dort nie den Titel aus. */
   private titleChannels: ReadonlySet<V2Channel> = new Set();
   private readonly patterns = new Map<V2Channel, boolean[]>(V2_CHANNELS.map((c) => [c, emptyPattern(16)]));
@@ -431,8 +444,11 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             this.followPosition = msg.followPosition;
             this.followFrame = msg.followFrame;
             this.followPending = true;
+            this.sourceClock.bpm = this.clock.bpm;
+            this.sourcePosition = typeof msg.sourcePosition === 'number' && Number.isFinite(msg.sourcePosition) ? msg.sourcePosition : msg.followPosition;
           } else if (msg.playing === false && this.follower) {
             this.follower = false;
+            this.sourceClock.playing = false;
             this.followPending = false;
             this.clock.playing = false;
             this.stepQueue.clear();
@@ -447,7 +463,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         }
         case 'transport': {
           // TODO 2.6 I1: eigener Transport (Halter) beendet den Folgemodus.
-          if (typeof msg.playing === 'boolean') { this.follower = false; this.followPending = false; }
+          if (typeof msg.playing === 'boolean') { this.follower = false; this.followPending = false; this.sourceClock.playing = false; }
           // AUDIO-2026-11-06-002: Epoch des Starts uebernehmen (kommt mit jedem
           // transport-Paket; fehlt sie, bleibt die letzte gueltig).
           if (typeof msg.transportEpoch === 'number' && Number.isFinite(msg.transportEpoch)) {
@@ -499,6 +515,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           const starts = Array.isArray(msg.tempoStarts) ? msg.tempoStarts : [];
           const bpms = Array.isArray(msg.tempoBpms) ? msg.tempoBpms : [];
           this.clock.setTempoTable(starts, bpms, n);
+          this.sourceClock.setTempoTable(starts, bpms, n);
           this.engine.metronome.setMeterTable(starts, Array.isArray(msg.tempoNums) ? msg.tempoNums : [], Array.isArray(msg.tempoDens) ? msg.tempoDens : [], n);
           break;
         }
@@ -562,6 +579,12 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           break;
         case 'watchdog-reset':
           if (msg.channel) this.engine.resetWatchdog(msg.channel);
+          break;
+        case 'synti':
+          if (!msg.synti) break;
+          this.synti ??= new SyntiBank(sampleRate, 128);
+          if (msg.synti.kind === 'pattern') this.syntiHasPattern = msg.synti.pattern !== null;
+          this.synti.handle(msg.synti);
           break;
         case 'sample-unload':
           // Nur aus dem Pool nehmen; ein noch zugeordneter Kanal behält seine Referenz.
@@ -844,6 +867,25 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     }
   }
 
+  private syntiStep(abs: number, offset: number, secondsPerStep: number): void {
+    if (!this.synti) return;
+    this.synti.step(abs, offset, secondsPerStep * sampleRate);
+    this.syntiStepMsg.absStep = abs;
+    this.port.postMessage(this.syntiStepMsg);
+  }
+
+  /** Wie der Folger-Klick: nur bei mehr als 2 ms Abweichung neu setzen. */
+  private alignSourceClock(): void {
+    const clock = this.sourceClock;
+    const target = clock.advancePosition(this.sourcePosition, currentFrame - this.followFrame);
+    const samplesPerStep = (sampleRate * 60) / Math.min(300, Math.max(30, clock.bpmAtPosition(target))) / 4;
+    const current = this.sourceNextAbs - 1 + clock.phaseValue;
+    // Ohne Muster steht die Uhr still und wird beim nächsten Anker neu gesetzt.
+    if (clock.playing && this.syntiHasPattern && Math.abs(target - current) * samplesPerStep <= sampleRate * 0.002) return;
+    this.sourceNextAbs = clock.seek(target);
+    clock.playing = true;
+  }
+
   private renderBlock(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     // RT-AUDIT-P1-010 (Schritt 2): Steuer-Ring am Blockanfang leeren (allokationsfrei).
     this.drainControlRing();
@@ -917,6 +959,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         this.engine.metronome.alignToStep(this.followNextAbs);
         this.clock.playing = true;
       }
+      this.alignSourceClock();
     }
 
     // Neue Steps der Clock (allokationsfrei) mit absolutem Frame vormerken.
@@ -926,6 +969,15 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       for (let k = 0; k < count; k++) {
         const planned = this.clockOut[k];
         this.stepQueue.push(planned.frame, planned.step, planned.secondsPerStep, planned.absStep ?? -1);
+      }
+    }
+
+    if (this.follower && this.syntiHasPattern) {
+      const count = this.sourceClock.processBlockInto(currentFrame, length, this.clockOut);
+      this.sourceNextAbs += count;
+      for (let k = 0; k < count; k++) {
+        const planned = this.clockOut[k];
+        this.syntiStep(planned.absStep ?? planned.step, planned.frame - currentFrame, planned.secondsPerStep);
       }
     }
 
@@ -952,6 +1004,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       }
       // TODO 2.6 I1: Folger ist kein zweiter Transport – nur Klick/Count-in.
       if (this.follower) continue;
+      if (this.syntiHasPattern) this.syntiStep(this.firedAbs[k] >= 0 ? this.firedAbs[k] : step, startSample, this.firedSps[k]);
 
       // TODO J5: Kanäle, die dieser Step wirklich auslöst (Bit 0 = channel1).
       let triggered = 0;
@@ -1013,6 +1066,13 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, output);
         }
       }
+    }
+
+    const synti = this.synti;
+    // Liegt ein Bibliothekstitel auf dem Bus, gehört der Kanal dem Titel.
+    if (synti && length <= synti.left.length && synti.render(length) && !this.titleChannels.has('channel4')) {
+      if (this.syntiBlock.length === 0) this.syntiBlock.push(synti.left, synti.right);
+      this.engine.setOverlaySource('channel4', this.syntiBlock);
     }
 
     const renderCtx = this.renderCtx;

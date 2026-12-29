@@ -104,13 +104,15 @@ export function buildFollowMessage(
   contextFrame: number,
   clickDelayMs = 0,
   meter?: SharedClockMeter,
-): { type: 'follow-transport'; playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number } {
+): { type: 'follow-transport'; playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; sourcePosition: number; followFrame: number; transportEpoch: number } {
   return {
     type: 'follow-transport',
     playing: state.playing,
     bpm: state.bpm,
     stepCount: state.stepCount,
     followPosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs) - (Number.isFinite(clickDelayMs) ? Math.max(0, clickDelayMs) : 0), meter),
+    // Muster eigener Quellen: ohne Klick-Angleich (das Backend ordnet sie nach Serverzeit ein).
+    sourcePosition: sharedClockPosition(state, localToServerMs(perfNowMs, serverOffsetMs), meter),
     followFrame: Math.round(contextFrame),
     transportEpoch: state.epoch,
   };

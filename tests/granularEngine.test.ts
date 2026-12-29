@@ -1,77 +1,57 @@
 import { describe, expect, it } from 'vitest';
-import { createGrainSchedule, renderGrainCloud, type GranularParams } from '../src/core/instrument/granularEngine';
+import { GrainCloud, type GrainParams } from '../src/core/instrument/synti/grainCloud';
+import { buildSyntiSample } from '../src/core/instrument/synti/sampleData';
+import { amplitudeAt, peak, rms, SR } from './syntiHelpers';
 
-const SR = 48000;
+const base: GrainParams = { position: 0, sizeMs: 80, density: 40, spray: 0, spread: 0, freeze: false };
+/**
+ * Quelle: erste Sekunde 320 Hz, zweite Sekunde 880 Hz – die Lesestelle ist am Ton erkennbar. Beide liegen auf dem
+ * Raster der Kornfolge (40 je Sekunde), sonst löschen sich gleichphasige Körner aus.
+ */
+const source = buildSyntiSample(Float32Array.from({ length: 2 * SR }, (_, i) => 0.6 * Math.sin((2 * Math.PI * (i < SR ? 320 : 880) * i) / SR)), null, SR);
 
-function sineSource(freq: number, frames: number): Float32Array {
-  const out = new Float32Array(frames);
-  for (let i = 0; i < frames; i++) out[i] = Math.sin((2 * Math.PI * freq * i) / SR);
-  return out;
+function cloud(p: Partial<GrainParams>, seconds: number, ratio = 1) {
+  const g = new GrainCloud(SR);
+  g.start(1234);
+  const n = Math.round((seconds * SR) / 16) * 16;
+  const left = new Float32Array(n), right = new Float32Array(n), l = new Float32Array(16), r = new Float32Array(16);
+  for (let i = 0; i < n; i += 16) { g.render(l, r, 16, source, { ...base, ...p }, ratio); left.set(l, i); right.set(r, i); }
+  return { left, right };
 }
 
-function rms(buf: Float32Array): number {
-  let sum = 0;
-  for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
-  return Math.sqrt(sum / buf.length);
-}
-
-const baseParams: GranularParams = {
-  grainSizeSamples: 480,
-  densityPerSec: 20,
-  position: 0,
-  positionJitter: 0,
-  pitch: 1,
-  pitchJitter: 0,
-  direction: 1,
-  freeze: false,
-};
-
-describe('Granular-Engine (produktionsreif)', () => {
-  it('1-kHz-Grain ist reproduzierbar (Golden-Test-tauglich)', () => {
-    const src = sineSource(1000, SR);
-    const a = renderGrainCloud(src, baseParams, 0.5, SR);
-    const b = renderGrainCloud(src, baseParams, 0.5, SR);
-    expect(a.length).toBe(24000);
-    for (let i = 0; i < a.length; i++) expect(a[i]).toBe(b[i]);
+describe('Granular-Quelle', () => {
+  it('klingt, bleibt endlich und ist mit gleichem Startwert gleich', () => {
+    const a = cloud({ spray: 0.5, spread: 1 }, 1), b = cloud({ spray: 0.5, spread: 1 }, 1);
+    expect(rms(a.left)).toBeGreaterThan(0.05);
+    expect(a.left.every(Number.isFinite) && a.right.every(Number.isFinite)).toBe(true);
+    expect(a.left).toEqual(b.left);
   });
 
-  it('Rendert hörbar und NaN/Inf-frei', () => {
-    const src = sineSource(440, SR);
-    const out = renderGrainCloud(src, baseParams, 0.5, SR);
-    expect(rms(out)).toBeGreaterThan(1e-4);
-    for (let i = 0; i < out.length; i++) expect(Number.isFinite(out[i])).toBe(true);
+  it('Position und Einfrieren: gelesen wird die gewählte Stelle, eingefroren bleibt sie stehen', () => {
+    const at = (x: Float32Array, hz: number, from: number) => amplitudeAt(x, hz, SR, from * SR, 0.4 * SR);
+    const late = cloud({ position: 0.6, freeze: true }, 0.6).left;
+    expect(at(late, 880, 0.1)).toBeGreaterThan(5 * at(late, 320, 0.1));
+    const running = cloud({}, 1.7).left, frozen = cloud({ freeze: true }, 1.7).left;
+    expect(at(running, 880, 1.25)).toBeGreaterThan(5 * at(running, 320, 1.25));
+    expect(at(frozen, 320, 1.25)).toBeGreaterThan(5 * at(frozen, 880, 1.25));
   });
 
-  it('Freeze hält die Position (kein Positions-Jitter)', () => {
-    const src = sineSource(440, SR);
-    const frozen = renderGrainCloud(src, { ...baseParams, freeze: true, positionJitter: 0.5 }, 0.4, SR);
-    const jittered = renderGrainCloud(src, { ...baseParams, freeze: false, positionJitter: 0.5 }, 0.4, SR);
-    let diff = 0;
-    for (let i = 0; i < frozen.length; i++) diff += Math.abs(frozen[i] - jittered[i]);
-    expect(diff).toBeGreaterThan(0.01);
+  it('Tonhöhe verschiebt den Klang, nicht das Tempo', () => {
+    const up = cloud({ freeze: true }, 0.8, 2).left;
+    expect(amplitudeAt(up, 640, SR, 4800)).toBeGreaterThan(5 * amplitudeAt(up, 320, SR, 4800));
   });
 
-  it('Pitch ändert den Klang; Direction kehrt die Leserichtung um', () => {
-    const src = sineSource(440, SR);
-    const low = renderGrainCloud(src, { ...baseParams, pitch: 0.5 }, 0.3, SR);
-    const high = renderGrainCloud(src, { ...baseParams, pitch: 2 }, 0.3, SR);
-    const fwd = renderGrainCloud(src, { ...baseParams, direction: 1 }, 0.3, SR);
-    const rev = renderGrainCloud(src, { ...baseParams, direction: -1 }, 0.3, SR);
-    let pitchDiff = 0;
-    let dirDiff = 0;
-    for (let i = 0; i < low.length; i++) pitchDiff += Math.abs(low[i] - high[i]);
-    for (let i = 0; i < fwd.length; i++) dirDiff += Math.abs(fwd[i] - rev[i]);
-    expect(pitchDiff).toBeGreaterThan(0.01);
-    expect(dirDiff).toBeGreaterThan(0.01);
+  it('Korngröße und Dichte: wenige kurze Körner lassen Lücken, viele lange nicht', () => {
+    const gaps = (x: Float32Array) => { let n = 0; for (let i = 0; i + 240 <= x.length; i += 240) if (peak(x, i, i + 240) < 1e-4) n++; return n / (x.length / 240); };
+    expect(gaps(cloud({ sizeMs: 20, density: 10, freeze: true }, 1).left)).toBeGreaterThan(0.6);
+    expect(gaps(cloud({ sizeMs: 120, density: 40, freeze: true }, 1).left)).toBeLessThan(0.05);
   });
 
-  it('Schedule ist deterministisch und innerhalb des Source', () => {
-    const src = sineSource(440, SR);
-    const events = createGrainSchedule(src.length, baseParams, 0.5, SR);
-    expect(events.length).toBeGreaterThan(5);
-    for (const g of events) {
-      expect(g.sourcePos).toBeGreaterThanOrEqual(0);
-      expect(g.sourcePos + g.length).toBeLessThanOrEqual(src.length + 1);
-    }
+  it('Streuung und Breite wirken messbar', () => {
+    const tight = cloud({ freeze: true, position: 0.45 }, 1).left, wide = cloud({ freeze: true, position: 0.45, spray: 1 }, 1).left;
+    expect(amplitudeAt(wide, 880, SR, 4800)).toBeGreaterThan(3 * amplitudeAt(tight, 880, SR, 4800));
+    const side = (s: number) => { const c = cloud({ spread: s, spray: 0.3 }, 1); return rms(c.left.map((v, i) => v - c.right[i])); };
+    expect(side(0)).toBe(0);
+    expect(side(1)).toBeGreaterThan(0.02);
   });
 });
