@@ -345,7 +345,8 @@ Bus-/Prozessor-Anbindung ausdrücklich offen; insbesondere kein R11-Mastering.
 Der attestierte Halter bzw. delegierende R5-Actor darf seinen eigenen
 Quellkanal laden/starten. Die neue, flüchtige Client-Quellberechtigung wird beim
 Tap-Aufbau gesetzt und beim Abbau entfernt; der Server prüft Modus, Actor und
-Generation erneut pro Paket und vor dem Mischen. Keine Änderung an R5-Locks
+Generation erneut pro Paket und vor dem Mischen. Ausnahme (Betreiber 2026-12-29): den
+Quellkanal von dropMONK liefert nur der Mixer-Halter, weil erst dessen Ja einen Drop spielt. Keine Änderung an R5-Locks
 oder Delegationsautorität, Monitor-Tap/-Routing, aiMONK oder Mastering-DSP.
 
 Der Contributor startet beim ersten echten Signal auf frischer Serverzeit;
