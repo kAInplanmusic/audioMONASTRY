@@ -2,9 +2,8 @@
  * recordMONK · Take-Lane mit Wellenform (TODO J2)
  * ================================================
  * Eine Zeile je Take: Wellenform über den Taktbereich der Lane, darüber ein
- * Feld je Takt (Breite aus den echten Taktgrenzen inkl. Tempo-Map). Ein Klick
- * wählt den Take für diesen Takt im Comp, ein zweiter Klick setzt den Takt auf
- * Stille. Reine Anzeige; Auswahl und Halter-Prüfung liegen im Terminal.
+ * Feld je Takt oder je Schlag (Breite aus dem Tempo der Lane). Ein Klick wählt
+ * den Take für diesen Abschnitt im Comp, ein zweiter Klick setzt ihn auf Stille. Reine Anzeige; Auswahl und Halter-Prüfung liegen im Terminal.
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { LaneTake, TakeLane } from '../../core/capture/takeLanes';
@@ -30,14 +29,18 @@ interface RowProps {
   lane: TakeLane;
   /** Taktgrenzen in Sekunden ab `inBar` (Länge = Takte + 1). */
   bounds: readonly number[];
+  /** Schläge je Takt. */
+  beats: readonly number[];
+  /** Felder je Schlag statt je Takt; schon geteilte Takte zeigen immer Schläge. */
+  byBeat: boolean;
   /** Adresse des PCM; ohne Adresse ist der Take (noch) nicht in der Bibliothek. */
   url: string | undefined;
   loadWave: (take: LaneTake, url: string) => Promise<TakeWave | null>;
   disabled: boolean;
-  onPick: (barIndex: number, takeId: string | null) => void;
+  onPick: (barIndex: number, takeId: string | null, beat?: { index: number; count: number }) => void;
 }
 
-const TakeRow: React.FC<RowProps> = ({ take, index, lane, bounds, url, loadWave, disabled, onPick }) => {
+const TakeRow: React.FC<RowProps> = ({ take, index, lane, bounds, beats, byBeat, url, loadWave, disabled, onPick }) => {
   const [wave, setWave] = useState<TakeWave | null>(null);
   useEffect(() => {
     let live = true;
@@ -56,15 +59,20 @@ const TakeRow: React.FC<RowProps> = ({ take, index, lane, bounds, url, loadWave,
             <path d={path} />
           </svg>
         )}
-        {lane.comp.map((sel, i) => {
-          const on = sel === take.id;
-          return (
-            <button key={i} type="button" className={on ? 'am-on' : ''} aria-pressed={on} disabled={disabled}
-              style={{ left: `${(bounds[i] / total) * 100}%`, width: `${((bounds[i + 1] - bounds[i]) / total) * 100}%` }}
-              onClick={() => onPick(i, on ? null : take.id)}
-              aria-label={`Take ${index + 1} für Takt ${lane.inBar + i}`}
-              title={on ? `Takt ${lane.inBar + i}: Take ${index + 1} aktiv – Klick setzt Stille` : `Takt ${lane.inBar + i}: Take ${index + 1} wählen`} />
-          );
+        {lane.comp.flatMap((bar, i) => {
+          const count = Array.isArray(bar) ? bar.length : byBeat ? beats[i] : 1;
+          const width = (bounds[i + 1] - bounds[i]) / count;
+          return Array.from({ length: count }, (_, k) => {
+            const on = (Array.isArray(bar) ? bar[k] : bar) === take.id;
+            const place = `Takt ${lane.inBar + i}${count > 1 ? `, Schlag ${k + 1}` : ''}`;
+            return (
+              <button key={`${i}.${k}`} type="button" className={on ? 'am-on' : ''} aria-pressed={on} disabled={disabled}
+                style={{ left: `${((bounds[i] + k * width) / total) * 100}%`, width: `${(width / total) * 100}%` }}
+                onClick={() => onPick(i, on ? null : take.id, count > 1 ? { index: k, count } : undefined)}
+                aria-label={`Take ${index + 1} für ${place}`}
+                title={on ? `${place}: Take ${index + 1} aktiv – Klick setzt Stille` : `${place}: Take ${index + 1} wählen`} />
+            );
+          });
         })}
       </div>
     </div>

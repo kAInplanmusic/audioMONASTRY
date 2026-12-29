@@ -211,6 +211,45 @@ describe('audioEngine · Capture-Raster am Worklet-Frame', () => {
   });
 });
 
+describe('audioEngine · Takt 1 für Punch', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+
+  it('Halter: exakter Startframe, nach Tempowechsel aus dem letzten Step; Folger: aus der gemeinsamen Phase', async () => {
+    const { audioEngine } = await import('../src/utils/audioEngine');
+    const Tone = await import('../src/core/audio/compat/nativeAudioKit');
+    const e = audioEngine as unknown as { isPlaying: boolean; ctx: unknown; followedClock: unknown; lastTransportStep: unknown; captureTransportStartSec: number | null; captureTransportStartFrame: number | null };
+    const prev = { isPlaying: e.isPlaying, ctx: e.ctx, followedClock: e.followedClock, lastTransportStep: e.lastTransportStep, captureTransportStartSec: e.captureTransportStartSec, captureTransportStartFrame: e.captureTransportStartFrame };
+    try {
+      e.ctx = { currentTime: 10, sampleRate: SR };
+      Tone.Transport.bpm.value = 120;
+      e.isPlaying = true;
+      e.captureTransportStartFrame = 100_037;
+      e.captureTransportStartSec = 100_037 / SR;
+      e.lastTransportStep = null;
+      expect(audioEngine.audibleTransportStart()).toEqual({ frame: 100_037, bpm: 120 });
+      // Step 16 bei 120 BPM = 2 s nach Takt 1: gleicher Frame.
+      e.lastTransportStep = { position: 16, timeSec: 100_037 / SR + 2 + 1e-5, secondsPerStep: 0.125 };
+      expect(audioEngine.audibleTransportStart()!.frame).toBe(100_037);
+      // Nach einem Wechsel auf 60 BPM liegt Takt 1 rechnerisch 4 s vor Step 16.
+      Tone.Transport.bpm.value = 60;
+      e.lastTransportStep = { position: 16, timeSec: 9, secondsPerStep: 0.25 };
+      expect(audioEngine.audibleTransportStart()).toEqual({ frame: 5 * SR, bpm: 60 });
+
+      e.isPlaying = false;
+      vi.spyOn((audioEngine as unknown as { monitor: { isMainHolderActive(): boolean } }).monitor, 'isMainHolderActive').mockReturnValue(false);
+      e.followedClock = null;
+      expect(audioEngine.audibleTransportStart()).toBeNull();
+      vi.spyOn(performance, 'now').mockReturnValue(50_000);
+      // Fremder Transport läuft seit 3 s mit 100 BPM (Offset 0, kein Ausspielverzug).
+      e.followedClock = { playing: true, bpm: 100, anchorServerMs: 47_000, anchorStep: 0, stepCount: 16, epoch: 1 };
+      expect(audioEngine.audibleTransportStart()).toEqual({ frame: 7 * SR, bpm: 100 });
+    } finally {
+      Object.assign(e, prev);
+      Tone.Transport.bpm.value = 120;
+    }
+  });
+});
+
 describe('audioEngine · Layout-Wechsel hängt die Abgriffe sofort nach', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 

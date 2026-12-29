@@ -88,6 +88,18 @@ describe('J2 Take-Lanes mit Wellenform', () => {
     await waitFor(() => expect(comp()).toEqual(['t2', null, 't2', null]));
   });
 
+  it('je Schlag wählen; eine Lane mit eigenem Tempo folgt nicht der heutigen Tempo-Map', async () => {
+    const rec = settings.record as { takeLanes: { lanes: Record<string, unknown>[] } };
+    rec.takeLanes.lanes[0].tempo = [{ bar: 1, bpm: 120, timeSig: '4/4' }];
+    render(<RecorderTerminal />);
+    expect(parseFloat(cell(1, 4).style.width)).toBeCloseTo(25, 3);
+    fireEvent.click(screen.getByLabelText('Comp je Schlag wählen'));
+    const beat = screen.getByLabelText('Take 2 für Takt 1, Schlag 2') as HTMLButtonElement;
+    expect(parseFloat(beat.style.left)).toBeCloseTo(6.25, 3);
+    fireEvent.click(beat);
+    await waitFor(() => expect((settings.record as typeof rec).takeLanes.lanes[0].comp).toEqual([['t1', 't2', 't1', 't1'], 't1', 't2', null]));
+  });
+
   it('Nicht-Halter sieht die Wellenform, kann aber nichts wählen', async () => {
     lock.lockedBy = 'u2';
     const { container } = render(<RecorderTerminal />);

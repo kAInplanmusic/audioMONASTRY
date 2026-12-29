@@ -21,6 +21,9 @@ import type { IProcessingContext } from './types';
  * Keine zweite Kanalliste anlegen – alles leitet von hier ab.
  */
 export const V2_CHANNELS = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'] as const;
+
+/** Rollen des Schlagzeug-Musters auf fremden Bussen: ihre Stimmen klingen auf channel3 (drumsamplerMONK). */
+export const DRUM_PATTERN_ROLES: ReadonlySet<V2Channel> = new Set<V2Channel>(['channel1', 'channel2', 'channel7', 'channel8']);
 export type V2Channel = (typeof V2_CHANNELS)[number];
 
 const SILENCE = (len: number): Float32Array => new Float32Array(len);

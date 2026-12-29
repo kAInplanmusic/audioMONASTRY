@@ -13,16 +13,21 @@
  * Session-Plugin-Stand von `record`). Die Lane hält alle Takes
  * nicht destruktiv; das PCM liegt in der Bibliothek (Server).
  *
- * Comp: pro Takt eine gewählte Take-ID; `renderComp` baut daraus einen neuen
- * Take mit kurzen Equal-Power-Überblendungen an den Wechselgrenzen. Die
- * Originale werden nur gelesen.
+ * Das Tempo gehört zur Lane: gespeichert wird, was bei der Aufnahme galt.
+ * Andere Tempi oder Taktarten im selben Bereich ergeben eine eigene Lane.
+ *
+ * Comp: pro Takt eine gewählte Take-ID oder eine je Schlag; `renderComp` baut
+ * daraus einen neuen Take mit kurzen Equal-Power-Überblendungen an den
+ * Wechselgrenzen. Die Originale werden nur gelesen.
  */
-import { barStartSeconds, tempoSegments, type TempoChange } from '../audio/live/meter';
+import { barSecondsAt, barStartSeconds, tempoAtBar, tempoSegments, type TempoChange } from '../audio/live/meter';
+import { sanitizeTimeSignature, timeSignatureParts } from '../audio/live/V2Metronome';
 import { runToEnd } from '../../utils/analysisThrottle';
 
 const MAX_PUNCH_BARS = 64;
 const MAX_TAKES_PER_LANE = 32;
 const MAX_LANES = 16;
+const MAX_BEATS_PER_BAR = 16;
 const COMP_CROSSFADE_MS = 5;
 
 export interface PunchRange {
@@ -42,13 +47,18 @@ export interface LaneTake {
   outBar: number;
 }
 
+/** Wahl für einen Takt: ein Take (null = Stille) oder je Schlag einer. */
+export type CompBar = string | null | (string | null)[];
+
 export interface TakeLane {
   id: string;
   inBar: number;
   outBar: number;
+  /** Bei der Aufnahme gültiges Tempo: erster Eintrag ab `inBar`, danach die Wechsel im Bereich. Fehlt in alten Lanes. */
+  tempo?: TempoChange[];
   takes: LaneTake[];
-  /** Pro Takt des Bereichs die aktive Take-ID (Länge outBar − inBar). */
-  comp: (string | null)[];
+  /** Pro Takt des Bereichs die Wahl (Länge outBar − inBar). */
+  comp: CompBar[];
 }
 
 export interface TakeLaneState {
@@ -72,7 +82,58 @@ export function sanitizePunchRange(raw: unknown): PunchRange | null {
   return { inBar, outBar };
 }
 
-const laneIdOf = (r: PunchRange): string => `bars-${r.inBar}-${r.outBar}`;
+const laneIdOf = (r: PunchRange, tempo?: readonly TempoChange[]): string =>
+  [`bars-${r.inBar}-${r.outBar}`, ...(tempo ?? []).map((t) => `${t.bar}:${t.bpm}:${t.timeSig}`)].join('@');
+
+/** Tempo und Taktart je Abschnitt des Bereichs, wie sie jetzt gelten. */
+export function laneTempoOf(range: PunchRange, bpm: number, timeSignature: unknown, tempoMap?: readonly TempoChange[] | null): TempoChange[] {
+  const segs = tempoSegments(tempoMap ?? [], bpm, timeSignature);
+  const first = tempoAtBar(range.inBar, segs);
+  return [
+    { bar: range.inBar, bpm: first.bpm, timeSig: first.timeSig },
+    ...segs.filter((t) => t.bar > range.inBar && t.bar < range.outBar).map((t) => ({ bar: t.bar, bpm: t.bpm, timeSig: t.timeSig })),
+  ];
+}
+
+function sanitizeLaneTempo(raw: unknown, range: PunchRange): TempoChange[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TempoChange[] = [];
+  for (const e of raw as { bar?: unknown; bpm?: unknown; timeSig?: unknown }[]) {
+    if (!e || !isInt(e.bar) || typeof e.bpm !== 'number' || !(e.bpm >= 1 && e.bpm <= 999)) return undefined;
+    if (out.length === 0 ? e.bar !== range.inBar : e.bar <= out[out.length - 1].bar || e.bar >= range.outBar) return undefined;
+    out.push({ bar: e.bar, bpm: e.bpm, timeSig: sanitizeTimeSignature(e.timeSig) });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Taktgrenzen (Sekunden ab `inBar`, Länge = Takte + 1) und Schläge je Takt. */
+export function laneGrid(range: PunchRange, tempo: readonly TempoChange[]): { bounds: number[]; beats: number[] } {
+  const bounds = [0];
+  const beats: number[] = [];
+  for (let bar = range.inBar, i = 0; bar < range.outBar; bar++) {
+    while (i + 1 < tempo.length && tempo[i + 1].bar <= bar) i++;
+    bounds.push(bounds[bounds.length - 1] + barSecondsAt(tempo[i].bpm, tempo[i].timeSig));
+    beats.push(timeSignatureParts(tempo[i].timeSig).numerator);
+  }
+  return { bounds, beats };
+}
+
+/** Comp als einzelne Abschnitte mit Grenzen in Frames (für `renderComp`). */
+export function compSegments(lane: Pick<TakeLane, 'comp'>, bounds: readonly number[], sampleRate: number): { comp: (string | null)[]; barBounds: number[] } {
+  const comp: (string | null)[] = [];
+  const barBounds = [0];
+  lane.comp.forEach((bar, i) => {
+    const cells = Array.isArray(bar) ? bar : [bar];
+    cells.forEach((id, k) => {
+      comp.push(id);
+      barBounds.push(Math.round((bounds[i] + ((bounds[i + 1] - bounds[i]) * (k + 1)) / cells.length) * sampleRate));
+    });
+  });
+  return { comp, barBounds };
+}
+
+/** Alle Take-IDs, die im Comp vorkommen. */
+export const compTakeIds = (comp: readonly CompBar[]): Set<string> => new Set(comp.flat().filter((c): c is string => c !== null));
 
 function sanitizeTake(raw: unknown): LaneTake | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -86,6 +147,9 @@ function sanitizeTake(raw: unknown): LaneTake | null {
   return { id, sampleId, owner, created, ...range };
 }
 
+/** Alle Schläge gleich → wieder eine Wahl für den ganzen Takt. */
+const collapse = (cells: (string | null)[]): CompBar => (cells.every((c) => c === cells[0]) ? cells[0] : cells);
+
 function sanitizeLane(raw: unknown): TakeLane | null {
   if (!raw || typeof raw !== 'object') return null;
   const l = raw as Record<string, unknown>;
@@ -98,11 +162,13 @@ function sanitizeLane(raw: unknown): TakeLane | null {
     .slice(0, MAX_TAKES_PER_LANE);
   const bars = range.outBar - range.inBar;
   const rawComp = Array.isArray(l.comp) ? l.comp : [];
-  const comp = Array.from({ length: bars }, (_, i) => {
-    const v = rawComp[i];
-    return typeof v === 'string' && seen.has(v) ? v : null;
+  const known = (v: unknown): string | null => (typeof v === 'string' && seen.has(v) ? v : null);
+  const comp = Array.from({ length: bars }, (_, i): CompBar => {
+    const v: unknown = rawComp[i];
+    return Array.isArray(v) && v.length > 1 && v.length <= MAX_BEATS_PER_BAR ? collapse(v.map(known)) : known(v);
   });
-  return { id: laneIdOf(range), ...range, takes, comp };
+  const tempo = sanitizeLaneTempo(l.tempo, range);
+  return { id: laneIdOf(range, tempo), ...range, ...(tempo ? { tempo } : {}), takes, comp };
 }
 
 /** Session-Stand → gültiger Zustand (alles Unbekannte fällt weg). */
@@ -141,21 +207,6 @@ export function punchContextFrames(opts: {
   };
 }
 
-/** Taktgrenzen des Bereichs in Frames ab `inBar` (Länge = Takte + 1), mit Tempo-Map. */
-export function punchBarBounds(opts: {
-  range: PunchRange;
-  bpm: number;
-  timeSignature: unknown;
-  tempoMap?: readonly TempoChange[] | null;
-  sampleRate: number;
-}): number[] {
-  const segs = tempoSegments(opts.tempoMap ?? [], opts.bpm, opts.timeSignature);
-  const t0 = barStartSeconds(opts.range.inBar, segs);
-  const out: number[] = [];
-  for (let b = opts.range.inBar; b <= opts.range.outBar; b++) out.push(Math.round((barStartSeconds(b, segs) - t0) * opts.sampleRate));
-  return out;
-}
-
 /** Schneidet [start, end) aus (Kopie); fehlende Frames am Ende werden Stille. */
 export function cutFrames(channels: readonly Float32Array[], start: number, end: number): Float32Array[] {
   const len = Math.max(0, end - start);
@@ -171,30 +222,39 @@ const canEditLanes = (userId: string | null | undefined, holderId: string | null
   !!userId && userId === holderId;
 
 /** Neuen Take in seine Lane einhängen (Lane wird bei Bedarf angelegt). Nicht-Halter: null. */
-export function addTakeToLane(state: TakeLaneState, take: LaneTake, userId: string, holderId: string | null): TakeLaneState | null {
+export function addTakeToLane(
+  state: TakeLaneState, take: LaneTake, userId: string, holderId: string | null, tempo?: TempoChange[],
+): TakeLaneState | null {
   if (!canEditLanes(userId, holderId) || take.owner !== userId) return null;
   const range = sanitizePunchRange(take);
   if (!range) return null;
-  const id = laneIdOf(range);
+  const id = laneIdOf(range, tempo);
   const existing = state.lanes.find((l) => l.id === id);
   const bars = range.outBar - range.inBar;
   const lane: TakeLane = existing
     ? { ...existing, takes: [...existing.takes.filter((t) => t.id !== take.id), take].slice(-MAX_TAKES_PER_LANE) }
-    : { id, ...range, takes: [take], comp: Array.from({ length: bars }, () => take.id) };
+    : { id, ...range, ...(tempo ? { tempo } : {}), takes: [take], comp: Array.from({ length: bars }, () => take.id) };
   const lanes = existing ? state.lanes.map((l) => (l.id === id ? lane : l)) : [...state.lanes, lane].slice(-MAX_LANES);
   return { ...state, lanes };
 }
 
-/** Comp-Auswahl für einen Takt (Index relativ zu inBar). Nicht-Halter/ungültig: null. */
+/** Comp-Auswahl für einen Takt (Index relativ zu inBar) oder einen Schlag darin. Nicht-Halter/ungültig: null. */
 export function setCompSegment(
   state: TakeLaneState, laneId: string, barIndex: number, takeId: string | null, userId: string, holderId: string | null,
+  beat?: { index: number; count: number },
 ): TakeLaneState | null {
   if (!canEditLanes(userId, holderId)) return null;
   const lane = state.lanes.find((l) => l.id === laneId);
   if (!lane || !isInt(barIndex) || barIndex < 0 || barIndex >= lane.comp.length) return null;
   if (takeId !== null && !lane.takes.some((t) => t.id === takeId)) return null;
   const comp = lane.comp.slice();
-  comp[barIndex] = takeId;
+  if (beat) {
+    if (!isInt(beat.count) || beat.count < 1 || beat.count > MAX_BEATS_PER_BAR || !isInt(beat.index) || beat.index < 0 || beat.index >= beat.count) return null;
+    const old = comp[barIndex];
+    const cells = Array.isArray(old) ? Array.from({ length: beat.count }, (_, i) => old[i] ?? null) : Array.from({ length: beat.count }, () => old);
+    cells[beat.index] = takeId;
+    comp[barIndex] = collapse(cells);
+  } else comp[barIndex] = takeId;
   return { ...state, lanes: state.lanes.map((l) => (l.id === laneId ? { ...l, comp } : l)) };
 }
 

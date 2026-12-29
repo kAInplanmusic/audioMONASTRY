@@ -73,15 +73,8 @@ Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am
 
 **Paket I – Metronom, Taktart, Tempo-Map**
 - [ ] **[A] I3 Pattern-Länge aus der Taktart – erst nach v1.0.0 (Betreiber 2026-12-28):** 12/14/16/20/24 Steps statt nur 16/32; eigenes Paket über Engine, Worklet, gemeinsame Uhr, Session-Format, Capture und vier Oberflächen (15 Dateien prüfen heute ausdrücklich 16/32; Risiko mittel bis hoch). Bis dahin fallen bei 5/4 die Steps 17–20 je Takt weg, das wird sichtbar gemeldet.
-- [ ] **[A] I4 Rest Tempo-Map:** Punch-Lanes rechnen mit der aktuellen, nicht mit der bei der Aufnahme gültigen Tempo-Map. Keine Tempo-Rampen und keine Timeline-Grafik.
-
-**Paket J – Aufnahme und Export**
-- [ ] **[A] J2 Rest Punch:** Comp-Grenzen nur auf ganzen Takten; Folger ohne Takt-1-Anker können nicht punchen (Hinweis erscheint).
-- [ ] **[A] J3 Rest rückwirkende Aufnahme:** CC/Pitchbend nur vom instrumentMONK-MIDI-Eingang; Pads und Drums ohne Note-Off (bleiben Sechzehntel).
-- [ ] **[A] J5 Rest Stem-Paket:** Steps eines Kanals mit Fader auf null stehen im MIDI, obwohl sie nicht klingen.
 
 **Paket K – Stabilität und Plattform**
-- [ ] **[A] K1 Rest Watchdog:** Dynamik- und Hallstufe setzen sich nach NaN nicht selbst zurück (endet durch den Mastering-Watchdog in Stille, nicht in Störgeräusch); Render-Last in Firefox/WebKit prüfen.
 - [ ] **[A] K2 Rest Browser-Matrix:** ersten Nightly-Lauf von `browser-matrix` (Firefox/WebKit, nicht blockierend) auswerten, danach über „blockierend“ entscheiden.
 
 ## 3. Backend-Main: der Weg eines Samples zur PA (Analyse 2026-11-19, R9-Reihenfolge Qualität > Funktion > Stabilität > Latenz)
@@ -241,7 +234,7 @@ Erst nach allen übrigen Aufgaben, **gemeinsam beim Vier-Personen-Test**; der Vi
 
 - Vier-Personen-Test (WAN, Audio-Strom, Locks, Wiederverbindung; bisher nur lokale Vier-Kontext-Nachweise R6–R8; dazu vier Nutzer im Browser für Binaural/Cue: Underruns, CPU, Latenz).
 - Hörtests: Sony WF-1000XM4 (A2DP-Stereo, Bluetooth-Latenz), V2-Drum-/Synth-Stimmen, additive Instrumente 1..50, Solo-Pegelgrenze, Panning im Raum.
-- Eigene Geräte: Xonar U7, 2.1-System, MIDI-Controller; Verhalten echter Browser mit eigenem Kopfhörer-/Cue-Gerät (Autoplay, Bluetooth-Latenz gegen Main); physische Monitorlatenz < 20 ms mit kalibriertem Loopback.
+- Eigene Geräte: Xonar U7, 2.1-System, MIDI-Controller; Verhalten echter Browser mit eigenem Kopfhörer-/Cue-Gerät (Autoplay, Bluetooth-Latenz gegen Main); Render-Last in Firefox und Safari; physische Monitorlatenz < 20 ms mit kalibriertem Loopback.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 

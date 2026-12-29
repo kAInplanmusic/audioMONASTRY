@@ -68,7 +68,7 @@ import type { V2SampleTriggerOptions, V2SinkMessage } from '../../core/audio/liv
 import { V2SampleClock, type V2ScheduledStep } from '../../core/audio/live/V2SampleClock';
 import { COUNT_IN_EVENT_DONE, COUNT_IN_EVENT_NONE } from '../../core/audio/live/V2Metronome';
 import { V2StepQueue, V2_STEP_QUEUE_CAPACITY } from '../../core/audio/live/V2StepQueue';
-import { V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
+import { DRUM_PATTERN_ROLES, V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
 import { SfzVoiceBankCore, type SfzSourceMap } from '../../core/instrument/sfzVoiceBankCore';
 import { V2RenderFaultGuard } from '../../core/audio/live/V2RenderFaultGuard';
@@ -122,9 +122,6 @@ interface PooledSample {
   right: Float32Array | null;
   sourceRate: number;
 }
-
-/** Rollen des Schlagzeug-Musters auf fremden Bussen (Demo-/Session-Pattern des drumsamplerMONK). */
-const DRUM_PATTERN_ROLES: ReadonlySet<V2Channel> = new Set<V2Channel>(['channel1', 'channel2', 'channel7', 'channel8']);
 
 class V2SinkProcessor extends AudioWorkletProcessor {
   private backendSourceRing: BackendMainSourceRing | null = null;

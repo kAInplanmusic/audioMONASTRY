@@ -28,13 +28,14 @@ import { useModuleState } from '../context/ModuleStateContext';
 import { encodeWav } from '../utils/wavEncode';
 import { buildRetroTake, retroTakeWav, RETRO_TAKE_SECONDS } from '../core/capture/retroTake';
 import {
-  addTakeToLane, cutFrames, punchBarBounds, punchContextFrames, renderCompChunks, sanitizePunchRange, sanitizeTakeLaneState, setCompSegment,
+  addTakeToLane, compSegments, compTakeIds, cutFrames, laneGrid, laneTempoOf, punchContextFrames, renderCompChunks, sanitizePunchRange, sanitizeTakeLaneState, setCompSegment,
   type LaneTake, type PunchRange, type TakeLane, type TakeLaneState,
 } from '../core/capture/takeLanes';
 import { FrameTakeRecorder, takeWindow } from '../core/capture/frameTake';
 import { buildRetroMidi, retroMidiWindow } from '../core/capture/retroMidi';
 import { readProjectTempoMap, readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { timeSignatureParts } from '../core/audio/live/V2Metronome';
+import type { TempoChange } from '../core/audio/live/meter';
 import { buildStemExport, stemDownloadFiles } from '../core/capture/stemExport';
 import { downloadStemPackage, stemPackageZip, type StemPackage } from '../utils/stemPackage';
 import { downloadBlob } from '../utils/userExport';
@@ -64,6 +65,8 @@ interface Take {
 
 // J1: Exportformat ist Plugin-Einstellung der Session (nicht lokal/Browser-Speicher).
 const RECORD_DEFAULTS = { inputSource: 'MASTER_OUT', exportFormat: DEFAULT_RECORD_EXPORT_FORMAT as string };
+/** Tempo der Lane; alte Lanes ohne Eintrag rechnen mit dem heutigen Projektstand. */
+const tempoOfLane = (lane: TakeLane): TempoChange[] => lane.tempo ?? laneTempoOf(lane, currentBpm(), readProjectTimeSignature(), readProjectTempoMap());
 const readLanes = (raw: unknown): TakeLaneState => sanitizeTakeLaneState(raw && typeof raw === 'object' ? (raw as { takeLanes?: unknown }).takeLanes : null);
 const currentBpm = (): number => {
   const b = (audioEngine as { getBpm?: () => number }).getBpm?.();
@@ -82,6 +85,8 @@ interface RecSession {
   recorder: MediaRecorder | null;
   frame: FrameTakeRecorder | null;
   punch: PunchRange | null;
+  /** Tempo im Punch-Bereich beim Start der Aufnahme (gehört zur Lane). */
+  punchTempo: TempoChange[] | undefined;
   punchWin: { inFrame: number; outFrame: number } | null;
   /** MediaRecorder-Rückfall: geschätzter Startframe (`currentTime`). */
   startFrame: number | null;
@@ -178,6 +183,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   const countIn = useCountIn(readCountIn(readPluginSettings('record')));
   // J2: Punch-Bereich, Take-Lanes und Comp-Liste im Session-Plugin-Stand.
   const [lanes, setLanes] = useState<TakeLaneState>(() => readLanes(readPluginSettings('record')));
+  const [compByBeat, setCompByBeat] = useState(false);
   const lanesRef = useRef(lanes);
   lanesRef.current = lanes;
   useEffect(() => {
@@ -266,14 +272,16 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     // J2: Punch auf der ABSOLUTEN Transport-Taktposition (Takt 1 = erster Step 0).
     const punch = lanesRef.current.punch.enabled ? sanitizePunchRange(lanesRef.current.punch) : null;
     let punchWin: { inFrame: number; outFrame: number } | null = null;
+    let punchTempo: TempoChange[] | undefined;
     if (lanesRef.current.punch.enabled) {
-      const anchor = audioEngine.getCaptureTransportStart();
+      const anchor = audioEngine.audibleTransportStart();
       punchWin = punch && audioContext && anchor ? punchContextFrames({
-        range: punch, transportStartFrame: anchor.frame, bpm: currentBpm(), timeSignature: readProjectTimeSignature(),
+        range: punch, transportStartFrame: anchor.frame, bpm: anchor.bpm, timeSignature: readProjectTimeSignature(),
         tempoMap: readProjectTempoMap(), sampleRate: rate,
       }) : null;
+      if (punch && anchor) punchTempo = laneTempoOf(punch, anchor.bpm, readProjectTimeSignature(), readProjectTempoMap());
       if (!punchWin || !audioContext) {
-        setCompInfo('Punch: Transport muss laufen (Takt-1-Anker fehlt).');
+        setCompInfo('Punch: Transport muss laufen.');
         return;
       }
       if (punchWin.inFrame <= Math.round(audioContext.currentTime * rate)) {
@@ -307,7 +315,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
       }
       const session: RecSession = {
-        recorder, frame, punch, punchWin, startFrame: null, downbeatFrame: null, discard: false, pollTimer: null, markArmed: false,
+        recorder, frame, punch, punchWin,
+        punchTempo,
+        startFrame: null, downbeatFrame: null, discard: false, pollTimer: null, markArmed: false,
       };
       sessionRef.current = session;
       if (frame) session.pollTimer = setInterval(() => frame!.poll(), TAP_POLL_MS);
@@ -412,7 +422,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     if (punchTake && session.punch) {
       const userId = webRTCManager.userId;
       const laneTake: LaneTake = { id: `take-${stamp}`, sampleId: newSample.id, owner: userId, created: new Date(stamp).toISOString(), ...session.punch };
-      setLanes((prev) => addTakeToLane(prev, laneTake, userId, userId) ?? prev);
+      setLanes((prev) => addTakeToLane(prev, laneTake, userId, userId, session.punchTempo) ?? prev);
     }
   };
 
@@ -640,9 +650,9 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       return range ? { ...prev, punch: { enabled: next.enabled, ...range } } : prev;
     });
   }, [isHolder]);
-  const pickComp = useCallback((laneId: string, bar: number, takeId: string | null) => {
+  const pickComp = useCallback((laneId: string, bar: number, takeId: string | null, beat?: { index: number; count: number }) => {
     const me = webRTCManager.userId;
-    setLanes((prev) => setCompSegment(prev, laneId, bar, takeId, me, isHolder ? me : null) ?? prev);
+    setLanes((prev) => setCompSegment(prev, laneId, bar, takeId, me, isHolder ? me : null, beat) ?? prev);
   }, [isHolder]);
 
   /** J2: Wellenform eines Lane-Takes (nur Arbeitsspeicher, je Bibliotheks-ID einmal gerechnet). */
@@ -674,7 +684,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
     setCompBusy(true);
     setCompInfo('Comp wird gerendert …');
     try {
-      const used = new Set(lane.comp.filter((c): c is string => c !== null));
+      const used = compTakeIds(lane.comp);
       const pcm = new Map<string, Float32Array[]>();
       let rate = audioContext.sampleRate;
       for (const t of lane.takes) {
@@ -685,10 +695,10 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         rate = buf.sampleRate;
         pcm.set(t.id, Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)));
       }
-      // J2: Taktgrenzen aus der Tempo-Map; Rendern stückweise, Main-Thread bleibt frei.
-      const bounds = punchBarBounds({ range: lane, bpm: currentBpm(), timeSignature: readProjectTimeSignature(), tempoMap: readProjectTempoMap(), sampleRate: rate });
+      // J2: Grenzen aus dem Tempo der Lane; Rendern stückweise, Main-Thread bleibt frei.
+      const { comp, barBounds } = compSegments(lane, laneGrid(lane, tempoOfLane(lane)).bounds, rate);
       const out = await throttleAnalysis(
-        renderCompChunks({ comp: lane.comp, takes: pcm, barFrames: bounds[1] ?? 1, barBounds: bounds, sampleRate: rate }),
+        renderCompChunks({ comp, takes: pcm, barFrames: 1, barBounds, sampleRate: rate }),
         { isBlocked: () => false },
       );
       const blob = encodeWav(out, rate, { format: 'float32' });
@@ -700,7 +710,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       addSample({ id: sampleId, name, category: 'mids', type: 'Recording', url, description: `Comp aus Lane Takt ${lane.inBar}–${lane.outBar}`, parameters: {} });
       const me = webRTCManager.userId;
       const laneTake: LaneTake = { id: `take-${stamp}`, sampleId, owner: me, created: new Date(stamp).toISOString(), inBar: lane.inBar, outBar: lane.outBar };
-      setLanes((prev) => addTakeToLane(prev, laneTake, me, me) ?? prev);
+      setLanes((prev) => addTakeToLane(prev, laneTake, me, me, lane.tempo) ?? prev);
       setCompInfo(`Comp fertig: ${out[0].length} Frames.`);
     } catch (e) {
       setCompInfo(`Comp fehlgeschlagen: ${(e as Error).message}`);
@@ -840,16 +850,22 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
           <input type="number" className="am-vb" min={2} value={lanes.punch.outBar} disabled={!isHolder || isRecording}
             onChange={(e) => updatePunch({ outBar: Number(e.target.value) })} aria-label="Punch-out Takt" style={{ width: 48 }} />
         </label>
+        {lanes.lanes.length > 0 && (
+          <label className="am-recfmt">
+            <input type="checkbox" checked={compByBeat} onChange={(e) => setCompByBeat(e.target.checked)} />
+            <span className="am-lbl">Comp je Schlag wählen</span>
+          </label>
+        )}
         {lanes.lanes.map((lane) => (
           <div key={lane.id} role="group" aria-label={`Lane Takt ${lane.inBar}–${lane.outBar - 1}`}>
             <div className="am-recfmt">
-              <span className="am-lbl">Takt {lane.inBar}–{lane.outBar - 1} · {lane.takes.length} {lane.takes.length === 1 ? 'Take' : 'Takes'}</span>
+              <span className="am-lbl">Takt {lane.inBar}–{lane.outBar - 1} · {lane.takes.length} {lane.takes.length === 1 ? 'Take' : 'Takes'}{lane.tempo ? ` · ${lane.tempo.map((t) => Math.round(t.bpm * 10) / 10).join('/')} BPM` : ''}</span>
               <button type="button" className="am-btn" disabled={!isHolder || compBusy} onClick={() => { void renderLaneComp(lane); }}>Comp rendern</button>
             </div>
-            <TakeLaneRows lane={lane} disabled={!isHolder} loadWave={loadTakeWave}
-              bounds={punchBarBounds({ range: lane, bpm: currentBpm(), timeSignature: readProjectTimeSignature(), tempoMap: readProjectTempoMap(), sampleRate: 1000 }).map((ms) => ms / 1000)}
+            <TakeLaneRows lane={lane} disabled={!isHolder} loadWave={loadTakeWave} byBeat={compByBeat}
+              {...laneGrid(lane, tempoOfLane(lane))}
               urlOf={(t) => getSampleById(t.sampleId)?.url}
-              onPick={(bar, takeId) => pickComp(lane.id, bar, takeId)} />
+              onPick={(bar, takeId, beat) => pickComp(lane.id, bar, takeId, beat)} />
           </div>
         ))}
         {compInfo && <span className="am-hint" role="status">{compInfo}</span>}

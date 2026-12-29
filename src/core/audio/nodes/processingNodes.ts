@@ -799,7 +799,8 @@ export class DynamicsNode extends BaseNode implements AutomatableV2Node {
       const targetGrDb = Math.max(0, levelDb - compressorCurveDb(levelDb, threshold, ratio, knee));
       const coef = targetGrDb > this.compEnvDb ? att : rel;
       this.compEnvDb += coef * (targetGrDb - this.compEnvDb);
-      if (this.compEnvDb < 0) this.compEnvDb = 0;
+      // Auch NaN/Inf aus einem defekten Eingang: die Hüllkurve erholt sich im nächsten Sample.
+      if (!(this.compEnvDb >= 0 && this.compEnvDb < 1000)) this.compEnvDb = 0;
       const gain = fromDb(makeupDb - this.compEnvDb);
       for (let ch = 0; ch < out.length; ch++) {
         let s = out[ch][i] * gain;

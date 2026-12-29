@@ -438,6 +438,33 @@ class AudioEngine {
   }
 
   /**
+   * TODO J2/I4: Takt 1 in der hörbaren Zeit dieses Geräts (Kontext-Frame), auch
+   * ohne eigenen Transport. Beim Mixer-Halter der gemeldete Startframe, nach
+   * einem Tempowechsel im Lauf aus dem letzten Step zurückgerechnet; beim Folger
+   * aus der gemeinsamen Phase samt Main-Ausspielverzögerung. `null` = Transport steht.
+   */
+  public audibleTransportStart(): { frame: number; bpm: number } | null {
+    if (!this.ctx) return null;
+    const rate = this.ctx.sampleRate;
+    if (!this.isPlaying) {
+      const now = this.ctx.currentTime;
+      const pos = this.getTransportPosition();
+      if (!pos) return null;
+      const delaySec = mainClickAlign.current(performance.now()).delayMs / 1000;
+      return { frame: Math.round((now - sixteenthToSeconds(pos.sixteenth, pos.segments) + delaySec) * rate), bpm: pos.segments[0].bpm };
+    }
+    const start = this.getCaptureTransportStart();
+    const last = this.lastTransportStep;
+    const bpm = Tone.Transport.bpm.value;
+    if (!start || !last) return start && { frame: start.frame, bpm };
+    const meter = projectClockMeter();
+    const segments = tempoSegments(meter?.tempoMap, bpm, meter?.timeSignature);
+    const frame = Math.round((last.timeSec - sixteenthToSeconds(last.position, segments)) * rate);
+    // Ohne Tempowechsel bleibt es beim exakt gemeldeten Frame.
+    return { frame: Math.abs(frame - start.frame) < rate / 1000 ? start.frame : frame, bpm };
+  }
+
+  /**
    * IDEA-2026-10-07-A-F1 (Mehrgeräte-Relay): AudioContext-Uhr für das
    * Zurückrechnen entfernter Eingaben (Serverzeit → ctx-Sekunden); null ohne
    * Kontext. Main-Thread, nur beim Empfang einer Relay-Nachricht.

@@ -3,7 +3,7 @@
  * im Take, 6/8) in SMF und Manifest; leere Map bleibt bytegleich.
  */
 import { describe, expect, it } from 'vitest';
-import { buildStemExport } from '../src/core/capture/stemExport';
+import { audibleSequenceEvents, buildStemExport } from '../src/core/capture/stemExport';
 import { buildSmf } from '../src/utils/smfWriter';
 import { secondsToTicks, tempoSegmentsFromTimes } from '../src/core/audio/live/meter';
 
@@ -89,5 +89,20 @@ describe('J5 Tempo-Map im Stem-Paket', () => {
     expect(await midi(r)).toEqual(ref);
     expect(r.pkg.manifest.tempoMap).toEqual([{ frame: 0, bpm: 120, timeSignature: [4, 4] }]);
     expect(r.pkg.manifest.projectTempoMap).toBeUndefined();
+  });
+});
+
+describe('J5 Steps stummer Kanäle', () => {
+  it('Fader auf null: der Step fehlt im MIDI; hörbare, fremde und live gespielte bleiben', () => {
+    const frames = 2 * SR;
+    const loud = new Float32Array(frames).fill(0.1, SR); // erst ab 1 s offen
+    const mute = new Float32Array(frames);
+    const data = { startFrame: SR, frames, sampleRate: SR, full: false, sourceChannels: [0, 2], channels: [[loud, loud], [mute, mute]] as [Float32Array, Float32Array][] };
+    const step = (time: number, ch: number) => ({ time, kind: 'sequence' as const, track: `channel${ch}` as never, note: 60, velocity: 0.8, drum: false });
+    const live = { time: 1.1, kind: 'note-on' as const, track: 'channel3' as const, note: 60, velocity: 1 };
+    const kept = audibleSequenceEvents([step(1.1, 1), step(2.2, 1), step(2.2, 3), step(1.1, 2), live], data);
+    expect(kept).toEqual([step(2.2, 1), step(1.1, 2), live]);
+    // Eine Schlagzeugstimme von Kanal 1 klingt auf Kanal 3, und der ist stumm.
+    expect(audibleSequenceEvents([{ ...step(2.2, 1), output: 'channel3' }], data)).toEqual([]);
   });
 });

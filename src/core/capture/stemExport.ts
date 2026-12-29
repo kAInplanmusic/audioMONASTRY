@@ -89,6 +89,33 @@ export function stemMidiEvents(events: readonly CaptureMidiEvent[], startSec: nu
   return out;
 }
 
+/** So lange nach einem Step muss der Kanal hörbar werden (Vorlauf im Sample eingerechnet). */
+const STEP_AUDIBLE_SECONDS = 0.25;
+/** −100 dBFS. */
+const STEP_AUDIBLE_LEVEL = 1e-5;
+
+/**
+ * Lässt Sequencer-Steps weg, deren Kanal im Mitschnitt stumm blieb (Fader auf
+ * null, MUTE, fremdes SOLO). Kanäle, die nicht mitgeschnitten wurden, bleiben.
+ */
+export function audibleSequenceEvents(events: readonly CaptureMidiEvent[], data: StemCaptureData & { sampleRate: number }): CaptureMidiEvent[] {
+  const start = data.startFrame / data.sampleRate;
+  const span = Math.round(STEP_AUDIBLE_SECONDS * data.sampleRate);
+  return events.filter((e) => {
+    if (e.kind !== 'sequence') return true;
+    const source = Number((e.output ?? e.track).replace('channel', '')) - 1;
+    const i = data.sourceChannels ? data.sourceChannels.indexOf(source) : source;
+    const pcm = data.channels[i];
+    if (!pcm) return true;
+    const from = Math.max(0, Math.round((e.time - start) * data.sampleRate));
+    return pcm.some((ch) => {
+      const end = Math.min(ch.length, from + span);
+      for (let k = from; k < end; k++) if (Math.abs(ch[k]) > STEP_AUDIBLE_LEVEL) return true;
+      return false;
+    });
+  });
+}
+
 /** Anzahl der Noten (Note-On/Pads) unter den SMF-Events. */
 export function smfNoteCount(events: readonly SmfNoteEvent[]): number {
   let n = 0;
@@ -130,7 +157,7 @@ export function buildStemExport(input: StemExportInput): StemExportResult | null
   let midiNotes = 0;
   if (pkg.manifest.bpm !== null) {
     const startSec = data.startFrame / data.sampleRate;
-    const midi = stemMidiEvents(input.events ?? [], startSec, startSec + data.frames / data.sampleRate);
+    const midi = stemMidiEvents(audibleSequenceEvents(input.events ?? [], data), startSec, startSec + data.frames / data.sampleRate);
     midiNotes = smfNoteCount(midi);
     const json = pkg.files.findIndex((f) => f.fileName.endsWith('.json'));
     const base = json >= 0 ? pkg.files[json].fileName.replace(/\.json$/, '') : 'audioMONASTRY-stems';

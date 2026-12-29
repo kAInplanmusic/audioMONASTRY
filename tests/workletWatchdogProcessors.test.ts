@@ -7,6 +7,8 @@ import {
 } from '../src/core/audio/live/workletWatchdog';
 import { isWatchdogChannel, watchdogChannelOf, watchdogPluginOf, canResetWatchdog, watchdogPluginNotice } from '../src/core/audio/live/watchdogNotice';
 import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
+import { DynamicsNode } from '../src/core/audio/nodes/processingNodes';
+import { HighQualityReverb } from '../src/core/dsp/hqReverb';
 import { PluginTimeBudget, resolveFineClock } from '../src/core/audio/live/pluginTimeBudget';
 import { encodeMissingByTrack, recordBackendMainGaps, backendMainGapStats, resetBackendMainGapStats } from '../src/core/audio/backendMainGapStats';
 
@@ -76,6 +78,40 @@ describe('K1 (b): Watchdog für Prozessor-Worklets', () => {
     g.resetProcessorWatchdog('eq');
     g.render(ctx);
     expect(g.processorWatchdog.isBypassed(eqIdx)).toBe(false);
+  });
+});
+
+describe('K1: Dynamik und Hall erholen sich nach ungültigen Werten', () => {
+  it.each([Number.NaN, Number.POSITIVE_INFINITY])('Kompressor klingt nach einem Block mit %s wieder wie vorher', (bad) => {
+    const node = new DynamicsNode('d');
+    node.setEnabled(true);
+    const input = new Float32Array(N);
+    node.inputs[0].connections[0] = { buffer: [input] } as never;
+    const run = (value: number, at = -1) => {
+      input.fill(value);
+      if (at >= 0) input[at] = bad;
+      node.process({ sampleRate: SR, bufferSize: N, currentTime: 0, quantum: N / SR } as never);
+      return node.outputs[0].buffer![0].slice();
+    };
+    for (let i = 0; i < 200; i++) run(0.5);
+    const before = run(0.5)[N - 1];
+    expect(run(0.5, 7).every(Number.isFinite)).toBe(true);
+    let last = 0;
+    for (let i = 0; i < 200; i++) last = run(0.5)[N - 1];
+    expect(before).toBeGreaterThan(0.1);
+    expect(last).toBeCloseTo(before, 5);
+  });
+
+  it('Hall: ein Überlauf verklingt, danach gleiche Fahne wie ein frischer Hall', () => {
+    const hall = new HighQualityReverb({ sampleRate: SR, mix: 1, decayS: 0.2 });
+    hall.process(new Float32Array(N).fill(3.4e38));
+    hall.process(new Float32Array(SR * 12));
+    const impulse = new Float32Array(SR / 2);
+    impulse[0] = 1;
+    const out = hall.process(impulse);
+    const ref = new HighQualityReverb({ sampleRate: SR, mix: 1, decayS: 0.2 }).process(impulse);
+    expect(ref.some((v) => v !== 0)).toBe(true);
+    for (let i = 0; i < out.length; i += 7) expect(out[i]).toBeCloseTo(ref[i], 5);
   });
 });
 

@@ -28,6 +28,7 @@
  */
 import type { TrackType } from '../../types';
 import { barSecondsAt } from '../audio/live/meter';
+import { DRUM_PATTERN_ROLES } from '../audio/V2StudioGraph';
 
 export type CaptureEventKind = 'trigger' | 'note-on' | 'drum-pad' | 'drum-step';
 
@@ -80,6 +81,8 @@ export interface CaptureSequenceEvent {
   velocity: number;
   /** Schlagzeugstimme (GM-Note, Kanal 10). */
   drum: boolean;
+  /** Kanal, auf dem der Step klingt, falls nicht `track` (Stimmen des Schlagzeug-Musters). */
+  output?: TrackType;
 }
 
 /** Alles, was der SMF-Export aus dem Log lesen kann. */
@@ -179,7 +182,9 @@ export class EventCaptureLog {
       for (let c = 0; c < SEQUENCE_CHANNELS; c++) {
         if (!(s.mask & (1 << c))) continue;
         const code = s.notes[c];
-        out.push({ time, kind: 'sequence', track: `channel${c + 1}` as TrackType, note: code < -1 ? -code : code, velocity: SEQUENCE_VELOCITY, drum: code < 0 });
+        const track = `channel${c + 1}` as TrackType;
+        const output = code !== CAPTURE_NO_NOTE && DRUM_PATTERN_ROLES.has(track) ? { output: 'channel3' as const } : {};
+        out.push({ ...output, time, kind: 'sequence', track, note: code < -1 ? -code : code, velocity: SEQUENCE_VELOCITY, drum: code < 0 });
       }
     }
     return out;

@@ -99,7 +99,9 @@ export class HighQualityReverb {
         // Samples Verzoegerung), dann an derselben Stelle schreiben.
         const delayed = line.buffer[line.index];
         // Ein-Pol-Dämpfung: Höhen zuerst wegnehmen
-        this.dampingState[l] = this.dampingState[l] * (1 - line.damp) + mixed[l] * line.damp;
+        const damped = this.dampingState[l] * (1 - line.damp) + mixed[l] * line.damp;
+        // Überlauf (Float32-Inf in der Leitung) darf nicht im Netz kreisen.
+        this.dampingState[l] = Number.isFinite(damped) ? damped : 0;
         const write = dry * 0.5 + this.dampingState[l] * line.gain;
         line.buffer[line.index] = Number.isFinite(write) ? write : 0;
         line.index = (line.index + 1) % line.length;

@@ -8,7 +8,7 @@ import { V2SampleClock } from '../src/core/audio/live/V2SampleClock';
 import { V2Metronome } from '../src/core/audio/live/V2Metronome';
 import { buildSmf } from '../src/utils/smfWriter';
 import { sharedClockPosition } from '../src/core/audio/live/sharedTransportClock';
-import { TempoMapEditor, addTempoChange, removeTempoChange } from '../src/components/mixer/TempoMapEditor';
+import { TempoMapEditor, addTempoChange, addTempoRamp, removeTempoChange } from '../src/components/mixer/TempoMapEditor';
 import { restoreState } from '../src/components/mixer/MixerDesk';
 import { barsToMs } from '../src/core/drop/DropTemplateGenerator';
 
@@ -113,10 +113,22 @@ describe('TODO 2.6 I4 Tempo-Map', () => {
 
   it('Halter-only: Editor für Nicht-Halter gesperrt; leere Map nicht im Desk-Stand', () => {
     const html = renderToStaticMarkup(React.createElement(TempoMapEditor, { map: MAP, bpm: 120, timeSig: '4/4', disabled: true, onChange: () => {} }));
-    expect(html.match(/<button[^>]*disabled/g)?.length).toBe(3);
+    expect(html.match(/<button[^>]*disabled/g)?.length).toBe(4);
     expect('tempoMap' in restoreState({ desk: { timeSig: '4/4' } })).toBe(false);
     expect(restoreState({ desk: { tempoMap: MAP } }).tempoMap).toEqual(MAP);
     expect(removeTempoChange(addTempoChange(MAP, { bar: 9, bpm: 100, timeSig: '4/4' }), 9)).toEqual(MAP);
+  });
+
+  it('Rampe: ein Wechsel je Takt bis zum Ziel, Taktarten bleiben, zu lange Rampe wird abgelehnt', () => {
+    const map = [{ bar: 5, bpm: 100, timeSig: '3/4' as const }, { bar: 20, bpm: 90, timeSig: '4/4' as const }];
+    expect(addTempoRamp(map, { bar: 4, bars: 4, target: 140 }, 120, '4/4')).toEqual([
+      { bar: 4, bpm: 125, timeSig: '4/4' }, { bar: 5, bpm: 130, timeSig: '3/4' },
+      { bar: 6, bpm: 135, timeSig: '3/4' }, { bar: 7, bpm: 140, timeSig: '3/4' }, map[1],
+    ]);
+    expect(addTempoRamp(map, { bar: 4, bars: 32, target: 140 }, 120, '4/4')).toHaveLength(32);
+    expect(addTempoRamp(map, { bar: 21, bars: 31, target: 140 }, 120, '4/4')).toBeNull();
+    const html = renderToStaticMarkup(React.createElement(TempoMapEditor, { map, bpm: 120, timeSig: '4/4', disabled: false, onChange: () => {} }));
+    expect(html).toContain('Tempoverlauf: Takt 1 120 BPM, Takt 5 100 BPM, Takt 20 90 BPM');
   });
 
   it('I3: barsToMs 4/4 bitgleich, 3/4 kürzer', () => {
