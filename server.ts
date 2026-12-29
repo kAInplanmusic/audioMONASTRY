@@ -614,6 +614,11 @@ const isAgentReadRequest = (req: { originalUrl?: string; url?: string; method?: 
 const isFleetStatusRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
   String(req.method || '').toUpperCase() === 'GET' && String(req.originalUrl || req.url || '').split('?')[0] === '/api/ai/fleet/status';
 
+/** KI-Schalter, Auftragsabbruch und Flotten-Stopp: sie senken Kosten und müssen auch nach vielen Aufträgen durchkommen. */
+const isAiStopRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
+  String(req.method || '').toUpperCase() === 'POST'
+  && /^\/api\/ai\/(mode|fleet\/sleep|jobs\/[^/]+\/cancel)$/.test(String(req.originalUrl || req.url || '').split('?')[0]);
+
 const AGENT_RATE_LIMIT_MAX = Number(process.env.AI_AGENT_RATE_LIMIT_MAX || 240);
 
 const agentLimiter = rateLimit({
@@ -765,7 +770,7 @@ const expensiveLimiter = rateLimit({
   // und die Visual-Bank ist reines Medien-Lesen (eigenes Budget oben).
   // Die Rollen-Anzeige fragt den Flottenstand alle 10 s ab; das verbrauchte
   // sonst 6 der 10 Auftraege je Minute (bleibt unter dem allgemeinen Limit).
-  skip: (req) => isAgentReadRequest(req) || isVisualBankRequest(req) || isFleetStatusRequest(req),
+  skip: (req) => isAgentReadRequest(req) || isVisualBankRequest(req) || isFleetStatusRequest(req) || isAiStopRequest(req),
 });
 
 app.use('/api/health', healthLimiter);

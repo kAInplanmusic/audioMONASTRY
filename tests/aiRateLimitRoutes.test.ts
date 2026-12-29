@@ -42,6 +42,18 @@ describe('GAP-4: /api/ai/* Rate-Limit', () => {
     for (let i = 0; i < 6; i++) expect((await fetch(`${baseUrl}/api/ai/fleet/status`)).status).toBe(200);
   });
 
+  it('Stopp-Aktionen kommen trotz ausgeschöpftem Auftrags-Budget durch', async () => {
+    const post = (path: string, body: unknown = {}) => fetch(`${baseUrl}${path}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect((await fetch(`${baseUrl}/api/ai/models`)).status).toBe(429);
+    expect((await post('/api/ai/mode', { mode: 'off' })).status).toBe(200);
+    expect((await post('/api/ai/jobs/gibt-es-nicht/cancel')).status).toBe(404);
+    expect((await post('/api/ai/fleet/sleep')).status).not.toBe(429);
+    // Wecken kostet Geld und bleibt unter der Kostenbremse.
+    expect((await post('/api/ai/fleet/wake')).status).toBe(429);
+  });
+
   it('teure Routen (orchestrate) unterliegen demselben Limit', async () => {
     // Das Limit der Instanz ist bereits ausgeschöpft → 429 ohne Netzaufruf.
     const res = await fetch(`${baseUrl}/api/ai/orchestrate`, {
