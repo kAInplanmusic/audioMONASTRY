@@ -24,9 +24,8 @@ export class MixerPluginAdapter extends BasePluginAdapter {
    * Parameter (aus `this.parameters`):
    *   `gain` 0 … 2 (Vorgabe 1). Wirkt auf **alle** Kanäle des Blocks.
    *   `pan`  -1 … +1, wie `spatial`.
-   *   `gain:0`, `gain:1`, … `pan:0`, `pan:1`, … je Kanal – dieselbe
-   *          Namenskonvention wie `onParameter` (`gain:`/`pan:` + Kanalname).
-   *          Der numerische Index ist der Kanalindex im Block.
+   *   `gain:0`, `gain:1`, … je Kanal des Blocks (0 = links, 1 = rechts).
+   *          `pan:<Kanalname>` betrifft Pultkanäle und geht nur an die Engine.
    *
    * Gespiegelt wird `audio.setChannelGain()` / `audio.setChannelPan()`
    * (siehe `onParameter`) – dieselbe Bedeutung, nur dort, wo offline keine
@@ -38,20 +37,15 @@ export class MixerPluginAdapter extends BasePluginAdapter {
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
     const globalGain = this.clampValue(this.numberFromParameters('gain', 1), 0, 2);
     const pan = this.clampValue(this.numberFromParameters('pan', 0), -1, 1);
-    const ready = globalGain !== 1 || pan !== 0 || this.hasPerChannelParameters();
+    const ready = globalGain !== 1 || pan !== 0 || this.hasPerChannelGain();
     if (!ready) return block;
 
     const channels = block.channels;
     const count = channels.length;
 
     // Pan zuerst, damit der Kanal-Gain das fertige Panorama skaliert.
-    if (pan !== 0) {
-      if (count >= 2) {
-        this.constantPowerPan(channels[0], channels[1], pan);
-      } else if (count === 1) {
-        channels[0].fill(0);
-      }
-    }
+    // Mono kennt kein Links/Rechts und bleibt unverändert (wie `spatial`, SP-P0-01).
+    if (pan !== 0 && count >= 2) this.constantPowerPan(channels[0], channels[1], pan);
 
     for (let c = 0; c < count; c++) {
       const channel = channels[c];
@@ -66,10 +60,10 @@ export class MixerPluginAdapter extends BasePluginAdapter {
     return block;
   }
 
-  /** true, sobald irgendein `gain:<n>` / `pan:<n>` gesetzt ist. */
-  private hasPerChannelParameters(): boolean {
+  /** true, sobald irgendein `gain:<n>` gesetzt ist. */
+  private hasPerChannelGain(): boolean {
     for (const key of Object.keys(this.parameters)) {
-      if (/^(?:gain|pan):\d+$/.test(key)) return true;
+      if (/^gain:\d+$/.test(key)) return true;
     }
     return false;
   }

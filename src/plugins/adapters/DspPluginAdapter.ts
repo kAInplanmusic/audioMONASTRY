@@ -94,7 +94,8 @@ export class DspPluginAdapter extends BasePluginAdapter {
         let z1 = this.z1[c] ?? 0;
         let z2 = this.z2[c] ?? 0;
         for (let i = 0; i < channel.length; i++) {
-          const x = channel[i];
+          // Ein NaN/Inf am Eingang bliebe sonst für immer im Filterzustand.
+          const x = Number.isFinite(channel[i]) ? channel[i] : 0;
           const y = this.b0 * x + z1;
           z1 = this.b1 * x - this.a1 * y + z2;
           z2 = this.b2 * x - this.a2 * y;
@@ -129,9 +130,10 @@ export class DspPluginAdapter extends BasePluginAdapter {
       let z1 = this.z1[c] ?? 0;
       let z2 = this.z2[c] ?? 0;
       for (let i = 0; i < channel.length; i++) {
+        const x = Number.isFinite(channel[i]) ? channel[i] : 0;
         const clipped = useOversampling
-          ? this.oversampler.process(c, channel[i], this.shaper)
-          : Math.tanh(channel[i] * preGain) * norm;
+          ? this.oversampler.process(c, x, this.shaper)
+          : Math.tanh(x * preGain) * norm;
         if (bypassFilter) {
           channel[i] = clipped;
           continue;

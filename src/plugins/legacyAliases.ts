@@ -42,7 +42,8 @@ const CANONICAL_IDS: ReadonlySet<string> = new Set([
 export function resolveCanonicalPluginId(
   id: string,
 ): CanonicalPluginId | null {
-  if (id in LEGACY_PLUGIN_ALIASES) {
+  // Nur eigene Einträge: `in` träfe auch `constructor`, `toString`, … und lieferte eine Funktion.
+  if (Object.hasOwn(LEGACY_PLUGIN_ALIASES, id)) {
     return LEGACY_PLUGIN_ALIASES[id];
   }
 

@@ -13,6 +13,8 @@ import { clockBridge } from '../../core/drop';
 import { isPluginSynced, isSyncPlugin } from '../../core/session/pluginSync';
 import { audioEngineBackend } from '../../core/audio/AudioEngineBackend';
 
+const PLUGIN_STATES: readonly PluginState[] = ['OFF', 'AUTO_AI', 'PRO'];
+
 /**
  * Gemeinsame Basis aller 16 kanonischen Plugin-Adapter.
  *
@@ -27,6 +29,8 @@ import { audioEngineBackend } from '../../core/audio/AudioEngineBackend';
 export abstract class BasePluginAdapter implements PluginInterface {
   protected context: PluginRuntimeContext | null = null;
   protected parameters: Record<string, number | string | boolean> = {};
+  /** Zusatzdaten des Snapshots (z. B. `suite` von dsp/master) – `snapshot()` gibt sie unverändert zurück. */
+  private data?: PluginSnapshot['data'];
   protected disposed = false;
   protected syncEnabled = true;
   private scheduledSyncId?: string;
@@ -110,38 +114,33 @@ export abstract class BasePluginAdapter implements PluginInterface {
   process(block: PluginAudioBlock): PluginAudioBlock {
     this.assertNotDisposed();
 
-    // Bypass-Parameter lesen (0 = kein Bypass, 1 = voller Bypass = trocken).
-    const bypass = this.clampValue(
-      Number(this.parameters['bypass'] ?? 0), 0, 1
-    );
-
     if (this.state === 'OFF') {
       // Plugin nicht in der Kette – trocken durchreichen (kein Disconnect-Knall).
       return block;
     }
 
-    // Trockenes Signal sichern für Crossfade (alle Kanäle kopieren).
-    this.dryBuffer = block.channels.map((ch) => new Float32Array(ch));
+    // Bypass-Parameter (0 = kein Bypass, 1 = voller Bypass = trocken); Unbrauchbares = 0.
+    const bypass = this.parameters['bypass'] === true
+      ? 1
+      : this.clampValue(this.numberFromParameters('bypass', 0), 0, 1);
+    if (bypass === 0) return this.onProcess(block);
 
-    // Verarbeitetes Signal erzeugen.
-    const wet = this.onProcess(block);
-
-    if (bypass <= 0) return wet;
-    if (bypass >= 1) {
-      // Voller Bypass: trockenes Signal zurückschreiben.
-      for (let c = 0; c < block.channels.length; c++) {
-        block.channels[c].set(this.dryBuffer[c]);
-      }
-      return block;
+    // Trockenes Signal sichern; die Puffer bleiben bei gleicher Blockgröße bestehen.
+    const channels = block.channels;
+    for (let c = 0; c < channels.length; c++) {
+      if (this.dryBuffer[c]?.length !== channels[c].length) this.dryBuffer[c] = new Float32Array(channels[c].length);
+      this.dryBuffer[c].set(channels[c]);
     }
 
-    // Dry/Wet-Crossfade: output = dry*(1-bypass) + wet*bypass.
-    for (let c = 0; c < block.channels.length; c++) {
+    // Auch bei vollem Bypass rechnen, damit Filterzustände beim Zurückblenden stimmen.
+    this.onProcess(block);
+
+    // output = bearbeitet*(1-bypass) + trocken*bypass.
+    for (let c = 0; c < channels.length; c++) {
       const dry = this.dryBuffer[c];
-      const out = block.channels[c];
-      for (let i = 0; i < out.length; i++) {
-        out[i] = dry[i] * (1 - bypass) + out[i] * bypass;
-      }
+      const out = channels[c];
+      if (bypass === 1) { out.set(dry); continue; }
+      for (let i = 0; i < out.length; i++) out[i] = out[i] * (1 - bypass) + dry[i] * bypass;
     }
     return block;
   }
@@ -173,20 +172,26 @@ export abstract class BasePluginAdapter implements PluginInterface {
       pluginId: this.manifest.id,
       state: this.state,
       parameters: { ...this.parameters, [this.syncParamName]: this.syncEnabled },
+      ...(this.data ? { data: this.data } : {}),
     };
   }
 
   restore(snapshot: PluginSnapshot): void {
     this.assertNotDisposed();
 
-    if (snapshot.pluginId !== this.manifest.id) {
+    if (snapshot?.pluginId !== this.manifest.id) {
       throw new Error(
-        `Snapshot mismatch: ${snapshot.pluginId} != ${this.manifest.id}`,
+        `Snapshot mismatch: ${snapshot?.pluginId} != ${this.manifest.id}`,
       );
     }
+    const { state, parameters } = snapshot;
+    if (!PLUGIN_STATES.includes(state) || !parameters || typeof parameters !== 'object' || Array.isArray(parameters)) {
+      throw new Error(`Snapshot invalid: ${this.manifest.id}`);
+    }
 
-    this.state = snapshot.state;
-    this.parameters = { ...snapshot.parameters };
+    this.state = state;
+    this.parameters = { ...parameters };
+    this.data = snapshot.data;
     const syncParam = this.parameters[this.syncParamName] ?? this.parameters['sync'];
     if (typeof syncParam === 'boolean') {
       this.syncEnabled = syncParam;
