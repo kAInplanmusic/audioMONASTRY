@@ -71,8 +71,6 @@ export const PLUGIN_MOA_TASKS: Record<string, string> = {
   sound: 'Trigger a sound',
   stem: 'Prepare stem separation',
   spatial: 'Choose a spatial setup',
-  eq: 'Automate a filter sweep',
-  dsp: 'Automate a filter sweep',
   master: 'Apply a mastering preset',
   record: 'Check the recorder status',
   ai: 'Plan a suitable action',

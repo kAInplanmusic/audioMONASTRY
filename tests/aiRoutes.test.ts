@@ -359,6 +359,23 @@ describe('AI-Betriebsmodus + Budget (INFRA-FEAT-001..003, HTTP)', () => {
     expect(res.status).toBe(422);
   });
 
+  it('KI, Flotte und Rollen schaltet nur der Mixer-Halter', async () => {
+    const before = (await (await fetch(`${baseUrl}/api/ai/mode`)).json() as { mode: string }).mode;
+    for (const [path, body] of [
+      ['/api/ai/mode', { mode: 'pseudo-gpu' }],
+      ['/api/ai/fleet/wake', {}],
+      ['/api/ai/fleet/sleep', {}],
+      ['/api/ai/fleet/routing', { role: 'voice', route: 'off' }],
+    ] as const) {
+      const res = await fetch(`${baseUrl}${path}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'x-session-id': 'gast00000002' }, body: JSON.stringify(body),
+      });
+      expect(res.status, path).toBe(403);
+      expect(await res.json()).toMatchObject({ code: 'MIXER_HOLDER_ONLY' });
+    }
+    expect((await (await fetch(`${baseUrl}/api/ai/mode`)).json() as { mode: string }).mode).toBe(before);
+  });
+
   it('TODO 3.6: Routing-Schalter je Rolle über /api/ai/fleet/routing, globaler Modus bleibt Rückfall', async () => {
     const post = (body: unknown) => fetch(`${baseUrl}/api/ai/fleet/routing`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),

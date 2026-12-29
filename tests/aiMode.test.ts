@@ -1,46 +1,34 @@
-import { describe, expect, it, afterEach } from 'vitest';
-import { currentAiMode, isAiModeActive, setAiModeActive, setAiModeFromModuleState } from '../src/core/ai/aiMode';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { aiSwitchedOn, applyServerAiMode, requestAiSwitch } from '../src/core/ai/aiMode';
 import { __resetAiGate, getAiOperatingMode } from '../src/core/ai/aiGate';
 
-/**
- * NEW-D1-3 + INFRA-FEAT-001: `aiMode` ist seit dem Umbau nur noch die
- * Client-Fassade des Betriebsmodus aus `aiGate.ts`. Der Default folgt der
- * Konstitution (§2): „AI an“ mit Visuals nur bei Abruf.
- */
-describe('NEW-D1-3: AI-Modus (Client-Fassade des Betriebsmodus)', () => {
-  afterEach(() => {
-    __resetAiGate();
+describe('KI-Schalter der Session', () => {
+  afterEach(() => { __resetAiGate(); vi.unstubAllGlobals(); });
+
+  it('übernimmt den Stand des Servers und ignoriert Unsinn', () => {
+    applyServerAiMode({ mode: 'pseudo-gpu' });
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
+    for (const bad of [null, {}, { mode: 'quatsch' }, 'x']) applyServerAiMode(bad);
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
+    expect(aiSwitchedOn('pseudo-gpu')).toBe(false);
+    expect(aiSwitchedOn('on-no-visuals')).toBe(true);
   });
 
-  it('kann aktiviert/deaktiviert werden', () => {
-    // Default laut Konstitution: AI an, Visual-Rollen gesperrt.
+  it('„KI aus“ fragt den lokalen Ersatz an und schaltet erst nach der Antwort', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      expect(getAiOperatingMode()).toBe('on-no-visuals');
+      return new Response(JSON.stringify({ mode: JSON.parse(String(init.body)).mode }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await requestAiSwitch(false)).toBeNull();
+    expect(getAiOperatingMode()).toBe('pseudo-gpu');
+  });
+
+  it('zeigt bei Ablehnung den Grund und lässt den Stand stehen', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'Nur der Mixer-Halter' }), { status: 403 }));
+    expect(await requestAiSwitch(false)).toBe('Nur der Mixer-Halter');
     expect(getAiOperatingMode()).toBe('on-no-visuals');
-    expect(isAiModeActive()).toBe(true);
-
-    setAiModeActive(false);
-    expect(isAiModeActive()).toBe(false);
-    expect(getAiOperatingMode()).toBe('off');
-
-    setAiModeActive(true);
-    expect(isAiModeActive()).toBe(true);
-    expect(getAiOperatingMode()).toBe('on-no-visuals');
-  });
-
-  it('stuft ein aktives PRO nicht auf „ohne Visuals“ zurück', () => {
-    setAiModeActive(true); // idempotent: PR
-    setAiModeFromModuleState('PRO');
-    expect(currentAiMode()).toBe('on-with-visuals');
-    expect(isAiModeActive()).toBe(true);
-
-    // `setAiModeActive(true)` darf die Visual-Freigabe nicht kassieren.
-    setAiModeActive(true);
-    expect(currentAiMode()).toBe('on-with-visuals');
-  });
-
-  it('bildet den Modul-Zustand auf den Betriebsmodus ab', () => {
-    expect(setAiModeFromModuleState('AUTO_AI')).toBe('on-no-visuals');
-    expect(setAiModeFromModuleState('PRO')).toBe('on-with-visuals');
-    expect(setAiModeFromModuleState('OFF')).toBe('off');
-    expect(isAiModeActive()).toBe(false);
+    vi.stubGlobal('fetch', async () => { throw new Error('offline'); });
+    expect(await requestAiSwitch(false)).toMatch(/nicht erreichbar/);
   });
 });

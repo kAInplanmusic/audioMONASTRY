@@ -11,6 +11,11 @@
  *                         (brain/ears/voiceGen/music/orchestrator) laufen voll,
  *                         die Visual-Rollen (imageHq/videoReal/videoAbstract)
  *                         werden gar nicht erst geweckt.
+ * Visuals haben seit 2026-12-29 einen eigenen Schalter (`setVisualsSource`), der
+ * den vis-Pod unabhängig von diesen Modi freigibt; nur `off` sperrt auch ihn.
+ * „KI aus“ in der Oberfläche heißt `pseudo-gpu` (lokaler Ersatz), `off` bleibt
+ * der harte Not-Aus für den Betrieb.
+ *
  *   `on-with-visuals`   – AI an MIT Visualisierung: zusätzlich dürfen die
  *                         Visual-Rollen bei Abruf starten (lazy, siehe
  *                         fleetWake.ts) und fallen danach auf Null zurück.
@@ -58,15 +63,15 @@ export class AiGateError extends Error {
 export function blockMessage(code: AiGateBlockCode, role?: GpuEndpointRole, source?: string): string {
   const where = source ? ` (${source})` : '';
   if (code === 'AI_DISABLED') {
-    return `AI ist ausgeschaltet (aiMONK = OFF): ${role ?? 'GPU-Flotte'} startet nicht${where} - `
-      + 'es laufen nur die Hetzner-Kosten. Zum Aktivieren: aiMONK auf AUTO_AI (ohne Visuals) oder PRO (mit Visuals).';
+    return `AI ist abgeschaltet (AI_MODE=off): ${role ?? 'GPU-Flotte'} startet nicht${where} - `
+      + 'es laufen nur die Hetzner-Kosten. Einschalten: KI-Schalter im Menü (Mixer-Halter).';
   }
   if (code === 'AI_PSEUDO_GPU_FALLBACK') {
-    return `PseudogpuInstanz aktiv (aiMONK = PSEUDO-GPU): ${role ?? 'GPU-Flotte'} verwendet CPU-Fallback${where} - `
+    return `KI ist aus, der lokale Ersatz läuft: ${role ?? 'GPU-Flotte'} verwendet CPU-Fallback${where} - `
       + 'fuer echte KI-Inferenz ist GPU erforderlich.';
   }
-  return `Rolle '${role ?? '?'}' ist eine Visual-Rolle und im Modus "AI ohne Visualisierung" gesperrt${where} - `
-    + 'Visuals laufen nur bei aiMONK = PRO bzw. AI_MODE=on-with-visuals.';
+  return `Rolle '${role ?? '?'}' ist eine Visual-Rolle, und Visuals sind aus${where} - `
+    + 'einschalten kann der Mixer-Halter mit dem Visuals-Schalter im Kopf.';
 }
 
 function envValue(name: string): string {
@@ -106,15 +111,9 @@ export function defaultAiOperatingMode(): AiOperatingMode {
     ?? 'on-no-visuals';
 }
 
-/** Betriebsmodus eines Modul-Zustands (OFF | AUTO_AI | PRO | PSEUDO_GPU). */
-export function aiOperatingModeForModuleState(state: 'OFF' | 'AUTO_AI' | 'PRO' | 'PSEUDO_GPU'): AiOperatingMode {
-  if (state === 'OFF') return 'off';
-  if (state === 'PSEUDO_GPU') return 'pseudo-gpu';
-  return state === 'PRO' ? 'on-with-visuals' : 'on-no-visuals';
-}
-
 let mode: AiOperatingMode | null = null;
 let modeSource = 'default';
+let visualsSource: (() => boolean) | null = null;
 const listeners = new Set<(mode: AiOperatingMode, source: string) => void>();
 
 function ensureMode(): AiOperatingMode {
@@ -156,22 +155,20 @@ export function setAiOperatingMode(next: AiOperatingMode, options: { source?: st
   return mode;
 }
 
-/** Setzt den Modus aus einem aiMONK-Modul-Zustand (OFF/AUTO_AI/PRO/PSEUDO_GPU). */
-export function setAiOperatingModeForModuleState(
-  state: 'OFF' | 'AUTO_AI' | 'PRO' | 'PSEUDO_GPU',
-  options: { source?: string } = {},
-): AiOperatingMode {
-  return setAiOperatingMode(aiOperatingModeForModuleState(state), { source: options.source ?? 'module-state' });
-}
-
 /** true, wenn der AI-Schalter aus ist (keine GPU-Aufrufe). */
 export function isAiDisabled(): boolean {
   return getAiOperatingMode() === 'off';
 }
 
-/** true, wenn Visual-Rollen bei Abruf starten dürfen. */
+/** Hängt den Visuals-Schalter des Mixer-Halters an (Session-Stand); null hängt ab. */
+export function setVisualsSource(source: (() => boolean) | null): void {
+  visualsSource = source;
+}
+
+/** true, wenn Visuals an sind und der vis-Pod laufen darf – unabhängig von KI an oder KI aus. */
 export function visualsEnabled(): boolean {
-  return getAiOperatingMode() === 'on-with-visuals';
+  if (getAiOperatingMode() === 'off') return false;
+  return getAiOperatingMode() === 'on-with-visuals' || visualsSource?.() === true;
 }
 
 /** true, wenn PseudogpuInstanz aktiv ist (CPU-Fallback). */
@@ -209,7 +206,7 @@ export function isRoleAllowed(role: GpuEndpointRole): boolean {
   if (current === 'off') return false;
   // Im Pseudogpu-Fallback-Modus duerfen alle Rollen "laufen" (aber auf CPU zurückfallen)
   if (current === 'pseudo-gpu') return true;
-  if (isVisualRole(role)) return current === 'on-with-visuals';
+  if (isVisualRole(role)) return visualsEnabled();
   return true;
 }
 
@@ -222,7 +219,7 @@ export function roleBlockCode(role: GpuEndpointRole): AiGateBlockCode | null {
     // Dies gibt null zurueck, da die Rolle technisch "laufen darf"
     return null;
   }
-  if (isVisualRole(role) && current !== 'on-with-visuals') return 'AI_VISUALS_OFF';
+  if (isVisualRole(role) && !visualsEnabled()) return 'AI_VISUALS_OFF';
   return null;
 }
 
@@ -273,5 +270,6 @@ export function onAiOperatingModeChange(listener: (mode: AiOperatingMode, source
 export function __resetAiGate(): void {
   mode = null;
   modeSource = 'default';
+  visualsSource = null;
   listeners.clear();
 }

@@ -7,6 +7,7 @@
  *   letzter Leave → Karenz 30 min → Auto-Stop (Checkpoint; Abbau über fleet-idle-teardown.py) → Log.
  * Rejoin innerhalb der Karenz: kein neuer Wake, kein Sleep (Brain bleibt warm).
  */
+import { setVisualsSource } from '../src/core/ai/aiGate';
 import { beforeEach as beforeCompatibilityProvider, afterEach as afterCompatibilityProvider } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -86,6 +87,7 @@ describe('Brain warm halten während aktiver Studio-Session (RT-AUDIT-P1-015)', 
     process.env.RP_ENDPOINT_ID_EARS = 'ears-ep';
     mockFetch();
     captureLogs();
+    setVisualsSource(() => true);
   });
 
   afterEach(() => {

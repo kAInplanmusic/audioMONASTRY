@@ -70,14 +70,14 @@ import { DawExecutor } from '../../src/core/ai/dawExecutor';
 import { dropCache, type DropCache } from '../dropCache.ts';
 // DROP-P1-001: hoerbarer Drop (ACE-Step XL Turbo, RP3) inkl. eigenem Cache.
 import { generateDropAudio, type DropAudioDeps } from '../dropAudio.ts';
-import { requesterOf } from '../requestIdentity.ts';
+import { hasVerifiedSession, requesterOf } from '../requestIdentity.ts';
 import { collectPolicyHosts } from '../csp.ts';
 import { mosHarness } from '../../src/core/ai/orchestrator/mosHarness';
 import { resolveVoiceModel } from '../../src/core/ai/orchestrator/voiceModelGate';
 import { normalizeStyleRanking, suggestStyleFromRanking } from '../../src/core/ai/vision/visualFeedback';
 import { sanitizeTimeSignature } from '../../src/core/audio/live/V2Metronome';
 import { pipeUpstreamBody, startR2Fetch } from '../httpStream.ts';
-import type { Express } from 'express';
+import type { Express, Request as ExpressRequest, Response as ExpressResponse } from 'express';
 
 export interface AiRouteDeps {
   /** Geteilte Metriken aus server.ts (aiRequests/aiFailures + Cache-Treffer). */
@@ -90,6 +90,18 @@ export interface AiRouteDeps {
   projectTimeSignature?: () => unknown;
   /** DROP-P1-001: Test-Naehte der Drop-Audio-Route (Standard: aiOrchestrator). */
   dropAudio?: Partial<Pick<DropAudioDeps, 'runTask' | 'getLibrary' | 'costs' | 'cache' | 'getSessionId'>>;
+}
+
+/**
+ * KI-Betriebsart und Flotte schaltet nur der Mixer-Halter (Betreiber 2026-12-29). Ohne Nutzerkennung
+ * kommt eine Anfrage nur mit dem Master-Token durch die Anmeldung: das ist der Betrieb (Skripte).
+ */
+function refuseFleetControl(req: ExpressRequest, res: ExpressResponse, lockOwner?: (pluginId: string) => string | null): boolean {
+  const requester = requesterOf(req);
+  if (!requester && !hasVerifiedSession(req)) return false;
+  if (requester && lockOwner?.('mixer') === requester) return false;
+  res.status(403).json({ error: 'KI und Flotte schaltet nur der Mixer-Halter.', code: 'MIXER_HOLDER_ONLY' });
+  return true;
 }
 
 /**
@@ -856,6 +868,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   });
 
   app.post('/api/ai/fleet/wake', async (req, res) => {
+    if (refuseFleetControl(req, res, deps.lockOwner)) return;
     // INFRA-FEAT-002: Ein Wake darf gezielt Rollen anfordern (Visual-Abruf).
     // Ohne `roles` weckt er – wie bisher – die immer-Rollen; Visual-Rollen
     // bleiben außen vor (Konstitution §2).
@@ -897,6 +910,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   });
 
   app.post('/api/ai/mode', async (req, res) => {
+    if (refuseFleetControl(req, res, deps.lockOwner)) return;
     const parsed = AiModeRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(422).json({ error: parsed.error.issues[0]?.message ?? 'invalid mode payload' });
@@ -928,6 +942,7 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   });
 
   app.post('/api/ai/fleet/routing', async (req, res) => {
+    if (refuseFleetControl(req, res, deps.lockOwner)) return;
     const parsed = AiRoleRoutingRequestSchema.safeParse(req.body ?? {});
     if (!parsed.success) {
       return res.status(422).json({ error: parsed.error.issues[0]?.message ?? 'invalid routing payload' });
@@ -989,7 +1004,8 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     return res.json(result);
   });
 
-  app.post('/api/ai/fleet/sleep', async (_req, res) => {
+  app.post('/api/ai/fleet/sleep', async (req, res) => {
+    if (refuseFleetControl(req, res, deps.lockOwner)) return;
     try {
       return res.json(await sleepFleet());
     } catch (err) {

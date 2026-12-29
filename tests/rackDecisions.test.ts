@@ -6,31 +6,31 @@ import { undoLabelText } from '../src/utils/undoLabel';
 
 function delegated() {
   const session = new AuthoritativeSession();
-  session.acquireLock('eq', 'u1');
+  session.acquireLock('effect', 'u1');
   const authority = new PluginDelegationAuthority(() => session, () => true);
-  return { session, authority, record: authority.start('eq', 'u1') };
+  return { session, authority, record: authority.start('effect', 'u1') };
 }
 
 describe('KI-Abbruch: letzter Stand läuft weiter', () => {
   it('bleibt an und geht an den Freigebenden zurück', () => {
     const { session, authority, record } = delegated();
-    expect(session.lockOwner('eq')).toBeNull();
+    expect(session.lockOwner('effect')).toBeNull();
     expect(authority.handBack(record, 'u1')).toBe(true);
-    expect(session.snapshot().modules.eq?.state).toBe('PRO');
-    expect(session.lockOwner('eq')).toBe('u1');
-    expect(authority.get('eq')).toBeNull();
+    expect(session.snapshot().modules.effect?.state).toBe('PRO');
+    expect(session.lockOwner('effect')).toBe('u1');
+    expect(authority.get('effect')).toBeNull();
     expect(authority.handBack(record, 'u1')).toBe(false);
   });
 
   it('fremde Nutzer, alte Freigaben und ein neuer Halter bekommen nichts zurück', () => {
     const a = delegated();
     expect(a.authority.handBack(a.record, 'u2')).toBe(false);
-    expect(a.authority.handBack({ pluginId: 'eq', generationId: 'alt' }, 'u1')).toBe(false);
-    expect(a.authority.get('eq')).not.toBeNull();
+    expect(a.authority.handBack({ pluginId: 'effect', generationId: 'alt' }, 'u1')).toBe(false);
+    expect(a.authority.get('effect')).not.toBeNull();
     const b = delegated();
-    b.session.acquireLock('eq', 'u2');
+    b.session.acquireLock('effect', 'u2');
     expect(b.authority.handBack(b.record, 'u1')).toBe(false);
-    expect(b.session.lockOwner('eq')).toBe('u2');
+    expect(b.session.lockOwner('effect')).toBe('u2');
   });
 });
 

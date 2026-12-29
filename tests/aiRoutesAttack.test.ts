@@ -18,7 +18,6 @@ process.env.STUDIO_ACCESS_TOKEN = TOKEN;
 process.env.SESSION_SECRET = SECRET;
 process.env.API_RATE_LIMIT_MAX = '400';
 process.env.API_EXPENSIVE_RATE_LIMIT_MAX = '400';
-process.env.AI_AGENT_RATE_LIMIT_MAX = '400';
 process.env.AI_TIMEOUT_MS = '3000';
 process.env.AI_POD_TOKEN = `${MARK}-pod`;
 process.env.HF_TOKEN = `${MARK}-hf`;
@@ -194,7 +193,7 @@ describe('Limit', () => {
   it('ein angehängter Suchtext hebt das Limit nicht auf', async () => {
     const headers = await login('eilig');
     const statuses = new Set<number>();
-    for (const extra of ['?x=/api/upload/chunk', '?x=/api/ai/agent/runs', '?x=/api/ai/vision/bank/']) {
+    for (const extra of ['?x=/api/upload/chunk', '?x=/api/ai/fleet/status', '?x=/api/ai/vision/bank/']) {
       let limited = false;
       for (let i = 0; i < 420 && !limited; i += 20) {
         const batch = await Promise.all(Array.from({ length: 20 }, () => fetch(`${base}/api/ai/models${extra}`, { headers }).then((r) => { void r.arrayBuffer(); return r.status; })));

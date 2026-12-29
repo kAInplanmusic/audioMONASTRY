@@ -80,7 +80,7 @@ describe('Browser-Tauglichkeit der client-erreichbaren Module', () => {
     expect(reachable).toContain('src/main.tsx');
     expect(reachable).toContain('src/core/ai/MoaAgent.ts');
     // Server-only-Module stehen bewusst NICHT darin.
-    expect(reachable).not.toContain('src/core/ai/agentRuns.ts');
+    expect(reachable).not.toContain('server/realtime.ts');
   });
 
   it('hat keinen process-Zugriff auf Modulebene', () => {

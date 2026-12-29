@@ -29,7 +29,7 @@ describe('Main processors consume existing authoritative state', () => {
     expect(runtime.session.setPluginSettings(id, 'a', { backendMain: { gain: 2 } }).ok).toBe(false);
     expect(block().pcm.some(Boolean)).toBe(true);
   });
-  it.each(['eq', 'dsp', 'effect', 'spatial', 'master'] as const)('%s bypasses after delegation revocation during audio', async id => {
+  it.each(['effect', 'spatial', 'master'] as const)('%s bypasses after delegation revocation during audio', async id => {
     const runtime = createSessionRuntime();
     if (id === 'master') await runtime.acquirePluginLock('mixer', 'a');
     await runtime.acquirePluginLock(id, 'a');

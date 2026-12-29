@@ -48,7 +48,8 @@ export const usePluginState = (pluginId: string, initialState: PluginState = 'OF
       const ownerId = webRTCManager.userId;
       const isOwner = current.active && current.lockedBy != null && ownerId != null
         && current.lockedBy === ownerId;
-      if (!current.active || isOwner) {
+      // Betreiber 2026-12-29: schalten darf nur, wer das Plugin hält.
+      if (isOwner) {
         setModuleState(pluginId, newState);
         logAuditEvent(webRTCManager.userId, 'PLUGIN_STATE', { pluginId, state: newState });
       }

@@ -22,21 +22,21 @@ it('real signaling attests/revokes generations and rejects stale settings and fo
       const joined = event(socket, 'session-members'); socket.emit('join-session', { userId, mode: 'member' }); await joined;
     }
     const [a, b] = sockets;
-    expect((await request(a, { action: 'start', pluginId: 'eq' })).ok).toBe(false);
-    const acquired = event(a, 'plugin-lock'); a.emit('plugin-lock', { pluginId: 'eq' }); await acquired;
-    const granted = await request(a, { action: 'start', pluginId: 'eq' }); expect(granted.ok).toBe(true);
-    expect(await runtime.resolveLockOwner('eq')).toBeNull();
+    expect((await request(a, { action: 'start', pluginId: 'effect' })).ok).toBe(false);
+    const acquired = event(a, 'plugin-lock'); a.emit('plugin-lock', { pluginId: 'effect' }); await acquired;
+    const granted = await request(a, { action: 'start', pluginId: 'effect' }); expect(granted.ok).toBe(true);
+    expect(await runtime.resolveLockOwner('effect')).toBeNull();
     const saved = event(b, 'plugin-settings');
-    a.emit('plugin-settings', { pluginId: 'eq', settings: { gain: 1 }, delegationGeneration: granted.record.generationId });
+    a.emit('plugin-settings', { pluginId: 'effect', settings: { gain: 1 }, delegationGeneration: granted.record.generationId });
     expect((await saved).settings).toEqual({ gain: 1 });
-    expect((await request(b, { action: 'validate', pluginId: 'eq', generationId: granted.record.generationId, target: 'eq' })).ok).toBe(false);
-    const takeover = event(b, 'plugin-lock'); b.emit('plugin-lock', { pluginId: 'eq' }); await takeover;
-    expect(runtime.delegations.get('eq')).toBeNull();
+    expect((await request(b, { action: 'validate', pluginId: 'effect', generationId: granted.record.generationId, target: 'effect' })).ok).toBe(false);
+    const takeover = event(b, 'plugin-lock'); b.emit('plugin-lock', { pluginId: 'effect' }); await takeover;
+    expect(runtime.delegations.get('effect')).toBeNull();
     const denied = event(a, 'plugin-settings-rejected');
-    a.emit('plugin-settings', { pluginId: 'eq', settings: { gain: 999 }, delegationGeneration: granted.record.generationId });
-    expect((await denied).reason).toContain('delegation'); expect(runtime.session.getPluginSettings('eq')?.settings).toEqual({ gain: 1 });
-    const second = await request(b, { action: 'start', pluginId: 'eq' }); expect(second.ok).toBe(true);
+    a.emit('plugin-settings', { pluginId: 'effect', settings: { gain: 999 }, delegationGeneration: granted.record.generationId });
+    expect((await denied).reason).toContain('delegation'); expect(runtime.session.getPluginSettings('effect')?.settings).toEqual({ gain: 1 });
+    const second = await request(b, { action: 'start', pluginId: 'effect' }); expect(second.ok).toBe(true);
     expect(second.record.generationId).not.toBe(granted.record.generationId);
-    expect((await request(a, { action: 'revoke', pluginId: 'eq', generationId: second.record.generationId })).ok).toBe(false);
+    expect((await request(a, { action: 'revoke', pluginId: 'effect', generationId: second.record.generationId })).ok).toBe(false);
   } finally { sockets.forEach(s => s.disconnect()); await hub.close(); hub.io.close(); runtime.stop(); await new Promise<void>(r => server.close(() => r())); }
 });
