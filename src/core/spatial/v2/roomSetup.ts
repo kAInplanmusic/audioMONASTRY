@@ -488,3 +488,11 @@ export function setSpeakerSolo(setup: SpatialRoomSetup, id: string | null): Spat
 export function setRoomPanLaw(setup: SpatialRoomSetup, law: SpatialPanLaw): SpatialRoomSetup {
   return { ...setup, panLaw: normalizePanLaw(law) };
 }
+
+/** SP-P2-04: festes Profil 4×4 m mit 16 Satelliten, Hörplatz in der Mitte. Quellen und Geräteprofile bleiben. */
+export function smallRoomProfile(setup: SpatialRoomSetup): SpatialRoomSetup {
+  const clampToRoom = (v: number) => Math.max(-2, Math.min(2, v));
+  return { ...setup, widthM: 4, depthM: 4, satellites: 16, overrides: {}, anchors: { ...DEFAULT_ROOM_SETUP.anchors, enabled: false },
+    listenerM: { x: 0, y: 0 }, muted: {}, soloId: null,
+    sources: Object.fromEntries(Object.entries(setup.sources).map(([id, p]) => [id, { x: clampToRoom(p.x), y: clampToRoom(p.y) }])) };
+}

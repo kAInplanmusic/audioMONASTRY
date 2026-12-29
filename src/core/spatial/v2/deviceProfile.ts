@@ -23,11 +23,22 @@ export interface SpatialDevicePort {
   /** Per Testton am richtigen Lautsprecher gehört und bestätigt. */
   confirmed: boolean;
 }
+/** Gemessene Korrektur eines Kanals. Pegel nur leiser, nie lauter. */
+export interface SpeakerCorrection { trimDb: number; delayMs: number; polarity: 1 | -1 }
+export const CORRECTION_MIN_TRIM_DB = -12;
+export const CORRECTION_MAX_DELAY_MS = 30;
+export interface SpatialCalibration {
+  /** A/B: aus = Gerät ohne Korrektur, Werte bleiben erhalten. */
+  enabled: boolean;
+  channels: Record<string, SpeakerCorrection>;
+}
 export interface SpatialDeviceProfile {
   label: string;
   sampleRate: DeviceSampleRate;
   /** Je logischem Kanal; fehlt = nicht zugeordnet. */
   ports: Record<string, SpatialDevicePort>;
+  /** Bestätigte Einmessung; fehlt = nicht eingemessen. */
+  calibration?: SpatialCalibration;
 }
 export interface SpatialOutputDevices {
   /** Gewähltes Gerät; `null` = virtueller Ausgang. */
@@ -45,6 +56,17 @@ export function logicalChannelIds(satellites: number, subs: number): string[] {
   return [...Array.from({ length: satellites }, id('SAT')), ...Array.from({ length: subs }, id('SUB'))];
 }
 
+const clamp = (v: unknown, lo: number, hi: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
+
+function normalizeCalibration(raw: unknown): SpatialCalibration | null {
+  if (!isObj(raw) || !isObj(raw.channels)) return null;
+  const channels: Record<string, SpeakerCorrection> = {};
+  for (const [channel, v] of Object.entries(raw.channels))
+    if (CHANNEL_PATTERN.test(channel) && isObj(v)) channels[channel] = { trimDb: clamp(v.trimDb, CORRECTION_MIN_TRIM_DB, 0),
+      delayMs: clamp(v.delayMs, 0, CORRECTION_MAX_DELAY_MS), polarity: v.polarity === -1 ? -1 : 1 };
+  return Object.keys(channels).length ? { enabled: raw.enabled === true, channels } : null;
+}
+
 /** Gespeicherten Stand prüfen; Unbrauchbares fällt weg. `null` = nichts gespeichert. */
 export function normalizeOutputDevices(raw: unknown): SpatialOutputDevices | null {
   if (!isObj(raw) || !isObj(raw.profiles)) return null;
@@ -54,10 +76,12 @@ export function normalizeOutputDevices(raw: unknown): SpatialOutputDevices | nul
     const ports: Record<string, SpatialDevicePort> = {};
     for (const [channel, v] of Object.entries(p.ports))
       if (CHANNEL_PATTERN.test(channel) && isObj(v) && validPort(v.port)) ports[channel] = { port: v.port, confirmed: v.confirmed === true };
+    const calibration = normalizeCalibration(p.calibration);
     profiles[key] = {
       label: p.label.slice(0, 120),
       sampleRate: DEVICE_SAMPLE_RATES.find((r) => r === p.sampleRate) ?? 48000,
       ports,
+      ...(calibration ? { calibration } : {}),
     };
   }
   const active = typeof raw.activeKey === 'string' && profiles[raw.activeKey] ? raw.activeKey : null;
@@ -110,14 +134,19 @@ const patchActive = (state: SpatialOutputDevices, change: (p: SpatialDeviceProfi
 export const setDeviceRate = (state: SpatialOutputDevices, sampleRate: DeviceSampleRate): SpatialOutputDevices =>
   patchActive(state, (p) => ({ ...p, sampleRate }));
 
-/** Anschluss setzen (`null` = lösen). Ein geänderter Anschluss muss neu getestet werden. */
+/** Einmessung speichern oder verwerfen (`null`). */
+export const setCalibration = (state: SpatialOutputDevices, calibration: SpatialCalibration | null): SpatialOutputDevices =>
+  patchActive(state, ({ calibration: _old, ...p }) => (calibration ? { ...p, calibration } : p));
+
+/** Anschluss setzen (`null` = lösen). Ein geänderter Anschluss muss neu getestet und eingemessen werden. */
 export function setDevicePort(state: SpatialOutputDevices, channel: string, port: number | null): SpatialOutputDevices {
   if (!CHANNEL_PATTERN.test(channel) || (port !== null && !validPort(port))) return state;
   return patchActive(state, (p) => {
     if (p.ports[channel]?.port === port) return p;
     const ports = { ...p.ports };
     if (port === null) delete ports[channel]; else ports[channel] = { port, confirmed: false };
-    return { ...p, ports };
+    const { calibration: _old, ...rest } = p;
+    return { ...rest, ports };
   });
 }
 

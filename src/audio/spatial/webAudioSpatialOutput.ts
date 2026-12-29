@@ -31,7 +31,7 @@ export class WebAudioSpatialOutput implements SpatialOutputAdapter {
   private peaks: number[] = [];
 
   constructor(private readonly device: { key: string; label: string; deviceId: string },
-    private readonly createContext: SinkContextFactory = createDeviceAudioContext) {}
+    private readonly createContext: SinkContextFactory = createDeviceAudioContext, private readonly leadS = LEAD_S) {}
 
   /** Kontext auf genau diesem Gerät; jeder Zweifel ist ein Fehler, nie das Standardgerät. */
   private async contextOnDevice(sampleRate: number): Promise<SinkAudioContext> {
@@ -86,8 +86,7 @@ export class WebAudioSpatialOutput implements SpatialOutputAdapter {
   async write(block: readonly Float32Array[]): Promise<void> {
     const { ctx, config } = this;
     if (!ctx || !config) throw new Error('Output not open');
-    // Abgezogenes Gerät: der Browser hält den Kontext an oder springt auf ein anderes.
-    if (ctx.state !== 'running' || ctx.sinkId !== this.device.deviceId) throw new Error('Device lost');
+    this.assertOnline();
     this.peaks = checkSpatialBlock(block, config);
     const buffer = ctx.createBuffer(ctx.destination.channelCount, config.blockSize, config.sampleRate);
     for (let c = 0; c < spatialOutputWidth(config); c++) buffer.getChannelData(config.channelMap[c]).set(block[c]);
@@ -97,17 +96,25 @@ export class WebAudioSpatialOutput implements SpatialOutputAdapter {
     node.connect(ctx.destination);
     if (this.nextTime < ctx.currentTime) {
       if (this.blocks) this.underruns++;
-      this.nextTime = ctx.currentTime + LEAD_S;
+      this.nextTime = ctx.currentTime + this.leadS;
     }
     node.start(this.nextTime);
     this.nextTime += config.blockSize / config.sampleRate;
     this.blocks++;
   }
 
+  /** Offener Kontext auf dem Gerät (Einmessen: Mikrofon auf derselben Uhr). */
+  get context(): SinkAudioContext | null { return this.ctx; }
+  /** Abgezogenes Gerät: der Browser hält den Kontext an oder springt auf ein anderes. */
+  assertOnline(): void {
+    if (this.ctx?.state !== 'running' || this.ctx.sinkId !== this.device.deviceId) throw new Error('Device lost');
+  }
+
   stats(): SpatialOutputStats {
     const ctx = this.ctx;
     return { blocks: this.blocks, underruns: this.underruns, peaks: [...this.peaks],
-      latencyMs: ctx ? (LEAD_S + (ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000 : null };
+      latencyMs: ctx ? (this.leadS + (ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000 : null,
+      queuedMs: ctx ? Math.max(0, this.nextTime - ctx.currentTime) * 1000 : null };
   }
 
   async close(): Promise<void> {

@@ -40,6 +40,8 @@ export interface SpatialOutputStats {
   /** Lücken in der Ausgabe (Block kam zu spät). */
   underruns:number;
   latencyMs:number|null;
+  /** Am Gerät schon eingereihter Vorrat; Regelgröße des Taktausgleichs. Fehlt = nicht messbar. */
+  queuedMs?:number|null;
   /** Spitzenwert je logischem Kanal des letzten Blocks. */
   peaks:readonly number[];
 }

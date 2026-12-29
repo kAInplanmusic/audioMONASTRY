@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   assignPortsInOrder, confirmDevicePort, DEVICE_SAMPLE_RATES, deviceProfileStatus, listSpatialOutputDevices, logicalChannelIds,
   removeOutputProfile, selectOutputDevice, setDevicePort, setDeviceRate, type DeviceSampleRate, type SpatialOutputDevice, type SpatialOutputDevices,
@@ -7,11 +7,14 @@ import { negotiateSpatialOutput, resolveRoomOutputRouting, type SpatialOutputAda
 import { playChannelProbe, PROBE_PEAK_DBFS } from '../../core/spatial/v2/channelProbe';
 import { roomMonitorPlan } from '../../core/spatial/v2/roomMonitorPlan';
 import type { SpatialRoomSetup } from '../../core/spatial/v2/roomSetup';
+import type { MeasureChannel } from '../../core/spatial/v2/roomMeasurement';
+import { DEVICE_BLOCK, DEVICE_LEAD_S, spatialDevicePlayback } from '../../audio/spatial/spatialDevicePlayback';
 import { WebAudioSpatialOutput } from '../../audio/spatial/webAudioSpatialOutput';
+import { SpatialCalibrationPanel, type OpenMeasureRig } from './SpatialCalibrationPanel';
 import { enumerateMediaDevices, onMediaDeviceChange } from '../../utils/mediaDevices';
 
 const PROBE_BLOCK = 1024;
-const browserAdapter = (device: SpatialOutputDevice): SpatialOutputAdapter => new WebAudioSpatialOutput(device);
+const browserAdapter = (device: SpatialOutputDevice, leadS?: number): SpatialOutputAdapter => new WebAudioSpatialOutput(device, undefined, leadS);
 
 /** Lautsprecher-Name je logischem Kanal (SAT-Reihenfolge des Ausgangs, danach Subs). */
 function speakerNames(room: SpatialRoomSetup): (string | null)[] {
@@ -24,19 +27,21 @@ function speakerNames(room: SpatialRoomSetup): (string | null)[] {
 
 /**
  * Ausgabegerät für die Lautsprecher: wählen, prüfen, Anschlüsse zuordnen, Kanal für Kanal testen und bestätigen.
- * Geöffnet wird ein Gerät nur auf Klick; das Programm läuft weiter ausschließlich virtuell.
+ * Danach einmessen und die Musik darüber ausgeben. Geöffnet wird ein Gerät nur auf Klick.
  */
-export function SpatialDevicePanel({ room, disabled = false, onChange, createAdapter = browserAdapter }: {
+export function SpatialDevicePanel({ room, disabled = false, onChange, createAdapter = browserAdapter, openRig }: {
   room: SpatialRoomSetup;
   disabled?: boolean;
   onChange: (change: (old: SpatialOutputDevices | undefined) => SpatialOutputDevices) => void;
-  createAdapter?: (device: SpatialOutputDevice) => SpatialOutputAdapter;
+  createAdapter?: (device: SpatialOutputDevice, leadS?: number) => SpatialOutputAdapter;
+  openRig?: OpenMeasureRig;
 }) {
   const [devices, setDevices] = useState<SpatialOutputDevice[]>([]);
   const [checked, setChecked] = useState<{ scope: string; caps: SpatialOutputCapabilities; safe: boolean } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const playback = useSyncExternalStore(spatialDevicePlayback.subscribe, spatialDevicePlayback.getState);
 
   const output = room.output;
   const activeKey = output?.activeKey ?? null;
@@ -86,7 +91,26 @@ export function SpatialDevicePanel({ room, disabled = false, onChange, createAda
     }
   };
 
-  const canTest = !!device && !!caps && !!status && safe && !disabled && !testing
+  const measureChannels = useMemo((): MeasureChannel[] => {
+    const plan = roomMonitorPlan(room)?.plan;
+    const speakers = new Map((plan ? [...plan.satellites, ...plan.subwoofers] : []).map((s) => [s.id, s.positionM]));
+    return channels.map((id, index) => {
+      const p = speakers.get(names[index] ?? '') ?? room.listenerM;
+      return { index, id, speaker: names[index] ?? '–', role: index < room.satellites ? 'satellite' : 'subwoofer',
+        distanceM: Math.hypot(p.x - room.listenerM.x, p.y - room.listenerM.y) };
+    });
+  }, [room, channels, names]);
+  /** Ausgehandelter Musik-Ausgang; erst wenn jeder Kanal am Lautsprecher bestätigt ist. */
+  const config = useMemo(() => {
+    if (!caps || !profile || !status?.ready) return null;
+    try {
+      return negotiateSpatialOutput({ deviceId: caps.id, logicalChannels: room.satellites, subs: room.subs,
+        sampleRate: profile.sampleRate, blockSize: DEVICE_BLOCK, channelMap: channels.map((c) => profile.ports[c]?.port ?? null) }, caps);
+    } catch { return null; }
+  }, [caps, profile, status?.ready, room.satellites, room.subs, channels]);
+  const playing = playback.status !== 'off';
+
+  const canTest = !playing && !!device && !!caps && !!status && safe && !disabled && !testing
     && !status.missing.length && !status.conflicts.length && !status.outOfRange.length;
   const summary = !profile || !status ? null
     : !device ? 'Gerät nicht angeschlossen. Das Profil bleibt gespeichert.'
@@ -114,7 +138,7 @@ export function SpatialDevicePanel({ room, disabled = false, onChange, createAda
     </label>
     {profile && status && <>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'end' }}>
-        <button type="button" className="am-tg" disabled={disabled || !device || !!testing} onClick={() => { void probe(); }}>GERÄT PRÜFEN</button>
+        <button type="button" className="am-tg" disabled={disabled || !device || !!testing || playing} onClick={() => { void probe(); }}>GERÄT PRÜFEN</button>
         <label className="am-lbl">Rate
           <select className="am-sel" aria-label="Abtastrate des Geräts" value={profile.sampleRate} disabled={disabled} style={{ display: 'block' }}
             onChange={(e) => onChange((old) => setDeviceRate(old!, Number(e.target.value) as DeviceSampleRate))}>
@@ -152,7 +176,19 @@ export function SpatialDevicePanel({ room, disabled = false, onChange, createAda
         </table>
       </div>
       {testing && <button type="button" className="am-tg" onClick={() => abortRef.current?.abort()}>TON STOPP</button>}
-      <div className="am-hint">Nur Zuordnung und Testton. Die Musik läuft noch nicht über dieses Gerät.</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+        {playing
+          ? <button type="button" className="am-tg" onClick={() => spatialDevicePlayback.stop()}>MUSIK STOPP</button>
+          : <button type="button" className="am-tg" disabled={disabled || !device || !config || !safe || !playback.ready || !!testing}
+            onClick={() => { void spatialDevicePlayback.start(createAdapter(device!, DEVICE_LEAD_S), config!, room); }}>MUSIK AUF DIESES GERÄT</button>}
+        <span className="am-hint" role="status" aria-label="Musikausgabe">{playback.status === 'playing'
+          ? `Läuft auf ${channels.length} Kanälen · Verzug ${playback.latencyMs ?? '–'} ms · Taktausgleich ${playback.driftPpm} ppm · Aussetzer ${playback.underruns + playback.gaps}`
+          : playback.status === 'starting' ? 'Gerät wird geöffnet.'
+            : !status.ready ? 'Musik erst, wenn alle Kanäle bestätigt sind.' : !playback.ready ? 'Musik läuft, sobald spatialMONK an ist und der Studio-Ton spielt.' : 'Bereit.'}</span>
+      </div>
+      {playback.notice && <div role="alert" className="am-hint" style={{ color: 'var(--warn)' }}>{playback.notice}</div>}
+      {device && <SpatialCalibrationPanel key={activeKey} device={device} config={safe ? config : null} channels={measureChannels}
+        calibration={profile.calibration} disabled={disabled || !!testing} onChange={onChange} openRig={openRig}/>}
     </>}
     {notice && <div role="alert" className="am-hint" style={{ color: 'var(--warn)' }}>{notice}</div>}
   </section>;

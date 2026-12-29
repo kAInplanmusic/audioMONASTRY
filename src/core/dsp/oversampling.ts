@@ -102,8 +102,8 @@ export function designHalfbandFir(numTaps: number, beta: number): Float64Array {
   return h;
 }
 
-/** Radix-2-FFT in place (nur Entwurf). `inverse` skaliert mit 1/n. */
-function fftInPlace(re: Float64Array, im: Float64Array, inverse: boolean): void {
+/** Radix-2-FFT in place (nur Entwurf und Offline-Analyse). `inverse` skaliert mit 1/n. */
+export function fftInPlace(re: Float64Array, im: Float64Array, inverse: boolean): void {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;

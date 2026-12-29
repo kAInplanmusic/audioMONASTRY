@@ -2,9 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { spatialMeterBridge } from '../../core/spatial/v2/meterBridge';
 import type { VirtualFrame } from '../../core/spatial/v2/virtualInterface';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
-import { SPATIAL_CLUB_COUNTS, createChannelProbeSchedule, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
+import { SPATIAL_CLUB_COUNTS, type SpatialClubCount } from '../../core/spatial/v2/clubPlanner';
 import {
-  editSpeaker, legacyRoomConversion, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw,
+  editSpeaker, legacyRoomConversion, migrateRoomSetup, planRoomLayout, recomputeRoom, resetRoom, setSpeakerLocked, setSpeakerMuted, setSpeakerSolo, setRoomPanLaw, smallRoomProfile,
   ROOM_MAX_M, ROOM_MIN_M, withRoomRevision, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
 import {
@@ -199,6 +199,8 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
         {room.importedSpeakers.length > 0 && <span className="am-hint">{room.importedSpeakers.length} übernommene Alt-Lautsprecher aufbewahrt (nicht im Wandplan)</span>}
         {fileNotice && <span role="status" className="am-hint">{fileNotice}</span>}
       </div>
+      <button type="button" className="am-tg" disabled={disabled} title="Raum 4 × 4 m mit 16 Satelliten; Korrekturen und Anker werden zurückgesetzt, Quellen bleiben"
+        onClick={() => commit(smallRoomProfile)}>PROFIL 4 × 4 m · 16 LAUTSPRECHER</button>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <label className="am-lbl">X · Breite (m)
           <input className="am-sel" type="number" min={ROOM_MIN_M} max={ROOM_MAX_M} step={0.1}
@@ -379,11 +381,6 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
           onClick={() => onLayoutChange(`${room.satellites}.${room.subs}`)}>
           SPATIAL-SETUP ÜBERNEHMEN
         </button>}
-        <button type="button" className="am-tg" disabled title="Messmikrofon, Ausgangsrouting und Mess-Engine noch nicht verifiziert">
-          EINMESSUNG STARTEN · NOCH NICHT VERFÜGBAR
-        </button>
-        <div className="am-hint">Sicherer Kanal-Testplan vorbereitet ({createChannelProbeSchedule(layout.plan).length} Kanäle).
-          Kein Testton und keine Änderung des DJ-Stereo-Masters.</div>
       </>}
     </>}
     {visualizerOpen && <SpatialLiveVisualizer room={room} layout={layout} frame={meterFrame}

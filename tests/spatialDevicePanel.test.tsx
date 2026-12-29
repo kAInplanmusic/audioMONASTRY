@@ -2,6 +2,10 @@
 import React, { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { spatialDevicePlayback } from '../src/audio/spatial/spatialDevicePlayback';
+import type { OpenMeasureRig } from '../src/components/spatial/SpatialCalibrationPanel';
+import { PRE_S, TAIL_S } from '../src/core/spatial/v2/roomMeasurement';
+import { VSO_BLOCK, type VirtualSpatialOutputConsumer } from '../src/core/spatial/v2/virtualSpatialOutput';
 import { SpatialDevicePanel } from '../src/components/spatial/SpatialDevicePanel';
 import {
   assignPortsInOrder, confirmDevicePort, deviceProfileStatus, listSpatialOutputDevices, logicalChannelIds, normalizeOutputDevices,
@@ -97,12 +101,12 @@ describe('Bedienung', () => {
       enumerateDevices: async () => list,
       addEventListener: (_: string, cb: () => void) => { fire = cb; }, removeEventListener: () => undefined } });
   });
-  afterEach(() => { cleanup(); Reflect.deleteProperty(navigator, 'mediaDevices'); });
+  afterEach(() => { cleanup(); spatialDevicePlayback.detach(); Reflect.deleteProperty(navigator, 'mediaDevices'); });
 
-  function Host({ disabled = false }: { disabled?: boolean }) {
+  function Host({ disabled = false, openRig }: { disabled?: boolean; openRig?: OpenMeasureRig }) {
     const [room, setRoom] = useState(() => normalizeRoomSetup({ version: 2, widthM: 8, depthM: 8, satellites: 12, subs: 1 }));
     latest = room;
-    return <SpatialDevicePanel room={room} disabled={disabled} createAdapter={() => mock}
+    return <SpatialDevicePanel room={room} disabled={disabled} createAdapter={() => mock} openRig={openRig}
       onChange={(change) => setRoom((old) => ({ ...old, output: change(old.output) }))}/>;
   }
   const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>('button', { name });
@@ -165,6 +169,82 @@ describe('Bedienung', () => {
     mock.probe = async () => { throw new Error('belegt'); };
     fireEvent.click(button('GERÄT PRÜFEN'));
     await screen.findByText('Gerät nicht nutzbar: belegt');
+  });
+
+  const confirmAll = async () => {
+    await pick();
+    fireEvent.click(button('DER REIHE NACH'));
+    fireEvent.click(button('GERÄT PRÜFEN'));
+    await screen.findByText(/34 Kanäle/);
+    for (const box of screen.getAllByRole('checkbox', { name: /am richtigen Lautsprecher gehört/ })) fireEvent.click(box);
+  };
+
+  it('Musik erst nach Bestätigung aller Kanäle und Sicherheitsabfrage; Stopp gibt das Gerät frei', async () => {
+    render(<Host />);
+    await confirmAll();
+    let consumer: VirtualSpatialOutputConsumer | null = null;
+    expect(button('MUSIK AUF DIESES GERÄT').disabled).toBe(true);
+    act(() => spatialDevicePlayback.attach({ subscribeVirtualOutput: (c) => { consumer = c; return () => { consumer = null; }; } }, 48000));
+    expect(button('MUSIK AUF DIESES GERÄT').disabled).toBe(true);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Verstärker sind leise/ }));
+    fireEvent.click(button('MUSIK AUF DIESES GERÄT'));
+    await screen.findByRole('button', { name: 'MUSIK STOPP' });
+    expect(button('Testton auf SAT01').disabled).toBe(true);
+    act(() => { for (let i = 0; i < 400; i++) consumer!({ sequence: i, endFrame: 0, channels: Array.from({ length: 13 }, (_, c) => new Float32Array(VSO_BLOCK).fill(c / 100)) }); });
+    expect(mock.ports[12][500]).toBeCloseTo(0.12, 4);
+    fireEvent.click(button('MUSIK STOPP'));
+    expect(consumer).toBeNull();
+    await waitFor(() => expect(mock.closed).toBe(1));
+  });
+
+  it('Einmessen: Checkliste → Messung → Vorschlag übernehmen → A/B → verwerfen', async () => {
+    let closed = 0;
+    const openRig: OpenMeasureRig = async (_device, config) => ({ sampleRate: config.sampleRate,
+      measure: async (channel, stimulus) => {
+        const pre = PRE_S * 48000, recording = new Float32Array(pre + stimulus.length + TAIL_S * 48000);
+        const s = SPEAKER_DELAY[channel] ?? 0;
+        for (let i = 0; i < recording.length; i++) recording[i] = ((i * 7919) % 101 - 50) * 1e-7;
+        for (let i = 0; i < stimulus.length; i++) recording[pre + 2000 + s + i] += stimulus[i] * (channel === 1 ? 0.4 : 0.5);
+        return { recording, stimulusAt: pre };
+      }, close: async () => { closed++; } });
+    render(<Host openRig={openRig}/>);
+    await confirmAll();
+    // Laufzeiten wie im Raumplan, damit die Plausibilitätsprüfung passt.
+    const sats = planRoomLayout(latest).speakers.filter((s) => s.role === 'satellite').map((s) => Math.hypot(s.positionM.x, s.positionM.y));
+    const SPEAKER_DELAY = sats.map((d) => Math.round((d - Math.min(...sats)) / 343 * 48000));
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Verstärker sind leise gestellt, niemand/ }));
+    fireEvent.click(button(/^EINMESSEN/));
+    expect(button('MESSUNG STARTEN').disabled).toBe(true);
+    for (const box of within(screen.getByRole('group', { name: 'Sicherheit' })).getAllByRole('checkbox')) fireEvent.click(box);
+    fireEvent.click(button('MESSUNG STARTEN'));
+    await screen.findByRole('table', { name: 'Messergebnis' }, { timeout: 25000 });
+    expect(closed).toBe(1);
+    expect(latest.output!.profiles[USB.key].calibration).toBeUndefined();
+    fireEvent.click(button('VORSCHLAG ÜBERNEHMEN'));
+    const cal = () => latest.output!.profiles[USB.key].calibration;
+    expect(cal()!.enabled).toBe(true); expect(cal()!.channels.SAT02.trimDb).toBe(0); expect(cal()!.channels.SAT01.trimDb).toBeCloseTo(-1.9, 1);
+    fireEvent.click(button('KORREKTUR AN (B)')); expect(cal()!.enabled).toBe(false);
+    fireEvent.click(button('KORREKTUR VERWERFEN')); expect(cal()).toBeUndefined();
+  }, 40000);
+
+  it('Einmessen: Abbruch und fehlendes Mikrofon werden gemeldet, nichts wird gespeichert', async () => {
+    let mode: 'hang' | 'fail' = 'fail';
+    const openRig: OpenMeasureRig = async () => {
+      if (mode === 'fail') throw new Error('kein Mikrofon');
+      return { sampleRate: 48000, close: async () => undefined, measure: (_c, _s, signal) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('x'))); }) };
+    };
+    render(<Host openRig={openRig}/>);
+    await confirmAll();
+    fireEvent.click(screen.getByRole('checkbox', { name: /^Verstärker sind leise gestellt, niemand/ }));
+    fireEvent.click(button(/^EINMESSEN/));
+    for (const box of within(screen.getByRole('group', { name: 'Sicherheit' })).getAllByRole('checkbox')) fireEvent.click(box);
+    fireEvent.click(button('MESSUNG STARTEN'));
+    await screen.findByText('Messung gestoppt: kein Mikrofon');
+    mode = 'hang';
+    fireEvent.click(button('MESSUNG STARTEN'));
+    fireEvent.click(await screen.findByRole('button', { name: 'ABBRECHEN' }));
+    await screen.findByText('Messung abgebrochen.');
+    expect(latest.output!.profiles[USB.key].calibration).toBeUndefined();
   });
 
   it('wer das Plugin nicht hält, kann nichts wählen', async () => {

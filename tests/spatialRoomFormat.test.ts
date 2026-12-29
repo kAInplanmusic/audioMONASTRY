@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_ROOM_SETUP, migrateRoomSetup, normalizeRoomSetup, withRoomRevision, type SpatialRoomSetup,
+  DEFAULT_ROOM_SETUP, migrateRoomSetup, normalizeRoomSetup, withRoomRevision, type SpatialRoomSetup, smallRoomProfile,
 } from '../src/core/spatial/v2/roomSetup';
 import {
   importSpatialRoomPresetText, migrateSceneV2, migrateSpatialPresetV1, parseSpatialRoomPreset,
@@ -189,5 +189,18 @@ describe('SP-P1-01 · Preset-Datei', () => {
     expect(!r.ok && r.error).toBe('NOT_HOLDER');
     expect(t.write).not.toHaveBeenCalled();
     expect(t.flush).not.toHaveBeenCalled();
+  });
+});
+
+describe('Festes Profil 4 × 4 m · 16 Lautsprecher (SP-P2-04)', () => {
+  it('liefert immer denselben Raum; Quellen bleiben im Raum, Geräteprofile erhalten', () => {
+    const output = { activeKey: null, profiles: {} };
+    const a = smallRoomProfile({ ...DEFAULT_ROOM_SETUP, output, sources: { channel1: { x: 3.5, y: -1 } }, overrides: { 'front-2': { x: 1, y: 1, locked: true } } });
+    expect(a).toMatchObject({ widthM: 4, depthM: 4, satellites: 16, overrides: {}, output, sources: { channel1: { x: 2, y: -1 } } });
+    const plan = planRoomLayout(a);
+    expect(plan.warnings).toEqual([]);
+    expect(plan.speakers).toHaveLength(16);
+    expect(plan).toEqual(planRoomLayout(smallRoomProfile(a)));
+    expect(plan.speakers.every((s) => Math.max(Math.abs(s.positionM.x), Math.abs(s.positionM.y)) <= 2)).toBe(true);
   });
 });
