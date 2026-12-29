@@ -30,6 +30,7 @@ const PERSONAL_KEYS: readonly string[] = [
   'audiomonastry_audio_settings', // Ein-/Ausgabegerät, eigene Abhörlautstärke, MIDI
   'audiomonastry_metronome', // Metronom an/aus + Lautstärke
   'audiomonastry_binaural_volume', // Lautstärke „Kopfhörer 3D“
+  'audiomonastry_binaural_room', // Raumanteil „Kopfhörer 3D“
   'audiomonastry_view', // eingeklappte Plugins
   'audiomonastry_spatial_window', // Lage des Fensters „spatialMONK · LIVE“
 ];

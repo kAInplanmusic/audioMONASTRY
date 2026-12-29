@@ -10,6 +10,8 @@ import {BinauralHrirConvolver,StereoPeakLimiter} from '../../core/spatial/v2/hri
 import {speakerHeadDirection} from '../../core/spatial/v2/binauralGeometry';
 import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping';
 import {VirtualBinauralRenderer} from '../../core/spatial/v2/virtualBinauralRenderer';
+import type {HrirSet} from '../../core/spatial/v2/hrir/hrirSet';
+import {MonitorRoomStage,distanceGains} from '../../core/spatial/v2/monitorRoom';
 import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {SpatialPcmTransport,type SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import {PostRouterMeterWriter,type SpatialMeterRingShared} from '../../core/spatial/v2/postRouterMeter';
@@ -40,6 +42,13 @@ export class VirtualBinauralMonitorProcessor extends Base {
   /** Sub je Busskanal (nächster Sub laut Raumplan), für das Bass-Management der VSO. */
   private subOf:number[]=[];
   private yaw=0;
+  private plan:ClubPlan|null=null;
+  /** Eigenes Kopfprofil (SOFA); `null` = Standardkopf. */
+  private headSet:HrirSet|null=null;
+  /** Neue Faltung nach Profilwechsel: Austausch erst, wenn der Zweig leise geblendet ist. */
+  private hrirNext:BinauralHrirConvolver|null=null;
+  private room:MonitorRoomStage|null=null;
+  private roomAmount=0;
   private binauralWanted=false;
   /** Mischanteil binaural (0 = reiner Bypass, bitgleich). */
   private mix=0;
@@ -54,18 +63,22 @@ export class VirtualBinauralMonitorProcessor extends Base {
     const sr=typeof sampleRate==='number'?sampleRate:48000;
     const mapped=assignSpatialOutputChannels(plan);
     const n=mapped.satellites.length;
+    this.plan=mapped;
     if(!this.hrir||this.hrir.channels!==n){
-      this.hrir=new BinauralHrirConvolver(n,sr,128);
+      this.hrir=new BinauralHrirConvolver(n,sr,128,this.headSet?{hrirSet:this.headSet}:{});
+      this.hrirNext=null;
       this.limiter=new StereoPeakLimiter(sr);
+      this.room=new MonitorRoomStage(n,sr);this.room.setAmount(this.roomAmount);
       this.mixStep=1/(0.02*sr);this.volumeStep=1/(0.01*sr);
       immediate=true;
     }
     this.planAz=new Float64Array(n);this.planGain=new Float64Array(n);
-    for(const s of mapped.satellites){
+    const distance=distanceGains(mapped,this.roomAmount);
+    mapped.satellites.forEach((s,i)=>{
       const ch=s.outputChannel as number;
       this.planAz[ch]=speakerHeadDirection(s.positionM,mapped.listenerM).azimuthDeg;
-      this.planGain[ch]=1/Math.sqrt(n);
-    }
+      this.planGain[ch]=distance[i]/Math.sqrt(n);
+    });
     this.subOf=subAssignmentForPlan(mapped);
     this.vso?.setSubAssignment(this.subOf);
     this.pushDirections(immediate);
@@ -74,6 +87,17 @@ export class VirtualBinauralMonitorProcessor extends Base {
     if(!this.hrir)return;
     const az=this.planAz.map(a=>a-this.yaw);
     this.hrir.setDirections(az,this.planGain,immediate);
+    this.hrirNext?.setDirections(az,this.planGain,true);
+    if(this.plan)this.room?.configure(this.plan,this.yaw);
+  }
+  /** Kopfprofil wechseln: Faltung im Nachrichten-Handler bauen, Tausch in der leisen Phase. */
+  private loadHeadSet(set:HrirSet|null):void{
+    const sr=typeof sampleRate==='number'?sampleRate:48000;
+    if(set&&(set.sampleRate!==sr||!set.kernels.every(k=>k.length===2&&k.every(x=>x.length===set.taps))))throw new RangeError('Head profile format mismatch');
+    this.headSet=set;
+    if(!this.hrir)return;
+    this.hrirNext=new BinauralHrirConvolver(this.hrir.channels,sr,128,set?{hrirSet:set}:{});
+    this.pushDirections(false);
   }
   constructor(){
     super();
@@ -127,10 +151,22 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.yaw=((m.degrees+180)%360+360)%360-180;
           this.pushDirections(false);
         }catch{/* invalid orientation: retain prior */}
+      }else if(m?.type==='head-profile'){
+        try{
+          this.loadHeadSet(m.set as HrirSet|null);
+          this.port.postMessage({type:'head-profile-state',custom:this.headSet!==null});
+        }catch(err){this.port.postMessage({type:'head-profile-error',reason:String(err)});}
+      }else if(m?.type==='monitor-room'){
+        const amount=Number(m.amount);
+        if(Number.isFinite(amount)){
+          this.roomAmount=Math.max(0,Math.min(1,amount));
+          this.room?.setAmount(this.roomAmount);
+          if(this.plan)this.loadPlanDirections(this.plan,false);
+        }
       }else if(m?.type==='binaural'){
         const on=m.enabled===true&&this.hrir!==null;
         // Einschalten aus vollem Bypass: alte Historie verwerfen, dann einblenden.
-        if(on&&!this.binauralWanted&&this.mix===0){this.hrir?.reset();this.limiter?.reset();}
+        if(on&&!this.binauralWanted&&this.mix===0){this.hrir?.reset();this.limiter?.reset();this.room?.reset();}
         this.binauralWanted=on;
         this.port.postMessage({type:'binaural-state',enabled:on});
       }else if(m?.type==='headphone-volume'){
@@ -165,7 +201,7 @@ export class VirtualBinauralMonitorProcessor extends Base {
           this.port.postMessage({type:'vso-frames',...p},[p.data.buffer,p.frames.buffer] as any);
         }
       }else if(m?.type==='reset'){
-        this.renderer?.reset();this.vso?.reset();this.hrir?.reset();this.limiter?.reset();
+        this.renderer?.reset();this.vso?.reset();this.hrir?.reset();this.limiter?.reset();this.room?.reset();
       }
     };
   }
@@ -191,6 +227,7 @@ export class VirtualBinauralMonitorProcessor extends Base {
       meter.accumulate(vso?vso.logical:this.inputs,128,now+128);
     }
     const target=this.binauralWanted?1:0;
+    if(this.hrirNext&&(this.volume===0||this.mix===0)){this.hrir=this.hrirNext;this.hrirNext=null;}
     const hrir=this.hrir;
     // Bypass: Stereo-Monitor unverändert aus den Busskanälen (bitgleich).
     if(this.mix===0&&target===0||!hrir){
@@ -199,13 +236,17 @@ export class VirtualBinauralMonitorProcessor extends Base {
       return true;
     }
     // Binaural: Satellitenframes der VirtualSpatialOutput (nach Gate), sonst Busskanäle.
-    const bin=hrir.process(vso?vso.logical:this.inputs);
+    const satellites=vso?vso.logical:this.inputs;
+    const bin=hrir.process(satellites);
     const bl=this.bl,br=this.br;
+    bl.set(bin[0]);br.set(bin[1]);
+    this.room?.addInto(satellites,bl,br,128);
     let v=this.volume;
+    const volumeTarget=this.hrirNext?0:this.volumeTarget;
     for(let n=0;n<128;n++){
-      if(v<this.volumeTarget)v=Math.min(this.volumeTarget,v+this.volumeStep);
-      else if(v>this.volumeTarget)v=Math.max(this.volumeTarget,v-this.volumeStep);
-      bl[n]=bin[0][n]*v;br[n]=bin[1][n]*v;
+      if(v<volumeTarget)v=Math.min(volumeTarget,v+this.volumeStep);
+      else if(v>volumeTarget)v=Math.max(volumeTarget,v-this.volumeStep);
+      bl[n]*=v;br[n]*=v;
     }
     this.volume=v;
     this.limiter!.process(bl,br,128);

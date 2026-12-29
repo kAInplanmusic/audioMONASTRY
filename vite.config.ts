@@ -61,6 +61,8 @@ export default defineConfig(({ command }) => {
             if (id.includes('node_modules/@supabase') || id.includes('node_modules/@supabase/postgrest-js')) return 'supabase';
             if (id.includes('node_modules/motion') || id.includes('node_modules/framer-motion')) return 'motion';
             if (id.includes('node_modules/socket.io')) return 'socketio';
+            // Nur beim Laden eines eigenen Kopfprofils (SOFA).
+            if (id.includes('node_modules/jsfive') || id.includes('node_modules/pako')) return 'sofa';
             if (id.includes('node_modules')) return 'vendor';
             if (id.includes('/src/utils/audioEngine') || id.includes('/src/core/audio') || id.includes('/src/core/instrument') || id.includes('/src/audio/')) return 'audio-core';
             if (id.includes('/src/core/ai') || id.includes('/src/core/voice')) return 'ai-core';

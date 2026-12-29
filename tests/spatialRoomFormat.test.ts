@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  DEFAULT_ROOM_SETUP, migrateRoomSetup, normalizeRoomSetup, withRoomRevision, type SpatialRoomSetup, smallRoomProfile,
+  DEFAULT_ROOM_SETUP, migrateRoomSetup, normalizeRoomSetup, planRoomLayout, withRoomRevision, type SpatialRoomSetup, smallRoomProfile,
 } from '../src/core/spatial/v2/roomSetup';
 import {
   importSpatialRoomPresetText, migrateSceneV2, migrateSpatialPresetV1, parseSpatialRoomPreset,

@@ -3,6 +3,7 @@ import type {ClubPlan} from '../../core/spatial/v2/clubPlanner';
 import {LocalBinauralMonitor} from './localBinauralMonitor';
 import {connectLocalV2SpatialPcm} from './connectLocalV2SpatialPcm';
 import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
+import {hrirSetFromSofa,type SofaSource} from '../../core/spatial/v2/hrir/sofaHrirSet';
 import {LocalHeadphoneDevice} from './localHeadphoneDevice';
 import {resolveRoomOutputRouting} from '../../core/spatial/v2/outputAdapter';
 import type {PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
@@ -19,7 +20,7 @@ export class LocalV2SpatialMonitorController {
   private active=false;
   private device:LocalHeadphoneDevice|null=null;
   private deviceId:string|null=null;
-  private binaural={enabled:false,volume:0.8,yaw:0};
+  private binaural={enabled:false,volume:0.8,yaw:0,room:0,head:null as SofaSource|null};
   readonly meter:SpatialMeterBridge;
   /** `meter` ist pro Browser; die Visualisierung abonniert dieselbe Instanz. */
   constructor(private readonly sink:V2LiveSink,meter:SpatialMeterBridge=new SpatialMeterBridge()){this.meter=meter;}
@@ -58,6 +59,8 @@ export class LocalV2SpatialMonitorController {
         monitor.startVirtualOutput(plan.subwoofers.length);
         monitor.setHeadYaw(this.binaural.yaw);
         monitor.setHeadphoneVolume(this.binaural.volume);
+        monitor.setMonitorRoom(this.binaural.room);
+        if(this.binaural.head)monitor.setHeadProfile(hrirSetFromSofa(this.binaural.head,ctx.sampleRate));
         monitor.setBinaural(this.binaural.enabled);
       }catch(e){
         this.stopInternal();
@@ -115,13 +118,18 @@ export class LocalV2SpatialMonitorController {
   get outputDeviceId():string|null{return this.active?this.deviceId:null;}
 
   /** Privater HRIR-Binaural-Monitor (bleibt über Neuaufbau erhalten). */
-  setBinaural(settings:{enabled?:boolean;volume?:number;yaw?:number}):void{
+  setBinaural(settings:{enabled?:boolean;volume?:number;yaw?:number;room?:number;head?:SofaSource|null}):void{
     if(typeof settings.enabled==='boolean')this.binaural.enabled=settings.enabled;
     if(typeof settings.volume==='number'&&Number.isFinite(settings.volume))this.binaural.volume=Math.max(0,Math.min(1,settings.volume));
     if(typeof settings.yaw==='number'&&Number.isFinite(settings.yaw))this.binaural.yaw=settings.yaw;
+    if(typeof settings.room==='number'&&Number.isFinite(settings.room))this.binaural.room=Math.max(0,Math.min(1,settings.room));
+    const headChanged=settings.head!==undefined&&settings.head!==this.binaural.head;
+    if(settings.head!==undefined)this.binaural.head=settings.head;
     if(!this.active||!this.monitor)return;
     this.monitor.setHeadYaw(this.binaural.yaw);
     this.monitor.setHeadphoneVolume(this.binaural.volume);
+    this.monitor.setMonitorRoom(this.binaural.room);
+    if(headChanged)this.monitor.setHeadProfile(this.binaural.head?hrirSetFromSofa(this.binaural.head,this.context!.sampleRate):null);
     this.monitor.setBinaural(this.binaural.enabled);
   }
   get binauralSettings(){return {...this.binaural};}

@@ -14,7 +14,9 @@ export interface HrirSet {
   readonly sampleRate: number;
   readonly taps: number;
   readonly stepDeg: number;
-  /** [azimutIndex 0..180°][ohr 0=links,1=rechts] */
+  /** Eigene Kopfprofile (SOFA) sind nicht spiegelgleich: `kernels` laufen dann 0..360° statt 0..180°. */
+  readonly fullCircle?: boolean;
+  /** [azimutIndex 0..180° bzw. 0..360°][ohr 0=links,1=rechts] */
   readonly kernels: readonly (readonly [Float32Array, Float32Array])[];
 }
 
@@ -55,7 +57,7 @@ function besselI0(x: number): number {
 }
 
 /** Bandbegrenzte Umrechnung eines Kerns (Kaiser-Sinc, β = 8.6, ±32 Quellsamples). */
-function resampleKernel(src: Float32Array, srcRate: number, dstRate: number, taps: number): Float32Array {
+export function resampleKernel(src: Float32Array, srcRate: number, dstRate: number, taps: number): Float32Array {
   const ratio = dstRate / srcRate, cutoff = Math.min(1, ratio), half = 32, beta = 8.6, i0b = besselI0(beta);
   const out = new Float32Array(taps);
   for (let n = 0; n < taps; n++) {
@@ -107,15 +109,16 @@ export function loadKemarHrirSet(sampleRate: number): HrirSet {
 /**
  * HRIR für einen beliebigen Azimut (Grad, 0 vorn, +rechts): lineare
  * Interpolation zwischen den beiden benachbarten Messrichtungen, linke
- * Hälfte gespiegelt. Schreibt in `outL`/`outR` (Länge ≥ taps), allokiert nicht.
+ * Hälfte gespiegelt (bei `fullCircle` gemessen). Schreibt in `outL`/`outR` (Länge ≥ taps), allokiert nicht.
  */
 export function hrirForAzimuthInto(set: HrirSet, azimuthDeg: number, outL: Float32Array, outR: Float32Array): void {
   if (!Number.isFinite(azimuthDeg)) throw new RangeError('Invalid azimuth');
   const wrapped = ((azimuthDeg + 180) % 360 + 360) % 360 - 180;
-  const mirror = wrapped < 0;
-  const pos = Math.abs(wrapped) / set.stepDeg;
+  const mirror = !set.fullCircle && wrapped < 0;
+  const pos = (set.fullCircle ? (wrapped + 360) % 360 : Math.abs(wrapped)) / set.stepDeg;
   const last = set.kernels.length - 1;
-  const i0 = Math.min(last, Math.floor(pos)), i1 = Math.min(last, i0 + 1), f = Math.min(1, pos - i0);
+  const i0 = Math.min(last, Math.floor(pos)), next = i0 + 1, f = Math.min(1, pos - i0);
+  const i1 = next <= last ? next : set.fullCircle ? 0 : last;
   const [a0, a1] = set.kernels[i0], [b0, b1] = set.kernels[i1];
   const dl = mirror ? outR : outL, dr = mirror ? outL : outR;
   for (let n = 0; n < set.taps; n++) {

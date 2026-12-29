@@ -111,26 +111,32 @@ function pickViaInput(type?: UserFileType): Promise<File | null> {
   });
 }
 
+async function pickUserFile(type?: UserFileType): Promise<File | null> {
+  const w = fsWindow();
+  if (!w?.showOpenFilePicker) return pickViaInput(type);
+  try {
+    const [handle] = await w.showOpenFilePicker({ multiple: false, ...(type ? { types: [type] } : {}) });
+    return handle ? await handle.getFile() : null;
+  } catch (e) {
+    return isAbort(e) ? null : pickViaInput(type);
+  }
+}
+
 /**
  * Lässt den Nutzer eine Datei wählen und liefert ihren Text. `null` = Abbruch.
  * Gelesen wird nur die gewählte Datei; nichts wird im Browser abgelegt.
  */
 export async function pickUserTextFile(type?: UserFileType): Promise<{ name: string; text: string } | null> {
-  const w = fsWindow();
-  let file: File | null = null;
-  if (w?.showOpenFilePicker) {
-    try {
-      const [handle] = await w.showOpenFilePicker({ multiple: false, ...(type ? { types: [type] } : {}) });
-      file = handle ? await handle.getFile() : null;
-    } catch (e) {
-      if (isAbort(e)) return null;
-      file = await pickViaInput(type);
-    }
-  } else {
-    file = await pickViaInput(type);
-  }
+  const file = await pickUserFile(type);
+  return file ? { name: file.name, text: await file.text() } : null;
+}
+
+/** Wie `pickUserTextFile`, für Binärdateien bis `maxBytes`. */
+export async function pickUserBinaryFile(type: UserFileType, maxBytes: number): Promise<{ name: string; data: ArrayBuffer } | null> {
+  const file = await pickUserFile(type);
   if (!file) return null;
-  return { name: file.name, text: await file.text() };
+  if (file.size > maxBytes) throw new RangeError(`Datei zu groß (höchstens ${Math.round(maxBytes / 1e6)} MB)`);
+  return { name: file.name, data: await file.arrayBuffer() };
 }
 
 export const PRESET_FILE_TYPE: UserFileType = {

@@ -3,6 +3,7 @@ import {SpatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {assignSpatialOutputChannels} from '../../core/spatial/v2/channelMapping';
 import type {SpatialPcmShared} from '../../core/spatial/v2/spatialPcmTransport';
 import {createSpatialMeterRing,PostRouterMeterReader,METER_SNAPSHOT_HZ,type PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
+import type {HrirSet} from '../../core/spatial/v2/hrir/hrirSet';
 import {addVerifiedModule} from '../../core/audio/workletIntegrity';
 import {createVirtualSpatialOutputRing,VirtualSpatialOutputReader,VSO_BLOCK,
   type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
@@ -280,6 +281,16 @@ export class LocalBinauralMonitor {
   setHeadphoneVolume(gain:number):void{
     if(this.disposed||!Number.isFinite(gain))return;
     this.node.port.postMessage({type:'headphone-volume',gain:Math.max(0,Math.min(1,gain))});
+  }
+  /** Raumanteil 0..1: Entfernung, erste Reflexionen, kurzer Nachhall (0 = nur Direktschall). */
+  setMonitorRoom(amount:number):void{
+    if(this.disposed||!Number.isFinite(amount))return;
+    this.node.port.postMessage({type:'monitor-room',amount:Math.max(0,Math.min(1,amount))});
+  }
+  /** Eigenes Kopfprofil, `null` = Standardkopf. */
+  setHeadProfile(set:HrirSet|null):void{
+    if(this.disposed)return;
+    this.node.port.postMessage({type:'head-profile',set});
   }
   setHeadYaw(degrees:number):void{
     if(this.disposed||!Number.isFinite(degrees))throw new RangeError('Invalid head yaw');
