@@ -12,13 +12,15 @@ export function SyntiModFx({ patch, onPatch }: { patch: SyntiPatch; onPatch: (ch
   const knob = (k: PatchNumberKey, size: 's' | 'xs' = 'xs') => visible.has(k)
     && <ParamKnob key={k} size={size} p={PATCH_PARAMS[k]} value={patch[k]} onChange={(key, v) => onPatch({ [key]: v })} />;
   const route = (i: number, change: Partial<SyntiPatch['routes'][number]>) => onPatch({ routes: patch.routes.map((r, k) => (k === i ? { ...r, ...change } : r)) });
+  // Belegte Wege und ein freier.
+  const shown = Math.min(patch.routes.length, patch.routes.reduce((last, r, i) => (r.source > 0 ? i + 1 : last), 0) + 1);
   return (
     <AmCard title="Effekte · Modulation" style={{ width: 268 }}>
       <div className="am-knobs">{FX_MAIN.map((k) => knob(k, 's'))}</div>
       {FX_MORE.some((k) => visible.has(k)) && <div className="am-c-row">{FX_MORE.map((k) => knob(k))}</div>}
       <details className="am-a-more">
         <summary>LFOs und Matrix · {patch.routes.filter((r) => r.source > 0 && r.depth !== 0).length} aktiv</summary>
-        {patch.routes.map((r, i) => (
+        {patch.routes.slice(0, shown).map((r, i) => (
           <div key={i} className="am-c-row" role="group" aria-label={`Modulation ${i + 1}`}>
             <NamedSelect label={`Quelle ${i + 1}`} names={MOD_SOURCES} value={r.source} onChange={(source) => route(i, { source, ...(r.source === 0 && r.depth === 0 ? { depth: 0.2 } : {}) })} />
             {r.source > 0 && (

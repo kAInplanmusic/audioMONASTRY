@@ -22,7 +22,9 @@ export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerm
   const step = useSyntiStep(NOTE_STEPS);
   const { patch, notes } = synth;
   const layerIndex = Math.min(selected, patch.layers.length - 1);
-  const preset = SYNTI_PRESETS.findIndex((p) => p.patch.name === patch.name);
+  // Verstellte Klänge stehen als eigener Eintrag da; so holt die Auswahl das Original zurück.
+  const json = JSON.stringify(patch);
+  const preset = SYNTI_PRESETS.findIndex((p) => p.patch.name === patch.name && JSON.stringify(p.patch) === json);
 
   const setPatch = (update: Partial<SyntiPatch>) => change((s) => ({ ...s, patch: { ...s.patch, ...update } }));
   const setLayer = (i: number, update: Partial<SyntiLayer>) =>
@@ -34,7 +36,7 @@ export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerm
       <AmCard title="Klang" style={{ width: 236 }}
         right={<AmToggle on={patch.mono} title="Einstimmig (Bass, Lead)" onClick={() => setPatch({ mono: !patch.mono })}>MONO</AmToggle>}>
         <select className="am-sel" aria-label="Klang wählen" value={preset} onChange={(e) => { setSelected(0); change((s) => ({ ...s, patch: SYNTI_PRESETS[Number(e.target.value)].patch })); }}>
-          {preset < 0 && <option value={-1}>{patch.name}</option>}
+          {preset < 0 && <option value={-1}>{patch.name} (geändert)</option>}
           {PRESET_GROUPS.map((group) => (
             <optgroup key={group} label={group}>
               {SYNTI_PRESETS.map((p, i) => (p.group === group ? <option key={i} value={i}>{p.patch.name}</option> : null))}

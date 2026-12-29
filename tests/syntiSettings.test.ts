@@ -51,7 +51,7 @@ describe('syntisamplerMONK · Session-Stand', () => {
     expect(bank.name).toBe('Meine Bank');
     expect(bankPatches(bank).map((p) => p.algorithm)).toEqual(voices.map((p) => p.algorithm));
     expect(bankPatches({ name: 'x', data: '%%%' })).toEqual([]);
-    const url = `/api/library/${'x'.repeat(80)}`;
+    const url = `/api/library/${'x'.repeat(230)}`;
     const pads = emptyPadsByBank();
     for (const b of ['A', 'B'] as const) pads[b].forEach((p, i) => Object.assign(p, { url, sampleId: `capture-${i}`, name: 'N'.repeat(40), bpm: 128, key: 'Am', seconds: 60 }));
     const seqs = Object.fromEntries(['A', 'B'].flatMap((b) => pads.A.map((_, i) => [`${b}:${i}`, Array(32).fill(false)])));

@@ -85,11 +85,13 @@
 .am .am-c-ui .am-c-tile{font:inherit}
 .am .am-c-ui .am-sel{font-size:11px}
 
+/* Kleine Regler mit langen Namen dürfen sich nicht überdecken. */
+.am-c-ui .am-a-more .am-kn.am-xs,.am-c-ui .am-c-row .am-kn.am-xs{min-width:46px}
 /* syntisampler: Klaviatur, gewählter Schritt, Ausschnitt im Klang */
 .am-c-keys{display:flex;flex:1;gap:2px;min-width:0}
 .am-c-keys button{flex:1;min-width:0;height:44px;padding:0;border:1px solid var(--ln2);border-radius:0 0 4px 4px;background:#dfe7f5;color:#0a1426;display:flex;align-items:flex-end;justify-content:center;touch-action:none;user-select:none;-webkit-user-select:none}
 .am .am-c-ui .am-c-keys button{font:600 7px var(--f-mono)}
-.am-c-keys button.am-c-black{height:30px;background:#0b1220}
+.am-c-keys button.am-c-black{height:30px;background:#1a2740}
 .am-c-keys button:active{background:var(--c)}
 .am-c-st .am-stp.am-c-pick{outline:1px solid #fff;outline-offset:1px}
 .am-c-wave{position:relative;height:54px;background:#040912;border:1px solid #10204a;border-radius:6px;overflow:hidden}

@@ -109,7 +109,7 @@ describe('syntisampler › Synth live', () => {
     act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
     const shown = cutoff();
     expect(screen.getByLabelText('Step 2 aus')).toBeTruthy();
-    expect((screen.getByLabelText('Klang wählen') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Fremd');
+    expect((screen.getByLabelText('Klang wählen') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Fremd (geändert)');
     act(() => emitPluginSettings('syntisampler', synth(800, [])));
     expect(cutoff()).not.toBe(shown);
     act(() => emitPluginSettings('syntisampler', synth(3000, [1])));

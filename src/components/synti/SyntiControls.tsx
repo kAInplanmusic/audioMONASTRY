@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useMusicCatalog } from '../../data/musicCatalog';
 import { useSamples } from '../../context/SampleContext';
 import { TEXTURES } from '../../core/instrument/synti/textures';
@@ -37,7 +37,15 @@ export function SoundPicker({ label, value, onPick, textures = false, empty }: {
   const { samples } = useSamples();
   const music = useMusicCatalog();
   // Schichten merken sich nur die Adresse: eine Aufnahme ist dort erst nach dem Hochladen wählbar.
-  const own = samples.filter((s) => s.url && !(textures && s.url.startsWith('blob:')));
+  const own = useMemo(() => samples.filter((s) => s.url && !(textures && s.url.startsWith('blob:'))), [samples, textures]);
+  // Die Bibliothek hat weit über tausend Einträge: nur neu aufbauen, wenn sie sich ändert.
+  const options = useMemo(() => (
+    <>
+      {textures && <optgroup label="Texturen">{TEXTURES.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}</optgroup>}
+      {own.length > 0 && <optgroup label="Bibliothek">{own.map((s) => <option key={s.id} value={s.url}>{s.name}</option>)}</optgroup>}
+      {music.length > 0 && <optgroup label="Musik">{music.map((m) => <option key={m.url} value={m.url}>{m.name}</option>)}</optgroup>}
+    </>
+  ), [textures, own, music]);
   const known = value && (TEXTURES.some((t) => t.url === value.url) || own.some((s) => s.url === value.url) || music.some((m) => m.url === value.url));
   return (
     <select className="am-sel am-c-grow" aria-label={label} title={label} value={value?.url ?? ''}
@@ -48,9 +56,7 @@ export function SoundPicker({ label, value, onPick, textures = false, empty }: {
       }}>
       {empty && <option value="">{empty}</option>}
       {value && !known && <option value={value.url}>{value.name}</option>}
-      {textures && <optgroup label="Texturen">{TEXTURES.map((t) => <option key={t.url} value={t.url}>{t.name}</option>)}</optgroup>}
-      {own.length > 0 && <optgroup label="Bibliothek">{own.map((s) => <option key={s.id} value={s.url}>{s.name}</option>)}</optgroup>}
-      {music.length > 0 && <optgroup label="Musik">{music.map((m) => <option key={m.url} value={m.url}>{m.name}</option>)}</optgroup>}
+      {options}
     </select>
   );
 }
@@ -86,7 +92,7 @@ export function SyntiKeys({ base }: { base: number }) {
             onPointerCancel={(e) => release(e.pointerId)}
             onLostPointerCapture={(e) => release(e.pointerId)}
             onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) void audioEngine.synti.noteOn(note, 0.8, 0.5); }}>
-            {name.length === 2 ? name : ''}
+            {i % 12 === 0 ? name : ''}
           </button>
         );
       })}
