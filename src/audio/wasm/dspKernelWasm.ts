@@ -4,7 +4,7 @@
  * Typisierter TS-Wrapper um den Rust/WASM-DSP-Kern
  * (`src/audio/wasm/dspKernel_rs/src/lib.rs`).
  *
- * Ladepfad wie `WasmBackend.ts` / `WasmPluginHost.ts`: das Modul hat KEINE
+ * Ladepfad wie `WasmBackend.ts`: das Modul hat KEINE
  * Imports, wird also mit einem leeren Import-Objekt instanziiert
  * (`WebAssembly.instantiate(mod, {})`) und über C-ABI-Namen angesprochen.
  *

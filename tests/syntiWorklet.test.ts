@@ -8,7 +8,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { sanitizePatch } from '../src/core/instrument/synti/patch';
 import { createSyntiTables } from '../src/core/instrument/synti/tables';
 import type { SyntiMessage, SyntiPattern } from '../src/core/instrument/synti/syntiBank';
-import { rms } from './syntiHelpers';
+import { BackendMainSourceRing } from '../src/core/audio/backendMainSourceTap';
+import { bankWith, rms } from './syntiHelpers';
 
 const SR = 48000, Q = 128;
 interface Proc { port: { onmessage: ((e: { data: unknown }) => void) | null; postMessage: (m: Record<string, unknown>) => void }; process(i: Float32Array[][], o: Float32Array[][]): boolean }
@@ -101,6 +102,27 @@ describe('syntisamplerMONK im V2-Worklet', () => {
     w.send({ type: 'mute', channel: 'channel4', muted: true });
     w.run(0.5);
     expect(rms(w.run(0.2))).toBeLessThan(1e-4);
+  });
+
+  it('Backend-Main bekommt auf channel4 genau die Samples des Klangerzeugers, channel5 (instruMONK) bleibt leer', () => {
+    const w = create(), ring = new BackendMainSourceRing();
+    ring.enable('channel4', true); ring.enable('channel5', true);
+    w.send({ type: 'backend-source-ring', buffer: ring.buffer });
+    w.synti({ kind: 'note', on: true, note: 69, velocity: 0.8 });
+    const own = bankWith(SINE);
+    own.handle({ kind: 'note', on: true, note: 69, velocity: 0.8 });
+    const heard = rms(w.run(0.05));
+    const tap = ring.read('channel4', SR)!, other = ring.read('channel5', SR)!;
+    let error = 0;
+    for (let b = 0; b * Q + Q <= tap.frameCount; b++) {
+      own.render(Q);
+      for (let i = 0; i < Q; i++) error = Math.max(error, Math.abs(own.left[i] - tap.channels[0][b * Q + i]), Math.abs(own.right[i] - tap.channels[1][b * Q + i]));
+    }
+    expect(tap.frameCount).toBeGreaterThan(2000);
+    expect(rms(tap.channels[0])).toBeGreaterThan(0.01);
+    expect(heard).toBeGreaterThan(0.01);
+    expect(error).toBe(0);
+    expect(rms(other.channels[0])).toBe(0);
   });
 
   it('kill leert auch Hall und Echo', () => {
