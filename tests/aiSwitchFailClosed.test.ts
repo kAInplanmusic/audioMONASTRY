@@ -6,13 +6,13 @@
  * Echte Module (Gate, Wecken, Warteschlange, Provider, Router); nur `fetch` ist ersetzt.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { __resetAiGate, setAiOperatingMode, type AiOperatingMode } from '../src/core/ai/aiGate';
+import { __resetAiGate, setAiOperatingMode, setVisualsSource, type AiOperatingMode } from '../src/core/ai/aiGate';
 import { LlmRouter } from '../src/core/ai/LlmRouter';
 import { __resetPodHealth } from '../src/core/ai/orchestrator/podHealthMonitor';
 import { __resetPodQueues } from '../src/core/ai/orchestrator/podJobQueue';
 import { __resetPodRoleRouting, setPodRouteSetting } from '../src/core/ai/orchestrator/podRoleRouting';
 import { POD_ROLE_IDS } from '../src/core/ai/orchestrator/podRouting';
-import { __resetPodStartTriggers, podStartTriggerStatus } from '../src/core/ai/orchestrator/podStartTriggers';
+import { __resetPodStartTriggers, onSessionStartPods, onVisualsSwitchedOn, podStartTriggerStatus } from '../src/core/ai/orchestrator/podStartTriggers';
 import { ProviderRouter } from '../src/core/ai/orchestrator/providerRouter';
 import { AiProviderError } from '../src/core/ai/orchestrator/types';
 import { upstreamFailure } from '../src/core/ai/upstreamErrors';
@@ -59,14 +59,15 @@ afterEach(() => {
 });
 
 describe('Umschalten, während ein Auftrag wartet', () => {
-  it.each<[AiOperatingMode, string]>([['off', 'POD_WAKE_AI_OFF'], ['pseudo-gpu', 'POD_WAKE_SIMULATION']])(
-    '%s beim Warten auf /ready: kein Auftrag am Pod, kein offener Weckwunsch', async (mode, code) => {
+  it.each<[AiOperatingMode]>([['off'], ['pseudo-gpu']])(
+    '%s beim Warten auf /ready: kein Auftrag am Pod, kein offener Weckwunsch', async (mode) => {
       ready = false;
       const job = settle(new ProviderRouter().run('song', 'yue2-3b', { prompt: 'x' }));
       const pod = () => (podStartTriggerStatus().pods as Array<{ pod: string; state: string; wakeWanted: boolean }>).find((p) => p.pod === 'song');
       await until(() => pod()?.wakeWanted === true);
       setAiOperatingMode(mode, { source: 'test' });
-      expect((await job).code).toBe(code);
+      expect((await job).code).toBe('AI_DISABLED');
+      await until(() => pod()?.state === 'blocked');
       expect(pod()).toMatchObject({ state: 'blocked', wakeWanted: false });
       ready = true;
       expect(jobs).toEqual([]);
@@ -74,10 +75,11 @@ describe('Umschalten, während ein Auftrag wartet', () => {
       expect((await settle(new ProviderRouter().run('song', 'yue2-3b', { prompt: 'x' }))).code).toBe('OK');
     });
 
-  it.each<[string, () => void, string]>([
-    ['KI aus', () => { setAiOperatingMode('off', { source: 'test' }); }, 'AI_DISABLED'],
-    ['Rolle aus', () => setPodRouteSetting('voice', 'off', 'test'), 'ROLE_ROUTE_OFF'],
-  ])('%s in der voice-Warteschlange: der laufende Auftrag endet, der wartende geht nicht mehr raus', async (_name, flip, code) => {
+  it.each<[string, () => void, string, string]>([
+    ['Not-Aus', () => { setAiOperatingMode('off', { source: 'test' }); }, 'AI_DISABLED', 'AI_DISABLED'],
+    ['KI aus', () => { setAiOperatingMode('pseudo-gpu', { source: 'test' }); }, 'AI_DISABLED', 'AI_DISABLED'],
+    ['Rolle aus', () => setPodRouteSetting('voice', 'off', 'test'), 'ROLE_ROUTE_OFF', 'OK'],
+  ])('%s in der voice-Warteschlange: KI aus bricht auch den laufenden Auftrag ab, der wartende geht nicht mehr raus', async (_name, flip, code, runningCode) => {
     let finish = (_value: unknown) => {};
     answer = () => new Promise((resolve) => { finish = resolve; });
     const router = new ProviderRouter();
@@ -86,10 +88,44 @@ describe('Umschalten, während ein Auftrag wartet', () => {
     const waiting = settle(router.run('tts', 'qwen3-tts-17b', { text: 'zwei' }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     flip();
+    // Bezahlte Arbeit endet sofort, ohne auf das Ergebnis zu warten (Betreiber 2026-12-29).
+    if (runningCode !== 'OK') expect((await running).code).toBe(runningCode);
     finish(ok);
-    expect((await running).code).toBe('OK');
+    expect((await running).code).toBe(runningCode);
     expect((await waiting).code).toBe(code);
     expect(jobs).toHaveLength(1);
+  });
+});
+
+describe('Visuals laufen unabhängig von „KI aus“', () => {
+  const vis = () => (podStartTriggerStatus().pods as Array<{ pod: string; state: string }>).find((p) => p.pod === 'vis');
+
+  it('KI aus + Visuals an: nur der vis-Pod startet, alle anderen bleiben gesperrt', async () => {
+    setVisualsSource(() => true);
+    setAiOperatingMode('pseudo-gpu', { source: 'test' });
+    const switched = await onVisualsSwitchedOn();
+    expect(switched.pods).toMatchObject([{ pod: 'vis', state: 'ready' }]);
+    const session = await onSessionStartPods();
+    expect(session.pods.filter((p) => p.state !== 'blocked').map((p) => p.pod)).toEqual(['vis']);
+    await settle(new ProviderRouter().run('song', 'yue2-3b', { prompt: 'x' })); // lokaler Ersatz, kein Pod
+    expect(jobs).toEqual([]);
+  });
+
+  it('Visuals aus: der vis-Pod startet nicht mit der Session', async () => {
+    setVisualsSource(() => false);
+    const session = await onSessionStartPods();
+    expect(session.pods.map((p) => p.pod)).not.toContain('vis');
+    expect(vis()?.state).not.toBe('ready');
+    setAiOperatingMode('pseudo-gpu', { source: 'test' });
+    expect((await onVisualsSwitchedOn()).blocked).not.toBeNull();
+  });
+
+  it('KI aus + Visuals an ohne geprüftes Guthaben: kein bezahlter Start', async () => {
+    setVisualsSource(() => true);
+    vi.stubEnv('AI_START_MODE', 'ai-on');
+    setAiOperatingMode('pseudo-gpu', { source: 'test' });
+    ready = false;
+    expect(await onVisualsSwitchedOn()).toMatchObject({ blocked: 'budget', pods: [{ pod: 'vis', startRequested: false }] });
   });
 });
 

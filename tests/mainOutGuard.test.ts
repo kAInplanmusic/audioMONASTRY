@@ -116,10 +116,12 @@ describe('mainOutGuard: canSetModuleState (mixerMONK nie schliessen)', () => {
     }
   });
 
-  it('alle uebrigen Module sind frei, auch fuer Nicht-Halter', () => {
-    for (const id of ['eq', 'drop', 'voice', 'instru', 'perfor']) {
-      expect(canSetModuleState(id, 'OFF', { isMainOutOwner: false }).allowed).toBe(true);
-      expect(canSetModuleState(id, 'AUTO_AI', { isMainOutOwner: false }).allowed).toBe(true);
+  it('alle uebrigen Module schaltet nur ihr Halter, freie niemand (Betreiber 2026-12-29)', () => {
+    for (const id of ['eq', 'drop', 'voice', 'instru']) {
+      for (const state of ['OFF', 'PRO']) {
+        expect(canSetModuleState(id, state, { isMainOutOwner: true, actorId: 'dj' }).allowed).toBe(false);
+        expect(canSetModuleState(id, state, { isMainOutOwner: false, lockOwner: 'u1', actorId: 'u1' }).allowed).toBe(true);
+      }
     }
   });
 });
@@ -147,12 +149,12 @@ describe('mainOutGuard: canSetModuleState – Lock-Inhaberschaft (DA-2026-09-29-
     }).allowed).toBe(true);
   });
 
-  it('ohne Lock ist das Modul frei', () => {
-    expect(canSetModuleState('eq', 'PRO', {
-      isMainOutOwner: false, lockOwner: null, actorId: 'user-b',
-    }).allowed).toBe(true);
-    // Kein Lock-Schatten vorhanden (undefined) - gleichbedeutend mit frei.
-    expect(canSetModuleState('eq', 'PRO', { isMainOutOwner: false, actorId: 'user-b' }).allowed).toBe(true);
+  it('ohne Lock muss man das Modul zuerst übernehmen', () => {
+    for (const lockOwner of [null, undefined]) {
+      const decision = canSetModuleState('eq', 'PRO', { isMainOutOwner: false, lockOwner, actorId: 'user-b' });
+      expect(decision.allowed).toBe(false);
+      expect(decision.reason).toMatch(/zuerst übernehmen/);
+    }
   });
 
   it('ein Lock ohne bekannten Actor gilt nicht als eigener Lock (Geister-Lock)', () => {

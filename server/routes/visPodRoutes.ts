@@ -29,6 +29,8 @@ export interface VisPodRoutesDeps {
   studioAuthOpen: boolean;
   /** Aktueller mixerMONK-Halter laut serverautoritativem Lock (null = frei). */
   mixerHolder: () => string | null;
+  /** Visuals-Schalter; ohne Angabe gilt er als an. */
+  visualsOn?: () => boolean;
   /** Session-State der Pod-Bedienung (serverseitig, nicht auf dem Gerät). */
   loadControls?: () => VisPodControls;
   saveControls?: (controls: VisPodControls, userId: string) => void;
@@ -99,6 +101,7 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
 
   app.post('/api/visual/pod/start', json, async (req, res) => {
     if (!holder(req, res)) return;
+    if (deps.visualsOn?.() === false) return void res.status(409).json({ ok: false, reason: 'VISUALS_OFF' });
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
     // Gespeicherte Bedienung (Session-State) beim Start mitgeben.
     const saved = controls();

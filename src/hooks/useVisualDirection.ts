@@ -4,6 +4,7 @@ import type { ShowScene } from '../core/visual/showOrchestrator';
 import type { AudioFeatures } from '../core/visual/types';
 import { sanitizeDecision, type Decision, type VisualLook } from '../core/visual/visAgent';
 import { VisDirection, catalogOf, type LookSource, type ShowDirection } from '../core/visual/visDirection';
+import { VISUALS_SWITCH_KEY } from '../core/visual/visualsSwitch';
 import { isPluginSettingsHolder } from '../utils/pluginSettings';
 import { storageGetJson, storageSetJson } from '../utils/storage';
 
@@ -33,6 +34,9 @@ export interface VisualDirectionApi {
   step: (nowMs: number, features: AudioFeatures, phaseId: string, hold: boolean) => ShowDirection | null;
 }
 
+/** Regie nur für den Mixer-Halter und nur, solange der Visuals-Schalter der Session an ist. */
+const mayDirect = (): boolean => isPluginSettingsHolder('mixer') && storageGetJson<boolean>(VISUALS_SWITCH_KEY) === true;
+
 /** Modellvorschlag über den Server; jede Störung ist `null`, die Regeln laufen weiter. */
 async function askModel(d: VisDirection, request?: string): Promise<Decision | null> {
   const controller = new AbortController();
@@ -56,7 +60,7 @@ async function askModel(d: VisDirection, request?: string): Promise<Decision | n
 /** Laufende Regie der Visuals für den Mixer-Halter. Kein eigener Zeitgeber: sie rechnet im Bildtakt der Vorschau mit. */
 export function useVisualDirection(scenes: readonly ShowScene[], presetId: string, onLook: (look: VisualLook | null) => void): VisualDirectionApi {
   const [enabled, setEnabledState] = useState(() => storageGetJson<{ enabled?: boolean }>(DIRECTION_KEY)?.enabled !== false);
-  const [holder, setHolder] = useState(() => isPluginSettingsHolder('mixer'));
+  const [holder, setHolder] = useState(mayDirect);
   const [note, setNote] = useState('');
   const activeRef = useRef(enabled && holder);
   const enabledRef = useRef(enabled);
@@ -102,7 +106,7 @@ export function useVisualDirection(scenes: readonly ShowScene[], presetId: strin
   const step = useCallback((nowMs: number, features: AudioFeatures, phaseId: string, hold: boolean): ShowDirection | null => {
     if (nowMs - checkedAtRef.current > HOLDER_CHECK_MS) {
       checkedAtRef.current = nowMs;
-      const now = isPluginSettingsHolder('mixer');
+      const now = mayDirect();
       setHolder((prev) => (prev === now ? prev : now));
       activeRef.current = now && enabledRef.current;
     }

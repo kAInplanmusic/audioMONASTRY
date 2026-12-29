@@ -36,17 +36,15 @@ import { registerAdminRoutes } from './server/routes/adminRoutes.ts';
 import { registerUploadRoutes } from './server/routes/uploadRoutes.ts';
 import { registerMediaProxyRoutes } from './server/routes/mediaProxyRoutes.ts';
 import { registerOpsRoutes } from './server/routes/opsRoutes.ts';
-import { registerAgentRoutes } from './server/routes/agentRoutes.ts';
-import { ResumableAgentRunner } from './src/core/ai/agentRuns';
-import { MoaAgent } from './src/core/ai/MoaAgent';
+import { isPseudoGpuFallback, isRoleAllowed, setVisualsSource, visualsEnabled } from './src/core/ai/aiGate';
+import { VISUALS_SWITCH_KEY, visualsSwitchOn } from './src/core/visual/visualsSwitch';
 import { aiOrchestrator } from './src/core/ai/orchestrator/aiOrchestrator';
 import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/fleetWake';
-import { activePodIds, adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
+import { activePodIds, adoptRunningPods, markPodActivity, noteStudioPresence, onVisualsSwitchedOn, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { createTrackBeats } from './server/trackBeats.ts';
 import { createVisDirector } from './server/visDirector.ts';
 import { createVisLlm } from './src/core/visual/visAgentLlm';
-import { isPseudoGpuFallback, isRoleAllowed, visualsEnabled } from './src/core/ai/aiGate';
 import { brainModelDefaults, llmRouter } from './src/core/ai/LlmRouter';
 import type { AiTask } from './src/core/ai/orchestrator/types';
 import { isPodInRotation, setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
@@ -98,7 +96,6 @@ import { registerVisualRoutes } from './server/routes/visualRoutes.ts';
 import { DEFAULT_VIS_POD_CONTROLS, VIS_POD_CONTROLS_STORE_KEY, registerVisPodRoutes, type VisPodControls } from './server/routes/visPodRoutes.ts';
 import { VisPodBridge } from './server/visPodBridge.ts';
 import { podBaseUrl, podToken } from './src/core/ai/orchestrator/podRouting';
-import { catalogFromMcpTools, createMcpAgentExecutor } from './server/mcpAgentExecutor.ts';
 
 // DCT-101: Stem-Queue-Backpressure – harte Grenze für parallele Demucs-Jobs.
 const STEM_MAX_JOBS = Math.max(1, Number(process.env.STEM_MAX_JOBS ?? 2));
@@ -218,6 +215,7 @@ const sessionRuntime = createSessionRuntime({
   checksum: (input: string) => createHash('sha256').update(input).digest('hex'),
 });
 sessionRuntime.start();
+setVisualsSource(() => visualsSwitchOn(sessionRuntime.session.storeGet(VISUALS_SWITCH_KEY)));
 
 // FLEET-P1-012 / Betreiber 2026-12-16: Leerlauf-Abgleich. Die App stoppt keine Pods
 // und haelt keinen Vast-Schluessel; das tut allein scripts/vast-lifecycle-worker.py
@@ -605,17 +603,6 @@ const underPath = (req: { originalUrl?: string; url?: string }, prefix: string):
 };
 const isChunkUploadRequest = (req: { originalUrl?: string; url?: string }): boolean => underPath(req, '/api/upload/chunk');
 
-// AI-P1-006: Gleiche Ueberlegung fuer die Agent-Laeufe. Live belegt
-// (2026-09-18): ein laufender Lauf wird vom Client regelmaessig abgefragt - das
-// Status-LESEN landete hinter der Kostenbremse (10/min) und lief nach wenigen
-// Polls in 429, obwohl es nichts kostet. Deshalb: eigener Limiter fuer die
-// Agent-Routen; die teuren SCHREIB-Aufrufe (Lauf starten/fortsetzen) bleiben
-// zusaetzlich unter der Kostenbremse.
-const isAgentRequest = (req: { originalUrl?: string; url?: string }): boolean => underPath(req, '/api/ai/agent/runs');
-/** Lesender Zugriff auf einen Lauf: kostet nichts, darf nicht gebremst werden. */
-const isAgentReadRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
-  String(req.method || '').toUpperCase() === 'GET' && isAgentRequest(req);
-
 const isFleetStatusRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
   String(req.method || '').toUpperCase() === 'GET' && String(req.originalUrl || req.url || '').split('?')[0] === '/api/ai/fleet/status';
 
@@ -623,18 +610,6 @@ const isFleetStatusRequest = (req: { originalUrl?: string; url?: string; method?
 const isAiStopRequest = (req: { originalUrl?: string; url?: string; method?: string }): boolean =>
   String(req.method || '').toUpperCase() === 'POST'
   && /^\/api\/ai\/(mode|fleet\/sleep|jobs\/[^/]+\/cancel)$/.test(String(req.originalUrl || req.url || '').split('?')[0]);
-
-const AGENT_RATE_LIMIT_MAX = Number(process.env.AI_AGENT_RATE_LIMIT_MAX || 240);
-
-const agentLimiter = rateLimit({
-  windowMs: API_RATE_LIMIT_WINDOW_MS,
-  max: AGENT_RATE_LIMIT_MAX,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { error: 'Too many agent requests, please slow down.', code: 'AGENT_RATE_LIMIT' },
-  keyGenerator: costKeyGenerator,
-  skip: isAgentReadRequest,
-});
 
 const UPLOAD_CHUNK_RATE_LIMIT_MAX = Number(process.env.UPLOAD_CHUNK_RATE_LIMIT_MAX || 240);
 
@@ -741,7 +716,6 @@ const apiLimiter = rateLimit({
   // CSP-Meldeweg und die Visual-Bank laufen NICHT unter dem allgemeinen Limit.
   skip: (req) =>
     isChunkUploadRequest(req) ||
-    isAgentRequest(req) ||
     isHealthRequest(req) ||
     isCspReportRequest(req) ||
     isStartupReadRequest(req) ||
@@ -775,7 +749,7 @@ const expensiveLimiter = rateLimit({
   // und die Visual-Bank ist reines Medien-Lesen (eigenes Budget oben).
   // Die Rollen-Anzeige fragt den Flottenstand alle 10 s ab; das verbrauchte
   // sonst 6 der 10 Auftraege je Minute (bleibt unter dem allgemeinen Limit).
-  skip: (req) => isAgentReadRequest(req) || isVisualBankRequest(req) || isFleetStatusRequest(req) || isAiStopRequest(req),
+  skip: (req) => isVisualBankRequest(req) || isFleetStatusRequest(req) || isAiStopRequest(req),
 });
 
 app.use('/api/health', healthLimiter);
@@ -800,16 +774,6 @@ app.use('/api/upload/chunk', uploadChunkLimiter);
 // Bank-Clips: eigenes, grosszuegiges Budget (Default 600/min); die Route ist
 // reines Lesen aus R2 und darf weder Kostenbremse noch Nutzer-Budget teilen.
 app.use('/api/ai/vision/bank', visualBankLimiter);
-
-// Test middleware: set userId for authenticated requests in test environments
-if (process.env.NODE_ENV === 'test' || process.env.VITEST === 'true') {
-  app.use('/api/ai/agent/runs', (req, _res, next) => {
-    (req as import('express').Request).userId = 'test-user';
-    next();
-  });
-}
-
-app.use('/api/ai/agent/runs', agentLimiter);
 
 // ---------------------------------------------------------------------------
 // RC1-003: Kill-Switch. Wird aus der UMGEBUNG gelesen (KILL_SWITCH oder
@@ -957,6 +921,7 @@ registerVisPodRoutes(app, {
     running: (tier) => { const pod = tier === 'small' ? 'audio-brain' : 'brain'; return activePodIds().includes(pod) && isPodInRotation(pod); },
   }),
   mixerHolder: () => sessionRuntime.session.lockOwner('mixer'),
+  visualsOn: visualsEnabled,
   loadControls: () => {
     try {
       const raw = sessionRuntime.session.storeAll()[VIS_POD_CONTROLS_STORE_KEY];
@@ -1006,30 +971,6 @@ registerAiRoutes(app, {
   // TODO 2.6 I3: Drop-Längen in der Projekt-Taktart (gleiche Quelle wie Automation/Capture).
   projectTimeSignature: () => (sessionRuntime.session.getPluginSettings('mixer')?.settings as { desk?: { timeSig?: unknown } } | undefined)?.desk?.timeSig,
 });
-
-// AI-P1-006: aiMONK-Agent-Loop (planen -> ausfuehren -> pruefen) mit Abbruch,
-// Wiederaufnahme und Kostenausweis. Der Loop selbst ist `MoaAgent.run` (seit
-// AI-P1-003 P5 im Einsatz, siehe VoiceControlService) - hier kommt der
-// persistente Lauf darum herum: `ResumableAgentRunner` schreibt jeden Lauf auf
-// Platte, bricht kooperativ ab und setzt beim Originalplan fort.
-// Serverseitige Laeufe planen gegen die MCP-WERKZEUGE und fuehren sie auch aus
-// (AI-P1-006): der Server hat keine Plugin-Registry (die lebt im Browser), dafuer
-// aber echte Werkzeuge - session.getState, runtime.status, fleet.status,
-// models.list, sample.search. Der Katalog wird aus der Werkzeugliste abgeleitet,
-// deshalb kann der Planer nichts planen, was nicht ausfuehrbar ist.
-const agentAllowExecutionTools = process.env.AI_AGENT_ALLOW_EXECUTION_TOOLS === '1';
-const agentPlanCatalog = catalogFromMcpTools(aiOrchestrator.mcp.listTools(), {
-  allowExecution: agentAllowExecutionTools,
-});
-const serverAgent = new MoaAgent(
-  undefined, // Standard-LLM-Pfad (clientLlm -> llmRouter)
-  createMcpAgentExecutor({ mcp: aiOrchestrator.mcp, allowExecution: agentAllowExecutionTools }),
-  undefined, // Kostenschaetzung (Default)
-  undefined, // Zeitlimit (Default/Env)
-  agentPlanCatalog,
-);
-console.log(`[agent] serverseitige Werkzeuge: ${agentPlanCatalog || '(keine)'}`);
-registerAgentRoutes(app, { runner: new ResumableAgentRunner({ agent: serverAgent }) });
 
 // ARCH-P2-002: Die Stem-Separation liegen in server/routes/stemRoutes.ts (Factory). Registrierung an der
 // Originalposition, damit die Reihenfolge relativ zu den Middleware-Ketten
@@ -1430,6 +1371,11 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     // FLEET-P1-001: stemMONK gestartet → RP5 stems wecken (Hintergrund).
     onPluginActivity: (pluginId) => {
       onPluginActivity(pluginId)?.catch(() => { /* geloggt in podStartTriggers */ });
+    },
+    // Visuals-Schalter des Mixer-Halters: an weckt den vis-Pod, aus beendet seine Sitzung.
+    onVisualsSwitch: () => {
+      if (visualsEnabled()) void onVisualsSwitchedOn().catch(() => { /* geloggt in podStartTriggers */ });
+      else void visPodBridge.stop().catch(() => { /* Pod-Sitzung läuft über ihr eigenes Zeitlimit aus */ });
     },
     // AUDIT-2026-12-02: Wartungszustand sperrt neue Socket-Verbindungen.
     maintenanceActive: () => killSwitchOn,

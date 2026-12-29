@@ -7,7 +7,8 @@ import { useVisualShow } from '../src/hooks/useVisualShow';
 import { VisDirection } from '../src/core/visual/visDirection';
 import { IDLE_AUDIO_FEATURES, type AudioFeatures } from '../src/core/visual/types';
 import { setPluginSettingsHolderCheck } from '../src/utils/pluginSettings';
-import { resetStorageForTests } from '../src/utils/storage';
+import { resetStorageForTests, storageSetJson } from '../src/utils/storage';
+import { VISUALS_SWITCH_KEY } from '../src/core/visual/visualsSwitch';
 import type { VisualLook } from '../src/core/visual/visAgent';
 
 const music: AudioFeatures = { ...IDLE_AUDIO_FEATURES, energy: 0.6, bass: 0.5, rms: 0.5, bpm: 120 };
@@ -17,6 +18,7 @@ let reply: () => Promise<Response>;
 beforeEach(() => {
   holder = true;
   resetStorageForTests();
+  storageSetJson(VISUALS_SWITCH_KEY, true);
   setPluginSettingsHolderCheck((id) => id === 'mixer' && holder);
   reply = async () => new Response(JSON.stringify({ ok: false, reason: 'MODEL_NOT_RUNNING' }));
   vi.stubGlobal('fetch', vi.fn(() => reply()));
@@ -95,6 +97,15 @@ describe('useVisualDirection', () => {
     await act(async () => { late(new Response(JSON.stringify({ ok: true, decision: { look: { energy: 'ruhig', presetId: 'gradient' }, note: '' } }))); await new Promise((r) => setTimeout(r, 0)); });
     s.run(8);
     expect(s.looks.at(-1)?.energy).toBe('hart');
+  });
+
+  it('Visuals-Schalter der Session aus: die Regie steht, auch bei offenem Fenster', () => {
+    const s = setup();
+    expect(s.run(2)).not.toBeNull();
+    storageSetJson(VISUALS_SWITCH_KEY, false);
+    s.run(1);
+    expect(s.run(1)).toBeNull();
+    expect(s.looks.at(-1)).toBeNull();
   });
 
   it('ohne Textwunsch fragt der Client nie ein Modell', () => {

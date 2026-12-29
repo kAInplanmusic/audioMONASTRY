@@ -497,6 +497,10 @@ export class AuthoritativeSession {
     return this.studioStore.delete(key);
   }
 
+  storeGet(key: string): string | null {
+    return this.studioStore.get(key)?.value ?? null;
+  }
+
   /** Alle Einträge (für das Vorladen beim Start). */
   storeAll(): Record<string, string> {
     return Object.fromEntries([...this.studioStore.entries()].map(([k, e]) => [k, e.value]));

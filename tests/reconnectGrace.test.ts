@@ -19,9 +19,11 @@ describe('Nachfrist für den Mixer-Halter', () => {
   let baseUrl: string;
   let runtime: ReturnType<typeof createSessionRuntime>;
   const clients: ClientSocket[] = [];
+  let switched = 0;
 
   beforeEach(async () => {
     delete process.env.REDIS_URL;
+    switched = 0;
     server = http.createServer();
     runtime = createSessionRuntime({ log: () => { /* silent */ } });
     hub = await createRealtimeHub(server, {
@@ -30,6 +32,7 @@ describe('Nachfrist für den Mixer-Halter', () => {
       resolveSessionMainOutUserId: () => runtime.session.lockOwner('mixer') ?? '',
       pluginLockTtlMs: 60_000,
       reconnectGraceMs: 400,
+      onVisualsSwitch: () => { switched += 1; },
       studioTokenMissing: false,
       studioAuthOpen: false,
       studioAccessToken: 'master-token-not-used-here-000000',
@@ -115,5 +118,59 @@ describe('Nachfrist für den Mixer-Halter', () => {
     expect(holder()).toBe('dj0000000001');
     await wait(500);
     expect(holder()).toBe('gast00000002');
+  });
+
+  it('hält eine KI-Delegation über denselben kurzen Abriss und widerruft sie nach der Frist', async () => {
+    const dj = await join('dj0000000001');
+    const guest = await join('gast00000002');
+    guest.emit('plugin-lock', { pluginId: 'effect' });
+    await wait(80);
+    const grant = await new Promise<{ ok: boolean }>((resolve) => guest.emit('plugin-delegation-request', { action: 'start', pluginId: 'effect' }, resolve));
+    expect(grant.ok).toBe(true);
+    cut(guest);
+    await wait(150);
+    expect(runtime.delegations.get('effect')?.delegatedBy).toBe('gast00000002');
+    const back = await join('gast00000002');
+    await wait(500);
+    expect(runtime.delegations.get('effect')?.delegatedBy).toBe('gast00000002');
+    cut(back);
+    await wait(700);
+    expect(runtime.delegations.get('effect')).toBeNull();
+    expect(dj.connected).toBe(true);
+  });
+
+  it('schaltet ein Plugin nur für seinen Halter, Aus und Freigeben direkt nacheinander zählt', async () => {
+    await join('dj0000000001');
+    const guest = await join('gast00000002');
+    const denied = new Promise<{ reason?: string }>((resolve) => guest.once('rbac-denied', resolve));
+    guest.emit('plugin-state', { pluginId: 'effect', state: 'PRO' });
+    expect((await denied).reason).toBe('not held');
+    expect(runtime.session.snapshot().modules.effect?.state ?? 'OFF').toBe('OFF');
+    guest.emit('plugin-lock', { pluginId: 'effect' });
+    await wait(80);
+    guest.emit('plugin-state', { pluginId: 'effect', state: 'PRO' });
+    await wait(80);
+    expect(runtime.session.snapshot().modules.effect?.state).toBe('PRO');
+    guest.emit('plugin-state', { pluginId: 'effect', state: 'OFF' });
+    guest.emit('plugin-unlock', { pluginId: 'effect' });
+    await wait(120);
+    expect(runtime.session.snapshot().modules.effect?.state).toBe('OFF');
+    expect(runtime.session.lockOwner('effect')).toBeNull();
+  });
+
+  it('nimmt den Visuals-Schalter nur vom Mixer-Halter an', async () => {
+    const dj = await join('dj0000000001');
+    const guest = await join('gast00000002');
+    const refused = new Promise<{ reason?: string }>((resolve) => guest.once('store-rejected', resolve));
+    guest.emit('store-set', { key: 'am.visuals.on', value: 'true' });
+    expect((await refused).reason).toBe('mixer-holder-only');
+    expect(runtime.session.storeGet('am.visuals.on')).toBeNull();
+    dj.emit('store-set', { key: 'am.visuals.on', value: 'true' });
+    await wait(80);
+    expect(runtime.session.storeGet('am.visuals.on')).toBe('true');
+    expect(switched).toBe(1);
+    guest.emit('store-remove', { key: 'am.visuals.on' });
+    await wait(80);
+    expect(runtime.session.storeGet('am.visuals.on')).toBe('true');
   });
 });

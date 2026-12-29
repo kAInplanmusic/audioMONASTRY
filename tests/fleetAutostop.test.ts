@@ -13,6 +13,7 @@
  * einziger Vast-Aufruf, Idempotenz, Checkpoint-Fehlerpfad (Retry, Alarm),
  * Dry-run, Schalter, Idle-Timer ohne Jobs, Abgleich über /ready.
  */
+import { setVisualsSource } from '../src/core/ai/aiGate';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -125,6 +126,7 @@ describe('FLEET-P1-012: Auto-Stop mit Snapshot (nur Signal, kein Vast-Aufruf)', 
     podsUp = true;
     mockPods();
     captureLogs();
+    setVisualsSource(() => true);
   });
   afterEach(() => {
     delete process.env.AI_GPU_PROVIDER;

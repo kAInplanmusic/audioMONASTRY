@@ -4,7 +4,6 @@ import {
   AiGateError,
   __resetAiGate,
   aiGateStatus,
-  aiOperatingModeForModuleState,
   assertRoleAllowed,
   blockMessage,
   defaultAiOperatingMode,
@@ -15,7 +14,7 @@ import {
   parseAiOperatingMode,
   roleBlockCode,
   setAiOperatingMode,
-  setAiOperatingModeForModuleState,
+  setVisualsSource,
   visualsEnabled,
 } from '../src/core/ai/aiGate';
 import { llmRouter } from '../src/core/ai/LlmRouter';
@@ -103,15 +102,17 @@ describe('AI-Betriebsmodus (aiGate)', () => {
     expect(getAiOperatingMode()).toBe('on-no-visuals');
   });
 
-  it('bildet den aiMONK-Modul-Zustand auf den Modus ab', () => {
-    expect(aiOperatingModeForModuleState('OFF')).toBe('off');
-    expect(aiOperatingModeForModuleState('AUTO_AI')).toBe('on-no-visuals');
-    expect(aiOperatingModeForModuleState('PRO')).toBe('on-with-visuals');
-
-    expect(setAiOperatingModeForModuleState('OFF')).toBe('off');
-    expect(getAiOperatingMode()).toBe('off');
-    expect(setAiOperatingModeForModuleState('PRO')).toBe('on-with-visuals');
-    expect(getAiOperatingMode()).toBe('on-with-visuals');
+  it('Visuals hängen am eigenen Schalter: auch bei „KI aus“ an, bei off gesperrt', () => {
+    let on = false;
+    setVisualsSource(() => on);
+    setAiOperatingMode('pseudo-gpu', { source: 'test' });
+    expect(visualsEnabled()).toBe(false);
+    on = true;
+    expect(visualsEnabled()).toBe(true);
+    setAiOperatingMode('on-no-visuals', { source: 'test' });
+    expect(VISUAL_ROLES.every((role) => isRoleAllowed(role))).toBe(true);
+    setAiOperatingMode('off', { source: 'test' });
+    expect(visualsEnabled()).toBe(false);
   });
 
   it('erlaubt Rollen je Modus (Matrix)', () => {
@@ -143,7 +144,7 @@ describe('AI-Betriebsmodus (aiGate)', () => {
     }
 
     setAiOperatingMode('off', { source: 'test' });
-    expect(() => assertRoleAllowed('brain', 'vast')).toThrow(/AI ist ausgeschaltet/);
+    expect(() => assertRoleAllowed('brain', 'vast')).toThrow(/AI ist abgeschaltet/);
     // Immer-Rollen laufen bei „AI an ohne Visuals“ ohne Fehler.
     setAiOperatingMode('on-no-visuals', { source: 'test' });
     expect(() => assertRoleAllowed('brain', 'vast')).not.toThrow();

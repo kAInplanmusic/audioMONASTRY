@@ -39,9 +39,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
   // ARCH-PLUGIN-005: controllerMONK ist kein Plugin mehr. MIDI/Controller
   // läuft als System-Layer (Settings → MIDI / Controllers); der Terminal-State
   // ist daher lokal und nicht mehr an einen Plugin-Slot/Lock gekoppelt.
-  const [state, setState] = useState<'OFF' | 'AUTO_AI' | 'PRO'>('AUTO_AI');
   const lockStatus = { active: false, lockedBy: null, timestamp: 0 };
-  const updateState = (s: 'OFF' | 'AUTO_AI' | 'PRO') => setState(s);
   const {
     midiAccess, inputs, outputs, detected, error: midiError, rescan, lastMessage,
     lastControlEvent: midiLastControlEvent,
@@ -175,12 +173,6 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
         {/* Digitakt-USB-Ansicht (uidigitakt.png) */}
         <img src="/midi&controllerui/uidigitakt.png" alt="Digitakt-USB-Ansicht" title="USB-Anschluss-Ansicht (Referenz Digitakt II)"
           className="h-16 rounded border border-neutral-800 hover:border-pink-500/60 transition-colors object-cover" />
-
-        <select value={state} onChange={(e) => updateState(e.target.value as any)} className="bg-black text-white text-xs p-1 rounded">
-            <option value="OFF">Aus</option>
-            <option value="AUTO_AI">KI-gesteuert</option>
-            <option value="PRO">An</option>
-        </select>
 
         <div className={`px-4 py-2 rounded border flex items-center gap-2 text-xs font-bold tracking-widest ${hardwareTotal > 0 ? 'bg-emerald-900/20 border-emerald-500/50 text-emerald-400' : 'bg-red-900/20 border-red-500/50 text-red-400'}`}>
           {hardwareTotal > 0 ? <Link2 className="w-4 h-4" /> : <Activity className="w-4 h-4" />}

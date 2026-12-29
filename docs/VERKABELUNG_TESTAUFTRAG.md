@@ -135,7 +135,7 @@ curl -s -X POST -H 'content-type: application/json' \
   http://127.0.0.1:18080/api/ai/complete
 ```
 Erwartet: Gesundheit 200; `fleet/status` mit `aiEnabled:true`; `/api/ai/complete` liefert `{"provider":"vast-local","text":"simulated llm/qwen38-27b-fp8",…}` und in `sim/C/requests.jsonl` steht eine Zeile `brain / llm / qwen38-27b-fp8`. **Referenzlauf 2026-11-19: genau so bestanden.**
-Weiter mit den übrigen KI-Routen (`/api/ai/generate`, `/api/ai/compose`, `/api/ai/describe`, `/api/ai/drop-audio`, `/api/ai/executor`, `/api/ai/jobs`, `/api/ai/agent/runs`, Stem-/Song-/Voice-Routen; Liste: `grep -o "app\.\(get\|post\)('/api/ai[^']*" -r server.ts server`). Für jede Route: Anfrage, HTTP-Status, ob und welche Zeile im Ersatz-Pod-Protokoll entsteht, Erwartung laut Code. Eine Route, die einen Pod erreichen müsste und es nicht tut, ist ein Befund.
+Weiter mit den übrigen KI-Routen (`/api/ai/generate`, `/api/ai/compose`, `/api/ai/describe`, `/api/ai/drop-audio`, `/api/ai/executor`, `/api/ai/jobs`, Stem-/Song-/Voice-Routen; Liste: `grep -o "app\.\(get\|post\)('/api/ai[^']*" -r server.ts server`). Für jede Route: Anfrage, HTTP-Status, ob und welche Zeile im Ersatz-Pod-Protokoll entsteht, Erwartung laut Code. Eine Route, die einen Pod erreichen müsste und es nicht tut, ist ein Befund.
 Zusätzlich prüfen: `POST /api/ai/fleet/wake` und `/sleep` (ohne Vast-Schlüssel muss Start/Stopp sauber mit Meldung scheitern, I11), `/api/ai/mcp/tools` (TODO P0: listet entfernte FLUX/Wan/LTX-Werkzeuge – bestätigen oder widerlegen).
 
 ### Phase D – Docker (Produktions-Image, ca. 20 min inkl. Build)

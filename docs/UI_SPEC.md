@@ -183,7 +183,9 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 | An | aktiv, manuell durch den Halter bedient | PRO |
 | KI-gesteuert | vorhandene pluginbezogene KI-Steuerung, vom Halter autorisiert | AUTO_AI |
 
-- Der Streifen bietet die drei Auswahlknöpfe **Aus / An / KI**. Der zusätzliche Modus-Knopf und Ctrl/Cmd+Ziffer durchlaufen Aus → An → KI → Aus.
+- Der Streifen bietet die drei Auswahlknöpfe **Aus / An / KI**. Der zusätzliche Modus-Knopf und Ctrl/Cmd+Ziffer durchlaufen Aus → An → KI → Aus. eqMONK und dspMONK haben nur Aus und An (Betreiber 2026-12-29).
+- Schalten, Starten und Stoppen kann nur der Halter; ein freies Plugin wird zuerst übernommen (Betreiber 2026-12-29).
+- KI an/aus für die ganze Session steht im Menü, Visuals an/aus im Kopf; beides schaltet nur der Mixer-Halter. „KI aus“ ist der lokale Ersatz.
 - Lock-Bestätigung ist kein vierter Betriebsmodus. Neue Aktivierung erfolgt erst nach serverseitiger Bestätigung; Ablehnung/Timeout lässt das Plugin unverändert.
 - Fremde Plugins bleiben gesperrt. Nur der mixerMONK-Halter (DJ) darf eine Übernahme anfragen; der Halter kann ablehnen, ohne Antwort übernimmt der DJ nach 5 s (Betreiber 2026-12-21). Keine Mindest-/Höchstzahl pro Nutzer.
 - Nur der Halter sieht die Bedienfläche. Er kann seine Ansicht zuklappen; KI-Steuerung bleibt bei autorisiertem Halter gemountet. Andere Browser starten keine zweite Steuerung.
