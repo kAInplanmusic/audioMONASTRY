@@ -42,7 +42,7 @@ Vorbereitung (einmalig): `git clone` des Repos, `git checkout main && git pull`,
 | --- | --- |
 | `scripts/sim/fake_pod.py` | Ersatz-Pod mit **demselben Vertrag** wie der echte Pod: HTTPS, `Authorization: Bearer AI_POD_TOKEN`, `/health`, `/ready`, `/models`, `POST /runsync`, `POST /run`, `GET /status/{id}`, `POST /cancel/{id}`. Kennt die Modelle seiner Rolle aus `deploy/gpu/pod-fleet.json`; ein Modell, das nicht auf der Rolle liegt, wird wie beim echten Pod mit Fehler abgelehnt. Protokolliert jeden Auftrag in `requests.jsonl` (Rolle, Task, Modell, Feldnamen der Eingabe – keine Inhalte). |
 | `scripts/sim/run_fake_fleet.sh [DIR]` | Startet die 8 Ersatz-Pods (brain, ears, voice, music, studio, audio-brain, song, vis) auf 18001–18008, erzeugt Zertifikate + `ca.pem` und schreibt die App-Umgebung `DIR/sim-runtime.env`. |
-| `scripts/sim/app-call-check.ts [OUT]` | Ruft über den **echten App-Code** (`VastProvider` + `podRouting`) jede GPU-Rolle (Teil A: `warmup`) und jedes Modell aus `MODEL_POD` mit der Rolle/Aufgabe auf, mit der die App es nutzt (Teil B, 23 Fälle). |
+| `scripts/sim/app-call-check.ts [OUT]` | Ruft über den **echten App-Code** (`VastProvider` + `podRouting`) jede GPU-Rolle (Teil A: `warmup`) und jedes Modell aus `MODEL_POD` mit der Rolle/Aufgabe auf, mit der die App es nutzt (Teil B, 24 Fälle). |
 | `scripts/sim/evaluate_wiring.py LOG` | Wertet `requests.jsonl` (+ `--app-calls`) gegen die Soll-Verdrahtung (`MODEL_POD` in `podRouting.ts`, `pod-fleet.json`) aus; `--md`/`--json` Bericht, Exit 0 = bestanden. |
 | `scripts/audit-wiring/*` | Statische Prüfungen (Routen, Events, KI-Aufgaben, Bedienelemente, Regler ohne Wirkung), siehe `../TODO.md` Abschnitt 6. |
 

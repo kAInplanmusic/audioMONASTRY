@@ -21,6 +21,13 @@ SIM_DIR="${SIM_DIR:-/tmp/audiomonastry-sim-local}"
 
 step() { echo; echo "=== $* ==="; }
 
+# Eine vorhandene .env kann echte Schlüssel enthalten: nur die selbst erzeugte ersetzen.
+ENV_MARK="# erzeugt von scripts/sim/test-fake-gpu-local.sh"
+if [[ -e .env ]] && ! grep -qxF "$ENV_MARK" .env; then
+  echo "FEHLER: .env ist schon vorhanden und stammt nicht von diesem Skript. Bitte erst wegsichern." >&2
+  exit 1
+fi
+
 # --- 1. Fake-Pods starten -----------------------------------------------------
 step "1/3 Fake-Pods starten (PseudoGPU-Backend)"
 
@@ -39,14 +46,8 @@ cat "$SIM_DIR/sim-runtime.env"
 # --- 2. App lokal starten ----------------------------------------------------
 step "2/3 App lokal starten"
 
-# Prüfen ob .env existiert oder erstellen
-if [[ ! -f .env ]]; then
-  echo "Erstelle .env aus sim-runtime.env..."
-  cp "$SIM_DIR/sim-runtime.env" .env
-else
-  echo "Aktualisiere .env mit Fake-Pod URLs..."
-  cp "$SIM_DIR/sim-runtime.env" .env
-fi
+echo "Schreibe .env mit Fake-Pod URLs..."
+{ echo "$ENV_MARK"; cat "$SIM_DIR/sim-runtime.env"; } > .env
 
 # AI-Modus auf off setzen (keine echten GPU-Jobs)
 echo "AI_MODE=off" >> .env
