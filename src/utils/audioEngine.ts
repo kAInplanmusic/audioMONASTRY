@@ -2080,6 +2080,18 @@ class AudioEngine {
     }
   }
 
+  /** Was der Titel eines Busses gerade tut: Deck-Stimme oder ▶ am Kanalzug, Stelle in Sekunden. */
+  public deskTitleState(track: TrackType): { playing: boolean; position: number; rate: number; deck?: 0 | 1 } {
+    const run = this.stripRuns.get(track);
+    const side = (['L', 'R'] as const).find((d) => this.deckBindings[d]?.track === track && this.deckPlayers[d].hasVoice());
+    if (side && (!run || this.deckPlayers[side].getState().playing)) {
+      const st = this.deckPlayers[side].getState();
+      return { playing: st.playing, position: this.deckPlayers[side].getPosition(), rate: st.rate, deck: side === 'L' ? 0 : 1 };
+    }
+    const position = run ? Math.max(0, (this.v2LiveSink.getAudioContext()?.currentTime ?? 0) - run.at) : 0;
+    return run && position < run.duration ? { playing: true, position, rate: 1 } : { playing: false, position: 0, rate: 1 };
+  }
+
   private titlesLoading = 0;
   /** Dekodierter Titel auf einem Bus (Analyse ohne zweites Laden). */
   public decodedTitle(track: TrackType): AudioBuffer | null {
@@ -3457,6 +3469,27 @@ class AudioEngine {
       this.setChannelGain(free, 0.8);
       this.v2LiveSink.playOneShot(free, id, data, RENDER_SAMPLE_RATE, SYNTH_PREVIEW_GAIN);
     });
+  }
+
+  /** Fertig gerechneter Ton als private Hörprobe (Drop-Vorschläge); wie `previewSample`, nur auf diesem Gerät. */
+  public previewPcm(left: Float32Array, right: Float32Array | null, sampleRate: number): boolean {
+    this.stopPreview();
+    const free = this.freePreviewTrack();
+    if (!free) return false;
+    this.previewTrack = free;
+    const run = ++this.previewSerial;
+    void this.connectV2LiveOutput().then((ok) => {
+      if (!ok || run !== this.previewSerial || this.previewTrack !== free) return;
+      this.setChannelGain(free, 0.8);
+      if (this.bridgeDecodedSamplesToV2(free, left, right, sampleRate)) this.v2LiveSink.triggerSampleAligned(free, { loop: false, alignTo: null });
+    });
+    return true;
+  }
+
+  /** Dekodierter Ton einer Adresse (gemeinsamer Zwischenspeicher, nur lesen). */
+  public async decodedMusic(url: string): Promise<AudioBuffer | null> {
+    const tone = await this.getMusicBuffer(url);
+    return (tone as unknown as { get?: () => AudioBuffer | undefined }).get?.() ?? null;
   }
 
   /** Liefert die aktuell auf einem Track geladene Sample-URL (null = frei). */
