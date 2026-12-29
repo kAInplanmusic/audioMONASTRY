@@ -98,7 +98,7 @@ export interface SessionRuntime {
   /** Sofortiger Snapshot inkl. Retention (best effort). */
   persistSnapshotNow(): void;
   /** Legacy-Sicht der Locks (Client-Format von `plugin-locks-sync`). */
-  legacyLockMap(): Record<string, { lockedBy: string; timestamp: number; ttl: number }>;
+  legacyLockMap(): Record<string, { lockedBy: string; timestamp: number; ttl: number; active: true }>;
   // -----------------------------------------------------------------------
   // P1-007: Locks ueber einen (optional geteilten) Speicher
   // -----------------------------------------------------------------------
@@ -278,7 +278,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
       const now = Date.now();
       return Object.fromEntries(session.snapshot(now).locks.map((l) => [
         l.objectId,
-        { lockedBy: l.ownerId, timestamp: now, ttl: Math.max(0, l.leaseUntil - now) },
+        { lockedBy: l.ownerId, timestamp: now, ttl: Math.max(0, l.leaseUntil - now), active: true as const },
       ]));
     },
     lockBackend: () => describeLockBackend(lockStore),

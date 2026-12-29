@@ -685,15 +685,15 @@ for (const { name, platform, undo, foreign } of [
     if (platform) await page.addInitScript((p) => Object.defineProperty(navigator, 'platform', { get: () => p }), platform);
     await openStudio(page);
     const notice = page.getByTestId('shortcut-notice');
-    const band = rackRow(page, 'eq').getByRole('slider', { name: 'EQ-Gain' }).first();
+    const band = rackRow(page, 'effect').getByRole('slider').first();
 
     // Nichts geändert: Hinweis statt stiller Taste.
     await page.keyboard.press(undo);
     await expect(notice).toContainText(/^(Nichts zum Rückgängigmachen|Rückgängig\/Wiederholen: )/);
     await expect(notice).toHaveCount(0, { timeout: 15_000 });
 
-    await modeButton(page, 'eqMONK').click();
-    await expect(rackRow(page, 'eq')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 15_000 });
+    await modeButton(page, 'effectMONK').click();
+    await expect(rackRow(page, 'effect')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 15_000 });
     const before = await band.getAttribute('aria-valuenow');
     await band.focus();
     await page.keyboard.press('ArrowUp');
@@ -706,7 +706,7 @@ for (const { name, platform, undo, foreign } of [
     await page.evaluate(() => {
       const el = Object.assign(document.createElement('div'), { id: 'e2e-edit', contentEditable: 'true' });
       el.innerHTML = '<b>Text</b>';
-      document.querySelector('#rack-eq')!.append(el);
+      document.querySelector('#rack-effect')!.append(el);
       el.focus();
     });
     await page.keyboard.press(undo);
@@ -716,12 +716,12 @@ for (const { name, platform, undo, foreign } of [
     await page.evaluate(() => document.getElementById('e2e-edit')!.remove());
 
     // KI-gesteuert: der Lock ist frei, die eigene Delegation gilt weiter.
-    await modeButton(page, 'eqMONK', 'KI-gesteuert').click();
-    await expect(rackRow(page, 'eq')).toHaveAttribute('data-plugin-mode', 'AI', { timeout: 15_000 });
-    await expect(rackRow(page, 'eq')).toHaveAttribute('data-plugin-owner', 'none');
+    await modeButton(page, 'effectMONK', 'KI-gesteuert').click();
+    await expect(rackRow(page, 'effect')).toHaveAttribute('data-plugin-mode', 'AI', { timeout: 15_000 });
+    await expect(rackRow(page, 'effect')).toHaveAttribute('data-plugin-owner', 'none');
     await page.keyboard.press(undo);
     await expect(band).toHaveAttribute('aria-valuenow', before as string);
-    await modeButton(page, 'eqMONK', 'Aus').click();
-    await expect(rackRow(page, 'eq')).toHaveAttribute('data-plugin-mode', 'OFF', { timeout: 15_000 });
+    await modeButton(page, 'effectMONK', 'Aus').click();
+    await expect(rackRow(page, 'effect')).toHaveAttribute('data-plugin-mode', 'OFF', { timeout: 15_000 });
   });
 }

@@ -1885,7 +1885,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
   const broadcastDelegations = () => {
     const room = editorsRoom('studio-session');
     io.to(room).emit('plugin-delegations', { records: sessionRuntime.delegations.all() });
-    io.to(room).emit('plugin-locks-sync', { locks: Object.fromEntries(Object.entries(sessionRuntime.legacyLockMap()).map(([id, lock]) => [id, { ...lock, active: true }])) });
+    io.to(room).emit('plugin-locks-sync', { locks: sessionRuntime.legacyLockMap() });
     const snapshot = sessionRuntime.session.snapshot();
     io.to(room).emit('session-state', { ...snapshot });
     sessionRuntime.persist();
