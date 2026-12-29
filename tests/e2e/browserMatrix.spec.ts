@@ -62,7 +62,7 @@ test('Internet Explorer bekommt einen Hinweis statt einer leeren Seite', async (
 test('Studio öffnet und der Ton läuft in Echtzeit', async ({ page, browserName }) => {
   await page.goto('/');
   await entryButton(page).click();
-  await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId('mixer-desk')).toBeVisible({ timeout: 30_000 });
   interface Engine {
     connectV2LiveOutput(): Promise<boolean>; setChannelGain(c: string, g: number): void;
     v2LiveSink: { getAudioContext(): AudioContext | null; node: AudioNode | null; playOneShot(c: string, id: string, d: () => Float32Array, rate: number, v: number): boolean };
@@ -76,24 +76,24 @@ test('Studio öffnet und der Ton läuft in Echtzeit', async ({ page, browserName
     engine.v2LiveSink.node!.connect(tap);
     engine.v2LiveSink.playOneShot('channel1', 'e2e-ton', () => new Float32Array(ctx.sampleRate * 12).map((_, i) => 0.4 * Math.sin(2 * Math.PI * 440 * i / ctx.sampleRate)), ctx.sampleRate, 1);
     const block = new Float32Array(tap.fftSize);
+    // Wer das Pult hält, hört nur offene Kanäle; das Pult schließt leere Kanäle beim Laden wieder.
     const read = async () => {
+      engine.setChannelGain('channel1', 1);
       await new Promise((r) => setTimeout(r, 50));
       tap.getFloatTimeDomainData(block);
       return block.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
     };
-    // Wer das Pult hält, hört nur offene Kanäle; das Pult schließt sie, sobald es fertig geladen ist.
     const t0 = performance.now();
-    for (let heard = 0; heard < 10 && performance.now() - t0 < 8000;) {
-      engine.setChannelGain('channel1', 1);
-      heard = await read() > 0.05 ? heard + 1 : 0;
-    }
+    for (let heard = 0; heard < 10 && performance.now() - t0 < 8000;) heard = await read() > 0.05 ? heard + 1 : 0;
     const clock = ctx.currentTime, wall = performance.now();
     let peak = 0, silent = 0, reads = 0;
+    const course: string[] = [`Vorlauf ${Math.round(wall - t0)} ms`];
     while (performance.now() - wall < 3000) {
       const p = await read();
       peak = Math.max(peak, p); reads++; if (p < 0.01) silent++;
+      course.push(p.toFixed(3));
     }
-    const result = { ratio: (ctx.currentTime - clock) / ((performance.now() - wall) / 1000), peak, silent, reads, rate: ctx.sampleRate };
+    const result = { ratio: (ctx.currentTime - clock) / ((performance.now() - wall) / 1000), peak, silent, reads, rate: ctx.sampleRate, state: ctx.state, course: course.join(' ') };
     return result;
   });
   test.info().annotations.push({ type: 'audio', description: `${browserName}: ${JSON.stringify(m)}` });
