@@ -7,7 +7,7 @@
  *  - Audio-Health (Context-State, Sample-Rate, Basis-Latenz)
  *
  * Der Monitor läuft ausschließlich auf dem Main-Thread und blockiert niemals
- * den Audio-Thread. Die Werte werden von Terminals (z. B. DSPTerminal) per
+ * den Audio-Thread. Die Werte werden von Terminals (z. B. PerformanceMonitorTerminal) per
  * `snapshot()` abgerufen und angezeigt.
  */
 export interface PerformanceSnapshot {

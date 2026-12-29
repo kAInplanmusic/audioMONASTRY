@@ -172,10 +172,10 @@ try {
     await pages[i].locator(`#rack-${plugin}[data-plugin-mode="ON"][data-plugin-owner="me"]`).waitFor({ timeout: 15000 });
   }
   const tracks = plugins.map(group => group.map(id => { const entry = BACKEND_MAIN_ADAPTERS[id]; if (entry.status !== 'available') throw new Error('Expected real source'); return entry.tapSource; }));
-  await Promise.all(pages.map((page, i) => page.waitForFunction(async tracks => {
+  await Promise.all(pages.map((page, i) => waitFor(() => page.evaluate(async tracks => {
     const modulePath = '/src/utils/audioEngine.ts'; const { audioEngine } = await import(modulePath);
     return audioEngine.v2LiveSink.isConnected && tracks.every((track: string) => audioEngine.canLoadTrack(track));
-  }, tracks[i], { timeout: 30000 })));
+  }, tracks[i]))));
   const inputs = await Promise.all(pages.map((page, i) => page.evaluate(async tracks => {
     const modulePath = '/src/utils/audioEngine.ts'; const { audioEngine } = await import(modulePath);
     const url = '/tests/fixtures/audio/golden-1s.wav';

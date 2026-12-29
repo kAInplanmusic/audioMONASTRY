@@ -14,11 +14,11 @@ const VoiceGenTerminal = lazy(() => import('../components/VoiceGenTerminal').the
 const SoundTerminal = lazy(() => import('../components/SoundTerminal').then(m => ({ default: m.SoundTerminal })));
 const SongMonkTerminal = lazy(() => import('../components/SongMonkTerminal').then(m => ({ default: m.SongMonkTerminal })));
 const DJ4ChMixer = lazy(() => import('../components/DJ4ChMixer').then(m => ({ default: m.DJ4ChMixer })));
-const FXEngineTerminal = lazy(() => import('../components/FXEngineTerminal').then(m => ({ default: m.FXEngineTerminal })));
+const EffectRack = lazy(() => import('../components/am/EffectRack').then(m => ({ default: m.EffectRack })));
 const DropTerminal = lazy(() => import('../components/DropTerminal').then(m => ({ default: m.DropTerminal })));
 const LibraryTerminal = lazy(() => import('../components/LibraryTerminal').then(m => ({ default: m.LibraryTerminal })));
 const EQPluginTerminal = lazy(() => import('../components/EQPluginTerminal').then(m => ({ default: m.EQPluginTerminal })));
-const DSPTerminal = lazy(() => import('../components/DSPTerminal').then(m => ({ default: m.DSPTerminal })));
+const DspRack = lazy(() => import('../components/am/DspRack').then(m => ({ default: m.DspRack })));
 const MasterRack = lazy(() => import('../components/master/MasterRack').then(m => ({ default: m.MasterRack })));
 const StemExtractorTerminal = lazy(() => import('../components/StemExtractorTerminal').then(m => ({ default: m.StemExtractorTerminal })));
 // spatialMONK: eine Komponente, ein Session-Format (Raumzustand `room` + Demo `demo`).
@@ -60,7 +60,7 @@ const COMPONENT_MAP: Record<string, any> = {
   mixer: DJ4ChMixer,
   drop: DropTerminal,
   song: SongMonkTerminal,
-  effect: FXEngineTerminal,
+  effect: EffectRack,
   syntisampler: SyntiSamplerTerminal,
   drumsampler: DrumMachineTerminal,
   instru: InstrumentsTerminal,
@@ -70,7 +70,7 @@ const COMPONENT_MAP: Record<string, any> = {
   stem: StemExtractorTerminal,
   spatial: SpatialRack,
   eq: EQPluginTerminal,
-  dsp: DSPTerminal,
+  dsp: DspRack,
   master: MasterRack,
   record: RecorderTerminal,
 };

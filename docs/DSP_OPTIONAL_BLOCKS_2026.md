@@ -64,9 +64,9 @@ Baustein und ohne die V2-Parität zu verändern, solange sie aus sind:
    `modRate`, `modDepth`, `reverbEnabled/-Mix/-DecayS/-Damping/-SizeScale`) und
    `optional-dsp`-Kommandos an den Audio-Pfad durch; `syntisamplerMONK`/`instruMONK`
    schalten die Quellen über `optional-voice`.
-5. **UI-Pfad.** `src/components/dsp/OptionalDspPanel.tsx` (vier Panels im
-   `DSPTerminal`) schreibt in den hörbaren Pfad und persistiert lokal; jeder
-   Panel-Kopf zeigt den zugeordneten MONK.
+5. **Keine Oberfläche.** Die vier Panels hingen an einem Terminal, das die App nicht
+   mehr zeichnet, und sind seit 2026-12-29 entfernt. Die Bausteine bleiben über
+   Adapter-Parameter und Kommandos (Punkt 4) erreichbar.
 
 **Belege:** `tests/optionalDspWiring.test.ts` (15 Tests) misst am **V2SinkEngine** —
 dieselbe Engine, die der `v2-sink-processor` im AudioWorklet hostet: Hall-Tail

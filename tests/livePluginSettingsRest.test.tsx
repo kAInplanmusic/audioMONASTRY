@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// H1–H4 Rest: syntisampler › MPC/Synth, instru, dsp (DSPTerminal), Piano-Roll
+// H1–H4 Rest: syntisampler › MPC/Synth, instru, Piano-Roll
 // und drumsampler-Spieloptionen folgen dem Session-Stand live (Undo/Redo,
 // Delegation, Halterwechsel) – UI und Engine, ohne Echo-Schreiben.
 import React from 'react';
@@ -37,7 +37,6 @@ vi.mock('../src/audio/wasm/WasmPluginHost', () => ({
 }));
 vi.mock('../src/components/Scratchpad', () => ({ Scratchpad: () => null, default: () => null }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
-vi.mock('../src/components/dsp/OptionalDspPanel', () => ({ OptionalDspPanel: () => null }));
 vi.mock('../src/core/instrument/InstrumentBackend', () => ({
   instrumentBackend: { load: m.instLoad, noteOn: () => {}, noteOff: () => {}, current: () => null, handleProgramChange: async () => {} },
 }));
@@ -63,7 +62,6 @@ import { emitPluginSettings } from '../src/utils/pluginSettingsEvents';
 import { McpTerminal } from '../src/components/McpTerminal';
 import { SynthesizerTerminal } from '../src/components/SynthesizerTerminal';
 import { InstrumentsTerminal } from '../src/components/InstrumentsTerminal';
-import { DSPTerminal } from '../src/components/DSPTerminal';
 import { DrumMachineTerminal } from '../src/components/DrumMachineTerminal';
 import { PluginSettingsStore } from '../src/core/session/pluginSettingsSync';
 import { SYNTHESIS_INSTRUMENTS } from '../src/core/instrument/catalog';
@@ -157,37 +155,6 @@ describe('instru live', () => {
     act(() => emitPluginSettings('instru', { instrumentId: inst.id, activeCategory: 'Alle', playView: 'pads' }));
     expect(m.instLoad).toHaveBeenLastCalledWith(inst.id);
     expect(m.instLoad).toHaveBeenCalledTimes(3);
-  });
-});
-
-describe('dsp (DSPTerminal) live', () => {
-  const dsp = (cutoff: number, oversampling: number, enabled: boolean) => ({
-    power: true,
-    autoParams: { cutoff, resonance: 0.4, modIndex: 5, gain: 0.8, lfoRate: 0, lfoDepth: 0 },
-    dynamics: { enabled, gateEnabled: false, dynEqEnabled: false, threshold: -18, ratio: 3, attack: 0.01, release: 0.12, makeup: 0,
-      gateThreshold: -60, gateRange: 40, dynEqFreq: 3000, dynEqQ: 4, dynEqThreshold: -24, dynEqRange: 12 },
-    engine: { oversampling, lookahead: 1.5, transient: 0.8, stereoLink: 1 },
-  });
-
-  it('sends only changed params to the engine (ramped), no echo', () => {
-    render(<DSPTerminal />);
-    m.write.mockClear(); m.engine.automateItSynthParam.mockClear();
-    act(() => emitPluginSettings('dsp', dsp(5000, 4, true)));
-    expect(m.engine.automateItSynthParam).toHaveBeenCalledTimes(1);
-    expect(m.engine.automateItSynthParam).toHaveBeenCalledWith('cutoff', 5000, 0.02);
-    expect(m.engine.setWorkletParam).toHaveBeenCalledWith('oversampling', 4);
-    expect(m.engine.setDynamicsParams).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
-    expect(m.write).not.toHaveBeenCalled();
-  });
-
-  it('undo result restores the engine state', () => {
-    render(<DSPTerminal />);
-    act(() => emitPluginSettings('dsp', dsp(5000, 4, true)));
-    act(() => emitPluginSettings('dsp', dsp(900, 2, false)));
-    act(() => emitPluginSettings('dsp', dsp(5000, 4, true)));
-    expect(m.engine.automateItSynthParam).toHaveBeenLastCalledWith('cutoff', 5000, 0.02);
-    expect(m.engine.setWorkletParam).toHaveBeenLastCalledWith('oversampling', 4);
-    expect(m.engine.setDynamicsParams).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
   });
 });
 

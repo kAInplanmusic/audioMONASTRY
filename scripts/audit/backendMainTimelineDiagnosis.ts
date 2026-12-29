@@ -107,7 +107,7 @@ try {
   }
   const tracks=plugins.map(id=>{const e=BACKEND_MAIN_ADAPTERS[id];if(e.status!=='available')throw Error('No source');return e.tapSource;});
   for(let i=0;i<pages.length;i++)await pages[i].locator(`#rack-${plugins[i]}`).getByRole('button',{name:new RegExp(`^${plugins[i]}MONK An$`,'i')}).click();
-  await Promise.all(pages.map((p,i)=>p.waitForFunction(async track=>{const path='/src/utils/audioEngine.ts';const {audioEngine}=await import(path);return audioEngine.canLoadTrack(track)&&audioEngine.v2LiveSink.isConnected;},tracks[i])));
+  await Promise.all(pages.map((p,i)=>waitFor(()=>p.evaluate(async track=>{const path='/src/utils/audioEngine.ts';const {audioEngine}=await import(path);return audioEngine.canLoadTrack(track)&&audioEngine.v2LiveSink.isConnected;},tracks[i]))));
   await Promise.all(pages.map((p,i)=>p.evaluate(async track=>{const path='/src/utils/audioEngine.ts';const {audioEngine}=await import(path);await audioEngine.loadTrackSample(track,'/tests/fixtures/audio/golden-1s.wav');return track;},tracks[i])));
   if(process.env.R11_BARRIER){const folder=process.env.R11_BARRIER;mkdirSync(folder,{recursive:true});writeFileSync(`${folder}/${port}`,'ready');await waitFor(async()=>[8251,8252,8253,8254].every(p=>existsSync(`${folder}/${p}`)),90000);}
   if(process.env.R11_PROFILE==='1')for(const page of pages){const session=await page.context().newCDPSession(page);await session.send('Profiler.enable');await session.send('Profiler.start');profiles.push(session);}

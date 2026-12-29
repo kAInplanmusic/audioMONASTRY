@@ -4,7 +4,7 @@ import type {V2LiveSink} from '../src/core/audio/backends/V2LiveSink';
 
 const fakeMonitor={
  connectHeadphones:vi.fn(),disconnectHeadphones:vi.fn(),dispose:vi.fn(),
- attachMeterBridge:vi.fn(),startVirtualOutput:vi.fn(),setHeadYaw:vi.fn(),setHeadphoneVolume:vi.fn(),setBinaural:vi.fn(),
+ attachMeterBridge:vi.fn(),startVirtualOutput:vi.fn(),setHeadYaw:vi.fn(),setHeadphoneVolume:vi.fn(),setMonitorRoom:vi.fn(),setBinaural:vi.fn(),
 };
 vi.mock('../src/audio/spatial/localBinauralMonitor',()=>({LocalBinauralMonitor:{create:vi.fn(async()=>fakeMonitor)}}));
 vi.mock('../src/audio/spatial/connectLocalV2SpatialPcm',()=>({connectLocalV2SpatialPcm:vi.fn(async()=>({}))}));

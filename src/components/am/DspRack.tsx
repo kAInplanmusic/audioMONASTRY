@@ -68,8 +68,7 @@ const DEFAULTS: DspState = {
   limCeiling: DEFAULT_LIMITER_CEILING_DB,
 };
 
-// H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen), damit
-// DSPTerminal (`dsp.terminal`) und DspRack sich nicht gegenseitig überschreiben.
+// H1–H4: eigener Abschnitt `dsp.rack` (alter flacher Stand wird übernommen).
 // Filter und Saturator zeigen den Main-Abschnitt; ohne ihn ist die Stufe aus.
 function restore(full: Record<string, unknown> | null = readPluginSettings('dsp')): DspState {
   const raw = dspRackSettings(full) as Partial<DspState> | null;
