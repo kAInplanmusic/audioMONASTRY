@@ -524,7 +524,10 @@ export class V2SinkEngine {
 
   /** Opt-in pre-stereo per-source spatial tap, independent of physical sink layout. */
   configureSpatialSourceBus(plan:ClubPlan|null):void{
+    const previous=this.spatialSourceBus;
     this.spatialSourceBus=plan?new V2PreStereoSpatialBus(plan):null;
+    // Andere Satellitenzahl im laufenden Betrieb: Quellen bleiben, wo sie sind.
+    if(previous)this.spatialSourceBus?.adoptSources(previous);
     this.spatialSourceFrame=null;
   }
   setSpatialTrackPosition(track:V2Channel,position:SpatialVec2):void{

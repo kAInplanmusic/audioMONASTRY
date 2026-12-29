@@ -28,7 +28,7 @@ export function SpatialExportPanel({ room, demo }: { room: SpatialRoomSetup; dem
   });
   const motion = () => run(async () => {
     const state = demo && isMovingDemo(demo.kind) ? demo : startDemo('circle', 'channel1', 0);
-    const seconds = Math.min(MOTION_TEST_MAX_S, state.periodSec * (state.endPhase ?? 1));
+    const seconds = Math.max(1, Math.min(MOTION_TEST_MAX_S, state.path?.duration ?? state.periodSec * (state.endPhase ?? 1)));
     await save('bewegung', [interleave24(renderMotionOffline(room, state, testNoise(Math.round(seconds * OFFLINE_SAMPLE_RATE))))],
       outputSpeakers(room), OFFLINE_SAMPLE_RATE);
   });

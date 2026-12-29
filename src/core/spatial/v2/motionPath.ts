@@ -18,16 +18,26 @@ export function normalizeMotionPath(value:unknown):MotionPath|null {
   }
   return {version:1,duration:v.duration,points};
 }
-export function positionAt(path:MotionPath,seconds:number,loop=false):{x:number;y:number}{
-  const points=path.points;
-  if(points.length===0)return {x:0,y:0};
+/** Schleifenende: so lange läuft die Quelle vom letzten zum ersten Punkt (kein Sprung). */
+const LOOP_CLOSE_S=0.05;
+/** Punkt der Aufnahme zur Zeit `seconds`; schreibt in `out`, keine Allokation (auch für den Audio-Thread). */
+export function pathPositionInto(path:MotionPath,seconds:number,loop:boolean,out:{x:number;y:number}):void{
+  const points=path.points,d=path.duration;
+  if(points.length===0){out.x=0;out.y=0;return;}
   if(!Number.isFinite(seconds))seconds=0;
-  const t=loop&&path.duration>0?((seconds%path.duration)+path.duration)%path.duration:Math.max(0,Math.min(seconds,path.duration));
-  if(t<=points[0].time)return {x:points[0].x,y:points[0].y};
+  const t=loop&&d>0?((seconds%d)+d)%d:Math.max(0,Math.min(seconds,d));
+  segmentInto(points,t,out);
+  if(!loop||d<=0)return;
+  const close=Math.min(LOOP_CLOSE_S,d/4),left=d-t;
+  if(left<close){
+    const f=1-left/close;
+    out.x+=(points[0].x-out.x)*f;out.y+=(points[0].y-out.y)*f;
+  }
+}
+function segmentInto(points:readonly MotionPoint[],t:number,out:{x:number;y:number}):void{
   let low=0,high=points.length-1;
   while(low<high){const mid=(low+high+1)>>1;if(points[mid].time<=t)low=mid;else high=mid-1;}
   const a=points[low],b=points[Math.min(low+1,points.length-1)];
-  if(a===b)return {x:a.x,y:a.y};
-  const fraction=(t-a.time)/(b.time-a.time);
-  return {x:a.x+(b.x-a.x)*fraction,y:a.y+(b.y-a.y)*fraction};
+  const f=a===b||t<=a.time?0:Math.min(1,(t-a.time)/(b.time-a.time));
+  out.x=a.x+(b.x-a.x)*f;out.y=a.y+(b.y-a.y)*f;
 }

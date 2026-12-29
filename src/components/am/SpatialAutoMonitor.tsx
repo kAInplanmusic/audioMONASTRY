@@ -64,7 +64,8 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
     const demo=new SpatialDemoFollower();
     const readDemo=()=>activeRef.current?readPluginSettings('spatial',{section:DEMO_SECTION}):null;
     const pushDemo=(sink:typeof audioEngine.v2LiveSink,ctx:AudioContext)=>demo.update(sink,readDemo(),
-      roomRef.current??DEFAULT_ROOM_SETUP,ctx.currentTime,localToServerMs(performance.now(),masterClock.getServerOffsetMs()));
+      roomRef.current??DEFAULT_ROOM_SETUP,ctx.currentTime,localToServerMs(performance.now(),masterClock.getServerOffsetMs()),
+      readPluginSettings<{recordedPaths?:unknown}>('spatial')?.recordedPaths);
     const pushPositions=(sink:typeof audioEngine.v2LiveSink)=>{
       const r=roomRef.current??DEFAULT_ROOM_SETUP;
       const hw=r.widthM/2,hd=r.depthM/2;
@@ -120,14 +121,20 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       if(starting||Date.now()<retryAfter)return;
       starting=true;
       const thisAttempt=++attempt;
-      if(!cancelled)setMode('starting');
       const revision=sink.getSpatialSinkRevision();
+      // Nur die Satellitenzahl ist neu: der laufende Monitor blendet kurz über, statt abzubauen.
+      const inPlace=controller.isActive&&currentContext===ctx&&currentRevision===revision&&wantedDevice===currentDevice;
+      if(!cancelled&&!inPlace)setMode('starting');
       try{
-        // Satellitenzahl geändert (oder erster Start): Transport/Ring sind kanalgebunden ⇒ Neuaufbau.
-        // Geräte-/Satellitenwechsel: vorherigen Aufbau (inkl. Audio-Element) restlos abbauen.
+        // Transport/Ring sind kanalgebunden. Geräte-/Kontextwechsel: vorherigen Aufbau
+        // (inkl. Audio-Element) restlos abbauen.
         detachOutputs();
-        if(controller.isActive)controller.stop();
-        const started=await controller.startPreferred(wanted.plan,wantedDevice);
+        let started:{fallbackError?:string}={};
+        if(inPlace)await controller.switchPlan(wanted.plan);
+        else{
+          if(controller.isActive)controller.stop();
+          started=await controller.startPreferred(wanted.plan,wantedDevice);
+        }
         if(cancelled||thisAttempt!==attempt||sink.getAudioContext()!==ctx||sink.getSpatialSinkRevision()!==revision){
           if(thisAttempt===attempt){controller.stop();setActiveHeadphoneOutput(null);}
           return;

@@ -183,7 +183,7 @@ export const RackRow = React.memo(function RackRow({
             e.dataTransfer.setData(MONK_DRAG_MIME, JSON.stringify({ type: 'module', id, name, state: mode } satisfies ScratchpadDragItem));
             e.dataTransfer.effectAllowed = 'copy';
           }}
-          aria-label={`${name} in den Zwischenspeicher ziehen`}
+          role="img" aria-label={`${name} in den Zwischenspeicher ziehen`}
           title={`${short}: in den Zwischenspeicher ziehen`}
           style={{ cursor: 'grab', display: 'inline-flex' }}
         >

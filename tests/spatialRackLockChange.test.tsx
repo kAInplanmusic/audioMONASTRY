@@ -148,4 +148,19 @@ describe('spatialMONK: Halterwechsel während REC und PLAY', () => {
     expect(button(/^PLAY/).disabled).toBe(true);
     expect(mocks.write).not.toHaveBeenCalled();
   });
+
+  it('PLAY läuft über den Session-Stand; einmal abgespielt geht die Quelle zurück an ihren Platz', () => {
+    openPaths();
+    fireEvent.click(button(/^LOOP ON$/));
+    mocks.write.mockClear();
+    fireEvent.click(button(/^PLAY/));
+    const demos = () => mocks.write.mock.calls.filter((c) => (c[2] as { section?: string } | undefined)?.section === 'demo').map((c) => c[1]);
+    expect(demos()).toEqual([expect.objectContaining({ kind: 'path', sourceId: 'channel1', endPhase: 1 })]);
+    expect(demos()[0]).not.toHaveProperty('path');
+    act(() => { vi.advanceTimersByTime(30_000); });
+    expect(pressed(/^STOP$/)).toBe('true');
+    act(() => { vi.advanceTimersByTime(31_000); });
+    expect(demos().at(-1)).toMatchObject({ kind: 'off' });
+    expect(pressed(/^PLAY/)).toBe('false');
+  });
 });

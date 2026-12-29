@@ -38,7 +38,8 @@
    klassischer Hardware). Komponenten nutzen `var(--monk-accent)` bzw.
    `rgba(var(--monk-accent-rgb), …)` – KEINE plugin-lokalen Hex-Werte.
    UI2-P1-003: Die 16 Plugin-Farben folgen docs/UI_SPEC.md:
-   hsl(i * 22.5 + 11, 72 %, 64 %), i = Kopfreihenfolge (mixer = 0). Damit sind
+   hsl(i * 22.5 + 11, 72 %, 64 %), i = Kopfreihenfolge (mixer = 0); stem 66 % und
+   spatial 65 % Helligkeit, damit dunkle Schrift darauf lesbar bleibt. Damit sind
    alle 16 verschieden und Kopf-Icon, Rack-Streifen und Entwurf stimmen überein.
    ========================================================================== */
 .monk-theme-mastergraph { --monk-accent: #22d3ee; --monk-accent-rgb: 34, 211, 238; --monk-glow-accent: rgba(34, 211, 238, 0.35); }
@@ -50,8 +51,8 @@
 .monk-theme-drop { --monk-accent: #e5ab61; --monk-accent-rgb: 229, 171, 97; --monk-glow-accent: rgba(229, 171, 97, 0.35); }
 .monk-theme-eq { --monk-accent: #bb61e5; --monk-accent-rgb: 187, 97, 229; --monk-glow-accent: rgba(187, 97, 229, 0.35); }
 .monk-theme-dsp { --monk-accent: #e561de; --monk-accent-rgb: 229, 97, 222; --monk-glow-accent: rgba(229, 97, 222, 0.35); }
-.monk-theme-stem { --monk-accent: #616ae5; --monk-accent-rgb: 97, 106, 229; --monk-glow-accent: rgba(97, 106, 229, 0.35); }
-.monk-theme-spatial { --monk-accent: #8a61e5; --monk-accent-rgb: 138, 97, 229; --monk-glow-accent: rgba(138, 97, 229, 0.35); }
+.monk-theme-stem { --monk-accent: #6a72e7; --monk-accent-rgb: 106, 114, 231; --monk-glow-accent: rgba(106, 114, 231, 0.35); }
+.monk-theme-spatial { --monk-accent: #8d65e6; --monk-accent-rgb: 141, 101, 230; --monk-glow-accent: rgba(141, 101, 230, 0.35); }
 .monk-theme-ai { --monk-accent: #d946ef; --monk-accent-rgb: 217, 70, 239; --monk-glow-accent: rgba(217, 70, 239, 0.35); }
 /* ARCH-PLUGIN-001: 16-MONK-Zielthemes. Jede hier definierte Klasse entspricht
    genau einer von `getPluginThemeClass` (pluginTheme.ts) emittierten ID

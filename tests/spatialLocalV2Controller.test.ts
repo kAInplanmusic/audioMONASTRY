@@ -1,11 +1,12 @@
 import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {LocalV2SpatialMonitorController} from '../src/audio/spatial/localV2SpatialMonitorController';
+import {LocalBinauralMonitor} from '../src/audio/spatial/localBinauralMonitor';
 import {planClubSpeakers} from '../src/core/spatial/v2/clubPlanner';
 import type {V2LiveSink} from '../src/core/audio/backends/V2LiveSink';
 
 const fakeMonitor={
  connectHeadphones:vi.fn(),disconnectHeadphones:vi.fn(),dispose:vi.fn(),
- attachMeterBridge:vi.fn(),startVirtualOutput:vi.fn(),setHeadYaw:vi.fn(),setHeadphoneVolume:vi.fn(),setBinaural:vi.fn(),
+ attachMeterBridge:vi.fn(),startVirtualOutput:vi.fn(),setHeadYaw:vi.fn(),setHeadphoneVolume:vi.fn(),setMonitorRoom:vi.fn(),setBinaural:vi.fn(),
 };
 vi.mock('../src/audio/spatial/localBinauralMonitor',()=>({
  LocalBinauralMonitor:{create:vi.fn(async()=>fakeMonitor)}
@@ -50,5 +51,35 @@ describe('local V2 spatial headphone lifecycle',()=>{
   const controller=new LocalV2SpatialMonitorController(disconnected);
   await expect(controller.start(plan)).rejects.toThrow();
   expect(dryInsert).not.toHaveBeenCalled();
+ });
+ it('andere Satellitenzahl: neuer Monitor vor dem Abbau des alten, trockener Weg bleibt stumm',async()=>{
+  const ramp={value:1,setValueAtTime:vi.fn(),linearRampToValueAtTime:vi.fn()};
+  Object.assign(gainNode,{gain:ramp});
+  const controller=new LocalV2SpatialMonitorController(sink);
+  await controller.start(plan);
+  const order:string[]=[];
+  const next={...fakeMonitor,connectHeadphones:vi.fn(()=>order.push('neu an')),dispose:vi.fn()};
+  vi.mocked(LocalBinauralMonitor.create).mockImplementationOnce(async()=>{order.push('neu gebaut');return next as never;});
+  fakeMonitor.dispose.mockImplementationOnce(()=>{order.push('alt weg');});
+  dryInsert.mockClear();
+  await controller.switchPlan(planClubSpeakers({widthM:8,depthM:8,satellites:16}));
+  expect(order).toEqual(['neu gebaut','alt weg','neu an']);
+  expect(dryInsert).not.toHaveBeenCalled();
+  expect(controller.isActive).toBe(true);
+  controller.stop();
+  expect(next.dispose).toHaveBeenCalledTimes(1);
+ });
+ it('Stop während des Wechsels: nichts bleibt übrig, der trockene Weg kommt zurück',async()=>{
+  Object.assign(gainNode,{gain:{value:1,setValueAtTime:vi.fn(),linearRampToValueAtTime:vi.fn()}});
+  const controller=new LocalV2SpatialMonitorController(sink);
+  await controller.start(plan);
+  const next={...fakeMonitor,dispose:vi.fn()};
+  vi.mocked(LocalBinauralMonitor.create).mockImplementationOnce(async()=>next as never);
+  const pending=controller.switchPlan(planClubSpeakers({widthM:8,depthM:8,satellites:16}));
+  controller.stop();
+  await expect(pending).rejects.toThrow('superseded');
+  expect(next.dispose).toHaveBeenCalledTimes(1);
+  expect(controller.isActive).toBe(false);
+  expect(dryInsert).toHaveBeenLastCalledWith(null);
  });
 });

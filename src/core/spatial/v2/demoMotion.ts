@@ -1,4 +1,5 @@
 import type { SpatialVec2 } from './model';
+import { normalizeMotionPath, pathPositionInto, type MotionPath } from './motionPath';
 
 /**
  * spatialMONK · Demo-Steuerung (TODO 5.1) – reine Bewegungslogik.
@@ -22,7 +23,7 @@ export const DEMO_MAX_RADIUS = 0.95;
 
 export type DemoMotionKind =
   | 'off' | 'front' | 'rear' | 'left' | 'right'
-  | 'front-back' | 'left-right' | 'circle' | 'diagonal' | 'square' | 'figure-eight' | 'solo';
+  | 'front-back' | 'left-right' | 'circle' | 'diagonal' | 'square' | 'figure-eight' | 'solo' | 'path';
 
 export const DEMO_MOTION_OPTIONS: readonly { kind: DemoMotionKind; label: string }[] = [
   { kind: 'front', label: 'FRONT' }, { kind: 'rear', label: 'REAR' },
@@ -34,8 +35,8 @@ export const DEMO_MOTION_OPTIONS: readonly { kind: DemoMotionKind; label: string
   { kind: 'off', label: 'ALLES AUS' },
 ];
 
-const KINDS = new Set<DemoMotionKind>(DEMO_MOTION_OPTIONS.map((o) => o.kind));
-const MOVING = new Set<DemoMotionKind>(['front-back', 'left-right', 'circle', 'diagonal', 'square', 'figure-eight']);
+const KINDS = new Set<DemoMotionKind>([...DEMO_MOTION_OPTIONS.map((o) => o.kind), 'path']);
+const MOVING = new Set<DemoMotionKind>(['front-back', 'left-right', 'circle', 'diagonal', 'square', 'figure-eight', 'path']);
 const STATIC = new Set<DemoMotionKind>(['front', 'rear', 'left', 'right']);
 
 export interface DemoMotionState {
@@ -54,6 +55,11 @@ export interface DemoMotionState {
   mirror?: true;
   /** Einmaliger Ablauf: hält bei dieser Phase an (0,5 = Hinweg einer Linie, 1 = ein Umlauf). */
   endPhase?: 0.5 | 1;
+  /**
+   * Nur bei `path` (aufgezeichnete Bahn): in der Session steht sie einmal unter `recordedPaths`,
+   * hier nur beim Abspielen (`withRecordedPath`). Ohne sie bewegt sich nichts.
+   */
+  path?: MotionPath;
 }
 
 const DEMO_OFF: DemoMotionState = Object.freeze({
@@ -72,6 +78,7 @@ export function normalizeDemoMotion(raw: unknown): DemoMotionState {
   const sourceId = typeof v.sourceId === 'string' ? v.sourceId.slice(0, 64) : '';
   const solo = typeof v.soloSpeakerId === 'string' && v.soloSpeakerId ? v.soloSpeakerId.slice(0, 64) : null;
   if (kind === 'off' || !sourceId || (kind === 'solo' && !solo)) return { ...DEMO_OFF, sourceId };
+  const path = kind === 'path' ? normalizeMotionPath(v.path) : null;
   return {
     version: DEMO_MOTION_VERSION, kind, sourceId,
     periodSec: finite(v.periodSec) ? clamp(v.periodSec, DEMO_MIN_PERIOD_S, DEMO_MAX_PERIOD_S) : DEMO_OFF.periodSec,
@@ -80,7 +87,15 @@ export function normalizeDemoMotion(raw: unknown): DemoMotionState {
     soloSpeakerId: kind === 'solo' ? solo : null,
     ...(MOVING.has(kind) && v.mirror === true ? { mirror: true as const } : {}),
     ...(MOVING.has(kind) && (v.endPhase === 0.5 || v.endPhase === 1) ? { endPhase: v.endPhase } : {}),
+    ...(path ? { path } : {}),
   };
+}
+
+/** Demo-Stand der Session mit der Aufnahme seiner Quelle verbinden. */
+export function withRecordedPath(demo: DemoMotionState, recorded: unknown): DemoMotionState {
+  if (demo.kind !== 'path') return demo;
+  const path = normalizeMotionPath((recorded as Record<string, unknown> | null | undefined)?.[demo.sourceId]);
+  return path ? { ...demo, path } : demo;
 }
 
 export function isMovingDemo(kind: DemoMotionKind): boolean { return MOVING.has(kind); }
@@ -109,8 +124,15 @@ function demoPhase(state: DemoMotionState, seconds: number): number {
   return state.endPhase !== undefined && turns >= state.endPhase ? state.endPhase : turns % 1;
 }
 
-/** Bahnpunkt des Zustands zur Phase, mit Gegenrichtung. */
-function statePosition(state: DemoMotionState, room: DemoRoom, p: number, out: { x: number; y: number }): boolean {
+/** Bahnpunkt des Zustands zu den Sekunden seit Start, mit Gegenrichtung. */
+function statePosition(state: DemoMotionState, room: DemoRoom, seconds: number, out: { x: number; y: number }): boolean {
+  if (state.kind === 'path') {
+    if (!state.path) return false;
+    pathPositionInto(state.path, seconds, state.endPhase === undefined, out);
+    out.x *= room.widthM / 2; out.y *= room.depthM / 2;
+    return true;
+  }
+  const p = demoPhase(state, seconds);
   if (!demoPositionAtPhase(state.kind, room, state.radius, p, out)) return false;
   if (state.mirror) { if (state.kind === 'front-back') out.y = -out.y; else out.x = -out.x; }
   return true;
@@ -160,7 +182,7 @@ export function demoPositionAt(state: DemoMotionState, room: DemoRoom, seconds: 
   if (state.kind === 'off') return null;
   if (state.kind === 'solo') return soloTarget(state, room, speakers);
   const out = { x: 0, y: 0 };
-  return statePosition(state, room, demoPhase(state, seconds), out) ? out : null;
+  return statePosition(state, room, seconds, out) ? out : null;
 }
 
 /**
@@ -175,7 +197,7 @@ export function fillDemoMotionBlock(state: DemoMotionState, room: DemoRoom, star
   const tmp = scratch;
   const t0 = finite(startSec) && startSec > 0 ? startSec : 0;
   for (let i = 0; i < frames; i++) {
-    statePosition(state, room, demoPhase(state, t0 + i / sampleRate), tmp);
+    if (!statePosition(state, room, t0 + i / sampleRate, tmp)) return false;
     outX[i] = tmp.x; outY[i] = tmp.y;
   }
   return true;

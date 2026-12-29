@@ -115,6 +115,12 @@ export class V2PreStereoSpatialBus {
       elapsedFrames:Math.max(0,Math.round((Number.isFinite(elapsedSec)?elapsedSec:0)*sampleRate)),
       fadeIn:prev===null};
   }
+  /** Positionen und laufende Bahnen eines abgelösten Busses übernehmen (andere Satellitenzahl). */
+  adoptSources(previous:V2PreStereoSpatialBus):void{
+    for(const [track,position] of previous.positions)this.positions.set(track,position);
+    previous.demos.forEach((d,t)=>{this.demos[t]=d;});
+    this.srcGain.set(previous.srcGain);this.srcTarget.set(previous.srcTarget);
+  }
   hasDemoMotion(track:V2Channel):boolean{return this.demos[V2_CHANNELS.indexOf(track)]!=null;}
   setTrackPosition(track:V2Channel,position:SpatialVec2):void{
     if(!V2_CHANNELS.includes(track)||!Number.isFinite(position.x)||!Number.isFinite(position.y))

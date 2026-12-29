@@ -38,6 +38,12 @@ function hslToHex(h: number, s: number, l: number): string {
   return `#${f(0)}${f(8)}${f(4)}`;
 }
 
+/** Relative Leuchtdichte nach WCAG. */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map((c) => parseInt(hex.slice(c, c + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
 describe('UI2-P1-003 – 16 Kopf-Icons, einzigartig in Symbol und Farbe', () => {
   it('Manifest: 16 Plugins, 16 verschiedene Symbole', () => {
     const icons = manifest.ui_plugins.map((p) => p.icon);
@@ -51,16 +57,17 @@ describe('UI2-P1-003 – 16 Kopf-Icons, einzigartig in Symbol und Farbe', () => 
     expect(new Set(reg.map((p) => p.icon)).size).toBe(16);
   });
 
-  it('Modulfarben folgen hsl(i*22.5+11, 72 %, 64 %) und sind alle verschieden', () => {
+  it('Modulfarben folgen docs/UI_SPEC.md, sind alle verschieden und lesbar (Kontrast ≥ 4,5)', () => {
     const colors = HEAD_ORDER.map((id, i) => {
       const m = indexCss.match(new RegExp(`\\.monk-theme-${id}\\s*\\{[^}]*--monk-accent:\\s*(#[0-9a-f]{6})`));
       expect(m, id).not.toBeNull();
-      const expected = hslToHex((i * 22.5 + 11) % 360, 0.72, 0.64);
+      const expected = hslToHex((i * 22.5 + 11) % 360, 0.72, ({ stem: 0.66, spatial: 0.65 } as Record<string, number>)[id] ?? 0.64);
       // ±1 je Kanal für Rundungsunterschiede
       const got = m![1];
       for (let c = 1; c < 7; c += 2) {
         expect(Math.abs(parseInt(got.slice(c, c + 2), 16) - parseInt(expected.slice(c, c + 2), 16)), id).toBeLessThanOrEqual(1);
       }
+      expect((luminance(got) + 0.05) / (luminance('#06101c') + 0.05), id).toBeGreaterThanOrEqual(4.5);
       return got;
     });
     expect(new Set(colors).size).toBe(16);

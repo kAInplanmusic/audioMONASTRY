@@ -39,4 +39,13 @@ describe('Demo-Bewegung im 3D-Monitor jedes Nutzers', () => {
     f.update(sink(), startDemo('circle', 'channel1', 0), room, 0, 0);
     expect(f.fixedPosition('channel1', room)).toBeNull();
   });
+
+  it('aufgezeichnete Bahn kommt aus den Einstellungen der Session; neue Aufnahme wird neu gesendet', () => {
+    const f = new SpatialDemoFollower(), s = sink(), demo = startDemo('path', 'channel1', 0);
+    const path = (x: number) => ({ version: 1, duration: 2, points: [{ time: 0, x: 0, y: 0 }, { time: 2, x, y: 0 }] });
+    f.update(s, demo, room, 0, 0, { channel1: path(1) });
+    expect(s.setSpatialDemoMotion).toHaveBeenLastCalledWith('channel1', expect.objectContaining({ kind: 'path', path: path(1) }), expect.anything(), 0);
+    expect(f.update(s, demo, room, 1, 1000, { channel1: path(1) })).toBe(false);
+    expect(f.update(s, demo, room, 1, 1000, { channel1: path(-1) })).toBe(true);
+  });
 });

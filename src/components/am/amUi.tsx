@@ -45,6 +45,9 @@ const MOD_LIST: [string, string, string, string][] = [
   ['record', 'record', 'Bit-genaue Aufnahme des Mixes', 'Ableton Resampling'],
 ];
 
+/** Blau/Violett etwas heller: dunkle Schrift auf der Modulfarbe braucht Kontrast 4,5 (WCAG AA). */
+const LIGHTER: Readonly<Record<string, number>> = { stem: 66, spatial: 65 };
+
 export const AM_MODULES: readonly AmModule[] = MOD_LIST.map(([id, short, sub, vb], i) => ({
   id,
   short,
@@ -52,7 +55,7 @@ export const AM_MODULES: readonly AmModule[] = MOD_LIST.map(([id, short, sub, vb
   vb,
   no: String(i + 1).padStart(2, '0'),
   name: `${id}MONK`,
-  color: `hsl(${(i * 22.5 + 11) % 360} 72% 64%)`,
+  color: `hsl(${(i * 22.5 + 11) % 360} 72% ${LIGHTER[id] ?? 64}%)`,
 }));
 
 export const AM_MODULE: Readonly<Record<string, AmModule>> = Object.fromEntries(AM_MODULES.map((m) => [m.id, m]));

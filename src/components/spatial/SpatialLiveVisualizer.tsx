@@ -12,12 +12,17 @@ export interface VisualizerSource {id:string;name:string;positionM:SpatialVec2;m
 /** Fensterlage ist eine persönliche Vorliebe (`PERSONAL_KEYS`), nicht Teil der Session. */
 const WINDOW_KEY='audiomonastry_spatial_window';
 /** Auf den sichtbaren Bereich begrenzt: ein kleinerer Bildschirm darf das Fenster nicht verlieren. */
+function visible(p:{x:number;y:number}){
+  const at=(v:number,size:number)=>Math.max(0,Math.min(v,Math.max(0,size-80)));
+  return {x:at(p.x,window.innerWidth),y:at(p.y,window.innerHeight)};
+}
 function savedPosition(){
   const p=storageGetJson<{x?:unknown;y?:unknown}>(WINDOW_KEY);
-  const at=(v:unknown,fallback:number,size:number)=>
-    typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(v,Math.max(0,size-80))):fallback;
-  return {x:at(p?.x,20,window.innerWidth),y:at(p?.y,80,window.innerHeight)};
+  const at=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?v:fallback;
+  // Schmaler Bildschirm: das Fenster nutzt die ganze Breite und beginnt links.
+  return visible({x:window.innerWidth<480?0:at(p?.x,20),y:at(p?.y,80)});
 }
+const ARROWS:Record<string,[number,number]>={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]};
 
 /**
  * Render-only Fenster. Zeigt die KORRIGIERTEN Lautsprecherpositionen aus dem
@@ -53,22 +58,33 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
   useEffect(()=>{
     const move=(e:PointerEvent)=>{
       const d=drag.current;if(!d)return;
-      setPosition({x:Math.max(0,d.startX+e.clientX-d.x),y:Math.max(0,d.startY+e.clientY-d.y)});
+      setPosition(visible({x:d.startX+e.clientX-d.x,y:d.startY+e.clientY-d.y}));
     };
+    const fit=()=>setPosition(visible(positionRef.current));
     const up=()=>{
       if(drag.current)storageSetJson(WINDOW_KEY,positionRef.current);
       drag.current=null;
     };
     window.addEventListener('pointermove',move);
     window.addEventListener('pointerup',up);
-    return ()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};
+    window.addEventListener('resize',fit);
+    return ()=>{window.removeEventListener('resize',fit);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};
   },[]);
   const sx=(x:number)=>20+(x/room.widthM+0.5)*geometry.w;
   const sy=(y:number)=>20+(0.5-y/room.depthM)*geometry.h;
   const listener=layout.plan?.listenerM??{x:0,y:0};
-  return <aside role="dialog" aria-label="spatialMONK Live-Visualisierung" style={{
-    position:'fixed',left:position.x,top:position.y,zIndex:10000,width:Math.max(270,geometry.w+40),
-    resize:'both',overflow:'auto',minWidth:260,maxWidth:'95vw',maxHeight:'85vh',
+  const moveByKey=(e:React.KeyboardEvent)=>{
+    const step=ARROWS[e.key];
+    if(!step)return;
+    e.preventDefault();
+    const by=e.shiftKey?50:10;
+    setPosition(visible({x:positionRef.current.x+step[0]*by,y:positionRef.current.y+step[1]*by}));
+    storageSetJson(WINDOW_KEY,positionRef.current);
+  };
+  return <aside role="dialog" aria-label="spatialMONK Live-Visualisierung"
+    onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();onClose();}}} style={{
+    position:'fixed',left:position.x,top:position.y,zIndex:10000,width:Math.max(270,geometry.w+40),boxSizing:'border-box',
+    resize:'both',overflow:'auto',minWidth:260,maxWidth:'100vw',maxHeight:'85vh',
     border:'1px solid #64748b',borderRadius:10,background:'#101925',color:'#e2e8f0',
     boxShadow:'0 8px 30px #0009',padding:10
   }}>
@@ -78,10 +94,12 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
       drag.current={x:e.clientX,y:e.clientY,startX:position.x,startY:position.y};
     }}>
       <strong>spatialMONK · LIVE</strong>
-      <div>
-        <button type="button" aria-label={collapsed?'Aufklappen':'Einklappen'}
+      <div style={{display:'flex',gap:4}}>
+        <button type="button" className="am-tg" aria-label="Fenster mit den Pfeiltasten verschieben" title="Mit den Pfeiltasten verschieben"
+          onKeyDown={moveByKey}>✥</button>
+        <button type="button" className="am-tg" aria-expanded={!collapsed} aria-label={collapsed?'Aufklappen':'Einklappen'}
           onClick={()=>setCollapsed(x=>!x)}>{collapsed?'▢':'−'}</button>
-        <button type="button" aria-label="Visualisierung schließen" onClick={onClose}>×</button>
+        <button type="button" className="am-tg" aria-label="Visualisierung schließen" onClick={onClose}>×</button>
       </div>
     </div>
     {!collapsed&&<>

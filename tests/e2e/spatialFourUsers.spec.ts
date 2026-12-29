@@ -161,3 +161,59 @@ for (const rate of [48_000, 96_000]) {
     } finally { await context.close(); }
   });
 }
+
+test('Lebenszyklus: Neuladen, Abriss, Aus und Handygröße lassen keinen Rest zurück', async ({ browser }) => {
+  test.setTimeout(120_000);
+  await resetSession();
+  const [holderCtx, otherCtx] = await Promise.all([newStudioContext(browser), newStudioContext(browser)]);
+  try {
+    const holder = await holderCtx.newPage(), other = await otherCtx.newPage();
+    const errors = [collectErrors(holder), collectErrors(other)];
+    await openStudio(holder);
+    await openStudio(other);
+    await switchPluginOn(holder, 'spatial', 'spatialMONK');
+    const rack = rackRow(holder, 'spatial');
+    await rack.getByRole('button', { name: /im Raum aktiv$/ }).click();
+    await openRoomTab(holder);
+    await satellites(holder).selectOption('16');
+
+    // Effekt-Taste per Tastatur: Die Quelle bewegt sich auch beim anderen Nutzer durch die Lautsprecher.
+    await rack.getByRole('tab', { name: 'Demo' }).click();
+    const effect = rack.getByRole('button', { name: /^Effekt 1:/ });
+    await effect.focus();
+    await holder.keyboard.press('Enter');
+    await expect(effect).toHaveAttribute('aria-pressed', 'true');
+    await openAudio(other);
+    await expect(label(other)).toContainText('16', { timeout: 20_000 });
+    expect((await measure(other, 5)).seen).toBeGreaterThan(5);
+
+    // Neu laden und kurzer Leitungsabriss: Raum und Bahn kommen aus der Session zurück, der Ton läuft weiter.
+    await other.reload();
+    await entryButton(other).click();
+    await expect(other.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 25_000 });
+    await openAudio(other);
+    await expect(label(other)).toContainText('16', { timeout: 20_000 });
+    await otherCtx.setOffline(true);
+    const offline = await measure(other, 3);
+    await otherCtx.setOffline(false);
+    expect(offline.channels).toBe(16);
+    expectRealtime(offline);
+
+    // Handygröße: nichts ragt über den Rand.
+    await holder.setViewportSize({ width: 390, height: 844 });
+    for (const tab of ['Objekte', 'Raum', 'Pfade', 'Demo']) {
+      await rack.getByRole('tab', { name: tab }).click();
+      const wide = await rack.evaluate((el) => [...el.querySelectorAll('*')].filter((x) => {
+        const r = x.getBoundingClientRect(); return r.width > 0 && r.right > document.documentElement.clientWidth + 1;
+      }).length);
+      expect(wide, tab).toBe(0);
+    }
+
+    // Aus: beide hören wieder das normale Stereo.
+    await switchPluginOff(holder, 'spatial', 'spatialMONK');
+    await expect(label(other)).toContainText('Stereo 2.0', { timeout: 15_000 });
+    for (const e of errors) expect(e.pageErrors).toEqual([]);
+  } finally {
+    await Promise.all([holderCtx.close(), otherCtx.close()]);
+  }
+});

@@ -200,7 +200,7 @@ Alle neuen Rack-Module liegen in `src/components/am/` und werden in `renderRackC
 ## Farben
 
 - Hintergrund `#080c14` · Fläche `#101826` · Linie `#1e2a40` · Text `#d9e2f2` · gedämpft `#6f7f9d`
-- Modulfarbe: `hsl(i * 22.5 + 11, 72%, 64%)`, i = Position in der Kopfreihenfolge (mixer = 0).
+- Modulfarbe: `hsl(i * 22.5 + 11, 72%, 64%)`, i = Position in der Kopfreihenfolge (mixer = 0). stem 66 % und spatial 65 % Helligkeit (Kontrast ≥ 4,5 zu dunkler Schrift).
 - Nutzerfarben: `#4cc9f0`, `#ffb703`, `#e879f9`, `#a3e635`
 - Nummer und Farbe vergibt der Server je Platz; sie bleiben für die Session fest (`src/core/session/sessionSlots.ts`).
 - KI ohne Halter zeigt „KI für Nutzer n“ (wer sie freigegeben hat), nie „frei“. Bricht die KI ab, läuft das Plugin mit dem letzten Stand weiter und geht an den zurück, der es freigegeben hat; eine Meldung sagt das.

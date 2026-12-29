@@ -1015,6 +1015,13 @@ Stand 2026-12-29: Neben „🎧 3D“ lässt sich ein eigenes Kopfprofil als SOF
 
 Browser-Nachweis 2026-12-29 (`tests/e2e/spatialFourUsers.spec.ts`, echtes Chromium, Dev-Server): vier Nutzer gleichzeitig mit je 32 Kanälen, Kopfhörer-3D und Raum ohne fehlenden Block, Anzeigeverzug unter 40 ms; Lock, Übergabe und Wechsel 32 → 16 → 24 kommen bei allen an; 12/16/24/32 bei 48 und 96 kHz in Echtzeit. Der Monitor startet mit dem ersten Ton des jeweiligen Browsers. Demo-Bahnen laufen im Monitor jedes Nutzers (`spatialDemoFollower.ts`), nicht nur beim Halter. Stille Lautsprecher überspringt die Faltung.
 
+Bedienung und Lebenszyklus (2026-12-29):
+- **Eine Bahn für alle:** Demo-Bahnen, die vier Effekt-Tasten und aufgezeichnete Bahnen (PLAY) sind derselbe Session-Stand (`demoMotion.ts`; Aufnahme als Art `path`, die Punkte stehen einmal unter `recordedPaths`). Sie laufen sample-genau im Monitor jedes Nutzers und laufen weiter, wenn das Plugin den Halter wechselt. Nur der Halter startet und stoppt.
+- **Effekt-Tasten:** Text der Taste liegt im Plugin-Stand (`effectSlots.ts`), geprüft durch dieselbe Regel wie das Textfeld (`motionCommand.ts`, kein KI-Modell). Unverständliches wird nie gespeichert oder ausgeführt.
+- **Andere Satellitenzahl:** `switchPlan` baut den neuen Monitor, während der alte spielt, und blendet über (gemessen rund 20 ms leise). Quellen und Bahnen wandern mit; der trockene Stereo-Weg springt nicht mehr dazwischen.
+- **Echte Kanalzahl, Zuordnung und Status** stehen im Gerätefenster („GERÄT PRÜFEN“): Anschlüsse je Gerät frei bis 256, Subs eingeschlossen. `deviceMap` ordnet nur den virtuellen Ausgang. Die Live-Anzeige misst vor der Einmess-Korrektur des Geräts.
+- **Barrierefreiheit:** axe-core ohne Befund in allen vier Reitern bei 1280 und 390 px; Live-Fenster mit Pfeiltasten verschiebbar, Escape schließt; „Reduzierte Bewegung“ zeigt die Bahn in Schritten von 0,5 s, der Ton bleibt gleich.
+
 **Fix: Worklet-Modul-Laden pro AudioContext:**
 
 ```ts

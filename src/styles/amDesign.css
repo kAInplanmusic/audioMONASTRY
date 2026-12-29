@@ -6,7 +6,7 @@
 .am{
   color-scheme:dark;
   --bg:#050a14; --pn:#0a1222; --pn2:#070e1b; --pn3:#101c33; --ln:#16264a; --ln2:#24406f; --glow:rgba(70,130,255,.10);
-  --tx:#d5e2fb; --dm:#6d84ad; --dm2:#445a82;
+  --tx:#d5e2fb; --dm:#7188b1; --dm2:#445a82;
   --free:rgba(61,220,132,.32); --lock:rgba(170,22,34,.6);
   --ok:#3ddc84; --warn:#ffb703; --hot:#ff4d4d; --cue:#4cc9f0;
   --f-disp:"Chakra Petch","Segoe UI",system-ui,sans-serif;

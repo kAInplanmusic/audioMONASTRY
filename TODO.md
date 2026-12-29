@@ -156,21 +156,16 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatialMONK.
 
 ### 5.1 Meilenstein A – virtuell in der App (zuerst)
-- [ ] **[A] Echte Messung – Rest:** Seit 2026-12-15 misst `postRouterMeter.ts` das echte Post-Routing-PCM je Satellit im Monitor-Worklet (RMS/Peak, LED, Clip, getrennt, Underrun, Verzug) über einen vorbelegten Ring mit 25-Hz-Lesen; Anzeige im Visualizer. Seit 2026-12-15: Auto-Monitor, Bus, Meter und Visualisierung nutzen einen Plan aus dem Session-Raum; Mute/Solo je Satellit aus `room.muted`/`room.soloId` → Bus-Rampe (10 ms) und Meter-Status. Offen: Messpunkt liegt vor physischer Kalibrierung/Gerät; Wechsel der Satellitenzahl baut Monitor/Transport neu auf (kurze Lücke), nur gleiche Zahl wird per Nachricht getauscht; Mute/Solo wirken auf Bus und virtuellen Ausgang, noch kein Geräteausgang.
-- [ ] **[A] VirtualSpatialOutput – Rest:** Seit 2026-12-15 liefert die interne `VirtualSpatialOutput` (`virtualSpatialOutput.ts`, im Monitor-Worklet hinter dem Bus) volle 12/16/24/32-Frames plus Subs des Raumplans (Sub = 120-Hz-Tiefpass des Satellitenmittels, unkalibriert), mit Mute/Solo-Gate (10-ms-Rampe) und `deviceMap`-Routing; `postRouterMeter` misst diese Frames; Abgriff über vorbelegten SAB-Ring (64 Blöcke, Abholung 50 Hz), ohne SAB per Nachricht; UI: „virtuell, kein Hardwareausgang“. Offen: Gerätekanäle = Satellitenzahl, `deviceMap` > Satellitenzahl gilt als ungültig; Sub-Kanäle nicht per `deviceMap` zuordenbar; Satellitenzahl-Wechsel baut Monitor samt Ausgang neu auf (kurze Lücke); Xonar-U7-Parallelbetrieb ungeprüft.
-- [ ] **[A] Lebenszyklus:** Virtueller Ausgang: idempotentes Start/Stop, Neuaufbau bei Satellitenzahl-Wechsel und Aufräumen mit dem Monitor (`dispose`) seit 2026-12-15, 100 Zyklen im Worklet-Test ohne Wachstum. Offen: Prozessende, Neuladen, Absturz, Wiederverbindung, andere Sessions, Xonar U7 gleichzeitig aktiv, Standardausgabe unverändert.
-- [ ] **[A] P1:** Barrierefreiheit (Labels, Tastatur, reduzierte Bewegung, kleine Bildschirme), Aufräumen beim Schließen; vier frei belegbare Effekt-Buttons mit Prompt-Interpretation.
 - [ ] **[A] Geprüfter Gate-Lauf:** typecheck, Vitest, lint, Build, E2E in sauberer Umgebung; Stereo-/Mono-Parität und spatialBus-Lebenszyklus nach Resets; Hot Path aller Kanäle im echten V2OutputGraph.
 
 ### 5.2 Binaural-Monitor (Kopfhörer)
-- [ ] **[A] Quellenbewusster Spatial-Bus:** `V2SinkEngine` rendert einen Stereo-Monitor; für 32 Quellen braucht es einen eigenen Zweig vor der Summe mit der vom Nutzer gewählten Quellauswahl.
+- [ ] **[B] Mehr als 8 Quellen im Raum?** Der Raum-Bus bewegt die 8 Kanäle einzeln vor der Stereo-Summe, das sind alle Quellen, die es im Studio gibt. 32 getrennte Quellen bräuchten 32 Kanalzüge in der Engine. Entscheidung: 8 reichen (Vorschlag) oder Ausbau.
 - [ ] **[A] Kopfverfolgung – Rest:** Der Kopfhörer-Monitor nimmt eine Blickrichtung an (Yaw), aber noch kein Gerät liefert sie (Smartphone-Bridge, siehe Backlog).
-- [ ] **[A] Ausgabe an das echte Kopfhörergerät – Rest:** Seit 2026-12-15 Geräteauswahl in „Dein Monitor“ (enumerateDevices, Fähigkeitsprüfung setSinkId mit Hinweis, nur Arbeitsspeicher, `src/audio/spatial/headphoneDeviceSelection.ts`); 🎧 3D läuft per `startPreferred` auf dem eigenen Gerät, Main-Monitor bleibt auf seinem Gerät; abgestecktes/abgelehntes Gerät ⇒ Rückfall auf Standard mit Hinweis; 50× Umschalten ohne Wachstum (gemockt). DJ-Cue auf eigenes Gerät seit 2026-12-16 (siehe G7). Offen: Verhalten echter Browser ohne Nutzergeste (Autoplay) mit einem zweiten Ausgabegerät.
+- [ ] **[B] Eigenes Kopfhörergerät am echten Rechner prüfen:** Gerät in „Dein Monitor“ wählen, Seite neu laden, ohne Klick muss der Ton oder ein klarer Hinweis kommen. Alles andere ist getestet (`SSOT.md` spatialMONK).
 
 ### 5.3 Meilenstein B – nativer PipeWire-Bridge (nur auf ausdrückliche Wahl)
 - [ ] **[A] Virtuelles Testgerät „MONK Interface“ – Rest:** Seit 2026-12-28 wählbare Soundkarte in den Einstellungen, sobald das Programm auf dem Rechner läuft (`src/audio/spatial/monkInterface.ts`, Test `tests/spatialMonkInterface.test.ts`): 12/16/24/32 Satellitenkanäle an die virtuelle Soundkarte aus dem Repo virtual-spatialMONK, Rückmeldung in die Live-Anzeige. Offen: Bestätigung auf dem Linux-Mint-Rechner des Betreibers.
 - [ ] **[A] PipeWire-32-Kanal-Knoten:** Fähigkeiten abfragen, native SPA-Kanalpositionen aushandeln, Knoten nur auf Anforderung unter dem aktuellen Nutzer anlegen, eigene Node-ID, beim Schließen entfernen, verwaiste Knoten nach Absturz per Besitz-Token aufräumen, Standardgerät nie ohne Zustimmung ändern, kein root, nur lokal authentifizierte Bridge. Kein Pulse-AUX16–AUX31 (`scripts/spatial-virtual-32.sh` bricht bewusst sicher ab).
-- [ ] **[A] Status, echte PCM-Aktivität und Zuordnungsgültigkeit in der UI; tatsächliche Kanalzahl messen** (Browser-`AudioDestinationNode` kann abmischen).
 - [ ] **[B] Leistung am echten Gerät:** Im Browser belegt sind 12–32 Lautsprecher bei 48/96 kHz und vier Nutzer (`tests/e2e/spatialFourUsers.spec.ts`). Offen nur, was ein echtes Gerät braucht: Drift über Stunden und Geräteverlust.
 
 ### 5.4 Meilenstein C – Geräte (USB/LAN, Sponsor-Hardware)
@@ -180,7 +175,7 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 - [ ] **[B] Hardware-Freigabe** erst nach echtem 32-Kanal-Loopback, Takt-Drift, Mehrkanal-DAC-Routing, Polarität, akustischer Impulsantwort und Sicherheitstests.
 
 ### 5.5 Meilenstein D – Einmessen (Xonar U7)
-- [ ] **[A] U7 unabhängig halten** (Stereo/2.2), Linux-Capture/Playback und Vollduplex prüfen; keine Phantomspeisung annehmen.
+- [ ] **[A] U7 unabhängig halten** (Stereo/2.2, auch neben dem virtuellen Ausgang), Linux-Capture/Playback und Vollduplex prüfen; keine Phantomspeisung annehmen.
 - [ ] **[B] Einmessen im echten Raum prüfen:** Assistent steht seit 2026-12-29 (`SSOT.md` spatialMONK „Einmessen“), bisher nur im gerechneten Raum getestet. Einmal mit echtem Interface und Mikrofon messen, Korrektur A/B anhören, Ergebnis mit REW vergleichen.
 
 ### 5.6 spatialMONK-Architektur-Backlog (SP-*, aus dem früheren Architekturplan)

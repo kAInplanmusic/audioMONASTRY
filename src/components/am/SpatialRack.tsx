@@ -21,15 +21,16 @@ import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscr
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
 import type { TrackType } from '../../types';
 import { LegacyRoomNotice, SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom, pendingRoomConversion, saveSpatialRoom } from '../spatial/SpatialRoomEditor';
-import { normalizeMotionPath, positionAt, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
+import { normalizeMotionPath, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
 import {
   migrateRackObjects, planRoomLayout, setSourceFromNormalized, sourceNormalized, withRoomRevision, type SpatialRoomSetup,
 } from '../../core/spatial/v2/roomSetup';
 import {
   DEMO_MOTION_OPTIONS, DEMO_SECTION, DEMO_MAX_PERIOD_S, DEMO_MIN_PERIOD_S, demoPositionAt, isMovingDemo,
-  normalizeDemoMotion, startDemo, type DemoMotionKind, type DemoMotionState,
+  normalizeDemoMotion, startDemo, type DemoMotionKind, type DemoMotionState, withRecordedPath,
 } from '../../core/spatial/v2/demoMotion';
 import { motionCommandFromText, motionCommandPath, type MotionCommand } from '../../core/spatial/v2/motionCommand';
+import { effectSlotActive, normalizeEffectSlots } from '../../core/spatial/v2/effectSlots';
 import { localToServerMs } from '../../core/audio/live/sharedTransportClock';
 import { masterClock } from '../../core/clock/MonastryMasterClock';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
@@ -56,7 +57,12 @@ interface SpatialState {
   mode: 'ON_TOP' | 'SEPARATION';
   enabled: Record<string, boolean>;
   recordedPaths?: Record<string, MotionPath>;
+  /** Texte der vier Effekt-Tasten. */
+  effectSlots: string[];
 }
+
+/** „Reduzierte Bewegung“ im Betriebssystem: Anzeige zweimal je Sekunde statt fließend (Ton unverändert). */
+const displayStepMs = () => (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 500 : 0);
 
 const serverNowMs = () => localToServerMs(performance.now(), masterClock.getServerOffsetMs());
 
@@ -73,7 +79,7 @@ function parseState(raw: Record<string, unknown> | null, room: SpatialRoomSetup)
     state: {
       setup: typeof raw?.setup === 'string' ? raw.setup : '2.0',
       mode: raw?.mode === 'SEPARATION' ? 'SEPARATION' : 'ON_TOP',
-      enabled, recordedPaths,
+      enabled, recordedPaths, effectSlots: normalizeEffectSlots(raw?.effectSlots),
     },
   };
 }
@@ -101,7 +107,6 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const [activeTab, setActiveTab] = useState<'objects' | 'layout' | 'paths' | 'demo'>('objects');
   const recordingRef = useRef<{channel:TrackType;started:number;points:MotionPoint[]}|null>(null);
   const [recording,setRecording] = useState(false);
-  const [playRecorded,setPlayRecorded] = useState(false);
   const [loopRecorded,setLoopRecorded] = useState(true);
   const [holder,setHolder] = useState(()=>isPluginSettingsHolder('spatial'));
   const [livePositions, setLivePositions] = useState<Record<string, SpatialVec2>>({});
@@ -159,7 +164,6 @@ export const SpatialRack = React.memo(function SpatialRack() {
       if(isPluginSettingsHolder('spatial'))return;
       recordingRef.current=null;
       setRecording(false);
-      setPlayRecorded(false);
       const parsed=parseState((settings ?? null) as Record<string, unknown> | null, loadSpatialRoom());
       setRoom(parsed.room);
       // Ganzer Stand inkl. Raumformat und Modus: sonst schriebe der nächste Halter seine alten Werte zurück.
@@ -176,7 +180,6 @@ export const SpatialRack = React.memo(function SpatialRack() {
       const owns=isPluginSettingsHolder('spatial');
       setHolder(owns);
       if(!owns&&recordingRef.current){recordingRef.current=null;setRecording(false);}
-      if(!owns)setPlayRecorded(false);
     },250);
     return ()=>{unsubscribe();window.clearInterval(timer);};
   },[]);
@@ -196,49 +199,37 @@ export const SpatialRack = React.memo(function SpatialRack() {
     });
   }, [state]);
 
-  const activeSourceEnabled = state.enabled[activeChannel];
-  const activeRecordedPath = state.recordedPaths?.[activeChannel];
-
-  // Aufgezeichneten Pfad abspielen (nur Halter). Pfad ist normiert → Meter über den Raum.
-  useEffect(() => {
-    if (!playRecorded || !activeSourceEnabled || !holder || recording || !activeRecordedPath) return;
-    let frame: number | null = null;
-    const started = performance.now();
-    const path = activeRecordedPath;
-    const step = (now: number) => {
-      const r = roomRef.current;
-      const n = positionAt(path, (now - started) / 1000, loopRecorded);
-      const p = { x: n.x * r.widthM / 2, y: n.y * r.depthM / 2 };
-      applyToEngine(activeChannel, r, p);
-      setLivePositions({ [activeChannel]: p });
-      if (!loopRecorded && (now - started) / 1000 >= path.duration) { setPlayRecorded(false); return; }
-      frame = requestAnimationFrame(step);
-    };
-    frame = requestAnimationFrame(step);
-    return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      setLivePositions({});
-      const r = roomRef.current;
-      applyToEngine(activeChannel, r, enabledRef.current[activeChannel] ? r.sources[activeChannel] ?? null : null);
-    };
-  }, [playRecorded, loopRecorded, activeSourceEnabled, activeRecordedPath, activeChannel, holder, recording]);
+  // Eine aufgezeichnete Bahn läuft wie jede Demo über den Session-Stand: alle hören und sehen dieselbe.
+  const motion = useMemo(() => withRecordedPath(demo, state.recordedPaths), [demo, state.recordedPaths]);
+  const playRecorded = demo.kind === 'path' && demo.sourceId === activeChannel;
 
   // Demo-Bewegung: Position = f(Session-Demo, Raum, Serverzeit) – alle Nutzer sehen dieselbe Bahn,
   // nur der Halter schreibt in die Engine. Kein Sprung am Schleifenende (periodische Bahn).
   useEffect(() => {
-    if (demo.kind === 'off' || !demo.sourceId) { setLivePositions({}); return; }
-    const id = demo.sourceId as TrackType;
+    if (motion.kind === 'off' || !motion.sourceId) { setLivePositions({}); return; }
+    const id = motion.sourceId as TrackType;
     let frame: number | null = null;
     // Der hörbare Weg läuft sample-genau im 3D-Monitor jedes Nutzers (`SpatialDemoFollower`); hier nur Anzeige/Legacy.
+    const every = displayStepMs();
+    let shown = -Infinity;
     const step = () => {
       const r = roomRef.current;
-      const p = demoPositionAt(demo, r, (serverNowMs() - demo.startedAtMs) / 1000,
-        demo.kind === 'solo' ? planRoomLayout(r).speakers : []);
+      const seconds = (serverNowMs() - motion.startedAtMs) / 1000;
+      const p = demoPositionAt(motion, r, seconds,
+        motion.kind === 'solo' ? planRoomLayout(r).speakers : []);
       if (p) {
         if (isPluginSettingsHolder('spatial')) applyToEngine(id, r, p);
-        setLivePositions({ [id]: p });
+        const now = performance.now();
+        if (now - shown >= every) { shown = now; setLivePositions({ [id]: p }); }
       }
-      if (p && isMovingDemo(demo.kind)) frame = requestAnimationFrame(step);
+      // Einmaliges Abspielen einer Aufnahme: am Ende geht die Quelle zurück an ihren Platz.
+      if (motion.path && motion.endPhase && seconds >= motion.path.duration && isPluginSettingsHolder('spatial')) {
+        const off = normalizeDemoMotion(null);
+        writePluginSettings('spatial', off, { section: DEMO_SECTION });
+        setDemo(off);
+        return;
+      }
+      if (p && isMovingDemo(motion.kind)) frame = requestAnimationFrame(step);
     };
     step();
     return () => {
@@ -248,7 +239,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
       if (isPluginSettingsHolder('spatial'))
         applyToEngine(id, r, enabledRef.current[id] ? r.sources[id] ?? null : null);
     };
-  }, [demo]);
+  }, [motion]);
 
   const moveSource = (ch: TrackType, nx: number, ny: number) => {
     if(!holder)return;
@@ -264,6 +255,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
   };
   const setEnabled = (ch: TrackType, on: boolean) => {
     if(!holder)return;
+    if (!on && demo.kind === 'path' && demo.sourceId === ch) runDemo('off');
     applyToEngine(ch, room, on ? room.sources[ch] ?? null : null);
     setState(prev => ({ ...prev, enabled: { ...prev.enabled, [ch]: on } }));
   };
@@ -272,19 +264,36 @@ export const SpatialRack = React.memo(function SpatialRack() {
     if (!holder) return;
     setMotionUndo(null);
     if (kind === 'off') { commitDemo(normalizeDemoMotion(null)); return; }
-    setPlayRecorded(false);
     commitDemo(startDemo(kind, activeChannel, serverNowMs(), {
       periodSec: demoPeriod, soloSpeakerId: kind === 'solo' ? (soloSpeaker || satellites[0]?.id || null) : null,
     }));
   };
 
+  const playPath = (on: boolean, loop: boolean) => {
+    if (!on) { runDemo('off'); return; }
+    setMotionUndo(null);
+    commitDemo(startDemo('path', activeChannel, serverNowMs(), loop ? {} : { endPhase: 1 }));
+  };
+
   /** Geprüften Textbefehl übernehmen; vorher bewegt sich nichts. */
   const applyMotionText = () => {
     if (!holder || !motionPreview?.ok) return;
-    setPlayRecorded(false);
     setMotionUndo(demo);
     commitDemo(startDemo(motionPreview.kind, activeChannel, serverNowMs(), motionPreview.options));
     setMotionPreview(null);
+  };
+
+  /** Effekt-Taste: startet den belegten Text auf der gewählten Quelle, nochmal drücken hält an. */
+  const pressEffectSlot = (text: string) => {
+    const command = motionCommandFromText(text);
+    if (!holder || recording || !command.ok) return;
+    if (effectSlotActive(text, demo, activeChannel)) { runDemo('off'); return; }
+    setMotionUndo(null);
+    commitDemo(startDemo(command.kind, activeChannel, serverNowMs(), command.options));
+  };
+  const assignEffectSlot = (index: number) => {
+    if (!holder || !motionPreview?.ok) return;
+    setState((p) => ({ ...p, effectSlots: normalizeEffectSlots(p.effectSlots.map((t, i) => (i === index ? motionText : t))) }));
   };
 
   const toggleRecording = () => {
@@ -298,7 +307,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
       const path=normalizeMotionPath({version:1,duration:Math.min(duration,3600),points:rec.points});
       if(path)setState(prev=>({...prev,recordedPaths:{...prev.recordedPaths,[rec.channel]:path}}));
     }else{
-      setPlayRecorded(false);
+      if(demo.kind==='path')runDemo('off');
       const o=sourceNormalized(room,activeChannel);
       recordingRef.current={channel:activeChannel,started:performance.now(),points:[{time:0,x:o.x,y:o.y}]};
       setRecording(true);
@@ -322,7 +331,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const chName = (id: string) => CHANNELS.find((c) => c.id === id)?.name ?? id;
   const obj = sourceNormalized(room, activeChannel);
   const objOn = state.enabled[activeChannel] === true;
-  const busy = recording || playRecorded || demo.kind !== 'off';
+  const busy = recording || demo.kind !== 'off';
 
   return (
     <div className="am-rackrow" data-testid="spatial-rack">
@@ -430,23 +439,33 @@ export const SpatialRack = React.memo(function SpatialRack() {
                   setRoom(next);
                   CHANNELS.forEach((c) => { if (state.enabled[c.id] && !livePositions[c.id]) applyToEngine(c.id, next, next.sources[c.id] ?? null); });
                 }}
-                livePositions={livePositions} demo={demo}
+                livePositions={livePositions} demo={motion}
                 sources={CHANNELS.map((c) => ({ id: c.id, name: c.name }))} />
             </div>
           )}
           {activeTab === 'paths' && (
             <div style={{ marginTop: 12 }}>
               <div className="am-row am-c" style={{gap:8,flexWrap:'wrap'}}>
-                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder||demo.kind!=='off'}>{recording?'STOP REC':'REC'}</button>
-                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!objOn||!state.recordedPaths?.[activeChannel]||recording||demo.kind!=='off'} onClick={()=>setPlayRecorded(p=>!p)}>{playRecorded?'STOP':'PLAY'}</button>
-                <button type="button" className="am-tg" aria-pressed={loopRecorded} onClick={()=>setLoopRecorded(p=>!p)} disabled={!holder}>LOOP {loopRecorded?'ON':'OFF'}</button>
+                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder||(demo.kind!=='off'&&!playRecorded)}>{recording?'STOP REC':'REC'}</button>
+                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!objOn||!state.recordedPaths?.[activeChannel]||recording||(demo.kind!=='off'&&!playRecorded)} onClick={()=>playPath(!playRecorded,loopRecorded)}>{playRecorded?'STOP':'PLAY'}</button>
+                <button type="button" className="am-tg" aria-pressed={loopRecorded} onClick={()=>{setLoopRecorded(!loopRecorded);if(playRecorded)playPath(true,!loopRecorded);}} disabled={!holder}>LOOP {loopRecorded?'ON':'OFF'}</button>
               </div>
-              <p className="am-hint">Aufnahme: XY-Punkte des gewählten Kanals (normiert, beim Abspielen auf den aktuellen Raum skaliert). Der Pfad wird mit den Plugin-Einstellungen gespeichert.</p>
+              <p className="am-hint">Aufnahme: XY-Punkte des gewählten Kanals (normiert, beim Abspielen auf den aktuellen Raum skaliert). Der Pfad wird mit den Plugin-Einstellungen gespeichert, beim Abspielen hören und sehen alle dieselbe Bahn.</p>
             </div>
           )}
           {activeTab === 'demo' && (
             <div style={{ marginTop: 12 }} data-testid="spatial-demo">
               <p className="am-hint">Bewegt <b>{chName(activeChannel)}</b> · Stand liegt in der Session (alle sehen dieselbe Bahn) · nur der Halter steuert.</p>
+              <div role="group" aria-label="Effekt-Tasten" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 6, marginBottom: 10 }}>
+                {state.effectSlots.map((text, i) => {
+                  const on = effectSlotActive(text, demo, activeChannel);
+                  return (
+                    <button key={i} type="button" className={`am-tg ${on ? 'am-on' : ''}`} aria-pressed={on} title={text}
+                      aria-label={`Effekt ${i + 1}: ${text}`} disabled={!holder || recording || !objOn} onClick={() => pressEffectSlot(text)}
+                      style={{ minHeight: 40, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{i + 1} · {text}</button>
+                  );
+                })}
+              </div>
               <div className="am-row am-c" style={{ gap: 6, flexWrap: 'wrap' }}>
                 {DEMO_MOTION_OPTIONS.map((o) => (
                   <button key={o.kind} type="button" className={`am-tg ${demo.kind === o.kind ? 'am-on' : ''}`}
@@ -477,6 +496,15 @@ export const SpatialRack = React.memo(function SpatialRack() {
                 <button type="button" className="am-tg" disabled={!holder || recording || !motionUndo}
                   onClick={() => { if (motionUndo) commitDemo(motionUndo); setMotionUndo(null); }}>RÜCKGÄNGIG</button>
               </form>
+              {motionPreview?.ok && (
+                <div className="am-row am-c" role="group" aria-label="Vorschau auf Effekt-Taste legen" style={{ gap: 6, marginTop: 6 }}>
+                  <span className="am-lbl">Auf Taste legen</span>
+                  {state.effectSlots.map((_, i) => (
+                    <button key={i} type="button" className="am-tg" aria-label={`Auf Effekt-Taste ${i + 1} legen`} disabled={!holder}
+                      onClick={() => assignEffectSlot(i)}>{i + 1}</button>
+                  ))}
+                </div>
+              )}
               {motionPreview && <p role="status" className="am-hint" data-testid="motion-preview">
                 {motionPreview.ok ? `Vorschau: ${motionPreview.summary}` : motionPreview.reason}
               </p>}

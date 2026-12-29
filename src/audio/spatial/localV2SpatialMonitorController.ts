@@ -9,6 +9,9 @@ import {resolveRoomOutputRouting} from '../../core/spatial/v2/outputAdapter';
 import type {PostRouterSnapshot} from '../../core/spatial/v2/postRouterMeter';
 import {virtualOutputRouting,type VirtualSpatialOutputConsumer} from '../../core/spatial/v2/virtualSpatialOutput';
 
+/** Blende beim Wechsel der Satellitenzahl. */
+const SWITCH_FADE_S=0.015;
+
 /** Local browser-only monitor coordinator. Each user/browser must create its own instance.
  * Does not authorize remote user streams, select a hardware device or replace the shared MAIN.
  */
@@ -19,6 +22,7 @@ export class LocalV2SpatialMonitorController {
   private generation=0;
   private active=false;
   private device:LocalHeadphoneDevice|null=null;
+  private fade:GainNode|null=null;
   private deviceId:string|null=null;
   private binaural={enabled:false,volume:0.8,yaw:0,room:0,head:null as SofaSource|null};
   readonly meter:SpatialMeterBridge;
@@ -54,14 +58,8 @@ export class LocalV2SpatialMonitorController {
       this.monitor=monitor;
       try{
         monitor.connectHeadphones(target);
-        monitor.attachMeterBridge(this.meter);
-        // Standardausgang: interne VirtualSpatialOutput (Satelliten + Subs des Raumplans).
-        monitor.startVirtualOutput(plan.subwoofers.length);
-        monitor.setHeadYaw(this.binaural.yaw);
-        monitor.setHeadphoneVolume(this.binaural.volume);
-        monitor.setMonitorRoom(this.binaural.room);
-        if(this.binaural.head)monitor.setHeadProfile(hrirSetFromSofa(this.binaural.head,ctx.sampleRate));
-        monitor.setBinaural(this.binaural.enabled);
+        this.applySettings(monitor,ctx);
+        this.attachOutputs(monitor,plan);
       }catch(e){
         this.stopInternal();
         throw e;
@@ -72,6 +70,65 @@ export class LocalV2SpatialMonitorController {
       if(generation===this.generation)this.sink.detachSpatialPcmTransport();
       throw e;
     }
+  }
+
+  private applySettings(monitor:LocalBinauralMonitor,ctx:AudioContext):void{
+    monitor.setHeadYaw(this.binaural.yaw);
+    monitor.setHeadphoneVolume(this.binaural.volume);
+    monitor.setMonitorRoom(this.binaural.room);
+    if(this.binaural.head)monitor.setHeadProfile(hrirSetFromSofa(this.binaural.head,ctx.sampleRate));
+    monitor.setBinaural(this.binaural.enabled);
+  }
+  private attachOutputs(monitor:LocalBinauralMonitor,plan:ClubPlan):void{
+    monitor.attachMeterBridge(this.meter);
+    // Standardausgang: interne VirtualSpatialOutput (Satelliten + Subs des Raumplans).
+    monitor.startVirtualOutput(plan.subwoofers.length);
+  }
+
+  /**
+   * Andere Satellitenzahl im laufenden Betrieb: der neue Monitor entsteht, während der alte noch
+   * spielt; getauscht wird in einer kurzen Blende (SWITCH_FADE_S). Der trockene Stereo-Weg bleibt
+   * dabei stumm, Gerät und Einstellungen bleiben. Scheitert der Wechsel, ruft der Aufrufer `stop()`.
+   */
+  async switchPlan(plan:ClubPlan):Promise<void>{
+    const old=this.monitor,ctx=this.context;
+    if(!this.active||!old||!ctx||this.sink.getAudioContext()!==ctx)throw new Error('Spatial monitor inactive');
+    const generation=++this.generation;
+    const check=()=>{
+      if(generation!==this.generation||this.sink.getAudioContext()!==ctx)throw new Error('Spatial monitor switch superseded');
+    };
+    const target=this.device?.destination??ctx.destination;
+    const next=await LocalBinauralMonitor.create(ctx,plan);
+    try{
+      check();
+      this.applySettings(next,ctx);
+      this.fadeThrough(old,target,1,0,0);
+      await new Promise<void>((resolve)=>{setTimeout(resolve,SWITCH_FADE_S*1000+10);});
+      check();
+      await connectLocalV2SpatialPcm(this.sink,next,plan,ctx.sampleRate);
+      check();
+      old.disconnectHeadphones();
+      old.dispose();
+      this.monitor=next;
+      this.attachOutputs(next,plan);
+      this.fadeThrough(next,target,0,1,0.005);
+    }catch(e){
+      if(this.monitor!==next)next.dispose();
+      if(generation===this.generation)this.stop();
+      throw e;
+    }
+  }
+  /** Monitor über einen eigenen Regler ans Ziel legen und linear blenden. */
+  private fadeThrough(monitor:LocalBinauralMonitor,target:AudioNode,from:number,to:number,delayS:number):void{
+    const ctx=target.context,fade=ctx.createGain();
+    const t=ctx.currentTime+delayS;
+    fade.gain.setValueAtTime(from,ctx.currentTime);
+    fade.gain.setValueAtTime(from,t);
+    fade.gain.linearRampToValueAtTime(to,t+SWITCH_FADE_S);
+    fade.connect(target);
+    monitor.connectHeadphones(fade);
+    try{this.fade?.disconnect();}catch{/* already disconnected */}
+    this.fade=fade;
   }
 
   /** Select a real output device without redirecting the shared AudioContext.
@@ -184,6 +241,8 @@ export class LocalV2SpatialMonitorController {
   private stopInternal():void{
     this.active=false;
     this.monitor?.disconnectHeadphones();
+    try{this.fade?.disconnect();}catch{/* already disconnected */}
+    this.fade=null;
     this.device?.dispose();
     this.device=null;
     this.deviceId=null;
