@@ -328,6 +328,19 @@ describe('dropMONK · DropEngine', () => {
     engine.stopAll();
   });
 
+  it('Pad-Länge staucht die Fahrt samt Verzögerung', async () => {
+    const { adapter, parameterWrites } = createAdapter();
+    setDropAudioAdapter(adapter);
+    const engine = new DropEngine();
+    engine.setPadParameters({ buildup_0: { pitch: 0, level: 1, length: 0.5 } });
+    const now = Date.now();
+    const delayed = { ...profile, parameterSequence: [{ ...profile.parameterSequence[0], delay: 200 }] };
+    await engine.triggerDrop(delayed, 'immediate', undefined, now, { category: 'buildup', padIndex: 0 });
+    engine.updateActiveDrops(now + 350);
+    expect(parameterWrites.at(-1)?.value).toBeCloseTo(0.5, 2);
+    engine.stopAll();
+  });
+
   it('berechnet die Quantisierungs-Verzögerung aus der realen BPM', () => {
     const engine = new DropEngine();
     expect(engine.calculateQuantizationDelay('instant')).toBe(0);

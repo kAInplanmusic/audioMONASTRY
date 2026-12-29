@@ -30,4 +30,12 @@ describe('BackendMainProcessorControls', () => {
     expect(input.value).toBe('0.25');
     expect(m.write).not.toHaveBeenCalled();
   });
+
+  it('mixer: nur Regler, die das Pult nicht überschreibt', () => {
+    render(<BackendMainProcessorControls pluginId="mixer" disabled={false} />);
+    expect(screen.getByLabelText('mixer Main Effect-Send')).toBeTruthy();
+    expect(screen.getByLabelText('mixer Main Spatial-Send')).toBeTruthy();
+    expect(screen.queryByLabelText('mixer Main Kanalpegel')).toBeNull();
+    expect(screen.queryByLabelText('mixer Main Panorama')).toBeNull();
+  });
 });

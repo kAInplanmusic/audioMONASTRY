@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import '../src/core/voice/pluginCommandRegistry';
 import { voiceControlService } from '../src/core/voice/VoiceControlService';
+import { readPluginSettings, setPluginSettingsHolderCheck } from '../src/utils/pluginSettings';
 
 // Audio-Engine im jsdom-Test mocken: Tone braucht einen echten AudioContext,
 // die Registry-Handler sollen aber ihre Erfolgspfade durchlaufen.
@@ -94,7 +95,13 @@ describe('MOA Event-Handler (jsdom)', () => {
     expect((await voiceControlService.execute('User1', 'Tempo 128')).handled).toBe(true);
     expect((await voiceControlService.execute('User1', 'Stop')).handled).toBe(true);
     expect((await voiceControlService.execute('User1', 'Play')).handled).toBe(true);
-    expect((await voiceControlService.execute('User1', 'Filter automatisieren')).handled).toBe(true);
+    // Effekt-Befehle schreiben in den Session-Stand: ohne Halter abgelehnt statt scheinbar erledigt.
+    expect((await voiceControlService.execute('User1', 'Filter automatisieren')).handled).toBe(false);
+    setPluginSettingsHolderCheck((id) => id === 'effect');
+    try {
+      expect((await voiceControlService.execute('User1', 'Filter automatisieren')).handled).toBe(true);
+      expect(readPluginSettings('effect', { section: 'backendMain' })).toMatchObject({ depth: 0.8 });
+    } finally { setPluginSettingsHolderCheck(() => false); }
   });
 });
 

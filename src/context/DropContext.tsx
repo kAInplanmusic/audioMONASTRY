@@ -365,12 +365,11 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // drp.<cat>.N.pit/lvl/len: Pad-Parameter-State an die Engine synchronisieren
       dropEngine.setPadParameters(padParameters);
       // drp.q: UI-Quantisierung an den Drop-Modus übergeben
-      const dropMode = quantization === 'instant' ? 'quantized' : (quantized ? 'quantized' : 'immediate');
-      const dropQuant = quantization === 'instant' ? undefined : toQuantizationType(quantization);
+      // („Sofort“ wartete vorher auf das Raster des Profils, auch ohne 4-TAKT.)
       await dropEngine.triggerDrop(
         profile,
-        dropMode,
-        dropQuant,
+        quantized ? 'quantized' : 'immediate',
+        toQuantizationType(quantization),
         undefined,
         padParams
       );

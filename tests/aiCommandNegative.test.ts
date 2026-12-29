@@ -49,8 +49,8 @@ describe('unbekannte Werte werden gemeldet statt ersetzt', () => {
     nothingHappened();
   });
 
-  it('automate meldet ehrlich, dass es keinen hörbaren Weg gibt', async () => {
-    for (const id of ['eq', 'dsp', 'effect']) expect(await run(id, 'automate'), id).toMatchObject({ handled: false, error: expect.stringContaining('gibt es hier nicht') });
+  it('eq/dsp: automate gibt es nicht; die begrenzten Befehle werden genannt', async () => {
+    for (const id of ['eq', 'dsp']) expect(await run(id, 'automate'), id).toMatchObject({ handled: false, error: expect.stringContaining('gibt es hier nicht') });
     nothingHappened();
   });
 

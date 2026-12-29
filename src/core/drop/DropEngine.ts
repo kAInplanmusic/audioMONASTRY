@@ -180,6 +180,14 @@ export class DropEngine {
       }
     }
 
+    // Länge: streckt bzw. staucht alle Fahrten samt ihrer Verzögerung
+    if (params.length !== 1) {
+      for (let i = 0; i < modified.length; i += 1) {
+        const t = modified[i];
+        modified[i] = { ...t, duration: t.duration * params.length, delay: (t.delay ?? 0) * params.length };
+      }
+    }
+
     return modified;
   }
 

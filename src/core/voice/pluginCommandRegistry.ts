@@ -16,6 +16,8 @@ import { voiceControlService } from './VoiceControlService';
 import type { TrackType } from '../../types';
 import { controlBus } from '../events/ControlBus';
 import { isEqBandSet, toEqBandQs, toEqBandValues } from '../../../shared/eqBands';
+import type { DeskChannelControl } from '../input/shortcuts';
+import { SOURCE_CHANNEL } from '../../plugins/sourceChannels';
 
 /** Verbindliche Plugin-IDs (ARCH-PLUGIN-001: 16 MONKs + System-Module). */
 export const PLUGIN_COMMAND_IDS: readonly string[] = Object.freeze([
@@ -100,17 +102,27 @@ function registerDefaultVoiceCommands(): void {
   }, ['program', 'instrument', 'preset']);
 
   // --- effectMONK / dspMONK / eqMONK -------------------------------------------
-  voiceControlService.registerCommand('effect', 'automate', async () => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.automateEffect('depth', 0.8, 0.5); // zipper-frei
-  });
-  // Die alten Einzel-Worklets von effect/dsp/eq liegen in keinem Signalweg mehr; eine Rampe dorthin wäre ein stiller Leer-Erfolg.
+  // Nur der Session-Stand: Backend-Main, Monitor und Terminal lesen ihn. Die alten Einzel-Worklets von
+  // effect/dsp/eq liegen in keinem Signalweg mehr; eine Rampe dorthin wäre ein stiller Leer-Erfolg.
+  const raiseEffectDepth = async () => {
+    const [settings, { emitPluginSettings }] = await Promise.all([
+      import('../../utils/pluginSettings'),
+      import('../../utils/pluginSettingsEvents'),
+    ]);
+    if (!settings.isPluginSettingsHolder('effect')) throw new Error('Plugin zuerst selbst übernehmen.');
+    const saved = settings.readPluginSettings<Record<string, unknown>>('effect', { section: 'backendMain' });
+    settings.writePluginSettings('effect', { ...saved, depth: 0.8 }, { section: 'backendMain' });
+    const next = settings.readPluginSettings('effect');
+    if (next) emitPluginSettings('effect', next, { local: true });
+  };
+  voiceControlService.registerCommand('effect', 'automate', raiseEffectDepth);
+  voiceControlService.registerPluginCommand('effect', 'automate', raiseEffectDepth, ['automat', 'filter', 'sweep']);
+  // dsp/eq haben eigene, begrenzte Befehle; ein fester Sprung würde sich im KI-Modus alle 90 s aufaddieren.
   const noSweep = (hint: string) => () => { throw new Error(`Automatische Fahrt gibt es hier nicht. Stattdessen: ${hint}.`); };
-  voiceControlService.registerPluginCommand('effect', 'automate', noSweep('Regler in effectMONK'), ['automat', 'filter', 'sweep']);
   voiceControlService.registerPluginCommand('dsp', 'automate', noSweep('stage_on, stage_set oder filter_set'), ['automat', 'filter', 'sweep']);
   voiceControlService.registerPluginCommand('eq', 'automate', noSweep('shift_gain(1-3, 2)'), ['automat', 'filter', 'sweep']);
 
-  voiceControlService.registerPluginCommand('eq', 'shift_gain', async ({ intent }) => {
+  const shiftEq = async (bands: string, deltaDb: number) => {
     const [{ audioEngine }, settings, eq] = await Promise.all([
       import('../../utils/audioEngine'),
       import('../../utils/pluginSettings'),
@@ -123,12 +135,13 @@ function registerDefaultVoiceCommands(): void {
     if (saved?.power === false) throw new Error('EQ zuerst aktivieren.');
     const old = saved?.gains;
     // Alter Stand mit 12 oder 36 Bändern: nach Frequenz übernehmen, nicht nach Bandnummer.
-    const gains = eq.shiftEqGains(isEqBandSet(old) ? toEqBandValues(old, 0) : old ?? [], String(intent.parameters.bands), Number(intent.parameters.deltaDb));
+    const gains = eq.shiftEqGains(isEqBandSet(old) ? toEqBandValues(old, 0) : old ?? [], bands, deltaDb);
     const qs = isEqBandSet(saved?.qs) ? toEqBandQs(saved.qs) : saved?.qs ?? [];
     audioEngine.updateToneShiftEQ({ bands: eq.eqPluginBands(gains, qs), preampDb: saved?.preampDb });
     settings.writePluginSettings('eq', { ...saved, gains });
     controlBus.emit(eq.EQ_GAINS_CHANGED_EVENT, gains);
-  });
+  };
+  voiceControlService.registerPluginCommand('eq', 'shift_gain', ({ intent }) => shiftEq(String(intent.parameters.bands), Number(intent.parameters.deltaDb)));
 
   // --- syntisamplerMONK: Synth-Note (ehem. synthesizerMONK) -------------------
   const playSynthNote = async (ctx: { intent: { parameters: Record<string, number | string> } }) => {
@@ -176,7 +189,7 @@ function registerDefaultVoiceCommands(): void {
   // --- soundMONK ---------------------------------------------------------------
   voiceControlService.registerPluginCommand('sound', 'trigger', async () => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.triggerEvent('channel8', 0.8);
+    audioEngine.triggerEvent(SOURCE_CHANNEL.sound, 0.8);
   }, ['trigger', 'sound', 'pad', 'spiele']);
 
   // --- songMONK ----------------------------------------------------------------
@@ -244,7 +257,7 @@ function registerDefaultVoiceCommands(): void {
   voiceControlService.registerPluginCommand('syntisampler', 'note', playSynthNote, ['note', 'ton', 'freq']);
   voiceControlService.registerPluginCommand('syntisampler', 'trigger', async () => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.triggerEvent('channel5', 0.8);
+    audioEngine.triggerEvent(SOURCE_CHANNEL.syntisampler, 0.8);
   }, ['trigger', 'pad', 'sample', 'spiele']);
   voiceControlService.registerPluginCommand('syntisampler', 'pattern_four', async () => {
     dispatchMcpPattern('four');
@@ -271,7 +284,7 @@ function registerDefaultVoiceCommands(): void {
   }, ['random', 'zufall', 'pattern']);
   voiceControlService.registerPluginCommand('drumsampler', 'trigger', async () => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    audioEngine.triggerEvent('channel2', 0.8);
+    audioEngine.triggerEvent(SOURCE_CHANNEL.drumsampler, 0.8);
   }, ['trigger', 'pad', 'sample', 'spiele']);
 
   // biblioMONK = libraryMONK.
@@ -390,24 +403,17 @@ function registerDefaultVoiceCommands(): void {
   }
 
   // --- mixerMONK: Kanal-Parameter (P3-2) ----------------------------------------
-  const CHANNEL_IDS = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'];
+  // Derselbe Weg wie ein MIDI-Regler: der Pult-Stand ist die Quelle (halter-geprüft in MixerDesk).
   voiceControlService.registerPluginCommand('mixer', 'channel', async (ctx) => {
-    const { audioEngine } = await import('../../utils/audioEngine');
+    const { DESK_CHANNEL_EVENT } = await import('../input/shortcuts');
+    const { channel, gain, pan } = ctx.intent.parameters;
     // Katalog und Werkzeuge liefern die Kanalnummer, ältere Aufrufer 'channel3'.
-    const channel = `channel${String(ctx.intent.parameters.channel ?? '').replace(/^channel/, '')}`;
-    if (!CHANNEL_IDS.includes(channel)) throw new Error('Kanal 1–8 angeben.');
-    if (typeof ctx.intent.parameters.gain !== 'number' && typeof ctx.intent.parameters.pan !== 'number') {
-      throw new Error('Kanal allein ändert nichts: Pegel oder Panorama fehlen.');
-    }
-    const { trackOfDeskChannel } = await import('../../utils/deskTrack');
-    const track = trackOfDeskChannel(CHANNEL_IDS.indexOf(channel) + 1);
-    if (!track) throw new Error('Der Kanal ist frei.');
-    if (typeof ctx.intent.parameters.gain === 'number') {
-      audioEngine.setChannelGain(track, Math.max(0, Math.min(1.5, Number(ctx.intent.parameters.gain))));
-    }
-    if (typeof ctx.intent.parameters.pan === 'number') {
-      audioEngine.setChannelPan(track, Math.max(-1, Math.min(1, Number(ctx.intent.parameters.pan))));
-    }
+    const n = /^(?:ch(?:annel)?)?([1-8])$/i.exec(String(channel ?? ''));
+    if (!n) throw new Error('Kanal 1–8 angeben.');
+    if (typeof gain !== 'number' && typeof pan !== 'number') throw new Error('Kanal allein ändert nichts: Pegel oder Panorama fehlen.');
+    const send = (patch: DeskChannelControl['patch']) => window.dispatchEvent(new CustomEvent<DeskChannelControl>(DESK_CHANNEL_EVENT, { detail: { index: Number(n[1]) - 1, patch } }));
+    if (typeof gain === 'number') send({ fader: Math.max(0, Math.min(1, gain)) });
+    if (typeof pan === 'number') send({ pan: Math.max(-1, Math.min(1, pan)) });
   }, ['kanal', 'channel', 'gain', 'pan', 'volume']);
 
   // --- UI-only Plugins (Status-Meldung, Folgeschritte verdrahten) ---------------

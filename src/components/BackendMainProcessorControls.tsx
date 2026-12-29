@@ -52,8 +52,7 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
     {(controls[pluginId] ?? []).map(args => field(...args, values, change))}
     {pluginId === 'mixer' && <>
       <select aria-label="mixer Main Quelle" value={selected} onChange={e => setSelected(e.target.value)}>{MAIN_SOURCE_IDS.map(id => <option key={id} value={id}>{id}MONK</option>)}</select>
-      {field('gain', 'Kanalpegel', 0, 2, 0.01, 1, channel, writeChannel)}
-      {field('pan', 'Panorama', -1, 1, 0.01, 0, channel, writeChannel)}
+      {/* Pegel und Panorama je Quelle macht das Pult; hier gesetzte Werte überschrieb es (`mainProcessorSnapshot`). */}
       {field('sendEffect', 'Effect-Send', 0, 1, 0.01, 0, channel, writeChannel)}
       {field('sendSpatial', 'Spatial-Send', 0, 1, 0.01, 0, channel, writeChannel)}
       <label className="text-xs">Stumm <input aria-label="mixer Main Stumm" type="checkbox" checked={channel.mute === true} onChange={e => writeChannel({ mute: e.target.checked })} /></label>
