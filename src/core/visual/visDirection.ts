@@ -28,6 +28,7 @@ export const PHRASE_BARS = 16;
 /** Ersatz-Taktlänge, solange kein Tempo bekannt ist. */
 const FALLBACK_BAR_S = 2;
 const SILENCE = 0.02;
+const SETTLE_MS = 2_000;
 
 const PHASE_SECTION: Readonly<Record<string, Section>> = { build: 'build', peak: 'drop', release: 'break', trance: 'unknown' };
 
@@ -86,6 +87,7 @@ export class VisDirection {
   source: LookSource = 'rules';
   /** Steigt bei jeder Look-Änderung (billiger Vergleich je Bild). */
   revision = 0;
+  /** Musiklage, laufend fortgeschrieben (für Anfragen an ein Modell). */
   readonly music: MusicState & { melody: number } = { bpm: 0, energy: 0, section: 'intro', sectionIndex: 0, melody: 0 };
   catalog: CatalogSummary;
 
@@ -94,6 +96,7 @@ export class VisDirection {
   private pending: Pending | null = null;
   private phaseId = '';
   private lastMs = -1;
+  private startedMs = 0;
   private lastBar = Number.NaN;
   private bars = 0;
   private decidedAtBar = -Infinity;
@@ -114,6 +117,7 @@ export class VisDirection {
     this.cutNow = false;
     const dtS = this.lastMs < 0 ? 0 : Math.min(0.5, Math.max(0, (nowMs - this.lastMs) / 1000));
     const first = this.lastMs < 0;
+    if (first) this.startedMs = nowMs;
     this.lastMs = nowMs;
     const m = this.music;
     const energy = Number.isFinite(f.energy) ? Math.min(1, Math.max(0, f.energy)) : 0;
@@ -130,8 +134,8 @@ export class VisDirection {
     const silent = m.energy < SILENCE;
     let sectionChanged = false;
     if (phaseId !== this.phaseId) {
-      // Der erste gemeldete Abschnitt ist kein Wechsel, sondern der Einstieg.
-      sectionChanged = this.phaseId !== '';
+      // In den ersten Sekunden findet die Phasenerkennung erst ihren Stand: das ist der Einstieg, kein Wechsel.
+      sectionChanged = nowMs - this.startedMs >= SETTLE_MS;
       this.phaseId = phaseId;
       if (sectionChanged) { m.section = PHASE_SECTION[phaseId] ?? 'unknown'; m.sectionIndex += 1; }
     }

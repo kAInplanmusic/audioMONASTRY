@@ -6,6 +6,7 @@
  * `POST /api/visual/pod/stop`          – Pod-Sitzung beenden
  * `POST /api/visual/pod/features`      – Feature-Set aus dem Main-Mix (30–60 Hz, ohne Stau)
  * `POST /api/visual/pod/control/:kind` – effects | look | phase | track (nur Trackdaten: Künstler, Titel, Tonart, Logo)
+ * `POST /api/visual/director`           – Modellvorschlag für die laufende Regie (`server/visDirector.ts`), nur auf ohnehin laufenden Rollen
  * `POST /api/visual/track-beats`       – Schläge/Takt-Einsen eines Bibliothekstitels von der Rolle `ears` (`server/trackBeats.ts`)
  *
  * Auth wie die übrigen Visual-Routen (Studio-Token per Header/Cookie). Der Pod-Token
@@ -16,6 +17,8 @@ import { hasVerifiedSession, requesterOf } from '../requestIdentity.ts';
 import express from 'express';
 import type { VisPodBridge } from '../visPodBridge.ts';
 import type { TrackBeatsResult } from '../trackBeats.ts';
+import type { DirectorAnswer } from '../visDirector.ts';
+import { cleanEffectList } from '../../src/core/visual/visDirection';
 import { PHASE_IDS } from '../../src/core/visual/visPhases';
 
 export interface VisPodRoutesDeps {
@@ -31,6 +34,8 @@ export interface VisPodRoutesDeps {
   saveControls?: (controls: VisPodControls, userId: string) => void;
   /** Schläge eines Titels; fehlt die Rolle, antwortet sie mit `ok:false` und der Client bleibt bei seinem Raster. */
   trackBeats?: (url: string) => Promise<TrackBeatsResult>;
+  /** Modellvorschlag der Regie; fehlt er, bleibt der Client bei seinen Regeln. */
+  direct?: (request: unknown) => Promise<DirectorAnswer>;
 }
 
 /** Nur Text und Logo-URL; alles andere wird verworfen. Der Pod prüft nochmals (`validate_track`). */
@@ -116,6 +121,12 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     res.json(deps.trackBeats ? await deps.trackBeats(url) : { ok: false, reason: 'EARS_NOT_AVAILABLE' });
   });
 
+  app.post('/api/visual/director', json, async (req, res) => {
+    if (!holder(req, res)) return;
+    const answer: DirectorAnswer = deps.direct ? await deps.direct(req.body) : { ok: false, reason: 'MODEL_NOT_RUNNING' };
+    res.status(!('reason' in answer) || answer.reason !== 'INVALID' ? 200 : 400).json(answer);
+  });
+
   app.post('/api/visual/pod/features', json, (req, res) => {
     if (!holder(req, res)) return;
     const outcome = bridge.pushFeatures(req.body);
@@ -128,11 +139,13 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     const kind = String(req.params.kind);
     const raw = (req.body ?? {}) as Record<string, unknown>;
     if (kind === 'phase' && !PHASE_IDS.includes(String(raw.phase))) return res.status(400).json({ ok: false, reason: 'VIS_PHASE_UNKNOWN' });
-    if (kind === 'effects' && raw.effects !== 'auto' && raw.effects !== 'off') return res.status(400).json({ ok: false, reason: 'VIS_EFFECTS_MODE' });
+    // Regie: feste Effektliste, nur bekannte IDs. Sie gilt für den Moment und wird nicht als Startvorgabe gespeichert.
+    const effectList = kind === 'effects' ? cleanEffectList(raw.effects) : null;
+    if (kind === 'effects' && !effectList && raw.effects !== 'auto' && raw.effects !== 'off') return res.status(400).json({ ok: false, reason: 'VIS_EFFECTS_MODE' });
     // Trackdaten: nur Text; der Pod bekommt eine bereinigte Fassung (leer = Track beendet).
-    const payload = kind === 'track' ? (sanitizeVisTrack(raw) ?? {}) : req.body;
+    const payload = kind === 'track' ? (sanitizeVisTrack(raw) ?? {}) : effectList ? { effects: effectList } : req.body;
     const result = await bridge.control(kind, payload);
-    if ((result.ok || (!result.ok && result.reason === 'VIS_POD_NOT_RUNNING')) && deps.saveControls) {
+    if ((result.ok || (!result.ok && result.reason === 'VIS_POD_NOT_RUNNING')) && deps.saveControls && (kind === 'effects' || kind === 'phase') && !effectList && raw.transient !== true) {
       const body = req.body as Record<string, unknown>;
       const next = { ...controls() };
       if (kind === 'effects' && (body.effects === 'auto' || body.effects === 'off')) next.effects = body.effects;

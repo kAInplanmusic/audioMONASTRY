@@ -44,6 +44,11 @@ import { onPluginActivity, onStudioPresence } from './src/core/ai/orchestrator/f
 import { activePodIds, adoptRunningPods, markPodActivity, noteStudioPresence, podAutoStopActive, podAutoStopSweepMs, podStandbyExpected, reconcileIdlePods, setPodWakeKillSwitch } from './src/core/ai/orchestrator/podStartTriggers';
 import { setFleetAutostopHooks } from './src/core/ai/orchestrator/fleetAutostop';
 import { createTrackBeats } from './server/trackBeats.ts';
+import { createVisDirector } from './server/visDirector.ts';
+import { createVisLlm } from './src/core/visual/visAgentLlm';
+import { isPseudoGpuFallback, isRoleAllowed, visualsEnabled } from './src/core/ai/aiGate';
+import { brainModelDefaults, llmRouter } from './src/core/ai/LlmRouter';
+import type { AiTask } from './src/core/ai/orchestrator/types';
 import { isPodInRotation, setPodHealthHooks, startPodHealthMonitor } from './src/core/ai/orchestrator/podHealthMonitor';
 import { forwardAlertTexts } from './server/alertForward';
 import { registerMediaRoutes } from './server/routes/mediaRoutes.ts';
@@ -939,6 +944,17 @@ registerVisPodRoutes(app, {
   trackBeats: createTrackBeats({
     available: () => activePodIds().includes('ears') && isPodInRotation('ears'),
     analyze: async (audioBase64) => (await aiOrchestrator.providers.run('audio.analyze', 'beat-this', { audioBase64 })).result,
+  }),
+  // Regie der Visuals: Modellvorschläge nur auf laufenden Rollen, über den vorhandenen Modellweg samt Kostenbuch.
+  direct: createVisDirector({
+    llm: createVisLlm({
+      runPod: async (task, model, payload, signal) => (await aiOrchestrator.providers.run(task as AiTask, model, payload, signal)).result,
+      complete: (req) => llmRouter.complete(req),
+      smallModel: brainModelDefaults().executor,
+    }),
+    visualsEnabled,
+    modelAllowed: () => isRoleAllowed('brain') && !isPseudoGpuFallback(),
+    running: (tier) => { const pod = tier === 'small' ? 'audio-brain' : 'brain'; return activePodIds().includes(pod) && isPodInRotation(pod); },
   }),
   mixerHolder: () => sessionRuntime.session.lockOwner('mixer'),
   loadControls: () => {
