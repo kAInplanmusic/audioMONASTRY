@@ -103,7 +103,7 @@ function runNode(band: EqBandParams, sr: number, x: Float32Array): Float32Array 
   return y;
 }
 
-/** Backend-Main: eqMONK-Band 0 (40 Hz, SSOT-Frequenz) auf Glocke/Q 18 umgestellt. */
+/** Backend-Main: eqMONK-Band 0 (SSOT-Frequenz) auf Glocke/Q 18 umgestellt. */
 function runBackend(band: EqBandParams, sr: number, x: Float32Array): Float32Array {
   const proc = withLimiterOff(new BackendMainProcessors(sr));
   const types = EQ_BANDS.map((b) => b.type); types[0] = band.type;
@@ -131,7 +131,7 @@ for (const sr of [48000, 96000]) {
     cases.push({ name: `${impl} ${sr / 1000} kHz highpass 20 Hz 48 dB/Okt.`, band: { type: 'highpass', freq: 20, q: 0.707, gainDb: 0, slope: 48 }, sr, impl });
     cases.push({ name: `${impl} ${sr / 1000} kHz lowshelf 20 Hz +12 dB`, band: { type: 'lowshelf', freq: 20, q: 1, gainDb: 12 }, sr, impl });
   }
-  for (const gainDbV of [12, -12]) cases.push({ name: `backend ${sr / 1000} kHz peaking 40 Hz Q18 ${gainDbV > 0 ? '+' : ''}${gainDbV} dB`, band: { type: 'peaking', freq: 40, q: 18, gainDb: gainDbV }, sr, impl: 'backend' });
+  for (const gainDbV of [12, -12]) cases.push({ name: `backend ${sr / 1000} kHz peaking ${EQ_BANDS[0].freq} Hz Q18 ${gainDbV > 0 ? '+' : ''}${gainDbV} dB`, band: { type: 'peaking', freq: EQ_BANDS[0].freq, q: 18, gainDb: gainDbV }, sr, impl: 'backend' });
 }
 
 const report: string[] = [];

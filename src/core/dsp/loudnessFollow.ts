@@ -6,7 +6,7 @@
  * höchstens ±12 dB, in dB gerampt mit 2 dB/s; Stille (< −70 LUFS) hält den Wert.
  *
  * - Backend-Main (`server/backendMainProcessors.ts`) misst und regelt; das ist die Wahrheit.
- *   Gemessen wird hinter dem 12-Band-EQ, aber VOR Master-Gain und Pult-Fader: sonst würde die
+ *   Gemessen wird hinter dem Haupt-EQ, aber VOR Master-Gain und Pult-Fader: sonst würde die
  *   Regelung jede Fahrt am Master-Fader wieder ausgleichen.
  * - Der Browser-Monitor misst nicht selbst (er hört nicht immer alle Quellen des Main), sondern
  *   fährt den vom Backend gemeldeten Wert mit derselben Rampe nach.
@@ -41,15 +41,15 @@ export function loudnessFollowTarget(follow: unknown, target: unknown): number {
 
 /**
  * masterMONK-Session-Settings → Parameter der Master-Stufe: der Abschnitt `backendMain` plus das
- * Lautheitsziel und `rack` (Input, Low Cut, Tilt, Attack, Release aus `masterMe`). Gleiche Auswertung in Backend-Main und Monitor.
+ * Lautheitsziel, die Mastering-Kette `suite` und `rack` (Input, Low Cut, Tilt, Attack, Release aus `masterMe`). Gleiche Auswertung in Backend-Main und Monitor.
  */
 export function masterMainParameters(settings: unknown): Record<string, unknown> {
   const all = rec(settings);
   const main = rec(all.backendMain), me = rec(all.masterMe);
   const loudnessTarget = loudnessFollowTarget(me.loudness_follow, me.target_loudness);
   const rack = masterRackParameters(me);
-  if (Number.isNaN(loudnessTarget) && !rack) return main;
-  return { ...main, ...(Number.isNaN(loudnessTarget) ? {} : { loudnessTarget }), ...(rack ? { rack } : {}) };
+  if (Number.isNaN(loudnessTarget) && !rack && !all.suite) return main;
+  return { ...main, ...(all.suite ? { suite: all.suite } : {}), ...(Number.isNaN(loudnessTarget) ? {} : { loudnessTarget }), ...(rack ? { rack } : {}) };
 }
 
 /** Ziel der Master-Stufe; NaN, wenn masterMONK aus/nicht gehalten ist oder nicht angleicht. */

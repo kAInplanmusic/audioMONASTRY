@@ -11,7 +11,7 @@ vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockSta
 vi.mock('../src/context/SampleContext', () => ({
   useSamples: () => m.samplesCtx,
 }));
-vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user' } }));
+vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user', subscribeDelegations: () => () => {}, getDelegations: (() => { const none = {}; return () => none; })() } }));
 vi.mock('../src/utils/pluginSettings', () => ({
   isPluginSettingsHolder: () => m.holder.value,
   readPluginSettings: () => null,
@@ -28,7 +28,7 @@ import { EQPluginTerminal } from '../src/components/EQPluginTerminal';
 afterEach(() => { cleanup(); vi.clearAllMocks(); m.holder.value = true; });
 
 const search = () => screen.getByLabelText('Bibliothek durchsuchen') as HTMLInputElement;
-const gains = (n: number) => Array.from({ length: 12 }, (_, i) => (i === 0 ? n : 0));
+const gains = (n: number) => Array.from({ length: 10 }, (_, i) => (i === 0 ? n : 0));
 
 describe('biblioMONK follows session settings live', () => {
   it('applies a foreign update after mount without writing it back', () => {
@@ -50,14 +50,14 @@ describe('biblioMONK follows session settings live', () => {
 });
 
 describe('eqMONK follows session settings live', () => {
-  it('applies a foreign update and pushes the 12 bands to the engine without echo', () => {
+  it('applies a foreign update and pushes the 10 bands to the engine without echo', () => {
     render(<EQPluginTerminal />);
     m.write.mockClear();
     m.updateEq.mockClear();
     act(() => emitPluginSettings('eq', { gains: gains(6), power: true, ab: { slot: 'A', other: null } }));
     expect(m.updateEq).toHaveBeenCalledTimes(1);
     const bands = m.updateEq.mock.calls[0][0].bands as { gain: number }[];
-    expect(bands).toHaveLength(12);
+    expect(bands).toHaveLength(10);
     expect(bands[0].gain).toBe(6);
     expect(m.write).not.toHaveBeenCalled();
   });

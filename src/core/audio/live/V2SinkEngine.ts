@@ -191,11 +191,11 @@ export interface V2SinkMessage {
   amount?: number;
   modIndex?: number;
   // AUDIO-P0-004: Master-Processing-Payloads
-  /** TODO 2.4 A2: `master-eq-bands` – 12 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). */
+  /** TODO 2.4 A2: `master-eq-bands` – 10 Haupt-EQ-Gains (dB, SSOT-Reihenfolge). */
   gains?: number[];
   /** TODO 2.4 B3: `master-eq-bands` – Vorpegel in dB (≤ 0). */
   preampDb?: number;
-  /** TODO 2.4 C2: `master-eq-bands` – Filtertyp je Band (12, SSOT-Reihenfolge). */
+  /** TODO 2.4 C2: `master-eq-bands` – Filtertyp je Band (10, SSOT-Reihenfolge). */
   types?: string[];
   /** TODO 2.4 C2: `master-eq-bands` – Steilheit je Band (12/24/36/48 dB/Okt.). */
   slopes?: number[];
@@ -749,7 +749,7 @@ export class V2SinkEngine {
   // AUDIO-P0-004: Master-Processing-Setter
   // -------------------------------------------------------------------------
 
-  /** TODO 2.4 A2: 12-Band-Haupt-EQ; ungültige Sätze werden verworfen (`false`). */
+  /** TODO 2.4 A2: Haupt-EQ (eqMONK); ungültige Sätze werden verworfen (`false`). */
   setMasterEqBands(gains: ArrayLike<number>, preampDb?: number, types?: ArrayLike<unknown> | null, slopes?: ArrayLike<unknown> | null, channels?: ArrayLike<unknown> | null, design?: unknown): boolean {
     return this.studio.setMasterEqBands(gains, preampDb, types, slopes, channels, design);
   }

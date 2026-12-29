@@ -4,6 +4,7 @@ import type { MainProcessorSnapshot } from './backendMainProcessors';
 import { masterMainParameters } from '../src/core/dsp/loudnessFollow';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
 import { deskChannelValues, deskMasterLevel } from '../src/core/mixer/deskChannel';
+import { toEqBandQs, toEqBandValues } from '../shared/eqBands';
 import { DESK_SOURCES, busOfSource, deskBuses, deskInputs, titleBus } from '../src/core/mixer/deskInputs';
 
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
@@ -74,11 +75,13 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     const saved = id === 'master' ? masterMainParameters(all) : all?.backendMain;
     let parameters: Record<string, unknown> = saved && typeof saved === 'object' && !Array.isArray(saved) ? saved as Record<string, unknown> : {};
     // TODO 2.4 C2 Rest: eqMONK ist der Haupt-EQ der PA. Seine Session-Settings (nur Halter
-    // bzw. gültige R5-Delegation schreiben, `setPluginSettings`) speisen den 12-Band-EQ
+    // bzw. gültige R5-Delegation schreiben, `setPluginSettings`) speisen den 10-Band-EQ
     // auf der fertigen Backend-Summe. masterMONK liefert keine EQ-Felder mehr.
     if (id === 'eq' && all) parameters = { ...parameters, main: {
-      bands: all.gains, qs: all.qs, preampDb: all.preampDb, safeStartDb: all.safeStartDb, types: all.types, slopes: all.slopes, channels: all.channels, power: all.power, design: all.design,
+      bands: toEqBandValues(all.gains, 0), qs: toEqBandQs(all.qs), preampDb: all.preampDb, safeStartDb: all.safeStartDb, types: all.types, slopes: all.slopes, channels: all.channels, power: all.power, design: all.design,
     } };
+    // Betreiber 2026-12-29: dspMONK-Kette (`suite`) auf der Hauptsumme.
+    if (id === 'dsp' && all?.suite) parameters = { ...parameters, suite: all.suite };
     if (id === 'mixer') {
       const desk = mixerDeskParameters(all?.desk);
       if (desk) {

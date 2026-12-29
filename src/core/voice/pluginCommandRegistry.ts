@@ -287,21 +287,23 @@ function registerDefaultVoiceCommands(): void {
 
   // masterMONK = masteringMONK.
   voiceControlService.registerPluginCommand('master', 'preset', async (ctx) => {
-    const [{ MASTERING_PRESETS }, settings, { emitPluginSettings }] = await Promise.all([
+    const [{ MASTERING_PRESETS }, { presetEq }, settings, { emitPluginSettings }] = await Promise.all([
       import('../../data/masteringPresets'),
+      import('../dsp/masterSuiteSettings'),
       import('../../utils/pluginSettings'),
       import('../../utils/pluginSettingsEvents'),
     ]);
     if (!settings.isPluginSettingsHolder('master')) throw new Error('Plugin zuerst selbst übernehmen.');
     const wanted = String(ctx.intent.parameters.preset ?? '').toLowerCase();
-    const entries = Object.entries(MASTERING_PRESETS) as [string, { master_me: Record<string, number>; tone_shift: unknown }][];
+    const entries = Object.entries(MASTERING_PRESETS) as [string, { master_me: Record<string, number>; eq: readonly number[] }][];
     const match = entries.find(([k]) => k.toLowerCase() === wanted) ?? entries[0];
     if (match) {
       const preset = match[1];
-      // Nur der Session-Stand: Rack, Main und Export lesen ihn; die Klangbänder gehören eqMONK.
+      // Nur der Session-Stand: Rack, Main und Export lesen ihn.
       const saved = settings.readPluginSettings('master');
       const follow = (saved?.masterMe as { loudness_follow?: unknown } | undefined)?.loudness_follow;
-      settings.writePluginSettings('master', { ...saved, activePreset: match[0], toneShift: preset.tone_shift,
+      settings.writePluginSettings('master', { ...saved, activePreset: match[0],
+          suite: { ...(saved?.suite as object | undefined), eq: presetEq(preset.eq) },
         masterMe: { ...preset.master_me, ...(follow !== undefined ? { loudness_follow: follow as number } : {}) } });
       const next = settings.readPluginSettings('master');
       if (next) emitPluginSettings('master', next, { local: true });

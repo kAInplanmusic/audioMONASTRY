@@ -89,8 +89,8 @@ export function readPluginSettings<T = PluginSettings>(pluginId: string, opts: P
   return store.read<T>(pluginId, opts.section) ?? (opts.legacyKey ? storageGetJson<T>(opts.legacyKey) : null);
 }
 
-/** Bereiche, die nicht dem Terminal gehören: ▶/■ je Plugin und die gemeinsame Uhr des Pults. */
-const SHARED_SECTIONS = ['transport', 'clock'] as const;
+/** Eigene Bereiche neben dem Terminal-Stand: ▶/■, Uhr des Pults, Mastering-Kette und Lautsprecher-Ausgang (dspMONK). */
+const SHARED_SECTIONS = ['transport', 'clock', 'suite', 'output'] as const;
 /** Terminals speichern ihren ganzen Stand ohne Bereich; fremde Bereiche bleiben dabei stehen. */
 function preserveSharedSections(next: object, previous: PluginSettings | null): object {
   let out = next;

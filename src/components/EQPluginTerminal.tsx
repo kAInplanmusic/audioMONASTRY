@@ -5,11 +5,12 @@ import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
+import { useMasterEqOverride } from '../hooks/useMasterEqOverride';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import {
   EQ_BAND_COUNT, EQ_BANDS, EQ_BAND_TYPES, EQ_CHANNEL_MODES, EQ_CUT_SLOPES, EQ_DEFAULT_SLOPE, eqTypeUsesGain, isEqBandType,
-  sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, toEqBandValues, type EqBandType, type EqChannelMode,
+  sanitizeEqPreampDb, sanitizeEqSafeStartDb, sanitizeEqSlope, isEqBandSet, toEqBandQs, toEqBandValues, type EqBandType, type EqChannelMode,
   EQ_DEFAULT_DESIGN,
 } from '../../shared/eqBands';
 import { eqForeignLoad, eqTerminalCurveDb, eqTerminalPreampSuggestion, sanitizeEqDesign, type EqDesign } from './eqTerminalCurve';
@@ -18,13 +19,13 @@ import { CompareWindow, EqLevelMatch, eqAbChannels, eqAbSlopes, eqAbTypes, eqSes
 /**
  * eqMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 13)
  * =========================================================================
- * 12-Band-Para-EQ in einer kompakten Zeile (SSOT shared/eqBands.ts, appweit
- * 12 Bänder; bis 2026-12-02 waren es hier 36):
+ * 10-Band-EQ direkt auf dem Main, sonst nichts (Betreiber 2026-12-29; SSOT
+ * shared/eqBands.ts). Ist der EQ von masterMONK an, ist dieser hier umgangen:
  * - links Preset · A/B-Vergleich · FLAT · Bypass
  * - Mitte farbige ECHTE Frequenzgang-Kurve (`shared/eqMath.ts`, dieselbe
  *   Rechnung wie Engine und Bounce-Adapter, inkl. Vorpegel) mit
  *   Bandpunkten über dem Analyzer (Fan-out-Tap am Ausgang), darunter die
- *   12 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
+ *   10 Mini-Fader (Ziehen/Mausrad/Pfeiltasten/Doppelklick = 0 dB)
  * - rechts Werte des gewählten Bands (Gain, Q, Typ/Steilheit – TODO 2.4 C2,
  *   nur der Halter wählt) und Vorpegel mit
  *   Empfehlung (`recommendPreamp`), „übernehmen“ nur für den Halter
@@ -40,19 +41,16 @@ const BANDS = EQ_BANDS.map(({ freq, q, type }) => {
 /** Standard-Güte je Band (SSOT). */
 const DEFAULT_QS = BANDS.map((b) => b.q);
 
-const PRESETS_12: Record<string, { label: string; gains: number[] }> = {
-  FLAT:    { label: 'Flat',      gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  'BASS+': { label: 'Bass+',     gains: [6, 5, 3, 1, 0, 0, 0, 0, 0, 0, 0, 0] },
-  SUB:     { label: 'Sub',       gains: [8, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
-  VOCAL:   { label: 'Vocal',     gains: [-2, -2, 0, 1, 2, 3, 2, 1, 0, 1, 2, 1] },
-  BRIGHT:  { label: 'Bright',    gains: [0, 0, 0, -1, -1, 0, 1, 2, 3, 4, 4, 3] },
-  WARM:    { label: 'Warm',      gains: [2, 2, 1, 0, -1, -1, 0, 0, 0, -1, -1, -1] },
-  LOUD:    { label: 'Loudness',  gains: [4, 3, 2, 1, 1, 1, 2, 3, 3, 2, 1, 1] },
-  SMART:   { label: 'AI-Smart',  gains: [1, 2, 2, 1, 0, -1, 0, 1, 2, 2, 1, 1] },
+const PRESETS: Record<string, { label: string; gains: number[] }> = {
+  FLAT:    { label: 'Flat',      gains: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  'BASS+': { label: 'Bass+',     gains: [5.5, 2, 3, 0.5, 0, 0, 0, 0, 0, 0] },
+  SUB:     { label: 'Sub',       gains: [7.5, 1, 1.5, 0, 0, 0, 0, 0, 0, 0] },
+  VOCAL:   { label: 'Vocal',     gains: [-2, -1, -0.5, 1, 2, 3, 1.5, 1.5, 0, 2.5] },
+  BRIGHT:  { label: 'Bright',    gains: [0, 0, 0, -1, -1, 0, 0.5, 1.5, 2, 6] },
+  WARM:    { label: 'Warm',      gains: [2, 1, 1, 0, -1, -1, 0, 0, 0, -2.5] },
+  LOUD:    { label: 'Loudness',  gains: [3.5, 1, 2, 1, 1, 1, 1.5, 3, 1.5, 4] },
+  SMART:   { label: 'AI-Smart',  gains: [1, 1, 1.5, 1, 0, -1, 0, 1, 1, 3.5] },
 };
-
-/** Presets sind direkt 12 Werte (eins je SSOT-Band). */
-const PRESETS: Record<string, { label: string; gains: number[] }> = PRESETS_12;
 
 const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
 const round01 = (v: number) => Math.round(v * 10) / 10;
@@ -172,13 +170,14 @@ function VFader({ value, onChange, disabled, selected, onSelect, label, hue }: {
 // ---------------------------------------------------------------------------
 
 type AbStore = EqAbStore;
-/** Gespeicherte Bandwerte auf 12 Bänder bringen (alte 36er-Stände werden abgebildet). */
+/** Gespeicherte Bandwerte auf die 10 Bänder bringen (alte 12er-/36er-Stände werden abgebildet). */
 const toGains = (v: unknown): number[] => toEqBandValues(v, 0);
-const toQs = (v: unknown): number[] => toEqBandValues(v, Number.NaN).map((q, i) => (Number.isFinite(q) && q > 0 ? q : DEFAULT_QS[i]));
-const isBandArray = (v: unknown): v is unknown[] => Array.isArray(v) && (v.length === BAND_COUNT || v.length === 36);
+const toQs = (v: unknown): number[] => toEqBandQs(v);
+const isBandArray = isEqBandSet;
 
 export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   const { lockStatus } = usePluginState('eq', 'PRO');
+  const overridden = useMasterEqOverride();
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const isHolder = lockStatus.active && lockStatus.lockedBy === webRTCManager.userId;
 
@@ -265,7 +264,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
   }), []);
 
   // Offenes Terminal folgt dem Session-Stand (Undo/Redo, anderer Halter, KI):
-  // Zustand übernehmen und die 12 Bänder wie bei lokaler Änderung an die Engine
+  // Zustand übernehmen und die Bänder wie bei lokaler Änderung an die Engine
   // geben. Der übernommene Stand wird nicht zurückgeschrieben (kein Echo).
   const appliedRef = useRef<string | null>(null);
   useLivePluginSettings<{
@@ -639,8 +638,11 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
 
   return (
     <div className="am-rackrow am-eq" style={lockedByOther ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
-
-
+      {overridden && (
+        <p className="am-hint" role="status" data-testid="eq-overridden" style={{ flex: '1 1 100%', margin: 0, color: 'var(--warn)' }}>
+          Umgangen: In masterMONK ist der 15-Band-EQ an und hat Vorrang. Einstellungen hier bleiben gespeichert und wirken wieder, sobald er aus ist.
+        </p>
+      )}
       <AmCard title="Preset" style={{ width: 170 }}>
         <select className="am-sel" aria-label="EQ-Preset" value="" disabled={lockedByOther}
           onChange={(e) => applyPreset(e.target.value)}>
@@ -660,7 +662,7 @@ export const EQPluginTerminal = React.memo(function EQPluginTerminal() {
             title="Delta-Solo: nur die Änderung durch den EQ hören (nass − trocken, nur lokaler Monitor)">Δ</button>
           <button type="button" className="am-btn am-eqflat" onClick={flatten} disabled={lockedByOther} title="Alle Bänder auf 0 dB / Q 1">FLAT</button>
         </div>
-        <label className="am-btn" title="Fremde Kurve (Preset/Messung, JSON mit 12 Gains) laden – mit Sicherheitsstart (nur Halter)">
+        <label className="am-btn" title="Fremde Kurve (Preset/Messung, JSON mit 10 Gains) laden – mit Sicherheitsstart (nur Halter)">
           Import
           <input type="file" accept="application/json,.json" hidden disabled={!isHolder}
             onChange={(e) => { void importForeign(e.target.files?.[0]); e.target.value = ''; }} />

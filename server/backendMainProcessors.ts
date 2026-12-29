@@ -6,6 +6,8 @@ import { BACKEND_MAIN_LIMITER_DEFAULTS, backendMainLimiterSettings, configureBac
 import { BackendMainGainRamp, backendMainMasterGain, mainOutputGain } from '../src/core/dsp/backendMainMasterGain';
 import { MainLoudnessStage, mainLoudnessTarget } from '../src/core/dsp/loudnessFollow';
 import { MasterToneStage, masterToneSettings } from '../src/core/dsp/masterTone';
+import { MasterSuiteStage, type SuiteReport } from '../src/core/dsp/masterSuite';
+import { DSP_MAX_FILTERS, masterEqOverrides } from '../src/core/dsp/masterSuiteSettings';
 import { toDb } from '../src/core/dsp/dynamicsMath';
 import { djFilterSetting } from '../src/core/dsp/djChannelFilter';
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
@@ -15,7 +17,7 @@ import { HqReverbNode } from '../src/core/audio/nodes/optionalDspNodes';
 import { SmoothedSwitchFilter } from '../src/core/dsp/smoothedSwitchFilter';
 import { SourceDspStage, sourceDspTargeted } from '../src/core/dsp/sourceDsp';
 import { DeskChannelEq, deskMasterLevel } from '../src/core/mixer/deskChannel';
-import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, resolveEqDesign, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandDefault, type EqBandType, type EqChannelMode } from '../shared/eqBands';
+import { EQ_BANDS, EQ_BAND_COUNT, EQ_DEFAULT_SLOPE, eqEffectivePreampDb, resolveEqDesign, sanitizeEqBandShapes, sanitizeEqChannelModes, type EqBandType, type EqChannelMode } from '../shared/eqBands';
 
 export type ProcessorPlugin = 'eq' | 'dsp' | 'effect' | 'spatial' | 'mixer' | 'master';
 export interface ProcessorConfig { active: boolean; parameters: Record<string, unknown>; epoch: string | number }
@@ -28,7 +30,9 @@ export interface ProcessorReport { stages: Record<ProcessorPlugin, ProcessorStag
   /** Größte Pegelreduktion im Block: `gainReductionDb` = Limiter, `compressorDb` = Kompressorstufe davor. */
   limiter?: { active: boolean; gainReductionDb: number; compressorDb: number; ceilingDb: number; truePeakDb?: number };
   /** masterMONK „Lautheit angleichen“: aktueller Gain vor dem Limiter in dB (0 = aus). */
-  makeupDb: number }
+  makeupDb: number;
+  /** Größte Pegelreduktion der Mastering-Ketten im Block (masterMONK, dspMONK). */
+  suites: { master: Readonly<SuiteReport>; dsp: Readonly<SuiteReport> } }
 
 /** R20: True-Peak Lookahead Limiter parameters (TODO 3.5: eine Quelle, `src/core/dsp/backendMainLimiter.ts`). */
 export const LIMITER_DEFAULTS = Object.freeze({
@@ -44,14 +48,8 @@ const blockEnergy = (samples: Float32Array): number => { let sum = 0; for (let i
 const number = (value: unknown, fallback: number, min: number, max: number): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 
-/**
- * R16: twelve-band main EQ on the finished backend sum (SSOT frequencies). Since
- * TODO 2.4 C2 Rest its gains, Q, types, slopes and preamp come from eqMONK's
- * server-side session settings; masterMONK has no EQ fields of its own.
- */
-// SSOT: shared/eqBands.ts (appweit 12 Bänder, Betreiber 2026-12-02).
-export const MASTER_EQ_BANDS: readonly EqBandDefault[] = EQ_BANDS;
-const MASTER_EQ_SPECS = MASTER_EQ_BANDS.map((band, index) => ({ id: `b${index}`, type: band.type, freq: band.freq, q: band.q }));
+/** eqMONK: 10 Bänder auf der fertigen Summe (SSOT `shared/eqBands.ts`), Werte aus den serverseitigen Session-Settings. */
+const MASTER_EQ_SPECS = EQ_BANDS.map((band, index) => ({ id: `b${index}`, type: band.type, freq: band.freq, q: band.q }));
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 const stereo = (length: number): Stereo => [new Float32Array(length), new Float32Array(length)];
 
@@ -106,7 +104,10 @@ export class BackendMainProcessors {
     }
     return result;
   }
-  lastReport: ProcessorReport = { stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>, sourceIds: [], makeupDb: 0 };
+  /** Betreiber 2026-12-29: Mastering-Ketten von dspMONK (freie Filter + Limiter) und masterMONK (15-Band-EQ). */
+  private readonly dspSuite: MasterSuiteStage;
+  private readonly masterSuite: MasterSuiteStage;
+  lastReport: ProcessorReport;
   /** R18: Master-Stufe (Kompressor + True-Peak-Lookahead-Limiter), standardmäßig an. */
   private limiter: MasteringDynamics;
   /** R18: Scratch buffers for limiter (avoids allocations in process loop). */
@@ -127,6 +128,11 @@ export class BackendMainProcessors {
     this.masterFilter = new SmoothedSwitchFilter(sampleRate);
     this.loudness = new MainLoudnessStage(sampleRate);
     this.masterTone = new MasterToneStage(sampleRate);
+    this.dspSuite = new MasterSuiteStage(sampleRate, 2, DSP_MAX_FILTERS);
+    this.masterSuite = new MasterSuiteStage(sampleRate);
+    this.lastReport = {
+      stages: Object.fromEntries(['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'].map(id => [id, { active: false, inputEnergy: 0, outputEnergy: 0 }])) as Record<ProcessorPlugin, ProcessorStageReport>,
+      sourceIds: [], makeupDb: 0, suites: { master: this.masterSuite.report, dsp: this.dspSuite.report } };
     // Betreiber 2026-12-15: Limiter standardmäßig an – vorab anlegen (keine Allokation im ersten Block).
     this.limiter = new MasteringDynamics(sampleRate, 2, { truePeak: BACKEND_MAIN_LIMITER_DEFAULTS.truePeak });
   }
@@ -151,6 +157,8 @@ export class BackendMainProcessors {
     this.masterGainRamp.reset();
     this.loudness.clearMeasurement();
     this.masterTone.clearFilters();
+    this.dspSuite.clear();
+    this.masterSuite.clear();
     this.masterEqBus = stereo(this.scratchLength > 0 ? this.scratchLength : 0);
   }
 
@@ -216,7 +224,7 @@ export class BackendMainProcessors {
       let channels = this.sourceScratch.get(id);
       if (!channels) { channels = stereo(n); this.sourceScratch.set(id, channels); }
       for (let i = 0; i < n; i++) { channels[0][i] = samples[2 * i]; channels[1][i] = samples[2 * i + 1]; }
-      // Kein Per-Quelle-EQ (AGENTS.md #7, TODO 2.4 C2): eqMONK wirkt nur als 12-Band-Haupt-EQ auf der Summe.
+      // Kein Per-Quelle-EQ (AGENTS.md #7, TODO 2.4 C2): eqMONK wirkt nur als Haupt-EQ auf der Summe.
       stages.dsp.inputEnergy += energy(channels);
       // TODO 3.5 (a): dspMONK je Quelle – dieselbe Stufe wie der lokale Monitor (`src/core/dsp/sourceDsp.ts`).
       const dsp = snapshot.dsp ?? this.lastConfigs.get('dsp');
@@ -302,7 +310,7 @@ export class BackendMainProcessors {
     const master = snapshot.master;
     const p = master?.parameters ?? {};
     // TODO 2.4 C2 Rest: Haupt-EQ = eqMONK (`eq.parameters.main` aus den serverseitigen
-    // Session-Settings, siehe backendMainProcessorControl). Zwölf Bänder auf der fertigen
+    // Session-Settings, siehe backendMainProcessorControl). Zehn Bänder auf der fertigen
     // Summe vor Master-Gain und PCM24-Rundung; eqMONK OFF/Power aus = echter Bypass,
     // Wechsel rampen über fünf Millisekunden. masterMONK trägt keine EQ-Felder mehr.
     const eqConfig = snapshot.eq;
@@ -319,11 +327,12 @@ export class BackendMainProcessors {
     if (!sanitizeEqChannelModes(main.channels, this.masterEqChannels)) sanitizeEqChannelModes(null, this.masterEqChannels);
     let shaped = false, boosted = false;
     for (let i = 0; i < EQ_BAND_COUNT; i++) {
-      if (this.masterEqTypes[i] !== MASTER_EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE
+      if (this.masterEqTypes[i] !== EQ_BANDS[i].type || this.masterEqSlopes[i] !== EQ_DEFAULT_SLOPE
         || this.masterEqChannels[i] !== 'stereo') shaped = true;
       if (bandGains[i] !== 0) boosted = true;
     }
-    const eqEngaged = Boolean(eqConfig?.active) && main.power !== false && (shaped || preampDb !== 0 || boosted);
+    // Betreiber 2026-12-29: masterMONK hat Vorrang – ist dessen 15-Band-EQ an, ist eqMONK umgangen.
+    const eqEngaged = Boolean(eqConfig?.active) && main.power !== false && !masterEqOverrides(master?.active, p.suite) && (shaped || preampDb !== 0 || boosted);
     const eqWet = this.ramp('master:eq', eqEngaged ? 1 : 0, n);
     stages.eq.inputEnergy = energy(dry);
     if (eqWet[n - 1] > 0 || eqWet[0] > 0) {
@@ -348,8 +357,14 @@ export class BackendMainProcessors {
     const masterGains = this.masterGainScratch;
     // TODO 3.5 (c): Pult-Master-Fader (nur mit Mixer-Halter) in derselben Stufe/Rampe.
     const deskLevel = snapshot.mixer?.active ? deskMasterLevel(snapshot.mixer.parameters.masterLevel) : 1;
+    // dspMONK-Kette auf der Summe, danach masterMONK (Reihenfolge wie Export und Monitor); aus = bitgleich.
+    this.dspSuite.clearReport(); this.masterSuite.clearReport();
+    this.dspSuite.configure(Boolean(snapshot.dsp?.active), snapshot.dsp?.parameters.suite);
+    this.dspSuite.process(dry, n);
     // masterMONK Input/Low Cut/Tilt: hinter eqMONK, vor Lautheitsmessung und Master-Gain; neutral = bitgleich.
     this.masterTone.process(dry, n, masterToneSettings(master?.active, p.rack));
+    this.masterSuite.configure(Boolean(master?.active), p.suite);
+    this.masterSuite.process(dry, n);
     this.masterGainRamp.fill(mainOutputGain(backendMainMasterGain(master?.active, p), deskLevel), this.sampleRate, masterGains, n);
     this.loudness.process(dry[0], dry[1], n, mainLoudnessTarget(master?.active, p), masterGains);
     if (this.outputBuffer.length !== length) this.outputBuffer = new Float32Array(length);
@@ -403,7 +418,8 @@ export class BackendMainProcessors {
         truePeakDb = tpVal > 0 ? toDb(tpVal) : undefined;
       }
     }
-    this.lastReport = { stages, sourceIds: [...sources.keys()], limiter: limiterActive ? { active: true, gainReductionDb: limiterGrDb, compressorDb, ceilingDb, truePeakDb } : undefined, makeupDb: this.loudness.makeupDb };
+    this.lastReport = { stages, sourceIds: [...sources.keys()], limiter: limiterActive ? { active: true, gainReductionDb: limiterGrDb, compressorDb, ceilingDb, truePeakDb } : undefined, makeupDb: this.loudness.makeupDb,
+      suites: { master: this.masterSuite.report, dsp: this.dspSuite.report } };
     this.frames += n;
     return result;
   }

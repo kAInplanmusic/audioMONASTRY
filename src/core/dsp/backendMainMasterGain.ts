@@ -4,7 +4,7 @@
  * Einstellung: masterMONK-Session-Settings `backendMain.gain` (linear 0..2) bzw.
  * `backendMain.masterVolumeDb`; wirksam nur, wenn masterMONK aktiv ist (Halter PRO
  * oder gültige Delegation), sonst Einheit. Position in beiden Ketten: nach dem
- * 12-Band-Haupt-EQ, direkt vor dem Limiter. Wechsel gleiten linear über 5 ms.
+ * Haupt-EQ, direkt vor dem Limiter. Wechsel gleiten linear über 5 ms.
  * Backend-Main (`server/backendMainProcessors.ts`) und Browser-Monitor
  * (`V2MonitorGraph`) nutzen Auswertung und Rampe nur von hier.
  */

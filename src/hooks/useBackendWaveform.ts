@@ -16,6 +16,9 @@ export interface BackendWaveformValue {
   limiterDb: number | null;
   /** masterMONK „Lautheit angleichen“: Gain vor dem Limiter (dB); 0 = aus. */
   makeupDb: number;
+  /** Mastering-Ketten: Pegelreduktion je Stufe (dB ≥ 0) von masterMONK (Bus, Multiband) und dspMONK. */
+  glueDb: number; mbLowDb: number; mbMidDb: number; mbHighDb: number;
+  dspCompDb: number; dspMbDb: number; dspLimiterDb: number;
   receivedAt: number;
 }
 
@@ -48,7 +51,9 @@ export function applyWaveformMessage(
   if (peakL === null || peakR === null || rmsL === null || rmsR === null
     || frame === null || frames === null || sampleRate === null || clipped === null) return previous;
   return { peakL, peakR, rmsL, rmsR, frame, frames, sampleRate, clipped,
-    compressorDb: num('compressorDb'), limiterDb: num('limiterDb'), makeupDb: num('makeupDb') ?? 0, receivedAt: now };
+    compressorDb: num('compressorDb'), limiterDb: num('limiterDb'), makeupDb: num('makeupDb') ?? 0,
+    glueDb: num('glueDb') ?? 0, mbLowDb: num('mbLowDb') ?? 0, mbMidDb: num('mbMidDb') ?? 0, mbHighDb: num('mbHighDb') ?? 0,
+    dspCompDb: num('dspCompDb') ?? 0, dspMbDb: num('dspMbDb') ?? 0, dspLimiterDb: num('dspLimiterDb') ?? 0, receivedAt: now };
 }
 
 /** Subscribes to the backend telemetry; returns the value plus its freshness. */

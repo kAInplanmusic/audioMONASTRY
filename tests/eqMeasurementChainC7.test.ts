@@ -20,16 +20,16 @@ const SECONDS = 4;
 const TOL_DB = 0.1;
 
 interface Setting { name: string; gains: number[]; qs: number[]; types: EqBandType[]; slopes: number[] }
-const defaults = (): Setting => ({ name: '', gains: Array(12).fill(0), qs: EQ_BANDS.map((b) => b.q), types: EQ_BANDS.map((b) => b.type), slopes: Array(12).fill(12) });
+const defaults = (): Setting => ({ name: '', gains: Array(10).fill(0), qs: EQ_BANDS.map((b) => b.q), types: EQ_BANDS.map((b) => b.type), slopes: Array(10).fill(12) });
 const SETTINGS: Setting[] = [
-  { ...defaults(), name: 'typisch (Preset)', gains: [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 2.5, 5, -1] },
-  { ...defaults(), name: 'extrem: ±23 dB abwechselnd, Q 18 (Vorpegel-Grenze −24 dB inkl. 0,5 dB Reserve)', gains: EQ_BANDS.map((_b, i) => (i % 2 ? -23 : 23)), qs: Array(12).fill(18), types: EQ_BANDS.map(() => 'peaking') },
+  { ...defaults(), name: 'typisch (Preset)', gains: [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 5] },
+  { ...defaults(), name: 'extrem: ±23 dB abwechselnd, Q 18 (Vorpegel-Grenze −24 dB inkl. 0,5 dB Reserve)', gains: EQ_BANDS.map((_b, i) => (i % 2 ? -23 : 23)), qs: Array(10).fill(18), types: EQ_BANDS.map(() => 'peaking') },
   (() => {
     const s = { ...defaults(), name: 'extrem: Cuts 48 dB/Okt. + Shelves ±12 dB + Glocke Q 18' };
     s.types[0] = 'highpass'; s.slopes[0] = 48; s.qs[0] = 0.707;
-    s.types[11] = 'lowpass'; s.slopes[11] = 48; s.qs[11] = 0.707;
+    s.types[9] = 'lowpass'; s.slopes[9] = 48; s.qs[9] = 0.707;
     s.types[1] = 'lowshelf'; s.gains[1] = 12; s.qs[1] = 1;
-    s.types[9] = 'highshelf'; s.gains[9] = -12; s.qs[9] = 1;
+    s.types[8] = 'highshelf'; s.gains[8] = -12; s.qs[8] = 1;
     s.gains[5] = 18; s.qs[5] = 18;
     return s;
   })(),
@@ -45,7 +45,7 @@ function toneAmplitude(y: Float64Array, freq: number, sr: number, from: number, 
   return (2 * Math.hypot(re, im)) / len;
 }
 
-describe('C7: volle 12-Band-Messkette ohne Limiter-Eingriff und ohne Clipping', () => {
+describe('C7: volle 10-Band-Messkette ohne Limiter-Eingriff und ohne Clipping', () => {
   for (const sr of [48000, 96000] as const) {
     for (const setting of SETTINGS) {
       it(`${sr / 1000} kHz – ${setting.name}`, () => {

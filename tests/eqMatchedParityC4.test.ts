@@ -21,7 +21,7 @@ const SR = 48000;
 const BLOCK = 128;
 const TOL_DB = 0.1;
 const AMP = 0.02;
-const GAINS = EQ_BANDS.map((_d, i) => (i === 10 ? 9 : i === 11 ? -8 : i === 6 ? 4 : 0));
+const GAINS = EQ_BANDS.map((_d, i) => (i === 9 ? 9 : i === 8 ? -8 : i === 6 ? 4 : 0));
 const PROBES = [2500, 9000, 14000, 17000];
 
 function sine(freq: number, frames: number): Float32Array {
@@ -92,8 +92,8 @@ describe('C4 Rest: matched gleich in Monitor, Backend-Main, Bounce und Kurve', (
   }
 
   it('matched unterscheidet sich nahe Nyquist messbar von RBJ (wirklich angeschlossen)', () => {
-    expect(Math.abs(expectedDb(17000, true) - expectedDb(17000, false))).toBeGreaterThan(0.5);
-    expect(Math.abs(monitorDb(17000, 'matched') - monitorDb(17000, 'rbj'))).toBeGreaterThan(0.5);
+    expect(Math.abs(expectedDb(20000, true) - expectedDb(20000, false))).toBeGreaterThan(0.5);
+    expect(Math.abs(monitorDb(20000, 'matched') - monitorDb(20000, 'rbj'))).toBeGreaterThan(0.5);
   });
 
   it('Standard matched (Betreiber 2026-12-15): fehlend = matched, gespeichertes rbj bleibt rbj', () => {

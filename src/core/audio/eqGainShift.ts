@@ -6,7 +6,7 @@ export const EQ_GAINS_CHANGED_EVENT = 'monk:eq-gains-changed';
 /** Grenze der Fader im eqMONK-Terminal (dB). Der Backend-Master nutzt die SSOT-Grenze ±24 dB. */
 const EQ_PLUGIN_GAIN_LIMIT_DB = 12;
 
-/** 12 SSOT-Bänder mit den übergebenen Gains/Q (Frequenz und Typ kommen aus `shared/eqBands.ts`). */
+/** eqMONK-Bänder mit den übergebenen Gains/Q (Frequenz und Typ kommen aus `shared/eqBands.ts`). */
 export function eqPluginBands(gains: readonly number[], qs: readonly number[]) {
   return EQ_BANDS.map(({ freq, q, type }, index) => ({
     freq, gain: Number.isFinite(gains[index]) ? gains[index] : 0, q: Number.isFinite(qs[index]) ? qs[index] : q, type,

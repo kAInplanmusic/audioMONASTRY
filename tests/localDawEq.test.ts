@@ -34,7 +34,7 @@ it('dispatches the canonical command and shifts only the three lowest gains', as
   const result = await voiceControlService.executePluginCommand('localUser', step.pluginId, step.command);
   expect(result.handled).toBe(true);
   const update = deps.audio.mock.calls[0][0];
-  expect(update.bands).toHaveLength(12);
+  expect(update.bands).toHaveLength(10);
   expect(update.bands.map((band: { freq: number }) => band.freq)).toEqual(EQ_BANDS.map(band => band.freq));
   expect(update.bands.slice(0, 4).map((band: { gain: number }) => band.gain)).toEqual([12, -3, 4, 6]);
   expect(update.bands[0].q).toBe(0.8);

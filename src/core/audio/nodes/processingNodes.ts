@@ -204,6 +204,9 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
   private compareTarget = 1;
   private compareCurrent = 1;
   private deltaSolo = false;
+  /** Vorrang masterMONK (Betreiber 2026-12-29): umgangen, Wechsel über 5 ms; `wet` 1 = EQ wirkt voll. */
+  private bypassed = false;
+  private wet = 1;
 
   constructor(id: string, bands: EqBandSpec[] = DEFAULT_EQ_BANDS) {
     super(id, 'eq', 1, 1);
@@ -308,6 +311,10 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     this.preampTarget = Number.isFinite(db) && db !== 0 ? Math.pow(10, db / 20) : 1;
   }
 
+  /** Ganzen EQ umgehen (masterMONK-EQ hat Vorrang) – wie im Backend-Main über 5 ms. */
+  setBypassed(bypassed: boolean): void { this.bypassed = bypassed === true; }
+  get isBypassed(): boolean { return this.bypassed; }
+
   /** TODO 2.4 C1: Vergleichs-Pegel in dB (±12) und Delta-Solo setzen. */
   setCompare(gainDb: number, deltaSolo: boolean): void {
     const db = Number.isFinite(gainDb) ? Math.max(-12, Math.min(12, gainDb)) : 0;
@@ -319,6 +326,7 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
     const block = this.prepareProcess(ctx);
     if (!block) return;
     const { input, out, len } = block;
+    if (this.bypassed && this.wet === 0) { this.outputs[0].buffer = input; return; }
     const sampleRateChanged = ctx.sampleRate !== this.coeffSampleRate;
     this.coeffSampleRate = ctx.sampleRate;
     for (let b = 0; b < this.bands.length; b++) {
@@ -427,7 +435,18 @@ export class ParametricEqNode extends BaseNode implements AutomatableV2Node {
         out[ch][i] = Number.isFinite(s) ? s : 0;
       }
     }
+    if (this.bypassed || this.wet < 1) this.blendBypass(input, out, len, ctx.sampleRate);
     this.outputs[0].buffer = out;
+  }
+
+  private blendBypass(input: Float32Array[], out: Float32Array[], len: number, sampleRate: number): void {
+    const step = (this.bypassed ? -1 : 1) / Math.max(1, Math.round(sampleRate * 0.005)), w0 = this.wet;
+    for (let ch = 0; ch < out.length; ch++) {
+      const dry = input[ch] ?? input[0], o = out[ch];
+      for (let i = 0; i < len; i++) o[i] = dry[i] + (o[i] - dry[i]) * Math.max(0, Math.min(1, w0 + step * (i + 1)));
+    }
+    this.wet = Math.max(0, Math.min(1, w0 + step * len));
+    if (this.wet === 0) for (const band of this.states) for (const stage of band) for (const state of stage) state?.reset();
   }
 
   reset(): void {

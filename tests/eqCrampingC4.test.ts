@@ -37,7 +37,8 @@ function maxDeviationDb(band: EqBandParams, sr: number): number {
   return worst;
 }
 
-const ssotCases = (q?: number): EqBandParams[] => EQ_BANDS.flatMap((b) => [12, -12].map((gainDb) => ({ type: b.type, freq: b.freq, q: q ?? b.q, gainDb })));
+/** SSOT-Bänder plus 20-kHz-Glocke (äußerste einstellbare Frequenz, größte Abweichung). */
+const ssotCases = (q?: number): EqBandParams[] => [...EQ_BANDS, { freq: 20000, q: 1, type: 'peaking' as const }].flatMap((b) => [12, -12].map((gainDb) => ({ type: b.type, freq: b.freq, q: q ?? b.q, gainDb })));
 
 describe('C4: Cramping nahe Nyquist (Messung gegen analogen Prototyp)', () => {
   it('Messung RBJ: Backend 96 kHz über 1 dB (20-kHz-Glocke), Monitor 48 kHz deutlich darüber', () => {
@@ -74,12 +75,12 @@ describe('C4: Cramping nahe Nyquist (Messung gegen analogen Prototyp)', () => {
     expect(biquadCoefficients({ type: 'peaking', freq: 16000, q: 1, gainDb: 0, matched: true }, 96000)).toEqual(biquadCoefficients({ type: 'peaking', freq: 16000, q: 1, gainDb: 0 }, 96000));
   });
 
-  it('Backend-Main 96 kHz: eqMONK `design: matched` folgt dem Prototyp bei 14 kHz (20-kHz-Glocke +12 dB)', () => {
-    const sr = 96000, f = 13916, packet = sr / 100;
-    const band: EqBandParams = { type: 'peaking', freq: 20000, q: 1, gainDb: 12 };
+  it('Backend-Main 96 kHz: eqMONK `design: matched` folgt dem Prototyp bei 23 kHz (16-kHz-Glocke +12 dB)', () => {
+    const sr = 96000, f = 23000, packet = sr / 100;
+    const band: EqBandParams = { type: 'peaking', freq: 16000, q: 1.41, gainDb: 12 };
     const measure = (design?: string) => {
       const proc = new BackendMainProcessors(sr);
-      const gains = Array(12).fill(0); gains[11] = 12;
+      const gains = EQ_BANDS.map(() => 0); gains[9] = 12;
       const snapshot = { eq: { active: true, epoch: 1, parameters: { main: { bands: gains, qs: EQ_BANDS.map((b) => b.q), design } } } };
       let ex = 0, ey = 0;
       for (let p = 0; p < 50; p++) {
@@ -91,7 +92,7 @@ describe('C4: Cramping nahe Nyquist (Messung gegen analogen Prototyp)', () => {
       return 10 * Math.log10(ey / ex);
     };
     const target = 20 * Math.log10(analog(band, f, sr));
-    expect(Math.abs(measure('rbj') - target)).toBeGreaterThan(1);
+    expect(Math.abs(measure('rbj') - target)).toBeGreaterThan(0.5);
     expect(Math.abs(measure('matched') - target)).toBeLessThan(0.1);
     // Betreiber 2026-12-15: ohne Feld gilt der matched-Standard.
     expect(Math.abs(measure() - target)).toBeLessThan(0.1);

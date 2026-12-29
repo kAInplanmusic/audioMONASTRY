@@ -6,6 +6,7 @@ import { v2MasteringLookaheadSamples } from '../../core/audio/live/v2Pdc';
 import { TRUE_PEAK_TAPS, TruePeakDetector } from '../../core/dsp/truePeak';
 import { KWeightingFilter, bs1770ChannelWeight } from '../../core/dsp/kWeighting';
 import { MasterToneStage, masterToneSettings } from '../../core/dsp/masterTone';
+import { MasterSuiteStage } from '../../core/dsp/masterSuite';
 import { LoudnessFollow, loudnessFollowTarget } from '../../core/dsp/loudnessFollow';
 
 /** Höchste unterstützte Rate für den vorallokierten Lookahead-Ring. */
@@ -29,6 +30,8 @@ interface LatencyCell { value: number }
  *   Minimum über das Lookahead-Fenster, identischer Gain auf allen Kanälen.
  * - Input/Low Cut/Tilt (`input_gain`, `highpass_freq`, `tilt_gain`) laufen vor allem anderen durch
  *   dieselbe Stufe wie Backend-Main und Monitor (`core/dsp/masterTone`); ohne Werte bitgleich.
+ * - Mastering-Kette (15-Band-EQ, Sättigung, Multiband, Bus-Kompressor, Stereobild) aus
+ *   `snapshot.data.suite`, dieselbe Stufe wie Backend-Main und Monitor (`core/dsp/masterSuite`).
  * - Attack/Release aus der Rate des Blocks (ms bleiben ratenunabhängig).
  * - Ceiling (`limiter_threshold`, dBTP) gilt als True-Peak: der Detektorpfad
  *   schätzt Zwischenwerte per 4×-Polyphasen-FIR (BS.1770-4, `core/dsp/truePeak`).
@@ -86,6 +89,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
   private kWeightsFor = -1;
   private readonly loudness = new LoudnessFollow(DEFAULT_SAMPLE_RATE);
   private readonly tone = new MasterToneStage(DEFAULT_SAMPLE_RATE, MAX_CHANNELS);
+  private readonly suite = new MasterSuiteStage(DEFAULT_SAMPLE_RATE, MAX_CHANNELS);
 
   constructor() {
     const latency: LatencyCell = { value: MasterPluginAdapter.MANIFEST.latencySamples };
@@ -136,6 +140,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
   override restore(snapshot: Parameters<BasePluginAdapter['restore']>[0]): void {
     const wasOff = this.state === 'OFF';
     super.restore(snapshot);
+    this.suite.configure(true, snapshot.data?.suite);
     if (wasOff && this.state !== 'OFF') this.resetDsp();
     this.updateLatency();
   }
@@ -191,6 +196,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     const chCount = Math.min(channels.length, MAX_CHANNELS);
     const frames = chCount > 0 ? channels[0].length : 0;
     this.tone.process(channels, frames, masterToneSettings(true, this.parameters));
+    this.suite.process(channels, frames);
     if (chCount !== this.kWeightsFor) {
       for (let c = 0; c < MAX_CHANNELS; c++) this.kWeights[c] = bs1770ChannelWeight(c, chCount);
       this.kWeightsFor = chCount;
@@ -277,6 +283,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     this.primed = true;
     this.loudness.setSampleRate(sr);
     this.tone.setSampleRate(sr);
+    this.suite.setSampleRate(sr);
     for (const f of this.kFilters) f.setSampleRate(sr);
     this.resetDsp();
     this.updateLatency();
@@ -293,10 +300,11 @@ export class MasterPluginAdapter extends BasePluginAdapter {
     for (const f of this.kFilters) f.reset();
     this.loudness.reset();
     this.tone.reset();
+    this.suite.reset();
   }
 
   private updateLatency(): void {
-    this.latency.value = this.state === 'OFF' ? 0 : this.lookahead;
+    this.latency.value = this.state === 'OFF' ? 0 : this.lookahead + this.suite.latencySamples;
   }
 
   protected override async onCommand(command: {
@@ -308,7 +316,7 @@ export class MasterPluginAdapter extends BasePluginAdapter {
       const wanted = String(command.payload?.preset ?? '').toLowerCase();
       const entries = Object.entries(MASTERING_PRESETS) as [
         string,
-        { master_me: Record<string, number>; tone_shift: unknown },
+        { master_me: Record<string, number> },
       ][];
       const match = entries.find(([k]) => k.toLowerCase() === wanted) ?? entries[0];
       if (match) {

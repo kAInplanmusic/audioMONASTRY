@@ -14,7 +14,12 @@ interface Track { /** Reused per-block buffers (Float32 aligned source, coverage
 interface MainWaveform { frame: number; frames: number; sampleRate: number; peakL: number; peakR: number; rmsL: number; rmsR: number; clipped: number; truePeakL?: number; truePeakR?: number }
 /** Arbeit der Master-Stufe im Block (dB): größte Reduktion von Kompressorstufe und Limiter (fehlen bei
  *  ausgeschaltetem Limiter), dazu der Gain aus „Lautheit angleichen“ (0 = aus). */
-export interface MainMasterReport { compressorDb?: number; limiterDb?: number; makeupDb: number }
+/** Pegelreduktionen des Blocks: Master-Limiter samt Kompressorstufe, dazu die Mastering-Ketten von masterMONK (Multiband/Glue) und dspMONK. */
+export interface MainMasterReport { compressorDb?: number; limiterDb?: number; makeupDb: number; glueDb: number; mbLowDb: number; mbMidDb: number; mbHighDb: number; dspCompDb: number; dspMbDb: number; dspLimiterDb: number }
+const suiteReductions = ({ master, dsp }: BackendMainProcessors['lastReport']['suites']) => ({
+  glueDb: master.compDb, mbLowDb: master.bandDb[0], mbMidDb: master.bandDb[1], mbHighDb: master.bandDb[2],
+  dspCompDb: dsp.compDb, dspMbDb: Math.max(dsp.bandDb[0], dsp.bandDb[1], dsp.bandDb[2]), dspLimiterDb: dsp.limiterDb,
+});
 export interface MainMixResult { startFrame: number; frames: number; pcm: Buffer; clippedSamples: number; missingSamples: number; missingSamplesByTrack: Map<string, number>; waveform: MainWaveform; master: MainMasterReport }
 /** R20: True-Peak to linear amplitude conversion factor. */
 const TP_LIN_FACTOR = Math.LN10 / 20;
@@ -191,6 +196,6 @@ export class BackendMainMixer {
       truePeakR: truePeakDb !== undefined ? truePeakLin : undefined
     };
     this.frame = end;
-    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, missingSamplesByTrack, waveform, master: { compressorDb: limiterReport?.compressorDb, limiterDb: limiterReport?.gainReductionDb, makeupDb: this.processors.lastReport.makeupDb } };
+    return { startFrame, frames, pcm, clippedSamples, missingSamples: this.tracks.size * frames * 2 - covered, missingSamplesByTrack, waveform, master: { compressorDb: limiterReport?.compressorDb, limiterDb: limiterReport?.gainReductionDb, makeupDb: this.processors.lastReport.makeupDb, ...suiteReductions(this.processors.lastReport.suites) } };
   }
 }

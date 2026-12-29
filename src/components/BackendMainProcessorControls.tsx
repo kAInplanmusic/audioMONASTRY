@@ -23,7 +23,7 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
     const refresh = () => setValues(saved(pluginId));
     return webRTCManager.onSessionState(refresh);
   }, [pluginId]);
-  // eqMONK: das 12-Band-Terminal ist der Haupt-EQ (AGENTS.md #7). effectMONK: das Rack schreibt
+  // eqMONK: das 10-Band-Terminal ist der Haupt-EQ (AGENTS.md #7). effectMONK: das Rack schreibt
   // den Main-Abschnitt selbst; dspMONK ebenso, hier bleibt nur die Wahl der Quelle.
   if (!isMainProcessor(pluginId) || pluginId === 'eq' || pluginId === 'effect') return null;
   const change = (patch: Values) => {
@@ -58,7 +58,6 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
       {field('sendSpatial', 'Spatial-Send', 0, 1, 0.01, 0, channel, writeChannel)}
       <label className="text-xs">Stumm <input aria-label="mixer Main Stumm" type="checkbox" checked={channel.mute === true} onChange={e => writeChannel({ mute: e.target.checked })} /></label>
     </>}
-    {pluginId === 'master' && <p className="text-xs opacity-70">Der Haupt-EQ der PA ist eqMONK (12 Bänder).</p>}
     {pluginId === 'spatial' && <p className="text-xs opacity-70">Die Sends wählt der DJ im Main-Kanalzug von mixerMONK.</p>}
   </fieldset>;
 }

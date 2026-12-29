@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { mainProcessorSnapshot } from '../server/backendMainProcessorControl';
-import { BackendMainProcessors, LIMITER_DEFAULTS, MASTER_EQ_BANDS } from '../server/backendMainProcessors';
+import { BackendMainProcessors, LIMITER_DEFAULTS } from '../server/backendMainProcessors';
 import { deskChannelValues } from '../src/core/mixer/deskChannel';
 import { V2_CHANNELS, V2StudioGraph } from '../src/core/audio/V2StudioGraph';
 import { MONITOR_MASTER_EQ_SPECS, V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
@@ -120,8 +120,8 @@ const maxDiff = (mon: Float32Array, be: Float32Array, shift: number) => {
 };
 
 describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
-  it('Haupt-EQ: beide Ketten lesen dieselben 12 Bänder aus shared/eqBands', () => {
-    expect(MASTER_EQ_BANDS).toBe(EQ_BANDS);
+  it('Haupt-EQ: beide Ketten lesen dieselben 10 Bänder aus shared/eqBands', () => {
+    expect(EQ_BANDS).toHaveLength(10);
     expect(MONITOR_MASTER_EQ_SPECS.map(b => [b.type, b.freq])).toEqual(EQ_BANDS.map(b => [b.type, b.freq]));
   });
 
@@ -146,16 +146,19 @@ describe('TODO 3.5: Monitor bildet die Backend-Main-Masterkette nach', () => {
     expect(g.masterMastering.backendLimiterSettings?.ceilingDb).toBe(-1);
   });
 
-  it('Reihenfolge wie Backend: Hochpass/Build-up vor dem 12-Band-EQ, danach Limiter', () => {
+  it('Reihenfolge wie Backend: Hochpass/Build-up vor dem Haupt-EQ, danach Mastering-Ketten, Gain, Limiter', () => {
     const g = new V2MonitorGraph(SR, N);
     const from = (node: { inputs: Array<{ connections: Array<{ owner?: unknown }> }> }) => node.inputs[0].connections[0];
     expect(from(g.masterEq as never)).toBe(g.masterFx.outputs[0]);
     // TODO 3.5 Lücke 4: Master-Gain sitzt wie im Backend zwischen EQ und Limiter.
-    expect(from(g.masterOutputGain as never)).toBe(g.masterEq.outputs[0]);
-    expect(from(g.masterTone as never)).toBe(g.masterOutputGain.outputs[0]);
-    expect(from(g.masterDynamics as never)).toBe(g.masterTone.outputs[0]);
-    // A/B „ohne Mastering“ greift vor Input/Low Cut/Tilt ab.
-    expect((g.masterCompare as never as { inputs: Array<{ connections: unknown[] }> }).inputs[1].connections[0]).toBe(g.masterOutputGain.outputs[0]);
+    expect(from(g.dspSuite as never)).toBe(g.masterEq.outputs[0]);
+    expect(from(g.masterTone as never)).toBe(g.dspSuite.outputs[0]);
+    expect(from(g.masterSuite as never)).toBe(g.masterTone.outputs[0]);
+    expect(from(g.masterOutputGain as never)).toBe(g.masterSuite.outputs[0]);
+    expect(from(g.masterDynamics as never)).toBe(g.masterOutputGain.outputs[0]);
+    // A/B „ohne Mastering“ greift vor Input/Low Cut/Tilt und der masterMONK-Kette ab (gleicher Master-Gain).
+    expect(from((g as never as { compareGain: never }).compareGain)).toBe(g.dspSuite.outputs[0]);
+    expect((g.masterCompare as never as { inputs: Array<{ connections: unknown[] }> }).inputs[1].connections[0]).toBe((g as never as { compareGain: { outputs: unknown[] } }).compareGain.outputs[0]);
     expect(from(g.masterMastering as never)).toBe(g.masterDynamics.outputs[0]);
     expect(from(g.masterDsp as never)).toBe(g.mainBus.outputs[0]);
   });

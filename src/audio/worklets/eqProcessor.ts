@@ -2,7 +2,7 @@ import { EQ_BAND_COUNT, EQ_DEFAULT_DESIGN, EQ_BANDS, EQ_MAX_CASCADE, isEqBandTyp
 import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShelfSlope, eqChannelCode, eqChannelIn, eqChannelOut, writeBandStagesStable } from '../../../shared/eqMath';
 
 /**
- * eqProcessor – 12-Band parametrischer Equalizer (AudioWorklet)
+ * eqProcessor – parametrischer 10-Band Equalizer (AudioWorklet)
  * ------------------------------------------------------------
  * 12 unabhängige Biquad-Bänder in Serie. Unterstützte Typen (TODO 2.4 C2):
  * peaking · lowshelf · highshelf · highpass · lowpass · notch · bandpass ·
@@ -10,7 +10,7 @@ import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShe
  * als Kaskade aus bis zu 4 Biquads (Zustand vorab angelegt).
  *
  * Steuerung über Port-Nachrichten:
- *   { bands: [{ freq, gain, q, type, slope?, channel? }], reset? }   ← 12-Band-Protokoll
+ *   { bands: [{ freq, gain, q, type, slope?, channel? }], reset? }   ← alle Bänder
  *   { band: 'low'|'mid'|'high'|'hp', gain, freq, q } ← Legacy (4-Band)
  *
  * Koeffizienten (RBJ Audio EQ Cookbook) aus shared/eqMath.ts. Der Filterzustand
@@ -108,7 +108,7 @@ export class EqProcessor extends AudioWorkletProcessor {
       return;
     }
     if (Array.isArray(m.bands)) {
-      // Volles 12-Band-Protokoll: fehlende Bänder werden flach (0 dB) gesetzt.
+      // Volles Protokoll: fehlende Bänder werden flach (0 dB) gesetzt.
       for (let i = 0; i < NUM_BANDS; i++) {
         const b = m.bands[i] ?? {};
         const type: FilterType = isEqBandType(b.type) ? b.type : DEFAULT_TYPES[i];

@@ -1,9 +1,9 @@
 /**
  * masterMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp.jpg, Zeile 15)
  * ==========================================================================
- * Eine Zeile, alles Nötige sichtbar: Preset · Signalkette · Lautheit gegen Ziel ·
- * Regler, sortiert danach, wo sie wirken. Stand in der Session
- * (`writePluginSettings('master', …)`, gleiche Felder wie zuvor).
+ * Preset · Messung gegen Ziel · Eingang & Klang, darunter die Mastering-Kette (Betreiber 2026-12-29):
+ * 15-Band-EQ → Sättigung/Exciter → Multiband → Bus-Kompressor → Stereobild → Limiter.
+ * Stand in der Session (`writePluginSettings('master', …)`, Kette im Abschnitt `suite`).
  *
  * Wirkung:
  * - Main, PA und Monitor: `target_loudness` + Opt-in `loudness_follow` („Lautheit
@@ -13,8 +13,8 @@
  *   (`plugins/bounceSettings`); Main und PA halten fest −1 dBTP.
  * - Main, PA, Monitor und Export: Input, Low Cut (10 Hz = aus), Tilt (`core/dsp/masterTone`) sowie
  *   Attack/Release (Main und Monitor: Kompressorstufe; Export: Limiter). Betreiber 2026-12-29.
- * - Die Klangbänder der Presets (`toneShift`) speichert die Session, sie wirken noch nirgends.
- * Kein eigener EQ: Main und Monitor hören ausschließlich eqMONK (AGENTS.md #7/#8).
+ * - Mastering-Kette (`core/dsp/masterSuite`): Main, PA, Monitor und Export. Presets setzen den 15-Band-EQ;
+ *   ist er an, ist eqMONK umgangen (AGENTS.md #7/#8).
  *
  * TODO J6: Zielprofil (Streaming/Club/Eigenes, `targetProfile` in der Session,
  * nur Halter) setzt Ziel + Ceiling; Vorschlag aus der integrierten Lautheit;
@@ -30,7 +30,10 @@ import { AmCard, AmKnob, AmToggle } from '../am/amUi';
 import { setCanonicalPluginParameter } from '../../plugins/canonicalPluginParameters';
 import { CompareWindow } from '../eqCompare';
 import { applyMasterProfile, formatMasterSuggestion, IntegratedLoudness, MASTER_PROFILES, MasterLevelMatch, masterSuggestionDb, type MasterAbSlot, type MasterProfileKey } from '../../plugins/masterProfiles';
-import { MASTER_ADAPTER_PARAMS, masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw, type MasterToneShift as ToneShift } from '../../plugins/bounceSettings';
+import { presetEq } from '../../core/dsp/masterSuiteSettings';
+import { MasterEqCard } from './MasterEqCard';
+import { SuiteStageCards, useSuite } from './SuiteControls';
+import { MASTER_ADAPTER_PARAMS, masterLoudnessFollow, resolveMasterSettings, type MasterMe, type MasterPresetKey, type MasterRaw } from '../../plugins/bounceSettings';
 
 type PresetKey = MasterPresetKey;
 
@@ -67,8 +70,9 @@ export const MasterRack = React.memo(function MasterRack() {
   const [init] = useState(restore);
   const [preset, setPreset] = useState<PresetKey>(init.preset);
   const [me, setMe] = useState<MasterMe & { loudness_follow?: number }>(init.me);
-  const [tone, setTone] = useState<ToneShift>(init.tone);
+  const { suite, patch: patchSuite } = useSuite('master');
   const [lufs, setLufs] = useState(0);
+  const [meter, setMeter] = useState<{ momentary: number; truePeakDb: number } | null>(null);
   const [profile, setProfile] = useState<MasterProfileKey>(init.profile);
   const [integrated, setIntegrated] = useState<number | null>(null);
   const [abActive, setAbActive] = useState(false);
@@ -86,11 +90,11 @@ export const MasterRack = React.memo(function MasterRack() {
   useLivePluginSettings<MasterRaw>('master', (raw) => {
     const next = restore(raw);
     pushMasterLimiterParams({ ...next.me, loudness_follow: masterLoudnessFollow(next.me) ? 1 : 0 });
-    setPreset(next.preset); setMe(next.me); setTone(next.tone); setProfile(next.profile);
+    setPreset(next.preset); setMe(next.me); setProfile(next.profile);
   });
   useEffect(() => {
-    writePluginSettings('master', { activePreset: preset, masterMe: me, toneShift: tone, targetProfile: profile });
-  }, [preset, me, tone, profile]);
+    writePluginSettings('master', { activePreset: preset, masterMe: me, targetProfile: profile });
+  }, [preset, me, profile]);
   // Messung: Short-term für die Anzeige, Momentary → integrierte Lautheit (nur
   // während B ohne Ausgleich spielt, sonst würde A/B die Messung verfälschen).
   const abRef = useRef({ active: false, slot: 'B' as MasterAbSlot, gain: 0 });
@@ -99,6 +103,7 @@ export const MasterRack = React.memo(function MasterRack() {
     const id = window.setInterval(() => {
       setLufs(audioEngine.getLufsValue());
       const v = audioEngine.readMeterValues();
+      setMeter(v ? { momentary: v.lufsM, truePeakDb: 20 * Math.log10(Math.max(1e-6, v.truePeakL, v.truePeakR)) } : null);
       if (!v) return;
       const ab = abRef.current;
       if (!ab.active || (ab.slot === 'B' && ab.gain === 0)) {
@@ -153,7 +158,7 @@ export const MasterRack = React.memo(function MasterRack() {
     const next = { ...applyMasterProfile(p.master_me, profile), loudness_follow: follow ? 1 : 0 };
     setPreset(k);
     setMe(next);
-    setTone(p.tone_shift);
+    patchSuite('eq', { ...presetEq(p.eq), qs: undefined, types: undefined });
     pushMasterLimiterParams(next);
   };
   const applyProfile = (k: MasterProfileKey) => {
@@ -175,7 +180,7 @@ export const MasterRack = React.memo(function MasterRack() {
           {(Object.keys(MASTERING_PRESETS) as PresetKey[]).map((k) => <option key={k} value={k}>{MASTERING_PRESETS[k].name}</option>)}
         </select>
         <div className="am-chainmini" aria-label="Kette">
-          {['eqMONK', 'Eingang', 'Pegel', 'Comp', 'Limiter'].map((n, i) => (
+          {['Eingang', 'EQ 15', 'Sättigung', 'Multiband', 'Bus-Comp', 'Stereo', 'Limiter'].map((n, i) => (
             <React.Fragment key={n}>{i > 0 && <span>→</span>}<b>{n}</b></React.Fragment>
           ))}
         </div>
@@ -187,11 +192,14 @@ export const MasterRack = React.memo(function MasterRack() {
             <i style={{ width: hasLufs ? pos(lufs) : '0%' }} />
             <b style={{ left: pos(me.target_loudness) }} title={`Ziel ${me.target_loudness} LUFS`} />
           </div>
+          <span className="am-hint am-mono" data-testid="master-meter" title="Dein Abhören: Momentary (400 ms), Short-term (3 s) und True Peak">
+            M {meter && meter.momentary > -70 ? meter.momentary.toFixed(1) : '–'} · S {hasLufs ? lufs.toFixed(1) : '–'} LUFS · TP {meter && meter.truePeakDb > -100 ? meter.truePeakDb.toFixed(1) : '–'} dBTP
+          </span>
           <MainStageReadout follow={follow} />
           <select className="am-sel" aria-label="Zielprofil" value={profile} disabled={!holder} onChange={(e) => applyProfile(e.target.value as MasterProfileKey)}>
             {(Object.keys(MASTER_PROFILES) as MasterProfileKey[]).map((k) => <option key={k} value={k}>{MASTER_PROFILES[k].name}</option>)}
           </select>
-          <span className="am-hint" data-testid="master-suggestion" title="Integrierte Lautheit (BS.1770) gegen Ziel">
+          <span className="am-hint" data-testid="master-suggestion" title="Integrierte Lautheit (BS.1770) gegen Ziel. Streaming-Dienste gleichen meist auf etwa −14 LUFS an (Zielprofil Streaming).">
             Integriert {integrated !== null ? integrated.toFixed(1) : '–'} LUFS · {formatMasterSuggestion(suggestion)}
           </span>
           <div className="am-knobs" style={{ alignItems: 'center', justifyContent: 'flex-start' }}>
@@ -229,8 +237,10 @@ export const MasterRack = React.memo(function MasterRack() {
           <AmKnob size="s" value={me.attack} min={0.5} max={30} def={10} unit="int" label="Attack" title="Attack der Kompressorstufe in ms" onChange={(v) => setParam('attack', v)} />
           <AmKnob size="s" value={me.release} min={20} max={300} def={50} unit="int" label="Release" title="Release der Kompressorstufe in ms" onChange={(v) => setParam('release', v)} />
         </div>
-        <span className="am-hint">Wirkt auf Main, PA, dein Abhören und den Export. Einzelne Bänder: eqMONK.</span>
+        <span className="am-hint">Wirkt auf Main, PA, dein Abhören und den Export.</span>
       </AmCard>
+      <MasterEqCard raw={suite.eq} patch={patchSuite} disabled={!holder} />
+      <SuiteStageCards pluginId="master" suite={suite} patch={patchSuite} disabled={!holder} />
     </div>
   );
 });

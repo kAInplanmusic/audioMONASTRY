@@ -20,7 +20,7 @@ export function parseLocalDawCommand(input: string): ExecutorCommand | null {
   const eq = EQ_SHIFT.exec(text);
   if (eq) {
     const [, , target, amount, direction] = eq;
-    const bandCount = EQ_BAND_COUNT; // eqMONK und Backend-Master: dieselben 12 SSOT-Bänder
+    const bandCount = EQ_BAND_COUNT; // eqMONK-Bänder (SSOT)
     const indices = [...target.matchAll(/\d+/g)].map(item => Number(item[0]));
     const first = indices[0] ?? 1;
     const last = indices[1] ?? indices[0] ?? 3;

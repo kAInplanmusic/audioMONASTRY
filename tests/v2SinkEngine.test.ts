@@ -256,10 +256,10 @@ describe('V2SinkEngine · AUDIO-P0-001/003/004 (Drum-Stimmen, Mute, Master-Proce
   it('AUDIO-P0-004: Master-EQ-Boost hebt den Pegel eines Tons im Durchlassbereich an', () => {
     const flat = new V2SinkEngine(48000, 128);
     const boosted = new V2SinkEngine(48000, 128);
-    expect(flat.setMasterEqBands(new Array(12).fill(0))).toBe(true);
-    // TODO 2.4 A1: 12 SSOT-Bänder; die Peaking-Bänder 80/150/300 Hz decken den
+    expect(flat.setMasterEqBands(new Array(10).fill(0))).toBe(true);
+    // TODO 2.4 A1: 10 SSOT-Bänder; die Bänder 63/125/250 Hz decken den
     // Tiefton-Bereich ab, in dem früher das 220-Hz-Low-Shelf lag.
-    expect(boosted.setMasterEqBands([0, 12, 12, 12, 0, 0, 0, 0, 0, 0, 0, 0])).toBe(true);
+    expect(boosted.setMasterEqBands([0, 12, 12, 12, 0, 0, 0, 0, 0, 0])).toBe(true);
 
     // Niedriger Pegel (unter Mastering-Threshold), damit nur der EQ wirkt.
     const flatOut = renderBlockWith(flat, { track: 'channel1', startSample: 0, velocity: 0.05, freq: 220 });

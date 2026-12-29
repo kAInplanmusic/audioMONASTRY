@@ -343,7 +343,7 @@ export class V2LiveSink {
   }
 
   /** Letzte gesendeten Master-Parameter (für Neuaufbau-Transfer, RT-AUDIT-P0-007-F1). */
-  /** TODO 2.4 A2: letzter gültiger 12-Band-Haupt-EQ-Stand (dB). */
+  /** TODO 2.4 A2: letzter gültiger Haupt-EQ-Stand (dB). */
   private lastMasterEqBands: number[] | null = null;
   private lastMasterEqPreampDb = 0;
   /** TODO 2.4 C2: Typ/Steilheit je Band (fehlend im Aufruf = bisheriger Stand). */

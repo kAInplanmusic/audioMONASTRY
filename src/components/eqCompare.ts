@@ -96,7 +96,7 @@ export const EQ_COMPARE_TRANSIENT_KEYS = ['compareGainDb', 'deltaSolo', 'levelMa
 export function eqSessionSettings(s: {
   gains: number[]; qs: number[]; power: boolean; preampDb: number;
   ab: { slot: EqAbSlot; other: EqAbStore | null };
-  /** TODO 2.4 C2: Typ/Steilheit je Band (12 Einträge). */
+  /** TODO 2.4 C2: Typ/Steilheit je Band. */
   types?: string[]; slopes?: number[];
   /** TODO 2.4 C3: Kanalmodus je Band (stereo/mid/side/left/right). */
   channels?: string[];

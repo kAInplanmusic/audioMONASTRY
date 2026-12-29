@@ -1,7 +1,7 @@
 /**
- * Betreiber 2026-12-02: EQ appweit 12 Bänder, eine Quelle (shared/eqBands.ts).
+ * Betreiber 2026-12-29: eqMONK 10 Bänder, masterMONK 15, eine Quelle (shared/eqBands.ts).
  * ============================================================================
- * Vorher: eqMONK-Oberfläche und Worklet 36 Bänder, Engine/Adapter eine eigene
+ * Bis 2026-12-02: eqMONK-Oberfläche und Worklet 36 Bänder, Engine/Adapter eine eigene
  * 12er-Liste (30…16000 Hz), Backend/PA eine dritte (40…20000 Hz). Die Engine
  * nahm von den 36 UI-Bändern nur die ersten 12 (20–200 Hz).
  */
@@ -10,26 +10,36 @@ import { describe, expect, it } from 'vitest';
 import {
   EQ_BAND_COUNT,
   EQ_BANDS,
+  MASTER_EQ_BAND_COUNT,
+  MASTER_EQ_BANDS,
   legacyThirdOctaveFreq,
+  sanitizeEqBandGains,
+  toEqBandQs,
   toEqBandValues,
 } from '../shared/eqBands';
-import { MASTER_EQ_BANDS } from '../server/backendMainProcessors';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 
-describe('EQ-SSOT: 12 Bänder', () => {
-  it('hat genau 12 Bänder, aufsteigend, mit Typ und Güte', () => {
-    expect(EQ_BAND_COUNT).toBe(12);
-    expect(EQ_BANDS).toHaveLength(12);
-    for (let i = 1; i < EQ_BANDS.length; i++) expect(EQ_BANDS[i].freq).toBeGreaterThan(EQ_BANDS[i - 1].freq);
-    for (const b of EQ_BANDS) {
-      expect(['lowshelf', 'peaking', 'highshelf']).toContain(b.type);
-      expect(b.q).toBeGreaterThan(0);
+describe('EQ-SSOT: 10 Bänder eqMONK, 15 Bänder masterMONK', () => {
+  it('beide Sätze haben die richtige Zahl, aufsteigend, mit Typ und Güte', () => {
+    expect(EQ_BAND_COUNT).toBe(10);
+    expect(MASTER_EQ_BAND_COUNT).toBe(15);
+    for (const [bands, count] of [[EQ_BANDS, 10], [MASTER_EQ_BANDS, 15]] as const) {
+      expect(bands).toHaveLength(count);
+      for (let i = 1; i < bands.length; i++) expect(bands[i].freq).toBeGreaterThan(bands[i - 1].freq);
+      for (const b of bands) {
+        expect(b.freq).toBeGreaterThanOrEqual(20);
+        expect(b.freq).toBeLessThanOrEqual(20000);
+        expect(['lowshelf', 'peaking', 'highshelf']).toContain(b.type);
+        expect(b.q).toBeGreaterThan(0);
+      }
     }
   });
 
   it('Backend/PA benutzt dieselben Bänder (kein zweiter Satz)', () => {
-    expect(MASTER_EQ_BANDS).toBe(EQ_BANDS);
+    const src = read('server/backendMainProcessors.ts');
+    expect(src).toMatch(/MASTER_EQ_SPECS = EQ_BANDS\.map/);
+    expect(src).toContain("from '../shared/eqBands'");
   });
 
   it('TODO 2.4 A4: Low/Mid/High-Altpfad ist vollständig entfernt', () => {
@@ -71,18 +81,30 @@ describe('EQ-SSOT: 12 Bänder', () => {
   });
 });
 
-describe('Alte 36-Band-Stände werden auf 12 Bänder abgebildet', () => {
-  it('12 Werte bleiben unverändert, nicht-finite werden aufgefüllt', () => {
-    const v = Array.from({ length: 12 }, (_, i) => i - 6);
+describe('Alte Stände werden auf die Bandsätze abgebildet', () => {
+  it('passende Anzahl bleibt unverändert, nicht-finite werden aufgefüllt', () => {
+    const v = Array.from({ length: 10 }, (_, i) => i - 5);
     expect(toEqBandValues(v, 0)).toEqual(v);
-    expect(toEqBandValues([...v.slice(0, 11), 'x'], 0)[11]).toBe(0);
+    expect(toEqBandValues([...v.slice(0, 9), 'x'], 0)[9]).toBe(0);
+    const m = Array.from({ length: 15 }, (_, i) => i - 7);
+    expect(toEqBandValues(m, 0, MASTER_EQ_BANDS)).toEqual(m);
+    expect(sanitizeEqBandGains(m, new Array(15), 15)).toBe(true);
+    expect(sanitizeEqBandGains(m, new Array(15))).toBe(false);
+  });
+
+  it('12 Werte (Stand bis 2026-12-29): je Band der frequenznächste Altwert, Güten fallen auf den Standard', () => {
+    const old = [40, 80, 150, 300, 500, 1000, 2500, 4000, 8000, 12000, 16000, 20000];
+    // Altwert = eigene Frequenz, damit die Zuordnung sichtbar wird.
+    expect(toEqBandValues(old, 0)).toEqual([40, 80, 150, 300, 500, 1000, 2500, 4000, 8000, 16000]);
+    expect(toEqBandQs(Array(12).fill(7))).toEqual(EQ_BANDS.map((b) => b.q));
+    expect(toEqBandQs(Array(10).fill(7))).toEqual(Array(10).fill(7));
   });
 
   it('36 Werte: je SSOT-Band der frequenznächste Altwert', () => {
     // Altwert = eigener Index, damit die Zuordnung sichtbar wird.
     const legacy = Array.from({ length: 36 }, (_, i) => i);
     const mapped = toEqBandValues(legacy, 0);
-    expect(mapped).toHaveLength(12);
+    expect(mapped).toHaveLength(10);
     mapped.forEach((legacyIndex, band) => {
       const target = EQ_BANDS[band].freq;
       const chosen = Math.abs(Math.log(legacyThirdOctaveFreq(legacyIndex) / target));
@@ -93,7 +115,7 @@ describe('Alte 36-Band-Stände werden auf 12 Bänder abgebildet', () => {
   });
 
   it('andere Längen oder kein Array -> neutrale Werte', () => {
-    expect(toEqBandValues([1, 2, 3], 0)).toEqual(Array(12).fill(0));
-    expect(toEqBandValues(undefined, 1)).toEqual(Array(12).fill(1));
+    expect(toEqBandValues([1, 2, 3], 0)).toEqual(Array(10).fill(0));
+    expect(toEqBandValues(undefined, 1)).toEqual(Array(10).fill(1));
   });
 });

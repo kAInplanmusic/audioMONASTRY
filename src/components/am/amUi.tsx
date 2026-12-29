@@ -39,9 +39,9 @@ const MOD_LIST: [string, string, string, string][] = [
   ['sound', 'sound', 'Klänge aus einer Beschreibung', 'ElevenLabs SFX · Output Portal'],
   ['stem', 'stem', 'Song in 5 Stems trennen, Tempo anpassen', 'iZotope RX · Ableton Stems'],
   ['spatial', 'spatial', 'Objekte im Raum platzieren und bewegen', 'Dolby Atmos Panner'],
-  ['eq', 'eq', '6-Band-Equalizer mit Analyzer', 'FabFilter Pro-Q'],
-  ['dsp', 'dsp', 'Gate, Kompressor, EQ, Limiter, Automation', 'SSL Bus-Comp · Elektron Analog Heat'],
-  ['master', 'master', 'Lautheit, Kompressor, Limiter', 'iZotope Ozone · FabFilter Pro-L'],
+  ['eq', 'eq', '10-Band-Equalizer direkt auf dem Main', 'FabFilter Pro-Q'],
+  ['dsp', 'dsp', 'Mastering-Kette, Frequenzweichen, Raumkorrektur', 'iZotope Ozone · Brainworx Masterdesk'],
+  ['master', 'master', '15-Band-EQ, Kompressoren, Sättigung, Limiter', 'iZotope Ozone · FabFilter Pro-L'],
   ['record', 'record', 'Bit-genaue Aufnahme des Mixes', 'Ableton Resampling'],
 ];
 

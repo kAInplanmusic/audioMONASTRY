@@ -70,7 +70,8 @@ export function monitorSourceDspState(input: { state: string | undefined; owner:
   const now = input.now ?? Date.now();
   const delegated = input.state === 'AUTO_AI' && !input.owner && Boolean(input.delegation && input.delegation.expiresAt > now);
   const active = mainProcessorActive('dsp', input.state, input.owner, delegated);
-  const params = { ...rec(rec(input.dspSettings).backendMain) };
+  const dsp = rec(input.dspSettings);
+  const params = { ...rec(dsp.backendMain), ...(dsp.suite ? { suite: dsp.suite } : {}) };
   return { active, params, epoch: `${input.owner ?? ''}:${delegated ? input.delegation?.generationId ?? '' : ''}` };
 }
 

@@ -130,7 +130,7 @@ describe('C3 gemeinsame M/S-Mathematik', () => {
 });
 
 describe('C3 Standard Stereo ist auf allen Pfaden bit-identisch', () => {
-  const gains = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 2.5, 5, -1];
+  const gains = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 5];
   const run = (fn: typeof monitorRun, sr: number) => {
     const [l, r] = stereoInput(sr, sr / 4);
     const a = fn(l, r, gains, undefined, sr);

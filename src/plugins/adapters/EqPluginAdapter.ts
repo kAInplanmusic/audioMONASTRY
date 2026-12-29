@@ -65,7 +65,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
   unstableRejected = 0;
 
   /**
-   * 12-Band-Kette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
+   * Bandkette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
    * wie das eqProcessor-Worklet (`shared/eqMath.ts`, DF2T, Klemmung wie dort).
    * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `type0`…`type11`, `slope0`…`slope11`
    * (TODO 2.4 C2), `power` (false = flach).
@@ -202,7 +202,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
   }
 
   protected override onParameter(parameter: PluginParameterValue): void {
-    // Online-Pfad: alle 12 Bänder an die Engine (12-Band-Protokoll).
+    // Online-Pfad: alle Bänder an die Engine.
     if (!EQ_GAIN_PARAMS.includes(parameter.name) && !EQ_Q_PARAMS.includes(parameter.name) && parameter.name !== 'power'
       && parameter.name !== EQ_PREAMP_PARAM && parameter.name !== EQ_DESIGN_PARAM && !EQ_TYPE_PARAMS.includes(parameter.name)
       && !EQ_SLOPE_PARAMS.includes(parameter.name) && !EQ_CHANNEL_PARAMS.includes(parameter.name)) return;

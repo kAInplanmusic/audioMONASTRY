@@ -141,8 +141,8 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     const report = (result: WorkerBlock): void => {
       if (!options.onTelemetry) return;
       const { peakL, peakR, rmsL, rmsR, clipped, truePeakL } = result.waveform;
-      const { compressorDb, limiterDb, makeupDb } = result.master ?? {};
-      const values = { peakL, peakR, rmsL, rmsR, clipped, truePeakL, compressorDb, limiterDb };
+      const { makeupDb, ...reductions } = result.master ?? {};
+      const values = { peakL, peakR, rmsL, rmsR, clipped, truePeakL, ...reductions };
       held ??= {};
       for (const [key, value] of Object.entries(values)) {
         if (value !== undefined) held[key] = key === 'clipped' ? (held[key] ?? 0) + value : Math.max(held[key] ?? 0, value);

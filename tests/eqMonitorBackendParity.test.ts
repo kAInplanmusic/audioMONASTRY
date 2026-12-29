@@ -2,7 +2,7 @@
  * TODO 2.4 A5: Main-Anteil im Monitor (`V2MonitorGraph.masterEq`, 48 kHz) und
  * Backend-Main-EQ (`BackendMainProcessors`, 96 kHz) haben denselben
  * Betragsfrequenzgang wie die analytische SSOT-Kette (`shared/eqMath.ts`) bei
- * der jeweiligen Rate: jedes der 12 Bänder einzeln ±12 dB, ein Preset, Vorpegel.
+ * der jeweiligen Rate: jedes der 10 Bänder einzeln ±12 dB, ein Preset, Vorpegel.
  * Toleranz ≤ 0,1 dB (docs/DSP_PARITY_TOLERANCES.md, Abschnitt 1).
  */
 import { describe, expect, it } from 'vitest';
@@ -92,7 +92,7 @@ describe('A5: Monitor-Main-EQ (48 kHz) = Backend-Main-EQ (96 kHz) = eqMath', () 
   }
 
   it('Preset (gemischte Gains) an mehreren Punkten', () => {
-    const preset = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 2.5, 5, -1];
+    const preset = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 5];
     for (const f of [40, 150, 700, 2500, 9000, 16000]) checkBoth(preset, 0, f);
   });
 

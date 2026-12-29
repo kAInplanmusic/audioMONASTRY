@@ -15,32 +15,32 @@ import { BackendMainProcessors } from '../server/backendMainProcessors';
 import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import { AudioPort } from '../src/core/audio/AudioGraph';
 
-const flat = () => Array(12).fill(0) as number[];
+const flat = () => Array(10).fill(0) as number[];
 const qs = EQ_BANDS.map((b) => b.q);
 const one = (i: number, db: number) => { const g = flat(); g[i] = db; return g; };
 
 describe('Sicherheitsstart: Schwellen', () => {
   it('flache und moderate Kurven laden normal', () => {
     expect(eqForeignLoad({ gains: flat() })?.safeStartDb).toBe(0);
-    expect(eqForeignLoad({ gains: one(6, 5) })?.safeStartDb).toBe(0);
+    expect(eqForeignLoad({ gains: one(5, 5) })?.safeStartDb).toBe(0);
   });
 
   it('Spitze über +6 dB senkt um den Überschuss ab (aufgerundet auf 0,1 dB)', () => {
-    const r = eqSafeStartDb(eqTerminalBands(one(6, 12), qs), 0, 48000);
+    const r = eqSafeStartDb(eqTerminalBands(one(5, 12), qs), 0, 48000);
     expect(r.peakDb).toBeGreaterThan(11.9);
     expect(r.safeStartDb).toBeLessThanOrEqual(-(r.peakDb - EQ_SAFE_START_PEAK_DB) + 1e-9);
     expect(r.safeStartDb).toBeGreaterThan(-(r.peakDb - EQ_SAFE_START_PEAK_DB) - 0.11);
   });
 
   it('breiter Anstieg > 3 dB ohne hohe Spitze löst ebenfalls aus', () => {
-    const r = eqSafeStartDb(eqTerminalBands(Array(12).fill(4.5), qs), -0, 48000);
+    const r = eqSafeStartDb(eqTerminalBands(Array(10).fill(4.5), qs), -0, 48000);
     expect(r.riseDb).toBeGreaterThan(3);
     expect(r.safeStartDb).toBeLessThan(0);
   });
 
   it('Vorpegel zählt mit: kompensierte Kurve braucht keinen Sicherheitsstart', () => {
-    expect(eqForeignLoad({ gains: one(6, 12), preampDb: -12 })?.safeStartDb).toBe(0);
-    expect(eqForeignLoad({ gains: one(6, 12) })!.safeStartDb).toBeLessThan(0);
+    expect(eqForeignLoad({ gains: one(5, 12), preampDb: -12 })?.safeStartDb).toBe(0);
+    expect(eqForeignLoad({ gains: one(5, 12) })!.safeStartDb).toBeLessThan(0);
   });
 
   it('ungültige Dateien werden abgelehnt; Grenzen geklemmt', () => {
@@ -52,7 +52,7 @@ describe('Sicherheitsstart: Schwellen', () => {
   });
 
   it('eigene Session-Settings ohne Sicherheitsstart tragen kein Feld', () => {
-    const own = eqSessionSettings({ gains: one(6, 12), qs, power: true, preampDb: 0, ab: { slot: 'A', other: null } });
+    const own = eqSessionSettings({ gains: one(5, 12), qs, power: true, preampDb: 0, ab: { slot: 'A', other: null } });
     expect('safeStartDb' in own).toBe(false);
     expect(eqEffectivePreampDb(own.preampDb, (own as { safeStartDb?: number }).safeStartDb)).toBe(0);
   });
@@ -81,7 +81,7 @@ describe('Sicherheitsstart: Session-State, Halter bestätigt, Backend/Monitor gl
     };
     return { runtime, write, render };
   };
-  const base = { gains: one(6, 1), qs, power: true, preampDb: 0 };
+  const base = { gains: one(5, 1), qs, power: true, preampDb: 0 };
 
   it('Absenkung wirkt im Backend-Main; nur der Halter hebt sie auf', async () => {
     const { runtime, write, render } = await setup();
@@ -101,7 +101,7 @@ describe('Sicherheitsstart: Session-State, Halter bestätigt, Backend/Monitor gl
   it('Monitor senkt mit demselben wirksamen Vorpegel gleich weit ab', () => {
     const level = (pre: number) => {
       const graph = new V2MonitorGraph(SR, 128);
-      graph.setMasterEqBands(one(6, 1), pre);
+      graph.setMasterEqBands(one(5, 1), pre);
       const node = graph.masterEq;
       const port = new AudioPort(node, 'output', 'safe-in');
       node.inputs[0].connections[0] = port;

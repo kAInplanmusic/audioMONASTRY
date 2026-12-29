@@ -28,7 +28,7 @@ export function sanitizeEqDesign(v: unknown): EqDesign {
   return resolveEqDesign(v);
 }
 
-/** 12 SSOT-Bänder mit den Gains/Q (und ggf. Typ/Steilheit) des Terminals. */
+/** eqMONK-Bänder mit den Gains/Q (und ggf. Typ/Steilheit) des Terminals. */
 export function eqTerminalBands(gains: readonly number[], qs: readonly number[], shapes?: EqTerminalShapes): EqBandParams[] {
   return EQ_BANDS.map((b, i) => {
     const t = shapes?.types?.[i];

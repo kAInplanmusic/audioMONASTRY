@@ -15,16 +15,16 @@ const tone = (hz: number, frames = PACKET) => {
   return x;
 };
 const rms = (x: Float32Array, from = 0) => { let s = 0; for (let i = from; i < x.length; i++) s += x[i] * x[i]; return Math.sqrt(s / (x.length - from)); };
-const boost = (db: number) => { const g = Array(12).fill(0); g[1] = db; return { gains: g, qs: Array(12).fill(1), power: true }; };
+const boost = (db: number) => { const g = Array(10).fill(0); g[2] = db; return { gains: g, qs: Array(10).fill(1), power: true }; };
 
 function setup() {
   const runtime = createSessionRuntime();
   const write = (user: string, settings: unknown, generation?: string) => runtime.session.setPluginSettings('eq', user, settings, Date.now(),
     () => runtime.delegations.valid({ pluginId: 'eq', generationId: generation as string }, user, 'eq'));
-  /** Rendert 0,2 s 80-Hz-Ton in 10-ms-Paketen und liefert den RMS der zweiten Hälfte. */
+  /** Rendert 0,2 s 100-Hz-Ton in 10-ms-Paketen und liefert den RMS der zweiten Hälfte. */
   const render = (processor = withLimiterOff(new BackendMainProcessors(SR))) => {
     const out: number[] = [];
-    for (let p = 0; p < 20; p++) out.push(...processor.process(new Map([['song', tone(80)]]), mainProcessorSnapshot(runtime.session, runtime.delegations)));
+    for (let p = 0; p < 20; p++) out.push(...processor.process(new Map([['song', tone(100)]]), mainProcessorSnapshot(runtime.session, runtime.delegations)));
     return rms(Float32Array.from(out), out.length / 2);
   };
   const mode = (state: string, actor = 'a') => runtime.session.applyEvent({ id: crypto.randomUUID(), type: 'plugin-state', senderUserId: actor, pluginId: 'eq', state });
@@ -48,7 +48,7 @@ describe('Backend-Main EQ is fed by eqMONK session settings', () => {
     const { runtime, write, mode } = setup();
     await runtime.acquirePluginLock('eq', 'a'); mode('PRO');
     write('a', boost(12));
-    const dry = Array.from({ length: 5 }, () => tone(80));
+    const dry = Array.from({ length: 5 }, () => tone(100));
     const run = () => { const p = withLimiterOff(new BackendMainProcessors(SR)); return dry.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]); };
     const expected = dry.map(x => [...x]);
     mode('OFF');
@@ -77,7 +77,7 @@ describe('Backend-Main EQ is fed by eqMONK session settings', () => {
     await runtime.acquirePluginLock('mixer', 'a'); await runtime.acquirePluginLock('master', 'a');
     runtime.session.applyEvent({ id: crypto.randomUUID(), type: 'plugin-state', senderUserId: 'a', pluginId: 'master', state: 'PRO' });
     const before = render();
-    runtime.session.setPluginSettings('master', 'a', { backendMain: { gain: 1, bands: Array(12).fill(12) } });
+    runtime.session.setPluginSettings('master', 'a', { backendMain: { gain: 1, bands: Array(10).fill(12) } });
     expect(render()).toBeCloseTo(before, 9);
   });
 });

@@ -1233,7 +1233,7 @@ class AudioEngine {
           if (num(params?.gain) !== undefined) this.v2LiveSink.setMasterGain(Math.pow(10, num(params!.gain)! / 20));
           break;
         case 'masterMeHighpass':
-          // Haupt-EQ hat 12 SSOT-Bänder (shared/eqBands.ts) – Highpass wird als
+          // Haupt-EQ hat 10 SSOT-Bänder (shared/eqBands.ts) – Highpass wird als
           // Absenkung des Low-Shelf-Bands 0 approximiert (Routing.json-Kompatibilität).
           if (num(params?.frequency) !== undefined) this.v2LiveSink.setMasterEqBand(0, -6);
           break;
@@ -1598,7 +1598,7 @@ class AudioEngine {
   /**
    * TODO 3.5 (c): Master-Fader des Pults („Main-Out LEVEL", `desk.master`) ist wie am
    * Pioneer DJM der Main-Pegel. Backend-Main liest ihn aus dem Session-Pult und wendet ihn
-   * nach dem 12-Band-EQ vor dem Limiter an (`mainOutputGain`); der Monitor bildet dieselbe
+   * nach dem Haupt-EQ vor dem Limiter an (`mainOutputGain`); der Monitor bildet dieselbe
    * Stufe nach (gleiche 5-ms-Rampe) statt ihn auf die eigene Summe zu legen. Wirksam für
    * Main/PA ist nur der im Session-Pult gespeicherte Wert (mixerMONK-Halter).
    */
@@ -1883,8 +1883,8 @@ class AudioEngine {
   }
 
   /**
-   * P9: Echt-Verdrahtung des 12-Band-Equalizers an die Audio-Kette.
-   * Sendet alle Bänder 1:1 an den eqProcessor-Worklet (12 echte Biquads)
+   * P9: Echt-Verdrahtung des eqMONK-Equalizers an die Audio-Kette.
+   * Sendet alle Bänder 1:1 an den eqProcessor-Worklet (echte Biquads)
    * und spiegelt sie zusätzlich auf die Tone-Filter-Kette (Fallback,
    * falls das Worklet nicht geladen werden konnte).
    */
@@ -1893,7 +1893,7 @@ class AudioEngine {
     const rawBands: any[] = params?.bands ?? [];
     if (!Array.isArray(rawBands)) return;
 
-    // Immer genau die 12 SSOT-Bänder (shared/eqBands.ts) – fehlende Bänder
+    // Immer genau die SSOT-Bänder (shared/eqBands.ts) – fehlende Bänder
     // werden flach (0 dB), damit kein veralteter Filter-Zustand bleibt.
     // AUDIT-2026-12-02: vorher eine eigene Frequenzliste (30…16000 Hz), und eine
     // 36-Band-Oberfläche lieferte hier nur ihre ersten 12 Bänder (20–200 Hz).
@@ -1907,7 +1907,7 @@ class AudioEngine {
     });
 
     // TODO 2.4 A2: Der Main-Anteil im lokalen Monitor bekommt den Haupt-EQ mit
-    // denselben 12 SSOT-Bändern wie die PA (Cue-Anteil bleibt ohne EQ). Frequenz,
+    // denselben SSOT-Bändern wie die PA (Cue-Anteil bleibt ohne EQ). Frequenz,
     // Güte und Typ kommen dort aus `shared/eqBands.ts`; gesendet werden nur Gains.
     // TODO 2.4 B3: Vorpegel des eqMONK (dB, ≤ 0); fehlend = 0 dB.
     // TODO 2.4 C2: Typ/Steilheit je Band nur, wenn ausdrücklich mitgegeben

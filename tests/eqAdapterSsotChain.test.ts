@@ -1,5 +1,5 @@
 /**
- * TODO 2.4 A6: EqPluginAdapter (Offline-Bounce) rechnet dieselbe 12-Band-SSOT-
+ * TODO 2.4 A6: EqPluginAdapter (Offline-Bounce) rechnet dieselbe Band-SSOT-
  * Kette wie das eqProcessor-Worklet (shared/eqMath). Toleranz: gemessener
  * Betragsfrequenzgang vs. chainMagnitude ≤ 0,1 dB (docs/DSP_PARITY_TOLERANCES.md,
  * Abschnitt 1: Biquad-Kette, eingeschwungen, Float32-Puffer).
@@ -28,7 +28,7 @@ function measureDb(bandIndex: number, gainDb: number, freq: number): number {
   return 10 * Math.log10(ey / ex);
 }
 
-describe('EqPluginAdapter = SSOT-12-Band-Kette (eqMath)', () => {
+describe('EqPluginAdapter = SSOT-Bandkette (eqMath)', () => {
   for (let b = 0; b < EQ_BANDS.length; b++) {
     for (const gain of [12, -12]) {
       it(`Band ${b} (${EQ_BANDS[b].freq} Hz, ${EQ_BANDS[b].type}) bei ${gain > 0 ? '+' : ''}${gain} dB`, () => {
@@ -62,7 +62,7 @@ describe('Bounce mit eqMONK-Session-Settings', () => {
   const saved = { gains: [6, 0, 0, 0, 0, -6, 0, 0, 4, 0, 0, 0], qs: EQ_BANDS.map((b) => b.q), power: true };
   const read = (id: string) => (id === 'eq' ? saved : null);
 
-  it('Snapshot trägt 12 Gains, 12 Q und power', () => {
+  it('Snapshot trägt alle Gains, Q und power', () => {
     const snap = eqBounceSnapshot(saved)!;
     expect(snap.pluginId).toBe('eq');
     expect(snap.parameters).toMatchObject({ gain0: 6, gain5: -6, gain8: 4, q0: EQ_BANDS[0].q, power: true });

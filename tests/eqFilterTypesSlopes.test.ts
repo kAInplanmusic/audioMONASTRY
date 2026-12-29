@@ -25,7 +25,7 @@ import { withLimiterOff } from './fixtures/limiterOff';
 // Betreiber 2026-12-15: Master-Limiter standardmäßig an – diese Tests prüfen Stufen davor und schalten ihn ausdrücklich aus.
 
 
-const PROBE_GAINS = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 2.5, 5, -1];
+const PROBE_GAINS = [4, 2, -3, 0, 1.5, -2, 3, 0, -4, 5];
 const PROBE_PREAMP = -3;
 
 function signal(frames: number): Float32Array {
@@ -94,11 +94,14 @@ function adapterHash(extra: Record<string, number | string> = {}): string {
   return hash(parts);
 }
 
-/** Mit dem Code vor C2 (4bee6ba) aufgezeichnet (RBJ-Entwurf; seit 2026-12-15 nur noch mit `design: 'rbj'`). */
+/**
+ * RBJ-Entwurf (`design: 'rbj'`). Am 2026-12-29 mit dem 10-Band-Satz neu aufgezeichnet; der
+ * Rechenweg selbst blieb dabei unverändert (nur `shared/eqBands.ts` wechselte von 12 auf 10 Bänder).
+ */
 const BASELINE = {
-  monitor: 'c7419bdc4d4a80a61a1751581db8171a668ee5c21cff7f03d72df18536568954',
-  backend: 'a5068d9ccd4ad09e3a8129bbbbc24716c7414feaf80470919be96e4e64dcd0c9',
-  adapter: '401cbbc57f8cda2702f0dcb11119c13bff2ba4c7db297c2d136e19040bc07e38',
+  monitor: 'ee97d458998dcb365596f187293ecab90aa654c732a0ee74956bca51ff2b0e1c',
+  backend: '6d0e281a45e46c69bc40ab27dc5324da8a515c9badbf20c0a0619ae0235a8405',
+  adapter: '409aa11e6c820fd2d3cf2ac3e4568645ae898aa4f14cd93c718cd9d64a86c965',
 };
 /**
  * TODO 2.4 C4 (Betreiber 2026-12-15): Standard ist der matched-Entwurf. Mit diesem Stand
@@ -107,9 +110,9 @@ const BASELINE = {
  * zum ausdruecklichen `design: 'matched'` unten.
  */
 const BASELINE_MATCHED = {
-  monitor: '208ec76b04a603e49dd8ef15dc9d517c2a0621cc1a2e302af5eaa6d9f6391ebb',
-  backend: '1851410ae06ed7da18e0f93e3aa1913b21bc278732460b2f95c7e963a1ea65dd',
-  adapter: 'e2e300ae5a8cf0139e45e79e809ba4278e92c699915be5c308cfb0e106b3e0a2',
+  monitor: '87bbc5e151975ab623df7715b2804028c50b924d2bd1edb972db26ec82887691',
+  backend: '048568d2437328a5c03b36ce2bcce44d4786be0853fce9ae329c42ae729a2446',
+  adapter: 'f86d6f94b3e50e9f88bf1e9c304fbf842a0595ef434d9f2747be972cff994ab6',
 };
 const DEFAULT_TYPES = EQ_BANDS.map((b) => b.type);
 const DEFAULT_SLOPES = EQ_BANDS.map(() => EQ_DEFAULT_SLOPE);
@@ -278,8 +281,8 @@ SHAPED_TYPES[0] = 'highpass'; SHAPED_SLOPES[0] = 36;
 SHAPED_TYPES[4] = 'notch';
 SHAPED_TYPES[6] = 'allpass';
 SHAPED_TYPES[8] = 'tilt';
-SHAPED_TYPES[11] = 'lowpass'; SHAPED_SLOPES[11] = 24;
-const SHAPED_GAINS = [0, 2, -3, 0, 0, 1.5, 0, -2, 5, 0, 1, 0];
+SHAPED_TYPES[9] = 'lowpass'; SHAPED_SLOPES[9] = 24;
+const SHAPED_GAINS = [0, 2, -3, 0, 0, 1.5, 0, -2, 5, 0];
 
 function sine(freq: number, sr: number, frames: number): Float32Array {
   return Float32Array.from({ length: frames }, (_, i) => AMP * Math.sin((2 * Math.PI * freq * i) / sr));

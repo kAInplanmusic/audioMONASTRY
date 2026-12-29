@@ -1,6 +1,6 @@
 /**
  * TODO 2.4 Paket A (A1–A3): Haupt-EQ im Main-Anteil des lokalen Monitors mit
- * den 12 SSOT-Bändern (`shared/eqBands.ts`); Cue-Anteil ohne EQ.
+ * den 10 SSOT-Bändern (`shared/eqBands.ts`); Cue-Anteil ohne EQ.
  */
 import { describe, expect, it, vi } from 'vitest';
 import { V2MonitorGraph, MONITOR_MASTER_EQ_SPECS } from '../src/core/audio/V2MonitorGraph';
@@ -50,9 +50,9 @@ function reachable(from: IAudioNode, stopAt: IAudioNode): Set<IAudioNode> {
   return seen;
 }
 
-describe('TODO 2.4 A1 · 12-Band-Haupt-EQ im Monitor-Main-Weg', () => {
-  it('nutzt exakt die 12 SSOT-Bänder (Frequenz, Güte, Typ)', () => {
-    expect(MONITOR_MASTER_EQ_SPECS).toHaveLength(12);
+describe('TODO 2.4 A1 · Haupt-EQ im Monitor-Main-Weg', () => {
+  it('nutzt exakt die 10 SSOT-Bänder (Frequenz, Güte, Typ)', () => {
+    expect(MONITOR_MASTER_EQ_SPECS).toHaveLength(10);
     MONITOR_MASTER_EQ_SPECS.forEach((spec, i) => {
       expect(spec).toEqual({ id: `b${i}`, freq: EQ_BANDS[i].freq, q: EQ_BANDS[i].q, type: EQ_BANDS[i].type });
     });
@@ -61,14 +61,16 @@ describe('TODO 2.4 A1 · 12-Band-Haupt-EQ im Monitor-Main-Weg', () => {
   });
 
   // TODO 3.5 (AGENTS.md #8): Reihenfolge wie Backend-Main – Makro 1/Build-up vor dem Haupt-EQ.
-  it('Kette folgt Backend-Main: mainBus → masterDsp …, masterFx → masterEq → Master-Gain → masterDynamics', () => {
+  it('Kette folgt Backend-Main: mainBus → masterDsp …, masterFx → masterEq → dspMONK-Kette → masterMONK → Master-Gain → masterDynamics', () => {
     const graph = new V2MonitorGraph();
     expect(graph.mainBus.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDsp]);
     expect(graph.masterFx.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterEq]);
     // TODO 3.5 Lücke 4: Master-Gain wie Backend-Main zwischen EQ und Limiter-Stufe.
-    expect(graph.masterEq.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterOutputGain]);
-    expect(graph.masterOutputGain.outputs[0].connections.map((p) => p.node)).toContain(graph.masterTone);
-    expect(graph.masterTone.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
+    expect(graph.masterEq.outputs[0].connections.map((p) => p.node)).toEqual([graph.dspSuite]);
+    expect(graph.masterSuite.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterOutputGain]);
+    expect(graph.dspSuite.outputs[0].connections.map((p) => p.node)).toContain(graph.masterTone);
+    expect(graph.masterTone.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterSuite]);
+    expect(graph.masterOutputGain.outputs[0].connections.map((p) => p.node)).toEqual([graph.masterDynamics]);
   });
 
   it('bei 0 dB bitgleich zu einem nie gesetzten EQ und ohne Zusatzlatenz', () => {
@@ -97,12 +99,12 @@ describe('TODO 2.4 A2 · master-eq-bands', () => {
     const graph = new V2MonitorGraph();
     const good = flat();
     good[0] = 40;
-    good[11] = -99;
+    good[9] = -99;
     expect(graph.setMasterEqBands(good)).toBe(true);
     expect(graph.getMasterEqBands()[0]).toBe(24);
-    expect(graph.getMasterEqBands()[11]).toBe(-24);
+    expect(graph.getMasterEqBands()[9]).toBe(-24);
     const before = graph.getMasterEqBands();
-    expect(graph.setMasterEqBands(flat().slice(0, 11))).toBe(false);
+    expect(graph.setMasterEqBands(flat().slice(0, 9))).toBe(false);
     expect(graph.setMasterEqBands([...flat(), 0])).toBe(false);
     const nan = flat();
     nan[3] = Number.NaN;
@@ -110,12 +112,12 @@ describe('TODO 2.4 A2 · master-eq-bands', () => {
     const inf = flat();
     inf[3] = Number.POSITIVE_INFINITY;
     expect(graph.setMasterEqBands(inf)).toBe(false);
-    expect(sanitizeEqBandGains(['1', ...flat().slice(1)], new Array(12))).toBe(false);
-    expect(sanitizeEqBandGains(null, new Array(12))).toBe(false);
+    expect(sanitizeEqBandGains(['1', ...flat().slice(1)], new Array(10))).toBe(false);
+    expect(sanitizeEqBandGains(null, new Array(10))).toBe(false);
     expect(graph.getMasterEqBands()).toEqual(before);
   });
 
-  it('V2SinkEngine reicht die 12 Gains an den Monitor-Graphen durch', () => {
+  it('V2SinkEngine reicht die Gains an den Monitor-Graphen durch', () => {
     const engine = new V2SinkEngine(SR, BLOCK);
     const gains = flat().map((_, i) => i - 6);
     expect(engine.setMasterEqBands(gains)).toBe(true);
@@ -130,10 +132,10 @@ describe('TODO 2.4 A2 · master-eq-bands', () => {
     (sink as unknown as { node: AudioWorkletNode | null }).node = { port: { postMessage } } as unknown as AudioWorkletNode;
     expect(sink.setMasterEqBands(flat().map(() => 1))).toBe(true);
     expect(sink.setMasterEqBand(5, 4)).toBe(true);
-    expect(sink.setMasterEqBand(12, 4)).toBe(false);
+    expect(sink.setMasterEqBand(10, 4)).toBe(false);
     expect(sink.setMasterEqBand(-1, 4)).toBe(false);
     const sent = postMessage.mock.calls.map((c) => c[0]).filter((m) => m?.type === 'master-eq-bands');
-    expect(sent.at(-1).gains).toEqual([1, 1, 1, 1, 1, 4, 1, 1, 1, 1, 1, 1]);
+    expect(sent.at(-1).gains).toEqual([1, 1, 1, 1, 1, 4, 1, 1, 1, 1]);
     expect(postMessage.mock.calls.some((c) => c[0]?.type === 'master-eq')).toBe(false);
   });
 

@@ -6,6 +6,7 @@
  * - `MacroFilterNode`: Makro 1 (Tief-/Hochpass) auf der Summe, Rechnung
  *   `SmoothedSwitchFilter` + `filterMacro` – dieselbe wie Backend-Main.
  * - `MasterToneNode`: masterMONK Input/Low Cut/Tilt, Rechnung `MasterToneStage` – dieselbe wie Backend-Main.
+ * - `MasterSuiteNode`: Mastering-Kette von dspMONK bzw. masterMONK, Rechnung `MasterSuiteStage`.
  * Ruhezustand = Eingangspuffer bitgleich durchgereicht (keine Latenz, keine Kopie).
  * Keine Allokation im eingeschwungenen Render-Pfad (Anlage im ersten Block bzw. bei neuer Sample-Rate).
  */
@@ -15,6 +16,7 @@ import { SourceDspStage } from '../../dsp/sourceDsp';
 import { SmoothedSwitchFilter } from '../../dsp/smoothedSwitchFilter';
 import { filterMacro } from '../../mixer/macroCurves';
 import { MASTER_TONE_NEUTRAL, MasterToneStage, type MasterToneSettings } from '../../dsp/masterTone';
+import { MasterSuiteStage } from '../../dsp/masterSuite';
 import type { DjFilterKind } from '../../dsp/djChannelFilter';
 
 export class SourceDspNode extends BaseNode {
@@ -118,6 +120,33 @@ export class MasterToneNode extends BaseNode {
     const out = this.ensureOutput(input.length, len);
     for (let ch = 0; ch < input.length; ch++) out[ch].set(input[ch].subarray(0, len));
     this.stage.process(out, len, this.settings);
+    this.outputs[0].buffer = out;
+  }
+
+  reset(): void { this.stage.reset(); this.outputs[0].buffer = null; }
+}
+
+export class MasterSuiteNode extends BaseNode {
+  private readonly stage: MasterSuiteStage;
+
+  constructor(id: string, sampleRate: number, maxFilters?: number) {
+    super(id, 'master-suite', 1, 1);
+    this.stage = new MasterSuiteStage(sampleRate, 2, maxFilters);
+  }
+
+  /** Session-Stand `suite` (nur bei neuer Nachricht; nicht je Block). */
+  configure(active: boolean, suite: unknown): void { this.stage.configure(active, suite); }
+  get latencySamples(): number { return this.stage.latencySamples; }
+
+  process(ctx: IProcessingContext): void {
+    const input = this.inputBuffer(ctx);
+    if (!input) { this.outputs[0].buffer = null; return; }
+    if (this.stage.idle()) { this.outputs[0].buffer = input; return; }
+    this.stage.setSampleRate(ctx.sampleRate);
+    const len = input[0]?.length ?? ctx.bufferSize;
+    const out = this.ensureOutput(input.length, len);
+    for (let ch = 0; ch < input.length; ch++) out[ch].set(input[ch].subarray(0, len));
+    this.stage.process(out, len);
     this.outputs[0].buffer = out;
   }
 

@@ -1,5 +1,7 @@
-import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
+import type { PluginAudioBlock, PluginManifest, PluginParameterValue, PluginSnapshot } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
+import { MasterSuiteStage } from '../../core/dsp/masterSuite';
+import { DSP_MAX_FILTERS } from '../../core/dsp/masterSuiteSettings';
 import {
   DEFAULT_SATURATOR_OVERSAMPLING,
   Oversampler,
@@ -41,8 +43,18 @@ export class DspPluginAdapter extends BasePluginAdapter {
   private readonly shaper = new TanhDriveShaper();
   private oversamplingActive = false;
 
+  /** Mastering-Kette (`snapshot.data.suite`), dieselbe Stufe wie Backend-Main und Monitor. */
+  private readonly suite = new MasterSuiteStage(48000, 8, DSP_MAX_FILTERS);
+
   constructor() {
-    super(DspPluginAdapter.MANIFEST);
+    const latency = { read: () => 0 };
+    super({ ...DspPluginAdapter.MANIFEST, get latencySamples() { return latency.read(); } });
+    latency.read = () => (this.state === 'OFF' ? 0 : this.suite.latencySamples);
+  }
+
+  override restore(snapshot: PluginSnapshot): void {
+    super.restore(snapshot);
+    this.suite.configure(true, snapshot.data?.suite);
   }
 
   /**
@@ -58,9 +70,18 @@ export class DspPluginAdapter extends BasePluginAdapter {
    * bit-gleiches Signal. In-place, Zustand = 2 Floats je Kanal.
    */
   protected override onProcess(block: PluginAudioBlock): PluginAudioBlock {
+    const done = this.processFilter(block);
+    if (!this.suite.idle()) {
+      this.suite.setSampleRate(block.sampleRate > 0 ? block.sampleRate : 48000);
+      this.suite.process(done.channels, done.channels[0]?.length ?? 0);
+    }
+    return done;
+  }
+
+  private processFilter(block: PluginAudioBlock): PluginAudioBlock {
     const sr = block.sampleRate > 0 ? block.sampleRate : 48000;
     const nyquist = sr / 2;
-    const cutoff = this.clampValue(this.numberFromParameters('cutoff', 20000), 20, nyquist);
+    const cutoff = this.clampValue(this.numberFromParameters('cutoff', nyquist), 20, nyquist);
     const resonance = this.clampValue(this.numberFromParameters('resonance', 0), 0, 1);
     const drive = this.clampValue(this.numberFromParameters('drive', 0), 0, 1);
     if (drive === 0) this.oversamplingActive = false;
