@@ -54,19 +54,18 @@ export function applyWaveformMessage(
 /** Subscribes to the backend telemetry; returns the value plus its freshness. */
 export function useBackendWaveform(): { value: BackendWaveformValue | null; state: BackendWaveformState } {
   const [value, setValue] = useState<BackendWaveformValue | null>(null);
-  const [now, setNow] = useState(() => Date.now());
+  const [state, setState] = useState<BackendWaveformState>('missing');
   const valueRef = useRef<BackendWaveformValue | null>(null);
 
   useEffect(() => {
     const off = webRTCManager.onWaveformPeak((msg) => {
       const next = applyWaveformMessage(valueRef.current, msg);
-      if (next !== valueRef.current) { valueRef.current = next; setValue(next); setNow(Date.now()); }
+      if (next !== valueRef.current) { valueRef.current = next; setValue(next); setState(waveformState(next)); }
     });
-    const timer = window.setInterval(() => setNow(Date.now()), 100);
+    const timer = window.setInterval(() => setState(waveformState(valueRef.current)), 100);
     return () => { off(); window.clearInterval(timer); };
   }, []);
 
-  // Freshness is derived during render from the last reception time, so no effect
-  // writes state just to age a value out.
-  return { value, state: waveformState(value, now) };
+  // Der Takt prüft nur das Alter; neu gezeichnet wird erst, wenn sich der Zustand ändert.
+  return { value, state };
 }

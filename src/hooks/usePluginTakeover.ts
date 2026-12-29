@@ -46,6 +46,7 @@ export function usePluginTakeover(input: { userId: string }) {
     const offAsk = webRTCManager.onTakeoverAsk((msg: TakeoverAsk & { type?: string }) => {
       if (!msg || typeof msg.requestId !== 'string') return;
       const next: TakeoverAsk = { requestId: msg.requestId, pluginId: String(msg.pluginId), fromUserId: String(msg.fromUserId), toUserId: String(msg.toUserId), deadline: Number(msg.deadline) };
+      setNow(Date.now());
       if (next.toUserId === userId) setOutgoing({ pluginId: next.pluginId, deadline: next.deadline });
       if (next.fromUserId === userId) setAsk(next);
     });
@@ -70,14 +71,22 @@ export function usePluginTakeover(input: { userId: string }) {
         setTaken(prev => prev.filter(id => id !== plugin));
       }
     });
-    const timer = window.setInterval(() => setNow(Date.now()), 200);
-    return () => { offAsk(); offResult(); window.clearInterval(timer); };
+    return () => { offAsk(); offResult(); };
   }, [userId, notify]);
+
+  // Countdown nur, solange eine Frage offen ist: der Hook sitzt in App und zeichnet sonst alles dauernd neu.
+  const counting = ask !== null || outgoing !== null;
+  useEffect(() => {
+    if (!counting) return undefined;
+    const timer = window.setInterval(() => setNow(Date.now()), 200);
+    return () => window.clearInterval(timer);
+  }, [counting]);
 
   const request = useCallback(async (pluginId: string) => {
     try {
       const reply = await webRTCManager.requestTakeover(pluginId);
       if (reply?.outcome === 'pending') {
+        setNow(Date.now());
         setOutgoing({ pluginId, deadline: Number(reply.deadline) });
         notify(`Anfrage an den Halter von ${pluginId}MONK gesendet.`);
       } else if (reply?.outcome === 'holder-offline') {

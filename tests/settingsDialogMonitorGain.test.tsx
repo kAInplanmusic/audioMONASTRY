@@ -10,7 +10,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const { engine } = vi.hoisted(() => ({
+const { engine, stopTone } = vi.hoisted(() => { const stopTone = vi.fn(); return {
+  stopTone,
   engine: {
     setLocalMonitorGain: vi.fn(),
     getLocalMonitorGain: vi.fn(() => 1),
@@ -18,10 +19,9 @@ const { engine } = vi.hoisted(() => ({
     applyLatencyProfile: vi.fn(),
     setSpatialSetup: vi.fn(),
     setStereoMode: vi.fn(),
-    playV2TestTone: vi.fn(async () => true),
-    stopV2TestTone: vi.fn(),
+    startDeviceTestTone: vi.fn(async () => stopTone),
   },
-}));
+}; });
 
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: engine }));
 vi.mock('../src/core/audio/compat/nativeAudioKit', () => ({ context: { rawContext: {} } }));
@@ -119,5 +119,30 @@ describe('SettingsDialog · Labels sind mit den Bedienelementen verbunden', () =
       return !target || !container.querySelector(`#${target}`);
     });
     expect(orphanLabels.map((l) => l.textContent)).toEqual([]);
+  });
+});
+
+describe('SettingsDialog · Testton am Ausgabegerät', () => {
+  it('startet und stoppt, und geht beim Schließen von selbst aus', async () => {
+    stopTone.mockClear();
+    const view = openDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Testton' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Testton stoppen' }));
+    expect(stopTone).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Testton' }));
+    await screen.findByRole('button', { name: 'Testton stoppen' });
+    view.rerender(<SettingsDialog open={false} onClose={() => {}} />);
+    expect(stopTone).toHaveBeenCalledTimes(2);
+  });
+
+  it('Ton ist weg, wenn der Dialog während des Starts zugeht', async () => {
+    stopTone.mockClear();
+    let ready!: (stop: typeof stopTone) => void;
+    engine.startDeviceTestTone.mockImplementationOnce(() => new Promise((r) => { ready = r; }));
+    const view = openDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Testton' }));
+    view.rerender(<SettingsDialog open={false} onClose={() => {}} />);
+    ready(stopTone);
+    await vi.waitFor(() => expect(stopTone).toHaveBeenCalledTimes(1));
   });
 });

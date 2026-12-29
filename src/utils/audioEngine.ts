@@ -128,6 +128,7 @@ import {
   type MonitorRoutingPlan, type MonitorSource, type MonitorUser,
 } from '../core/audio/monitorRouting';
 import { OfflineBounceEngine, type BounceResult } from '../audio/bounce/OfflineBounceEngine';
+import { startDeviceTestTone } from '../audio/deviceTestTone';
 import { renderDrumBuffer as renderDrumBufferImpl } from '../audio/drumRender';
 import { WorkletParamBridge, type DynamicsParams } from '../audio/workletParamBridge';
 import { defaultOptionalDspPreset } from '../core/dsp/dspPresets';
@@ -3016,6 +3017,12 @@ class AudioEngine {
     if (!(await this.connectV2LiveOutput())) return false;
     this.v2LiveSink.setMasterGain(1);
     return this.v2LiveSink.startTestTone(freq, amplitude);
+  }
+
+  /** Testton auf dem gewählten Ausgabegerät, vorbei an Pult und Main; liefert die Stopp-Funktion. */
+  public async startDeviceTestTone(): Promise<(() => void) | null> {
+    await this.ensureInitialized();
+    return this.ctx ? startDeviceTestTone(this.ctx as AudioContext) : null;
   }
 
   /** Stoppt den V2-Testton und trennt den Live-Sink (kein Leerlauf im Audio-Thread). */

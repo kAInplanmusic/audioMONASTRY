@@ -1,5 +1,5 @@
 import { controlBus } from '../core/events/ControlBus';
-import React, { useState, useEffect, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useRef, useSyncExternalStore } from 'react';
 import { Settings, Volume2, Mic, SlidersHorizontal, MonitorSpeaker, X } from 'lucide-react';
 import * as Tone from '../core/audio/compat/nativeAudioKit';
 import { storageGet, storageSet } from '../utils/storage';
@@ -123,8 +123,20 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
     return () => { unlearn(); unmapping(); };
   }, []);
   const [latency, setLatency] = useState(() => audioDeviceManager.getLatencySnapshot());
-  // Phase-1-V2: hörbarer V2-Testton (V2-Live-Output-Sink).
-  const [v2TestToneActive, setV2TestToneActive] = useState(false);
+  const [testToneActive, setTestToneActive] = useState(false);
+  const stopTestTone = useRef<(() => void) | null>(null);
+  const dialogOpen = useRef(false);
+  // Dialog zu = Testton aus.
+  useEffect(() => {
+    dialogOpen.current = open;
+    if (!open) return undefined;
+    return () => {
+      dialogOpen.current = false;
+      stopTestTone.current?.();
+      stopTestTone.current = null;
+      setTestToneActive(false);
+    };
+  }, [open]);
   const [sfuStatus, setSfuStatus] = useState<'off' | 'connecting' | 'connected' | 'error'>('off');
   // F6: Klartextursache eines fehlgeschlagenen SFU-Verbindungsversuchs.
   const [sfuError, setSfuError] = useState<string | null>(null);
@@ -233,15 +245,18 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
     }
   };
 
-  const toggleV2TestTone = async () => {
-    if (v2TestToneActive) {
-      audioEngine.stopV2TestTone();
-      setV2TestToneActive(false);
+  const toggleTestTone = async () => {
+    if (stopTestTone.current) {
+      stopTestTone.current();
+      stopTestTone.current = null;
+      setTestToneActive(false);
       return;
     }
-    const ok = await audioEngine.playV2TestTone(440, 0.2);
-    setV2TestToneActive(ok);
-    if (!ok) console.warn('[v2] V2-Testton konnte nicht gestartet werden (kein AudioWorklet/Context?).');
+    const stop = await audioEngine.startDeviceTestTone();
+    // Inzwischen geschlossen oder doppelt geklickt: kein Ton ohne Stopp-Knopf.
+    if (!dialogOpen.current || stopTestTone.current) { stop?.(); return; }
+    stopTestTone.current = stop;
+    setTestToneActive(stop !== null);
   };
 
   if (!open) return null;
@@ -494,29 +509,20 @@ export const SettingsDialog: React.FC<{ open: boolean; onClose: () => void }> = 
           </p>
         </div>
 
-        {/* DevSettings: V2-Testton (Phase 1 – V2 hörbar machen) */}
-        <div className="mb-5 border border-cyan-900/50 rounded-lg p-3 bg-cyan-950/10">
-          <div className="text-xs font-bold text-neutral-400 flex items-center gap-1.5 mb-2 uppercase tracking-wider">
-            <Volume2 className="w-3.5 h-3.5 text-cyan-500" /> DevSettings: V2-Testton (Phase 1)
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => void toggleV2TestTone()}
-              aria-pressed={v2TestToneActive}
-              className={`px-3 py-2 rounded border text-xs font-bold uppercase tracking-wider ${
-                v2TestToneActive ? 'bg-cyan-900/40 border-cyan-500/70 text-cyan-300' : 'bg-neutral-800 border-neutral-700 text-neutral-500'
-              }`}
-            >
-              {v2TestToneActive ? 'V2-TESTTON AN · STOPPEN' : 'V2-TESTTON STARTEN'}
-            </button>
-            <span className="text-[10px] text-neutral-500 font-mono">
-              440 Hz über channel1 → kompletter V2-Graph (Gain/Pan/MasterSum) → AudioContext-Destination.
-            </span>
-          </div>
-          <p className="text-[10px] text-neutral-500 mt-1">
-            Lädt <code>v2SinkProcessor.js</code> und verdrahtet den V2-Live-Output-Sink. Falls kein Ton kommt, bitte Console auf Worklet-Fehler prüfen.
-          </p>
+        <div className="mb-5 border border-cyan-900/50 rounded-lg p-3 bg-cyan-950/10 flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => void toggleTestTone()}
+            aria-pressed={testToneActive}
+            className={`px-3 py-2 rounded border text-xs font-bold uppercase tracking-wider ${
+              testToneActive ? 'bg-cyan-900/40 border-cyan-500/70 text-cyan-300' : 'bg-neutral-800 border-neutral-700 text-neutral-400'
+            }`}
+          >
+            {testToneActive ? 'Testton stoppen' : 'Testton'}
+          </button>
+          <span className="text-[10px] text-neutral-500">
+            440 Hz auf dem gewählten Ausgabegerät. Nur du hörst ihn, der Main bleibt unberührt.
+          </span>
         </div>
 
         {/* Monitor-Gain – UI-2026-11-06-003: wirkt auf den lokalen Abhörweg. */}

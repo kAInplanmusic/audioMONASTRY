@@ -144,9 +144,6 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatialMONK.
 
-### 5.1 Meilenstein A – virtuell in der App (zuerst)
-- [ ] **[A] Geprüfter Gate-Lauf:** typecheck, Vitest, lint, Build, E2E in sauberer Umgebung; Stereo-/Mono-Parität und spatialBus-Lebenszyklus nach Resets; Hot Path aller Kanäle im echten V2OutputGraph.
-
 ### 5.2 Binaural-Monitor (Kopfhörer)
 - [ ] **[B] Mehr als 8 Quellen im Raum?** Der Raum-Bus bewegt die 8 Kanäle einzeln vor der Stereo-Summe, das sind alle Quellen, die es im Studio gibt. 32 getrennte Quellen bräuchten 32 Kanalzüge in der Engine. Entscheidung: 8 reichen (Vorschlag) oder Ausbau.
 - [ ] **[A] Kopfverfolgung – Rest:** Der Kopfhörer-Monitor nimmt eine Blickrichtung an (Yaw), aber noch kein Gerät liefert sie (Smartphone-Bridge, siehe Backlog).
@@ -185,7 +182,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 - [ ] **[B] Supabase-Werte im Browser-Bundle** (`cloudConfig`): Die App braucht sie nicht mehr, Preflight und Build-Args verlangen sie noch. Entfernen? (Vorschlag: ja)
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[A] E2E-Ausbau, Rest:** Paketverlust (netem), Audio-Messung per `OfflineAudioContext`, WebKit/Firefox mit Fake-Media, Unterbrechungen auf echten Geräten.
+- [ ] **[A] E2E-Ausbau, Rest:** Mikrofon-Aufnahme in Firefox/WebKit mit Fake-Media; Unterbrechungen auf echten Geräten.
 
 ## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)
 
