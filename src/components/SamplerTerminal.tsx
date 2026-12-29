@@ -1,217 +1,83 @@
-import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
-import React, { useEffect, useRef, useState } from 'react';
-import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
-import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
+import React, { useEffect, useState } from 'react';
+import { useSyntiSection, useSyntiStep } from '../hooks/useSyntiSection';
 import { useSamples } from '../context/SampleContext';
+import type { AudioSample } from '../data/samples';
 import { audioEngine } from '../utils/audioEngine';
-import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
-import { useMusicCatalog } from '../data/musicCatalog';
 import { analyzeMusic } from '../utils/audioAnalyzer';
-import {
-  PAD_COLORS,
-  auditionPad,
-  emptyPadsByBank,
-  firstFreePad,
-  padTrack,
-  padsFromSettings,
-  applyPadsTuning,
-  padsToSettings,
-  updateBankPad,
-  type PadsByBank,
-  type SamplerBank,
-  type SamplerPad,
-} from '../core/sampler/samplerPads';
 import { captureToClip } from '../core/sampler/samplerCapture';
+import { emptyPad, firstFreePad, MIN_SPAN, PAD_COLORS, spreadSlices, updateBankPad, type SamplerBank, type SamplerPad } from '../core/sampler/samplerPads';
+import type { SliceMode } from '../core/sampler/slices';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
+import { playSamplerPad } from '../utils/syntiSession';
+import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
+import { SampleWave } from './synti/SampleWave';
+import { SoundPicker } from './synti/SyntiControls';
+
+const SLICE_MODES: readonly (readonly [string, string, SliceMode])[] = [
+  ['auto', 'Anschläge', 'auto'], ['2', '2 Teile', 2], ['4', '4 Teile', 4], ['8', '8 Teile', 8], ['16', '16 Teile', 16],
+];
+const signed = (n: number): string => `${n > 0 ? '+' : ''}${n}`;
+const percent = (v: number): string => `${(v * 100).toFixed(1)}%`;
 
 /**
- * audioMONASTRY samplerMONK — Echter 16-Pad-Sample-Sampler.
- * 16 RGB-Pads, CAPTURE aus jeder Quelle, pro Pad SLICE/LOOP/REVERSE/PITCH.
- *
- * UI-2026-11-06-003:
- *  - Pad-Zustand und Audio-Ziel sind JE BANK getrennt (`core/sampler/samplerPads`):
- *    Bank B Pad 1 überschreibt nicht mehr Bank A Pad 1.
- *  - CAPTURE ist kein `setTimeout`-Fake mehr, sondern der echte Audio-Abgriff
- *    (`audioEngine.captureNow()` → letzte 60 s Main) und schreibt in das
- *    gewählte Pad (bzw. das erste freie), nicht pauschal in Pad 1–4.
+ * Sampler: 2 Bänke mit je 16 Pads. Jedes Pad spielt einen Ausschnitt seines
+ * Klangs vorwärts, rückwärts oder als Schleife; SLICE verteilt einen Klang auf
+ * die folgenden Pads. Die Muster aller Pads beider Bänke laufen gleichzeitig.
  */
-/**
- * Pad-Bus. Liegt dort ein Bibliothekstitel oder darf dieses Gerät den Bus nicht bespielen
- * (Halter ohne Mixer liefert nur die eigene Quelle), spielt das Pad auf dem Bus des Samplers.
- */
-const padBus = (bank: SamplerBank, idx: number) => {
-  const t = padTrack(bank, idx);
-  return audioEngine.isTitleTrack?.(t) || audioEngine.canLoadTrack?.(t) === false ? SOURCE_CHANNEL.syntisampler : t;
-};
-
-export const SamplerTerminal = React.memo(() => {
-
-  const musicCatalog = useMusicCatalog();
-  const { takeoverRequest, clearTakeoverRequest } = useSamples();
-  // Beständige Plugins (syntisampler › sampler): Muster und Pad-Regler. Die
-  // Pad-Klänge selbst sind Audiodaten auf diesem Gerät (gehören in die Bibliothek).
-  const [saved] = useState(() => readPluginSettings<{ pads?: unknown; seqs?: unknown; stepPitches?: unknown; quantize?: unknown; seqCount?: unknown; bank?: unknown }>('syntisampler', { section: 'sampler' }));
-  const [padsByBank, setPadsByBank] = useState<PadsByBank>(() => padsFromSettings(saved?.pads ?? emptyPadsByBank()));
+export const SamplerTerminal = React.memo(function SamplerTerminal() {
+  const [sampler, change] = useSyntiSection('sampler');
+  const { addSample, pendingSample, setPendingSample, takeoverRequest, clearTakeoverRequest } = useSamples();
+  const [sel, setSel] = useState<number | null>(null);
+  const [selStep, setSelStep] = useState(0);
+  const [sliceMode, setSliceMode] = useState('auto');
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sel, setSel] = useState<number | null>(null);
-  // NEW-MONK-2: 16/32-Step-Sequencer je Pad + Bank A/B + Quantize + Step-Pitch.
-  const [seqs, setSeqs] = useState<Record<string, boolean[]>>(() => (saved?.seqs && typeof saved.seqs === 'object' ? saved.seqs as Record<string, boolean[]> : {}));
-  const [stepPitches, setStepPitches] = useState<Record<string, Record<number, number>>>(() => (saved?.stepPitches && typeof saved.stepPitches === 'object' ? saved.stepPitches as Record<string, Record<number, number>> : {}));
-  const [curStep, setCurStep] = useState(0);
-  const [quantize, setQuantize] = useState(typeof saved?.quantize === 'boolean' ? saved.quantize : true);
-  const [seqCount, setSeqCount] = useState<16 | 32>(saved?.seqCount === 32 ? 32 : 16);
-  const [bank, setBank] = useState<SamplerBank>(saved?.bank === 'B' ? 'B' : 'A');
-  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
-  // anderer Halter). Muster/Regler gehen in den Zustand, aus dem der
-  // Sequencer-Schritt die Pads auslöst (Engine-Abgleich beim nächsten Step);
-  // Pad-Klänge bleiben. Der übernommene Stand wird nicht zurückgeschrieben.
-  const appliedRef = useRef<string | null>(null);
-  useLivePluginSettings<{ pads?: unknown; seqs?: unknown; stepPitches?: unknown; quantize?: unknown; seqCount?: unknown; bank?: unknown }>('syntisampler', (s) => {
-    const nextPads = applyPadsTuning(padsByBankRef.current, s.pads);
-    const nextSeqs = s.seqs && typeof s.seqs === 'object' ? s.seqs as Record<string, boolean[]> : {};
-    const nextPitches = s.stepPitches && typeof s.stepPitches === 'object' ? s.stepPitches as Record<string, Record<number, number>> : {};
-    const nextQuantize = typeof s.quantize === 'boolean' ? s.quantize : true;
-    const nextCount: 16 | 32 = s.seqCount === 32 ? 32 : 16;
-    const nextBank: SamplerBank = s.bank === 'B' ? 'B' : 'A';
-    appliedRef.current = JSON.stringify({ pads: padsToSettings(nextPads), seqs: nextSeqs, stepPitches: nextPitches, quantize: nextQuantize, seqCount: nextCount, bank: nextBank });
-    setPadsByBank(nextPads);
-    setSeqs(nextSeqs);
-    setStepPitches(nextPitches);
-    setQuantize(nextQuantize);
-    setSeqCount(nextCount);
-    if (nextBank !== bankRef.current) setSel(null);
-    setBank(nextBank);
-  }, { section: 'sampler' });
-  const padsByBankRef = useRef(padsByBank);
-  padsByBankRef.current = padsByBank;
-  const bankRef = useRef(bank);
-  bankRef.current = bank;
-  useEffect(() => {
-    const settings = { pads: padsToSettings(padsByBank), seqs, stepPitches, quantize, seqCount, bank };
-    if (JSON.stringify(settings) === appliedRef.current) return;
-    appliedRef.current = null;
-    writePluginSettings('syntisampler', settings, { section: 'sampler' });
-  }, [padsByBank, seqs, stepPitches, quantize, seqCount, bank]);
+  const { bank, seqs, stepPitches, seqCount } = sampler;
+  const pads = sampler.pads[bank];
+  const step = useSyntiStep(seqCount);
+  const seqKey = (pad: number) => `${bank}:${pad}`;
 
-  const pads = padsByBank[bank];
-  const seqKey = (padIdx: number) => `${bank}:${padIdx}`;
+  const updatePad = (i: number, patch: Partial<SamplerPad>, inBank: SamplerBank = bank) =>
+    change((s) => ({ ...s, pads: updateBankPad(s.pads, inBank, i, patch) }));
 
-  const updatePad = (i: number, patch: Partial<SamplerPad>) =>
-    setPadsByBank((prev) => updateBankPad(prev, bank, i, patch));
-
-  /** Wechselt die Bank; die Auswahl gilt je Bank und wird zurückgesetzt. */
-  const switchBank = (next: SamplerBank) => {
-    if (next === bank) return;
-    setSel(null);
+  /** Neuer Klang auf ein Pad: ganzer Klang, Einstellungen des Ausschnitts zurück. */
+  const loadPad = (i: number, sound: { url?: string; name: string; id?: string }) => {
+    if (!sound.url) { setNotice(`„${sound.name}“ hat keinen Klang zum Abspielen.`); return; }
+    const { start, end, loopStart, loopEnd } = emptyPad(i);
+    const url = sound.url, target = bank;
+    updatePad(i, { url, name: sound.name, sampleId: sound.id, start, end, loopStart, loopEnd, bpm: undefined, key: undefined, seconds: undefined });
+    setSel(i);
     setNotice(null);
-    setBank(next);
+    void analyzeMusic(url).then((a) => {
+      if (a) change((s) => (s.pads[target][i].url === url ? { ...s, pads: updateBankPad(s.pads, target, i, { bpm: a.bpm, key: a.key }) } : s));
+    }).catch(() => { /* Tempo und Tonart sind nur Anzeige */ });
   };
 
-  // Einheitliche Action-Menu-Übernahme: Sample in das gewählte (oder erste
-  // freie) Pad übernehmen. Nutzt den vorhandenen Pad-Audio-Eingang (Trigger-
-  // Track je Pad), keine neue Audio-Funktion.
+  // „In Sampler übernehmen“: gewähltes, sonst erstes freies Pad.
   useEffect(() => {
-    if (!takeoverRequest || takeoverRequest.pluginId !== 'sampler') return;
-    const { sample } = takeoverRequest;
-    const idx = sel ?? firstFreePad(pads);
-    if (idx >= 0) {
-      updatePad(idx, { filled: true, name: sample.name, url: sample.url });
-      if (sample.url) {
-        void audioEngine.loadTrackSample(padBus(bank, idx), sample.url).catch(() => { /* URL optional */ });
-      }
-    }
+    if (takeoverRequest?.pluginId !== 'sampler') return;
+    const free = firstFreePad(pads);
+    loadPad(sel ?? (free < 0 ? 0 : free), takeoverRequest.sample);
     clearTakeoverRequest();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur auf eine neue Übernahme reagieren
   }, [takeoverRequest]);
 
-  const triggerPad = (i: number, stepPitch = 0) => {
-    const pad = pads[i];
-    if (!pad?.filled) return;
-    // Bank- und padspezifisches Ziel; `auditionPad` lädt das Pad-Sample nach,
-    // falls die geteilte Stimme zuletzt ein anderes Pad dieser Bank hielt.
-    void auditionPad(audioEngine, padBus(bank, i), pad, 0.9, stepPitch).catch(() => {
-      setNotice(`Pad ${i + 1} konnte nicht angespielt werden.`);
-    });
-  };
-
-  // Step-Anzeige vom Master-Transport.
-  useEffect(() => audioEngine.addStepListener(setCurStep), []);
-
-  // Sequencer: aktive Steps triggern das zugehörige Pad (quantisiert).
-  useEffect(() => {
-    if (!quantize) return;
-    const step = curStep % seqCount;
-    Object.entries(seqs).forEach(([key, arr]) => {
-      if (!arr[step]) return;
-      const [seqBank, padIndex] = key.split(':');
-      if (seqBank !== bank) return;
-      const i = Number(padIndex);
-      if (pads[i]?.filled) triggerPad(i, stepPitches[key]?.[step] ?? 0);
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [curStep, quantize, seqs, pads, seqCount, stepPitches, bank]);
-
-  const toggleSeq = (padIdx: number, step: number) => {
-    const key = seqKey(padIdx);
-    setSeqs((prev) => {
-      const arr = prev[key] ? [...prev[key]] : Array(seqCount).fill(false);
-      arr[step] = !arr[step];
-      return { ...prev, [key]: arr };
-    });
-  };
-
-  const setStepPitch = (padIdx: number, step: number, pitch: number) => {
-    const key = seqKey(padIdx);
-    setStepPitches((prev) => ({ ...prev, [key]: { ...(prev[key] ?? {}), [step]: pitch } }));
-  };
-
-  /**
-   * Echter Abgriff: letzte 60 s Main-Audio (AudioCaptureTap) → WAV → gewähltes
-   * Pad. Kein Timer, kein „Pads 1–4 füllen“: ohne Audio landet nichts im Pad,
-   * und der Grund steht in der Statuszeile.
-   */
+  /** Letzte 60 s Main in das gewählte (sonst erste freie) Pad; die Aufnahme geht in die Bibliothek. */
   const capture = async () => {
     if (capturing) return;
     const idx = sel ?? firstFreePad(pads);
-    if (idx < 0) {
-      setNotice(`Alle Pads in Bank ${bank} sind belegt – erst ein Pad leeren.`);
-      return;
-    }
+    if (idx < 0) { setNotice(`Alle Pads in Bank ${bank} sind belegt – erst ein Pad leeren.`); return; }
     setCapturing(true);
     setNotice(null);
     try {
-      const result = await audioEngine.captureNow(readProjectTimeSignature());
-      const outcome = captureToClip(result);
-      // `in`-Verengung statt `ok`-Bool: das Projekt laeuft ohne strictNullChecks,
-      // dort greift die Diskriminanten-Verengung eines Boolean-Literals nicht.
-      if (!('clip' in outcome)) {
-        setNotice(outcome.reason);
-        return;
-      }
+      const outcome = captureToClip(await audioEngine.captureNow(readProjectTimeSignature()));
+      if (!('clip' in outcome)) { setNotice(outcome.reason); return; }
       const { clip } = outcome;
-      const url = URL.createObjectURL(clip.blob);
-      const track = padBus(bank, idx);
-      // Alte Aufnahme desselben Pads freigeben (nur eigene blob:-URLs, keine
-      // Bibliotheks-URLs). Der dekodierte Buffer in der Engine bleibt gültig.
-      const previous = pads[idx]?.url;
-      if (previous && previous.startsWith('blob:') && previous !== url) {
-        try { URL.revokeObjectURL(previous); } catch { /* ignore */ }
-      }
-      updatePad(idx, {
-        filled: true,
-        name: `CAP ${String(idx + 1).padStart(2, '0')}`,
-        loop: true,
-        url,
-        seconds: clip.seconds,
-      });
+      const url = URL.createObjectURL(clip.blob), id = `capture-${Date.now().toString(36)}-${idx}`;
+      const name = `CAP ${String(idx + 1).padStart(2, '0')}`;
+      addSample({ id, name, category: 'mids', type: 'Capture', url, description: `Aufnahme aus Main, ${clip.seconds.toFixed(1)} s`, tags: ['capture'], parameters: {} });
+      updatePad(idx, { ...emptyPad(idx), name, url, sampleId: id, seconds: clip.seconds, loop: true });
       setSel(idx);
-      try {
-        await audioEngine.loadTrackSample(track, url);
-      } catch (e) {
-        setNotice(`Aufnahme liegt im Pad, Laden in die Engine fehlgeschlagen: ${(e as Error).message}`);
-        return;
-      }
       setNotice(`${clip.seconds.toFixed(1)} s in Pad ${idx + 1} (Bank ${bank}) aufgenommen.`);
     } catch (e) {
       setNotice(`Capture fehlgeschlagen: ${(e as Error).message}`);
@@ -220,98 +86,120 @@ export const SamplerTerminal = React.memo(() => {
     }
   };
 
-  const step = curStep % seqCount;
+  const slice = async (i: number) => {
+    const pad = pads[i], mode = SLICE_MODES.find(([id]) => id === sliceMode)?.[2] ?? 'auto';
+    if (!pad.url) return;
+    try {
+      const bounds = await audioEngine.synti.slice(pad.url, mode, pad.start, pad.end);
+      const parts = Math.min(bounds.length - 1, 16 - i);
+      if (parts < 2) { setNotice(mode === 'auto' ? 'Keine weiteren Anschläge gefunden – in gleiche Teile schneiden?' : 'Kein Platz: ein Pad weiter vorn wählen.'); return; }
+      change((s) => ({ ...s, pads: spreadSlices(s.pads, bank, i, bounds) }));
+      setNotice(`${parts} Slices auf Pad ${i + 1}–${i + parts}${parts < bounds.length - 1 ? ` (${bounds.length - 1 - parts} ohne Platz)` : ''}.`);
+    } catch (e) {
+      setNotice(`Slice fehlgeschlagen: ${(e as Error).message}`);
+    }
+  };
+
+  const toggleSeq = (pad: number, at: number) => change((s) => {
+    const key = `${s.bank}:${pad}`, old = s.seqs[key] ?? [];
+    return { ...s, seqs: { ...s.seqs, [key]: Array.from({ length: Math.max(s.seqCount, old.length) }, (_, k) => (k === at ? !old[k] : !!old[k])) } };
+  });
+
   const selPad = sel !== null ? pads[sel] : null;
-  // Spuren im Raster: Pads mit Klang oder Muster in dieser Bank + das gewählte.
-  const rows = pads.map((p, i) => i).filter((i) => i === sel || pads[i].filled || (seqs[seqKey(i)] ?? []).some(Boolean));
-  const padInfo = (p: SamplerPad) => (p.filled
-    ? `SL${p.slice}${p.loop ? ' ∞' : ''}${p.reverse ? ' RVS' : ''}${p.pitch !== 0 ? ` ${p.pitch > 0 ? '+' : ''}${p.pitch}st` : ''}`
+  // Spuren im Raster: Pads mit Klang oder Muster in dieser Bank und das gewählte.
+  const rows = pads.map((_, i) => i).filter((i) => i === sel || pads[i].url || (seqs[seqKey(i)] ?? []).some(Boolean));
+  const padInfo = (p: SamplerPad) => (p.url
+    ? [p.loop && '∞', p.reverse && 'RVS', p.pitch !== 0 && `${signed(p.pitch)}`].filter(Boolean).join(' ')
     : 'LEER');
+  const span = (label: string, key: 'start' | 'end' | 'loopStart' | 'loopEnd', min: number, max: number, def: number, title: string) => selPad && sel !== null && (
+    <AmKnob size="xs" value={selPad[key]} min={min} max={max} def={def} display={percent(selPad[key])} label={label} title={title}
+      onChange={(v) => updatePad(sel, { [key]: Math.round(v * 10000) / 10000 })} />
+  );
 
   return (
     <div className="am-rackrow">
-
       <AmCard title="Pads · 16" style={{ width: 236 }}
         right={(
-          <button type="button" onClick={() => { void capture(); }} disabled={capturing} className={`am-tg am-cue ${capturing ? 'am-on' : ''}`} title="Letzte 60 s Main-Audio in das gewählte Pad aufnehmen">
+          <button type="button" onClick={() => { void capture(); }} disabled={capturing} className={`am-tg am-cue ${capturing ? 'am-on' : ''}`} title="Letzte 60 s Main in das gewählte Pad aufnehmen">
             ● CAPTURE
           </button>
         )}>
         <div className="am-c-pads">
-          {pads.map((p, i) => ( // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen
-            <div key={`${bank}:${i}`}
-              role="button"
-              tabIndex={0}
-              aria-label={`Pad ${i + 1}: ${p.name}`}
-              title={`${p.name} · ${padInfo(p)}${p.filled && (p.bpm || p.key) ? ` · ${p.bpm ?? ''} ${p.key ?? ''}` : ''}`}
-              onClick={() => { triggerPad(i); setSel(i); }}
-              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); triggerPad(i); setSel(i); } }}
+          {pads.map((p, i) => (
+            <button key={`${bank}:${i}`} type="button" aria-label={`Pad ${i + 1}: ${p.name}`} aria-pressed={sel === i}
+              title={`${p.name} · ${padInfo(p)}${p.bpm || p.key ? ` · ${p.bpm ?? ''} ${p.key ?? ''}` : ''}`}
+              onPointerDown={() => { if (!pendingSample) { setSel(i); playSamplerPad(bank, i); } }}
+              onClick={(e) => {
+                // Angetipptes Bibliotheks-Sample (Touch) hat Vorrang; Tastatur löst hier aus.
+                if (pendingSample) { loadPad(i, pendingSample); setPendingSample(null); return; }
+                if (e.detail === 0) { setSel(i); playSamplerPad(bank, i); }
+              }}
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
-              onDrop={(e) => { e.preventDefault(); updatePad(i, { filled: true, name: e.dataTransfer.getData('text/plain') || p.name }); }}
-              className={`am-pad ${p.filled ? '' : 'am-c-empty'} ${sel === i ? 'am-c-sel' : ''}`}
-              style={{ ['--pc' as string]: PAD_COLORS[i % PAD_COLORS.length] }}>
-              <span>{p.filled ? p.name : String(i + 1).padStart(2, '0')}</span>
-              {p.filled && <small>{p.analyzing ? 'ANALYSE…' : padInfo(p)}</small>}
-            </div>
+              onDrop={(e) => {
+                e.preventDefault();
+                try { loadPad(i, JSON.parse(e.dataTransfer.getData('application/json')) as AudioSample); } catch { setNotice('Das ist kein Klang aus der Bibliothek.'); }
+              }}
+              className={`am-pad ${p.url ? '' : 'am-c-empty'} ${sel === i ? 'am-c-sel' : ''}`}
+              style={{ ['--pc' as string]: PAD_COLORS[i] }}>
+              <span>{p.url ? p.name : String(i + 1).padStart(2, '0')}</span>
+              {p.url && <small>{padInfo(p)}</small>}
+            </button>
           ))}
         </div>
         {notice && <small className="am-hint" role="status" aria-live="polite" data-testid="sampler-capture-notice">{notice}</small>}
       </AmCard>
 
-      <AmCard title={selPad ? `Pad ${String((sel ?? 0) + 1).padStart(2, '0')} · Bank ${bank}` : `Pad · Bank ${bank}`} style={{ width: 250 }}
-        right={selPad?.filled ? <span className="am-vb">{selPad.analyzing ? 'ANALYSE…' : [selPad.bpm, selPad.key].filter(Boolean).join(' · ') || '—'}</span> : undefined}>
+      <AmCard title={selPad ? `Pad ${String((sel ?? 0) + 1).padStart(2, '0')} · Bank ${bank}` : `Pad · Bank ${bank}`} style={{ width: 300 }}
+        right={selPad?.url ? <span className="am-vb">{[selPad.bpm && Math.round(selPad.bpm), selPad.key].filter(Boolean).join(' · ') || '—'}</span> : undefined}>
         {sel !== null && selPad ? (
           <>
-            <div className="am-c-name" title={selPad.name}>{selPad.name}</div>
             <div className="am-c-row">
-              <button type="button" className="am-tg am-on" onClick={() => updatePad(sel, { slice: (selPad.slice % 4) + 1 })} title="Slices 1–4">SLICE {selPad.slice}</button>
-              <AmToggle on={selPad.loop} onClick={() => updatePad(sel, { loop: !selPad.loop })}>LOOP</AmToggle>
-              <AmToggle on={selPad.reverse} kind="m" onClick={() => updatePad(sel, { reverse: !selPad.reverse })}>REVERSE</AmToggle>
-              <AmKnob size="xs" value={selPad.pitch} min={-12} max={12} def={0} unit="int" label="Pitch" title="Pad-Tonhöhe (Halbtöne)"
-                onChange={(v) => updatePad(sel, { pitch: Math.round(v) })} />
+              <SoundPicker label="Klang auf Pad laden" empty="+ KLANG LADEN" value={selPad.url ? { url: selPad.url, name: selPad.name } : undefined} onPick={(s) => loadPad(sel, s)} />
+              {selPad.url && <button type="button" className="am-tg am-m" title="Pad leeren" onClick={() => change((s) => ({ ...s, pads: { ...s.pads, [bank]: s.pads[bank].map((p, i) => (i === sel ? emptyPad(i) : p)) } }))}>LEEREN</button>}
             </div>
-            <div className="am-c-row">
-              <select
-                className="am-sel am-c-grow"
-                aria-label="Musik auf Pad laden"
-                value=""
-                onChange={(e) => {
-                  const t = musicCatalog.find((x) => x.url === e.target.value);
-                  if (t) {
-                    updatePad(sel, { filled: true, name: t.name, url: t.url, analyzing: true });
-                    void audioEngine.loadTrackSample(padBus(bank, sel), t.url);
-                    analyzeMusic(t.url).then((a) =>
-                      updatePad(sel, { bpm: a?.bpm, key: a?.key, analyzing: false }),
-                    );
-                  }
-                }}
-              >
-                <option value="">+ MUSIK LADEN</option>
-                {musicCatalog.map((t) => (
-                  <option key={t.url} value={t.url}>{t.name}</option>
-                ))}
-              </select>
-              <button type="button" className="am-tg am-m" onClick={() => updatePad(sel, { filled: false, url: undefined, seconds: undefined, name: `PAD ${String(sel + 1).padStart(2, '0')}` })} title="Pad leeren">CLEAR</button>
-            </div>
+            {selPad.url && (
+              <>
+                <SampleWave pad={selPad} />
+                <div className="am-c-row">
+                  <AmToggle on={selPad.loop} title="Schleife; Pad erneut antippen hält sie an" onClick={() => updatePad(sel, { loop: !selPad.loop })}>LOOP</AmToggle>
+                  <AmToggle on={selPad.reverse} kind="m" title="Rückwärts abspielen" onClick={() => updatePad(sel, { reverse: !selPad.reverse })}>REVERSE</AmToggle>
+                  <select className="am-sel am-c-grow" aria-label="Slice-Art" value={sliceMode} onChange={(e) => setSliceMode(e.target.value)}>
+                    {SLICE_MODES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                  </select>
+                  <button type="button" className="am-tg" title="Klang schneiden und auf dieses und die folgenden Pads verteilen" onClick={() => { void slice(sel); }}>SLICE</button>
+                </div>
+                <div className="am-c-row">
+                  <AmKnob size="xs" value={selPad.pitch} min={-24} max={24} def={0} unit="int" label="Pitch" title="Tonhöhe in Halbtönen" onChange={(v) => updatePad(sel, { pitch: Math.round(v) })} />
+                  <AmKnob size="xs" value={selPad.level} min={0} max={1.5} def={0.9} unit="pct" label="Pegel" title="Pegel des Pads" onChange={(v) => updatePad(sel, { level: Math.round(v * 100) / 100 })} />
+                  <AmKnob size="xs" value={selPad.pan} min={-1} max={1} def={0} unit="bi" label="Pan" title="Panorama des Pads" onChange={(v) => updatePad(sel, { pan: Math.round(v * 100) / 100 })} />
+                  {span('Start', 'start', 0, 1 - MIN_SPAN, 0, 'Anfang des Ausschnitts')}
+                  {span('Ende', 'end', 0, 1, 1, 'Ende des Ausschnitts')}
+                </div>
+                {selPad.loop && (
+                  <div className="am-c-row" role="group" aria-label="Schleife">
+                    {span('L-Start', 'loopStart', selPad.start, selPad.end, selPad.start, 'Anfang der Schleife')}
+                    {span('L-Ende', 'loopEnd', selPad.start, selPad.end, selPad.end, 'Ende der Schleife')}
+                    <AmKnob size="xs" value={selPad.cross} min={0} max={200} def={10} display={`${Math.round(selPad.cross)}ms`} label="Blende" title="Überblendung an der Schleifennaht" onChange={(v) => updatePad(sel, { cross: Math.round(v) })} />
+                  </div>
+                )}
+              </>
+            )}
           </>
         ) : (
-          <span className="am-hint">Pad antippen oder Sample auf ein Pad ziehen.</span>
+          <span className="am-hint">Pad antippen oder Klang auf ein Pad ziehen.</span>
         )}
       </AmCard>
 
-      {/* NEW-MONK-2: Step-Sequencer (16/32, Bank A/B) – Spuren = Pads.
-          VISUAL-P1-010: enthält den laufenden Step (curStep) - data-live-value haelt
-          ihn aus visuellen Baselines heraus, weil er sich mit dem Transport aendert. */}
       <AmCard title={`Step-Sequenzer · Bank ${bank}`} style={{ flex: 1, minWidth: 420 }}
-        right={<span className="am-c-stat" data-live-value="step">STEP {step + 1}/{seqCount}</span>}>
+        right={<span className="am-c-stat" data-live-value="step">{step < 0 ? 'STEHT' : `STEP ${step + 1}/${seqCount}`}</span>}>
         <div className="am-c-row">
-          <AmToggle on={quantize} kind="sync" onClick={() => setQuantize(!quantize)} title="Steps am Master-Transport auslösen">QUANT</AmToggle>
-          <AmSeg<'A' | 'B'> label="Bank" value={bank} onChange={switchBank} options={[['A', 'BANK A'], ['B', 'BANK B']]} />
-          <AmSeg label="Steps" value={String(seqCount) as '16' | '32'} onChange={(v) => setSeqCount(v === '32' ? 32 : 16)} options={[['16', '16'], ['32', '32']]} />
-          {sel !== null && (
-            <AmKnob size="xs" value={stepPitches[seqKey(sel)]?.[step] ?? 0} min={-12} max={12} def={0} unit="int"
-              label={`St ${step + 1}`} title={`Step-Pitch (Step ${step + 1})`}
-              onChange={(v) => setStepPitch(sel, step, Math.round(v))} />
+          <AmToggle on={sampler.quantize} kind="sync" onClick={() => change((s) => ({ ...s, quantize: !s.quantize }))} title="Muster der Pads mit Main abspielen">MUSTER</AmToggle>
+          <AmSeg<SamplerBank> label="Bank" value={bank} onChange={(next) => { setSel(null); setNotice(null); change((s) => ({ ...s, bank: next })); }} options={[['A', 'BANK A'], ['B', 'BANK B']]} />
+          <AmSeg label="Steps" value={String(seqCount) as '16' | '32'} onChange={(v) => change((s) => ({ ...s, seqCount: v === '32' ? 32 : 16 }))} options={[['16', '16'], ['32', '32']]} />
+          {sel !== null && seqs[seqKey(sel)]?.[selStep] && selStep < seqCount && (
+            <AmKnob size="xs" value={stepPitches[seqKey(sel)]?.[selStep] ?? 0} min={-12} max={12} def={0} unit="int"
+              label={`St ${selStep + 1}`} title={`Tonhöhe von Schritt ${selStep + 1}`}
+              onChange={(v) => change((s) => ({ ...s, stepPitches: { ...s.stepPitches, [seqKey(sel)]: { ...s.stepPitches[seqKey(sel)], [selStep]: Math.round(v) } } }))} />
           )}
         </div>
         <div className="am-c-seqbox" data-live-value="step-sequencer">
@@ -321,18 +209,20 @@ export const SamplerTerminal = React.memo(() => {
             <div className="am-c-seq am-c-st" style={{ ['--n' as string]: seqCount }}>
               {rows.map((i) => (
                 <React.Fragment key={i}>
-                  <button type="button" className={`am-c-trk ${sel === i ? 'am-on' : ''}`} style={{ ['--c' as string]: pads[i].color }}
+                  <button type="button" className={`am-c-trk ${sel === i ? 'am-on' : ''}`} style={{ ['--c' as string]: PAD_COLORS[i] }}
                     onClick={() => setSel(i)} title={`Spur Pad ${i + 1} wählen`}>
                     {String(i + 1).padStart(2, '0')}
                   </button>
-                  {[...Array(seqCount)].map((_, s) => {
-                    const on = seqs[seqKey(i)]?.[s] ?? false;
+                  {Array.from({ length: seqCount }, (_, s) => {
+                    const on = seqs[seqKey(i)]?.[s] ?? false, pitch = stepPitches[seqKey(i)]?.[s] ?? 0;
                     return (
                       <button type="button" key={s}
                         aria-label={`Pad ${i + 1} Step ${s + 1} ${on ? 'aus' : 'an'}`} aria-pressed={on}
-                        onClick={() => toggleSeq(i, s)}
-                        className={`am-stp ${on ? 'am-v2' : ''} ${s % 4 === 0 ? 'am-q' : ''} ${step === s ? 'am-ph' : ''}`}
-                        style={{ ['--c' as string]: pads[i].color }} />
+                        onClick={() => { setSel(i); setSelStep(s); toggleSeq(i, s); }}
+                        className={`am-stp ${on ? 'am-v2' : ''} ${s % 4 === 0 ? 'am-q' : ''} ${step === s ? 'am-ph' : ''} ${sel === i && selStep === s ? 'am-c-pick' : ''}`}
+                        style={{ ['--c' as string]: PAD_COLORS[i] }}>
+                        {on && pitch !== 0 ? signed(pitch) : ''}
+                      </button>
                     );
                   })}
                 </React.Fragment>

@@ -1,292 +1,137 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePluginState } from '../hooks/usePluginState';
+import { useSyntiSection, useSyntiStep } from '../hooks/useSyntiSection';
 import { useSamples } from '../context/SampleContext';
-import { audioEngine } from '../utils/audioEngine';
-import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
-import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
-import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
-import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
-import { random } from '../utils/random';
+import { MPC_BANKS, type MpcBank } from '../core/instrument/synti/settings';
+import { PAD_COLORS } from '../core/sampler/samplerPads';
 import type { AudioSample } from '../data/samples';
+import { applyMpcPreset, mpcSelection, playMpcPad, selectMpcPad } from '../utils/syntiSession';
 import { webRTCManager } from '../utils/WebRTCManager';
+import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 
 /**
- * mcpMONK – MPC + Sequencer (NEW-MONK-3: voller MPC-Ausbau)
- * ===========================================================
- * - 4×4-MPC-Pads mit Sample je Pad (Library-DnD / Action-Menu-Übernahme)
- * - 16-Level-Velocity (Tipp-Position), Note Repeat (Hold)
- * - Bank A–D, 16/32-Step-Sequencer je Pad, Swing systemweit
- * - Audio-Routing auf MAIN über den Bus des syntisamplerMONK (`SOURCE_CHANNEL`)
+ * MPC des syntisamplerMONK: 16 Pads mit eigenem Klang (leere Pads spielen den
+ * Synth), 4 Musterbänke, 16/32 Schritte, eigener Swing. Die Muster aller Pads
+ * der gewählten Bank laufen gleichzeitig.
  */
-
-const PAD_COLORS = [
-  '#f43f5e', '#fb7185', '#f97316', '#fbbf24',
-  '#84cc16', '#22c55e', '#14b8a6', '#06b6d4',
-  '#0ea5e9', '#3b82f6', '#6366f1', '#a855f7',
-  '#d946ef', '#ec4899', '#f472b6', '#fb923c',
-];
-
-const BANKS = ['A', 'B', 'C', 'D'] as const;
-type Bank = (typeof BANKS)[number];
-
-const STORAGE_KEY = 'mcp-state-v2';
-
-interface McpState {
-  bank: Bank;
-  seqCount: 16 | 32;
-  swing: number;
-  patterns: Record<string, boolean[]>;
-  padSamples: Record<number, AudioSample>;
-}
-
-const emptyPattern = (n: number): boolean[] => Array(n).fill(false);
-
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
-/** Session-Stand (oder alter lokaler Startwert) auf gültige MPC-Werte abbilden. */
-function normalizeMcpState(raw: Partial<McpState> | null | undefined): McpState {
-  const r = raw ?? {};
-  return {
-    bank: BANKS.includes(r.bank as Bank) ? r.bank as Bank : 'A',
-    seqCount: r.seqCount === 32 ? 32 : 16,
-    swing: typeof r.swing === 'number' && Number.isFinite(r.swing) ? r.swing : 0,
-    patterns: isRecord(r.patterns) ? r.patterns as Record<string, boolean[]> : {},
-    padSamples: isRecord(r.padSamples) ? r.padSamples as Record<number, AudioSample> : {},
-  };
-}
-
 export const McpTerminal = React.memo(function McpTerminal() {
   const { lockStatus } = usePluginState('syntisampler', 'PRO');
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const { pendingSample, setPendingSample, takeoverRequest, clearTakeoverRequest } = useSamples();
-
-  // Beständige Plugins: Einstiegsstand einmalig beim ersten Rendern (kein
-  // Default-Schreiben vor dem Laden).
-  const [loaded] = useState(() => normalizeMcpState(readPluginSettings<Partial<McpState>>('syntisampler', { section: 'mpc', legacyKey: STORAGE_KEY })));
-  const [bank, setBank] = useState<Bank>(loaded.bank);
-  const [seqCount, setSeqCount] = useState<16 | 32>(loaded.seqCount);
-  const [swing, setSwing] = useState(loaded.swing);
-  const [patterns, setPatterns] = useState<Record<string, boolean[]>>(loaded.patterns);
-  const [padSamples, setPadSamples] = useState<Record<number, AudioSample>>(loaded.padSamples);
-  const [selPad, setSelPad] = useState<number>(0);
+  const [mpc, change] = useSyntiSection('mpc');
+  const { bank, seqCount, swing, patterns, padSamples } = mpc;
+  const [selPad, setSelPad] = useState(mpcSelection);
   const [noteRepeat, setNoteRepeat] = useState(false);
-  const [currentStep, setCurrentStep] = useState(0);
   const [flashPad, setFlashPad] = useState<number | null>(null);
-  const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const repeatTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const repeatTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const step = useSyntiStep(seqCount);
 
-  // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
-  // anderer Halter). Swing geht über den Swing-Effekt an die Engine, Muster
-  // und Pad-Samples liest der Step-Loop. Kein Zurückschreiben (kein Echo).
-  const appliedRef = useRef<string | null>(null);
-  useLivePluginSettings<Partial<McpState>>('syntisampler', (raw) => {
-    const next = normalizeMcpState(raw);
-    appliedRef.current = JSON.stringify(next);
-    setBank(next.bank); setSeqCount(next.seqCount); setSwing(next.swing);
-    setPatterns(next.patterns); setPadSamples(next.padSamples);
-  }, { section: 'mpc' });
+  const select = useCallback((pad: number) => { selectMpcPad(pad); setSelPad(pad); }, []);
 
-  // Persistenz speichern.
+  const loadPad = (i: number, sample: AudioSample) => {
+    if (!sample.url) { setNotice(`„${sample.name}“ hat keinen Klang zum Abspielen.`); return; }
+    const { url, name, id } = sample;
+    change((s) => ({ ...s, padSamples: { ...s.padSamples, [i]: { url, name, id } } }));
+    setNotice(null);
+    select(i);
+  };
+
+  // „In MPC übernehmen“: Klang auf das gewählte Pad.
   useEffect(() => {
-    // Beständige Plugins: MPC-Bereich des syntisampler an die Session.
-    const settings = { bank, seqCount, swing, patterns, padSamples } satisfies McpState;
-    if (JSON.stringify(settings) === appliedRef.current) return;
-    appliedRef.current = null;
-    writePluginSettings('syntisampler', settings, { section: 'mpc' });
-  }, [bank, seqCount, swing, patterns, padSamples]);
-
-  // Step-Anzeige vom Master-Transport.
-  useEffect(() => audioEngine.addStepListener(setCurrentStep), []);
-
-  // Swing systemweit anwenden.
-  useEffect(() => {
-    audioEngine.setSwing(swing);
-  }, [swing]);
-
-  // Action-Menu-Übernahme: Sample auf das gewählte Pad legen.
-  useEffect(() => {
-    if (!takeoverRequest || takeoverRequest.pluginId !== 'mcp') return;
-    const sample = takeoverRequest.sample;
-    setPadSamples((prev) => ({ ...prev, [selPad]: sample }));
+    if (takeoverRequest?.pluginId !== 'mcp') return;
+    loadPad(selPad, takeoverRequest.sample);
     clearTakeoverRequest();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nur auf eine neue Übernahme reagieren
   }, [takeoverRequest]);
 
-  const key = useCallback((pad: number) => `${bank}:${pad}`, [bank]);
-
-  const triggerPad = useCallback((idx: number, velocity: number) => {
-    if (lockedByOther) return;
-    const sample = padSamples[idx];
-    const level = Math.max(0.2, Math.min(1, velocity));
-    if (sample?.url) {
-      // Über die Engine, nicht über ein eigenes <audio>: nur so erreicht das Pad Main, Monitor und Kanalzug.
-      void audioEngine.playPadSample(SOURCE_CHANNEL.syntisampler, sample.url, level)
-        .catch((e) => console.warn('[mpc] Pad-Klang nicht abspielbar:', e));
-    } else {
-      audioEngine.triggerEvent(SOURCE_CHANNEL.syntisampler, level);
-    }
-    setSelPad(idx);
+  const trigger = (idx: number, velocity: number) => {
+    playMpcPad(idx, velocity);
     setFlashPad(idx);
-    if (flashTimerRef.current) clearTimeout(flashTimerRef.current);
-    flashTimerRef.current = setTimeout(() => setFlashPad(null), 160);
-  }, [lockedByOther, padSamples]);
-
-  const toggleStep = (step: number) => {
-    if (lockedByOther) return;
-    const k = key(selPad);
-    setPatterns((prev) => {
-      const arr = prev[k] ? [...prev[k]] : emptyPattern(seqCount);
-      arr[step] = !arr[step];
-      return { ...prev, [k]: arr };
-    });
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlashPad(null), 160);
   };
-
-  // Transport: aktive Steps des gewählten Pads triggern (Swing/16-Level-Akzent).
-  useEffect(() => {
-    const k = key(selPad);
-    const arr = patterns[k];
-    if (!arr) return;
-    const step = currentStep % seqCount;
-    if (arr[step]) {
-      const accent = step % 4 === 0 ? 1 : 0.72;
-      triggerPad(selPad, accent);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentStep, patterns, selPad, key, seqCount]);
-
-  const applyPreset = useCallback((preset: 'four' | 'break' | 'random') => {
-    if (lockedByOther) return;
-    const k = key(selPad);
-    setPatterns((prev) => {
-      let arr: boolean[];
-      if (preset === 'four') {
-        arr = Array.from({ length: seqCount }, (_, i) => i % 4 === 0);
-      } else if (preset === 'break') {
-        arr = Array.from({ length: seqCount }, (_, i) => i % 4 === 0 || i % 7 === 3);
-      } else {
-        arr = Array.from({ length: seqCount }, () => random() < 0.5);
-      }
-      return { ...prev, [k]: arr };
-    });
-  }, [lockedByOther, key, selPad, seqCount]);
-
-  // MOA-Kommandos: pattern_four / pattern_break / pattern_random.
-  useEffect(() => {
-    const handler = (e: Event) => {
-      const preset = (e as CustomEvent).detail?.preset as 'four' | 'break' | 'random' | undefined;
-      if (preset) applyPreset(preset);
-    };
-    window.addEventListener('monk:mcp-pattern', handler);
-    return () => window.removeEventListener('monk:mcp-pattern', handler);
-  }, [applyPreset]);
-
-  const startNoteRepeat = (idx: number, velocity: number) => {
-    if (!noteRepeat) { triggerPad(idx, velocity); return; }
-    triggerPad(idx, velocity);
-    if (repeatTimerRef.current) clearInterval(repeatTimerRef.current);
-    repeatTimerRef.current = setInterval(() => triggerPad(idx, velocity), 120);
+  const stopRepeat = () => {
+    if (repeatTimer.current) clearInterval(repeatTimer.current);
+    repeatTimer.current = null;
   };
-
-  const stopNoteRepeat = () => {
-    if (repeatTimerRef.current) {
-      clearInterval(repeatTimerRef.current);
-      repeatTimerRef.current = null;
-    }
+  const press = (idx: number, velocity: number) => {
+    select(idx);
+    trigger(idx, velocity);
+    stopRepeat();
+    if (noteRepeat) repeatTimer.current = setInterval(() => trigger(idx, velocity), 120);
   };
+  useEffect(() => () => { stopRepeat(); if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
 
-  useEffect(() => () => stopNoteRepeat(), []);
+  const toggleStep = (at: number) => change((s) => {
+    const key = `${s.bank}:${selPad}`, old = s.patterns[key] ?? [];
+    return { ...s, patterns: { ...s.patterns, [key]: Array.from({ length: Math.max(s.seqCount, old.length) }, (_, k) => (k === at ? !old[k] : !!old[k])) } };
+  });
 
-  const step = currentStep % seqCount;
-  const selPattern = patterns[key(selPad)] ?? [];
-  const selColor = PAD_COLORS[selPad] ?? PAD_COLORS[0];
+  const selPattern = (patterns[`${bank}:${selPad}`] ?? []).slice(0, seqCount);
+  const selColor = PAD_COLORS[selPad];
 
   return (
     <div className={`am-rackrow ${lockedByOther ? 'am-c-locked' : ''}`}>
-
-      {/* MPC-Pads: Sample je Pad (DnD/Touch-Armierung), Velocity aus der Tipp-Höhe */}
       <AmCard title={`Pads · Bank ${bank}`} style={{ width: 236 }}
-        right={(
-          <AmToggle on={noteRepeat} kind="m" disabled={lockedByOther} onClick={() => setNoteRepeat(!noteRepeat)} title="Note Repeat beim Halten">
-            REPEAT
-          </AmToggle>
-        )}>
+        right={<AmToggle on={noteRepeat} kind="m" disabled={lockedByOther} onClick={() => setNoteRepeat(!noteRepeat)} title="Pad beim Halten wiederholen">REPEAT</AmToggle>}>
         <div className="am-c-pads">
           {PAD_COLORS.map((color, i) => {
             const sample = padSamples[i];
-            const selected = selPad === i;
             return (
-              <button
-                type="button"
-                key={i}
-                aria-label={`Pad ${i + 1}${sample ? `: ${sample.name}` : ''}`}
-                title={sample ? sample.name : `Pad ${i + 1} (leer) – Sample hierher ziehen`}
+              <button type="button" key={i} disabled={lockedByOther}
+                aria-label={`Pad ${i + 1}${sample ? `: ${sample.name}` : ''}`} aria-pressed={selPad === i}
+                title={sample ? sample.name : `Pad ${i + 1} (leer): spielt den Synth – Klang hierher ziehen`}
                 onPointerDown={(e) => {
-                  if (lockedByOther) return;
-                  const rect = e.currentTarget.getBoundingClientRect();
-                  const velocity = Math.max(0.2, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
-                  startNoteRepeat(i, velocity);
+                  if (pendingSample) return;
+                  const r = e.currentTarget.getBoundingClientRect();
+                  press(i, r.height > 0 ? Math.max(0.2, Math.min(1, 1 - (e.clientY - r.top) / r.height)) : 0.9);
                 }}
-                onPointerUp={stopNoteRepeat}
-                onPointerLeave={stopNoteRepeat}
+                onPointerUp={stopRepeat}
+                onPointerLeave={stopRepeat}
                 onClick={(e) => {
-                  // Touch-Fallback: armiertes Sample hat Vorrang vor Trigger.
-                  if (pendingSample && !lockedByOther) {
-                    e.preventDefault();
-                    setPadSamples((prev) => ({ ...prev, [i]: pendingSample }));
-                    setPendingSample(null);
-                    setSelPad(i);
-                    return;
-                  }
+                  if (pendingSample) { loadPad(i, pendingSample); setPendingSample(null); return; }
+                  if (e.detail === 0) { select(i); trigger(i, 0.9); }
                 }}
                 onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
                 onDrop={(e) => {
                   e.preventDefault();
-                  if (lockedByOther) return;
-                  try {
-                    const sample = JSON.parse(e.dataTransfer.getData('application/json')) as AudioSample;
-                    setPadSamples((prev) => ({ ...prev, [i]: sample }));
-                    setSelPad(i);
-                  } catch { /* kein gültiges Sample */ }
+                  try { loadPad(i, JSON.parse(e.dataTransfer.getData('application/json')) as AudioSample); } catch { setNotice('Das ist kein Klang aus der Bibliothek.'); }
                 }}
-                disabled={lockedByOther}
-                className={`am-pad ${sample ? '' : 'am-c-empty'} ${selected ? 'am-c-sel' : ''} ${flashPad === i ? 'am-hit' : ''}`}
-                style={{ ['--pc' as string]: color }}
-              >
+                className={`am-pad ${sample ? '' : 'am-c-empty'} ${selPad === i ? 'am-c-sel' : ''} ${flashPad === i ? 'am-hit' : ''}`}
+                style={{ ['--pc' as string]: color }}>
                 <span>{sample ? sample.name.slice(0, 8) : String(i + 1).padStart(2, '0')}</span>
               </button>
             );
           })}
         </div>
+        {notice && <small className="am-hint" role="status">{notice}</small>}
       </AmCard>
 
-      {/* Step-Sequencer des gewählten Pads */}
       <AmCard title={`Step-Sequenzer · Pad ${selPad + 1}`} style={{ flex: 1, minWidth: 440 }}
-        right={<span className="am-c-stat"><span data-live-value="step">STEP {step + 1}/{seqCount}</span> · {selPattern.filter(Boolean).length} aktiv</span>}>
+        right={<span className="am-c-stat"><span data-live-value="step">{step < 0 ? 'STEHT' : `STEP ${step + 1}/${seqCount}`}</span> · {selPattern.filter(Boolean).length} aktiv</span>}>
         <div className="am-c-row">
-          <AmSeg<Bank> label="Bank" value={bank} onChange={setBank} disabled={lockedByOther} options={BANKS.map((b) => [b, b] as const)} />
+          <AmSeg<MpcBank> label="Bank" value={bank} onChange={(b) => change((s) => ({ ...s, bank: b }))} disabled={lockedByOther} options={MPC_BANKS.map((b) => [b, b] as const)} />
           <AmSeg label="Steps" value={String(seqCount) as '16' | '32'} disabled={lockedByOther}
-            onChange={(v) => setSeqCount(v === '32' ? 32 : 16)} options={[['16', '16'], ['32', '32']]} />
+            onChange={(v) => change((s) => ({ ...s, seqCount: v === '32' ? 32 : 16 }))} options={[['16', '16'], ['32', '32']]} />
           {(['four', 'break', 'random'] as const).map((p) => (
-            <button type="button" key={p} className="am-tg" onClick={() => applyPreset(p)} disabled={lockedByOther}>
-              {p.toUpperCase()}
-            </button>
+            <button type="button" key={p} className="am-tg" onClick={() => applyMpcPreset(p)} disabled={lockedByOther}>{p.toUpperCase()}</button>
           ))}
+          {padSamples[selPad] && (
+            <button type="button" className="am-tg am-m" disabled={lockedByOther} title="Klang vom Pad nehmen"
+              onClick={() => change((s) => { const { [selPad]: _gone, ...rest } = s.padSamples; return { ...s, padSamples: rest }; })}>LEEREN</button>
+          )}
         </div>
-        <div className="am-c-seq am-c-st" style={{ ['--n' as string]: Math.min(seqCount, 16) }} role="group" aria-label={`Steps Pad ${selPad + 1}`}>
-          {[...Array(seqCount)].map((_, i) => {
-            const isOn = selPattern[i] ?? false;
+        <div className="am-c-seq am-c-st" style={{ ['--n' as string]: 16 }} role="group" aria-label={`Steps Pad ${selPad + 1}`}>
+          {Array.from({ length: seqCount }, (_, i) => {
+            const on = selPattern[i] ?? false;
             return (
               <React.Fragment key={i}>
                 {i % 16 === 0 && <span className="am-c-trk am-on" style={{ ['--c' as string]: selColor }}>PAD {selPad + 1}{seqCount === 32 ? (i === 0 ? ' ·1' : ' ·2') : ''}</span>}
-                <button
-                  type="button"
-                  aria-label={`Step ${i + 1} ${isOn ? 'aus' : 'an'}`}
-                  aria-pressed={isOn}
-                  onClick={() => toggleStep(i)}
-                  disabled={lockedByOther}
-                  className={`am-stp ${isOn ? 'am-v2' : ''} ${i % 4 === 0 ? 'am-q' : ''} ${step === i ? 'am-ph' : ''}`}
-                  style={{ ['--c' as string]: selColor }}
-                >
+                <button type="button" aria-label={`Step ${i + 1} ${on ? 'aus' : 'an'}`} aria-pressed={on} onClick={() => toggleStep(i)} disabled={lockedByOther}
+                  className={`am-stp ${on ? 'am-v2' : ''} ${i % 4 === 0 ? 'am-q' : ''} ${step === i ? 'am-ph' : ''}`}
+                  style={{ ['--c' as string]: selColor }}>
                   {i + 1}
                 </button>
               </React.Fragment>
@@ -297,10 +142,9 @@ export const McpTerminal = React.memo(function McpTerminal() {
 
       <AmCard title="Groove" style={{ width: 120 }}>
         <div className="am-knobs">
-          <AmKnob value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing (systemweit)" disabled={lockedByOther}
-            onChange={(v) => setSwing(Math.round(v * 100) / 100)} />
+          <AmKnob value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing der MPC-Pads" disabled={lockedByOther}
+            onChange={(v) => change((s) => ({ ...s, swing: Math.round(v * 100) / 100 }))} />
         </div>
-        <span className="am-hint" style={{ fontSize: 10 }}>→ MAIN · CH4</span>
       </AmCard>
     </div>
   );

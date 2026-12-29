@@ -31,7 +31,7 @@ const MOD_LIST: [string, string, string, string][] = [
   ['drop', 'drop', 'Drops, Loops und One-Shots auf Pads', 'Roland SP-404'],
   ['song', 'song', 'Songerzeugung und Arrangement', 'Suno Studio · Arrangement'],
   ['effect', 'effect', 'Fünf Send-Effekte', 'Eventide H90 · Pioneer Beat FX'],
-  ['syntisampler', 'synth', 'Zwei-Oszillator-Synth mit Step-Sequenzer', 'Moog Subsequent · Dirtywave M8'],
+  ['syntisampler', 'synth', 'Schicht-Synth, DX7, Granular, Sampler und MPC', 'Moog Subsequent · Dirtywave M8'],
   ['drumsampler', 'drums', 'Drum-Machine, Pads, Smart Drums, Kits', 'Roland TR-808 · MPC'],
   ['instru', 'instru', '50 Instrumente mit Spielflächen', 'NI Kontakt · Smart Instruments'],
   ['biblio', 'biblio', 'Kits, Presets, Loops, Prompts, Takes', 'Ableton Browser · Splice'],

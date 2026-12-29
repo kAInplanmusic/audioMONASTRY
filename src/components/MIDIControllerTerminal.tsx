@@ -5,6 +5,7 @@ import { AudioSample } from '../data/samples';
 import { useMIDI } from '../hooks/useMIDI';
 import { useHID } from '../hooks/useHID';
 import { audioEngine } from '../utils/audioEngine';
+import { loadDx7Bank } from '../utils/syntiSession';
 import { audioDeviceManager, ManagedOutputDevice } from '../utils/audioDeviceManager';
 import { SkinEngine } from './midi/SkinEngine';
 import { MappingLearnPanel } from './midi/MappingLearnPanel';
@@ -51,6 +52,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
   const [soundOutputs, setSoundOutputs] = useState<ManagedOutputDevice[]>([]);
   const [activeOutput, setActiveOutput] = useState('');
   const monkSelected = useSyncExternalStore(monkInterface.subscribe, () => monkInterface.getState().enabled);
+  const [sysexNotice, setSysexNotice] = useState<string | null>(null);
   const [padMappings] = useState<Record<number, AudioSample>>({});
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars -- bewusst beibehalten (Runde 3)
@@ -355,7 +357,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
                <RefreshCw className="w-4 h-4" /> ALLE PORTS RESCANNEN
              </button>
 
-             {/* DX7-SysEx-Drop (6-Op-FM): .syx-Datei → fm6Processor */}
+             {/* DX7-SysEx: .syx-Datei → Synth des syntisamplerMONK (nur beim Halter) */}
              <div className="pt-3 border-t border-neutral-800">
                <span className="text-[10px] font-mono text-pink-400 uppercase tracking-widest">DX7-SysEx-Import</span>
                <input
@@ -365,15 +367,14 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
                    const file = e.target.files?.[0];
                    if (!file) return;
                    try {
-                     const bytes = new Uint8Array(await file.arrayBuffer());
-                     audioEngine.loadFm6Sysex(bytes);
+                     setSysexNotice(loadDx7Bank(file.name, new Uint8Array(await file.arrayBuffer())));
                    } catch (err) {
-                     console.warn('[midi] SysEx-Import fehlgeschlagen:', err);
+                     setSysexNotice((err as Error).message);
                    }
                  }}
                  className="mt-2 w-full text-[10px] text-neutral-400 file:mr-2 file:rounded file:border-0 file:bg-pink-900/40 file:px-2 file:py-1 file:text-pink-200"
                />
-               <p className="text-[8px] text-neutral-600 mt-1">156-Byte-unpacked Voice (.syx) → lädt den Patch in den 6-Op-FM-Worklet.</p>
+               <p className="text-[8px] text-neutral-600 mt-1" role="status">{sysexNotice ?? 'Einzelklang oder Bank mit 32 Klängen (.syx) → DX7 im syntisamplerMONK.'}</p>
              </div>
            </div>
         </div>
