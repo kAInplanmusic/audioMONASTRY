@@ -105,7 +105,7 @@ export function proposeDrops(o: { desk: DeskNow | null; now: number; facts: (url
     if (!bars) continue;
     out.push({
       title: `${source.name} auf ${t.title.name}`,
-      detail: `${takte(bars)} · Tempo ${Math.round(t.grid.bpm)}${shift ? ` · ${shift > 0 ? '+' : ''}${shift} Halbton${Math.abs(shift) > 1 ? 'e' : ''}` : ''}`,
+      detail: `${takte(bars)} · Tempo ${Math.round(t.grid.bpm)}${shift ? ` · ${shift > 0 ? '+' : ''}${shift} ${Math.abs(shift) > 1 ? 'Halbtöne' : 'Halbton'}` : ''}`,
       plan: { kind: 'overlay', seed: seed(), bars, target: { channel: t.title.channel, url: t.title.url, name: t.title.name }, source: { url: source.url, name: source.name } },
     });
   }

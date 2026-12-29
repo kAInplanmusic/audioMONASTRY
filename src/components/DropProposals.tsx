@@ -43,6 +43,8 @@ export const DropProposals = React.memo(function DropProposals() {
 
   const lock = useRef(false);
   const lastRound = useRef(-PAUSE);
+  /** Titel auf dem Pult, deren Analyse hier noch läuft: erst mit ihnen gibt es auch Überlagerungen. */
+  const waiting = useRef(new Set<string>());
   const propose = async (only?: DropSource): Promise<DropRequestResult> => {
     if (lock.current) return { ok: false, reason: 'Es wird schon gerechnet.' };
     if (!live.length) return { ok: false, reason: 'Auf dem Pult läuft kein Titel.' };
@@ -69,7 +71,7 @@ export const DropProposals = React.memo(function DropProposals() {
   useEffect(() => {
     if (!autoDrops) return;
     const round = () => {
-      if (!isPluginSettingsHolder('drop') || openRef.current.length || performance.now() - lastRound.current < PAUSE) return;
+      if (!isPluginSettingsHolder('drop') || openRef.current.length || waiting.current.size || performance.now() - lastRound.current < PAUSE) return;
       void proposeRef.current().then((r) => setText(r.ok ? '' : r.reason ?? ''));
     };
     round();
@@ -78,12 +80,16 @@ export const DropProposals = React.memo(function DropProposals() {
   }, [autoDrops]);
 
   // Tempo und Tonart fehlen noch: hier nachrechnen, laufende Titel zuerst.
-  const factUrls = [...new Set([...live, ...stems].map((s) => s.url))].join('\n');
-  useEffect(() => {
+  const factUrls = [...new Set([...live, ...(desk?.titles ?? []), ...stems].map((s) => s.url))].join('\n');
+  useLayoutEffect(() => {
     if (!autoDrops || !factUrls) return;
     let off = false;
-    void (async () => { for (const url of factUrls.split('\n')) { if (off) return; if (!readStoredAnalysis(url)) await analyzeMusic(url); } })();
-    return () => { off = true; };
+    const pending = waiting.current;
+    const todo = factUrls.split('\n').filter((url) => !readStoredAnalysis(url));
+    for (const url of todo) if (desk?.titles.some((t) => t.url === url)) pending.add(url);
+    void (async () => { for (const url of todo) { if (off) return; await analyzeMusic(url).catch(() => null); pending.delete(url); } })();
+    return () => { off = true; pending.clear(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `factUrls` enthält die Titel des Pults
   }, [autoDrops, factUrls]);
 
   const fresh = async () => {

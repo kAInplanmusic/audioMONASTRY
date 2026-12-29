@@ -5,14 +5,14 @@ import { entryButton, rackRow, switchPluginOn } from './helpers/studioNav';
 /**
  * dropMONK mit zwei Nutzern (Betreiber 2026-12-29): Vorschläge entstehen von selbst, der DJ hört vor
  * und entscheidet. Gemessen wird am Main-Ausgang (/master-out): Titel A trägt den Ton 440 Hz, Titel B
- * 1760 Hz. Titel B liegt nur bereit – sein Ton kommt allein durch einen angenommenen Drop auf Main.
+ * 5000 Hz. Titel B liegt nur bereit – sein Ton kommt allein durch einen angenommenen Drop auf Main.
  */
 test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Autoplay-Schalter und Mehrkontext-Session');
 test.use({ launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'], ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}) } });
 test.setTimeout(300_000);
 
 const A = { name: 'Testtitel A', url: '/api/media/r2/a.wav', bpm: 120, tone: 440 };
-const B = { name: 'Testtitel B', url: '/api/media/r2/b.wav', bpm: 120, tone: 1760 };
+const B = { name: 'Testtitel B', url: '/api/media/r2/b.wav', bpm: 120, tone: 5000 };
 type Title = typeof A;
 
 /** 180 s Mono-WAV: Kick auf jedem Beat und ein Dauerton. */
@@ -46,7 +46,7 @@ const listen = () => {
     return res;
   } as typeof AudioNode.prototype.connect;
 };
-/** Lautester Pegel (dB) eines Tons an den Ausgängen dieser Seite. */
+/** Lautester Pegel (dB) um einen Ton an den Ausgängen dieser Seite (± 2 Halbtöne: ein Drop passt die Tonart an). */
 const level = (page: Page, hz: number): Promise<number> => page.evaluate((tone) => {
   let best = -200;
   for (const tap of (window as unknown as { __taps: AnalyserNode[] }).__taps) {
@@ -54,7 +54,7 @@ const level = (page: Page, hz: number): Promise<number> => page.evaluate((tone) 
     const f = new Float32Array(tap.frequencyBinCount);
     tap.getFloatFrequencyData(f);
     const width = tap.context.sampleRate / tap.fftSize;
-    for (let i = Math.floor((tone * 0.985) / width); i <= Math.ceil((tone * 1.015) / width); i++) best = Math.max(best, f[i]);
+    for (let i = Math.floor((tone * 0.87) / width); i <= Math.ceil((tone * 1.13) / width); i++) best = Math.max(best, f[i]);
   }
   return best;
 }, hz);
@@ -101,6 +101,7 @@ test('Vorschlag → DJ hört privat vor, lehnt ab oder nimmt an; nur Angenommene
     await main.addInitScript(listen);
     await main.goto('/master-out');
     await main.getByRole('button', { name: 'Main-Ausgabe aktivieren' }).click();
+    await expect(main.getByText(/Backend-Main (verbunden|aktiv)/)).toBeVisible({ timeout: 30_000 });
     const dropper = await openStudio(ctx[1]);
     await switchPluginOn(dropper, 'drop', 'dropMONK');
 
@@ -128,9 +129,15 @@ test('Vorschlag → DJ hört privat vor, lehnt ab oder nimmt an; nur Angenommene
 
     // Vorhören: Ton nur am Gerät des DJ.
     await overlay.first().getByRole('button', { name: '▶ Vorhören' }).click();
-    const [atDj, atMain] = await Promise.all([loudest(dj, B.tone, 9000), loudest(main, B.tone, 9000)]);
-    console.log(`Vorhören ${B.tone} Hz: DJ ${atDj.toFixed(1)} dB, Main ${atMain.toFixed(1)} dB`);
-    expect(atDj).toBeGreaterThan(-70);
+    const before = await level(dj, B.tone);
+    let atDj = -200, atMain = -200;
+    for (const end = Date.now() + 30_000; Date.now() < end && atDj < -60;) {
+      atDj = Math.max(atDj, await level(dj, B.tone)); atMain = Math.max(atMain, await level(main, B.tone));
+      await dj.waitForTimeout(150);
+    }
+    atMain = Math.max(atMain, await loudest(main, B.tone, 4000));
+    console.log(`Vorhören ${B.tone} Hz: DJ vorher ${before.toFixed(1)}, dabei ${atDj.toFixed(1)} dB, Main ${atMain.toFixed(1)} dB; ${await list.innerText()}`);
+    expect(atDj).toBeGreaterThan(-60);
     expect(atMain).toBeLessThan(-90);
 
     // Ablehnen: nichts davon auf Main.
@@ -151,5 +158,8 @@ test('Vorschlag → DJ hört privat vor, lehnt ab oder nimmt an; nur Angenommene
     console.log(`Nach Annehmen auf Main: ${(await loudest(main, B.tone, 1500)).toFixed(1)} dB`);
     await expect.poll(() => level(main, B.tone), { timeout: 60_000 }).toBeLessThan(-90);
     expect(await level(main, A.tone), 'Titel A läuft weiter').toBeGreaterThan(-60);
+  } catch (e) {
+    for (const c of ctx) for (const p of c.pages()) console.log(p.url(), (await p.locator('body').innerText().catch(() => '')).slice(0, 600));
+    throw e;
   } finally { for (const c of ctx) await c.close().catch(() => undefined); }
 });
