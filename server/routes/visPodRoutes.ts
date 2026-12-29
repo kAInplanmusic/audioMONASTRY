@@ -18,6 +18,7 @@ import express from 'express';
 import type { VisPodBridge } from '../visPodBridge.ts';
 import type { TrackBeatsResult } from '../trackBeats.ts';
 import type { DirectorAnswer } from '../visDirector.ts';
+import type { PodScene } from '../visPodScenes.ts';
 import { cleanEffectList } from '../../src/core/visual/visDirection';
 import { PHASE_IDS } from '../../src/core/visual/visPhases';
 
@@ -36,6 +37,8 @@ export interface VisPodRoutesDeps {
   saveControls?: (controls: VisPodControls, userId: string) => void;
   /** Schläge eines Titels; fehlt die Rolle, antwortet sie mit `ok:false` und der Client bleibt bei seinem Raster. */
   trackBeats?: (url: string) => Promise<TrackBeatsResult>;
+  /** Szenenliste für den Start (eigene Bank, `server/visPodScenes.ts`); leer = generatives Feld. */
+  scenes?: () => PodScene[];
   /** Modellvorschlag der Regie; fehlt er, bleibt der Client bei seinen Regeln. */
   direct?: (request: unknown) => Promise<DirectorAnswer>;
 }
@@ -106,9 +109,13 @@ export function registerVisPodRoutes(app: express.Express, deps: VisPodRoutesDep
     // Gespeicherte Bedienung (Session-State) beim Start mitgeben.
     const saved = controls();
     const track = sanitizeVisTrack(body.track);
-    const result = await bridge.start({ effects: saved.effects, ...body, track });
+    // Medien-URLs kommen nur vom Server: eine Liste des Browsers würde der Pod ungeprüft herunterladen.
+    const scenes = deps.scenes?.() ?? [];
+    const result = await bridge.start({ effects: saved.effects, ...body, track, scenes });
     if (result.ok && saved.phase) await bridge.control('phase', { phase: saved.phase });
-    res.status(result.ok ? 200 : 503).json(result);
+    // Welche Bank-Clips der Pod zeigt (für die Namensnennung), ohne die Lese-URLs.
+    const clips = result.ok && Number(result.loadedScenes) > 0 ? scenes.map((s) => s.id) : [];
+    res.status(result.ok ? 200 : 503).json({ ...result, clips });
   });
 
   app.post('/api/visual/pod/stop', async (req, res) => {

@@ -87,6 +87,20 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   const presetRef = useRef(presetId);
   useEffect(() => { presetRef.current = presetId; }, [presetId]);
 
+  /**
+   * MEDIA-2026-11-04-005: Namensnennung. Nur Clips, die wirklich gezeichnet
+   * wurden, kommen in die Session-Liste (nicht alles, was in der Bank liegt
+   * oder in der Showliste steht). Die Daten bleiben im React-State; nichts
+   * wird auf dem Geraet gespeichert. Export nur per Klick (CreditsPanel).
+   */
+  const shownRef = useRef<Set<string>>(new Set());
+  const [shownSrcs, setShownSrcs] = useState<string[]>([]);
+  const markShown = useCallback((src: string) => {
+    if (!src || shownRef.current.has(src)) return;
+    shownRef.current.add(src);
+    setShownSrcs((prev) => [...prev, src]);
+  }, []);
+
   // V3 (Betreiber 2026-12-16): Renderer im vis-Pod. Visuals an = Overlay offen =
   // Pod-Sitzung starten; nicht verdrahtet/nicht bereit = Browser-Renderer bleibt
   // Fallback. Nie blockierend (Audio und gemeinsamer Start laufen unabhängig).
@@ -119,12 +133,17 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       if (!alive || !st) return;
       if (!st.isHolder) return; // Fremdnutzer starten nichts (Server antwortet sonst 403).
       const np = getNowPlaying();
-      void pod.start({ presetId: presetRef.current, ...(np ? { track: podTrack(np) } : {}) }).then((ok) => { if (alive) setPodMode(ok ? 'pod' : 'browser'); });
+      void pod.start({ presetId: presetRef.current, ...(np ? { track: podTrack(np) } : {}) }).then((ok) => {
+        if (!alive) return;
+        setPodMode(ok ? 'pod' : 'browser');
+        // Namensnennung: der Pod zeigt seine Clips der Reihe nach.
+        for (const b of ALL_BANK_SCENES) if (pod.clips.includes(b.id)) markShown(b.src);
+      });
     });
     // V8: Trackwechsel im Mixer → Pod (Text-Ebene, Palette aus Tonart). Nur Daten, kein Bedienelement.
     const unsubscribe = subscribeNowPlaying((np) => { void pod.setTrack(np ? podTrack(np) : null); });
     return () => { alive = false; unsubscribe(); void pod.stop(); };
-  }, []);
+  }, [markShown]);
 
 
   const { status: streamStatus, start: startStream, stop: stopStream } = useVisualStream();
@@ -165,8 +184,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
 
   // Regie (Betreiber 2026-12-29): führt Stil, Effekte, Szenen und Überblendung; gleicher Look für Vorschau,
   // /visual-out und Pod. Ein neuer Look markiert auch den Stil in der Leiste.
-  const direction = useVisualDirection(show.scenes, presetId, (look) => {
-    podRef.current.setLook(look);
+  const direction = useVisualDirection(show.scenes, presetId, (look, cut) => {
+    podRef.current.setLook(look, cut);
     if (!look?.presetId) return;
     presetRef.current = look.presetId;
     setPresetId(look.presetId);
@@ -175,19 +194,6 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   useEffect(() => { directionStepRef.current = direction.step; }, [direction.step]);
   const [wish, setWish] = useState('');
 
-  /**
-   * MEDIA-2026-11-04-005: Namensnennung. Nur Clips, die wirklich gezeichnet
-   * wurden, kommen in die Session-Liste (nicht alles, was in der Bank liegt
-   * oder in der Showliste steht). Die Daten bleiben im React-State; nichts
-   * wird auf dem Geraet gespeichert. Export nur per Klick (CreditsPanel).
-   */
-  const shownRef = useRef<Set<string>>(new Set());
-  const [shownSrcs, setShownSrcs] = useState<string[]>([]);
-  const markShown = useCallback((src: string) => {
-    if (!src || shownRef.current.has(src)) return;
-    shownRef.current.add(src);
-    setShownSrcs((prev) => [...prev, src]);
-  }, []);
   const markCurrentShown = useCallback(() => {
     const api = showRef.current;
     if (!api.playing) return;

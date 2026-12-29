@@ -25,6 +25,8 @@ export const VIS_CONTROL_KINDS = ['effects', 'look', 'phase', 'track'] as const;
 export type VisControlKind = (typeof VIS_CONTROL_KINDS)[number];
 
 const DEFAULT_TIMEOUT_MS = 4_000;
+/** Start mit Clips: der Pod lädt sie erst herunter. Bis dahin beliefert der Browser `/visual-out` weiter. */
+const SCENE_START_TIMEOUT_MS = 60_000;
 /** Obergrenze des Feature-Takts (Auftrag: 30–60 Hz). */
 const MAX_FEATURE_HZ = 60;
 /** Gleichzeitig laufende Feature-POSTs: hält 30 Hz auch bei ~250 ms Umlaufzeit (Miete 2026-12-26: mit einem nur 6 Hz). */
@@ -49,6 +51,7 @@ export interface VisPodBridgeDeps {
   /** Startet MPEG-TS → JPEG (Vorgabe: ffmpeg). Jeder fertige JPEG-Frame geht an `onFrame`. */
   createTranscoder?: (onFrame: (jpeg: Buffer) => void, onExit: () => void) => VisTranscoder;
   timeoutMs?: number;
+  sceneStartTimeoutMs?: number;
   now?: () => number;
   /** Echte Nutzung des vis-Pods (Sitzung, Steuerung, Bilder): sonst gilt die Rolle trotz laufender Visuals als untätig. */
   onActivity?: () => void;
@@ -141,6 +144,9 @@ export function createFfmpegTranscoder(maxFps: number) {
 export class VisPodBridge {
   private state: VisPodState = 'idle';
   private lastError = '';
+  /** Zählt Start/Stop: die Antwort eines überholten Starts darf nichts mehr ändern. */
+  private generation = 0;
+  private scenes: { loaded: number; skipped: number } | null = null;
   private streamAbort: AbortController | null = null;
   private transcoder: VisTranscoder | null = null;
   private featuresInFlight = 0;
@@ -164,7 +170,7 @@ export class VisPodBridge {
 
   /** true, solange der Pod `/visual-out` beliefert (Browser-Frames werden dann abgewiesen). */
   isActive(): boolean {
-    return this.state === 'running' || this.state === 'starting';
+    return this.state === 'running';
   }
 
   status(): Record<string, unknown> {
@@ -175,6 +181,7 @@ export class VisPodBridge {
       featuresSent: this.featuresSent,
       featuresDropped: this.featuresDropped,
       framesFromPod: this.framesFromPod,
+      scenes: this.scenes ?? undefined,
     };
   }
 
@@ -212,14 +219,26 @@ export class VisPodBridge {
     this.stopStream();
     this.deps.onActivity?.();
     this.state = 'starting';
-    const result = await this.call('POST', '/visual/session', config);
+    this.scenes = null;
+    const generation = ++this.generation;
+    const withScenes = Array.isArray(config.scenes) && config.scenes.length > 0;
+    let result = await this.call('POST', '/visual/session', config,
+      withScenes ? this.deps.sceneStartTimeoutMs ?? SCENE_START_TIMEOUT_MS : this.timeoutMs);
+    // Lehnt der Pod den Start mit Clips ab, soll wenigstens das generative Feld laufen.
+    if (withScenes && generation === this.generation && !result.ok && result.reason === 'VIS_POD_HTTP') {
+      result = await this.call('POST', '/visual/session', { ...config, scenes: [] });
+    }
+    if (generation !== this.generation) return { ok: false, reason: 'VIS_POD_SUPERSEDED' };
     if (!result.ok) {
+      // Der Pod kann nach unserem Zeitlimit noch fertig werden; ungenutzt soll er nicht weiterrendern.
+      if (result.reason === 'VIS_POD_TIMEOUT') void this.call('DELETE', '/visual/session');
       this.state = 'failed';
       this.lastError = result.reason;
       return result;
     }
     this.lastError = '';
     this.state = 'running';
+    if (typeof result.loadedScenes === 'number') this.scenes = { loaded: result.loadedScenes, skipped: Number(result.skippedScenes) || 0 };
     const fps = typeof config.fps === 'number' ? config.fps : 30;
     this.deps.hub.setSourceFps(fps);
     void this.pumpStream();
@@ -227,6 +246,7 @@ export class VisPodBridge {
   }
 
   async stop(): Promise<VisPodResult> {
+    this.generation += 1;
     this.stopStream();
     const wasConfigured = this.configured();
     this.state = 'idle';

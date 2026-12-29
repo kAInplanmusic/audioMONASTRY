@@ -173,4 +173,21 @@ describe('Nachfrist für den Mixer-Halter', () => {
     await wait(80);
     expect(runtime.session.storeGet('am.visuals.on')).toBe('true');
   });
+
+  it('nimmt den Regie-Schalter der Visuals nur vom Mixer-Halter an, ohne die Visuals zu schalten', async () => {
+    const dj = await join('dj0000000001');
+    const guest = await join('gast00000002');
+    const before = switched;
+    const refused = new Promise<{ key?: string; reason?: string }>((resolve) => guest.once('store-rejected', resolve));
+    guest.emit('store-set', { key: 'am.visuals.direction', value: '{"enabled":false}' });
+    expect(await refused).toEqual({ key: 'am.visuals.direction', reason: 'mixer-holder-only' });
+    expect(runtime.session.storeGet('am.visuals.direction')).toBeNull();
+    const told = new Promise<{ key?: string; value?: string }>((resolve) => guest.once('store-update', resolve));
+    dj.emit('store-set', { key: 'am.visuals.direction', value: '{"enabled":false}' });
+    expect(await told).toEqual({ key: 'am.visuals.direction', value: '{"enabled":false}' });
+    guest.emit('store-remove', { key: 'am.visuals.direction' });
+    await wait(80);
+    expect(runtime.session.storeGet('am.visuals.direction')).toBe('{"enabled":false}');
+    expect(switched).toBe(before);
+  });
 });
