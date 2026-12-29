@@ -182,7 +182,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 - [ ] **[B] Supabase-Werte im Browser-Bundle** (`cloudConfig`): Die App braucht sie nicht mehr, Preflight und Build-Args verlangen sie noch. Entfernen? (Vorschlag: ja)
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[A] E2E-Ausbau, Rest:** Mikrofon-Aufnahme in Firefox/WebKit mit Fake-Media; Unterbrechungen auf echten Geräten.
+- [ ] **[B] Unterbrechungen auf echten Geräten** (Anruf, Bildschirmsperre, Kopfhörer ab); Mikrofon in Safari (WebKit bietet kein künstliches).
 
 ## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)
 

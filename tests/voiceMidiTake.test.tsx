@@ -106,6 +106,28 @@ describe('Aufnahme', () => {
     expect(ctx.stopped).toBe(1);
   });
 
+  it('Firefox: nimmt der App-Kontext das Mikrofon nicht an, hört ein eigener Kontext in Geräterate mit', () => {
+    const app = new FakeContext(96_000, melody);
+    app.createMediaStreamSource = () => { throw new DOMException('different sample-rate', 'NotSupportedError'); };
+    const close = vi.fn(async () => undefined);
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = 44_100; close = close;
+      createMediaStreamSource() { return { connect: () => undefined, disconnect: () => undefined }; }
+      createAnalyser() {
+        return { fftSize: 0, getFloatTimeDomainData: (b: Float32Array) => { for (let i = 0; i < b.length; i++) b[i] = melody(app.currentTime - (b.length - i) / 44_100); } };
+      }
+    });
+    const rec = new VoiceMidiRecorder(app as unknown as AudioContext, app.stream);
+    app.currentTime = 2;
+    rec.start('channel6', 2, () => undefined);
+    app.run(2.5);
+    const on = rec.stop()!.events.filter((e) => e.kind === 'note-on');
+    expect(on.map((e) => e.note)).toEqual([57, 60]);
+    expect(Math.abs(on[1].time - 3)).toBeLessThan(0.03);
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
   const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
   const setup = async () => {
     const ctx = new FakeContext(48_000, melody);

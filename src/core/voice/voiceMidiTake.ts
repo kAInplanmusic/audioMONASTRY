@@ -113,6 +113,8 @@ export interface VoiceMidiTake { events: CaptureMidiEvent[]; startSec: number; e
 /** Mikrofon → Noten. `stop()` gibt Mikrofon und Knoten in jedem Fall frei. */
 export class VoiceMidiRecorder {
   private readonly source: MediaStreamAudioSourceNode;
+  /** Nur wenn der App-Kontext das Mikrofon nicht annimmt; die Zeit kommt immer vom App-Kontext. */
+  private readonly ownCtx: AudioContext | null = null;
   private readonly analyser: AnalyserNode;
   private readonly buffer: Float32Array<ArrayBuffer>;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -120,10 +122,19 @@ export class VoiceMidiRecorder {
   private startSec = 0;
 
   constructor(private readonly ctx: AudioContext, private readonly stream: MediaStream) {
-    this.source = ctx.createMediaStreamSource(stream);
-    this.analyser = ctx.createAnalyser();
+    let source: MediaStreamAudioSourceNode;
+    try {
+      source = ctx.createMediaStreamSource(stream);
+    } catch {
+      // Firefox verbindet Mikrofon und Kontext nur bei gleicher Abtastrate: eigener Kontext in Geräterate.
+      this.ownCtx = new AudioContext();
+      try { source = this.ownCtx.createMediaStreamSource(stream); } catch (error) { void this.ownCtx.close(); throw error; }
+    }
+    this.source = source;
+    const analysis = this.ownCtx ?? ctx;
+    this.analyser = analysis.createAnalyser();
     // Mindestens 40 ms Fenster in jeder Abtastrate (48 kHz: 2048).
-    this.analyser.fftSize = 2 ** Math.ceil(Math.log2(ctx.sampleRate * 0.04));
+    this.analyser.fftSize = 2 ** Math.ceil(Math.log2(analysis.sampleRate * 0.04));
     this.buffer = new Float32Array(this.analyser.fftSize);
     this.source.connect(this.analyser);
   }
@@ -132,14 +143,15 @@ export class VoiceMidiRecorder {
   start(track: TrackType, originSec: number | null, onNote: (velocity: number) => void): void {
     this.startSec = originSec ?? this.ctx.currentTime;
     const tracker = this.tracker = new VoiceNoteTracker(track, this.startSec);
-    const half = this.analyser.fftSize / 2 / this.ctx.sampleRate;
+    const rate = (this.ownCtx ?? this.ctx).sampleRate;
+    const half = this.analyser.fftSize / 2 / rate;
     let last = -1;
     this.timer = setInterval(() => {
       const now = this.ctx.currentTime;
       if (now === last) return;
       last = now;
       this.analyser.getFloatTimeDomainData(this.buffer);
-      const velocity = tracker.push(now - half, detectPitch(this.buffer, this.ctx.sampleRate));
+      const velocity = tracker.push(now - half, detectPitch(this.buffer, rate));
       if (velocity !== null) onNote(velocity);
     }, HOP_MS);
   }
@@ -149,6 +161,7 @@ export class VoiceMidiRecorder {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
     this.source.disconnect();
+    void this.ownCtx?.close();
     for (const t of this.stream.getTracks()) t.stop();
     const tracker = this.tracker;
     this.tracker = null;

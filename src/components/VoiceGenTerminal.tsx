@@ -110,7 +110,9 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     catch { setMidiHint('Kein Zugriff auf das Mikrofon'); return; }
     finally { midiPendingRef.current = false; }
     if (!mountedRef.current) { stream.getTracks().forEach((t) => t.stop()); return; }
-    const recorder = midiRecorderRef.current = new VoiceMidiRecorder(ctx, stream);
+    let recorder: VoiceMidiRecorder;
+    try { recorder = midiRecorderRef.current = new VoiceMidiRecorder(ctx, stream); }
+    catch { stream.getTracks().forEach((t) => t.stop()); setMidiHint('Dieser Browser kann das Mikrofon hier nicht auswerten'); return; }
     const channel = pluginAudioChannels('voice')[0];
 
     // Start sofort (Vorzähler aus) oder auf der Eins nach dem Vorzähler.

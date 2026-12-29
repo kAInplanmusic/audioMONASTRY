@@ -102,3 +102,25 @@ test('Studio öffnet und der Ton läuft in Echtzeit', async ({ page, browserName
   expect(m.silent).toBe(0);
   expect(m.ratio).toBeGreaterThan(0.95);
 });
+
+/** Firefox verbindet Mikrofon und Audio-Kontext nur bei gleicher Abtastrate: VOICE→MIDI muss auch bei 96 kHz Noten hören. */
+test('VOICE→MIDI hört das Mikrofon auch bei abweichender Abtastrate', async ({ page, browserName }) => {
+  test.skip(browserName !== 'firefox', 'künstliches Mikrofon ist hier nur für Firefox eingerichtet');
+  await page.goto('/');
+  await page.locator('body').click();
+  const m = await page.evaluate(async () => {
+    const path = '/src/core/voice/voiceMidiTake.ts';
+    const { VoiceMidiRecorder } = await import(/* @vite-ignore */ path) as typeof import('../../src/core/voice/voiceMidiTake');
+    const ctx = new AudioContext({ sampleRate: 96_000 });
+    await ctx.resume();
+    const recorder = new VoiceMidiRecorder(ctx, await navigator.mediaDevices.getUserMedia({ audio: true }));
+    recorder.start('channel6', null, () => undefined);
+    await new Promise((r) => setTimeout(r, 2000));
+    const take = recorder.stop()!;
+    await ctx.close();
+    return { notes: take.events.filter((e) => e.kind === 'note-on').map((e) => e.note), seconds: take.endSec - take.startSec };
+  });
+  console.log('mikrofon', browserName, JSON.stringify(m));
+  expect(m.notes).toContain(69);
+  expect(m.seconds).toBeGreaterThan(1.8);
+});

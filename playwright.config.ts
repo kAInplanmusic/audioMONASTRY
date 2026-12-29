@@ -85,6 +85,10 @@ const projects = (['chromium', 'firefox', 'webkit'] as const)
       ...(name === 'chromium' && process.env.E2E_CHROMIUM_PATH
         ? { launchOptions: { executablePath: process.env.E2E_CHROMIUM_PATH } }
         : {}),
+      // Künstliches Mikrofon mit festem Ton (440 Hz) ohne Rückfrage; WebKit bietet das nicht.
+      ...(name === 'firefox'
+        ? { launchOptions: { firefoxUserPrefs: { 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true, 'media.navigator.audio.fake_frequency': 440 } } }
+        : {}),
     },
     // Zusatzbrowser fahren nur die Matrix-Smoke; die übrige Suite bleibt Chromium.
     ...(name === 'chromium' ? {} : { testMatch: 'browserMatrix.spec.ts' }),
