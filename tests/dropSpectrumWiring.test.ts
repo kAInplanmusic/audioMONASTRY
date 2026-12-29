@@ -101,10 +101,6 @@ const channels: DropMixerChannelSnapshot[] = [
 function adapter(options: { frame?: SpectrumFrame | null; throws?: boolean; muted?: boolean } = {}): DropAudioAdapter {
   const base: DropAudioAdapter = {
     getChannels: () => channels.map((c) => ({ ...c, muted: options.muted ?? c.muted })),
-    setChannelLevel: () => {},
-    setChannelPan: () => {},
-    setChannelMute: () => {},
-    setPluginParameter: () => {},
     getBpm: () => 128,
     getActivePluginIds: () => ['synthesizer'],
   };

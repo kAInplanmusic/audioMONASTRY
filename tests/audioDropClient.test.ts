@@ -2,21 +2,19 @@
 /**
  * DROP-P1-001 · dropMONK Audio-Drop-Client
  * Aufruf mit Session-Kennung, Retry bei POD_NOT_READY, klare Fehler, Pad-Profil
- * und Abspielen ueber den Einspiel-Weg (Bar-genau bei quantized).
+ * und Uebergabe seiner Datei an den Pad-Plan (gespielt wird erst nach dem Ja des DJ).
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AUDIO_DROP_ENDPOINT,
   AudioDropError,
   audioDropProfile,
   isAudioDropProfile,
-  playAudioDrop,
   projectKeyForDrop,
   requestAudioDrop,
-  setDropAudioAdapter,
   type AudioDropResult,
-  type DropAudioAdapter,
 } from '../src/core/drop';
+import { padSoundOf } from '../src/core/drop/dropPlanner';
 import { setSessionIdentity } from '../src/core/session/sessionIdentity';
 
 const RESULT: AudioDropResult = {
@@ -36,8 +34,6 @@ const RESULT: AudioDropResult = {
 
 const json = (status: number, body: unknown) =>
   ({ ok: status >= 200 && status < 300, status, statusText: String(status), json: async () => body }) as unknown as Response;
-
-afterEach(() => setDropAudioAdapter(null));
 
 describe('requestAudioDrop', () => {
   it('sendet Prompt/BPM/Tonart/Takte mit x-session-id an die Server-Route', async () => {
@@ -90,43 +86,8 @@ describe('Pad + Abspielen', () => {
     expect(isAudioDropProfile({ ...p, audio: undefined } as never)).toBe(false);
   });
 
-  function adapter() {
-    const calls: string[] = [];
-    let scheduled: (() => void) | null = null;
-    const a: Partial<DropAudioAdapter> = {
-      loadTrackSample: vi.fn(async (ch: string, url: string | null) => {
-        calls.push(`load:${ch}:${url}`);
-        return true;
-      }),
-      triggerEvent: vi.fn((ch: string) => {
-        calls.push(`trigger:${ch}`);
-        return true;
-      }),
-      fadeChannelToMain: vi.fn(() => true),
-      scheduleAtNextBar: vi.fn((cb: () => void) => {
-        scheduled = cb;
-      }),
-    };
-    setDropAudioAdapter(a as DropAudioAdapter);
-    return { calls, runScheduled: () => scheduled?.() };
-  }
-
-  it('sofort: laedt das Sample und loest aus', async () => {
-    const { calls } = adapter();
-    expect(await playAudioDrop(audioDropProfile(RESULT, 'x'), 'channel3', false)).toBe(true);
-    expect(calls).toEqual([`load:channel3:${RESULT.url}`, 'trigger:channel3']);
-  });
-
-  it('quantized: wartet auf die naechste volle Bar (Master-Clock)', async () => {
-    const { calls, runScheduled } = adapter();
-    await playAudioDrop(audioDropProfile(RESULT, 'x'), 'channel1', true);
-    expect(calls).toEqual([`load:channel1:${RESULT.url}`]);
-    runScheduled();
-    expect(calls).toContain('trigger:channel1');
-  });
-
-  it('ohne Einspiel-Weg: false statt Fehler', async () => {
-    expect(await playAudioDrop(audioDropProfile(RESULT, 'x'))).toBe(false);
+  it('der Pad-Plan spielt genau diese Datei', () => {
+    expect(JSON.stringify(padSoundOf(audioDropProfile(RESULT, 'x'), 128, RESULT.url ?? undefined))).toContain(RESULT.url);
   });
 
   it('projectKeyForDrop: Mixer-Tonart uebernehmen, Platzhalter verwerfen', () => {

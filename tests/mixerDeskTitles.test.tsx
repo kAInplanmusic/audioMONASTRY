@@ -10,7 +10,9 @@ const T = [{ id: 'a', name: 'Titel A', artist: 'X', url: 'a.mp3' }, { id: 'b', n
 const h = vi.hoisted(() => ({
   modes: {} as Record<string, string>, stored: null as unknown, live: null as null | ((d: unknown) => void),
   autoload: null as unknown, pfl: new Set<string>(), analysis: {} as Record<string, (a: unknown) => void>,
-  rtc: { isMainOutOwner: true, userId: 'me', mainOutOwnerId: 'me', addMainOutUpdateListener: () => () => {}, sendMainOutUpdate: () => {} },
+  rtc: { isMainOutOwner: true, userId: 'me', mainOutOwnerId: 'me', addMainOutUpdateListener: () => () => {}, sendMainOutUpdate: () => {},
+    getHandoff: () => h.handoff, subscribeHandoff: () => () => {}, publishDeskNow: vi.fn(), requestHandoff: vi.fn(async () => h.answer) },
+  handoff: { entries: [], desk: null } as { entries: unknown[]; desk: unknown }, answer: { ok: true } as Record<string, unknown>,
   resume: null as unknown as ReturnType<typeof vi.fn>, engine: null as unknown as Record<string, ReturnType<typeof vi.fn>>,
 }));
 vi.mock('../src/utils/audioEngine', () => {
@@ -21,6 +23,7 @@ vi.mock('../src/utils/audioEngine', () => {
     getPflTracks: vi.fn(() => [...h.pfl]), setChannelPfl: vi.fn((t: string, on: boolean) => { if (on) h.pfl.add(t); else h.pfl.delete(t); }),
     getDeckPlayer: vi.fn(() => deck), getBpm: vi.fn(() => 120), getIsPlaying: vi.fn(() => false), getBeatGrid: vi.fn(() => null),
     readMeterValues: vi.fn(() => null), getPreviewTrack: vi.fn(() => null), getTransportSeconds: vi.fn(() => 0), getTransportTempoNow: vi.fn(() => null),
+    deskTitleState: vi.fn(() => ({ playing: false, position: 0, rate: 1 })),
   };
   h.engine = own;
   return { audioEngine: new Proxy(own, { get: (t, k: string) => (t[k] ??= vi.fn()) }) };
@@ -35,7 +38,7 @@ vi.mock('../src/context/PluginManagerContext', () => ({ usePluginManager: () => 
 vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => ({ moduleStates: h.modes }) }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => T }));
 vi.mock('../src/core/session/sessionPeople', () => ({ personColor: () => '#fff', personLabel: () => '', useSessionPeople: () => [] }));
-vi.mock('../src/core/session/pluginTransport', () => ({ readPluginTransport: () => ({ playing: true, at: 0 }) }));
+vi.mock('../src/core/session/pluginTransport', () => ({ readPluginTransport: () => ({ playing: true, at: 0 }), HANDOFF_ONLY: new Set(['drop', 'voice', 'song']) }));
 vi.mock('../src/core/session/autoloadSong', () => ({ loadAutoloadSong: () => h.autoload, saveAutoloadSong: () => {}, clearAutoloadSong: () => {} }));
 vi.mock('../src/core/audio/mainLevel', () => ({ useMainLevel: () => ({ level: 0, peak: 0 }), readMainLevel: () => ({ level: 0, peak: 0 }) }));
 

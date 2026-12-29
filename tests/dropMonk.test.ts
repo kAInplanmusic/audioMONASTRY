@@ -2,7 +2,7 @@
  * dropMONK – Phase-4-Tests
  * ========================
  * Deckt Kurven-Interpolation, Kontext-Scoring, Clock-Quantisierung,
- * Parameter-/Mixer-Bridges, Drop-Engine-Timing, Preset-Store und den
+ * Mixer-Lesen, Preset-Store und den
  * Server-Generator (/api/ai/generate-drop) ab.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,8 +13,6 @@ import {
   DropContextAnalyzer,
   ClockBridge,
   MixerBridge,
-  PluginParameterBridge,
-  DropEngine,
   DropPresetStore,
   setDropAudioAdapter,
   buildDropPrompt,
@@ -23,38 +21,21 @@ import {
   extractJsonBlock,
   barsToMs,
 } from '../src/core/drop';
-import type { DropAudioAdapter, DropMixerChannelSnapshot, DropProfile } from '../src/core/drop';
+import type { DropAudioAdapter, DropMixerChannelSnapshot } from '../src/core/drop';
 
-/** Test-Adapter: protokolliert alle Writes statt Audio zu erzeugen. */
+/** Test-Adapter mit festen Kanälen. */
 const createAdapter = () => {
   const channels: DropMixerChannelSnapshot[] = [
     { id: 'channel1', label: 'KICK', level: 0.8, pan: 0, muted: false, soloed: false },
     { id: 'channel2', label: 'HAT', level: 0.4, pan: 0, muted: false, soloed: false },
   ];
-  const parameterWrites: Array<{ pluginId: string; parameterId: string; value: number }> = [];
-
   const adapter: DropAudioAdapter = {
     getChannels: () => channels.map((c) => ({ ...c })),
-    setChannelLevel: (id, level) => {
-      const ch = channels.find((c) => c.id === id);
-      if (ch) ch.level = level;
-    },
-    setChannelPan: (id, pan) => {
-      const ch = channels.find((c) => c.id === id);
-      if (ch) ch.pan = pan;
-    },
-    setChannelMute: (id, muted) => {
-      const ch = channels.find((c) => c.id === id);
-      if (ch) ch.muted = muted;
-    },
-    setPluginParameter: (pluginId, parameterId, value) => {
-      parameterWrites.push({ pluginId, parameterId, value });
-    },
     getBpm: () => 128,
     getActivePluginIds: () => ['synthesizer', 'effect', 'drum'],
   };
 
-  return { adapter, channels, parameterWrites };
+  return { adapter };
 };
 
 beforeEach(() => {
@@ -185,47 +166,11 @@ describe('dropMONK · ClockBridge Quantisierung', () => {
 });
 
 describe('dropMONK · MixerBridge', () => {
-  it('liest und schreibt Kanäle über den Adapter', () => {
-    const { adapter, channels } = createAdapter();
-    setDropAudioAdapter(adapter);
-
+  it('liest Kanäle und bietet keinen Schreibweg (dropMONK verstellt keine fremden Regler)', () => {
+    setDropAudioAdapter(createAdapter().adapter);
     const bridge = new MixerBridge();
     expect(bridge.getCurrentMixerState()).toHaveLength(2);
-
-    expect(bridge.setMixerLevel('channel1', 0.25)).toBe(true);
-    expect(channels[0].level).toBe(0.25);
-
-    expect(bridge.setMixerPan('channel1', -0.5)).toBe(true);
-    expect(channels[0].pan).toBe(-0.5);
-
-    bridge.setMixerMute('channel2', true);
-    expect(channels[1].muted).toBe(true);
-  });
-
-  it('weist ungültige Werte zurück', () => {
-    const bridge = new MixerBridge();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(bridge.setMixerLevel('channel1', 2)).toBe(false);
-    expect(bridge.setMixerPan('channel1', -5)).toBe(false);
-    errorSpy.mockRestore();
-  });
-
-  it('nutzt eine Equal-Power-Kurve für Crossfades', () => {
-    const mid = MixerBridge.equalPowerGains(0.5);
-    expect(mid.from ** 2 + mid.to ** 2).toBeCloseTo(1, 6);
-    expect(MixerBridge.equalPowerGains(0).from).toBeCloseTo(1, 6);
-    expect(MixerBridge.equalPowerGains(1).to).toBeCloseTo(1, 6);
-  });
-
-  it('endet nach dem Crossfade im Zielzustand', async () => {
-    const { adapter, channels } = createAdapter();
-    setDropAudioAdapter(adapter);
-
-    const bridge = new MixerBridge();
-    await bridge.crossfade('channel1', 'channel2', 0, 4);
-
-    expect(channels[0].level).toBe(0);
-    expect(channels[1].level).toBe(1);
+    expect(Object.getOwnPropertyNames(MixerBridge.prototype).filter((n) => /^(set|crossfade|write)/.test(n))).toEqual([]);
   });
 
   it('berechnet das Energy-Level aus nicht gemuteten Kanälen', () => {
@@ -235,133 +180,6 @@ describe('dropMONK · MixerBridge', () => {
 
     expect(bridge.getEnergyLevel()).toBeCloseTo(Math.min(1, ((0.8 + 0.4) / 2) * 1.2), 6);
     expect(bridge.getActiveChannels()).toHaveLength(2);
-  });
-});
-
-describe('dropMONK · PluginParameterBridge', () => {
-  it('kennt alle Parameter der Built-in-Profile', () => {
-    const bridge = new PluginParameterBridge();
-    for (const profile of DROP_PROFILES) {
-      for (const transform of profile.parameterSequence) {
-        expect(bridge.validateTransformation(transform)).toBe(true);
-      }
-    }
-  });
-
-  it('clamped Werte und schreibt über den Adapter', () => {
-    const { adapter, parameterWrites } = createAdapter();
-    setDropAudioAdapter(adapter);
-
-    const bridge = new PluginParameterBridge();
-    expect(bridge.setParameter('synthesizer:cutoff', 5)).toBe(1);
-    expect(bridge.setParameter('synthesizer:cutoff', -3)).toBe(0);
-    expect(parameterWrites).toEqual([
-      { pluginId: 'synthesizer', parameterId: 'cutoff', value: 1 },
-      { pluginId: 'synthesizer', parameterId: 'cutoff', value: 0 },
-    ]);
-  });
-
-  it('skaliert normalisierte Werte auf den Spec-Bereich', () => {
-    const bridge = new PluginParameterBridge();
-    expect(bridge.setNormalizedParameter('drum:pan', 0)).toBe(-1); // min = -1
-    expect(bridge.setNormalizedParameter('drum:pan', 1)).toBe(1);
-    expect(bridge.getLastValue('drum:pan')).toBe(1);
-  });
-
-  it('lehnt unbekannte Parameter ab', () => {
-    const bridge = new PluginParameterBridge();
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(bridge.setParameter('unknown:param', 0.5)).toBeNull();
-    expect(bridge.setNormalizedParameter('unknown:param', 0.5)).toBeNull();
-    expect(bridge.discoverParameters('effect').length).toBeGreaterThan(0);
-    errorSpy.mockRestore();
-    warnSpy.mockRestore();
-  });
-});
-
-describe('dropMONK · DropEngine', () => {
-  const profile: DropProfile = {
-    id: 'test_drop',
-    name: 'Test Drop',
-    description: 'unit test',
-    category: 'buildup',
-    parameterSequence: [
-      {
-        pluginId: 'synthesizer',
-        parameterId: 'cutoff',
-        startValue: 0,
-        endValue: 1,
-        duration: 1000,
-        curve: 'linear',
-      },
-    ],
-    buildupTime: 1000,
-    dropDuration: 1000,
-    quantization: '4bar',
-  };
-
-  it('schreibt Parameter über die Bridge und meldet Fortschritt', async () => {
-    const { adapter, parameterWrites } = createAdapter();
-    setDropAudioAdapter(adapter);
-
-    const engine = new DropEngine();
-    const started = vi.fn();
-    const finished = vi.fn();
-    engine.on('onDropStarted', started);
-    engine.on('onDropFinished', finished);
-
-    const now = Date.now();
-    await engine.triggerDrop(profile, 'immediate', undefined, now);
-
-    expect(started).toHaveBeenCalledWith('test_drop');
-    expect(parameterWrites[0]).toEqual({ pluginId: 'synthesizer', parameterId: 'cutoff', value: 0 });
-
-    engine.updateActiveDrops(now + 500);
-    expect(parameterWrites.at(-1)?.value).toBeCloseTo(0.5, 2);
-
-    engine.updateActiveDrops(now + 1500);
-    expect(parameterWrites.at(-1)?.value).toBe(1);
-    expect(finished).toHaveBeenCalledWith('test_drop');
-    expect(engine.getStatus().activeDrops).toBe(0);
-
-    engine.stopAll();
-  });
-
-  it('Pad-Länge staucht die Fahrt samt Verzögerung', async () => {
-    const { adapter, parameterWrites } = createAdapter();
-    setDropAudioAdapter(adapter);
-    const engine = new DropEngine();
-    engine.setPadParameters({ buildup_0: { pitch: 0, level: 1, length: 0.5 } });
-    const now = Date.now();
-    const delayed = { ...profile, parameterSequence: [{ ...profile.parameterSequence[0], delay: 200 }] };
-    await engine.triggerDrop(delayed, 'immediate', undefined, now, { category: 'buildup', padIndex: 0 });
-    engine.updateActiveDrops(now + 350);
-    expect(parameterWrites.at(-1)?.value).toBeCloseTo(0.5, 2);
-    engine.stopAll();
-  });
-
-  it('berechnet die Quantisierungs-Verzögerung aus der realen BPM', () => {
-    const engine = new DropEngine();
-    expect(engine.calculateQuantizationDelay('instant')).toBe(0);
-    // Default-Clock: 120 BPM → 500 ms pro Beat, 4bar = 16 Beats
-    expect(engine.calculateQuantizationDelay('4bar')).toBeCloseTo(8000, 6);
-    expect(engine.calculateQuantizationDelay('1bar')).toBeCloseTo(2000, 6);
-  });
-
-  it('fährt bei einer DJ-Transition den Crossfade mit', async () => {
-    const { adapter, channels } = createAdapter();
-    setDropAudioAdapter(adapter);
-
-    const engine = new DropEngine();
-    await engine.triggerChannelTransition('channel1', 'channel2', {
-      ...profile,
-      dropDuration: 0,
-    });
-
-    expect(channels[0].level).toBe(0);
-    expect(channels[1].level).toBe(1);
-    engine.stopAll();
   });
 });
 
