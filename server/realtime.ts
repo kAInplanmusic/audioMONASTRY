@@ -26,6 +26,7 @@ import { studioNameFromCookies } from '../src/core/session/studioName';
 import http from 'node:http';
 import { registerMonitorSignaling } from './monitorSignaling';
 import { PluginTakeoverCoordinator } from './pluginTakeover';
+import { attachDjHandoff } from './djHandoff';
 import { isListenerMode, normalizeSessionMode } from '../src/core/session/listenerMode';
 import { verifySfuTicket, validSfuSessionId } from './sfuTicket';
 import { extractSubFromSessionToken } from '../src/core/session/studioSession';
@@ -456,6 +457,12 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
 
     /** Halter mit gerade abgerissener Verbindung → Ablauf ihrer Nachfrist. */
     const reconnecting = new Map<string, ReturnType<typeof setTimeout>>();
+    // „Für den DJ“: Vorschläge von dropMONK und Erzeugtes von voiceMONK/songMONK.
+    const djHandoff = attachDjHandoff({
+      sessionRuntime, canMutate: canMutateSessionSocket, audit: addServerAudit,
+      broadcast: (event, value) => { io.to(editorsRoom('studio-session')).emit(event, value); },
+    });
+    io.on('close', () => djHandoff.close());
     io.on('connection', (socket: any) => {
       // F8-Fix: EIN Ort für die Liveness je Socket. Den Idle-Timer PRO Verbindung
       // gibt es nicht mehr — der Sweep trennt idle Sockets zentral (und räumt
@@ -463,6 +470,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       // `refreshIdleTimer()` an allen Aktivitätspunkten.
       socketLiveness.attach(socket.id);
       const markSocketActivity = () => socketLiveness.touch(socket.id);
+      djHandoff.register(socket);
 
       socket.on('disconnect', () => {
         socketLiveness.detach(socket.id);
@@ -719,6 +727,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           });
         }
         socket.emit('plugin-undo-states', { states: sessionRuntime.undoHistory.all() });
+        djHandoff.sendTo(socket);
 
         // IDEA-2026-10-07-A-F1: offenen Capture-Vorschlag an Nachzügler spiegeln.
         if (lastCaptureSuggestion?.status === 'open') {
@@ -1015,6 +1024,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           serverTime: snapshot.serverTime,
           pluginSettings: snapshot.pluginSettings,
         });
+        djHandoff.sendTo(socket);
       });
 
       // DCT-102: Socket.io-Relay für Modul-/AUTO_AI-State, wenn WebRTC-DataChannels

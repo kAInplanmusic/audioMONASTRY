@@ -48,14 +48,17 @@ export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
 /**
  * Mixer-Halter, wenn auf dem Bus dieser Quelle gerade ein Titel liegt: Dann liefert NUR sein
  * Gerät den Bus an den Backend-Main – auch wenn jemand das Plugin hält oder eingeschaltet hat
- * (es liegt dann auf keinem Kanal und wäre sonst im Kanalzug des Titels zu hören). Sonst null.
+ * (es liegt dann auf keinem Kanal und wäre sonst im Kanalzug des Titels zu hören). Für dropMONK
+ * gilt das immer, solange es an ist. Sonst null.
  */
 export function deskTitleContributor(session: AuthoritativeSession, pluginId: string): string | null {
   const id = DESK_SOURCES.find((x) => x === pluginId);
   if (!id) return null;
   const snapshot = session.snapshot();
   const inputs = deskInputs(rec(snapshot.pluginSettings.mixer?.settings).desk);
-  return inputs.some((v) => titleBus(v) === busOfSource(id)) ? session.lockOwner('mixer') ?? null : null;
+  if (inputs.some((v) => titleBus(v) === busOfSource(id))) return session.lockOwner('mixer') ?? null;
+  // Drops spielt nur das Pult des DJ (Betreiber 2026-12-29): ohne sein Ja kommt nichts in den Main.
+  return id === 'drop' && (snapshot.modules.drop?.state ?? 'OFF') !== 'OFF' ? session.lockOwner('mixer') ?? '' : null;
 }
 
 export const MAIN_PROCESSOR_IDS = ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const;

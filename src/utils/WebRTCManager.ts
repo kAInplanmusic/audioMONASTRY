@@ -1,3 +1,4 @@
+import type { DeskNowTitle, HandoffEntry, HandoffState } from '../core/session/djHandoff';
 import { setAudioSession } from '../core/platform/audioSession';
 import { openBrowserWebSocket } from '../core/transport/browserWebSocket';
 import type { PrivateMonitorSignal } from '../core/audio/monitor/privateMonitorTransport';
@@ -146,6 +147,8 @@ class WebRTCManager {
   private waveformPeakListeners = new Set<(msg: any) => void>();
   private takeoverAskListeners = new Set<(msg: any) => void>();
   private takeoverResultListeners = new Set<(msg: any) => void>();
+  private handoffState: HandoffState = { entries: [], desk: null };
+  private handoffListeners = new Set<() => void>();
   private sessionNavListeners = new Set<(msg: any) => void>();
   private remoteModes = new Map<string, SessionMode>();
   private connectionErrorListeners = new Set<(message: string) => void>();
@@ -704,6 +707,11 @@ class WebRTCManager {
     // alle Clients empfangen den autoritativen Broadcast).
     this.socket.on('main-out-update', (data: any) => this.mainOutUpdateListeners.forEach((l) => l(data)));
     this.socket.on('waveform-peak', (data: any) => this.waveformPeakListeners.forEach((l) => l(data)));
+    this.socket.on('dj-handoff', (data: HandoffState) => {
+      if (!Array.isArray(data?.entries)) return;
+      this.handoffState = data;
+      this.handoffListeners.forEach((l) => l());
+    });
     this.socket.on('plugin-takeover-ask', (data: any) => this.takeoverAskListeners.forEach((l) => l(data)));
     this.socket.on('plugin-takeover-result', (data: any) => this.takeoverResultListeners.forEach((l) => l(data)));
     // COLLAB-P1-004: aktive Plugin-Navigation anderer Session-User anzeigen.
@@ -1037,6 +1045,26 @@ class WebRTCManager {
   public onTakeoverResult(cb: (msg: any) => void): () => void {
     this.takeoverResultListeners.add(cb);
     return () => this.takeoverResultListeners.delete(cb);
+  }
+
+  /** „Für den DJ“: Liste des Servers (useSyncExternalStore-tauglich). */
+  public getHandoff = (): HandoffState => this.handoffState;
+  public subscribeHandoff = (cb: () => void): (() => void) => {
+    this.handoffListeners.add(cb);
+    return () => { this.handoffListeners.delete(cb); };
+  };
+  /** Vorschlagen, entscheiden, zurückziehen – der Server prüft Halter und Delegation. */
+  public requestHandoff(action: 'propose' | 'decide' | 'withdraw', payload: Record<string, unknown>, pluginId?: string): Promise<{ ok: boolean; reason?: string; entry?: HandoffEntry }> {
+    return new Promise((resolve) => {
+      if (!this.socket?.connected) { resolve({ ok: false, reason: 'offline' }); return; }
+      const timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), 6000);
+      const proof = pluginId ? this.delegationProof(pluginId)?.generationId : undefined;
+      this.socket.emit(`dj-handoff-${action}`, { ...payload, ...(proof ? { delegationGeneration: proof } : {}) }, (reply: any) => { clearTimeout(timer); resolve(reply ?? { ok: false }); });
+    });
+  }
+  /** Stand des Pults (nur der Mixer-Halter; der Server verwirft andere). */
+  public publishDeskNow(desk: { bpm: number; titles: DeskNowTitle[] }): void {
+    if (this.socket?.connected) this.socket.emit('dj-handoff-desk', desk);
   }
 
   public requestTakeover(pluginId: string): Promise<any> {

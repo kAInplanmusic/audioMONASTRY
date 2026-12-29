@@ -79,8 +79,8 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
   useEffect(() => {
     for (const [id, adapter] of adapters.current) {
       const mode = modes[id];
-      // Titel auf dem Bus dieser Quelle: nur der Mixer-Halter liefert ihn (Server: `deskTitleContributor`).
-      if (titleSources.split(',').includes(id)) {
+      // Titel auf dem Bus dieser Quelle und jeden Drop liefert nur der Mixer-Halter (Server: `deskTitleContributor`).
+      if (titleSources.split(',').includes(id) || (id === 'drop' && (mode === 'PRO' || mode === 'AUTO_AI'))) {
         const holder = locks.mixer?.active ? locks.mixer.lockedBy ?? null : null;
         adapter.updateAuthority({ mode: 'PRO', userId: webRTCManager.userId, holderId: holder, delegation: null });
         continue;
