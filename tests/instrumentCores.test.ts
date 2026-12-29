@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createBandlimitedTable, createMipMaps, createMorphWavetables, sampleWavetable } from '../src/core/instrument/wavetable';
 import { createTonewheelTable, LeslieSim } from '../src/core/instrument/tonewheel';
 import { renderEpianoNote } from '../src/core/instrument/epiano';
 import { humanize, renderHat, renderKick, renderSnare } from '../src/core/instrument/drumSynth';
@@ -10,23 +9,6 @@ function rms(buf: Float32Array): number {
   for (let i = 0; i < buf.length; i++) sum += buf[i] * buf[i];
   return Math.sqrt(sum / buf.length);
 }
-
-describe('Wavetable (Mip-Map)', () => {
-  it('Tabelle ist deterministisch, normalisiert und endlich', () => {
-    const t1 = createBandlimitedTable([1, 0.5, 0.25]);
-    const t2 = createBandlimitedTable([1, 0.5, 0.25]);
-    expect(t1).toEqual(t2);
-    for (let i = 0; i < t1.length; i++) expect(Number.isFinite(t1[i])).toBe(true);
-  });
-
-  it('Morph zwischen Sinus und Sägezahn verändert den Klang', () => {
-    const { sine, saw } = createMorphWavetables(1024);
-    const a = sampleWavetable(sine, saw, 0, 0.3, 0);
-    const b = sampleWavetable(sine, saw, 1, 0.3, 0);
-    expect(a).not.toBe(b);
-    expect(createMipMaps(createBandlimitedTable([1])).length).toBeGreaterThan(3);
-  });
-});
 
 describe('Tonewheel + Leslie', () => {
   it('Drawbar-Mix ist deterministisch und geclampt', () => {

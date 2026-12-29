@@ -1,4 +1,5 @@
 import { useBackendMainAdapters } from './hooks/useBackendMainAdapters';
+import { useSyntiSession } from './hooks/useSyntiSession';
 import { LegalLinks } from './components/LegalLinks';
 import { CapabilityNotice } from './components/CapabilityNotice';
 import { useMonitorDeskMaster, useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSourceDsp, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
@@ -137,6 +138,7 @@ function AppComponent() {
   // Die Startseite ist am Handy in echter Größe lesbar; erst das Studio ist die verkleinerte Kopie.
   useEffect(() => { setNativeViewport('start', !isStarted); return () => setNativeViewport('start', false); }, [isStarted]);
   useBackendMainAdapters(isStarted, moduleStates, pluginLocks);
+  useSyntiSession(isStarted, moduleStates.syntisampler, pluginLocks.syntisampler);
   useMonitorSendEffect(isStarted, moduleStates, pluginLocks);
   useMonitorMasterLimiter(isStarted, moduleStates, pluginLocks);
   useMonitorDeskMaster(isStarted, moduleStates, pluginLocks);

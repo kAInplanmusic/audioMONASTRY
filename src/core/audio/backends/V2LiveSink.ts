@@ -1,3 +1,4 @@
+import type { SyntiMessage } from '../../instrument/synti/syntiBank';
 import type {DemoMotionState,DemoRoom} from '../../spatial/v2/demoMotion';
 import { BackendMainSourceRing } from '../backendMainSourceTap';
 import { deskEqDb } from '../../mixer/deskChannel';
@@ -539,6 +540,7 @@ export class V2LiveSink {
       // AUDIO-2026-11-06-001: Instrument-Config + gehaltene Noten nachziehen –
       // der frische Prozessor hat keine Stimmen (Rebuild/Reconnect).
       this.syncInstrumentState();
+      this.onSyntiReset?.();
       // mixerMONK: DJ-Kanalfilter-Sollzustand in den frischen Prozessor.
       for (const [channel, value] of this.channelFilters) {
         if (value !== 0) this.post({ type: 'channel-filter', channel, value });
@@ -1172,9 +1174,19 @@ export class V2LiveSink {
    * TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter):
    * Metronom/Count-in folgen der Phase des Halters, keine Pattern-Auslösung.
    */
-  followTransport(msg: { playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; followFrame: number; transportEpoch: number }): boolean {
+  followTransport(msg: { playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; sourcePosition?: number; followFrame: number; transportEpoch: number }): boolean {
     return this.post({ type: 'follow-transport', ...msg });
   }
+
+  /** Nachricht an den Klangerzeuger des syntisamplerMONK. `transfer`: große Daten, die dem Worklet übergeben werden. */
+  postSynti(synti: SyntiMessage, transfer?: Transferable[]): boolean {
+    return this.post({ type: 'synti', synti }, transfer);
+  }
+
+  /** syntisamplerMONK: ein frischer Prozessor braucht den ganzen Stand noch einmal. */
+  onSyntiReset: (() => void) | null = null;
+  /** syntisamplerMONK: Schritt des Musters (absolute 16tel-Position). */
+  onSyntiStep: ((absStep: number) => void) | null = null;
 
   /** Aktuelle Kontext-Frame-Position (für den Folger-Anker). */
   currentContextFrame(): number | null {
@@ -1534,6 +1546,10 @@ export class V2LiveSink {
             console.warn('[v2-sink] Transport-Start-Callback fehlgeschlagen:', e);
           }
         }
+        return;
+      }
+      if (data.type === 'synti-step') {
+        if (typeof data.absStep === 'number') this.onSyntiStep?.(data.absStep);
         return;
       }
       // TODO J2: Punch-out-Marke erreicht.

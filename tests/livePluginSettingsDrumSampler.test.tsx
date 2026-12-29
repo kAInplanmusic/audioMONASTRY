@@ -31,6 +31,7 @@ vi.mock('../src/utils/audioEngine', async (orig) => ({ ...(await orig<Record<str
   audioEngine: {
     setDrumKit: m.setDrumKit, playPadSample: m.pad, recordDrumCapture: () => {}, addStepListener: (f: (s: number) => void) => { m.step = f; return () => {}; }, getSequencerPatterns: () => null, addPatternListener: () => () => {},
     setSwing: () => {}, triggerDrumSound: async () => {}, loadTrackSample: async () => {}, getTrackSampleUrl: () => null,
+    synti: { onStep: () => () => {}, sampleStatus: () => null, subscribe: () => () => {} },
   },
 }));
 
@@ -84,7 +85,7 @@ describe('syntisampler › sampler follows session settings live', () => {
     render(<SamplerTerminal />);
     m.write.mockClear();
     const seq = Array(16).fill(false); seq[4] = true;
-    act(() => emitPluginSettings('syntisampler', { sampler: { seqs: { 'A:0': seq }, stepPitches: {}, quantize: true, seqCount: 16, bank: 'A', pads: { A: [{ pitch: 3 }], B: [] } } }));
+    act(() => emitPluginSettings('syntisampler', { sampler: { seqs: { 'A:0': seq }, stepPitches: {}, quantize: true, seqCount: 16, bank: 'A', pads: { A: [{ url: 'blob:x', name: 'Kick', pitch: 3 }], B: [] } } }));
     expect(screen.getByLabelText('Pad 1 Step 5 aus')).toBeTruthy();
     expect(m.write).not.toHaveBeenCalled();
   });

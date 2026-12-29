@@ -134,8 +134,8 @@ class AudioEngineBackend implements IAudioBackend {
     void import('../instrument/InstrumentBackend').then(({ instrumentBackend }) => instrumentBackend.noteOn(note));
   }
 
-  noteOnWorklet(freq: number, velocity: number, type: string): void {
-    AE.noteOnWorklet?.(freq, velocity, type);
+  noteOnWorklet(freq: number, velocity: number): void {
+    AE.noteOnWorklet?.(freq, velocity);
   }
 
   setSpatialSetup(setup: string): void {

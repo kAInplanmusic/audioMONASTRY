@@ -154,6 +154,7 @@ export function setProjectClockMeterReader(reader: (() => SharedClockMeter) | nu
 function projectClockMeter(): SharedClockMeter | undefined {
   return clockMeterReader?.() ?? undefined;
 }
+import { SyntiHost } from '../audio/syntiHost';
 import { mainClickAlign, type ClickAlignment } from '../core/audio/live/followClickAlign';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
@@ -167,6 +168,8 @@ export { pluginAudioChannels };
 
 /** Pegel der Vorhör-Töne: Rechteck/Sägezahn reichen bis Vollaussteuerung. */
 const SYNTH_PREVIEW_GAIN = 0.5;
+/** Länge einer einzeln angespielten Note des syntisamplerMONK. */
+const SYNTI_NOTE_SECONDS = 0.4;
 /** Busse für die Hörprobe: Quellen ohne Step-Muster zuerst. */
 const PREVIEW_TRACKS: readonly TrackType[] = ['channel8', 'channel7', 'channel2', 'channel6', 'channel1', 'channel5'];
 
@@ -176,6 +179,7 @@ class AudioEngine {
   /** Source-only capability, installed and revoked by the authority-fenced Main adapter. */
   public setBackendMainSourceAuthority(channel: TrackType, active: boolean): void {
     if (active) this.backendMainSourceChannels.add(channel); else this.backendMainSourceChannels.delete(channel);
+    if (channel === SOURCE_CHANNEL.syntisampler) this.synti.refresh();
   }
   /** Engine-seitiges Coalescing für hochfrequente Worklet-Automation. */
   private automationCoalescer = new AutomationCoalescer((key, payload) => this.worklets.flushAutomation(key, payload), 16);
@@ -373,6 +377,7 @@ class AudioEngine {
   private stopOwnSources(): void {
     for (const track of this.backendMainSourceChannels) this.v2LiveSink.stopSample(track);
     this.allNotesOffItSynth();
+    this.synti.stop(true);
   }
 
   /**
@@ -792,8 +797,6 @@ class AudioEngine {
   // --- instrumentMONK: sample-genauer Instrumenten-Synthesizer (AudioWorklet) ---
   /** Gain-Knoten des it-synth-Worklets (lazy erzeugt, P0-2). */
   private itSynthGain: Tone.Gain | null = null;
-  /** Lädt den Synth-Graph nur bei erster Aktivierung (kein globaler Noise bei OFF). */
-  private synthGraphPromise: Promise<void> | null = null;
   /** P0-2: Aktive Plugin-IDs (Audio-Einspeisung). */
   private activePluginIds = new Set<string>();
 
@@ -825,8 +828,6 @@ class AudioEngine {
     getDspNode: () => (this.dspNode as AudioWorkletNode | undefined) ?? null,
     getMasteringNode: () => (this.masteringNode as AudioWorkletNode | undefined) ?? null,
     getEqNode: () => (this.eqNode as AudioWorkletNode | undefined) ?? null,
-    getGranularNode: () => this.granularNode,
-    getFm6Node: () => this.fm6Node,
     getDrumSynthNode: () => this.drumSynthNode,
     getRawContext: () => {
       const raw = (this.ctx && typeof (this.ctx as unknown as { createGain?: unknown }).createGain === 'function')
@@ -852,6 +853,8 @@ class AudioEngine {
   constructor() {
     // G6: Hintergrundanalyse pausiert, solange der Transport läuft.
     registerAnalysisBusyProbe(() => this.isPlaying);
+    this.v2LiveSink.onSyntiReset = () => this.synti.resend();
+    this.v2LiveSink.onSyntiStep = (abs) => this.synti.emitStep(abs);
     // Nur der echte Main-Bus wird als Audio-Node vorgehalten. USER_1..4/MON1..4
     // waren tote Tone.Volume-Knoten ohne Ausgang – die Cue-Matrix lebt als
     // Zustand in `MonitorRoutingState` und wird von `planMonitorRouting` verdrahtet.
@@ -1308,55 +1311,6 @@ class AudioEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // Granular-Engine (A-Klasse) + 6-Op-FM (DX7) – Worklet-Anbindung
-  // ---------------------------------------------------------------------------
-  private granularNode: AudioWorkletNode | null = null;
-  private fm6Node: AudioWorkletNode | null = null;
-
-  /** Granular-Source setzen (Float32Array wird als Kopie an das Worklet gepostet). */
-  public loadGranularSource(buffer: Float32Array): void {
-    this.worklets.loadGranularSource(buffer);
-  }
-
-  /** Granular-Parameter setzen. */
-  public setGranularParams(p: {
-    grainSize?: number; density?: number; position?: number; positionJitter?: number;
-    pitch?: number; pitchJitter?: number; direction?: 1 | -1; freeze?: boolean; gain?: number;
-  }): void {
-    this.worklets.setGranularParams(p);
-  }
-
-  public isGranularReady(): boolean {
-    return this.worklets.isGranularReady();
-  }
-
-  /** 6-Op-FM-Patch setzen. */
-  public setFm6Patch(patch: unknown): void {
-    this.worklets.setFm6Patch(patch);
-  }
-
-  /** DX7-SysEx (156-Byte-unpacked) laden und als Patch setzen. */
-  public loadFm6Sysex(bytes: Uint8Array): void {
-    this.worklets.loadFm6Sysex(bytes);
-  }
-
-  public fm6NoteOn(noteHz: number, velocity = 0.8): void {
-    this.worklets.fm6NoteOn(noteHz, velocity);
-  }
-
-  public fm6NoteOff(noteHz: number): void {
-    this.worklets.fm6NoteOff(noteHz);
-  }
-
-  public setFm6Gain(gain: number): void {
-    this.worklets.setFm6Gain(gain);
-  }
-
-  public isFm6Ready(): boolean {
-    return this.worklets.isFm6Ready();
-  }
-
-  // ---------------------------------------------------------------------------
   // Drum-Synth-Worklet + SFZ-Voice-Management (A-Klasse)
   // ---------------------------------------------------------------------------
   private drumSynthNode: AudioWorkletNode | null = null;
@@ -1644,7 +1598,6 @@ class AudioEngine {
       });
     }
     if (id === 'synthesizer' || id === 'instrument') {
-      void this.ensureSynthGraph();
       try { this.itSynthGain?.gain.rampTo(1, 0.03); } catch { /* ignore */ }
     }
     if (id === 'mixer') {
@@ -1672,7 +1625,6 @@ class AudioEngine {
     if (id === 'synthesizer' || id === 'instrument') {
       try { this.itSynthGain?.gain.rampTo(0.0001, 0.05); } catch { /* ignore */ }
       this.allNotesOffItSynth();
-      this.noteOffWorklet();
     }
     // NEW-D1-2: mixerMONK ist die einzige MAIN-Einspeisung. Schaltet der
     // Halter mixerMONK OFF, stoppen Main-Ausgabe + MainClock.
@@ -2025,6 +1977,7 @@ class AudioEngine {
   /** Belegung vom Pult: Titel-Busse gehören dem Titel (Trigger des Plugins schweigen dort). */
   public setDeskRouting(used: readonly TrackType[], titles: readonly TrackType[]): void {
     this.deskTracks = new Set(used);
+    const syntiTitle = this.titleTracks.has(SOURCE_CHANNEL.syntisampler);
     if (this.previewTrack && this.deskTracks.has(this.previewTrack)) this.stopPreview();
     if (titles.length !== this.titleTracks.size || titles.some((t) => !this.titleTracks.has(t))) this.v2LiveSink.setTitleChannels(titles);
     for (const track of titles) {
@@ -2044,6 +1997,7 @@ class AudioEngine {
       this.parkedSampleUrl.delete(track);
       if (parked) void this.loadTrackSample(track, parked).catch((e) => console.warn('[pult] Sample des Plugins nicht wiederhergestellt:', e));
     }
+    if (titles.includes(SOURCE_CHANNEL.syntisampler) !== syntiTitle) this.synti.refresh();
   }
 
   private dropTrackSample(track: TrackType): void {
@@ -2199,6 +2153,8 @@ class AudioEngine {
       // neuem Prozessor ohne dieses Sample einmalig die Daten (per Transfer).
       this.bridgeAudioBufferToV2(track, buffer);
       this.v2LiveSink.triggerSample(track, { loop: false, rate, offset: 0 });
+    } else if (track === SOURCE_CHANNEL.syntisampler) {
+      void this.synti.noteOn(60, Math.max(0.2, Math.min(1, velocity)), SYNTI_NOTE_SECONDS);
     } else {
       this.v2LiveSink.synthTrigger(track, Math.max(0.2, Math.min(1, velocity)));
     }
@@ -2472,6 +2428,7 @@ class AudioEngine {
     // Wer den Mixer abgibt, kann seine Titel nicht mehr anhalten: sie enden hier, sonst liefen sie auf diesem Gerät weiter.
     if (!active && this.monitor.isMainHolderActive()) for (const track of this.titleTracks) this.haltTitle(track);
     this.monitor.setMainHolderActive(active);
+    this.synti.refresh();
   }
   public isMainHolderActive(): boolean { return this.monitor.isMainHolderActive(); }
 
@@ -2496,44 +2453,34 @@ class AudioEngine {
     this.monitor.applyPlan();
   }
 
-  /** P0-2: Synth-Graph (it-synth) erst bei erster Aktivierung aufbauen. */
-  public ensureSynthGraph(): Promise<void> {
-    if (!this.synthGraphPromise) {
-      this.synthGraphPromise = (async () => {
-        // RT-AUDIT-P0-006: itSynth processor is now integrated directly into V2SinkEngine
-        // No separate worklet initialization needed
-      })().catch((e) => {
-        console.warn('[audio] Synth-Graph konnte nicht geladen werden:', (e as Error).message);
-      });
-    }
-    return this.synthGraphPromise;
-  }
-
-  /**
-   * Erstellt den sample-genauen Instrumenten-Synthesizer (`it-synth-processor`).
-   * Erzeugt die Worklet-Node und verbindet sie auf den GLOBAL_MASTER-Bus. Die
-   * tatsächliche Instrumenten-Instruktion (`config`) wird erst beim ersten
-   * Note-On gesendet, so dass das Worklet ohne Initial-Instrukt aktive ist.
-   */
-
   /** Wandelt eine instrumentMONK-Definition in ein worklet-taugliches PitchDef um. */
   private toPitchDef(def: InstrumentDefinition): Record<string, unknown> {
     return toPitchDefImpl(def) as unknown as Record<string, unknown>;
   }
 
-  /** Steuert den Synth (Note-On) hörbar über den V2-Sink, auf dem Bus des syntisamplerMONK (oder dem gewählten Ziel). */
-  public noteOnWorklet(freq: number, velocity = 1, _osc = 'saw', track: TrackType = SOURCE_CHANNEL.syntisampler) {
-    if (this.titleTracks.has(track)) return;
-    this.synthNoteTrack = track;
-    this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, track, freq, velocity);
-    this.instrumentNotes.noteOn(freq, velocity, track);
+  /** Klangerzeuger des syntisamplerMONK (Synth, Pads, Muster) auf dem eigenen Quellkanal des Plugins. */
+  public readonly synti = new SyntiHost({
+    post: (message, transfer) => this.v2LiveSink.postSynti(message, transfer),
+    connect: () => this.connectV2LiveOutput(),
+    isConnected: () => this.v2LiveSink.isConnected,
+    canPlay: () => this.canPlaySource(SOURCE_CHANNEL.syntisampler),
+    decode: async (url) => {
+      const buffer = (await this.getMusicBuffer(url)).get?.() as AudioBuffer | undefined;
+      if (!buffer || buffer.numberOfChannels === 0) return null;
+      return {
+        left: new Float32Array(buffer.getChannelData(0)),
+        right: buffer.numberOfChannels > 1 ? new Float32Array(buffer.getChannelData(1)) : null,
+        sampleRate: buffer.sampleRate,
+      };
+    },
+  });
+
+  /** Spielt eine Note mit dem aktuellen Klang des syntisamplerMONK; sie löst sich selbst. */
+  public noteOnWorklet(freq: number, velocity = 1): void {
+    if (this.titleTracks.has(SOURCE_CHANNEL.syntisampler)) return;
+    this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, SOURCE_CHANNEL.syntisampler, freq, velocity);
+    void this.synti.noteOn(Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(freq / 440)))), velocity, SYNTI_NOTE_SECONDS);
   }
-  public noteOffWorklet() {
-    // Monophoner Pfad ohne Notenidentität: löst alle gehaltenen Noten der Spur.
-    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, this.synthNoteTrack, -1);
-    this.instrumentNotes.noteOff(this.synthNoteTrack);
-  }
-  private synthNoteTrack: TrackType = SOURCE_CHANNEL.syntisampler;
 
   public async play() {
     // MAIN-Schutz: Transport startet nur beim mixerMONK-Halter.
@@ -2582,6 +2529,7 @@ class AudioEngine {
     for (const side of ['L', 'R'] as const) if (this.deckPlayers[side].getState().playing) this.deckPlayers[side].pause();
     for (const track of V2_CHANNELS) this.v2LiveSink.stopSample(track);
     this.allNotesOffItSynth();
+    this.synti.stop(true);
     this.stopPreview();
     // Ein ausdruecklicher Stop ist der Widerruf des Wiedergabewunsches: kommt
     // der Context danach aus einer Unterbrechung zurueck (`running`), darf der
@@ -2646,7 +2594,7 @@ class AudioEngine {
     // Worklets trennen und nullen (keine Zombie-Nodes nach dispose()+init()).
     for (const key of ['dspNode', 'eqNode', 'masteringNode',
       'itSynthNode', 'effectNode', 'dynamicsNode',
-      'granularNode', 'fm6Node', 'drumSynthNode'] as const) {
+      'drumSynthNode'] as const) {
       try {
         (this as unknown as Record<string, { disconnect: () => void } | null>)[key]?.disconnect();
       } catch { /* bereits getrennt */ }
@@ -2660,8 +2608,6 @@ class AudioEngine {
     this.stopRenderLoadProbe = null;
     this.effectNode = null;
     this.dynamicsNode = null;
-    this.granularNode = null;
-    this.fm6Node = null;
     this.drumSynthNode = null;
 
     // V2-Live-Sink trennen (falls verbunden).

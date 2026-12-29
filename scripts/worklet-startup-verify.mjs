@@ -41,7 +41,7 @@ const main = async () => {
   // Fehler. Entscheidend ist die Fallback-Zahl oben: sie zaehlt die Pfade, die
   // die App selbst genommen hat.
   const registered = await page.evaluate(async () => {
-    const names = ['dynamics-processor', 'granular-processor', 'fm6-processor', 'drumsynth-processor', 'lufs-processor'];
+    const names = ['dynamics-processor', 'drumsynth-processor', 'lufs-processor'];
     const Ctx = window.AudioContext;
     const c = new Ctx();
     const out = {};

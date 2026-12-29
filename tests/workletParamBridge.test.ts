@@ -27,8 +27,6 @@ function makeDeps(overrides: Partial<WorkletParamBridgeDeps> = {}) {
     getDspNode: () => null,
     getMasteringNode: () => null,
     getEqNode: () => null,
-    getGranularNode: () => null,
-    getFm6Node: () => null,
     getDrumSynthNode: () => null,
     getRawContext: () => null,
     now: () => 1234,
@@ -108,31 +106,20 @@ describe('WorkletParamBridge – Nachrichten & Spiegelung', () => {
     expect(mirrors.fx).not.toHaveBeenCalled();
   });
 
-  it('Granular/FM6/DrumSynth posten die erwarteten Nachrichten', () => {
-    const gran = fakeNode();
-    const fm6 = fakeNode();
+  it('DrumSynth postet die erwartete Nachricht', () => {
     const drum = fakeNode();
     const { deps } = makeDeps({
-      getGranularNode: () => gran.node,
-      getFm6Node: () => fm6.node,
       getDrumSynthNode: () => drum.node,
     });
     const bridge = new WorkletParamBridge(deps);
-    bridge.setGranularParams({ density: 0.5 });
-    bridge.fm6NoteOn(440, 0.9);
-    bridge.setFm6Gain(0.4);
     bridge.triggerDrumSynth('kick');
-    expect(gran.postMessage).toHaveBeenCalledWith({ density: 0.5 });
-    expect(fm6.postMessage).toHaveBeenCalledWith({ type: 'noteOn', noteHz: 440, velocity: 0.9 });
-    expect(fm6.postMessage).toHaveBeenCalledWith({ type: 'gain', value: 0.4 });
     expect(drum.postMessage).toHaveBeenCalledWith({ type: 'kick' });
   });
 
   it('Readiness folgt dem connect()-Vorhandensein des Nodes', () => {
     const ready = fakeNode();
-    const { deps } = makeDeps({ getFm6Node: () => ready.node });
-    const bridge = new WorkletParamBridge(deps);
-    expect(bridge.isFm6Ready()).toBe(true);
-    expect(bridge.isDrumSynthReady()).toBe(false);
+    const { deps } = makeDeps({ getDrumSynthNode: () => ready.node });
+    expect(new WorkletParamBridge(deps).isDrumSynthReady()).toBe(true);
+    expect(new WorkletParamBridge(makeDeps().deps).isDrumSynthReady()).toBe(false);
   });
 });

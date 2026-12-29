@@ -2,15 +2,13 @@
  * audioMONASTRY · Instrument-Note-Bridge (AUDIO-P1-002 · aus `audioEngine` ausgelagert)
  * ==================================================================================
  * Kapselt die instrumentMONK-Noten-Steuerung an den V2-Sink und den
- * it-synth-Worklet (Note-On/Off, All-Notes-Off, Automation) sowie die reine
+ * it-synth-Worklet (All-Notes-Off, Automation) sowie die reine
  * Abbildung einer Instrument-Definition auf ein Worklet-`PitchDef`.
  *
  * Ohne Engine-Zustand: Sink und Worklet-Node werden hereingereicht.
  */
 import { INSTRUMENT_PATCHES } from '../data/instrumentSynths';
 import type { InstrumentDefinition } from '../core/instrument/types';
-import type { TrackType } from '../types';
-import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
 import type { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { InstrumentPitchDef } from '../core/instrument/itSynthVoice';
 
@@ -58,16 +56,6 @@ export function instrumentPatches() {
 
 export class InstrumentNoteBridge {
   constructor(private readonly deps: InstrumentNoteBridgeDeps) {}
-
-  /** Steuert den Synth (Note-On) – Phase 9: hörbar über den V2-Sink. */
-  noteOn(freq: number, velocity = 1, track: TrackType = SOURCE_CHANNEL.syntisampler): void {
-    this.deps.getSink().setSynthSource(track, Math.max(20, Math.min(20000, freq)), 'lead');
-    this.deps.getSink().synthTrigger(track, Math.max(0.2, Math.min(1, velocity)));
-  }
-
-  noteOff(track: TrackType = SOURCE_CHANNEL.syntisampler): void {
-    this.deps.getSink().stopSample(track);
-  }
 
   /** Harte Note-Aus (alle Stimmen) – für Umschalten/Stop. */
   allNotesOff(): void {

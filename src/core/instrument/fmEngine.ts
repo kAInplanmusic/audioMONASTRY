@@ -1,366 +1,406 @@
 /**
- * audioMONASTRY · 6-Operator-FM-Engine (DX7-Architektur)
- * ========================================================
- * Produktionsreifer, deterministischer FM-Kern (kein Fremdcode):
- *   * 6 Operatoren, 32 Algorithmen (Topologie aus `dx7Algorithms.ts`)
- *   * DX7-Hüllkurven (4 Raten, 4 Level, R4 = Release auf 0)
- *   * Self-Feedback pro Algorithmus, Ratio/Fixed-Frequenz, Detune, Key-/Velocity-Scaling
- *   * LFO (Pitch-/Amp-Modulation, Sinus)
- *   * Offline-Render in einen Float32Array-Puffer (für Previews/Bounces/Tests);
- *     der Live-Pfad nutzt denselben Kern im Worklet (128er-Blöcke).
+ * audioMONASTRY · 6-Operatoren-FM (DX7-Bauart), eigene Rechnung
+ * =============================================================
+ * Eine Stimme `FmVoice` mit 6 Sinus-Operatoren, den 32 Verschaltungen aus
+ * `dx7Algorithms.ts` und den Parametern in den Einheiten des DX7 (0..99 usw.),
+ * damit SysEx-Klänge des Nutzers ohne Umdeutung laufen:
+ *   - Raten/Level-Hüllkurven in dB (R1–R4/L1–L4, Halten auf L3, Loslassen → L4)
+ *   - Ausgangspegel 0,75 dB je Schritt, Tastatur-Pegelkurven, Ratenskalierung
+ *   - Anschlagstärke je Operator, Rückkopplung 0–7, Verstimmung, feste Frequenz
+ *   - LFO (6 Formen, Verzögerung, Tonhöhe/Pegel) und Tonhöhen-Hüllkurve
  *
- * Alle Allokationen passieren in `createFmVoice()`; `renderFmPatch()` ist
- * deterministisch und NaN/Inf-sicher.
+ * Kein Fremdcode; die Kennlinien sind eigene Näherungen an veröffentlichte
+ * Messwerte. `render` ist allokationsfrei: Hüllkurven laufen je Teilblock
+ * (höchstens 16 Samples) und werden linear geführt.
  */
-import { DX7_ALGORITHMS } from './dx7Algorithms';
+import { DX7_ALGORITHMS, type Dx7Algorithm } from './dx7Algorithms';
+
+type Quad = [number, number, number, number];
 
 export interface Dx7OperatorParams {
-  /** Frequenz-Ratio (0.5..15) oder fixed-Hz-Modus. */
-  ratio: number;
-  fixed: boolean;
-  fixedHz: number;
-  /** Ausgangspegel 0..1. */
-  level: number;
-  /** Hüllkurven-Raten R1..R4 (0..99). */
-  rates: [number, number, number, number];
-  /** Hüllkurven-Level L1..L4 (0..99; L4 = Sustain). */
-  levels: [number, number, number, number];
-  /** Detune in Cents (-7..7). */
-  detune: number;
-  /** Velocity-Sensitivity 0..7. */
+  /** Hüllkurve: Raten R1..R4 und Level L1..L4 (0..99). */
+  rates: Quad;
+  levels: Quad;
+  /** Tastatur-Pegelkurve: Bruchpunkt (0..99, 39 = C3), Tiefen (0..99), Kurven (0 −lin, 1 −exp, 2 +exp, 3 +lin). */
+  breakpoint: number;
+  leftDepth: number;
+  rightDepth: number;
+  leftCurve: number;
+  rightCurve: number;
+  /** Höhere Noten = kürzere Hüllkurve (0..7). */
+  rateScaling: number;
+  ampModSens: number;
   velocitySensitivity: number;
-  /** Key-Scaling 0..99 (0 = aus). */
-  keyScaling: number;
+  /** Ausgangspegel 0..99. */
+  level: number;
+  /** Feste Frequenz statt Verhältnis zur Note. */
+  fixed: boolean;
+  coarse: number;
+  fine: number;
+  /** −7..7. */
+  detune: number;
 }
 
 export interface Dx7Patch {
   name: string;
-  /** Algorithmus 1..32. */
+  /** 1..32. */
   algorithm: number;
-  /** Feedback 0..7. */
   feedback: number;
-  /** Transpose in Halbtönen. */
+  /** Phasen starten mit jeder Note bei 0. */
+  oscSync: boolean;
+  /** Halbtöne −24..24. */
   transpose: number;
   lfo: {
-    speedHz: number;
-    delaySec: number;
-    pitchModDepth: number; // 0..99
-    ampModDepth: number;   // 0..99
+    speed: number;
+    delay: number;
+    pitchDepth: number;
+    ampDepth: number;
     sync: boolean;
+    /** 0 Dreieck, 1 Säge ab, 2 Säge auf, 3 Rechteck, 4 Sinus, 5 Zufall. */
+    wave: number;
+    pitchSens: number;
   };
-  operators: [Dx7OperatorParams, Dx7OperatorParams, Dx7OperatorParams, Dx7OperatorParams, Dx7OperatorParams, Dx7OperatorParams];
+  pitchEg: { rates: Quad; levels: Quad };
+  /** Index 0 = Operator 1. */
+  operators: Dx7OperatorParams[];
+}
+
+const SINE_SIZE = 4096;
+const SINE = new Float32Array(SINE_SIZE + 1);
+for (let i = 0; i <= SINE_SIZE; i++) SINE[i] = Math.sin((2 * Math.PI * i) / SINE_SIZE);
+
+/** Sinus mit Phase in Umläufen (beliebiges Vorzeichen). */
+export function sineCycles(phase: number): number {
+  const x = phase * SINE_SIZE;
+  const k = Math.floor(x);
+  const i = k & (SINE_SIZE - 1);
+  return SINE[i] + (SINE[i + 1] - SINE[i]) * (x - k);
+}
+
+const FLOOR_DB = -96;
+/** dB (≤ 6) → linear, 1/16-dB-Raster mit linearer Zwischenlage; ≤ −96 dB = 0. */
+const DB_STEPS = 16;
+const DB_TABLE = new Float32Array(102 * DB_STEPS + 2);
+for (let i = 1; i < DB_TABLE.length; i++) DB_TABLE[i] = 10 ** ((i / DB_STEPS + FLOOR_DB) / 20);
+function dbToGain(db: number): number {
+  const x = (db - FLOOR_DB) * DB_STEPS;
+  if (!(x > 0)) return 0;
+  if (x >= DB_TABLE.length - 2) return DB_TABLE[DB_TABLE.length - 2];
+  const i = x | 0;
+  return DB_TABLE[i] + (DB_TABLE[i + 1] - DB_TABLE[i]) * (x - i);
+}
+
+const clamp = (v: number, lo: number, hi: number): number => (v > lo ? (v < hi ? v : hi) : lo);
+
+/** Pegelstufen unter 20 sind gestaucht, darüber 1 Stufe = 0,75 dB. */
+const LOW_LEVELS = [0, 5, 9, 13, 17, 20, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 42, 43, 45, 46];
+const levelSteps = (level: number): number => {
+  const l = Math.round(clamp(level, 0, 99));
+  return l < 20 ? LOW_LEVELS[l] : l + 28;
+};
+
+/** Pegel 0..99 in dB unter Vollpegel (99 = 0 dB, 0 = Stille). */
+export function dx7LevelToDb(level: number): number {
+  const steps = levelSteps(level);
+  return steps <= 0 ? FLOOR_DB : (steps - 127) * 0.75;
+}
+
+/** Hüllkurven-Geschwindigkeit in dB/s (fallend) für eine Rate 0..99 plus Ratenskalierung. */
+export function dx7RateToDbPerSecond(rate: number, extra = 0): number {
+  const q = Math.min(63, Math.floor((clamp(rate, 0, 99) * 41) / 64) + extra);
+  return 0.2819 * 2 ** Math.floor(q / 4) * (1 + 0.25 * (q % 4));
+}
+
+/** LFO-Tempo 0..99 in Hz (0,06 … 47). */
+export function dx7LfoHz(speed: number): number {
+  const s = clamp(speed, 0, 99);
+  return s <= 62 ? 0.062 + s * 0.17 : 10.6 + (s - 62) * 1.0;
+}
+
+const PITCH_SENS = [0, 10, 20, 33, 55, 92, 153, 255].map((v) => v / 255);
+const AMP_SENS = [0, 0.26, 0.43, 1];
+
+function scalingSteps(note: number, op: Dx7OperatorParams): number {
+  // Bruchpunkt 0 = A−1 (MIDI 21).
+  const offset = Math.round(note) - (op.breakpoint + 21);
+  if (offset === 0) return 0;
+  const group = Math.abs(offset) / 3;
+  const depth = offset > 0 ? op.rightDepth : op.leftDepth;
+  const curve = offset > 0 ? op.rightCurve : op.leftCurve;
+  const exp = curve === 1 || curve === 2;
+  const amount = exp
+    ? (Math.min(250, group < 9 ? group : 9 * 1.19 ** (group - 9)) * depth) / 99.6
+    : group * depth * 0.0803;
+  return curve >= 2 ? amount : -amount;
+}
+
+/** Verhältnis bzw. feste Frequenz eines Operators. */
+export function dx7OperatorHz(op: Pick<Dx7OperatorParams, 'fixed' | 'coarse' | 'fine' | 'detune'>, noteHz: number): number {
+  const cents = 2 ** ((op.detune * 1.5) / 1200);
+  if (op.fixed) return 10 ** ((op.coarse & 3) + op.fine / 100) * cents;
+  return noteHz * (op.coarse === 0 ? 0.5 : op.coarse) * (1 + op.fine / 100) * cents;
+}
+
+/** Vollausschlag eines Modulators in Umläufen (≈ 13 rad). */
+const MOD_CYCLES = 2.087;
+
+const midiToHz = (note: number): number => 440 * 2 ** ((note - 69) / 12);
+
+export class FmVoice {
+  active = false;
+  private patch: Dx7Patch | null = null;
+  private alg: Dx7Algorithm = DX7_ALGORITHMS[0];
+  /** Bis zu 3 Modulatoren je Operator; 6 = Null-Platz. */
+  private readonly src = new Int32Array(18);
+  private readonly out = new Float64Array(7);
+  private readonly phase = new Float64Array(6);
+  private readonly hz = new Float64Array(6);
+  private readonly fixed = new Uint8Array(6);
+  /** Hüllkurve je Operator: aktueller Pegel (dB), Stufe, Ziel und Geschwindigkeit je Stufe. */
+  private readonly envDb = new Float64Array(6);
+  private readonly stage = new Int32Array(6);
+  private readonly targetDb = new Float64Array(24);
+  private readonly speedDb = new Float64Array(24);
+  /** Fester Pegel je Operator (Ausgang + Tastatur + Anschlag). */
+  private readonly baseDb = new Float64Array(6);
+  private readonly ampSens = new Float64Array(6);
+  private readonly gain = new Float64Array(6);
+  private readonly inc = new Float64Array(6);
+  private readonly step = new Float64Array(6);
+  private fb1 = 0;
+  private fb2 = 0;
+  private fbGain = 0;
+  private outGain = 1;
+  private released = false;
+  private lfoPhase = 0;
+  private lfoHz = 0;
+  private lfoRand = 0;
+  private lfoDelayLeft = 0;
+  private lfoFadeTotal = 1;
+  private lfoSeed = 0x5eed;
+  private pitchOct = 0;
+  private pitchStage = 0;
+  private readonly pitchTarget = new Float64Array(4);
+  private readonly pitchSpeed = new Float64Array(4);
+  private baseHz = 440;
+
+  constructor(private readonly sampleRate: number) {}
+
+  start(patch: Dx7Patch, note: number, velocity: number): void {
+    this.patch = patch;
+    const n = note + patch.transpose;
+    this.baseHz = midiToHz(n);
+    this.setAlgorithm(patch);
+    const v = clamp(velocity, 0, 1);
+    const velSteps = Math.max(-239, 15 + 50 * Math.log2(Math.max(v, 1 / 127))) / 16;
+    const keyRate = Math.floor(clamp(n / 3 - 7, 0, 31));
+    for (let i = 0; i < 6; i++) {
+      const op = patch.operators[i];
+      this.hz[i] = dx7OperatorHz(op, 1);
+      this.fixed[i] = op.fixed ? 1 : 0;
+      const steps = Math.min(127, levelSteps(op.level) + scalingSteps(n, op)) + op.velocitySensitivity * velSteps;
+      this.baseDb[i] = op.level <= 0 ? -200 : Math.min(3, (steps - 127) * 0.75);
+      this.ampSens[i] = AMP_SENS[op.ampModSens & 3];
+      const extra = (op.rateScaling * keyRate) >> 3;
+      for (let s = 0; s < 4; s++) {
+        this.targetDb[i * 4 + s] = dx7LevelToDb(op.levels[s]);
+        this.speedDb[i * 4 + s] = dx7RateToDbPerSecond(op.rates[s], extra);
+      }
+      // Wie eine neue Taste: die Hüllkurve startet beim Ruhepegel L4.
+      this.envDb[i] = this.targetDb[i * 4 + 3];
+      this.stage[i] = 0;
+      this.gain[i] = 0;
+      if (patch.oscSync) this.phase[i] = 0;
+      this.out[i] = 0;
+    }
+    this.fb1 = 0; this.fb2 = 0;
+    this.lfoHz = dx7LfoHz(patch.lfo.speed);
+    if (patch.lfo.sync) this.lfoPhase = 0;
+    const delay = (patch.lfo.delay / 99) ** 2 * 4;
+    this.lfoDelayLeft = delay * this.sampleRate;
+    this.lfoFadeTotal = Math.max(1, delay * 0.5 * this.sampleRate);
+    for (let s = 0; s < 4; s++) {
+      const x = (patch.pitchEg.levels[s] - 50) / 50;
+      this.pitchTarget[s] = Math.sign(x) * Math.abs(x) ** 1.6 * 4;
+      this.pitchSpeed[s] = 0.06 * 2 ** (patch.pitchEg.rates[s] / 11);
+    }
+    this.pitchOct = this.pitchTarget[3];
+    this.pitchStage = 0;
+    this.released = false;
+    this.active = true;
+  }
+
+  release(): void {
+    if (this.released) return;
+    this.released = true;
+    for (let i = 0; i < 6; i++) this.stage[i] = 3;
+    this.pitchStage = 3;
+  }
+
+  stop(): void { this.active = false; }
+
+  /** Neuer Klang bei klingender Note (Algorithmus/Rückkopplung sofort, Hüllkurven ab der nächsten Note). */
+  private setAlgorithm(patch: Dx7Patch): void {
+    const alg = DX7_ALGORITHMS[clamp(Math.round(patch.algorithm), 1, 32) - 1];
+    this.alg = alg;
+    for (let op = 0; op < 6; op++) {
+      let n = 0;
+      for (let from = 0; from < 6; from++) if (alg.modMask[op] & (1 << from)) this.src[op * 3 + n++] = from;
+      while (n < 3) this.src[op * 3 + n++] = 6;
+    }
+    const fb = Math.round(clamp(patch.feedback, 0, 7));
+    // Mittel aus zwei Vorwerten: Stufe 7 ≈ halber Umlauf.
+    this.fbGain = fb === 0 ? 0 : 0.25 * 2 ** (fb - 7);
+    this.outGain = 1 / Math.sqrt(alg.carrierCount);
+  }
+
+  /**
+   * Schreibt die Stimme (mono) nach `out[from..to)`; höchstens 16 Samples je Aufruf.
+   * `pitch` = Tonhöhenfaktor, `index` = Faktor für alle Modulatoren (Helligkeit).
+   */
+  render(out: Float32Array, from: number, to: number, pitch: number, index: number): void {
+    const patch = this.patch;
+    const n = to - from;
+    if (!this.active || !patch || n <= 0) { for (let i = from; i < to; i++) out[i] = 0; return; }
+    const dt = n / this.sampleRate;
+    const lfo = this.nextLfo(n, dt);
+    const pitchFactor = pitch * 2 ** (this.nextPitch(dt) + lfo * (patch.lfo.pitchDepth / 99) * PITCH_SENS[patch.lfo.pitchSens & 7]);
+    const am = (1 - lfo) * 0.5 * (patch.lfo.ampDepth / 99) * 48;
+    let audible = false;
+    const carriers = this.alg.carrierMask;
+    for (let i = 0; i < 6; i++) {
+      this.advanceEnvelope(i, dt);
+      const carrier = (carriers & (1 << i)) !== 0;
+      let g = dbToGain(this.envDb[i] + this.baseDb[i] - am * this.ampSens[i]);
+      if (!carrier) g *= index;
+      // Attack/Decay läuft noch, der Ton klingt oder die Loslass-Stufe ist unterwegs.
+      else if (g > 1e-5 || (this.stage[i] < 2 && this.baseDb[i] > -190)) audible = true;
+      this.step[i] = (g - this.gain[i]) / n;
+      this.inc[i] = (this.fixed[i] ? this.hz[i] : this.hz[i] * this.baseHz * pitchFactor) / this.sampleRate;
+    }
+    if (!audible) this.fadeOutDone();
+    const { src, phase, gain, step, inc } = this;
+    const o = this.out;
+    const fbTo = this.alg.feedbackTo;
+    const fbFrom = this.alg.feedbackFrom;
+    const fbGain = this.fbGain;
+    const outGain = this.outGain;
+    let fb1 = this.fb1, fb2 = this.fb2;
+    for (let i = from; i < to; i++) {
+      let sum = 0;
+      for (let op = 5; op >= 0; op--) {
+        const s = op * 3;
+        let m = (o[src[s]] + o[src[s + 1]] + o[src[s + 2]]) * MOD_CYCLES;
+        if (op === fbTo) m += (fb1 + fb2) * fbGain;
+        let ph = phase[op] + inc[op];
+        ph -= Math.floor(ph);
+        phase[op] = ph;
+        const x = (ph + m) * SINE_SIZE;
+        const k = Math.floor(x);
+        const t = k & (SINE_SIZE - 1);
+        const g = gain[op] + step[op];
+        gain[op] = g;
+        const y = (SINE[t] + (SINE[t + 1] - SINE[t]) * (x - k)) * g;
+        o[op] = y;
+        if (carriers & (1 << op)) sum += y;
+      }
+      fb2 = fb1;
+      fb1 = o[fbFrom];
+      out[i] = sum * outGain;
+    }
+    this.fb1 = fb1; this.fb2 = fb2;
+  }
+
+  private fadeOutDone(): void {
+    for (let i = 0; i < 6; i++) if ((this.alg.carrierMask & (1 << i)) && this.gain[i] > 1e-4) return;
+    this.active = false;
+  }
+
+  private advanceEnvelope(i: number, dt: number): void {
+    const stage = this.stage[i];
+    let db = this.envDb[i];
+    if (stage >= 4) {
+      // Endpegel L4 über Null hielte die Note ewig: nach dem Loslassen weiter ausklingen lassen.
+      this.envDb[i] = Math.max(-200, db - 24 * dt);
+      return;
+    }
+    const at = i * 4 + stage;
+    const target = this.targetDb[at];
+    const speed = this.speedDb[at] * dt;
+    if (db < target) {
+      if (db < -56) db = -56;
+      db += speed * (17 - (db - FLOOR_DB) / 6);
+      if (db >= target) { db = target; this.reached(i); }
+    } else {
+      db -= speed;
+      if (db <= target) { db = target; this.reached(i); }
+    }
+    this.envDb[i] = db;
+  }
+
+  private reached(i: number): void {
+    const stage = this.stage[i];
+    // Auf L3 halten, bis die Taste losgelassen wird.
+    if (stage < 2 || stage === 3) this.stage[i] = stage + 1;
+  }
+
+  private nextPitch(dt: number): number {
+    const s = this.pitchStage;
+    const target = this.pitchTarget[s];
+    const d = this.pitchSpeed[s] * dt;
+    if (Math.abs(target - this.pitchOct) <= d) {
+      this.pitchOct = target;
+      if (s < 2) this.pitchStage = s + 1;
+    } else this.pitchOct += target > this.pitchOct ? d : -d;
+    return this.pitchOct;
+  }
+
+  /** LFO −1..1 mit Verzögerung und Einblendung. */
+  private nextLfo(n: number, dt: number): number {
+    const before = this.lfoPhase;
+    this.lfoPhase += this.lfoHz * dt;
+    this.lfoPhase -= Math.floor(this.lfoPhase);
+    if (this.lfoPhase < before) {
+      this.lfoSeed = (Math.imul(this.lfoSeed, 1664525) + 1013904223) | 0;
+      this.lfoRand = this.lfoSeed / 2147483648;
+    }
+    let depth = 1;
+    if (this.lfoDelayLeft > 0) {
+      this.lfoDelayLeft -= n;
+      depth = clamp(1 - this.lfoDelayLeft / this.lfoFadeTotal, 0, 1);
+    }
+    const p = this.lfoPhase;
+    let v: number;
+    switch (this.patch!.lfo.wave) {
+      case 1: v = 1 - 2 * p; break;
+      case 2: v = 2 * p - 1; break;
+      case 3: v = p < 0.5 ? 1 : -1; break;
+      case 4: v = sineCycles(p); break;
+      case 5: v = this.lfoRand; break;
+      default: v = p < 0.5 ? 4 * p - 1 : 3 - 4 * p;
+    }
+    return v * depth;
+  }
 }
 
 export interface FmRenderOptions {
   sampleRate: number;
-  noteHz: number;
-  velocity: number; // 0..1
+  note: number;
+  velocity: number;
   durationSeconds: number;
+  /** Taste nach so vielen Sekunden loslassen (Vorgabe: gar nicht). */
+  releaseAfter?: number;
 }
 
-interface OpVoiceState {
-  phase: number;
-  phaseIncr: number;
-  envPos: number;
-  seg: number;
-  segs: { dur: number; delta: number; start: number }[];
-  out: number;
-  fb: number;
-  level: number;
-}
-
-/** Raten-Mapping DX7 (0..99) → Segmentdauer in Sekunden (Doku-Näherung). */
-export function dx7RateToSeconds(rate: number): number {
-  const r = Math.max(0, Math.min(99, rate));
-  if (r >= 99) return 0.002;
-  if (r <= 0) return 30;
-  return 30 * Math.exp(-r / 14);
-}
-
-/** Level-Mapping DX7 (0..99) → 0..1. */
-export function dx7LevelToGain(level: number): number {
-  return Math.max(0, Math.min(1, level / 99));
-}
-
-function noteToHz(noteHz: number, transpose: number): number {
-  return noteHz * Math.pow(2, transpose / 12);
-}
-
-/** Baut den deterministischen Voice-State (alle Puffer vorallokiert). */
-function createFmVoice(patch: Dx7Patch, opts: FmRenderOptions): {
-  states: OpVoiceState[];
-  algIndex: number;
-  feedbackGain: number;
-  lfoPhaseIncr: number;
-  lfoPitchDepth: number;
-  lfoAmpDepth: number;
-  sampleRate: number;
-} {
-  const sr = Math.max(8000, opts.sampleRate);
-  const algIndex = Math.max(0, Math.min(31, patch.algorithm - 1));
-  const baseHz = noteToHz(opts.noteHz, patch.transpose ?? 0);
-  const vel = Math.max(0, Math.min(1, opts.velocity));
-
-  const states: OpVoiceState[] = patch.operators.map((op) => {
-    const ratioHz = op.fixed ? op.fixedHz : baseHz * Math.max(0.5, Math.min(15, op.ratio));
-    const detuneFactor = Math.pow(2, (op.detune ?? 0) / 1200);
-    const velSens = 1 - ((op.velocitySensitivity ?? 0) / 7) * (1 - vel);
-    const level = dx7LevelToGain(op.level) * velSens;
-    const segDurs = [
-      dx7RateToSeconds(op.rates[0]),
-      dx7RateToSeconds(op.rates[1]),
-      dx7RateToSeconds(op.rates[2]),
-      dx7RateToSeconds(op.rates[3]),
-    ];
-    const segLevels = [
-      dx7LevelToGain(op.levels[0]),
-      dx7LevelToGain(op.levels[1]),
-      dx7LevelToGain(op.levels[2]),
-      dx7LevelToGain(op.levels[3]),
-    ];
-    // Segment-Deltas: R1→L1, R2→L2, R3→L3, R4→0 (Release).
-    const segs = [0, 1, 2, 3].map((s) => {
-      const from = s === 0 ? 0 : segLevels[s - 1];
-      const to = s === 3 ? 0 : segLevels[s];
-      const dur = Math.max(1, Math.round(segDurs[s] * sr));
-      return { dur, delta: segDurs[s] > 0 ? (to - from) / dur : 0, start: from };
-    });
-    return {
-      phase: 0,
-      phaseIncr: (2 * Math.PI * ratioHz * detuneFactor) / sr,
-      envPos: 0,
-      seg: 0,
-      segs,
-      out: 0,
-      fb: 0,
-      level,
-    };
-  });
-
-  return {
-    states,
-    algIndex,
-    feedbackGain: Math.max(0, Math.min(7, patch.feedback)) / 7,
-    lfoPhaseIncr: (2 * Math.PI * Math.max(0, patch.lfo.speedHz)) / sr,
-    lfoPitchDepth: Math.max(0, Math.min(99, patch.lfo.pitchModDepth)) / 99,
-    lfoAmpDepth: Math.max(0, Math.min(99, patch.lfo.ampModDepth)) / 99,
-    sampleRate: sr,
-  };
-}
-
-/**
- * Rueckt die Huellkurve eines Operators um einen Sample-Schritt weiter und
- * liefert den Pegel (lineare Segmente, in `createFmVoice` vorberechnet).
- * `renderFmPatch` (offline, ein Voice) und `Fm6Synth.renderBlock` (realtime,
- * mehrere Voices) brauchen dieselbe Schrittlogik - sie liegt deshalb genau
- * einmal hier. Die Funktion mutiert nur `st` und alloziert nicht (Hot-Path).
- */
-function advanceEnvelope(st: OpVoiceState): number {
-  if (st.seg < 4) {
-    const segNow = st.segs[st.seg];
-    st.envPos += 1;
-    if (st.envPos >= segNow.dur) {
-      st.seg += 1;
-      st.envPos = 0;
-    }
-  }
-  const segIdx = Math.min(st.seg, 3);
-  return st.seg >= 4
-    ? 0
-    : Math.max(0, Math.min(1, st.segs[segIdx].start + st.segs[segIdx].delta * st.envPos));
-}
-
-/** Rendert eine monophone FM-Voice deterministisch in einen Puffer. */
+/** Eine Note am Stück rechnen (Messungen, Vorschau). */
 export function renderFmPatch(patch: Dx7Patch, opts: FmRenderOptions): Float32Array {
-  const sr = Math.max(8000, opts.sampleRate);
-  const frames = Math.max(1, Math.round(opts.durationSeconds * sr));
-  const out = new Float32Array(frames);
-  const voice = createFmVoice(patch, { ...opts, sampleRate: sr });
-  const alg = DX7_ALGORITHMS[voice.algIndex] ?? DX7_ALGORITHMS[0];
-  const fbOp = alg.feedbackOp;
-  let lfoPhase = 0;
-
-  for (let i = 0; i < frames; i++) {
-    // LFO (Sinus)
-    const lfo = Math.sin(lfoPhase);
-    lfoPhase += voice.lfoPhaseIncr;
-
-    for (let op = 0; op < 6; op++) {
-      const st = voice.states[op];
-      // Modulations-Eingang: Ausgänge aller Quell-Operatoren + Self-Feedback.
-      let modIn = 0;
-      for (let src = 0; src < 6; src++) {
-        if (alg.dest[src] === op) modIn += voice.states[src].out;
-      }
-      if (op === fbOp) modIn += st.fb * voice.feedbackGain;
-
-      // Hüllkurve (lineare Segmente, vorberechnet in createFmVoice).
-      const env = advanceEnvelope(st);
-
-      // Oszillator mit Phasenmodulation.
-      st.phase += st.phaseIncr * (1 + lfo * voice.lfoPitchDepth * 0.02);
-      if (st.phase > 2 * Math.PI) st.phase -= 2 * Math.PI;
-      const osc = Math.sin(st.phase + modIn * Math.PI);
-      st.out = osc * st.level * env;
-      st.fb = st.out;
-      if (!Number.isFinite(st.out)) st.out = 0;
-    }
-
-    // Carrier-Summe auf den Ausgang.
-    let sample = 0;
-    for (let op = 0; op < 6; op++) {
-      if (alg.dest[op] === 6) sample += voice.states[op].out;
-    }
-    const ampLfo = 1 - voice.lfoAmpDepth * 0.5 * (1 - lfo);
-    sample *= Math.max(0, Math.min(1, ampLfo));
-    if (!Number.isFinite(sample)) sample = 0;
-    out[i] = Math.max(-1, Math.min(1, sample));
+  const voice = new FmVoice(opts.sampleRate);
+  const out = new Float32Array(Math.max(1, Math.round(opts.durationSeconds * opts.sampleRate)));
+  const off = opts.releaseAfter === undefined ? Infinity : opts.releaseAfter * opts.sampleRate;
+  voice.start(patch, opts.note, opts.velocity);
+  for (let i = 0; i < out.length; i += 16) {
+    if (i >= off) voice.release();
+    voice.render(out, i, Math.min(out.length, i + 16), 1, 1);
   }
   return out;
-}
-
-// ---------------------------------------------------------------------------
-// Fm6Synth – polyphone Echtzeit-Block-Engine (für Worklet/Live-Pfad)
-// ---------------------------------------------------------------------------
-
-interface Fm6Voice {
-  states: ReturnType<typeof createFmVoice>['states'];
-  noteHz: number;
-  releasing: boolean;
-  age: number;
-}
-
-/** Polyphone 6-Op-FM-Stimme (16 Voices, LRU-Stealing, deterministisch). */
-export class Fm6Synth {
-  private patch: Dx7Patch;
-  private sampleRate: number;
-  private readonly maxVoices: number;
-  private voices: Fm6Voice[] = [];
-  private algIndex = 0;
-  private feedbackGain = 0;
-  private fbOp = 0;
-  private lfoPhase = 0;
-  private lfoPhaseIncr = 0;
-  private lfoPitchDepth = 0;
-  private lfoAmpDepth = 0;
-  private ageCounter = 0;
-  /** Master-Gain für die Summe (Kopfraum). */
-  public masterGain = 0.8;
-
-  constructor(patch: Dx7Patch, sampleRate = 48000, maxVoices = 16) {
-    this.patch = patch;
-    this.sampleRate = Math.max(8000, sampleRate);
-    this.maxVoices = Math.max(1, Math.min(32, maxVoices));
-    this.rebuild(patch);
-  }
-
-  private rebuild(patch: Dx7Patch): void {
-    this.patch = patch;
-    this.algIndex = Math.max(0, Math.min(31, patch.algorithm - 1));
-    const alg = DX7_ALGORITHMS[this.algIndex] ?? DX7_ALGORITHMS[0];
-    this.fbOp = alg.feedbackOp;
-    this.feedbackGain = Math.max(0, Math.min(7, patch.feedback)) / 7;
-    this.lfoPhaseIncr = (2 * Math.PI * Math.max(0, patch.lfo.speedHz)) / this.sampleRate;
-    this.lfoPitchDepth = Math.max(0, Math.min(99, patch.lfo.pitchModDepth)) / 99;
-    this.lfoAmpDepth = Math.max(0, Math.min(99, patch.lfo.ampModDepth)) / 99;
-    // Bestehende Stimmen auf das neue Patch umbauen (Tonhöhe bleibt).
-    for (const v of this.voices) {
-      v.states = createFmVoice(patch, {
-        sampleRate: this.sampleRate,
-        noteHz: v.noteHz,
-        velocity: 0.8,
-        durationSeconds: 1,
-      }).states;
-      v.releasing = false;
-    }
-  }
-
-  setPatch(patch: Dx7Patch): void {
-    this.rebuild(patch);
-  }
-
-  noteOn(noteHz: number, velocity = 0.8): void {
-    let voice = this.voices.find((v) => !v.releasing && v.states.every((s) => s.seg >= 4));
-    if (!voice) voice = this.voices.find((v) => v.releasing);
-    if (!voice && this.voices.length >= this.maxVoices) {
-      // LRU: älteste aktive Stimme stehlen.
-      let oldest = this.voices[0];
-      for (const v of this.voices) if (v.age < oldest.age) oldest = v;
-      voice = oldest;
-    }
-    if (voice) {
-      voice.states = createFmVoice(this.patch, {
-        sampleRate: this.sampleRate,
-        noteHz,
-        velocity,
-        durationSeconds: 1,
-      }).states;
-      voice.noteHz = noteHz;
-      voice.releasing = false;
-      voice.age = ++this.ageCounter;
-    } else {
-      this.voices.push({
-        states: createFmVoice(this.patch, {
-          sampleRate: this.sampleRate,
-          noteHz,
-          velocity,
-          durationSeconds: 1,
-        }).states,
-        noteHz,
-        releasing: false,
-        age: ++this.ageCounter,
-      });
-    }
-  }
-
-  noteOff(noteHz: number): void {
-    for (const v of this.voices) {
-      if (Math.abs(v.noteHz - noteHz) < 0.5 && !v.releasing) {
-        v.releasing = true;
-        for (const st of v.states) {
-          st.seg = 3; // Release-Segment (R4 → 0)
-          st.envPos = 0;
-        }
-      }
-    }
-  }
-
-  /** Rendert einen Block in `out` (wird zuerst genullt). */
-  renderBlock(out: Float32Array, blockLen: number): void {
-    out.fill(0);
-    const alg = DX7_ALGORITHMS[this.algIndex] ?? DX7_ALGORITHMS[0];
-    for (let i = 0; i < blockLen; i++) {
-      const lfo = Math.sin(this.lfoPhase);
-      this.lfoPhase += this.lfoPhaseIncr;
-      let mix = 0;
-      for (const v of this.voices) {
-        let sample = 0;
-        for (let op = 0; op < 6; op++) {
-          const st = v.states[op];
-          let modIn = 0;
-          for (let src = 0; src < 6; src++) {
-            if (alg.dest[src] === op) modIn += v.states[src].out;
-          }
-          if (op === this.fbOp) modIn += st.fb * this.feedbackGain;
-
-          const env = advanceEnvelope(st);
-
-          st.phase += st.phaseIncr * (1 + lfo * this.lfoPitchDepth * 0.02);
-          if (st.phase > 2 * Math.PI) st.phase -= 2 * Math.PI;
-          const osc = Math.sin(st.phase + modIn * Math.PI);
-          st.out = osc * st.level * env;
-          st.fb = st.out;
-          if (!Number.isFinite(st.out)) st.out = 0;
-        }
-        for (let op = 0; op < 6; op++) {
-          if (alg.dest[op] === 6) sample += v.states[op].out;
-        }
-        if (Number.isFinite(sample)) mix += sample;
-      }
-      const ampLfo = 1 - this.lfoAmpDepth * 0.5 * (1 - lfo);
-      mix *= Math.max(0, Math.min(1, ampLfo)) * this.masterGain;
-      if (!Number.isFinite(mix)) mix = 0;
-      out[i] = Math.max(-1, Math.min(1, mix));
-    }
-  }
 }

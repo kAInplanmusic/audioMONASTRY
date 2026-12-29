@@ -23,6 +23,7 @@
  * Die Klasse enthält KEINE WebAudio-/AudioWorklet-API und ist damit sowohl im
  * AudioWorklet (über den v2SinkProcessor) als auch in Node-Tests nutzbar.
  */
+import type { SyntiMessage } from '../../instrument/synti/syntiBank';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { V2MonitorGraph } from '../V2MonitorGraph';
 import { V2OutputGraph } from '../V2OutputGraph';
@@ -50,7 +51,12 @@ import {
 import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVoice';
 
 export interface V2SinkMessage {
+  /** syntisamplerMONK (`synti`): Nachricht an den Klangerzeuger des Plugins. */
+  synti?: SyntiMessage;
+  /** Folger: Position ohne Klick-Angleich – Muster eigener Quellen müssen auf der echten Uhr liegen. */
+  sourcePosition?: number;
   type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'channel-eq' | 'master-gain' | 'transport' | 'pattern'
+    | 'synti'
     /** Drum-Kit: mehrstimmiger Einzelklang aus dem Sample-Pool auf einem Bus. */
     | 'one-shot'
     /** Busse, auf denen ein Bibliothekstitel liegt (Muster lösen dort nicht den Titel aus). */
@@ -1279,6 +1285,36 @@ export class V2SinkEngine {
   }
 
   /**
+   * Stereoquelle, die ihren Kanal mit allem teilt, was dort sonst klingt (Pads, Vorhören). Der Block
+   * wird beschrieben und gilt nur für den nächsten Render.
+   */
+  setOverlaySource(channel: V2Channel, block: Float32Array[]): void {
+    const idx = V2_CHANNELS.indexOf(channel);
+    if (idx >= 0) this.overlayBlocks[idx] = block;
+  }
+
+  private readonly overlayBlocks: (Float32Array[] | null)[] = V2_CHANNELS.map(() => null);
+
+  private mixOverlays(length: number): void {
+    for (let c = 0; c < V2_CHANNELS.length; c++) {
+      const overlay = this.overlayBlocks[c];
+      if (!overlay) continue;
+      this.overlayBlocks[c] = null;
+      const channel = V2_CHANNELS[c];
+      if (this.mutedChannels.has(channel)) continue;
+      const current = this.channelUsed[c] ? this.studio.sources.get(channel)?.sourceBuffer : null;
+      if (current && current.length > 0) {
+        for (let k = 0; k < overlay.length; k++) {
+          const from = current[k < current.length ? k : 0], to = overlay[k];
+          for (let i = 0; i < length; i++) to[i] += from[i];
+        }
+      }
+      this.studio.setSourceBuffer(channel, overlay);
+      this.channelUsed[c] = true;
+    }
+  }
+
+  /**
    * Rendert genau einen Audio-Block durch den V2-Graph.
    * `events` können sample-genaue Step-Bursts auf beliebigen Kanälen auslösen
    * (Phase 2). Liefert einen Stereo-Output (Float32Array[2]) – auch bei
@@ -1448,6 +1484,8 @@ export class V2SinkEngine {
         this.studio.setSourceBuffer(channel, this.voiceBlocks[c]);
       }
     }
+
+    this.mixOverlays(length);
 
     if (!this.channelUsed[0] && this.testToneActive) {
       this.renderToneBlock(length, ctx.sampleRate);

@@ -241,14 +241,32 @@ describe('Klänge erreichen den V2-Sink', () => {
     }
   });
 
-  it('Synth-Note spielt auf dem Bus des syntisamplerMONK bzw. auf dem gewählten Ziel', () => {
-    const sink = (audioEngine as unknown as { v2LiveSink: { synthTrigger: (...a: unknown[]) => boolean } }).v2LiveSink;
-    const trigger = vi.spyOn(sink, 'synthTrigger').mockReturnValue(true);
+  it('Synth-Note geht an den Klangerzeuger des syntisamplerMONK, nie an instruMONK', async () => {
+    const sink = (audioEngine as unknown as { v2LiveSink: Record<'postSynti' | 'connect', (...a: unknown[]) => unknown> & { isConnected: boolean } }).v2LiveSink;
+    const posted: { kind: string; note?: number; velocity?: number; gate?: number }[] = [];
+    const post = vi.spyOn(sink, 'postSynti').mockImplementation((message) => { posted.push(message as typeof posted[number]); return true; });
+    const connected = vi.spyOn(sink, 'isConnected', 'get').mockReturnValue(true);
+    const instru = vi.spyOn(sink as unknown as { itNoteOn: (...a: unknown[]) => unknown }, 'itNoteOn');
+    const connect = vi.spyOn(audioEngine, 'connectV2LiveOutput').mockResolvedValue(true);
+    audioEngine.setBackendMainSourceAuthority('channel4', true);
     try {
       audioEngine.noteOnWorklet(440, 0.7);
-      audioEngine.noteOnWorklet(440, 0.7, 'saw', 'channel6');
-      expect(trigger.mock.calls.map((c) => c[0])).toEqual(['channel4', 'channel6']);
-    } finally { trigger.mockRestore(); }
+      await vi.waitFor(() => expect(posted.some((p) => p.kind === 'note')).toBe(true));
+      // Selbst lösende Note: sie kann nicht hängen bleiben.
+      expect(posted.find((p) => p.kind === 'note')).toMatchObject({ note: 69, velocity: 0.7, gate: expect.any(Number) });
+      expect(instru).not.toHaveBeenCalled();
+      // Ohne Recht am Kanal bleibt es still.
+      posted.length = 0;
+      audioEngine.setBackendMainSourceAuthority('channel4', false);
+      audioEngine.setMainHolderActive(false);
+      audioEngine.noteOnWorklet(440, 0.7);
+      await Promise.resolve();
+      expect(posted.filter((p) => p.kind === 'note')).toEqual([]);
+    } finally {
+      audioEngine.setBackendMainSourceAuthority('channel4', false);
+      audioEngine.setMainHolderActive(true);
+      for (const spy of [post, connected, instru, connect]) spy.mockRestore();
+    }
   });
 });
 

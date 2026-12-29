@@ -89,7 +89,7 @@ export interface IAudioBackend {
   instrumentNote(note: string | number): void;
 
   /** Synth-Worklet-Noten anspielen. */
-  noteOnWorklet(freq: number, velocity: number, type: string): void;
+  noteOnWorklet(freq: number, velocity: number): void;
 
   /** Spatial-Setup umschalten. */
   setSpatialSetup(setup: string): void;

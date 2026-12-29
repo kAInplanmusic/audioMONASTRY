@@ -44,7 +44,8 @@ Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix
 - [ ] **[A] P2 Drop-Pad gegen Titel im Main:** zwei Busse liegen im Backend-Main nicht samplegenau zueinander; auf eine gemeinsame Zeitachse legen. Teilung und Überlagerung sind nicht betroffen (sie liegen im Titel selbst).
 - [ ] **[A] P2 Übergang von dropMONK:** startet per Timer, Fader-Schritte erreichen den Main etwa alle 100 ms; samplegenauer Start und feinere Schritte (`src/components/mixer/useDjDesk.ts`).
 - [ ] **[A] P2 Browsertest** für Drop-Pads (LOOP, PITCH), Übergang und songMONK; bisher nur Unit-Tests. Drop-Teilung und voiceMONK sind am Main gemessen (`tests/e2e/drop-handoff.spec.ts`).
-- [ ] **[A] P1 syntisamplerMONK:** Slice, Loop, Reverse, Granular, DX7 und weitere eigene Synths bauen. Heute stumm (`/plugins/synth_core.wasm` fehlt), Cutoff trifft die Stimme von instruMONK.
+- [ ] **[A] P2 syntisamplerMONK, Abnahme:** Hörtest an der PA, echter MIDI-Controller (Tasten, Pads ab Note 36), zwei Browser über den Backend-Main. Bekannt: Muster folgen immer Main, der SYNC-Knopf löst sie nicht.
+- [ ] **[A] P2 Rack-Kopf schmal:** in schmaler Desktop-Ansicht (390 px) verdeckt der SYNC-Knopf den „An“-Knopf.
 - [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
 - [ ] **[A] P2 mixerMONK:** „Stumm“ je Quelle wirkt im Main, nicht im Monitor; die Fade-Befehle ändern nur den Stand, `fade_in_main` meint immer Kanal 1.
 - [ ] **[A] P2 instruMONK:** ein hineingezogenes Sample gilt als geladen, wird aber nie gespielt.

@@ -29,24 +29,12 @@
       "url": "/worklets/clockProcessor.js"
     },
     {
-      "id": "synth-processor",
-      "url": "/worklets/synthProcessor.js"
-    },
-    {
       "id": "effect-processor",
       "url": "/worklets/effectProcessor.js"
     },
     {
       "id": "dynamics-processor",
       "url": "/worklets/dynamicsProcessor.js"
-    },
-    {
-      "id": "granular-processor",
-      "url": "/worklets/granularProcessor.js"
-    },
-    {
-      "id": "fm6-processor",
-      "url": "/worklets/fm6Processor.js"
     },
     {
       "id": "drumsynth-processor",

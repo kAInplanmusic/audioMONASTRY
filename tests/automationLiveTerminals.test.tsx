@@ -3,10 +3,11 @@ import React from 'react';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ automate: vi.fn(), granular: vi.fn() }));
+const m = vi.hoisted(() => ({ automate: vi.fn(), samples: { samples: [] } }));
+vi.mock('../src/context/SampleContext', () => ({ useSamples: () => m.samples }));
+vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'u1' } }));
-vi.mock('../src/audio/wasm/WasmPluginHost', () => ({ WasmPluginHost: class { loadPlugin() { return new Promise(() => {}); } setParameter() {} dispose() {} unload() {} } }));
 vi.mock('../src/utils/pluginSettings', () => ({
   isPluginSettingsHolder: () => false,
   mergeKnown: (defaults: Record<string, unknown>, saved: unknown) => {
@@ -18,7 +19,7 @@ vi.mock('../src/utils/pluginSettings', () => ({
   writePluginSettings: () => {},
 }));
 vi.mock('../src/utils/audioEngine', () => ({
-  audioEngine: new Proxy({ automateItSynthParam: m.automate, setGranularParams: m.granular }, {
+  audioEngine: new Proxy({ automateItSynthParam: m.automate, synti: { onStep: () => () => {}, noteOff: () => {} } } as Record<string | symbol, unknown>, {
     get: (t, k) => (k in t ? (t as Record<string | symbol, unknown>)[k] : vi.fn()),
   }),
 }));
@@ -39,11 +40,11 @@ function automation(path: string) {
 }
 
 describe('J4-Rest 3: Terminals übernehmen Settings live', () => {
-  it('syntisampler/Synth: Cutoff aus dem Session-Stand wirkt sofort (Anzeige + Engine)', () => {
+  it('syntisampler/Synth: Cutoff aus dem Session-Stand steht sofort in der Anzeige und trifft nicht instruMONK', () => {
     render(<SynthesizerTerminal />);
-    act(() => emitPluginSettings('syntisampler', { synth: { cutoff: 4321, decay: 0.5 } }));
-    expect(screen.getByLabelText(/XY-Feld: Cutoff 4321 Hz, Decay 50 %/)).toBeTruthy();
-    expect(m.automate).toHaveBeenLastCalledWith('cutoff', 4321, 0.02);
+    act(() => emitPluginSettings('syntisampler', { synth: { patch: { layers: [{ source: 'va', filter: 2, cutoff: 4321 }] } } }));
+    expect(screen.getByRole('slider', { name: /^Eckfrequenz/ }).getAttribute('aria-valuetext')).toMatch(/4[.,]3/);
+    expect(m.automate).not.toHaveBeenCalled();
   });
 });
 

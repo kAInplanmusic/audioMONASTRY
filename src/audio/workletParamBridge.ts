@@ -1,15 +1,14 @@
 /**
  * audioMONASTRY · Worklet-Parameter-Fassade (AUDIO-P1-002 · aus `audioEngine` ausgelagert)
  * =====================================================================================
- * Bündelt die Steuerung der AudioWorklet-Nodes (effect/dsp/eq/mastering/granular/
- * fm6/drumSynth) an einer Stelle. Die Fassade hält **keinen** Engine-Zustand:
+ * Bündelt die Steuerung der AudioWorklet-Nodes (effect/dsp/eq/mastering/
+ * drumSynth) an einer Stelle. Die Fassade hält **keinen** Engine-Zustand:
  * die Node-Zugriffe, die Zeitquelle und die V2-Live-Spiegelung werden über
  * `WorkletParamBridgeDeps` hereingereicht. `audioEngine` delegiert nur noch.
  *
  * Verhalten unverändert: gleiche Nachrichten, gleiche Bypass-/Fallback-Pfade,
  * gleiche V2-Live-Spiegelung (AUDIO-P0-004).
  */
-import { dx7SysexToPatch } from '../core/instrument/dx7Sysex';
 
 /**
  * Dynamik-Parameter (Kompressor/Gate/Dynamic EQ) - der Nachrichtenvertrag
@@ -31,8 +30,6 @@ export interface WorkletParamBridgeDeps {
   getDspNode(): AudioWorkletNode | null;
   getMasteringNode(): AudioWorkletNode | null;
   getEqNode(): AudioWorkletNode | null;
-  getGranularNode(): AudioWorkletNode | null;
-  getFm6Node(): AudioWorkletNode | null;
   getDrumSynthNode(): AudioWorkletNode | null;
   /** Roher AudioContext (inkl. Tone-Fallback) für die lazy effect-Node. */
   getRawContext(): BaseAudioContext | null;
@@ -78,14 +75,6 @@ export class WorkletParamBridge {
     return isConnected(this.deps.getEffectNode());
   }
 
-  isGranularReady(): boolean {
-    return isConnected(this.deps.getGranularNode());
-  }
-
-  isFm6Ready(): boolean {
-    return isConnected(this.deps.getFm6Node());
-  }
-
   isDrumSynthReady(): boolean {
     return isConnected(this.deps.getDrumSynthNode());
   }
@@ -102,44 +91,6 @@ export class WorkletParamBridge {
       params.compressor?.ratio ?? 3,
       params.compressor?.makeup ?? 0,
     );
-  }
-
-  /** Granular-Source setzen (Float32Array wird als Kopie an das Worklet gepostet). */
-  loadGranularSource(buffer: Float32Array): void {
-    try { this.deps.getGranularNode()?.port?.postMessage({ buffer }); } catch { /* Worklet nicht verfügbar */ }
-  }
-
-  /** Granular-Parameter setzen. */
-  setGranularParams(p: {
-    grainSize?: number; density?: number; position?: number; positionJitter?: number;
-    pitch?: number; pitchJitter?: number; direction?: 1 | -1; freeze?: boolean; gain?: number;
-  }): void {
-    try { this.deps.getGranularNode()?.port?.postMessage({ ...p }); } catch { /* noop */ }
-  }
-
-  /** 6-Op-FM-Patch setzen. */
-  setFm6Patch(patch: unknown): void {
-    try { this.deps.getFm6Node()?.port?.postMessage({ type: 'patch', patch }); } catch { /* noop */ }
-  }
-
-  /** DX7-SysEx (156-Byte-unpacked) laden und als Patch setzen. */
-  loadFm6Sysex(bytes: Uint8Array): void {
-    try {
-      const patch = dx7SysexToPatch(bytes);
-      this.setFm6Patch(patch);
-    } catch { /* ungültige SysEx – Worklet bleibt unverändert */ }
-  }
-
-  fm6NoteOn(noteHz: number, velocity = 0.8): void {
-    try { this.deps.getFm6Node()?.port?.postMessage({ type: 'noteOn', noteHz, velocity }); } catch { /* noop */ }
-  }
-
-  fm6NoteOff(noteHz: number): void {
-    try { this.deps.getFm6Node()?.port?.postMessage({ type: 'noteOff', noteHz }); } catch { /* noop */ }
-  }
-
-  setFm6Gain(gain: number): void {
-    try { this.deps.getFm6Node()?.port?.postMessage({ type: 'gain', value: gain }); } catch { /* noop */ }
   }
 
   /** Synthetische Drums triggern (kick/snare/hat). */
