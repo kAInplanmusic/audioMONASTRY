@@ -3,12 +3,20 @@ import {mapVirtualMeters} from '../../core/spatial/v2/virtualInterface';
 import type {SpatialVec2} from '../../core/spatial/v2/model';
 import {roomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
 import {routingIssueIds, type RoomLayout, type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
+import {storageGetJson,storageSetJson} from '../../utils/storage';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 
 export interface VisualizerSource {id:string;name:string;positionM:SpatialVec2;moving:boolean}
 
-/** Fensterposition nur im Speicher (nichts auf dem Gerät); bleibt über Öffnen/Schließen erhalten. */
-let rememberedPosition={x:20,y:80};
+/** Fensterlage ist eine persönliche Vorliebe (`PERSONAL_KEYS`), nicht Teil der Session. */
+const WINDOW_KEY='audiomonastry_spatial_window';
+/** Auf den sichtbaren Bereich begrenzt: ein kleinerer Bildschirm darf das Fenster nicht verlieren. */
+function savedPosition(){
+  const p=storageGetJson<{x?:unknown;y?:unknown}>(WINDOW_KEY);
+  const at=(v:unknown,fallback:number,size:number)=>
+    typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(v,Math.max(0,size-80))):fallback;
+  return {x:at(p?.x,20,window.innerWidth),y:at(p?.y,80,window.innerHeight)};
+}
 
 /**
  * Render-only Fenster. Zeigt die KORRIGIERTEN Lautsprecherpositionen aus dem
@@ -19,8 +27,9 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
   room:Pick<SpatialRoomSetup,'widthM'|'depthM'>&Partial<SpatialRoomSetup>;layout:RoomLayout;frame:VirtualFrame|null;
   sources?:readonly VisualizerSource[];onClose:()=>void
 }){
-  const [position,setPositionState]=useState(rememberedPosition);
-  const setPosition=(p:{x:number;y:number})=>{rememberedPosition=p;setPositionState(p);};
+  const [position,setPositionState]=useState(savedPosition);
+  const positionRef=useRef(position);
+  const setPosition=(p:{x:number;y:number})=>{positionRef.current=p;setPositionState(p);};
   const [collapsed,setCollapsed]=useState(false);
   const drag=useRef<{x:number;y:number;startX:number;startY:number}|null>(null);
   const geometry=useMemo(()=>{
@@ -45,7 +54,10 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
       const d=drag.current;if(!d)return;
       setPosition({x:Math.max(0,d.startX+e.clientX-d.x),y:Math.max(0,d.startY+e.clientY-d.y)});
     };
-    const up=()=>{drag.current=null;};
+    const up=()=>{
+      if(drag.current)storageSetJson(WINDOW_KEY,positionRef.current);
+      drag.current=null;
+    };
     window.addEventListener('pointermove',move);
     window.addEventListener('pointerup',up);
     return ()=>{window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',up);};

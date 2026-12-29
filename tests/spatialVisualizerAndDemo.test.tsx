@@ -11,7 +11,8 @@ vi.mock('../src/utils/pluginSettings', () => ({
   writePluginSettings: mocks.write,
   subscribeSpatialSettings: () => () => {},
 }));
-vi.mock('../src/utils/storage', () => ({ storageGetJson: () => null, storageSetJson: vi.fn() }));
+const store = vi.hoisted(() => new Map<string, unknown>());
+vi.mock('../src/utils/storage', () => ({ storageGetJson: (k: string) => store.get(k) ?? null, storageSetJson: (k: string, v: unknown) => { store.set(k, v); } }));
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: {
   getSpatialSetups: () => [{ id: '2.0', label: '2.0' }], setSpatialSetup: vi.fn(), setSpatialMode: vi.fn(),
   setSpatialPosition: vi.fn(), v2LiveSink: { setSpatialTrackPosition: vi.fn() },
@@ -21,7 +22,7 @@ vi.mock('../src/core/clock/MonastryMasterClock', () => ({ masterClock: { getServ
 import { SpatialLiveVisualizer } from '../src/components/spatial/SpatialLiveVisualizer';
 import { SpatialRack } from '../src/components/am/SpatialRack';
 
-beforeEach(() => { mocks.holder = true; mocks.write.mockClear(); mocks.sections = {}; mocks.root = null; });
+beforeEach(() => { store.clear(); mocks.holder = true; mocks.write.mockClear(); mocks.sections = {}; mocks.root = null; });
 afterEach(cleanup);
 
 describe('VISUALISIEREN', () => {
@@ -52,6 +53,27 @@ describe('VISUALISIEREN', () => {
   });
 });
 
+describe('Fensterlage', () => {
+  const open = () => {
+    const room = normalizeRoomSetup({ version: 1, satellites: 12 });
+    render(<SpatialLiveVisualizer room={room} layout={planRoomLayout(room)} frame={null} onClose={() => {}} />);
+    return screen.getByRole('dialog', { name: 'spatialMONK Live-Visualisierung' });
+  };
+  it('bleibt als persönliche Vorliebe erhalten und liegt nie außerhalb des Bildschirms', () => {
+    const dialog = open();
+    fireEvent(dialog.firstElementChild!, new MouseEvent('pointerdown', { bubbles: true, clientX: 30, clientY: 90 }));
+    fireEvent(window, new MouseEvent('pointermove', { clientX: 130, clientY: 140 }));
+    fireEvent(window, new MouseEvent('pointerup'));
+    cleanup();
+    expect([open().style.left, screen.getByRole('dialog').style.top]).toEqual(['120px', '130px']);
+    expect(mocks.write).not.toHaveBeenCalled();
+    cleanup();
+    store.set('audiomonastry_spatial_window', { x: 99999, y: 'x' });
+    expect(parseInt(open().style.left, 10)).toBeLessThan(window.innerWidth);
+    expect(screen.getByRole('dialog').style.top).toBe('80px');
+  });
+});
+
 describe('Demo-Steuerung im Rack', () => {
   const openDemo = () => {
     fireEvent.click(screen.getByRole('button', { name: /Kanal Drops/ }));
@@ -64,6 +86,29 @@ describe('Demo-Steuerung im Rack', () => {
     fireEvent.click(screen.getByRole('button', { name: 'KREIS' }));
     const demoWrite = mocks.write.mock.calls.find((c) => c[2]?.section === 'demo');
     expect(demoWrite?.[1]).toMatchObject({ kind: 'circle', sourceId: 'channel1' });
+  });
+  it('Text: erst Vorschau ohne Wirkung, dann ÜBERNEHMEN, dann RÜCKGÄNGIG', () => {
+    mocks.root = { enabled: { channel1: true } };
+    const before = { version: 1, kind: 'circle', sourceId: 'channel1', periodSec: 8, radius: 0.8, startedAtMs: 5, soloSpeakerId: null };
+    mocks.sections.demo = before;
+    render(<SpatialRack />);
+    openDemo();
+    const demoWrites = () => mocks.write.mock.calls.filter((c) => c[2]?.section === 'demo').map((c) => c[1]);
+    const type = (value: string) => {
+      fireEvent.change(screen.getByRole('textbox', { name: 'Bewegung beschreiben' }), { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'VORSCHAU' }));
+    };
+    const apply = () => screen.getByRole('button', { name: 'ÜBERNEHMEN' }) as HTMLButtonElement;
+    type('nach Jupiter');
+    expect(screen.getByTestId('motion-preview').textContent).toContain('nicht erkannt');
+    expect(apply().disabled).toBe(true);
+    type('von links nach rechts in 5 Sekunden');
+    expect(screen.getByTestId('motion-preview').textContent).toContain('5 s · einmal');
+    expect(demoWrites()).toEqual([]);
+    fireEvent.click(apply());
+    expect(demoWrites().at(-1)).toMatchObject({ kind: 'left-right', periodSec: 10, endPhase: 0.5, sourceId: 'channel1' });
+    fireEvent.click(screen.getByRole('button', { name: 'RÜCKGÄNGIG' }));
+    expect(demoWrites().at(-1)).toEqual(before);
   });
   it('Nicht-Halter kann keine Demo starten', () => {
     mocks.holder = false;

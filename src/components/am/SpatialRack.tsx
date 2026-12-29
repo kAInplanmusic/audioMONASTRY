@@ -29,6 +29,7 @@ import {
   DEMO_MOTION_OPTIONS, DEMO_SECTION, DEMO_MAX_PERIOD_S, DEMO_MIN_PERIOD_S, demoPositionAt, isMovingDemo,
   normalizeDemoMotion, startDemo, type DemoMotionKind, type DemoMotionState,
 } from '../../core/spatial/v2/demoMotion';
+import { motionCommandFromText, motionCommandPath, type MotionCommand } from '../../core/spatial/v2/motionCommand';
 import { localToServerMs } from '../../core/audio/live/sharedTransportClock';
 import { masterClock } from '../../core/clock/MonastryMasterClock';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
@@ -107,6 +108,10 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const [livePositions, setLivePositions] = useState<Record<string, SpatialVec2>>({});
   const [soloSpeaker, setSoloSpeaker] = useState('');
   const [demoPeriod, setDemoPeriod] = useState(8);
+  const [motionText, setMotionText] = useState('');
+  const [motionPreview, setMotionPreview] = useState<MotionCommand | null>(null);
+  /** Stand vor dem letzten Textbefehl; null = nichts rückgängig zu machen. */
+  const [motionUndo, setMotionUndo] = useState<DemoMotionState | null>(null);
   const setupRef = useRef(state.setup);
   setupRef.current = state.setup;
   const roomRef = useRef(room);
@@ -278,11 +283,21 @@ export const SpatialRack = React.memo(function SpatialRack() {
 
   const runDemo = (kind: DemoMotionKind) => {
     if (!holder) return;
+    setMotionUndo(null);
     if (kind === 'off') { commitDemo(normalizeDemoMotion(null)); return; }
     setPlayRecorded(false);
     commitDemo(startDemo(kind, activeChannel, serverNowMs(), {
       periodSec: demoPeriod, soloSpeakerId: kind === 'solo' ? (soloSpeaker || satellites[0]?.id || null) : null,
     }));
+  };
+
+  /** Geprüften Textbefehl übernehmen; vorher bewegt sich nichts. */
+  const applyMotionText = () => {
+    if (!holder || !motionPreview?.ok) return;
+    setPlayRecorded(false);
+    setMotionUndo(demo);
+    commitDemo(startDemo(motionPreview.kind, activeChannel, serverNowMs(), motionPreview.options));
+    setMotionPreview(null);
   };
 
   const toggleRecording = () => {
@@ -464,6 +479,20 @@ export const SpatialRack = React.memo(function SpatialRack() {
                   label="Periode" title="Sekunden je Umlauf" disabled={!holder}
                   onChange={(v) => setDemoPeriod(Math.round(v))} />
               </div>
+              <form className="am-row am-c" style={{ gap: 6, marginTop: 10, flexWrap: 'wrap' }}
+                onSubmit={(e) => { e.preventDefault(); setMotionPreview(motionCommandFromText(motionText)); }}>
+                <input className="am-sel" type="text" maxLength={500} aria-label="Bewegung beschreiben" value={motionText}
+                  placeholder="z. B. Kreis linksherum 6 Sekunden endlos" disabled={!holder} style={{ flex: 1, minWidth: 220 }}
+                  onChange={(e) => { setMotionText(e.target.value); setMotionPreview(null); }} />
+                <button type="submit" className="am-tg" disabled={!holder || !motionText.trim()}>VORSCHAU</button>
+                <button type="button" className="am-tg" disabled={!holder || recording || !objOn || !motionPreview?.ok}
+                  onClick={applyMotionText}>ÜBERNEHMEN</button>
+                <button type="button" className="am-tg" disabled={!holder || recording || !motionUndo}
+                  onClick={() => { if (motionUndo) commitDemo(motionUndo); setMotionUndo(null); }}>RÜCKGÄNGIG</button>
+              </form>
+              {motionPreview && <p role="status" className="am-hint" data-testid="motion-preview">
+                {motionPreview.ok ? `Vorschau: ${motionPreview.summary}` : motionPreview.reason}
+              </p>}
               <p className="am-hint">Solo: Quelle exakt auf dem gewählten Satelliten (nur Satelliten im Raum, keine Subs). Bewegungen sind periodisch ohne Sprung am Schleifenende; Bahn bleibt innerhalb des Raums.</p>
             </div>
           )}
@@ -472,6 +501,12 @@ export const SpatialRack = React.memo(function SpatialRack() {
 
       <AmCard title="Ansicht" style={{ width: 160 }}>
         <div style={{ position: 'relative', width: 140, height: 140 * Math.min(3, Math.max(1 / 3, room.depthM / room.widthM)), maxHeight: 280, background: 'var(--pn2)', border: '1px solid var(--ln2)', borderRadius: 'var(--r)' }}>
+          {motionPreview?.ok && (
+            <svg viewBox="-1 -1 2 2" preserveAspectRatio="none" aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }}>
+              <polyline fill="none" stroke={color} strokeWidth={1.5} strokeDasharray="4 3" vectorEffect="non-scaling-stroke"
+                points={motionCommandPath(motionPreview, room).map((p) => `${(p.x / (room.widthM / 2)).toFixed(3)},${(-p.y / (room.depthM / 2)).toFixed(3)}`).join(' ')} />
+            </svg>
+          )}
           {CHANNELS.map((c) => {
             if (!state.enabled[c.id]) return null;
             const live = livePositions[c.id];

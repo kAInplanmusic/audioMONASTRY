@@ -22,19 +22,20 @@ export const DEMO_MAX_RADIUS = 0.95;
 
 export type DemoMotionKind =
   | 'off' | 'front' | 'rear' | 'left' | 'right'
-  | 'front-back' | 'circle' | 'diagonal' | 'square' | 'figure-eight' | 'solo';
+  | 'front-back' | 'left-right' | 'circle' | 'diagonal' | 'square' | 'figure-eight' | 'solo';
 
 export const DEMO_MOTION_OPTIONS: readonly { kind: DemoMotionKind; label: string }[] = [
   { kind: 'front', label: 'FRONT' }, { kind: 'rear', label: 'REAR' },
   { kind: 'left', label: 'LEFT' }, { kind: 'right', label: 'RIGHT' },
-  { kind: 'front-back', label: 'VORN ↔ HINTEN' }, { kind: 'circle', label: 'KREIS' },
+  { kind: 'front-back', label: 'VORN ↔ HINTEN' }, { kind: 'left-right', label: 'LINKS ↔ RECHTS' },
+  { kind: 'circle', label: 'KREIS' },
   { kind: 'diagonal', label: 'DIAGONALE' }, { kind: 'square', label: 'QUADRAT' },
   { kind: 'figure-eight', label: 'ACHT' }, { kind: 'solo', label: 'SOLO' },
   { kind: 'off', label: 'ALLES AUS' },
 ];
 
 const KINDS = new Set<DemoMotionKind>(DEMO_MOTION_OPTIONS.map((o) => o.kind));
-const MOVING = new Set<DemoMotionKind>(['front-back', 'circle', 'diagonal', 'square', 'figure-eight']);
+const MOVING = new Set<DemoMotionKind>(['front-back', 'left-right', 'circle', 'diagonal', 'square', 'figure-eight']);
 const STATIC = new Set<DemoMotionKind>(['front', 'rear', 'left', 'right']);
 
 export interface DemoMotionState {
@@ -49,6 +50,10 @@ export interface DemoMotionState {
   startedAtMs: number;
   /** Nur bei `solo`: Satelliten-ID aus dem korrigierten Raumplan. */
   soloSpeakerId: string | null;
+  /** Gegenrichtung: Linien starten am anderen Ende, Umläufe drehen linksherum. */
+  mirror?: true;
+  /** Einmaliger Ablauf: hält bei dieser Phase an (0,5 = Hinweg einer Linie, 1 = ein Umlauf). */
+  endPhase?: 0.5 | 1;
 }
 
 const DEMO_OFF: DemoMotionState = Object.freeze({
@@ -73,6 +78,8 @@ export function normalizeDemoMotion(raw: unknown): DemoMotionState {
     radius: finite(v.radius) ? clamp(v.radius, DEMO_MIN_RADIUS, DEMO_MAX_RADIUS) : DEMO_OFF.radius,
     startedAtMs: finite(v.startedAtMs) && v.startedAtMs >= 0 ? v.startedAtMs : 0,
     soloSpeakerId: kind === 'solo' ? solo : null,
+    ...(MOVING.has(kind) && v.mirror === true ? { mirror: true as const } : {}),
+    ...(MOVING.has(kind) && (v.endPhase === 0.5 || v.endPhase === 1) ? { endPhase: v.endPhase } : {}),
   };
 }
 
@@ -98,8 +105,15 @@ export function soloTarget(state: DemoMotionState, room: DemoRoom,
 /** Phase in [0,1) aus Sekunden seit Start; negative Zeit zählt als 0. */
 function demoPhase(state: DemoMotionState, seconds: number): number {
   const t = finite(seconds) && seconds > 0 ? seconds : 0;
-  const p = (t / state.periodSec) % 1;
-  return p < 0 ? 0 : p;
+  const turns = t / state.periodSec;
+  return state.endPhase !== undefined && turns >= state.endPhase ? state.endPhase : turns % 1;
+}
+
+/** Bahnpunkt des Zustands zur Phase, mit Gegenrichtung. */
+function statePosition(state: DemoMotionState, room: DemoRoom, p: number, out: { x: number; y: number }): boolean {
+  if (!demoPositionAtPhase(state.kind, room, state.radius, p, out)) return false;
+  if (state.mirror) { if (state.kind === 'front-back') out.y = -out.y; else out.x = -out.x; }
+  return true;
 }
 
 const TAU = Math.PI * 2;
@@ -118,6 +132,7 @@ export function demoPositionAtPhase(kind: DemoMotionKind, room: DemoRoom, radius
     case 'right': out.x = rx; out.y = 0; return true;
     // Vorn ↔ hinten im Wechsel: Kosinus, stetig in Lage und Geschwindigkeit.
     case 'front-back': out.x = 0; out.y = ry * Math.cos(TAU * p); return true;
+    case 'left-right': out.x = -rx * Math.cos(TAU * p); out.y = 0; return true;
     case 'circle': out.x = rx * Math.sin(TAU * p); out.y = ry * Math.cos(TAU * p); return true;
     // Diagonale vorn-links ↔ hinten-rechts und zurück (geschlossen).
     case 'diagonal': { const s = Math.cos(TAU * p); out.x = -rx * s; out.y = ry * s; return true; }
@@ -145,7 +160,7 @@ export function demoPositionAt(state: DemoMotionState, room: DemoRoom, seconds: 
   if (state.kind === 'off') return null;
   if (state.kind === 'solo') return soloTarget(state, room, speakers);
   const out = { x: 0, y: 0 };
-  return demoPositionAtPhase(state.kind, room, state.radius, demoPhase(state, seconds), out) ? out : null;
+  return statePosition(state, room, demoPhase(state, seconds), out) ? out : null;
 }
 
 /**
@@ -160,8 +175,7 @@ export function fillDemoMotionBlock(state: DemoMotionState, room: DemoRoom, star
   const tmp = scratch;
   const t0 = finite(startSec) && startSec > 0 ? startSec : 0;
   for (let i = 0; i < frames; i++) {
-    const p = ((t0 + i / sampleRate) / state.periodSec) % 1;
-    demoPositionAtPhase(state.kind, room, state.radius, p, tmp);
+    statePosition(state, room, demoPhase(state, t0 + i / sampleRate), tmp);
     outX[i] = tmp.x; outY[i] = tmp.y;
   }
   return true;
@@ -170,10 +184,10 @@ const scratch = { x: 0, y: 0 };
 
 /** Neue Demo starten (nur Halter ruft das; Store prüft zusätzlich). */
 export function startDemo(kind: DemoMotionKind, sourceId: string, nowServerMs: number,
-  opts: { periodSec?: number; radius?: number; soloSpeakerId?: string | null } = {}): DemoMotionState {
+  opts: Partial<Pick<DemoMotionState, 'periodSec' | 'radius' | 'soloSpeakerId' | 'mirror' | 'endPhase'>> = {}): DemoMotionState {
   return normalizeDemoMotion({
     version: DEMO_MOTION_VERSION, kind, sourceId, startedAtMs: nowServerMs,
     periodSec: opts.periodSec ?? DEMO_OFF.periodSec, radius: opts.radius ?? DEMO_OFF.radius,
-    soloSpeakerId: opts.soloSpeakerId ?? null,
+    soloSpeakerId: opts.soloSpeakerId ?? null, mirror: opts.mirror, endPhase: opts.endPhase,
   });
 }

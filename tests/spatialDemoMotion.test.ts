@@ -5,13 +5,13 @@ import {
 } from '../src/core/spatial/v2/demoMotion';
 import { normalizeRoomSetup, planRoomLayout } from '../src/core/spatial/v2/roomSetup';
 
-const MOVING: DemoMotionKind[] = ['front-back', 'circle', 'diagonal', 'square', 'figure-eight'];
+const MOVING: DemoMotionKind[] = ['front-back', 'left-right', 'circle', 'diagonal', 'square', 'figure-eight'];
 const ROOMS = [{ widthM: 4, depthM: 12 }, { widthM: 12, depthM: 4 }, { widthM: 8, depthM: 8 }];
 
 describe('spatialMONK Demo-Steuerung (reines Bewegungsmodul)', () => {
   it('bietet alle geforderten Knöpfe', () => {
     expect(DEMO_MOTION_OPTIONS.map((o) => o.kind).sort()).toEqual([
-      'circle', 'diagonal', 'figure-eight', 'front', 'front-back', 'left', 'off', 'rear', 'right', 'solo', 'square',
+      'circle', 'diagonal', 'figure-eight', 'front', 'front-back', 'left', 'left-right', 'off', 'rear', 'right', 'solo', 'square',
     ]);
   });
 

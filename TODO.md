@@ -153,14 +153,11 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ## 5. spatialMONK (Club-Setup, virtuelle 32 Kanäle, Binaural)
 
-Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatialMONK. Bisher ist nur die Grundlage gebaut (Planer, Setup-UI, reine PCM-Messung, Adapter-Vertrag); die Tests dazu sind eingecheckt, ihr Lauf ist nicht belegt.
+Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatialMONK.
 
 ### 5.1 Meilenstein A – virtuell in der App (zuerst)
-- [ ] **[A] Raumzustand – Rest:** Quellpositionen liegen seit 2026-12-15 nur in `room.sources` (Rack leitet die normierte Sicht ab, alte `objects` migriert); `SpatialScene.tsx` entfernt (Registry nutzt `SpatialRack`). Seit 2026-12-15 liest `resolveRoomOutputRouting` (`outputAdapter.ts`) `deviceMap` (leer = Identität; sonst nur Zuordnung, nicht zugeordnete/doppelte markiert). Seit 2026-12-15 wirkt er auf die interne `VirtualSpatialOutput` (kein Hardwareausgang). Offen: Text→Bewegung (`parseSpatialMotionText`) ist nicht in die Demo-Steuerung übernommen.
-- [ ] **[A] VISUALISIEREN – Rest:** Fenster zeigt seit 2026-12-15 korrigierte Positionen, IDs, L/R-Anker, Subs, Hörer, Quellbewegung, echtes Seitenverhältnis (4×12/12×4), Warnungen und ungültiges Routing; bleibt bei Parameteränderungen offen. Offen: Fensterposition nur im Speicher (nicht in der Session). Meter folgen seit 2026-12-15 dem Session-Raum (`roomMonitorPlan`).
 - [ ] **[A] Echte Messung – Rest:** Seit 2026-12-15 misst `postRouterMeter.ts` das echte Post-Routing-PCM je Satellit im Monitor-Worklet (RMS/Peak, LED, Clip, getrennt, Underrun, Verzug) über einen vorbelegten Ring mit 25-Hz-Lesen; Anzeige im Visualizer. Seit 2026-12-15: Auto-Monitor, Bus, Meter und Visualisierung nutzen einen Plan aus dem Session-Raum; Mute/Solo je Satellit aus `room.muted`/`room.soloId` → Bus-Rampe (10 ms) und Meter-Status. Offen: Messpunkt liegt vor physischer Kalibrierung/Gerät; Wechsel der Satellitenzahl baut Monitor/Transport neu auf (kurze Lücke), nur gleiche Zahl wird per Nachricht getauscht; Mute/Solo wirken auf Bus und virtuellen Ausgang, noch kein Geräteausgang.
 - [ ] **[A] VirtualSpatialOutput – Rest:** Seit 2026-12-15 liefert die interne `VirtualSpatialOutput` (`virtualSpatialOutput.ts`, im Monitor-Worklet hinter dem Bus) volle 12/16/24/32-Frames plus Subs des Raumplans (Sub = 120-Hz-Tiefpass des Satellitenmittels, unkalibriert), mit Mute/Solo-Gate (10-ms-Rampe) und `deviceMap`-Routing; `postRouterMeter` misst diese Frames; Abgriff über vorbelegten SAB-Ring (64 Blöcke, Abholung 50 Hz), ohne SAB per Nachricht; UI: „virtuell, kein Hardwareausgang“. Offen: noch kein Verbraucher außer Tests (kein PipeWire/Gerät, kein Offline-Export, Visualisierung liest weiter den Meter); Gerätekanäle = Satellitenzahl, `deviceMap` > Satellitenzahl gilt als ungültig; Sub-Kanäle nicht per `deviceMap` zuordenbar; Satellitenzahl-Wechsel baut Monitor samt Ausgang neu auf (kurze Lücke); Xonar-U7-Parallelbetrieb ungeprüft.
-- [ ] **[A] Panning-Qualität – Rest:** Simulation Equal-Power vs. 2D-VBAP vs. DBAP seit 2026-12-16 (`panQuality.ts`, Tabelle und Empfehlung in `SSOT.md` spatialMONK „Panning-Qualität“; Default bleibt Equal-Power, VBAP wählbar). Offen: Bericht je Lautsprecher (ID, X/Y, Azimut, Abstand, Kanal, größte Winkellücke, theoretische Verzögerung) als Export/Anzeige (Messung im Raum: Abschnitt 9b).
 - [ ] **[A] Lebenszyklus:** Virtueller Ausgang: idempotentes Start/Stop, Neuaufbau bei Satellitenzahl-Wechsel und Aufräumen mit dem Monitor (`dispose`) seit 2026-12-15, 100 Zyklen im Worklet-Test ohne Wachstum. Offen: Prozessende, Neuladen, Absturz, Wiederverbindung, andere Sessions, Xonar U7 gleichzeitig aktiv, Standardausgabe unverändert.
 - [ ] **[A] P1:** Messverlauf je Kanal, Diagnose-Export, deterministische Testspuren; Barrierefreiheit (Labels, Tastatur, reduzierte Bewegung, kleine Bildschirme), Aufräumen beim Schließen; vier frei belegbare Effekt-Buttons mit Prompt-Interpretation; vier Nutzer gleichzeitig am selben Layout (Lock, Konflikte, Szenenversion).
 - [ ] **[A] Geprüfter Gate-Lauf:** typecheck, Vitest, lint, Build, E2E in sauberer Umgebung; Stereo-/Mono-Parität und spatialBus-Lebenszyklus nach Resets; Hot Path aller Kanäle im echten V2OutputGraph.
@@ -195,7 +192,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 - [ ] **[A] SP-P2-02** DBAP + 2D-HOA für Beds; Lokalisation/Energie gemessen.
 - [ ] **[A] SP-P2-04** 4×4-m-Raumprofil und Lautsprecher-Messassistent; reproduzierbares 16-LS-Profil.
 - [ ] **[A] SP-P3-01** ADM-BWF/ADM-OSC, Audio-over-IP-Bridge.
-- [ ] **[A] SP-P3-02** Text → Bahn als validierte Befehle (Vorschau, Undo, Rechteprüfung).
 
 ## 6. Betrieb und Deploy (Hetzner + Vast)
 

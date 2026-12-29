@@ -31,6 +31,7 @@ const PERSONAL_KEYS: readonly string[] = [
   'audiomonastry_metronome', // Metronom an/aus + Lautstärke
   'audiomonastry_binaural_volume', // Lautstärke „Kopfhörer 3D“
   'audiomonastry_view', // eingeklappte Plugins
+  'audiomonastry_spatial_window', // Lage des Fensters „spatialMONK · LIVE“
 ];
 /** Der einzige Eintrag, den die App im Browser anlegt: { v, users: { name: { key: value } } }. */
 const PERSONAL_STORE = 'audiomonastry_personal';
