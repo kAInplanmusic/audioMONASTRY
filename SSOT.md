@@ -296,6 +296,18 @@ Keine Provisionierung. Belege `R4-P3-*`. Historische vollständige Matrix: `475f
 
 **vis nur auf ganzen Rechnern (2026-12-28):** Zwei Hosts mit 1 von 8 Karten (102319, 147131) hatten kein NVENC, die ganzen Rechner 17898 und 142718 schon. `scripts/vast-fleet-plan.py` verlangt für vis `gpu_frac = 1`.
 
+**Auslastung und Kosten je Auftrag (Generalprobe 2026-12-28, Lauf 52388410428):** Kosten = Laufzeit × Mietpreis, ohne Leerlauf und Kaltstart. vis lieferte keine Messwerte.
+
+| Rolle | Karte | €/h | VRAM-Spitze | GPU Ø / Spitze | teuerster Auftrag |
+|---|---|---|---|---|---|
+| audio-brain | RTX 3090 | 0,31 | 9,5 GB | 29 / 100 % | App-Executor 0,41 ct |
+| studio | A100 SXM4 | 1,42 | 19,4 GB | 32 / 100 % | Stems trennen 0,48 ct |
+| brain | RTX 6000 Ada | 0,70 | 38,0 GB | 43 / 100 % | Text erzeugen 0,24 ct |
+| ears | A40 | 0,65 | 22,5 GB | 21 / 85 % | MOSS-Music 0,07 ct |
+| voice | A40 | 0,67 | 35,0 GB | 43 / 98 % | Sprache 0,29 ct |
+| music | A100 PCIe | 0,45 | 20,4 GB | 18 / 63 % | Planer 0,17 ct |
+| song | RTX PRO 4500 | 0,45 | 8,9 GB | 53 / 99 % | Song 0,44 ct |
+
 ### Sieben native Zielimages und historische Herkunft
 
 **Diese Zielidentitäten sind geplant, nicht gebaut oder als pullbar attestiert.** Native Output-Digests sind unbekannt. Tagform: `ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast:<role>-f551f689d55a0564052928be41b971f5d5a2f575`, bestehende Recipe `services/audiomonastry-ai-runtime/Dockerfile.vast`. Die folgenden historischen Digests sind ausschließlich Herkunft/aktuelle Buildinputs, **keine startfreigegebenen nativen Images**. Opake Inhalte wurden nicht inspiziert; besonders I7 ist nicht aufgrund seines Namens als generatorfrei oder als laufender Renderer bewiesen. M2 bleibt offen. Unzulässige alte Inhalte verlangen sauberen nativen Neubau, keine Wiederherstellung von FLUX/Wan.
