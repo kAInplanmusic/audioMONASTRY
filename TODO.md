@@ -74,9 +74,6 @@ Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am
 **Paket I – Metronom, Taktart, Tempo-Map**
 - [ ] **[A] I3 Pattern-Länge aus der Taktart – erst nach v1.0.0 (Betreiber 2026-12-28):** 12/14/16/20/24 Steps statt nur 16/32; eigenes Paket über Engine, Worklet, gemeinsame Uhr, Session-Format, Capture und vier Oberflächen (15 Dateien prüfen heute ausdrücklich 16/32; Risiko mittel bis hoch). Bis dahin fallen bei 5/4 die Steps 17–20 je Takt weg, das wird sichtbar gemeldet.
 
-**Paket K – Stabilität und Plattform**
-- [ ] **[A] K2 Rest Browser-Matrix:** ersten Nightly-Lauf von `browser-matrix` (Firefox/WebKit, nicht blockierend) auswerten, danach über „blockierend“ entscheiden.
-
 ## 3. Backend-Main: der Weg eines Samples zur PA (Analyse 2026-11-19, R9-Reihenfolge Qualität > Funktion > Stabilität > Latenz)
 
 ### 3.1 Qualität
@@ -100,8 +97,6 @@ Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am
 
 ### 3.5 Architektur
 - [ ] **[A] masterMONK/dspMONK: Regler ohne Wirkung.** Input, Low Cut, Tilt, Attack, Release (masterMONK) sowie Kompressor und Limiter (dspMONK) werden nur gespeichert und sind so beschriftet; Ceiling und Stärke gelten nur im Export; die Klangfarben der Mastering-Presets wirken nirgends. Betreiberentscheidung: anschließen oder entfernen.
-
-- [ ] **[A] Alte Prüfstände R12–R14 angleichen oder löschen:** Die Skripte `scripts/audit/backendMain*AppProof.ts` laufen, ihre Prüfungen für Pult und EQ erwarten aber noch Low/Mid/High und das alte Pult-Format und sind deshalb rot (Lauf 2026-12-29). Die heutigen Wege prüfen `tests/backendMainProcessors.test.ts` und `tests/e2e/decks.spec.ts`.
 
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
@@ -190,7 +185,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 - [ ] **[B] Supabase-Werte im Browser-Bundle** (`cloudConfig`): Die App braucht sie nicht mehr, Preflight und Build-Args verlangen sie noch. Entfernen? (Vorschlag: ja)
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[A] E2E-Ausbau, Rest:** ersten Nightly-Lauf von `collab-smoke` prüfen (läuft nur auf `main`); Paketverlust (netem), Audio-Messung per `OfflineAudioContext`, WebKit/Firefox mit Fake-Media, Unterbrechungen auf echten Geräten.
+- [ ] **[A] E2E-Ausbau, Rest:** Paketverlust (netem), Audio-Messung per `OfflineAudioContext`, WebKit/Firefox mit Fake-Media, Unterbrechungen auf echten Geräten.
 
 ## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)
 

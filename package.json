@@ -8,7 +8,7 @@
     "node": ">=22.0.0 <23"
   },
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node build-worklets.mjs && tsx server.ts",
     "build": "node build-worklets.mjs && vite build && node build-worklets.mjs && node scripts/build-public-assets.mjs && esbuild server/backendMainWorker.ts --bundle --platform=node --format=cjs --packages=external --outfile=dist/backendMainWorker.cjs && esbuild server.ts --bundle --platform=node --format=cjs --packages=external --sourcemap --outfile=dist/server.cjs",
     "start": "node dist/server.cjs",
     "clean": "rm -rf dist server.js",

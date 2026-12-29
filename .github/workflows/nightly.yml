@@ -97,11 +97,9 @@ jobs:
             });
 
   # TODO K2: Firefox und WebKit laden die App und zeigen die passenden Hinweise.
-  # Bewusst nicht blockierend, bis die ersten Läufe ausgewertet sind.
   browser-matrix:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     permissions:
       contents: read
     steps:

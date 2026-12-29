@@ -59,6 +59,12 @@ const cpuSamples: unknown[] = []; let cpuTimer: ReturnType<typeof setInterval> |
 Object.assign(report, { diagnostics: { cpuProfiles: process.env.R14_CPU_PROFILE === '1', foldPanels: process.env.R14_FOLD_PANELS === '1', encoding: process.env.R14_ENCODING ?? 'auto', note: 'Timing instrumentation observes the actual browser pipeline. Folded-panel runs do not prove performance with all panels open.' } });
 const browser = await chromium.launch({ headless: true, args: ['--no-sandbox', '--autoplay-policy=no-user-gesture-required', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp'] });
 const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+/** Alle erwarteten Werte stehen im Server-Stand; weitere Felder (Pult, EQ-Form) sind erlaubt. */
+function applied(actual: any, expected: any): boolean {
+  return expected && typeof expected === 'object'
+    ? Boolean(actual) && Object.entries(expected).every(([key, value]) => applied(actual[key], value))
+    : actual === expected;
+}
 async function waitFor(predicate: () => Promise<boolean>, timeout = 30000) {
   const until = Date.now() + timeout;
   while (Date.now() < until) { if (server.exitCode !== null) throw new Error(`Server exited ${server.exitCode}`); if (await predicate()) return; await wait(200); }
@@ -225,9 +231,11 @@ try {
     await page.locator(`#rack-${id}`).getByRole('button', { name: new RegExp(`^${id}MONK An$`, 'i') }).click();
     await page.locator(`#rack-${id}[data-plugin-mode="ON"][data-plugin-owner="me"]`).waitFor({ timeout: 15000 });
   }
+  const eqGains = [18, 18, 18, 0, -12, -12, 0, 0, 12, 12, 12, 0];
   const configs: Record<string, object> = {
-    mixer: { sources: Object.fromEntries(plugins.flat().map(id => [id, { gain: 0.4, pan: 0, sendEffect: 1, sendSpatial: 1 }])) },
-    eq: { low: 18, mid: -12, high: 12 }, dsp: { cutoff: 250, resonance: 0.8, depth: 1, drive: 0.8, oversampling: 1 },
+    // Sends schreibt der Prüfstand; den Pegel gibt das offene Pult vor (Fader 0,75).
+    mixer: { sources: Object.fromEntries(plugins.flat().map(id => [id, { gain: 0.75, sendEffect: 1, sendSpatial: 1 }])) },
+    eq: { gains: eqGains }, dsp: { cutoff: 250, resonance: 0.8, depth: 1, drive: 0.8, oversampling: 1 },
     effect: { wet: 1, feedback: 0.6, rate: 1, depth: 0.8 }, spatial: { pan: 0.8, width: 0.3 }, master: { gain: 0.4 },
   };
   await wait(1000); // Let newly mounted panels load their authoritative settings.
@@ -241,7 +249,8 @@ try {
       await pages[processorOwners[id]].evaluate(async ({ id, parameters }) => {
         const path = '/src/utils/pluginSettings.ts';
         const { writePluginSettings, flushPluginSettings } = await import(path);
-        writePluginSettings(id, parameters, { section: 'backendMain' });
+        if (id === 'eq') writePluginSettings(id, { ...parameters, power: true });
+        else writePluginSettings(id, parameters, { section: 'backendMain' });
         flushPluginSettings(id);
       }, { id, parameters });
     }
@@ -269,7 +278,7 @@ try {
   for (const id of Object.keys(configs)) {
     const evidence = phaseEvents.filter(event => {
       const stage = event.report?.stages?.[id];
-      return event.wall >= configuredAt && JSON.stringify(event.snapshot?.[id]?.parameters) === JSON.stringify(configs[id]) && event.snapshot?.[id]?.active && stage?.active && stage.inputEnergy > 0 && Math.abs(stage.outputEnergy - stage.inputEnergy) > 1e-12;
+      return event.wall >= configuredAt && applied(event.snapshot?.[id]?.parameters, id === 'eq' ? { main: { bands: eqGains } } : configs[id]) && event.snapshot?.[id]?.active && stage?.active && stage.inputEnergy > 0 && Math.abs(stage.outputEnergy - stage.inputEnergy) > 1e-12;
     });
     report.assertions.push({ test: `processor-${id}-changes-audio`, passed: evidence.length > 0, evidence: evidence.slice(0, 3) });
   }

@@ -9,6 +9,7 @@ import {
   pluginAudioChannels, pluginMonitorSoloTrack, pluginSoloCueTracks,
 } from '../src/core/audio/pluginChannelMap';
 import { emptyAudioGraphState } from '../src/utils/audioGraphSerialization';
+import { OUTPUT_LAYOUTS } from '../src/core/spatial/layouts';
 import { ALL_TRACKS } from '../src/types';
 import type { IProcessingContext } from '../src/core/audio/types';
 import { v2MasteringLookaheadSamples } from '../src/core/audio/live/v2Pdc';
@@ -284,6 +285,33 @@ describe('Phase 4 · V2OutputGraph – Spatial-Bus/2.1-Mehrkanal in V2', () => {
     expect(blockRms([rendered[0]])).toBeGreaterThan(0.01);
     for (let ch = 1; ch < 4; ch++) {
       expect(blockRms([rendered[ch]])).toBeLessThan(1e-6);
+    }
+  });
+
+  it('alle Layouts: Mono = gleiches Stereo, jeder Kanal klingt, feste Puffer auch nach Wechseln', () => {
+    const mono = tone(440), left = tone(440), right = tone(880);
+    const layouts = [...new Set(['stereo', '2.1', ...OUTPUT_LAYOUTS.map((l) => l.id)])];
+    const out = new V2OutputGraph(48000);
+    const first = new Map<string, Float32Array[]>();
+    for (const round of [0, 1]) for (const id of layouts) {
+      out.setLayout(id);
+      out.setInput([mono]);
+      const a = out.render(CTX)!;
+      const channels = [...a], copy = a.map((c) => c.slice());
+      expect(a, id).toHaveLength(v2OutputChannelCount(id));
+      expect(a.every((c) => c.every(Number.isFinite)), id).toBe(true);
+      // Kein Rest vom vorigen Layout: der erste Block ist in jeder Runde derselbe.
+      if (round === 0) first.set(id, copy); else expect(copy, id).toEqual(first.get(id));
+      const twin = new V2OutputGraph(48000);
+      twin.setLayout(id);
+      twin.setInputStereo(mono, mono.slice());
+      expect(twin.render(CTX), id).toEqual(copy);
+      out.setInputStereo(left, right);
+      for (let block = 0; block < 4; block++) {
+        const next = out.render(CTX)!;
+        channels.forEach((c, i) => expect(next[i], `${id} Kanal ${i}`).toBe(c));
+      }
+      channels.forEach((c, i) => expect(blockRms([c]), `${id} Kanal ${i}`).toBeGreaterThan(1e-4));
     }
   });
 });
