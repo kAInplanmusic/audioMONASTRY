@@ -112,17 +112,19 @@ You are tasked with maintaining, improving, or developing the following plugin e
 
 ### #7 Equalizer (EQ)
 * *Status:* Finished. Maintain API stability and visual integration.
-* **Bandzahl (Betreiber 2026-12-02):** appweit genau 12 Bänder. Einzige Quelle: `shared/eqBands.ts` (Frequenz, Güte, Typ). Oberfläche, Worklet, Engine, Adapter und Backend-/PA-EQ lesen von dort; keine eigenen Bandlisten.
-* **Monitor (Betreiber 2026-12-02):** der lokale Monitor hat keinen eigenen EQ. Cue-Anteil ohne EQ; der Main-Anteil im Monitor bekommt den Haupt-EQ mit denselben 12 Bändern wie die PA. Eine Low/Mid/High-Projektion gibt es nicht mehr (2026-12-14 entfernt); alle Aufrufer nutzen die 12 Bänder (`master-eq-bands`, `sanitizeEqBandGains`), auch der Offline-Bounce (`EqPluginAdapter`).
-* **Ausnahme DJ-Kanal-EQ (Betreiber 2026-12-15):** jeder mixerMONK-Pultkanal hat einen eigenen Hi/Mid/Low-EQ wie ein DJ-Mischpult. Er sitzt im Kanalzug vor der Summe, also vor eqMONK, und wirkt immer (Monitor und Backend-Main gleich, eine gemeinsame Rechnung in `src/core/mixer/deskChannel.ts`). eqMONK mit seinen 12 Bändern arbeitet darüber auf der Summe. Kein weiterer eigener EQ.
-* **Presets (Betreiber 2026-12-15):** EQ-/Mastering-Presets nutzen ausschließlich die 12 Frequenzen aus `shared/eqBands.ts`; keine eigenen Preset-Frequenzen.
+* **eqMONK (Betreiber 2026-12-29):** genau 10 Bänder, wirkt direkt auf das Hauptaudio; das ist die einzige Funktion des Plugins. **masterMONK** hat einen eigenen 15-Band-EQ und Vorrang: ist er aktiv, ist eqMONK umgangen (Main, Monitor und Export gleich). Einzige Bandquelle für beide Sätze: `shared/eqBands.ts`; keine eigenen Bandlisten. (Ersetzt die 12-Band-Regel vom 2026-12-02.)
+* **Monitor (Betreiber 2026-12-02):** der lokale Monitor hat keinen eigenen EQ. Cue-Anteil ohne EQ; der Main-Anteil im Monitor durchläuft dieselbe Kette wie die PA (eqMONK oder masterMONK-EQ, dspMONK, masterMONK). Keine Low/Mid/High-Projektion; alle Aufrufer nutzen den Bandsatz (`master-eq-bands`, `sanitizeEqBandGains`), auch der Offline-Bounce (`EqPluginAdapter`).
+* **Ausnahme DJ-Kanal-EQ (Betreiber 2026-12-15):** jeder mixerMONK-Pultkanal hat einen eigenen Hi/Mid/Low-EQ wie ein DJ-Mischpult. Er sitzt im Kanalzug vor der Summe, also vor eqMONK, und wirkt immer (Monitor und Backend-Main gleich, eine gemeinsame Rechnung in `src/core/mixer/deskChannel.ts`). eqMONK bzw. masterMONK arbeiten danach auf der Summe.
+* **Presets (Betreiber 2026-12-15):** EQ- und Mastering-Presets nutzen ausschließlich die Frequenzen aus `shared/eqBands.ts` (Mastering-Presets den 15-Band-Satz); keine eigenen Preset-Frequenzen.
 
-* **Ausnahme masterMONK Eingang & Klang (Betreiber 2026-12-29 „anschließen“):** Low Cut und Tilt (dazu Input, Attack, Release) des Racks wirken als eine gemeinsame Stufe (`src/core/dsp/masterTone.ts`) hinter eqMONK in Main, Monitor und Export; neutral = bitgleich. Das ist kein weiterer Band-EQ; die Klangbänder der Mastering-Presets bleiben ohne Wirkung.
+* **Ausnahme masterMONK Eingang & Klang (Betreiber 2026-12-29 „anschließen“):** Low Cut und Tilt (dazu Input, Attack, Release) des Racks wirken als eine gemeinsame Stufe (`src/core/dsp/masterTone.ts`) hinter eqMONK in Main, Monitor und Export; neutral = bitgleich. Das ist kein weiterer Band-EQ; die Klangbänder der Mastering-Presets stellen den 15-Band-EQ.
 
 ### #8 Mastering Tool
 * *Status:* Finished. Maintain absolute priority on low-latency audio delivery to this node.
 * **Maßgebliche Kette (Betreiber 2026-12-15):** das Mastering des Backend-Main ist die Wahrheit für Main/PA. Der Browser-Monitor bildet diese Kette nach und weicht nicht davon ab.
 * **Master-Limiter (Betreiber 2026-12-15):** standardmäßig an, Ceiling −1,0 dBFS (True-Peak), in Backend-Main und Monitor gleich; nur ein ausdrücklich gespeichertes „aus“ in masterMONK schaltet ihn ab.
+
+* **Kette masterMONK (Betreiber 2026-12-29):** 15-Band-EQ (Minimum Phase) → Sättigung/Exciter → Multiband-Kompressor → Bus-Kompressor → Stereobild → Limiter, dazu LUFS-, True-Peak- und Spektrumanzeige. Eine Rechnung für Main, Monitor und Export (`src/core/dsp/masterSuite.ts`), latenzfrei, neutral = bitgleich.
 
 ### #9 MIDI Controller Profiles
 * **Spec:** Visual and functional profiles for the industry's most common MIDI controllers.
@@ -151,7 +153,9 @@ You are tasked with maintaining, improving, or developing the following plugin e
 * **Spec:** Bit-perfect capture & export des finalen Mixes.
 
 ### #15 DSP Engine
-* **Spec:** Worklet-Automation (Cutoff/Resonance/ModIndex/Gain/LFO) + Stimmen-Monitoring.
+* **Spec (Betreiber 2026-12-29):** All-in-One-Mastering in einem Fenster (freie Filter samt Notch und Linkwitz-Transformation, dieselben Stufen wie masterMONK, Limiter; `suite`) und Lautsprecher-Ausgang für das PA-Gerät (`output`): Weichen (Linkwitz-Riley/Butterworth, IIR oder linearphasig), Matrix bis 8 Kanäle, PEQ, Laufzeit, Polarität, FIR-Raumkorrektur, Loudness, Limiter je Kanal, Umrechnung auf die Geräterate.
+* **Ausnahme zu „OFF = Bypass“:** der Lautsprecher-Ausgang hat einen eigenen Schalter und bleibt auch bei dspMONK „Aus“ aktiv. Sonst bekämen Hochtöner an Aktivboxen plötzlich vollen Bereich. Fehlt ihm etwas (FIR-Datei, Worklet), bleibt er still, nie ungefiltert.
+* **Bestand:** Filter, Saturator, Kompressor und Limiter je Quelle (`backendMain`) unter „Quellen“.
 
 ### #16 Visualizer
 * **Spec:** OffscreenCanvas-Waveform-Visualizer im Web Worker.

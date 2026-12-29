@@ -11,7 +11,7 @@ Direktbefehle werden im bestehenden aiMONK-Feld mit Enter abgesendet. Erkannte B
 | `Transport Start` / `Transport Stopp` | Wiedergabe über die vorhandene Transportsteuerung. |
 | `Mixer Pegel -6 dB` | Mixer-Ausgangspegel setzen. |
 
-Der eqMONK hat die 12 SSOT-Bänder aus `shared/eqBands.ts` und begrenzt Gains auf ±12 dB. `Bass` und die Schreibweise `Blitz Pass` wählen die drei tiefsten Bänder (40, 80, 150 Hz). Die Regel verstellt Gain, keine Frequenz. Bei Bypass bleibt der Zustand erhalten. Mit `Master EQ` wählt man ausdrücklich den gemeinsamen Backend-Master (ebenfalls 12 Bänder, ±24 dB); dafür ist der Master-Lock nötig. Für den lokalen Monitor gilt die EQ-Regel aus `SSOT.md` Kapitel 2.
+Der eqMONK hat die 10 SSOT-Bänder aus `shared/eqBands.ts` und begrenzt Gains auf ±12 dB. `Bass` und die Schreibweise `Blitz Pass` wählen die drei tiefsten Bänder (31,5, 63, 125 Hz). Die Regel verstellt Gain, keine Frequenz. Bei Bypass bleibt der Zustand erhalten. Mit `Master EQ` wählt man ausdrücklich den gemeinsamen Backend-Master (ebenfalls 12 Bänder, ±24 dB); dafür ist der Master-Lock nötig. Für den lokalen Monitor gilt die EQ-Regel aus `SSOT.md` Kapitel 2.
 
 ## 21 Modellidentitäten und ihre kleinsten Testfälle
 

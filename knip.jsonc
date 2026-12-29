@@ -78,6 +78,8 @@
     "src/audio/worklets/analyzerProcessor.ts",
     "src/audio/worklets/fallbackProcessor.ts",
     "src/audio/worklets/lufsProcessor.ts",
+    // Per URL geladen: src/core/transport/speakerOutput.ts (addVerifiedModule).
+    "src/audio/worklets/speakerProcessor.ts",
     "src/audio/worklets/synthProcessor.ts",
 
     // --- Gruppe C: Service-Entrypoints ohne TypeScript-Import ----------------

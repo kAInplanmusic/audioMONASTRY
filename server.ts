@@ -1,6 +1,7 @@
 import { decodeBackendAudio, AudioDecodeError } from './server/backendAudioDecode';
 import { deskTitleContributor, mainProcessorSnapshot } from './server/backendMainProcessorControl';
 import { attachBackendMainTransport } from './server/backendMainTransport';
+import { speakerOutputState } from './server/speakerOutput';
 import { attachBackendMainAccess } from './server/backendMainAccess';
 import { BACKEND_MAIN_RATES, type BackendMainRate } from './src/core/transport/backendMainProtocol';
 import express from 'express';
@@ -1448,6 +1449,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     processorSnapshot: () => mainProcessorSnapshot(sessionRuntime.session, sessionRuntime.delegations),
     // Mastergraph und masterMONK zeigen bei allen Mitgliedern dieselbe Messung des fertigen Main.
     onTelemetry: (session, value) => { hub.io.to(`session:${session}`).volatile.emit('waveform-peak', value); },
+    speakerOutput: () => speakerOutputState(sessionRuntime.session),
   });
   server.once('close', () => { backendMain.close(); mainAccess.close(); });
 

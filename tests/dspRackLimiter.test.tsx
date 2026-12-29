@@ -11,8 +11,11 @@ const { readPluginSettings, writePluginSettings, setMasteringParams } = vi.hoist
 
 vi.mock('../src/utils/pluginSettings', () => ({ readPluginSettings, writePluginSettings }));
 vi.mock('../src/utils/audioEngine', () => ({
-  audioEngine: { setDspParam: vi.fn(), setMasteringParams },
+  audioEngine: { setDspParam: vi.fn(), setMasteringParams, createVisualAnalyser: () => null, disconnectVisualAnalyser: vi.fn() },
 }));
+
+vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ state: 'PRO', lockStatus: { active: true, lockedBy: 'me' }, updateState: () => {} }) }));
+vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'me', onWaveformPeak: () => () => {}, onSessionEndpoints: () => () => {}, onSessionState: () => () => {} } }));
 
 import { DspRack } from '../src/components/am/DspRack';
 
@@ -31,6 +34,7 @@ describe('dspMONK limiter ceiling', () => {
     readPluginSettings.mockReturnValue(stored);
     render(<DspRack />);
     if (stored === null) {
+      fireEvent.click(screen.getByRole('button', { name: 'Quellen' }));
       fireEvent.click(screen.getByRole('button', { name: 'Modul Limiter' }));
       fireEvent.click(screen.getByRole('button', { name: 'Limiter ein/aus' }));
     }

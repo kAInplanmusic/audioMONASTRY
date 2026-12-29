@@ -4,7 +4,7 @@ import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShe
 /**
  * eqProcessor – parametrischer 10-Band Equalizer (AudioWorklet)
  * ------------------------------------------------------------
- * 12 unabhängige Biquad-Bänder in Serie. Unterstützte Typen (TODO 2.4 C2):
+ * 10 unabhängige Biquad-Bänder in Serie. Unterstützte Typen (TODO 2.4 C2):
  * peaking · lowshelf · highshelf · highpass · lowpass · notch · bandpass ·
  * allpass · tilt. Cuts (highpass/lowpass) mit Steilheit 12/24/36/48 dB/Okt.
  * als Kaskade aus bis zu 4 Biquads (Zustand vorab angelegt).
@@ -17,7 +17,7 @@ import { EQ_CH_RIGHT, EQ_CH_STEREO, clampEqFreq, clampEqGain, clampEqQ, clampShe
  * liegt je Band und je Kanal (TODO 2.4 A7: vorher teilten L und R einen Zustand).
  *
  * Bandzahl, Standardfrequenzen, Güte und Typ kommen aus der SSOT
- * shared/eqBands.ts (appweit 12 Bänder; bis 2026-12-02 stand hier 36).
+ * shared/eqBands.ts (eqMONK-Satz).
  */
 
 type FilterType = EqBandType;

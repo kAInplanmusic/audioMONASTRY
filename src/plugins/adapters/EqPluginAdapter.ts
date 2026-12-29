@@ -10,7 +10,7 @@ import { clampEqFreq, EQ_CH_RIGHT, EQ_CH_STEREO, eqChannelCode, eqChannelIn, eqC
 /** Parameternamen der 12 SSOT-Bänder: `gain0`…`gain11` (dB), `q0`…`q11`. */
 export const EQ_GAIN_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `gain${i}`));
 export const EQ_Q_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `q${i}`));
-/** TODO 2.4 C2: Filtertyp `type0`…`type11` (eqMath-Typ) und Steilheit `slope0`…`slope11` (12/24/36/48). */
+/** TODO 2.4 C2: Filtertyp `type0`…`type9` (eqMath-Typ) und Steilheit `slope0`…`slope9` (12/24/36/48). */
 export const EQ_TYPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `type${i}`));
 export const EQ_SLOPE_PARAMS: readonly string[] = Object.freeze(EQ_BANDS.map((_, i) => `slope${i}`));
 /** TODO 2.4 C3: Kanalmodus `channel0`…`channel11` (stereo/mid/side/left/right). */
@@ -67,7 +67,7 @@ export class EqPluginAdapter extends BasePluginAdapter {
   /**
    * Bandkette der SSOT (`shared/eqBands.ts`) mit denselben RBJ-Biquads
    * wie das eqProcessor-Worklet (`shared/eqMath.ts`, DF2T, Klemmung wie dort).
-   * Parameter: `gain0`…`gain11` (dB), `q0`…`q11`, `type0`…`type11`, `slope0`…`slope11`
+   * Parameter: `gain0`…`gain9` (dB), `q0`…`q9`, `type0`…`type9`, `slope0`…`slope9`
    * (TODO 2.4 C2), `power` (false = flach).
    * `preamp` (dB, ≤ 0) wirkt vor den Bändern.
    * Alle Gains 0 dB, Standardtypen und Vorpegel 0 dB oder `power` aus: Block bit-gleich durchgereicht.

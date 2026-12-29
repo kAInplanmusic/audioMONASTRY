@@ -22,7 +22,7 @@ function measureCpu(numSources: number, rounds = 10): { timeMs: number; cpuCores
   // Warmup - initialize
   const warmup = generateSource('0', FRAMES);
   processor.process(warmup, {
-    master: { active: true, parameters: { gain: 1, limiter: { active: true, ceilingDb: -1, truePeak: true }, bands: Array(12).fill(0) }, epoch: 1 }
+    master: { active: true, parameters: { gain: 1, limiter: { active: true, ceilingDb: -1, truePeak: true }, bands: Array(10).fill(0) }, epoch: 1 }
   });
   
   // Measure
@@ -39,7 +39,7 @@ function measureCpu(numSources: number, rounds = 10): { timeMs: number; cpuCores
       master: { active: true, parameters: { 
         gain: 1, 
         limiter: { active: true, ceilingDb: -1, truePeak: true },
-        bands: Array(12).fill(0) 
+        bands: Array(10).fill(0) 
       }, epoch: 1 }
     });
     const elapsedNs = process.hrtime.bigint() - start;

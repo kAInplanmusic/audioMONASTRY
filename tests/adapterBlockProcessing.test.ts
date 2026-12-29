@@ -162,7 +162,7 @@ describe('Adapter-Blockverarbeitung: master (Ausgangsverstaerkung)', () => {
   });
 });
 
-describe('Adapter-Blockverarbeitung: eq (12-Band-SSOT-Kette)', () => {
+describe('Adapter-Blockverarbeitung: eq (10-Band-SSOT-Kette)', () => {
   // SR = 8000: Bänder über Nyquist werden wie in shared/eqMath geklemmt.
   it('ist in Einheitsstellung transparent', () => {
     const adapter = new EqPluginAdapter();
@@ -179,14 +179,14 @@ describe('Adapter-Blockverarbeitung: eq (12-Band-SSOT-Kette)', () => {
     expect(Array.from(runBlock(new EqPluginAdapter(), { gain0: 24, power: false }, 'PRO')[0])).toEqual(Array.from(src[0]));
   });
 
-  it('senkt den Gleichanteil mit dem Low-Shelf (Band 0) bei -24 dB ab', () => {
+  it('senkt den Gleichanteil mit Band 0 als Low-Shelf bei -24 dB ab', () => {
     const dry = constant(4000);
-    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: -24 });
+    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: -24, type0: 'lowshelf' });
     // Eingeschwungen: -24 dB entspricht Faktor 0,063 -> rund 0,4 % der Energie.
     expect(settledEnergy(wet[0])).toBeLessThan(settledEnergy(dry[0]) * 0.01);
   });
 
-  it('daempft/hebt das Hochton-Shelf (Band 8) bei Nyquist', () => {
+  it('daempft/hebt mit Band 8 (geklemmt) bei Nyquist', () => {
     const dry = settledEnergy(alternating(4000)[0]);
     const cut = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { gain8: -24 })[0]);
     const boost = settledEnergy(runChannels(new EqPluginAdapter(), alternating(4000), { gain8: 24 })[0]);
@@ -205,7 +205,7 @@ describe('Adapter-Blockverarbeitung: eq (12-Band-SSOT-Kette)', () => {
   });
 
   it('klemmt den Gain auf +24 dB und bleibt endlich', () => {
-    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: 99 })[0];
+    const wet = runChannels(new EqPluginAdapter(), constant(4000), { gain0: 99, type0: 'lowshelf' })[0];
     expect(Number.isFinite(wet[3999])).toBe(true);
     // +24 dB entspricht Faktor 15,85 auf dem Gleichanteil.
     expect(wet[3999]).toBeGreaterThan(10);
@@ -213,7 +213,7 @@ describe('Adapter-Blockverarbeitung: eq (12-Band-SSOT-Kette)', () => {
   });
 
   it('arbeitet auf beiden Kanaelen', () => {
-    const out = runChannels(new EqPluginAdapter(), constant(2000, 2), { gain0: -24 });
+    const out = runChannels(new EqPluginAdapter(), constant(2000, 2), { gain0: -24, type0: 'lowshelf' });
     expect(out.length).toBe(2);
     const dryEnergy = settledEnergy(constant(2000)[0]);
     expect(settledEnergy(out[0])).toBeLessThan(dryEnergy * 0.01);

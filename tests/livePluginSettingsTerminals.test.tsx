@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({ setMasteringParams: vi.fn() }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));
 vi.mock('../src/context/SampleContext', () => ({ useSamples: () => ({ samples: [], addSample: vi.fn() }) }));
-vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user' } }));
+vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user', onWaveformPeak: () => () => {}, onSessionEndpoints: () => () => {} } }));
 vi.mock('../src/utils/pluginSettings', () => ({
   isPluginSettingsHolder: () => true,
   mergeKnown: (defaults: Record<string, unknown>, saved: unknown) => {
@@ -18,7 +18,7 @@ vi.mock('../src/utils/pluginSettings', () => ({
   readPluginSettings: () => null,
   writePluginSettings: () => {},
 }));
-vi.mock('../src/utils/audioEngine', () => ({ audioEngine: { setDspParam: vi.fn(), setMasteringParams: m.setMasteringParams } }));
+vi.mock('../src/utils/audioEngine', () => ({ audioEngine: { setDspParam: vi.fn(), setMasteringParams: m.setMasteringParams, createVisualAnalyser: () => null, disconnectVisualAnalyser: vi.fn() } }));
 vi.mock('../src/components/am/amUi', async (orig) => {
   const real = await orig<Record<string, unknown>>();
   return { ...real, AmCard: ({ children, title }: { children: ReactNode; title: string }) => <section>{title}{children}</section> };
@@ -48,6 +48,7 @@ describe('open terminals follow external plugin settings', () => {
     render(<DspRack />);
     act(() => emitPluginSettings('dsp', { backendMain: { limOn: true, limCeiling: -6 } }));
     expect(m.setMasteringParams).toHaveBeenLastCalledWith(expect.objectContaining({ ceiling: 10 ** (-6 / 20), ratio: 20 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quellen' }));
     fireEvent.click(screen.getByRole('button', { name: 'Modul Limiter' }));
     expect(screen.getByRole('button', { name: 'Limiter ein/aus' }).getAttribute('aria-pressed')).toBe('true');
   });

@@ -25,6 +25,8 @@ export interface BackendMainTransportOptions<P> {
   onMetrics?: (value: unknown) => void;
   /** Messwerte des fertigen Main (Pegel, Arbeit der Master-Stufe) für alle Mitglieder, höchstens alle 100 ms; keine Audiodaten. */
   onTelemetry?: (session: string, value: Record<string, unknown>) => void;
+  /** Lautsprecher-Ausgang (dspMONK `output`) nur für das PA-Gerät; gleicher `version`-Wert = unverändert. */
+  speakerOutput?: (session: string) => SpeakerOutput | null;
   encodeFlac?: (pcm: Buffer, sampleRate: BackendMainRate) => Promise<Buffer>;
   /**
    * Event-driven authorization cache (TODO 3.2). When given, the transport subscribes
@@ -37,6 +39,7 @@ export interface BackendMainTransportOptions<P> {
   /** Backstop: a cached verdict is re-validated with `authorize` after this age (default 1000 ms). */
   authorizationBackstopMs?: number;
 }
+export interface SpeakerOutput { version: number; settings: unknown; files: readonly string[]; file(id: string): string | null }
 export interface BackendMainAuthEvent { type: string; plugin?: string; userId?: string }
 const BACKEND_MAIN_AUTH_BACKSTOP_MS = 1000;
 /** Nach einem Worker-Absturz startet die nächste Verbindung Main neu – höchstens so oft je Zeitfenster. */
@@ -44,7 +47,7 @@ const MAIN_RESTART_LIMIT = 3;
 const MAIN_RESTART_WINDOW_MS = 10 * 60_000;
 /** Abstand der Messwerte an die Mitglieder (`onTelemetry`). */
 const TELEMETRY_MS = 100;
-interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean }
+interface Client<P> { streamId: string; ws: WebSocket; access: BackendMainAccess<P>; pending: Buffer[]; inFlight: Set<Buffer>; pendingBytes: number; processing: boolean; speakerVersion?: number; speakerFiles?: Set<string> }
 interface Session<P> { mixer: BackendMainWorkerClient; clients: Set<Client<P>>; timer: ReturnType<typeof setInterval>; sequence: number; idleTicks: number; raw: boolean; fallbackReason?: 'encoder-slow' | 'encoder-delayed'; encodeMs?: number; output: Promise<void>; queuedBytes: number; renderedFrames: number; sentFrames: number; failed: boolean; /** Zeitpunkte der Neustarts nach Absturz (performance.now). */ restarts: number[]; withheldBlocks: number; taintUntilFrame: number; resetAudioSource: (plugin: string) => Promise<number>; sources: Map<string,Client<P>>; playback: Map<Client<P>, { playedFrame: number; scheduledEndFrame: number; wall: number }> }
 
 /** Produces one complete, independently decodable FLAC stream with 24-bit samples (in-process, no ffmpeg spawn). */
@@ -261,6 +264,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       if (session.clients.size) session.idleTicks = 0;
       if (checking || session.failed) return;
       checking = true;
+      for (const client of session.clients) syncSpeaker(client, id);
       void (async () => {
         for (const client of [...session.clients]) if (client.access.role === 'contributor' && !await cachedAuthorize(client.access)) evict(session,client);
         session.mixer.snapshot(options.processorSnapshot?.(id) ?? {});
@@ -268,6 +272,22 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
       })().catch(fail).finally(()=>{checking=false;});
     },100); session.timer.unref();
     sessions.set(id, session); return session;
+  }
+  /** Lautsprecher-Stand und benutzte FIR-Dateien ans PA-Gerät: Stand sofort, Dateien einzeln, damit der Ton nicht staut. */
+  function syncSpeaker(client: Client<P>, id: string): void {
+    if (client.access.role !== 'pa' || client.ws.readyState !== WebSocket.OPEN) return;
+    const output = options.speakerOutput?.(id);
+    if (!output) return;
+    if (client.speakerVersion !== output.version) {
+      client.speakerVersion = output.version;
+      client.ws.send(JSON.stringify({ type: 'speaker-output', settings: output.settings }));
+    }
+    const sent = client.speakerFiles ??= new Set(), next = output.files.find(file => !sent.has(file));
+    if (!next || client.ws.bufferedAmount > 256 * 1024) return;
+    const data = output.file(next);
+    if (data === null) return;
+    sent.add(next);
+    client.ws.send(JSON.stringify({ type: 'speaker-fir', id: next, data }));
   }
   function evict(session: Session<P>, client: Client<P>, reason = 'Main authorization expired', resetAudio = true): void {
     authCache.delete(client.access);
@@ -330,6 +350,7 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
         const client: Client<P> = { streamId: randomUUID(), ws, access, pending: [], inFlight: new Set(), pendingBytes: 0, processing: false }; session.clients.add(client);
         if (role === 'contributor') session.sources.set(plugin!,client);
         ws.send(JSON.stringify({ type: 'ready', sampleRate: session.mixer.sampleRate, channels: 2, format: 's24le', frame: session.mixer.frame }));
+        syncSpeaker(client, id);
         ws.on('error', () => {}); ws.on('close', () => {
           session.clients.delete(client); session.playback.delete(client); authCache.delete(access);
           if (role === 'contributor') {

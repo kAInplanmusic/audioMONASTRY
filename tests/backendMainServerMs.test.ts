@@ -15,6 +15,7 @@ class FakeContext {
     const ch = [new Float32Array(frames), new Float32Array(frames)];
     return { sampleRate, numberOfChannels: 2, length: frames, duration: frames / sampleRate, getChannelData: (i: number) => ch[i] };
   }
+  createGain() { return { connect: () => {}, disconnect: () => {} }; }
   createBufferSource() { return { start: vi.fn(), stop: vi.fn(), disconnect: vi.fn(), connect: vi.fn(), onended: null, buffer: null }; }
 }
 let context: FakeContext;

@@ -87,7 +87,7 @@ function finiteOrZero(value: number): number {
  * Bit-Reversal-Permutation und Twiddle-Tabellen. Alle Tabellen entstehen im
  * Konstruktor; `forward`/`inverse` allokieren nichts.
  */
-class Radix2Fft {
+export class Radix2Fft {
   readonly size: number;
   private readonly reverse: Uint32Array;
   /** cos(2πk/N) für k = 0..N/2−1 */

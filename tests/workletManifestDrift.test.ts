@@ -28,6 +28,7 @@ const manifest = JSON.parse(readFileSync(resolve(root, 'public/plugin-manifest.j
 const DIRECT_LOADED: Record<string, string> = {
   v2SinkProcessor: 'src/core/audio/backends/V2LiveSink.ts',
   captureTapProcessor: 'src/core/capture/audioCapture.ts',
+  speakerProcessor: 'src/core/transport/speakerOutput.ts',
   virtualBinauralMonitorProcessor: 'src/audio/spatial/localBinauralMonitor.ts',
 };
 

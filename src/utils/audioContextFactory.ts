@@ -62,7 +62,12 @@ export function createMainOutputAudioContext(sampleRate: number): AudioContext {
   return context;
 }
 
-/** Kontext in der Abtastrate des Geräts, nur zum Mithören (Analyse). Wirft, wenn der Browser keinen anbietet. */
+/** Decoder in der Main-Rate: `decodeAudioData` rechnet sonst jedes Paket einzeln um (hörbare Nähte). */
+export function createMainDecoder(sampleRate: number): Pick<BaseAudioContext, 'decodeAudioData'> {
+  return new OfflineAudioContext(2, 1, sampleRate);
+}
+
+/** Kontext in der Abtastrate des Geräts, zum Mithören (Analyse) und als PA-Ausgang mit eigener Umrechnung. Wirft, wenn der Browser keinen anbietet. */
 export function createDeviceRateContext(): AudioContext {
   const Ctor = getAudioContextCtor();
   if (!Ctor) throw new Error('Kein AudioContext in diesem Browser');

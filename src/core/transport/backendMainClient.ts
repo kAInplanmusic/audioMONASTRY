@@ -1,4 +1,6 @@
-import { createMainOutputAudioContext } from '../../utils/audioContextFactory';
+import { createDeviceRateContext, createMainDecoder, createMainOutputAudioContext } from '../../utils/audioContextFactory';
+import { BackendMainResampler } from '../audio/backendMainResampler';
+import { SpeakerOutput, type SpeakerMessage, type SpeakerStatus } from './speakerOutput';
 import { keepAwake } from '../platform/audioWake';
 import { mainClickAlign } from '../audio/live/followClickAlign';
 import { BACKEND_MAIN_PATH, type BackendMainChunk, type BackendMainReady, type BackendMainRole } from './backendMainProtocol';
@@ -15,6 +17,8 @@ export function connectBackendMain(ticket: MainTransportTicket, callbacks: {
   error: (error: Error) => void;
   /** R16 §P3: optional telemetry; ignoring it must never break audio playback. */
   waveform?: (message: Record<string, unknown>) => void;
+  /** Lautsprecher-Ausgang von dspMONK (nur PA-Gerät). */
+  speaker?: (message: SpeakerMessage) => void;
 }, createSocket: (url: string) => WebSocket): WebSocket {
   const url = new URL(BACKEND_MAIN_PATH, location.href);
   url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -28,6 +32,7 @@ export function connectBackendMain(ticket: MainTransportTicket, callbacks: {
         const message = JSON.parse(event.data);
         if (message.type === 'ready') callbacks.ready(message);
         else if (message.type === 'waveform-peak') callbacks.waveform?.(message);
+        else if (message.type === 'speaker-output' || message.type === 'speaker-fir') callbacks.speaker?.(message);
         else if (message.type === 'chunk' && metadata === null && (message.format === 'flac' || message.format === 's24le')) metadata = message;
         else throw new Error('Unexpected backend Main message');
       } else {
@@ -50,13 +55,26 @@ export class BackendMainPlayback {
   private epoch = 0;
   private sources = new Set<AudioBufferSourceNode>();
   private timeline: { startFrame: number; startTime: number; sampleRate: number; playedFrame: number } | null = null;
+  /** Nur wenn das Gerät die Main-Rate ablehnt: fortlaufende Umrechnung Main → Gerät. */
+  private resampler: BackendMainResampler | null = null;
+  private decoder: Pick<BaseAudioContext, 'decodeAudioData'> | null = null;
+  private readonly speakers: SpeakerOutput;
   /** TODO I1: optionale Serveruhr (Serverzeit − performance.now()) für die Ausspiel-Messung. */
-  constructor(private readonly serverOffsetMs?: () => number) {}
+  constructor(private readonly serverOffsetMs?: () => number, onSpeaker?: (status: SpeakerStatus) => void) { this.speakers = new SpeakerOutput(onSpeaker); }
   async activate(sampleRate: number): Promise<void> {
-    if (!this.context) { this.context = createMainOutputAudioContext(sampleRate); this.release = keepAwake(this.context); }
-    if (this.context.sampleRate !== sampleRate) throw new Error('Output AudioContext does not support the Main sample rate');
+    if (!this.context) {
+      try { this.context = createMainOutputAudioContext(sampleRate); } catch { this.context = createDeviceRateContext(); }
+      this.release = keepAwake(this.context);
+    }
+    const deviceRate = this.context.sampleRate;
+    if (deviceRate === sampleRate) { this.resampler = null; this.decoder = null; }
+    else if (this.resampler?.inputRate !== sampleRate) { this.resampler = new BackendMainResampler(sampleRate, deviceRate); this.decoder = createMainDecoder(sampleRate); }
+    this.speakers.attach(this.context);
     await this.context.resume();
   }
+  /** Abtastrate des Geräts, wenn umgerechnet wird; sonst null. */
+  get convertedRate(): number | null { return this.resampler && this.context ? this.context.sampleRate : null; }
+  speaker(message: SpeakerMessage): void { this.speakers.receive(message); }
   async play(meta: BackendMainChunk, flac: ArrayBuffer): Promise<boolean> {
     if (!this.context || this.context.state !== 'running') {
       // Angehalten (z. B. App-Wechsel am iPhone): danach neu ansetzen statt wegen der Lücke abzubrechen.
@@ -77,12 +95,17 @@ export class BackendMainPlayback {
         left[frame] = (l & 0x800000 ? l - 0x1000000 : l) / 8388608;
         right[frame] = (r & 0x800000 ? r - 0x1000000 : r) / 8388608;
       }
-    } else buffer = await context.decodeAudioData(flac.slice(0));
+    } else buffer = await (this.decoder ?? context).decodeAudioData(flac.slice(0));
     if (epoch !== this.epoch) return false; // Paket einer inzwischen beendeten Verbindung.
-    if (buffer.sampleRate !== meta.sampleRate || context.sampleRate !== meta.sampleRate || buffer.numberOfChannels !== 2 || buffer.length !== meta.frames) throw new Error('Decoded Main format mismatch');
+    if (buffer.sampleRate !== meta.sampleRate || (context.sampleRate !== meta.sampleRate && this.resampler?.inputRate !== meta.sampleRate) || buffer.numberOfChannels !== 2 || buffer.length !== meta.frames) throw new Error('Decoded Main format mismatch');
+    if (this.resampler) {
+      const [left, right] = this.resampler.process([buffer.getChannelData(0), buffer.getChannelData(1)], meta.frames);
+      buffer = context.createBuffer(2, Math.max(1, left.length), context.sampleRate);
+      buffer.getChannelData(0).set(left); buffer.getChannelData(1).set(right);
+    }
     if (this.nextTime === 0) this.nextTime = context.currentTime + 0.5;
     if (this.nextTime < context.currentTime) throw new Error('Main playback underrun; output stopped');
-    const source = context.createBufferSource(); source.buffer = buffer; source.connect(context.destination);
+    const source = context.createBufferSource(); source.buffer = buffer; source.connect(this.speakers.attach(context));
     this.sources.add(source); source.onended = () => { source.disconnect(); this.sources.delete(source); };
     source.start(this.nextTime);
     // TODO I1: gemessene Main-Ausspielverzögerung, nur wenn das Paket Serverzeit trägt.
@@ -111,6 +134,7 @@ export class BackendMainPlayback {
     for (const source of this.sources) { try { source.stop(); } catch { /* already ended */ } source.disconnect(); }
     this.nextTime = 0; this.nextFrame = null; this.nextSequence = null; this.timeline = null;
     this.sources.clear();
+    if (this.resampler) this.resampler = new BackendMainResampler(this.resampler.inputRate, this.resampler.outputRate);
   }
   async close(): Promise<void> {
     this.release(); this.reset(); await this.context?.close(); this.context = null;

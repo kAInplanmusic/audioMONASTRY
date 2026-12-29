@@ -41,6 +41,9 @@ interface SoundReport {
   sampleRate: number;
   /** Kanäle des ankommenden Main-Tons, 0 = unbekannt. */
   channels: number;
+  /** Ausgänge des PA-Geräts und Hinweis des Lautsprecher-Ausgangs (dspMONK). */
+  outputs?: number;
+  notice?: string;
 }
 
 interface VisualReport {
@@ -91,7 +94,8 @@ export function sanitizeEndpointReport(mode: EndpointMode, raw: unknown): Endpoi
   }
   const state = STATES.find((s) => s === r.state) ?? 'connecting';
   if (mode === 'master-out') {
-    return { kind: 'sound', state, sampleRate: int(r.sampleRate, 8000, 384000), channels: int(r.channels, 1, 64) };
+    return { kind: 'sound', state, sampleRate: int(r.sampleRate, 8000, 384000), channels: int(r.channels, 1, 64),
+      ...(int(r.outputs, 1, 64) ? { outputs: int(r.outputs, 1, 64) } : {}), ...(typeof r.notice === 'string' && r.notice ? { notice: r.notice.slice(0, 200) } : {}) };
   }
   const display = sanitizeOutputDisplay(r);
   if (!display) return null;

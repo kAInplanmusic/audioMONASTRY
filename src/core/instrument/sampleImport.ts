@@ -47,7 +47,8 @@ export function parseWav(bytes: ArrayBuffer | Uint8Array): WavData {
     const body = offset + 8;
     if (id === 0x666d7420) { // fmt
       fmtChunk = {
-        audioFormat: view.getUint16(body, true),
+        // WAVE_FORMAT_EXTENSIBLE: das eigentliche Format steht im Subformat.
+        audioFormat: view.getUint16(body, true) === 0xfffe && size >= 26 ? view.getUint16(body + 24, true) : view.getUint16(body, true),
         channels: view.getUint16(body + 2, true),
         sampleRate: view.getUint32(body + 4, true),
         bits: view.getUint16(body + 14, true),
@@ -67,6 +68,8 @@ export function parseWav(bytes: ArrayBuffer | Uint8Array): WavData {
   const pcm = bits === 16 && audioFormat === 1 || audioFormat === 3; // 16-bit PCM oder Float
   if (audioFormat === 3 && bits === 32) {
     for (let i = 0; i < out.length; i++) out[i] = view.getFloat32(dataOffset + i * 4, true);
+  } else if (audioFormat === 3 && bits === 64) {
+    for (let i = 0; i < out.length; i++) out[i] = view.getFloat64(dataOffset + i * 8, true);
   } else if (audioFormat === 1 && bits === 16) {
     for (let i = 0; i < out.length; i++) out[i] = view.getInt16(dataOffset + i * 2, true) / 32768;
   } else if (audioFormat === 1 && bits === 24) {

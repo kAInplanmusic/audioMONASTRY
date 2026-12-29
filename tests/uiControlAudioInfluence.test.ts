@@ -16,6 +16,7 @@
  *   Effect-Rack: Wet/Feedback
  *   Master-Rack: Threshold/Ceiling
  */
+import { EQ_BANDS } from '../shared/eqBands';
 import { describe, expect, it } from 'vitest';
 import { V2SinkEngine } from '../src/core/audio/live/V2SinkEngine';
 import type { IProcessingContext } from '../src/core/audio/types';
@@ -108,14 +109,14 @@ describe('MAIN-Signal: Mixer-Regler', () => {
 });
 
 describe('MAIN-Signal: EQ und DSP', () => {
-  // TODO 2.4 A1: Der Monitor-Haupt-EQ hat die 12 SSOT-Bänder; geprüft wird
-  // Band 5 (1 kHz Peaking). Das frühere 220-Hz-Low-Shelf gibt es nicht mehr.
+  // TODO 2.4 A1: Der Monitor-Haupt-EQ hat die 10 SSOT-Bänder; geprüft wird
+  // das 1-kHz-Band (Peaking). Das frühere 220-Hz-Low-Shelf gibt es nicht mehr.
   it('Master-EQ Mid (SSOT-Band 1 kHz) hebt einen 1-kHz-Ton an', () => {
     const flat = engineWithTone(1000);
     const before = render(flat, 30).rms;
 
     const boosted = engineWithTone(1000);
-    boosted.setMasterEqBands([0, 0, 0, 0, 0, 12, 0, 0, 0, 0, 0, 0]);
+    boosted.setMasterEqBands(EQ_BANDS.map((band) => (band.freq === 1000 ? 12 : 0)));
     const after = render(boosted, 30).rms;
 
     expect(after).toBeGreaterThan(before * 1.2);

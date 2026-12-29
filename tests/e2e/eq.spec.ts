@@ -248,10 +248,60 @@ test('effectMONK und dspMONK: die Regler im Rack ändern den Ton, Aus ist wieder
 
   await modeButton(page, 'dspMONK').click();
   await expect(rackRow(page, 'dsp')).toHaveAttribute('data-plugin-owner', 'me');
+  await rackRow(page, 'dsp').getByRole('button', { name: 'Quellen', exact: true }).click();
   await page.getByRole('button', { name: 'Filter ein/aus' }).click();
   await knob('Eckfrequenz des Tiefpasses', 50); // Mitte der Log-Skala: 632 Hz
   d = await change(page, flat);
   expect(d[8000] - d[125], 'Tiefpass senkt die Höhen').toBeLessThan(-6);
   await switchPluginOff(page, 'dsp', 'dspMONK');
   await dry('dspMONK aus');
+});
+
+test('masterMONK: der 15-Band-EQ hat Vorrang vor eqMONK, dspMONK filtert dazu', async ({ page }) => {
+  const flat = await openWithTitle(page);
+  await setGain(page, 1000, 12);
+  let d = await change(page, flat);
+  expect(d[1000]).toBeGreaterThan(11);
+  await modeButton(page, 'masterMONK').click();
+  const master = rackRow(page, 'master');
+  await expect(master).toHaveAttribute('data-plugin-owner', 'me');
+  d = await change(page, flat);
+  expect(d[1000], 'EQ von masterMONK noch aus: eqMONK wirkt weiter').toBeGreaterThan(11);
+  await master.getByRole('button', { name: '15-Band-EQ ein/aus' }).click();
+  await expect(page.getByTestId('eq-overridden')).toBeVisible();
+  d = await change(page, flat);
+  expect(Math.abs(d[1000]), 'eqMONK ist umgangen').toBeLessThan(0.3);
+  const fader = master.getByRole('slider', { name: '4000 Hz' }).or(master.getByRole('slider', { name: '4k Hz' }));
+  await fader.focus();
+  for (let i = 0; i < 200 && !(await master.getByRole('slider', { name: 'Band-Gain' }).getAttribute('aria-valuetext'))?.startsWith('+12'); i++) await page.keyboard.press('ArrowUp');
+  d = await change(page, flat);
+  expect(d[4000]).toBeGreaterThan(10); expect(Math.abs(d[500])).toBeLessThan(1);
+  await master.getByRole('button', { name: '15-Band-EQ ein/aus' }).click();
+  d = await change(page, flat);
+  expect(d[1000], 'aus: eqMONK wirkt wieder').toBeGreaterThan(11); expect(d[4000]).toBeLessThan(3);
+
+  await modeButton(page, 'dspMONK').click();
+  const dsp = rackRow(page, 'dsp');
+  await expect(dsp).toHaveAttribute('data-plugin-owner', 'me');
+  await dsp.getByRole('button', { name: '+ Filter' }).click();
+  await dsp.getByLabel('Filter 1: Typ').selectOption('notch');
+  d = await change(page, flat);
+  expect(d[1000], 'Notch von dspMONK im Main').toBeLessThan(-20);
+});
+
+test('dspMONK: der Lautsprecher-Ausgang läuft am PA-Gerät', async ({ page, context }) => {
+  await openWithTitle(page);
+  await modeButton(page, 'dspMONK').click();
+  const dsp = rackRow(page, 'dsp');
+  await expect(dsp).toHaveAttribute('data-plugin-owner', 'me');
+  await dsp.getByRole('button', { name: 'Lautsprecher-Ausgang', exact: true }).click();
+  await dsp.getByLabel('Aufbau laden').selectOption('sub');
+  await dsp.getByRole('button', { name: 'Lautsprecher-Ausgang ein/aus' }).click();
+  const pa = await context.newPage();
+  await pa.goto('/master-out');
+  await pa.getByRole('button', { name: 'Main-Ausgabe aktivieren' }).click({ timeout: 20_000 });
+  await expect(pa.getByTestId('speaker-status')).toContainText('3 Kanäle', { timeout: 20_000 });
+  await expect(pa.getByText('Backend-Main aktiv')).toBeVisible({ timeout: 20_000 });
+  await expect(pa.getByText(/gestört|geladen/)).toHaveCount(0);
+  await expect(dsp.getByTestId('speaker-device')).toContainText(/PA-Gerät: \d+ Ausgänge/);
 });

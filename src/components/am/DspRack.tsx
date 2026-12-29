@@ -1,21 +1,21 @@
 /**
- * dspMONK · Filter, Saturator, Kompressor und Limiter (Main + PA)
- * ===============================================================
- * Alle vier sind Parameter der Quellen-Stufe `SourceDspStage`
- * (`src/core/dsp/sourceDsp.ts`): Backend-Main und Monitor lesen sie aus dem
- * Session-Abschnitt `dsp.backendMain`. Der Schalter „Filter“ setzt `depth`
- * (Bypass bei depth = 0 und drive = 0), „Saturator“ setzt `drive`.
- * Welche Quellen sie bearbeiten, wählt `BackendMainProcessorControls` (`targets`).
- *
- * Kompressor und Limiter (Betreiber 2026-12-29 angeschlossen, `src/core/dsp/sourceDynamics.ts`)
- * stehen dort als `compOn`/`compThreshold`/… und `limOn`/`limThreshold`/…, ohne Latenz.
+ * dspMONK (Betreiber 2026-12-29)
+ * ==============================
+ * Kette:   Mastering in einem Fenster auf dem Main (`DspChain`, Abschnitt `suite`).
+ * Ausgang: Weichen, Matrix, Laufzeit und Raumkorrektur am PA-Gerät (`SpeakerOutputPanel`, `output`).
+ * Quellen: Filter, Saturator, Kompressor und Limiter je Quelle vor dem Pult (`SourceDspStage`,
+ *          `backendMain`); welche Quelle, wählt `BackendMainProcessorControls` (`targets`).
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { DSP_RACK_SECTION, dspRackSettings } from '../../core/session/dspSettingsSections';
-import { AmCard, AmKnob, AmToggle, AmTabs, AmLed } from './amUi';
+import { usePluginState } from '../../hooks/usePluginState';
+import { webRTCManager } from '../../utils/WebRTCManager';
+import { DspChain } from './DspChain';
+import { SpeakerOutputPanel } from './SpeakerOutputPanel';
+import { AmCard, AmKnob, AmSeg, AmToggle, AmTabs, AmLed } from './amUi';
 
 type ModuleId = 'filter' | 'sat' | 'comp' | 'lim';
 
@@ -128,7 +128,23 @@ function writeMain(s: DspState): void {
   }, { section: 'backendMain' });
 }
 
+const VIEWS = [['chain', 'Mastering-Kette'], ['speakers', 'Lautsprecher-Ausgang'], ['sources', 'Quellen']] as const;
+
 export const DspRack = React.memo(function DspRack() {
+  const { lockStatus } = usePluginState('dsp');
+  const holder = lockStatus.active && lockStatus.lockedBy === webRTCManager.userId;
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('chain');
+  return (
+    <div className="am-rackrow" data-testid="dsp-rack">
+      <div style={{ flex: '1 1 100%' }}><AmSeg label="dspMONK-Bereich" value={view} options={VIEWS} onChange={setView} /></div>
+      {view === 'chain' ? <DspChain disabled={!holder} /> : view === 'speakers' ? <SpeakerOutputPanel disabled={!holder} /> : null}
+      {/* Bleibt eingehängt: folgt dem Session-Stand auch, wenn ein anderer Bereich offen ist. */}
+      <div className="am-rackrow" hidden={view !== 'sources'} style={view === 'sources' ? { flex: '1 1 100%' } : { display: 'none' }}><DspSources /></div>
+    </div>
+  );
+});
+
+const DspSources = React.memo(function DspSources() {
   const [state, setState] = useState<DspState>(() => restore());
   const [active, setActive] = useState<ModuleId>('filter');
 
@@ -163,7 +179,7 @@ export const DspRack = React.memo(function DspRack() {
   };
 
   return (
-    <div className="am-rackrow" data-testid="dsp-rack">
+    <>
       {/* Modulwahl */}
       <AmCard title="DSP-Module" style={{ width: 220 }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -260,6 +276,6 @@ export const DspRack = React.memo(function DspRack() {
           )}
         </div>
       </AmCard>
-    </div>
+    </>
   );
 });
