@@ -9,6 +9,8 @@
  */
 import { INSTRUMENT_PATCHES } from '../data/instrumentSynths';
 import type { InstrumentDefinition } from '../core/instrument/types';
+import type { TrackType } from '../types';
+import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
 import type { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { InstrumentPitchDef } from '../core/instrument/itSynthVoice';
 
@@ -58,13 +60,13 @@ export class InstrumentNoteBridge {
   constructor(private readonly deps: InstrumentNoteBridgeDeps) {}
 
   /** Steuert den Synth (Note-On) – Phase 9: hörbar über den V2-Sink. */
-  noteOn(freq: number, velocity = 1): void {
-    this.deps.getSink().setSynthSource('channel8', Math.max(20, Math.min(20000, freq)), 'lead');
-    this.deps.getSink().synthTrigger('channel8', Math.max(0.2, Math.min(1, velocity)));
+  noteOn(freq: number, velocity = 1, track: TrackType = SOURCE_CHANNEL.syntisampler): void {
+    this.deps.getSink().setSynthSource(track, Math.max(20, Math.min(20000, freq)), 'lead');
+    this.deps.getSink().synthTrigger(track, Math.max(0.2, Math.min(1, velocity)));
   }
 
-  noteOff(): void {
-    this.deps.getSink().stopSample('channel8');
+  noteOff(track: TrackType = SOURCE_CHANNEL.syntisampler): void {
+    this.deps.getSink().stopSample(track);
   }
 
   /** Harte Note-Aus (alle Stimmen) – für Umschalten/Stop. */

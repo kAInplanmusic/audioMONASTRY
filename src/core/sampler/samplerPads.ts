@@ -183,8 +183,8 @@ export function padsToSettings(state: PadsByBank): PadsTuning {
 export interface PadAudioApi {
   getTrackSampleUrl(track: TrackType): string | null;
   loadTrackSample(track: TrackType, url: string | null): Promise<void>;
-  triggerEvent(track: TrackType, velocity?: number): void;
-  setChannelPan(track: TrackType, pan: number): void;
+  /** `rate` = Abspielgeschwindigkeit (1 = Original). */
+  triggerEvent(track: TrackType, velocity?: number, rate?: number): void;
 }
 
 /**
@@ -203,7 +203,8 @@ export async function auditionPad(
   if (pad.url && api.getTrackSampleUrl(track) !== pad.url) {
     await api.loadTrackSample(track, pad.url);
   }
-  api.triggerEvent(track, velocity);
+  // Halbtöne als Abspielgeschwindigkeit. (Früher verschob „Pitch“ das Panorama des ganzen Kanals – dauerhaft.)
   const pitch = (pad.pitch ?? 0) + stepPitch;
-  if (pitch !== 0) api.setChannelPan(track, Math.max(-1, Math.min(1, pitch / 12)));
+  if (pitch === 0) api.triggerEvent(track, velocity);
+  else api.triggerEvent(track, velocity, 2 ** (pitch / 12));
 }

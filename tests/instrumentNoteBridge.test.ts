@@ -40,14 +40,19 @@ describe('toPitchDef', () => {
 });
 
 describe('InstrumentNoteBridge', () => {
-  it('routet Note-On/Off an den V2-Sink (channel8, geklemmt)', () => {
+  it('routet Note-On/Off an den V2-Sink (Bus des syntisamplerMONK, geklemmt)', () => {
     const { deps, sink } = makeDeps();
     const b = new InstrumentNoteBridge(deps);
     b.noteOn(99999, 0);
-    expect(sink.setSynthSource).toHaveBeenCalledWith('channel8', 20000, 'lead');
-    expect(sink.synthTrigger).toHaveBeenCalledWith('channel8', 0.2);
+    expect(sink.setSynthSource).toHaveBeenCalledWith('channel4', 20000, 'lead');
+    expect(sink.synthTrigger).toHaveBeenCalledWith('channel4', 0.2);
     b.noteOff();
-    expect(sink.stopSample).toHaveBeenCalledWith('channel8');
+    expect(sink.stopSample).toHaveBeenCalledWith('channel4');
+    // Gewähltes Ziel des Synth-Terminals.
+    b.noteOn(220, 0.7, 'channel6');
+    expect(sink.synthTrigger).toHaveBeenLastCalledWith('channel6', 0.7);
+    b.noteOff('channel6');
+    expect(sink.stopSample).toHaveBeenLastCalledWith('channel6');
   });
 
   it('sendet All-Notes-Off/Automation nur mit bereitem Worklet', () => {

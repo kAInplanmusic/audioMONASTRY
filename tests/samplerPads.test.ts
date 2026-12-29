@@ -119,7 +119,6 @@ describe('auditionPad – das Pad spielt sein eigenes Sample', () => {
     getTrackSampleUrl: vi.fn(() => loadedUrl),
     loadTrackSample: vi.fn(async () => {}),
     triggerEvent: vi.fn(),
-    setChannelPan: vi.fn(),
   });
 
   it('lädt das Pad-Sample nach, wenn der Ziel-Track ein anderes Sample hält', async () => {
@@ -140,14 +139,16 @@ describe('auditionPad – das Pad spielt sein eigenes Sample', () => {
     expect(a.triggerEvent).toHaveBeenCalledTimes(1);
   });
 
-  it('triggert ein leeres Pad nicht und setzt Pan nur bei Pitch', async () => {
+  it('triggert ein leeres Pad nicht und spielt Pitch als Tonhöhe (Halbtöne)', async () => {
     const empty = api(null);
     await auditionPad(empty, 'channel1', pad());
     expect(empty.triggerEvent).not.toHaveBeenCalled();
 
     const pitched = api('blob://x');
     await auditionPad(pitched, 'channel1', pad({ filled: true, url: 'blob://x', pitch: 12 }), 0.9, 0);
-    expect(pitched.setChannelPan).toHaveBeenCalledWith('channel1', 1);
+    expect(pitched.triggerEvent).toHaveBeenLastCalledWith('channel1', 0.9, 2);
+    await auditionPad(pitched, 'channel1', pad({ filled: true, url: 'blob://x', pitch: -7 }), 0.9, -5);
+    expect(pitched.triggerEvent).toHaveBeenLastCalledWith('channel1', 0.9, 0.5);
   });
 });
 

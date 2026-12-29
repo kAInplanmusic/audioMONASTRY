@@ -145,7 +145,8 @@ export const SynthesizerTerminal: React.FC = React.memo(() => {
   useEffect(() => audioEngine.addStepListener(setCurStep), []);
   useEffect(() => {
     const f = seq[curStep % 16];
-    if (f > 0) audioEngine.noteOnWorklet(f, 0.7, 'saw');
+    if (f > 0) audioEngine.noteOnWorklet(f, 0.7, 'saw', targetChannel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- Zielwechsel darf den laufenden Step nicht erneut auslösen
   }, [curStep, seq]);
 
   const validateAndSetParameter = (param: string, value: number | string) => {
@@ -203,9 +204,8 @@ export const SynthesizerTerminal: React.FC = React.memo(() => {
 
   const previewNote = (frequency: number) => {
     try {
-      // Preview auf dem gewählten Kanal (Gain kurz öffnen) + hörbare Note.
-      audioEngine.setChannelGain(targetChannel, 1);
-      audioEngine.previewSynthesizedSample({ frequency, decay, oscillatorType: engine === 'FM' ? 'square' : 'sawtooth' });
+      // Pegel macht das Pult: ein eigener Griff an den Kanalzug ließe den Monitor vom Main abweichen.
+      audioEngine.previewSynthesizedSample({ frequency, decay, oscillatorType: engine === 'FM' ? 'square' : 'sawtooth' }, targetChannel);
     } catch (e) {
       console.warn('[synth] Preview fehlgeschlagen:', (e as Error).message);
     }

@@ -34,25 +34,21 @@ const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.m
 /** Bandbegrenzter Momentanwert der vier im App-Pfad erlaubten Wellenformen. */
 function oscillatorValue(type: string, phase: number, freq: number, sampleRate = RENDER_SAMPLE_RATE): number {
   const harmonics = Math.max(1, Math.floor(sampleRate / 2 / freq));
-  switch (type) {
-    case 'sawtooth': {
-      let sum = 0;
-      for (let k = 1; k <= harmonics; k++) sum += (k % 2 === 1 ? 1 : -1) * Math.sin(k * phase) / k;
-      return (2 / Math.PI) * sum;
-    }
-    case 'square': {
-      let sum = 0;
-      for (let k = 1; k <= harmonics; k += 2) sum += Math.sin(k * phase) / k;
-      return (4 / Math.PI) * sum;
-    }
-    case 'triangle': {
-      let sum = 0;
-      for (let k = 1; k <= harmonics; k += 2) sum += (k % 4 === 1 ? 1 : -1) * Math.sin(k * phase) / (k * k);
-      return (8 / (Math.PI * Math.PI)) * sum;
-    }
-    default:
-      return Math.sin(phase);
+  if (type !== 'sawtooth' && type !== 'square' && type !== 'triangle') return Math.sin(phase);
+  // sin(kφ) per Rekursion statt je Oberwelle ein Math.sin: die App rendert Hörproben im Bedienfaden.
+  const step = type === 'sawtooth' ? 1 : 2;
+  const twoCos = 2 * Math.cos(step * phase);
+  let previous = Math.sin((1 - step) * phase), current = Math.sin(phase), sum = 0;
+  for (let k = 1; k <= harmonics; k += step) {
+    if (type === 'sawtooth') sum += (k % 2 === 1 ? current : -current) / k;
+    else if (type === 'square') sum += current / k;
+    else sum += (k % 4 === 1 ? current : -current) / (k * k);
+    const next = twoCos * current - previous;
+    previous = current;
+    current = next;
   }
+  if (type === 'sawtooth') return (2 / Math.PI) * sum;
+  return (type === 'square' ? 4 / Math.PI : 8 / (Math.PI * Math.PI)) * sum;
 }
 
 /** Hüllkurve wie der App-Pfad: attack -> decay auf sustain -> halten -> release. */
@@ -68,8 +64,8 @@ function envelopeValue(t: number, decay: number, noteEnd = NOTE_SECONDS): number
 
 /** Normalisierte Abtastwerte (-1..1) eines Presets – ohne Container. */
 export function renderPresetSamples(params: RenderParams): Float32Array {
-  const freq = clamp(params.frequency ?? 220, 20, 20000);
-  const decay = clamp(params.decay ?? 0.3, 0.05, 2);
+  const freq = clamp(Number.isFinite(params.frequency) ? params.frequency! : 220, 20, 20000);
+  const decay = clamp(Number.isFinite(params.decay) ? params.decay! : 0.3, 0.05, 2);
   const type = (OSCILLATOR_TYPES as readonly string[]).includes(params.oscillatorType ?? '')
     ? (params.oscillatorType as string)
     : 'sine';

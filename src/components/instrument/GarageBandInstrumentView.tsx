@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
+import { SOURCE_CHANNEL } from '../../plugins/sourceChannels';
 
 /**
  * instrumentMONK · GarageBand-artige Echtbild-Spielansicht (NEW-MONK-5)
@@ -75,7 +76,7 @@ const GARAGEBAND_INSTRUMENTS: GbInstrument[] = [
 
 function play(freq: number, osc: OscType): void {
   try {
-    audioEngine.previewSynthesizedSample({ frequency: freq, decay: 0.35, oscillatorType: osc === 'sine' ? 'sine' : osc === 'triangle' ? 'triangle' : osc === 'square' ? 'square' : 'sawtooth' });
+    audioEngine.previewSynthesizedSample({ frequency: freq, decay: 0.35, oscillatorType: osc === 'sine' ? 'sine' : osc === 'triangle' ? 'triangle' : osc === 'square' ? 'square' : 'sawtooth' }, SOURCE_CHANNEL.instru);
   } catch { /* Audio nicht initialisiert */ }
 }
 

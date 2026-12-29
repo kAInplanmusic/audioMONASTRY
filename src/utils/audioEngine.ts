@@ -87,6 +87,7 @@ import { SpatialScene } from '../core/spatial/SpatialScene';
 import { SourceExtractionPipeline, type AudioSourceInput } from '../core/spatial/SourceExtractionPipeline';
 import { GraphPlaybackEngine } from '../core/audio/compat/GraphPlaybackEngine';
 import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
+import { RENDER_SAMPLE_RATE, renderPresetSamples, type RenderParams } from '../audio/sampleAudioRender';
 import { V2StudioGraph, V2_CHANNELS, type V2Channel } from '../core/audio/V2StudioGraph';
 import { roleVoiceFor, syncV2Mix, syncV2Patterns, syncV2Voices } from '../audio/v2SyncMirror';
 import { MonitorRoutingState } from '../audio/monitorRoutingFacade';
@@ -164,6 +165,8 @@ export { pluginAudioChannels };
  * Implementierung jetzt in `src/core/audio/pluginChannelMap.ts` (Tone-frei).
  */
 
+/** Pegel der Vorhör-Töne: Rechteck/Sägezahn reichen bis Vollaussteuerung. */
+const SYNTH_PREVIEW_GAIN = 0.5;
 /** Busse für die Hörprobe: Quellen ohne Step-Muster zuerst. */
 const PREVIEW_TRACKS: readonly TrackType[] = ['channel8', 'channel7', 'channel2', 'channel6', 'channel1', 'channel5'];
 
@@ -1867,11 +1870,35 @@ class AudioEngine {
 
     // Der frühere Weg hing an einem Tone-Kanalknoten ohne Verbindung zum Ausgang – das Kit
     // war stumm. Jetzt spielt es mehrstimmig im V2-Sink auf dem Bus des drumsamplerMONK.
-    const bus = SOURCE_CHANNEL.drumsampler;
-    if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(bus)) return;
-    if (this.titleTracks.has(bus) || !(await this.connectV2LiveOutput())) return;
     const drum = buffer;
-    this.v2LiveSink.playOneShot(bus, `drum:${key}`, () => new Float32Array(drum.getChannelData(0)), drum.sampleRate, Math.max(0, Math.min(1.5, velocity)));
+    await this.playSourceOneShot(SOURCE_CHANNEL.drumsampler, `drum:${key}`, () => new Float32Array(drum.getChannelData(0)), drum.sampleRate, velocity);
+  }
+
+  /** Quell-Plugins spielt nur der Mixer-Halter oder wer die Quelle liefert; ein Titel auf dem Bus hat Vorrang. */
+  private canPlaySource(bus: TrackType): boolean {
+    return (this.monitor.isMainHolderActive() || this.backendMainSourceChannels.has(bus)) && !this.titleTracks.has(bus);
+  }
+
+  /** Mehrstimmiger Einzelklang auf dem Bus eines Quell-Plugins. */
+  private async playSourceOneShot(bus: TrackType, id: string, data: () => Float32Array, sampleRate: number, velocity: number): Promise<void> {
+    if (!this.canPlaySource(bus) || !(await this.connectV2LiveOutput())) return;
+    this.v2LiveSink.playOneShot(bus, id, data, sampleRate, Math.max(0, Math.min(1.5, velocity)));
+  }
+
+  /** Pad mit eigenem Klang: mehrstimmig und mit Anschlagstärke auf dem Bus des Plugins (mono). */
+  public async playPadSample(bus: TrackType, url: string, velocity = 1): Promise<void> {
+    if (!this.canPlaySource(bus)) return;
+    this.captureLog.record(this.ctx?.currentTime ?? 0, 'trigger', bus, -1, velocity);
+    const buffer = (await this.getMusicBuffer(url)).get?.() as AudioBuffer | undefined;
+    if (!buffer) return;
+    await this.playSourceOneShot(bus, `pad:${url}`, () => {
+      const mono = new Float32Array(buffer.getChannelData(0));
+      if (buffer.numberOfChannels > 1) {
+        const right = buffer.getChannelData(1);
+        for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] + right[i]) * 0.5;
+      }
+      return mono;
+    }, buffer.sampleRate, velocity);
   }
 
   /** Rendert einen Drum-Sound (AUDIO-P1-002: Logik in `src/audio/drumRender.ts`). */
@@ -2139,12 +2166,12 @@ class AudioEngine {
     }
   }
 
-  public triggerEvent(track: TrackType, velocity: number = 1.0) {
+  public triggerEvent(track: TrackType, velocity: number = 1.0, rate = 1) {
     if (this.titleTracks.has(track)) return;
-    this.triggerBus(track, velocity);
+    this.triggerBus(track, velocity, rate);
   }
 
-  private triggerBus(track: TrackType, velocity: number): void {
+  private triggerBus(track: TrackType, velocity: number, rate = 1): void {
     // DJ or the authority-fenced R10 contributor may render this local source.
     if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(track)) return;
     this.captureLog.record(this.ctx?.currentTime ?? 0, 'trigger', track, -1, velocity);
@@ -2159,7 +2186,7 @@ class AudioEngine {
       // Kanal) geht eine kleine `sample-assign`-Nachricht raus, und nur bei
       // neuem Prozessor ohne dieses Sample einmalig die Daten (per Transfer).
       this.bridgeAudioBufferToV2(track, buffer);
-      this.v2LiveSink.triggerSample(track, { loop: false, rate: 1, offset: 0 });
+      this.v2LiveSink.triggerSample(track, { loop: false, rate, offset: 0 });
     } else {
       this.v2LiveSink.synthTrigger(track, Math.max(0.2, Math.min(1, velocity)));
     }
@@ -2482,16 +2509,19 @@ class AudioEngine {
     return toPitchDefImpl(def) as unknown as Record<string, unknown>;
   }
 
-  /** Steuert den Synth (Note-On) – Phase 9: hörbar über den V2-Sink. */
-  public noteOnWorklet(freq: number, velocity = 1, _osc = 'saw') {
-    this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, 'channel8', freq, velocity);
-    this.instrumentNotes.noteOn(freq, velocity);
+  /** Steuert den Synth (Note-On) hörbar über den V2-Sink, auf dem Bus des syntisamplerMONK (oder dem gewählten Ziel). */
+  public noteOnWorklet(freq: number, velocity = 1, _osc = 'saw', track: TrackType = SOURCE_CHANNEL.syntisampler) {
+    if (this.titleTracks.has(track)) return;
+    this.synthNoteTrack = track;
+    this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, track, freq, velocity);
+    this.instrumentNotes.noteOn(freq, velocity, track);
   }
   public noteOffWorklet() {
     // Monophoner Pfad ohne Notenidentität: löst alle gehaltenen Noten der Spur.
-    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, 'channel8', -1);
-    this.instrumentNotes.noteOff();
+    this.captureLog.recordNoteOff(this.ctx?.currentTime ?? 0, this.synthNoteTrack, -1);
+    this.instrumentNotes.noteOff(this.synthNoteTrack);
   }
+  private synthNoteTrack: TrackType = SOURCE_CHANNEL.syntisampler;
 
   public async play() {
     // MAIN-Schutz: Transport startet nur beim mixerMONK-Halter.
@@ -3378,9 +3408,7 @@ class AudioEngine {
     this.stopPreview();
     let target = track;
     if (url) {
-      // Ohne Mixer mischt dieses Gerät kein Pult: tabu sind nur Busse, die es selbst in den Hauptmix liefert.
-      const holder = this.monitor.isMainHolderActive();
-      const free = PREVIEW_TRACKS.find((t) => (holder ? !this.deskTracks.has(t) && !this.titleTracks.has(t) : !this.backendMainSourceChannels.has(t)));
+      const free = this.freePreviewTrack();
       if (free) { target = free; this.previewTrack = free; }
       else if (this.titleTracks.has(track)) return;
     }
@@ -3393,44 +3421,42 @@ class AudioEngine {
     });
   }
 
+  /** Bus für eine Hörprobe, der den Hauptmix nicht berührt. */
+  private freePreviewTrack(): TrackType | undefined {
+    // Ohne Mixer mischt dieses Gerät kein Pult: tabu sind nur Busse, die es selbst in den Hauptmix liefert.
+    const holder = this.monitor.isMainHolderActive();
+    return PREVIEW_TRACKS.find((t) => (holder ? !this.deskTracks.has(t) && !this.titleTracks.has(t) : !this.backendMainSourceChannels.has(t)));
+  }
+
   /** URL der aktuell laufenden Hörprobe (null = keine aktiv). */
   public getPreviewUrl(): string | null {
     return this.samplePreview.getPreviewUrl();
   }
 
-  /** Einmalige Hörprobe eines synthetischen Samples (biblioMONK Play-Button).
-   *  F1: läuft über den Kanalzug des Ziel-Kanals (Default channel4), damit auch
-   *  Vorschauen Fader/EQ/Pan respektieren. */
-  public previewSynthesizedSample(
-    params: { frequency?: number; decay?: number; pitchDecay?: number; oscillatorType?: string },
-    track: TrackType = 'channel4',
-  ): void {
+  /**
+   * Spielt einen synthetischen Klang (Vorhör-Tasten, Instrument-Spielfläche, Presets).
+   * Mit `track` als Klang dieses Quell-Plugins auf dessen Bus; ohne `track` als private
+   * Hörprobe auf einem Bus, der auf keinem Pultkanal liegt (wie `previewSample`).
+   * Der frühere Tone-Synth hing an einem Kanalknoten ohne Verbindung zum Ausgang: stumm.
+   */
+  public previewSynthesizedSample(params: RenderParams, track?: TrackType): void {
     this.ensureInitialized();
-    try {
-      const freq = Math.max(20, Math.min(20000, params.frequency ?? 220));
-      const decay = Math.max(0.05, Math.min(2, params.decay ?? 0.3));
-      const types: OscillatorType[] = ['sine', 'triangle', 'square', 'sawtooth'];
-      const type = types.includes(params.oscillatorType as OscillatorType) ? (params.oscillatorType as OscillatorType) : 'sine';
-      const synth = new Tone.Synth({
-        oscillator: { type },
-        envelope: { attack: 0.005, decay, sustain: 0.02, release: 0.12 },
-      });
-      this.ensureChannelNode(track);
-      const bus = this.channelStrip.inputNode(track) ?? this.masterBuses['GLOBAL_MASTER'];
-      if (!bus) {
-        // AUDIO-P3-001 (2026-09-23): kein toDestination()-Fallback mehr. Ein
-        // direkter Ausgang umginge Kanalzug, Monitor-/Cue-Policy und den
-        // V2-Live-Sink (siehe init(): "kein zweiter Pfad zur ctx.destination").
-        console.warn(`[audioEngine] Synth-Vorschau ohne Bus fuer ${track} - uebersprungen, kein direkter Ausgang.`);
-        synth.dispose();
-        return;
-      }
-      synth.connect(bus);
-      synth.triggerAttackRelease(freq, '8n');
-      setTimeout(() => { try { synth.dispose(); } catch { /* noop */ } }, 1200);
-    } catch (e) {
-      console.warn('previewSynthesizedSample fehlgeschlagen:', e);
+    const id = `tone:${params.oscillatorType ?? ''}:${params.frequency ?? ''}:${params.decay ?? ''}`;
+    const data = () => renderPresetSamples(params);
+    if (track) {
+      void this.playSourceOneShot(track, id, data, RENDER_SAMPLE_RATE, SYNTH_PREVIEW_GAIN);
+      return;
     }
+    this.stopPreview();
+    const free = this.freePreviewTrack();
+    if (!free) return;
+    this.previewTrack = free;
+    const run = ++this.previewSerial;
+    void this.connectV2LiveOutput().then((ok) => {
+      if (!ok || run !== this.previewSerial || this.previewTrack !== free) return;
+      this.setChannelGain(free, 0.8);
+      this.v2LiveSink.playOneShot(free, id, data, RENDER_SAMPLE_RATE, SYNTH_PREVIEW_GAIN);
+    });
   }
 
   /** Liefert die aktuell auf einem Track geladene Sample-URL (null = frei). */

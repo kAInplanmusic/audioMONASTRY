@@ -35,10 +35,13 @@ import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
  *    (`audioEngine.captureNow()` → letzte 60 s Main) und schreibt in das
  *    gewählte Pad (bzw. das erste freie), nicht pauschal in Pad 1–4.
  */
-/** Pad-Bus; liegt dort ein Bibliothekstitel, spielt das Pad auf dem eigenen Bus des Samplers. */
+/**
+ * Pad-Bus. Liegt dort ein Bibliothekstitel oder darf dieses Gerät den Bus nicht bespielen
+ * (Halter ohne Mixer liefert nur die eigene Quelle), spielt das Pad auf dem Bus des Samplers.
+ */
 const padBus = (bank: SamplerBank, idx: number) => {
   const t = padTrack(bank, idx);
-  return audioEngine.isTitleTrack?.(t) ? SOURCE_CHANNEL.syntisampler : t;
+  return audioEngine.isTitleTrack?.(t) || audioEngine.canLoadTrack?.(t) === false ? SOURCE_CHANNEL.syntisampler : t;
 };
 
 export const SamplerTerminal = React.memo(() => {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { usePluginState } from '../hooks/usePluginState';
 import { useSamples } from '../context/SampleContext';
 import { audioEngine } from '../utils/audioEngine';
+import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
@@ -15,7 +16,7 @@ import { webRTCManager } from '../utils/WebRTCManager';
  * - 4×4-MPC-Pads mit Sample je Pad (Library-DnD / Action-Menu-Übernahme)
  * - 16-Level-Velocity (Tipp-Position), Note Repeat (Hold)
  * - Bank A–D, 16/32-Step-Sequencer je Pad, Swing systemweit
- * - Audio-Routing auf MAIN via mixerMONK (channel5)
+ * - Audio-Routing auf MAIN über den Bus des syntisamplerMONK (`SOURCE_CHANNEL`)
  */
 
 const PAD_COLORS = [
@@ -107,9 +108,6 @@ export const McpTerminal = React.memo(function McpTerminal() {
     if (!takeoverRequest || takeoverRequest.pluginId !== 'mcp') return;
     const sample = takeoverRequest.sample;
     setPadSamples((prev) => ({ ...prev, [selPad]: sample }));
-    if (sample.url) {
-      void audioEngine.loadTrackSample('channel5', sample.url).catch(() => { /* URL optional */ });
-    }
     clearTakeoverRequest();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [takeoverRequest]);
@@ -119,14 +117,13 @@ export const McpTerminal = React.memo(function McpTerminal() {
   const triggerPad = useCallback((idx: number, velocity: number) => {
     if (lockedByOther) return;
     const sample = padSamples[idx];
+    const level = Math.max(0.2, Math.min(1, velocity));
     if (sample?.url) {
-      try {
-        const a = new Audio(sample.url);
-        a.volume = Math.max(0.2, Math.min(1, velocity));
-        void a.play();
-      } catch { /* Fallback unten */ }
+      // Über die Engine, nicht über ein eigenes <audio>: nur so erreicht das Pad Main, Monitor und Kanalzug.
+      void audioEngine.playPadSample(SOURCE_CHANNEL.syntisampler, sample.url, level)
+        .catch((e) => console.warn('[mpc] Pad-Klang nicht abspielbar:', e));
     } else {
-      audioEngine.triggerEvent('channel5', Math.max(0.2, Math.min(1, velocity)));
+      audioEngine.triggerEvent(SOURCE_CHANNEL.syntisampler, level);
     }
     setSelPad(idx);
     setFlashPad(idx);
@@ -248,7 +245,6 @@ export const McpTerminal = React.memo(function McpTerminal() {
                   try {
                     const sample = JSON.parse(e.dataTransfer.getData('application/json')) as AudioSample;
                     setPadSamples((prev) => ({ ...prev, [i]: sample }));
-                    if (sample.url) void audioEngine.loadTrackSample('channel5', sample.url).catch(() => {});
                     setSelPad(i);
                   } catch { /* kein gültiges Sample */ }
                 }}
@@ -304,7 +300,7 @@ export const McpTerminal = React.memo(function McpTerminal() {
           <AmKnob value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing (systemweit)" disabled={lockedByOther}
             onChange={(v) => setSwing(Math.round(v * 100) / 100)} />
         </div>
-        <span className="am-hint" style={{ fontSize: 10 }}>→ MAIN · CH5</span>
+        <span className="am-hint" style={{ fontSize: 10 }}>→ MAIN · CH4</span>
       </AmCard>
     </div>
   );

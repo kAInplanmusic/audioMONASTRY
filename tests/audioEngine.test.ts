@@ -2,32 +2,23 @@
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/core/audio/compat/nativeAudioKit', () => {
-  // P1-2: Signalfluss-Spion – jede connect/chain/toDestination-Verkabelung wird
-  // als Kante aufgezeichnet und kann in den Tests geprüft werden.
-  const __wiring: Array<{ from: unknown; to: unknown }> = [];
   class MockNode {
     volume = { value: 0, rampTo: () => {} };
     pan = { value: 0, setTargetAtTime: vi.fn() };
     frequency = { value: 440 };
     gain = { value: 0, rampTo: () => {} };
     Q = { value: 0 };
-    connect(dest?: unknown) { __wiring.push({ from: this, to: dest }); return this; }
+    connect() { return this; }
     disconnect() { return this; }
-    chain(...nodes: unknown[]) {
-      for (let i = 0; i < nodes.length; i++) {
-        __wiring.push({ from: i === 0 ? this : nodes[i - 1], to: nodes[i] });
-      }
-      return this;
-    }
+    chain() { return this; }
     start() { return this; }
     stop() { return this; }
     dispose() { return this; }
     set() { return this; }
     triggerAttackRelease() {}
-    toDestination() { return this.connect('destination'); }
+    toDestination() { return this; }
   }
   return {
-    __wiring,
     Volume: MockNode,
     Gain: MockNode,
     Filter: MockNode,
@@ -63,7 +54,6 @@ vi.mock('../src/core/audio/compat/nativeAudioKit', () => {
 });
 
 import { audioEngine } from '../src/utils/audioEngine';
-import * as Tone from '../src/core/audio/compat/nativeAudioKit';
 
 describe('audioEngine (jsdom, Tone gemockt)', () => {
   it('listet Drum-Kits und Spatial-Setups', () => {
@@ -173,39 +163,92 @@ describe('audioEngine (jsdom, Tone gemockt)', () => {
   });
 });
 
-describe('P1-2 · V1-Verkabelung (Node-In/Out-Counts + Signalfluss-Spion)', () => {
-  const toneMock = Tone as unknown as {
-    __wiring: Array<{ from: unknown; to: unknown }>;
+/**
+ * Klänge der Quell-Plugins bis zum hörbaren Ausgang. Ersetzt den „Signalfluss-Spion“ (P1-2): der
+ * zählte nur Kanten der Tone-Attrappe – die einzigen stammten vom stummen Vorhör-Synth, dessen
+ * `connect()` in `nativeAudioKit` nichts verbindet.
+ */
+describe('Klänge erreichen den V2-Sink', () => {
+  type Internals = {
+    v2LiveSink: { playOneShot: (...a: unknown[]) => boolean };
+    connectV2LiveOutput: () => Promise<boolean>;
+    getMusicBuffer: (url: string) => Promise<{ get: () => unknown }>;
+    titleTracks: Set<string>;
   };
-  const edges = toneMock.__wiring;
+  const engine = audioEngine as unknown as Internals;
+  const flush = () => new Promise((r) => setTimeout(r, 0));
 
-  it('Signalfluss-Spion: Engine-Verkabelung erzeugt Kanten ohne Hänger', () => {
-    expect(edges.length).toBeGreaterThan(0);
-    for (const e of edges) {
-      expect(e.from).toBeTruthy();
-      expect(e.to).toBeTruthy();
+  async function played(run: () => unknown): Promise<{ bus: string; id: string; samples: Float32Array; velocity: number }[]> {
+    const connect = vi.spyOn(engine, 'connectV2LiveOutput').mockResolvedValue(true);
+    const out: { bus: string; id: string; samples: Float32Array; velocity: number }[] = [];
+    const shot = vi.spyOn(engine.v2LiveSink, 'playOneShot').mockImplementation((bus, id, data, _rate, velocity) => {
+      out.push({ bus: bus as string, id: id as string, samples: (data as () => Float32Array)(), velocity: velocity as number });
+      return true;
+    });
+    try { await run(); await flush(); } finally { connect.mockRestore(); shot.mockRestore(); }
+    return out;
+  }
+  const peak = (s: Float32Array) => s.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+
+  it('Vorhör-Ton mit Zielbus: hörbar auf genau diesem Bus, nur mit Berechtigung', async () => {
+    const play = () => audioEngine.previewSynthesizedSample({ frequency: 261.63, decay: 0.35, oscillatorType: 'square' }, 'channel4');
+    audioEngine.setMainHolderActive(false);
+    expect(await played(play)).toEqual([]);
+    audioEngine.setBackendMainSourceAuthority('channel4', true);
+    try {
+      const [shot, ...rest] = await played(play);
+      expect(rest).toEqual([]);
+      expect(shot.bus).toBe('channel4');
+      expect(peak(shot.samples)).toBeGreaterThan(0.5);
+      // Ein Bibliothekstitel auf dem Bus hat Vorrang.
+      engine.titleTracks.add('channel4');
+      expect(await played(play)).toEqual([]);
+    } finally {
+      engine.titleTracks.delete('channel4');
+      audioEngine.setBackendMainSourceAuthority('channel4', false);
     }
   });
 
-  it('Node-In/Out-Counts: jeder verbundene Knoten hat In- oder Out-Grad > 0', () => {
-    const degree = new Map<unknown, { inn: number; out: number }>();
-    for (const e of edges) {
-      const from = degree.get(e.from) ?? { inn: 0, out: 0 };
-      from.out += 1;
-      degree.set(e.from, from);
-      const to = degree.get(e.to) ?? { inn: 0, out: 0 };
-      to.inn += 1;
-      degree.set(e.to, to);
-    }
-    expect(degree.size).toBeGreaterThan(1);
-    for (const d of degree.values()) {
-      expect(d.inn + d.out).toBeGreaterThan(0);
+  it('Vorhör-Ton ohne Zielbus: private Hörprobe, nie auf der eigenen Quelle im Hauptmix', async () => {
+    audioEngine.setMainHolderActive(false);
+    audioEngine.setBackendMainSourceAuthority('channel8', true);
+    try {
+      const [shot] = await played(() => audioEngine.previewSynthesizedSample({ frequency: 440, decay: 0.2 }));
+      expect(shot.bus).not.toBe('channel8');
+      expect(shot.bus).toBe(audioEngine.getPreviewTrack());
+      expect(peak(shot.samples)).toBeGreaterThan(0.5);
+    } finally {
+      audioEngine.stopPreview();
+      audioEngine.setBackendMainSourceAuthority('channel8', false);
     }
   });
 
-  it('Signalfluss-Spion: mindestens ein Tone-Knoten wurde mit einem Ziel verbunden', () => {
-    const withTo = edges.filter((e) => e.to !== undefined && e.to !== null);
-    expect(withTo.length).toBeGreaterThan(0);
+  it('Pad-Klang: Bus des Plugins, Anschlagstärke und beide Kanäle kommen an', async () => {
+    const stereo = [Float32Array.of(1, 0, 0.5), Float32Array.of(0, 1, 0.5)];
+    const buffer = vi.spyOn(engine, 'getMusicBuffer').mockResolvedValue({ get: () => ({ numberOfChannels: 2, sampleRate: 44100, getChannelData: (c: number) => stereo[c] }) });
+    audioEngine.setMainHolderActive(false);
+    const play = () => audioEngine.playPadSample('channel4', 'blob:pad', 0.4);
+    expect(await played(play)).toEqual([]);
+    audioEngine.setBackendMainSourceAuthority('channel4', true);
+    try {
+      const [shot] = await played(play);
+      expect(shot).toMatchObject({ bus: 'channel4', velocity: 0.4 });
+      expect([...shot.samples]).toEqual([0.5, 0.5, 0.5]);
+      expect([...stereo[0]]).toEqual([1, 0, 0.5]);
+    } finally {
+      audioEngine.setBackendMainSourceAuthority('channel4', false);
+      buffer.mockRestore();
+    }
+  });
+
+  it('Synth-Note spielt auf dem Bus des syntisamplerMONK bzw. auf dem gewählten Ziel', () => {
+    const sink = (audioEngine as unknown as { v2LiveSink: { synthTrigger: (...a: unknown[]) => boolean } }).v2LiveSink;
+    const trigger = vi.spyOn(sink, 'synthTrigger').mockReturnValue(true);
+    try {
+      audioEngine.noteOnWorklet(440, 0.7);
+      audioEngine.noteOnWorklet(440, 0.7, 'saw', 'channel6');
+      expect(trigger.mock.calls.map((c) => c[0])).toEqual(['channel4', 'channel6']);
+    } finally { trigger.mockRestore(); }
   });
 });
 

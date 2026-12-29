@@ -118,7 +118,7 @@ export const SoundTerminal = React.memo(function SoundTerminal() {
         void audio.play().catch(() => { /* Autoplay-Block ignorieren */ });
       } catch { /* Audio-Objekt im Test/Node nicht verfügbar */ }
     } else {
-      audioEngine.previewSynthesizedSample(sample.parameters ?? {}, 'channel5');
+      audioEngine.previewSynthesizedSample(sample.parameters ?? {});
     }
   }, []);
 

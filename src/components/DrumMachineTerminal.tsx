@@ -5,6 +5,7 @@ import { DropTarget } from './DropTarget';
 import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
+import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
 import { isTrustedMediaUrl } from '../utils/mediaUrlGuard';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
@@ -224,12 +225,10 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     if (sample.url) {
       // F4-Fix: Peer-gesteuerte URLs nur nach Allowlist laden.
       if (!isTrustedMediaUrl(sample.url)) return;
-      try {
-        const a = new Audio(sample.url);
-        a.volume = 0.9;
-        void a.play();
-        return;
-      } catch { /* Fallback unten */ }
+      // Über die Engine wie die Kit-Klänge – ein eigenes <audio> erreichte Main und Kanalzug nie.
+      void audioEngine.playPadSample(SOURCE_CHANNEL.drumsampler, sample.url, 0.9)
+        .catch((e) => console.warn('[drum] Step-Sample nicht abspielbar:', e));
+      return;
     }
     const t = sample.type.toLowerCase();
     const match = activeDrumKit.sounds.find((s) => t.includes(s.type) || s.type.includes(t));
