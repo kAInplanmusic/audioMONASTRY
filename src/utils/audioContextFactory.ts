@@ -61,3 +61,10 @@ export function createMainOutputAudioContext(sampleRate: number): AudioContext {
   if (context.sampleRate !== sampleRate) { void context.close(); throw new Error('Main output sample rate rejected'); }
   return context;
 }
+
+/** Kontext in der Abtastrate des Geräts, nur zum Mithören (Analyse). Wirft, wenn der Browser keinen anbietet. */
+export function createDeviceRateContext(): AudioContext {
+  const Ctor = getAudioContextCtor();
+  if (!Ctor) throw new Error('Kein AudioContext in diesem Browser');
+  return new Ctor();
+}

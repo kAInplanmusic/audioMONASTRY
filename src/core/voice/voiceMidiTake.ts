@@ -7,6 +7,7 @@
  * Autokorrelation, ein Messwert gehört zur Mitte seines Fensters. Grenze: die
  * Eingangs-/Ausgangslatenz des Geräts ist nicht gemessen und nicht abgezogen.
  */
+import { createDeviceRateContext } from '../../utils/audioContextFactory';
 import type { CaptureMidiEvent } from '../capture/eventCaptureLog';
 import type { TrackType } from '../../types';
 
@@ -127,7 +128,7 @@ export class VoiceMidiRecorder {
       source = ctx.createMediaStreamSource(stream);
     } catch {
       // Firefox verbindet Mikrofon und Kontext nur bei gleicher Abtastrate: eigener Kontext in Geräterate.
-      this.ownCtx = new AudioContext();
+      this.ownCtx = createDeviceRateContext();
       try { source = this.ownCtx.createMediaStreamSource(stream); } catch (error) { void this.ownCtx.close(); throw error; }
     }
     this.source = source;
