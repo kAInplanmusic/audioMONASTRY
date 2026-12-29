@@ -16,7 +16,6 @@ import type { SpatialVec2 } from './model';
  * Geschätzt, nicht gemessen; ein Präzedenzeffekt würde außermittige Plätze
  * für alle Verfahren zusätzlich zum nächsten Lautsprecher ziehen.
  */
-export type PanQualityLaw = SpatialPanLaw | 'dbap';
 
 interface PanQualityAtPosition {
   position: SpatialVec2;
@@ -26,7 +25,7 @@ interface PanQualityAtPosition {
   levelSpreadDb: number;
 }
 export interface PanQualityResult {
-  law: PanQualityLaw;
+  law: SpatialPanLaw;
   positions: PanQualityAtPosition[];
   /** Mittel über alle außermittigen Hörplätze. */
   offCenterMeanErrorDeg: number;
@@ -35,19 +34,6 @@ export interface PanQualityResult {
   offCenterMaxLevelSpreadDb: number;
   /** Zentrum (Plan-Hörplatz). */
   center: PanQualityAtPosition;
-}
-
-/** DBAP (Lossius 2009): g_i ∝ 1/d_i^a, a = 1 (6 dB/Abstandsverdopplung), Unschärfe rs, Σg² = 1. */
-function dbapGainsInto(plan: ClubPlan, x: number, y: number, out: Float64Array, blurM = 0.2): void {
-  const sats = plan.satellites;
-  let sum = 0;
-  for (let i = 0; i < sats.length; i++) {
-    const dx = sats[i].positionM.x - x, dy = sats[i].positionM.y - y;
-    const g = 1 / Math.sqrt(dx * dx + dy * dy + blurM * blurM);
-    out[i] = g; sum += g * g;
-  }
-  const k = sum > 0 ? 1 / Math.sqrt(sum) : 0;
-  for (let i = 0; i < sats.length; i++) out[i] *= k;
 }
 
 /** Punkt auf dem Rechteck der Lautsprecher (Hülle) im Azimut `az` vom Plan-Hörplatz aus. */
@@ -66,20 +52,19 @@ function boundaryPoint(plan: ClubPlan, az: number): SpatialVec2 {
 const wrapDeg = (d: number) => Math.abs(((d + 540) % 360) - 180);
 
 /** Gains je Satellit (Plan-Reihenfolge) für eine Quellposition. */
-function lawGainsInto(law: PanQualityLaw, plan: ClubPlan, panner: PlanPanner | null,
-  x: number, y: number, out: Float64Array): void {
-  if (law === 'dbap') { dbapGainsInto(plan, x, y, out); return; }
+function lawGainsInto(panner: PlanPanner, x: number, y: number, out: Float64Array): void {
+  if (panner.spread) { panner.gainsInto(x, y, out); return; }
   out.fill(0);
   const p = { first: 0, second: 0, gainFirst: 0, gainSecond: 0 };
-  (panner as PlanPanner).panInto(x, y, p);
+  panner.panInto(x, y, p);
   out[p.first] += p.gainFirst;
   if (p.second !== p.first) out[p.second] += p.gainSecond;
 }
 
-export function evaluatePanLaw(plan: ClubPlan, law: PanQualityLaw, positions: readonly SpatialVec2[],
+export function evaluatePanLaw(plan: ClubPlan, law: SpatialPanLaw, positions: readonly SpatialVec2[],
   stepDeg = 1): PanQualityResult {
   const sats = plan.satellites;
-  const panner = law === 'dbap' ? null : new PlanPanner(plan, law);
+  const panner = new PlanPanner(plan, law);
   const g = new Float64Array(sats.length);
   const all = [plan.listenerM, ...positions];
   const rows = all.map((pos): PanQualityAtPosition => {
@@ -87,7 +72,7 @@ export function evaluatePanLaw(plan: ClubPlan, law: PanQualityLaw, positions: re
     for (let deg = 0; deg < 360; deg += stepDeg) {
       const az = deg * Math.PI / 180;
       const src = boundaryPoint(plan, az);
-      lawGainsInto(law, plan, panner, src.x, src.y, g);
+      lawGainsInto(panner, src.x, src.y, g);
       let ex = 0, ey = 0, e = 0;
       for (let i = 0; i < sats.length; i++) {
         if (g[i] === 0) continue;

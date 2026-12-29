@@ -95,6 +95,7 @@ describe('SP-P1-01 · Migration ohne Verlust', () => {
     expect(m.ok).toBe(true);
     if (!m.ok) return;
     expect(m.room.revision).toBe(12);
+    expect(m.room.panLaw).toBe('dbap');
     expect(roomToSceneV2(m.room)).toEqual(scene);
     const reread = parseSpatialRoomPreset(serializeSpatialRoomPreset(m.room));
     expect(reread.ok && roomToSceneV2(reread.room)).toEqual(scene);

@@ -17,12 +17,16 @@ import {
 } from '../../utils/pluginSettings';
 import { storageGetJson } from '../../utils/storage';
 import { SpatialLiveVisualizer } from './SpatialLiveVisualizer';
+import { SpatialExportPanel } from './SpatialExportPanel';
+import type { DemoMotionState } from '../../core/spatial/v2/demoMotion';
 import { SpatialDevicePanel } from './SpatialDevicePanel';
 import { buildSpeakerReport, speakerReportFileName, speakerReportToCsv } from '../../core/spatial/v2/speakerReport';
 
 const PAN_LAW_LABEL: Record<SpatialPanLaw, string> = {
   'equal-power': 'Equal-Power (Azimut)',
   vbap2d: '2D-VBAP (exakt)',
+  dbap: 'DBAP (Fläche, nach Abstand)',
+  hoa2d: 'Ambisonics 2D (breit, für Flächen)',
 };
 
 /** Abschnitt im Session-Stand des spatial-Plugins. */
@@ -74,7 +78,7 @@ export interface RoomEditorSource { id: string; name: string; color?: string }
  * Planung in `core/spatial/v2/roomSetup.ts`; keine Hardwareausgabe.
  */
 export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosition, onLayoutChange,
-  room: roomProp, onRoomChange, livePositions }: {
+  room: roomProp, onRoomChange, livePositions, demo }: {
   disabled?: boolean;
   sources?: readonly RoomEditorSource[];
   onSourcePosition?: (id: string, positionM: SpatialVec2) => void;
@@ -84,6 +88,8 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
   onRoomChange?: (room: SpatialRoomSetup) => void;
   /** Aktuelle (z. B. Demo-)Positionen der Quellen für die Visualisierung. */
   livePositions?: Readonly<Record<string, SpatialVec2>>;
+  /** Laufende Demo-Bahn für die Testspur. */
+  demo?: DemoMotionState;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [ownRoom, setOwnRoom] = useState<SpatialRoomSetup>(loadSpatialRoom);
@@ -365,6 +371,7 @@ export function SpatialRoomEditor({ disabled = false, sources = [], onSourcePosi
         </div>}
         <SpatialDevicePanel room={room} disabled={disabled}
           onChange={(change) => commit((old) => ({ ...old, output: change(old.output) }))}/>
+        <SpatialExportPanel room={room} demo={demo}/>
         <button type="button" className="am-tg" onClick={() => setVisualizerOpen(true)}>
           VISUALISIEREN · VIRTUELLER RAUM
         </button>

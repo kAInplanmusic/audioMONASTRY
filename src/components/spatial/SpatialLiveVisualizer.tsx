@@ -4,6 +4,7 @@ import type {SpatialVec2} from '../../core/spatial/v2/model';
 import {roomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
 import {routingIssueIds, type RoomLayout, type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import {storageGetJson,storageSetJson} from '../../utils/storage';
+import {SpatialMeterHistoryPanel} from './SpatialMeterHistoryPanel';
 import React,{useEffect,useMemo,useRef,useState} from 'react';
 
 export interface VisualizerSource {id:string;name:string;positionM:SpatialVec2;moving:boolean}
@@ -123,6 +124,7 @@ export function SpatialLiveVisualizer({room,layout,frame,sources=[],onClose}:{
         </g>)}
       </svg>
       <div style={{fontSize:11}}>SAT {sats.length} · SUB {subs.length}{layout.speakers.some(s=>s.kind==='anchor')?' · L/R-ANKER':''} · {issues.size?`${issues.size} UNGÜLTIG · `:''}SIMULATION, NICHT EINGEMESSEN</div>
+      {fullRoom&&<SpatialMeterHistoryPanel room={fullRoom}/>}
     </>}
   </aside>;
 }

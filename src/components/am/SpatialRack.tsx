@@ -443,7 +443,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
                   setRoom(next);
                   CHANNELS.forEach((c) => { if (state.enabled[c.id] && !livePositions[c.id]) applyToEngine(c.id, next, next.sources[c.id] ?? null); });
                 }}
-                livePositions={livePositions}
+                livePositions={livePositions} demo={demo}
                 sources={CHANNELS.map((c) => ({ id: c.id, name: c.name }))} />
             </div>
           )}

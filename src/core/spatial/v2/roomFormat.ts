@@ -20,10 +20,12 @@ import {
 } from './roomSetup';
 import { normalizeOutputDevices } from './deviceProfile';
 import { validateSpatialSceneV2, type SpatialSceneV2, type SpatialSpeakerV2 } from './model';
+import { SPATIAL_PAN_LAWS, type SpatialPanLaw } from './panLaw';
 import { migrateLegacySpatialPreset, type SpatialSceneState } from '../../../types';
 
 const SPATIAL_ROOM_PRESET_FORMAT = 'audiomonastry.spatial-room-preset';
 const SPATIAL_ROOM_PRESET_VERSION = 1;
+const PAN_LAW_OF_SCENE: Record<SpatialSceneV2['algorithm'], SpatialPanLaw> = { vbap2d: 'vbap2d', dbap2d: 'dbap', hoa2d: 'hoa2d' };
 /** Obergrenze der Datei vor dem JSON-Parse. */
 export const MAX_SPATIAL_PRESET_FILE_CHARS = 256 * 1024;
 /** Höchstzahl Einträge je Tabelle (Quellen, Korrekturen, Geräte …). */
@@ -147,7 +149,7 @@ export function migrateSceneV2(scene: unknown): SceneMigrationResult {
   return { ok: true, room: normalizeRoomSetup({
     revision: s.revision, widthM: s.room.widthM, depthM: s.room.depthM,
     satellites: normalizeSatelliteCount(sats), subs: subs <= 2 ? subs : 2,
-    panLaw: s.algorithm === 'vbap2d' ? 'vbap2d' : undefined,
+    panLaw: PAN_LAW_OF_SCENE[s.algorithm],
     listenerM: { ...s.listenerM }, sources, sourceProps, importedSpeakers, sceneAlgorithm: s.algorithm,
   }) };
 }
@@ -223,7 +225,7 @@ export function validateRoomStrict(raw: unknown):
   table('muted', (v) => typeof v === 'boolean');
   table('sourceProps', isObj);
   if (raw.soloId !== undefined && raw.soloId !== null && !isRoomId(raw.soloId)) errors.push('Ungültiges Solo');
-  if (raw.panLaw !== undefined && raw.panLaw !== 'equal-power' && raw.panLaw !== 'vbap2d') errors.push('Unbekanntes Panning-Gesetz');
+  if (raw.panLaw !== undefined && !SPATIAL_PAN_LAWS.includes(raw.panLaw as SpatialPanLaw)) errors.push('Unbekanntes Panning-Gesetz');
   if (raw.listenerM !== undefined && !coordOk(raw.listenerM)) errors.push('Ungültige Hörposition');
   if (raw.sceneAlgorithm !== undefined && !['vbap2d', 'dbap2d', 'hoa2d'].includes(raw.sceneAlgorithm as string))
     errors.push('Unbekannter Algorithmus');

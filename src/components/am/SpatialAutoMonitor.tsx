@@ -7,6 +7,7 @@ import {spatialMeterBridge} from '../../core/spatial/v2/meterBridge';
 import {getBinauralMonitorSettings,subscribeBinauralMonitorSettings} from '../../audio/spatial/binauralMonitorSettings';
 import {failHeadphoneOutput,getHeadphoneSelection,setActiveHeadphoneOutput,subscribeHeadphoneSelection} from '../../audio/spatial/headphoneDeviceSelection';
 import {monkInterface} from '../../audio/spatial/monkInterface';
+import {spatialRecorder} from '../../audio/spatial/spatialRecorder';
 import {virtualSpatialOutputLabel,virtualSpatialOutputLayout} from '../../core/spatial/v2/virtualSpatialOutput';
 
 type SpatialObject={x:number;y:number;on:boolean};
@@ -77,7 +78,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       const ready=run&&supported()&&sink.isConnected&&!!ctx&&ctx.state==='running';
       if(!ready){
         // Cancel even a pending async start before it can install a wet path.
-        if(starting||controller.isActive||currentContext){++attempt;monkInterface.detach();controller.stop();}
+        if(starting||controller.isActive||currentContext){++attempt;monkInterface.detach();spatialRecorder.detach();controller.stop();}
         setActiveHeadphoneOutput(null);
         currentContext=null;
         currentRevision=-1;
@@ -111,6 +112,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         // Satellitenzahl geändert (oder erster Start): Transport/Ring sind kanalgebunden ⇒ Neuaufbau.
         // Geräte-/Satellitenwechsel: vorherigen Aufbau (inkl. Audio-Element) restlos abbauen.
         monkInterface.detach();
+        spatialRecorder.detach();
         if(controller.isActive)controller.stop();
         const started=await controller.startPreferred(wanted.plan,wantedDevice);
         if(cancelled||thisAttempt!==attempt||sink.getAudioContext()!==ctx||sink.getSpatialSinkRevision()!==revision){
@@ -128,6 +130,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
         pushPositions(sink);
         retryAfter=0;
         monkInterface.attach(controller,wanted,ctx.sampleRate);
+        spatialRecorder.attach(controller,ctx.sampleRate);
         const vso=controller.virtualOutput;
         setVsoLabel(vso?virtualSpatialOutputLabel(vso.deviceChannels-vso.subs,vso.subs):null);
         setVsoChannels(vso?virtualSpatialOutputLayout(vso.deviceChannels-vso.subs,vso.subs)
@@ -156,6 +159,7 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       window.clearInterval(timer);
       ++attempt;
       monkInterface.detach();
+      spatialRecorder.detach();
       controller.stop();
     };
   },[run]);
