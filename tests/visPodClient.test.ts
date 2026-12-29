@@ -71,7 +71,7 @@ describe('visPodClient', () => {
     expect(sent).toEqual([]);
     await c.start();
     await settle();
-    expect(sent).toEqual([['look', { presetId: 'psy', show: { minDwellS: 8, fadeS: 2 } }], ['effects', { effects: look.effects }]]);
+    expect(sent).toEqual([['look', { presetId: 'psy', show: { minDwellS: 8, fadeS: 2, maxSceneS: 8, quantize: 'bar' } }], ['effects', { effects: look.effects }]]);
     sent.length = 0;
     let open: () => void = () => {};
     gate = new Promise((r) => { open = r; });
@@ -85,7 +85,31 @@ describe('visPodClient', () => {
     sent.length = 0;
     c.setLook(null);
     await settle(); await settle();
-    expect(sent).toEqual([['look', { presetId: null }], ['effects', { effects: 'auto', transient: true }]]);
+    expect(sent).toEqual([['look', { presetId: null, show: { maxSceneS: 30 } }], ['effects', { effects: 'auto', transient: true }]]);
+  });
+
+  it('Schnitt der Regie: kurz auf die Mindeststandzeit, danach wieder der normale Look', async () => {
+    const shows: Array<{ maxSceneS: number; quantize: string }> = [];
+    let fail = false;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/look')) shows.push(JSON.parse(String(init?.body)).show);
+      return fail && url.endsWith('/effects') ? new Response('', { status: 503 }) : new Response('{"clips":["m01a"]}');
+    }) as unknown as typeof fetch;
+    const look = { effects: [{ id: 'bloom', amount: 0.5 }], maxEffects: 1, presetId: 'psy', mood: null, energy: null, fadeS: 2, minDwellS: 3 };
+    const c = createVisPodClient({ fetchImpl });
+    c.setLook(look, true); // ohne Pod gibt es nichts zu schneiden
+    await c.start();
+    expect(c.clips).toEqual(['m01a']);
+    await vi.waitFor(() => expect(shows).toHaveLength(1));
+    expect(shows[0]).toMatchObject({ maxSceneS: 6, quantize: 'bar' });
+    c.setLook(look, true);
+    await vi.waitFor(() => expect(shows).toHaveLength(3), { timeout: 2000 });
+    expect(shows.slice(1)).toMatchObject([{ maxSceneS: 2, quantize: 'off' }, { maxSceneS: 6, quantize: 'bar' }]);
+    // Bricht die Leitung im Schnitt weg, bleibt der Pod nicht bei der kurzen Standzeit.
+    fail = true;
+    c.setLook({ ...look, effects: [] }, true);
+    await vi.waitFor(() => expect(shows).toHaveLength(5), { timeout: 2000 });
+    expect(shows.at(-1)).toMatchObject({ maxSceneS: 6 });
   });
 
   it('stop during pending start wins', async () => {
@@ -97,6 +121,8 @@ describe('visPodClient', () => {
     resolve(new Response('{}'));
     expect(await p).toBe(false);
     expect(c.active).toBe(false);
+    // Der Pod-Start wird auch auf dem Server abgebrochen.
+    expect(vi.mocked(fetchImpl).mock.calls.map(([url]) => url)).toEqual(['/api/visual/pod/start', '/api/visual/pod/stop']);
   });
 });
 

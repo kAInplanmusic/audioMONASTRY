@@ -4,12 +4,10 @@ import type { ShowScene } from '../core/visual/showOrchestrator';
 import type { AudioFeatures } from '../core/visual/types';
 import { sanitizeDecision, type Decision, type VisualLook } from '../core/visual/visAgent';
 import { VisDirection, catalogOf, type LookSource, type ShowDirection } from '../core/visual/visDirection';
-import { VISUALS_SWITCH_KEY } from '../core/visual/visualsSwitch';
+import { VISUALS_DIRECTION_KEY, VISUALS_SWITCH_KEY } from '../core/visual/visualsSwitch';
 import { isPluginSettingsHolder } from '../utils/pluginSettings';
 import { storageGetJson, storageSetJson } from '../utils/storage';
 
-/** Session-Speicher (Server): Regie an/aus. Ohne Eintrag ist sie an. */
-export const DIRECTION_KEY = 'am.visuals.direction';
 const HOLDER_CHECK_MS = 500;
 /** Nach einem beantworteten Textwunsch darf das Modell so lange auch bei Abschnittswechseln mitreden (Server begrenzt nochmals). */
 const MODEL_WINDOW_MS = 10 * 60_000;
@@ -58,8 +56,8 @@ async function askModel(d: VisDirection, request?: string): Promise<Decision | n
 }
 
 /** Laufende Regie der Visuals für den Mixer-Halter. Kein eigener Zeitgeber: sie rechnet im Bildtakt der Vorschau mit. */
-export function useVisualDirection(scenes: readonly ShowScene[], presetId: string, onLook: (look: VisualLook | null) => void): VisualDirectionApi {
-  const [enabled, setEnabledState] = useState(() => storageGetJson<{ enabled?: boolean }>(DIRECTION_KEY)?.enabled !== false);
+export function useVisualDirection(scenes: readonly ShowScene[], presetId: string, onLook: (look: VisualLook | null, cut: boolean) => void): VisualDirectionApi {
+  const [enabled, setEnabledState] = useState(() => storageGetJson<{ enabled?: boolean }>(VISUALS_DIRECTION_KEY)?.enabled !== false);
   const [holder, setHolder] = useState(mayDirect);
   const [note, setNote] = useState('');
   const activeRef = useRef(enabled && holder);
@@ -83,7 +81,7 @@ export function useVisualDirection(scenes: readonly ShowScene[], presetId: strin
     modelUntilRef.current = -Infinity;
     wishRef.current += 1;
     Object.assign(statsRef.current, { source: 'off', look: null });
-    onLookRef.current(null);
+    onLookRef.current(null, false);
   }, [active]);
 
   useEffect(() => {
@@ -100,7 +98,7 @@ export function useVisualDirection(scenes: readonly ShowScene[], presetId: strin
 
   const publish = useCallback((d: VisDirection) => {
     Object.assign(statsRef.current, { revision: d.revision, source: d.source, look: d.look });
-    onLookRef.current(d.look);
+    onLookRef.current(d.look, d.cut);
   }, []);
 
   const step = useCallback((nowMs: number, features: AudioFeatures, phaseId: string, hold: boolean): ShowDirection | null => {
@@ -127,6 +125,7 @@ export function useVisualDirection(scenes: readonly ShowScene[], presetId: strin
     stats.totalMs += ms;
     stats.maxMs = Math.max(stats.maxMs, ms);
     if (changed) publish(d);
+    else if (d.cut) onLookRef.current(d.look, true);
     if (d.music.sectionIndex !== sectionRef.current) {
       sectionRef.current = d.music.sectionIndex;
       if (nowMs < modelUntilRef.current) {
@@ -167,7 +166,7 @@ export function useVisualDirection(scenes: readonly ShowScene[], presetId: strin
   }, []);
 
   const setEnabled = useCallback((on: boolean) => {
-    storageSetJson(DIRECTION_KEY, { enabled: on });
+    storageSetJson(VISUALS_DIRECTION_KEY, { enabled: on });
     enabledRef.current = on;
     setEnabledState(on);
     setNote('');

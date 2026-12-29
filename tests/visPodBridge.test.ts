@@ -97,6 +97,45 @@ describe('VisPodBridge', () => {
     expect(bridge.status().error).toBe('VIS_STREAM_ENDED');
   });
 
+  it('Start mit Clips: Browser liefert bis dahin weiter, längeres Zeitlimit, bei Ablehnung ohne Clips', async () => {
+    let answer: (r: Response) => void = () => {};
+    const bodies: Array<{ scenes: unknown[] }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/visual/stream')) return new Response(new ReadableStream({}));
+      if (url.endsWith('/visual/session') && init?.method === 'POST') {
+        bodies.push(JSON.parse(String(init.body)));
+        if (bodies.length === 1) return new Promise<Response>((r) => { answer = r; });
+      }
+      return new Response('{"running":true,"loadedScenes":0,"skippedScenes":0}');
+    }) as unknown as typeof fetch;
+    const { bridge } = makeBridge({ fetchImpl });
+    const pending = bridge.start({ scenes: [{ id: 'a' }] });
+    await new Promise((r) => setTimeout(r, 450)); // über dem normalen Zeitlimit (300 ms)
+    expect(bridge.status().state).toBe('starting');
+    expect(bridge.isActive()).toBe(false);
+    answer(new Response('{}', { status: 503 }));
+    expect((await pending).ok).toBe(true);
+    expect(bodies.map((b) => b.scenes)).toEqual([[{ id: 'a' }], []]);
+    expect(bridge.isActive()).toBe(true);
+    await bridge.stop();
+  });
+
+  it('Stop während des Starts gewinnt: der Pod wird beendet, die späte Antwort startet nichts', async () => {
+    let answer: (r: Response) => void = () => {};
+    const seen: string[] = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      seen.push(`${init?.method ?? 'GET'} ${new URL(url).pathname}`);
+      return init?.method === 'POST' ? new Promise<Response>((r) => { answer = r; }) : new Response('{}');
+    }) as unknown as typeof fetch;
+    const { bridge } = makeBridge({ fetchImpl });
+    const pending = bridge.start({ scenes: [{ id: 'a' }] });
+    await bridge.stop();
+    answer(new Response('{"running":true,"loadedScenes":1}'));
+    expect(await pending).toEqual({ ok: false, reason: 'VIS_POD_SUPERSEDED' });
+    expect(bridge.status().state).toBe('idle');
+    expect(seen).toEqual(['POST /visual/session', 'DELETE /visual/session']);
+  });
+
   it('features: bounded POSTs in flight (no queue), only sent when running', async () => {
     const release: Array<() => void> = [];
     const fetchImpl = vi.fn(async (url: string) => {
@@ -167,7 +206,7 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
     // Der Strom bleibt offen wie beim echten Pod, sonst gilt die Sitzung als beendet.
     const { bridge } = makeBridge({ fetchImpl: (async (url: string, init?: RequestInit) => {
       calls.push({ url, init });
-      return url.endsWith('/visual/stream') ? new Response(new ReadableStream()) : new Response('{"running":true}');
+      return url.endsWith('/visual/stream') ? new Response(new ReadableStream()) : new Response('{"running":true,"loadedScenes":1,"skippedScenes":0}');
     }) as unknown as typeof fetch });
     const saved: unknown[] = [];
     let store = { effects: 'auto' as const, phase: null as string | null };
@@ -175,6 +214,7 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
     registerVisPodRoutes(app, {
       bridge, tokenFromRequest: () => 'studio', safeTokenEqual: (a, b) => a === b, studioAccessToken: 'studio', studioAuthOpen: false,
       mixerHolder: () => 'dj',
+      scenes: () => [{ id: 'm01a', label: 'Bank', kind: 'clip', src: 'https://bank.example/m01a.mp4?X-Amz-Signature=s1', durationS: 30, mood: 'cool', energy: 'hart' }],
       loadControls: () => store,
       saveControls: (c) => { saved.push(c); store = c as typeof store; },
     });
@@ -209,6 +249,17 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
       expect(sent('/visual/track')).toEqual([{ artist: 'A', title: 'Zwei', key: '8A' }, {}]);
       expect((await post(`${base}/api/visual/pod/control/track`, 'guest', raw)).status).toBe(403);
       expect(saved.every((c) => !JSON.stringify(c).includes('Zwei'))).toBe(true);
+    });
+  });
+
+  it('Szenenliste kommt nur vom Server; der Browser erfährt die Clip-IDs, aber keine Lese-URL', async () => {
+    await withApp(async (base, _saved, calls) => {
+      const res = await post(`${base}/api/visual/pod/start`, 'dj', { scenes: [{ kind: 'clip', src: 'https://fremd.example/x.mp4' }] });
+      const sent = JSON.parse(String(calls.find((c) => c.url.endsWith('/visual/session'))?.init?.body)) as { scenes: Array<{ src: string }> };
+      expect(sent.scenes.map((s) => s.src)).toEqual(['https://bank.example/m01a.mp4?X-Amz-Signature=s1']);
+      const text = await res.text();
+      expect(JSON.parse(text)).toMatchObject({ ok: true, clips: ['m01a'] });
+      expect(text).not.toContain('Signature');
     });
   });
 

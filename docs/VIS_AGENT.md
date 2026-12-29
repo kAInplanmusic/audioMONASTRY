@@ -54,9 +54,18 @@ Audio, Sitzung oder Sperren. Der Freitext des Halters steht im Prompt als zitier
 | Look-Feld | Pod-Schnittstelle |
 |---|---|
 | `effects`, `maxEffects` | `POST /visual/effects` |
-| `presetId`, `fadeS`, `minDwellS` | `POST /visual/look` |
-| `mood`, `energy` | keine; die Vorschau wählt damit die nächste Szene. Der Pod bekommt keine Szenenliste und zeigt das generative Feld |
+| `presetId`, `fadeS`, `minDwellS` | `POST /visual/look`; `minDwellS` setzt dort auch `maxSceneS` (mindestens 6 s), gewechselt wird auf dem Takt (`quantize: bar`) |
+| Szenenwechsel bei neuem Abschnitt oder Textwunsch | `POST /visual/look` mit `maxSceneS: 2` für 0,4 s, danach wieder der normale Look |
+| `mood`, `energy` | keine; nur die Vorschau wählt damit die nächste Szene. Der Pod geht seine Liste der Reihe nach durch |
+
+## Szenenliste des Pods
+Beim Start gibt der Server dem Pod neun Clips aus der eigenen Bank mit (`server/visPodScenes.ts`), je drei ruhige, mittlere und harte im
+Wechsel. Erst damit wirkt dort die Effektkette; ohne Medien zeigt der Pod nur das generative Feld. Der Browser kann keine URLs beisteuern. Der
+Pod bekommt je Clip eine Lese-URL auf genau dieses Objekt, 15 Minuten gültig, keine Schlüssel oder Tokens, und prüft Schema und Zieladresse
+wie bisher selbst. Bis die Clips geladen sind (höchstens 60 s), beliefert der Browser `/visual-out` weiter. Lehnt der Pod die Clips ab, startet
+er ohne sie; ohne R2 gibt es keine Liste.
 
 ## Grenzen
-Der Pod zeigt Stil, Überblendung und Standzeit der Regie. Clips und damit die Effektkette (sie arbeitet auf Medien) hat er erst, wenn die App
-ihm beim Start eine Szenenliste mitgibt; das ist nicht gebaut.
+- **Nur mit neuem Pod-Image:** die nächste Szene nach Energie und Stimmung wählen. `validate_look` und `setLook` in `podScene.ts` kennen weder
+  `energy` noch `mood` und verwerfen `show.seed`. Nötig wären diese Felder dort und der Aufruf von `steerScene` nach `tickShow`.
+- Die Auswahl der neun Clips gilt für die ganze Pod-Sitzung.

@@ -11,7 +11,7 @@ import { newStudioContext, resetSession } from './helpers/studioAuth';
 test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Mehrkontext + Mobil-Emulation');
 test.use({
   permissions: ['microphone'],
-  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] },
+  launchOptions: { args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'], ...(process.env.E2E_CHROMIUM_PATH ? { executablePath: process.env.E2E_CHROMIUM_PATH } : {}) },
 });
 
 test.beforeEach(async () => {
