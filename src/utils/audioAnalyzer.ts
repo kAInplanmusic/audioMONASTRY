@@ -103,6 +103,19 @@ async function fetchAudioBuffer(url: string): Promise<AudioBuffer | null> {
   }
 }
 
+/** Länge (s) einer Erzeugung, 0 bei leerer, stummer oder kaputter Datei; `null` = hier nicht prüfbar. */
+export async function audibleSeconds(blob: Blob): Promise<number | null> {
+  if (blob.size <= 44) return 0;
+  const ctx = createAnalysisAudioContext();
+  if (!ctx) return null;
+  try {
+    const buffer = await decode(ctx, await blob.arrayBuffer());
+    for (let c = 0; c < buffer.numberOfChannels; c++) for (const v of buffer.getChannelData(c)) if (Math.abs(v) > 1e-3) return buffer.duration;
+    return 0;
+  } catch { return 0; }
+  finally { void ctx.close?.(); }
+}
+
 function decode(ctx: AudioContext, ab: ArrayBuffer): Promise<AudioBuffer> {
   return new Promise((resolve, reject) => {
     const fn = ctx.decodeAudioData.bind(ctx);

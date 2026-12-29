@@ -39,13 +39,16 @@ import { useMusicCatalog } from '../../data/musicCatalog';
 import { type AutoloadSong, clearAutoloadSong, loadAutoloadSong, saveAutoloadSong } from '../../core/session/autoloadSong';
 import { DESK_SOURCES, autoPatchInputs, busOfInput, deskInputs, isDeskSource, selectDeskInput, sourceOfBus, titleBus } from '../../core/mixer/deskInputs';
 import { onDeskLoadTitle } from '../../core/mixer/deskLoad';
+import { forgetPad, playPad } from '../../utils/dropPlayer';
+import { useDjDesk } from './useDjDesk';
+import { ForDjList } from '../ForDjList';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { usePluginManager } from '../../context/PluginManagerContext';
 import { useModuleState } from '../../context/ModuleStateContext';
 import { pluginModeOf, pluginOwnerOf } from '../../core/session/pluginMode';
 import { isPluginSynced, pluginSyncVersion, setPluginSync, subscribePluginSync } from '../../core/session/pluginSync';
-import { readPluginTransport } from '../../core/session/pluginTransport';
+import { HANDOFF_ONLY, readPluginTransport } from '../../core/session/pluginTransport';
 import { SIGNAL_CHAIN } from '../../plugins/signalChain';
 import { personColor, personLabel, useSessionPeople } from '../../core/session/sessionPeople';
 import { useMainLevel } from '../../core/audio/mainLevel';
@@ -429,7 +432,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         if (x.playing && x.at > lastPlayAt.current[src]) {
           lastPlayAt.current[src] = x.at;
           const track = trackOf(src);
-          if (now && track) audioEngine.triggerEvent(track, 0.9);
+          if (now && track && !HANDOFF_ONLY.has(src)) audioEngine.triggerEvent(track, 0.9);
         }
       }
     }, 300);
@@ -603,6 +606,12 @@ export const MixerDesk = React.memo(function MixerDesk() {
     });
     return { bus: track, ready };
   };
+  const { positionOf, leadTitle } = useDjDesk({
+    channel: (i) => { const c = sRef.current.channels[i]; return { input: c.input, fader: c.fader, track: trackOf(c.input), gain: effectiveGain(sRef.current, i, stoppedRef.current), title: titlesRef.current[i] }; },
+    masterChannel: () => (sRef.current.deckMaster === 'R' ? sRef.current.right.ch : sRef.current.deckMaster === 'L' ? sRef.current.left.ch : -1),
+    setFader: (i, fader) => patchChannel(i, { fader }),
+    putDrop: (i) => chooseInput(i, 'drop'),
+  });
   // Vor allen anderen Effekten: Autoload läuft in demselben Durchgang, in dem der Halter wechselt.
   useLayoutEffect(() => { loadTitleRef.current = loadTitle; routeRef.current = routeInputs; });
   // Bibliothek, Aktionsmenü und Befehle legen Titel auf einen Pultkanal (ohne Angabe: der erste freie).
@@ -618,6 +627,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   useEffect(() => {
     if (!isHolder) return;
     const turnedOff = DESK_SOURCES.filter((id) => wasOn.current[id] && !isOn(id));
+    if (turnedOff.includes('drop')) forgetPad();
     for (const id of DESK_SOURCES) wasOn.current[id] = isOn(id);
     const removed = sRef.current.unpatched.filter((id) => !turnedOff.includes(id as (typeof DESK_SOURCES)[number]));
     const next = autoPatchInputs(sRef.current.channels.map((c) => c.input), isOn, removed);
@@ -737,6 +747,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
       {djOpen ? (
         <DjView left={deckL} right={deckR} strips={{ L: s.channels[s.left.ch], R: s.channels[s.right.ch] }}
           patchStrip={(side, v) => patchChannel(side === 'L' ? s.left.ch : s.right.ch, v)} xfd={s.xfd} setXfd={setDjXfd} loadToDeck={loadToDeck}
+          forDj={isHolder ? <ForDjList position={positionOf} /> : null}
           holderName={personLabel(webRTCManager.mainOutOwnerId, people)} onStopAll={() => { if (webRTCManager.isMainOutOwner) audioEngine.stop(); }} onClose={() => setDjOpen(false)} />
       ) : null}
       {/* Kopfleiste: Tempo, Tonart, Transport, Autoload, Controller ein/aus */}
@@ -893,7 +904,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
                     const t = chTracks[i];
                     if (t) audioEngine.setChannelPfl(t, next);
                   }}
-                  onPlay={() => { const t = chTracks[i]; if (t) audioEngine.triggerDesk(t, 0.9); }}
+                  onPlay={() => { const t = chTracks[i]; if (src === 'drop') void playPad(leadTitle()); else if (t) audioEngine.triggerDesk(t, 0.9); }}
                   onSync={() => setPluginSync(src, !isPluginSynced(src))}
                 />
               );
@@ -947,6 +958,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         {s.right.on && <DeckController {...deckR} />}
       </div>
       <div className="am-shelf am">
+        {isHolder && !djOpen ? <ForDjList position={positionOf} /> : null}
         <button type="button" className="am-btn" aria-expanded={shelf} onClick={() => setShelf(!shelf)}>{shelf ? '▾' : '▸'} Titel und Plugins auf die Kanäle ziehen</button>
         {shelf && !djOpen ? <TitleShelf disabled={disabled} loadedUrls={titles.map((t) => t?.url)}
           sources={{ channelOf: (id) => inputs.indexOf(id) + 1, isOn }}

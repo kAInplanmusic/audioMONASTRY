@@ -1,9 +1,8 @@
 /**
  * dropMONK – Mixer Integration Bridge
  * ==================================
- * Verbindet dropMONK mit den Mixer-Kanälen der audioEngine (via
- * DropAudioAdapter). Ohne registrierten Adapter arbeitet die Bridge gegen
- * einen internen State – so bleiben Tests und der OFF-Zustand deterministisch.
+ * Liest Kanäle und Spektrum der audioEngine (via DropAudioAdapter) für die
+ * Mix-Analyse. Schreibt nie: dropMONK verstellt keine Regler fremder Plugins.
  */
 
 import { getDropAudioAdapter } from './DropAudioAdapter';
@@ -34,19 +33,11 @@ const DEFAULT_CHANNELS: MixerChannelState[] = [
   { id: 'channel5', label: 'CH5', level: 0, pan: 0, muted: false, soloed: false },
 ];
 
-const clamp = (v: number, min: number, max: number): number =>
-  Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
-
 /**
  * Mixer Integration Bridge
- * Bridges dropMONK drop engine to mixer channels
+ * Reads mixer channels for dropMONK
  */
 export class MixerBridge {
-  /** Fallback-State, falls kein Audio-Adapter registriert ist. */
-  private fallbackChannels: Map<string, MixerChannelState> = new Map(
-    DEFAULT_CHANNELS.map((ch) => [ch.id, { ...ch }])
-  );
-
   /**
    * Aktueller Mixer-State (Adapter oder Fallback)
    */
@@ -59,99 +50,7 @@ export class MixerBridge {
         /* Adapter-Fehler → Fallback */
       }
     }
-    return Array.from(this.fallbackChannels.values()).map((ch) => ({ ...ch }));
-  }
-
-  /**
-   * Kanal-Fader setzen (0..1)
-   */
-  setMixerLevel(channelId: string, level: number): boolean {
-    if (!Number.isFinite(level) || level < 0 || level > 1) {
-      console.error('Invalid mixer level:', level);
-      return false;
-    }
-
-    const adapter = getDropAudioAdapter();
-    if (adapter) {
-      adapter.setChannelLevel(channelId, level);
-      return true;
-    }
-
-    this.updateFallback(channelId, { level });
-    return true;
-  }
-
-  /**
-   * Kanal-Pan setzen (-1..1)
-   */
-  setMixerPan(channelId: string, pan: number): boolean {
-    if (!Number.isFinite(pan) || pan < -1 || pan > 1) {
-      console.error('Invalid pan value:', pan);
-      return false;
-    }
-
-    const adapter = getDropAudioAdapter();
-    if (adapter) {
-      adapter.setChannelPan(channelId, pan);
-      return true;
-    }
-
-    this.updateFallback(channelId, { pan });
-    return true;
-  }
-
-  /**
-   * Mute/unmute channel
-   */
-  setMixerMute(channelId: string, muted: boolean): void {
-    const adapter = getDropAudioAdapter();
-    if (adapter) {
-      adapter.setChannelMute(channelId, muted);
-      return;
-    }
-    this.updateFallback(channelId, { muted });
-  }
-
-  /**
-   * Crossfade zwischen zwei Kanälen (Equal-Power, DJ-Transition).
-   * Läuft nicht im Audio-Thread: die eigentlichen Fader-Rampen erledigt
-   * die audioEngine, hier wird nur die Kurve gestuft geschrieben.
-   */
-  async crossfade(
-    fromChannel: string,
-    toChannel: string,
-    duration: number = 2000,
-    steps: number = 50
-  ): Promise<void> {
-    const safeSteps = Math.max(1, Math.round(steps));
-    const stepDuration = Math.max(0, duration) / safeSteps;
-
-    for (let i = 0; i <= safeSteps; i++) {
-      const progress = i / safeSteps;
-      const { from, to } = MixerBridge.equalPowerGains(progress);
-
-      this.setMixerLevel(fromChannel, from);
-      this.setMixerLevel(toChannel, to);
-
-      if (i < safeSteps && stepDuration > 0) {
-        await new Promise((resolve) => setTimeout(resolve, stepDuration));
-      }
-    }
-
-    // Endzustand garantieren
-    this.setMixerLevel(fromChannel, 0);
-    this.setMixerLevel(toChannel, 1);
-  }
-
-  /**
-   * Equal-Power-Crossfade-Kurve (Summe der Leistungen bleibt konstant)
-   */
-  static equalPowerGains(progress: number): { from: number; to: number } {
-    const p = clamp(progress, 0, 1);
-    return {
-      from: Math.cos((p * Math.PI) / 2),
-      to: Math.sin((p * Math.PI) / 2),
-    };
+    return DEFAULT_CHANNELS.map((ch) => ({ ...ch }));
   }
 
   /**
@@ -227,19 +126,6 @@ export class MixerBridge {
    */
   getActiveChannels(): MixerChannelState[] {
     return this.getCurrentMixerState().filter((ch) => !ch.muted && ch.level > 0.01);
-  }
-
-  /** Fallback-State aktualisieren (nur ohne Adapter relevant). */
-  private updateFallback(channelId: string, patch: Partial<MixerChannelState>): void {
-    const existing = this.fallbackChannels.get(channelId) ?? {
-      id: channelId,
-      label: channelId.toUpperCase(),
-      level: 0,
-      pan: 0,
-      muted: false,
-      soloed: false,
-    };
-    this.fallbackChannels.set(channelId, { ...existing, ...patch });
   }
 }
 

@@ -229,27 +229,12 @@ function registerDefaultVoiceCommands(): void {
     audioEngine.fadeChannelToMain(track, secs, 0);
   }, ['fade', 'faden', 'einblenden', 'main', 'hochfahren', 'langsam']);
 
-  // --- dropMONK: Auto-Drop aus biblioMONK (M-3) ---------------------------------
+  // --- dropMONK: neue Vorschläge für den DJ, auf Wunsch mit einer Spur aus biblioMONK (M-3) ---
   voiceControlService.registerPluginCommand('drop', 'auto_drop', async (ctx) => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    const { loadMusicCatalog } = await import('../../data/musicCatalog');
-    const catalog = await loadMusicCatalog();
-    const wanted = Number.parseInt(String(ctx.intent.parameters.channel ?? ctx.intent.parameters.track ?? '').replace(/\D+/g, ''), 10);
-    const q = String(ctx.intent.parameters.query ?? ctx.intent.parameters.artist ?? ctx.intent.parameters.lied ?? '').toLowerCase();
-    const cand = catalog.find((t) => !q || `${t.name} ${t.artist}`.toLowerCase().includes(q))
-      ?? catalog[0];
-    if (!cand) return;
-    const { loadTitleOnDesk } = await import('../mixer/deskLoad');
-    const res = loadTitleOnDesk({ track: cand, ...(wanted >= 1 && wanted <= 8 ? { channel: wanted - 1 } : {}) });
-    if (typeof res === 'string') { console.warn('[auto_drop]', res); return; }
-    if (!await res.ready) return;
-    const track = res.bus;
-    // PREP-6: Drop beat-synced an der nächsten vollen Bar auslösen + langsam einfaden.
-    audioEngine.scheduleAtNextBar(() => {
-      audioEngine.triggerDesk(track, 0.9);
-      audioEngine.fadeChannelToMain(track, 4, 0);
-    });
-    controlBus.emit('monk:drop-auto', { track: cand.name, url: cand.url, channel: track });
+    const { requestDrop } = await import('../drop/dropRequests');
+    const query = String(ctx.intent.parameters.query ?? ctx.intent.parameters.artist ?? ctx.intent.parameters.lied ?? '').trim();
+    const r = await requestDrop({ kind: 'auto', ...(query ? { query } : {}) });
+    if (!r.ok) console.warn('[auto_drop]', r.reason);
   }, ['auto', 'drop', 'automatisch', 'überleitung', 'biblio', 'passend']);
 
   // --- ARCH-PLUGIN-001: Handler für die 16-MONK-Ziel-IDs ----------------------

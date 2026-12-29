@@ -112,7 +112,6 @@
     // kann den Import also aufloesen. Ein unnoetiger Ignorier-Eintrag ist genau
     // der Fehlertyp aus ARCH-P2-003: er nimmt eine Datei aus der Analyse, ohne
     // dass es dafuer einen Grund gibt.
-    "src/components/drop/index.ts", // Barrel: von 8 Stellen importiert (dropAudioBridge, Tests) - knip sieht nur den Re-Export
     "src/hooks/useSessionSync.ts", // von scripts/deep-audit/config.ts als Pruefziel gelistet
     "src/lib/db.ts", // von src/context/SessionContext.tsx importiert
     "src/utils/presetStore.ts" // von src/lib/db.ts importiert

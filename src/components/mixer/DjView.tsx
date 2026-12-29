@@ -23,6 +23,8 @@ export interface DjViewProps {
   holderName: string;
   onStopAll: () => void;
   onClose: () => void;
+  /** „Für den DJ“ unter den Decks. */
+  forDj?: React.ReactNode;
 }
 
 const clockText = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
@@ -111,6 +113,7 @@ export function DjView(p: DjViewProps) {
         <div data-desk-drop="deck:R"><DjDeck p={p.right} strip={p.strips.R} patchStrip={(v) => p.patchStrip('R', v)} onPick={pick} /></div>
       </div>
       <div className="dj-xf"><b style={{ color: DECK_COLOR.L }}>1</b><AmHFader value={p.xfd} def={0.5} label="Crossfader Deck 1 – Deck 2" disabled={disabled} onChange={p.setXfd} /><b style={{ color: DECK_COLOR.R }}>2</b></div>
+      {p.forDj}
       <TitleShelf disabled={disabled} loadedUrls={[p.left.titles[p.left.s.ch]?.url, p.right.titles[p.right.s.ch]?.url]}
         quick={[{ label: '1', name: 'auf Deck 1 laden', load: (t) => load('L', t) }, { label: '2', name: 'auf Deck 2 laden', load: (t) => load('R', t) }]} />
     </div>, document.body);

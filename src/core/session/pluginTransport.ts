@@ -15,6 +15,8 @@ export interface PluginTransport {
 }
 
 const SECTION = 'transport';
+/** ▶ spielt hier nichts auf Main: Drops, Stimmen und Songs kommen nur über „Für den DJ“ dorthin. */
+export const HANDOFF_ONLY: ReadonlySet<string> = new Set(['drop', 'voice', 'song']);
 
 export function readPluginTransport(pluginId: string): PluginTransport {
   const t = readPluginSettings<Partial<PluginTransport>>(pluginId, { section: SECTION });

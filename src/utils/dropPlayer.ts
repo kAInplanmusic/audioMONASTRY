@@ -133,15 +133,21 @@ export async function playPad(lead?: { track: TrackType; url: string; name: stri
     const grid = await openTrack(lead.url, lead.name).then((t) => t.grid, () => null);
     if (grid) alignTo = { channel: lead.track, deck: state.deck, position: nextPhrase(grid, audioEngine.deskTitleState(lead.track).position, 0.06, pad.quantizeBeats) };
   }
-  return audioEngine.v2LiveSink.triggerSampleAligned(DROP_BUS, { loop: pad.loop, alignTo });
+  const start = () => audioEngine.v2LiveSink.triggerSampleAligned(DROP_BUS, { loop: pad.loop, alignTo });
+  // Kein Titel läuft: auf den nächsten Takt des Transports (steht er, sofort).
+  if (!alignTo && pad.quantizeBeats >= 4) { audioEngine.scheduleAtNextBar(() => { if (lastPad === pad) start(); }); return true; }
+  return start();
 }
-export const stopPad = (): void => { audioEngine.v2LiveSink.stopSample(DROP_BUS); };
+const stopPad = (): void => { audioEngine.v2LiveSink.stopSample(DROP_BUS); };
 export const forgetPad = (): void => { if (lastPad) { lastPad = null; stopPad(); } };
 
 /** Freigegebenen Plan ausführen (Überblendungen fährt das Pult selbst). */
 export async function runDrop(id: string, plan: Exclude<DropPlan, { kind: 'crossfade' }>, desk: { track: TrackType | null; lead: { track: TrackType; url: string; name: string } | null }): Promise<void> {
   if (plan.kind === 'pad') {
-    lastPad = { pcm: await renderPadPlan(plan), loop: plan.loop, quantizeBeats: plan.quantizeBeats };
+    // Länge und Schleife richten sich nach dem Tempo, das der führende Titel jetzt wirklich hat.
+    const bpm = desk.lead && plan.quantizeBeats > 0
+      ? await openTrack(desk.lead.url, desk.lead.name).then((t) => t.grid.bpm * audioEngine.deskTitleState(desk.lead!.track).rate, () => plan.bpm) : plan.bpm;
+    lastPad = { pcm: await renderPadPlan({ ...plan, bpm }), loop: plan.loop, quantizeBeats: plan.quantizeBeats };
     if (!await playPad(desk.lead)) throw new DropError('Der Drop-Kanal spielt gerade nicht (kein Ton am Gerät).');
     return;
   }

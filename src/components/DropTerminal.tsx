@@ -1,11 +1,10 @@
-import { controlBus } from '../core/events/ControlBus';
 /**
  * dropMONK · Rack-Modul (Vorlage public/uidesign/uiübersichtapp, Zeile 02)
  * =======================================================================
  * Eine Zeile: links Kategorien · Mitte 2×8 Pads + Verlauf des gewählten Pads
  * (Parameter-Kurven des Drop-Profils) + KI-Eingabe · rechts Trigger/Modus.
- * Die Logik bleibt im DropContext (selectProfile, executeDrop,
- * triggerDjTransition, generateDrop, loadPreset, toggleFavorite).
+ * Oben die Vorschläge für den DJ (DropProposals). Die Logik bleibt im DropContext;
+ * jeder Drop geht als Vorschlag an den DJ, nichts spielt von hier aus auf Main.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -13,20 +12,20 @@ import { isPluginSettingsHolder } from '../utils/pluginSettings';
 import { useDropContext, DropProvider } from '../context/DropContext';
 import type { DropMode } from '../context/DropContext';
 import { DROP_PROFILES } from '../core/drop';
-import type { CurveType, DropProfile } from '../core/drop';
+import type { DropProfile } from '../core/drop';
 import { AmCard, AmSeg, AmToggle } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
-import { DropGeneratorPanel } from './drop/DropGeneratorPanel';
-import { DJTransitionPanel } from './drop/DJTransitionPanel';
-import { SamplerTopPanel } from './drop/SamplerTopPanel';
+import { easeCurve } from '../core/drop/dropRender';
+import { previewDrop } from '../utils/dropPlayer';
+import { audioEngine } from '../utils/audioEngine';
+import { useDjHandoff } from '../utils/djHandoffClient';
+import { DropProposals } from './DropProposals';
 import { AiChatPanel } from './drop/AiChatPanel';
 import { DropPresetBrowser } from './drop/DropPresetBrowser';
 import { QuantizationControl } from './drop/QuantizationControl';
 import { PadParamControls } from './drop/PadParamControls';
-import { LoopControls } from './drop/LoopControls';
 
 type PadCat = 'all' | 'buildup' | 'breakdown' | 'transition' | 'fill' | 'tops' | 'ai';
-type PadAction = 'select' | 'fire';
 
 const CATS: readonly (readonly [PadCat, string])[] = [
   ['all', 'Alle'],
@@ -39,17 +38,10 @@ const CATS: readonly (readonly [PadCat, string])[] = [
 ];
 
 const MODES: readonly (readonly [DropMode, string])[] = [
-  ['generator', 'Drop'],
-  ['dj_transition', 'DJ-Übergang'],
-  ['sampler_top', 'Top'],
+  ['generator', 'Pad'],
+  ['dj_transition', 'Übergang'],
 ];
-
-const PAD_ACTIONS: readonly (readonly [PadAction, string])[] = [
-  ['select', 'Wählen'],
-  ['fire', 'Auslösen'],
-];
-
-const CHANNELS = ['CH1', 'CH2', 'CH3', 'CH4', 'CH5 (Master)'];
+const FADE_BARS = [4, 8, 16, 32];
 const AI_SUGGESTIONS = ['Energy', 'Ambient', 'Techno', 'Sidechain', 'Breakdown', 'Cymbal'];
 const PAD_COUNT = 16;
 const padColor = (i: number) => `hsl(${(i * 47 + 330) % 360} 75% 60%)`;
@@ -62,16 +54,6 @@ interface Pad {
   presetId?: string;
 }
 
-const ease = (c: CurveType, t: number): number => {
-  switch (c) {
-    case 'exponential': return t * t;
-    case 'logarithmic': return Math.sqrt(t);
-    case 's-curve': return t * t * (3 - 2 * t);
-    case 'stepped': return Math.floor(t * 4) / 4;
-    default: return t;
-  }
-};
-
 /** Verlauf je Parameter (0..1 über die Drop-Dauer) als SVG-Pfad. */
 function envelopePaths(p: DropProfile, w: number, h: number): string[] {
   const seq = p.parameterSequence ?? [];
@@ -83,7 +65,7 @@ function envelopePaths(p: DropProfile, w: number, h: number): string[] {
     const parts = [`M0 ${y(s.startValue)}`, `L${x0.toFixed(1)} ${y(s.startValue)}`];
     for (let k = 1; k <= 24; k += 1) {
       const t = k / 24;
-      parts.push(`L${(x0 + t * span).toFixed(1)} ${y(s.startValue + (s.endValue - s.startValue) * ease(s.curve, t))}`);
+      parts.push(`L${(x0 + t * span).toFixed(1)} ${y(s.startValue + (s.endValue - s.startValue) * easeCurve(s.curve, t))}`);
     }
     parts.push(`L${w} ${y(s.endValue)}`);
     return parts.join(' ');
@@ -96,14 +78,12 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     mode, setMode,
     selectedProfile, selectProfile,
     aiSuggestions, presets, favorites,
-    isExecuting, executionProgress, executeDrop,
-    selectedStartChannel, selectedEndChannel, setSelectedChannels,
-    triggerDjTransition, transitionInProgress,
+    padPlan, submitDrop, submitCrossfade, dropStatus,
     generateDrop, loadPreset, toggleFavorite, chatHistory,
     audioDrops, audioDropBusy, audioDropStatus, generateAudioDrop,
     quantization, setQuantization,
     padParameters, setPadParameter,
-    loopState, setLoopLevel, setLoopEnabled,
+    loop, setLoop,
     savePreset,
   } = useDropContext();
 
@@ -112,13 +92,8 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   const [newPresetName, setNewPresetName] = useState('');
 
   const [cat, setCat] = useState<PadCat>('all');
-  const [padAction, setPadAction] = useState<PadAction>('select');
   const [selectedPadCat, setSelectedPadCat] = useState<PadCat>('all');
   const [selectedPadIdx, setSelectedPadIdx] = useState(0);
-  // Verzögertes Einwerfen: wartet auf die nächste 4-Takt-Grenze
-  // (`dropEngine.triggerDrop(profile, 'quantized', '4bar')` via executeDrop).
-  const [quantized, setQuantized] = useState(false);
-  const [outputChannel, setOutputChannel] = useState('CH1');
   const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
   const [input, setInput] = useState('');
   useEffect(()=>{
@@ -133,15 +108,14 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     window.addEventListener('monk:drop-pattern',select);
     return ()=>window.removeEventListener('monk:drop-pattern',select);
   },[selectProfile]);
-  const [autoDropNotice, setAutoDropNotice] = useState('');
-  useEffect(() => controlBus.on<{ channel?: unknown; track?: unknown }>('monk:drop-auto', detail => {
-    if (!isPluginSettingsHolder('drop') || typeof detail?.channel !== 'string') return;
-    const track = typeof detail.track === 'string' ? detail.track : 'Auto-Drop';
-    setAutoDropNotice(`${track} an ${detail.channel} übergeben.`);
-  }), []);
+  // Übergang: beide Titel liegen auf dem Pult des DJ.
+  const deskTitles = useDjHandoff().desk?.titles ?? [];
+  const [fade, setFade] = useState({ from: '', to: '', bars: 8 });
+  const fadeFrom = deskTitles.find((t) => String(t.channel) === fade.from), fadeTo = deskTitles.find((t) => String(t.channel) === fade.to);
+  const [sending, setSending] = useState(false);
+  const [padError, setPadError] = useState('');
   const [aiBusy, setAiBusy] = useState(false);
-  // Erweitert (eingeklappt): die vollständigen Panels – Chat-Verlauf,
-  // Preset-Verwaltung und Modus-Details. Nur gerendert, wenn aufgeklappt.
+  // Erweitert (eingeklappt): Chat-Verlauf und Preset-Verwaltung. Nur gerendert, wenn aufgeklappt.
   const [moreOpen, setMoreOpen] = useState(false);
 
   const allPads = useMemo<Pad[]>(() => {
@@ -171,9 +145,19 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     const cat = pad.profile.category as PadCat;
     setSelectedPadCat(cat);
     setSelectedPadIdx(pads.indexOf(pad));
-    if (padAction === 'fire' && mode !== 'dj_transition' && !isExecuting) {
-      void executeDrop(pad.profile, mode === 'generator' && quantized, undefined, { category: cat, padIndex: pads.indexOf(pad) });
-    }
+  };
+
+  const padKey = `${selectedPadCat}_${selectedPadIdx}`;
+  const hearPad = async () => {
+    if (!selectedProfile) return;
+    try { await previewDrop(padPlan(selectedProfile, padKey)); setPadError(''); }
+    catch (err) { setPadError((err as Error).message); }
+  };
+  const send = async (job: () => Promise<boolean>) => {
+    if (sending) return;
+    setSending(true);
+    setPadError('');
+    try { await job(); } catch (err) { setPadError((err as Error).message); } finally { setSending(false); }
   };
 
   const sendAi = async (text: string) => {
@@ -189,8 +173,6 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     }
   };
 
-  const busy = isExecuting || transitionInProgress;
-
   const handleSave = async () => {
     if (!newPresetName.trim() || !selectedProfile) return;
     await savePreset(selectedProfile, newPresetName);
@@ -198,14 +180,13 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     setNewPresetName('');
   };
 
-  const pct = Math.round(executionProgress * 100);
   const paths = selectedProfile ? envelopePaths(selectedProfile, 300, 60) : [];
   const isFav = !!selectedPresetId && favorites.some((f) => f.id === selectedPresetId);
   const lastAi = [...chatHistory].reverse().find((m) => m.sender === 'ai');
 
   return (
     <div className="am-rackrow am-a-drop">
-      {autoDropNotice && <span className="am-hint" role="status">{autoDropNotice}</span>}
+      <DropProposals />
       <AmCard title="Kategorie" style={{ width: 150 }}>
         <div className="am-list" role="listbox" aria-label="Drop-Kategorie">
           {CATS.map(([id, label]) => (
@@ -238,7 +219,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
                 <button
                   key={pad.key}
                   type="button"
-                  className={`am-pad ${on ? 'am-lit' : ''} ${on && isExecuting ? 'am-hit' : ''}`}
+                  className={`am-pad ${on ? 'am-lit' : ''}`}
                   style={{ ['--pc' as string]: padColor(i) }}
                   title={`${pad.label} · ${pad.profile.description}`}
                   aria-pressed={on}
@@ -255,7 +236,6 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
               {paths.map((d, i) => (
                 <path key={i} d={d} fill="none" stroke={CURVE_COLORS[i % CURVE_COLORS.length]} strokeWidth="2" vectorEffect="non-scaling-stroke" />
               ))}
-              {isExecuting ? <line x1={pct * 3} x2={pct * 3} y1="0" y2="60" className="am-a-ph" /> : null}
             </svg>
             {selectedProfile ? (
               <div className="am-a-meta am-mono">
@@ -307,95 +287,43 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
 
       <AmCard title="Trigger" style={{ width: 240 }}>
         <AmSeg label="Drop-Modus" value={mode} options={MODES} onChange={setMode} />
-        <div className="am-a-inline">
-          <span className="am-lbl">Pad</span>
-          <AmSeg<PadAction> label="Pad-Verhalten" value={padAction} options={PAD_ACTIONS} onChange={setPadAction} />
-        </div>
-
-        {mode === 'generator' && (
+        {mode === 'generator' ? (
           <>
             <div className="am-a-inline">
-              <AmToggle on={quantized} onClick={() => setQuantized((q) => !q)} ariaLabel="Quantized Recall" title="Quantized Recall">4-TAKT</AmToggle>
-              <span className="am-hint">{quantized ? 'Wartet auf die nächste 4-Takt-Grenze' : 'Wirft sofort ein'}</span>
+              <QuantizationControl value={quantization} onChange={setQuantization} />
+              <AmToggle on={loop} onClick={() => setLoop(!loop)} ariaLabel="Schleife" title="Das Pad läuft als Schleife, bis der DJ ■ drückt">LOOP</AmToggle>
             </div>
-            <QuantizationControl value={quantization} onChange={setQuantization} />
-            <PadParamControls
-              category={selectedPadCat}
-              padIndex={selectedPadIdx}
-              parameters={padParameters[`${selectedPadCat}_${selectedPadIdx}`]}
-              onChange={setPadParameter}
-            />
-            <button
-              type="button"
-              className="am-btn am-pri"
-              onClick={() => selectedProfile && void executeDrop(
-                selectedProfile,
-                quantized,
-                undefined,
-                { category: selectedPadCat, padIndex: selectedPadIdx }
-              )}
-              disabled={!selectedProfile || isExecuting}
-            >
-              {isExecuting ? `DROPPING … ${pct}%` : quantized ? '▼ DROP · 4-BAR' : '▼ DROP'}
+            <PadParamControls category={selectedPadCat} padIndex={selectedPadIdx} parameters={padParameters[padKey]} onChange={setPadParameter} />
+            <div className="am-a-inline">
+              <button type="button" className="am-btn" disabled={!selectedProfile} title="Nur auf deinem Gerät" onClick={() => void hearPad()}>▶ Vorhören</button>
+              <button type="button" className="am-btn" onClick={() => audioEngine.stopPreview()}>■</button>
+            </div>
+            <button type="button" className="am-btn am-pri" disabled={!selectedProfile || sending}
+              onClick={() => selectedProfile && void send(() => submitDrop(selectedProfile.name, `Pad${loop ? ' · Schleife' : ''}`, padPlan(selectedProfile, padKey)))}>
+              {sending ? '…' : 'Pad an den DJ'}
             </button>
           </>
-        )}
-
-        {mode === 'dj_transition' && (
+        ) : (
           <>
             <div className="am-a-inline">
-              <select className="am-sel" aria-label="Von Kanal" value={selectedStartChannel || ''} onChange={(e) => setSelectedChannels(e.target.value, selectedEndChannel)}>
-                <option value="">Von …</option>
-                {CHANNELS.map((ch) => <option key={ch} value={ch}>{ch}</option>)}
-              </select>
-              <span className="am-arrow">→</span>
-              <select className="am-sel" aria-label="Nach Kanal" value={selectedEndChannel || ''} onChange={(e) => setSelectedChannels(selectedStartChannel, e.target.value)}>
-                <option value="">Nach …</option>
-                {CHANNELS.map((ch) => <option key={ch} value={ch}>{ch}</option>)}
+              {([['from', 'Von Titel', 'Von …'], ['to', 'Nach Titel', 'Nach …']] as const).map(([k, label, empty]) => (
+                <select key={k} className="am-sel" aria-label={label} value={fade[k]} onChange={(e) => setFade((f) => ({ ...f, [k]: e.target.value }))}>
+                  <option value="">{empty}</option>
+                  {deskTitles.map((t) => <option key={t.channel} value={String(t.channel)}>{t.channel + 1} · {t.name}</option>)}
+                </select>
+              ))}
+              <select className="am-sel" aria-label="Länge des Übergangs" value={fade.bars} onChange={(e) => setFade((f) => ({ ...f, bars: Number(e.target.value) }))}>
+                {FADE_BARS.map((n) => <option key={n} value={n}>{n} Takte</option>)}
               </select>
             </div>
-            <button
-              type="button"
-              className="am-btn am-pri"
-              onClick={() => selectedStartChannel && selectedEndChannel && void triggerDjTransition(selectedStartChannel, selectedEndChannel, selectedProfile ?? undefined)}
-              disabled={!selectedStartChannel || !selectedEndChannel || transitionInProgress}
-            >
-              {transitionInProgress ? 'ÜBERGANG …' : '▶ ÜBERGANG STARTEN'}
+            <button type="button" className="am-btn am-pri" disabled={!fadeFrom || !fadeTo || fadeFrom === fadeTo || sending}
+              onClick={() => fadeFrom && fadeTo && void send(() => submitCrossfade(fadeFrom, fadeTo, fade.bars))}>
+              {sending ? '…' : 'Übergang an den DJ'}
             </button>
-            <LoopControls
-              loopState={loopState}
-              onLevelChange={setLoopLevel}
-              onToggleEnabled={setLoopEnabled}
-            />
+            {deskTitles.length < 2 ? <span className="am-hint">Dafür müssen zwei Titel auf dem Pult liegen.</span> : null}
           </>
         )}
-
-        {mode === 'sampler_top' && (
-          <>
-            <select className="am-sel" aria-label="Ausgangskanal" value={outputChannel} onChange={(e) => setOutputChannel(e.target.value)}>
-              {CHANNELS.map((ch) => <option key={ch} value={ch}>{ch}</option>)}
-            </select>
-            <button
-              type="button"
-              className="am-btn am-pri"
-              onClick={() => selectedProfile && void executeDrop(
-                selectedProfile,
-                false,
-                outputChannel,
-                { category: selectedPadCat, padIndex: selectedPadIdx }
-              )}
-              disabled={!selectedProfile || isExecuting}
-            >
-              {isExecuting ? 'TOP …' : '▶ TOP ERZEUGEN'}
-            </button>
-          </>
-        )}
-
-        {busy ? (
-          <div className="am-a-prog" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={isExecuting ? pct : undefined} aria-label="Fortschritt">
-            <i style={{ width: isExecuting ? `${pct}%` : '100%' }} />
-          </div>
-        ) : null}
+        <span className="am-hint" role="status">{padError || dropStatus}</span>
       </AmCard>
 
       {/* Save Dialog */}
@@ -432,16 +360,11 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
       )}
 
       <details className="am-a-more" onToggle={(e) => setMoreOpen((e.currentTarget as HTMLDetailsElement).open)}>
-        <summary className="am-lbl">Erweitert · KI-Chat · Presets · Modus-Details</summary>
+        <summary className="am-lbl">Erweitert · KI-Chat · Presets</summary>
         {moreOpen ? (
           <div className="am-a-moregrid">
             <div className="am-a-morebox"><AiChatPanel /></div>
             <div className="am-a-morebox"><DropPresetBrowser /></div>
-            <div className="am-a-morebox">
-              {mode === 'generator' && <DropGeneratorPanel />}
-              {mode === 'dj_transition' && <DJTransitionPanel />}
-              {mode === 'sampler_top' && <SamplerTopPanel />}
-            </div>
           </div>
         ) : null}
       </details>

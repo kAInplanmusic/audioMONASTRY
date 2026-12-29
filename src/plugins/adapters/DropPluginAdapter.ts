@@ -1,16 +1,6 @@
 import type { PluginManifest } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
-import { getDropAudioAdapter } from '../../core/drop/DropAudioAdapter';
-
-/** Erlaubte Mixer-Kanaele (1-basiert, wie TrackType der Engine). */
-const CHANNEL_RE = /^channel([1-8])$/;
-
-/** `channel`/`track` aus dem Kommando lesen; null = kein gueltiger Kanal. */
-function readChannel(payload: Record<string, unknown> | undefined): string | null {
-  const raw = String(payload?.channel ?? payload?.track ?? '').trim().toLowerCase();
-  const m = CHANNEL_RE.exec(raw.startsWith('ch') && !raw.startsWith('channel') ? `channel${raw.slice(2)}` : raw);
-  return m ? raw.replace(/^ch(?!annel)/, 'channel') : null;
-}
+import { requestDrop } from '../../core/drop/dropRequests';
 
 /** dropMONK – Live Drops, One-Shots, Performance-Samples (kanonische ID `drop`). */
 export class DropPluginAdapter extends BasePluginAdapter {
@@ -38,49 +28,15 @@ export class DropPluginAdapter extends BasePluginAdapter {
       controlBus.emit('monk:drop-pattern', { preset });
       return { ok: true, preset };
     }
-    if (command.name === 'play' || command.name === 'autoDrop') {
-      // Drop hoerbar auf einen Kanal bringen (PREP-6). Nutzt denselben Weg wie
-      // der Sprachbefehl: Sample laden -> naechste volle Bar -> feuern + faden.
-      const payload = command.payload ?? {};
-      const channel = readChannel(payload);
-      if (!channel) return { ok: false, reason: 'kein gueltiger Kanal' };
-
-      const url = typeof payload.url === 'string' && payload.url ? payload.url : null;
-      if (!url) return { ok: false, reason: 'keine url' };
-
-      const adapter = getDropAudioAdapter();
-      if (!adapter?.loadTrackSample || !adapter?.triggerEvent) {
-        // Kein Audio-Kontext/Adapter (Headless, Tests, gestoppter Sink).
-        return { ok: false, reason: 'kein Audio-Adapter' };
-      }
-
-      const loaded = await adapter.loadTrackSample(channel, url);
-      if (!loaded) return { ok: false, reason: 'Kanal nicht ladbar' };
-
-      const velocity = typeof payload.velocity === 'number' ? payload.velocity : 0.9;
-      const rampSec = typeof payload.rampSec === 'number' ? payload.rampSec : 4;
-
-      const fire = (): void => {
-        adapter.triggerEvent?.(channel, velocity);
-        adapter.fadeChannelToMain?.(channel, rampSec, 0);
-      };
-
-      if (payload.quantize === false || !adapter.scheduleAtNextBar) {
-        // Keine Taktplanung verfügbar (oder Quantisierung ausdrücklich aus):
-        // sofort feuern. Ein Start, der auf eine Uhr wartet, die den
-        // Audio-Thread nicht erreicht, wäre ein Stillstand.
-        fire();
-      } else {
-        // SYNC gegen Main: scheduleSyncStart entscheidet, OB quantisiert wird
-        // (syncEnabled); die taktgenaue Planung macht die vorhandene
-        // Audio-Thread-Mechanik (scheduleAtNextBar über Tone.Transport).
-        this.scheduleSyncStart(fire, adapter.scheduleAtNextBar);
-      }
-      if (command.name === 'autoDrop') {
-        const { controlBus } = await import('../../core/events/ControlBus');
-        controlBus.emit('monk:drop-auto', { channel, track: payload.track });
-      }
-      return { ok: true, channel, quantized: payload.quantize !== false };
+    // Drops spielt nur der DJ: beides legt ihm Vorschläge vor („Für den DJ“).
+    if (command.name === 'play') {
+      const { url, name } = command.payload ?? {};
+      if (typeof url !== 'string' || !url) return { ok: false, reason: 'keine url' };
+      return requestDrop({ kind: 'audio', url, ...(typeof name === 'string' ? { name } : {}) });
+    }
+    if (command.name === 'autoDrop') {
+      const query = command.payload?.query ?? command.payload?.track;
+      return requestDrop({ kind: 'auto', ...(typeof query === 'string' && query ? { query } : {}) });
     }
     return super.onCommand(command);
   }

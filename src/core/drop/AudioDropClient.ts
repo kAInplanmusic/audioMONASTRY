@@ -11,13 +11,10 @@
  *   - `audioDropProfile`: macht aus dem Ergebnis ein Drop-Profil (Pad unter
  *     „KI & Presets"); das Audio bleibt auf dem Server, das Profil traegt nur
  *     die URL.
- *   - `playAudioDrop`: spielt den Drop ueber den bestehenden Einspiel-Weg des
- *     Drop-Adapters (Sample laden → Event → auf MAIN einblenden), auf Wunsch
- *     an der naechsten vollen Bar (Master-Clock).
+ * Gespielt wird er wie jedes Pad: als Vorschlag an den DJ (`dropPlayer.ts`).
  *
  * Kein Browser-Speicher, kein Audio auf dem Geraet (AGENTS.md 2.2).
  */
-import { getDropAudioAdapter } from './DropAudioAdapter';
 import type { DropProfile, GeneratedDropProfile } from './types/DropProfile';
 import { sessionIdentityHeaders } from '../session/sessionIdentity';
 
@@ -148,23 +145,4 @@ export function audioDropProfile(result: AudioDropResult, prompt: string): Audio
     userPrompt: prompt,
     audio: { url: result.url ?? '', libraryId: result.libraryId, durationSeconds: result.durationSeconds, cached: result.cached },
   };
-}
-
-/**
- * Spielt einen Audio-Drop auf einen Mixer-Kanal. `quantized` wartet auf die
- * naechste volle Bar der Master-Clock. Liefert `false`, wenn kein Einspiel-Weg
- * vorhanden ist (Tests/SSR/kein Audio) oder der Kanal ungueltig ist.
- */
-export async function playAudioDrop(profile: AudioDropProfile, channelId = 'channel1', quantized = false): Promise<boolean> {
-  const adapter = getDropAudioAdapter();
-  if (!adapter?.loadTrackSample || !adapter.triggerEvent || !profile.audio.url) return false;
-  const loaded = await adapter.loadTrackSample(channelId, profile.audio.url);
-  if (!loaded) return false;
-  const fire = () => {
-    adapter.triggerEvent?.(channelId, 0.9);
-    adapter.fadeChannelToMain?.(channelId, 0.05, 0);
-  };
-  if (quantized && adapter.scheduleAtNextBar) adapter.scheduleAtNextBar(fire);
-  else fire();
-  return true;
 }

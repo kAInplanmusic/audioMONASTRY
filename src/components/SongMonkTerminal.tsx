@@ -94,10 +94,13 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
       tags: ['songmonk', 'ai', style.trim().slice(0, 20)],
       parameters: { frequency: 0 },
     };
-    addSample(sample);
+    // Hörprobe nur hier; auf Main kommt der Song erst, wenn der DJ ihn auflegt.
     playUrl(sample.id, url);
-    pushLog(`✓ Song erzeugt → biblioMONK (${sample.name})`);
-  }, [addSample, playUrl, pushLog, style]);
+    void Promise.resolve(addSample(sample, 'song')).then((failed) => {
+      if (failed) stopPreview();
+      pushLog(failed ? `✗ ${failed}` : `✓ „${sample.name}“ liegt in der Bibliothek und beim DJ.`);
+    });
+  }, [addSample, playUrl, pushLog, stopPreview, style]);
 
   useEffect(() => controlBus.on<{ audio: Blob; prompt: string }>('monk:song-result', result => {
     if (!isPluginSettingsHolder('song') || !result?.audio?.size || typeof result.prompt !== 'string') return;

@@ -24,75 +24,8 @@ const CHANNELS: TrackType[] = [
   'channel5', 'channel6', 'channel7', 'channel8',
 ];
 
-const isChannel = (id: string): id is TrackType => (CHANNELS as string[]).includes(id);
-
 const clamp = (v: number, min: number, max: number): number =>
   Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
-
-/** Level vor dem Mute, damit Unmute den Fader zurückholt. */
-const preMuteLevels = new Map<string, number>();
-const mutedChannels = new Set<string>();
-
-/**
- * Parameter-Writes auf die realen Engine-Automationen abbilden.
- * `value` ist auf den Spec-Bereich skaliert (meist 0..1).
- */
-function writePluginParameter(pluginId: string, parameterId: string, value: number): void {
-  const v = clamp(value, -1, 1);
-
-  switch (`${pluginId}:${parameterId}`) {
-    case 'synthesizer:cutoff':
-      audioEngine.automateItSynthParam('cutoff', v);
-      audioEngine.setDspParam({ filterCutoff: v });
-      return;
-    case 'synthesizer:resonance':
-      audioEngine.automateItSynthParam('resonance', v);
-      return;
-    case 'effect:mix':
-      audioEngine.automateEffect('wet', clamp(v, 0, 1));
-      return;
-    case 'effect:size':
-      audioEngine.automateEffect('depth', clamp(v, 0, 1));
-      return;
-    case 'effect:feedback':
-      audioEngine.automateEffect('feedback', clamp(v, 0, 1));
-      return;
-    case 'effect:cutoff':
-      audioEngine.automateDsp('depth', clamp(v, 0, 1));
-      return;
-    case 'drum:drive':
-      audioEngine.automateDsp('drive', clamp(v, 0, 1));
-      return;
-    case 'drum:density':
-      // Dichte wirkt als Pegel der Percussion-Kanäle (kein Pattern-Rewrite im Drop).
-      audioEngine.setChannelGain('channel2', clamp(v, 0, 1));
-      return;
-    case 'drum:cymbal_level':
-      audioEngine.setChannelGain('channel2', clamp(v, 0, 1));
-      return;
-    case 'drum:pan':
-      audioEngine.setChannelPan('channel1', clamp(v, -1, 1));
-      return;
-    case 'mixer:bass_gain':
-      audioEngine.setChannelGain('channel7', clamp(v, 0, 1));
-      return;
-    case 'mastering:makeup':
-      audioEngine.automateMastering('makeup', clamp(v, 0, 1));
-      return;
-    case 'dsp:drive':
-      audioEngine.automateDsp('drive', clamp(v, 0, 1));
-      return;
-    case 'dsp:resonance':
-      audioEngine.automateDsp('resonance', clamp(v, 0, 1));
-      return;
-    case 'dsp:depth':
-      audioEngine.automateDsp('depth', clamp(v, 0, 1));
-      return;
-    default:
-      // Unbekannte Parameter werden bewusst ignoriert (kein Blindschreiben).
-      return;
-  }
-}
 
 /**
  * SSOT DSP-P2-003 · Echter FFT-Abgriff für dropMONK
@@ -156,35 +89,9 @@ const audioEngineDropAdapter: DropAudioAdapter = {
       label: info[index]?.name ?? id.toUpperCase(),
       level: clamp(audioEngine.getChannelGain(id), 0, 1),
       pan: clamp(audioEngine.getChannelPan(id), -1, 1),
-      muted: mutedChannels.has(id),
+      muted: false,
       soloed: false,
     }));
-  },
-
-  setChannelLevel(channelId: string, level: number): void {
-    if (!isChannel(channelId)) return;
-    audioEngine.setChannelGain(channelId, clamp(level, 0, 1));
-  },
-
-  setChannelPan(channelId: string, pan: number): void {
-    if (!isChannel(channelId)) return;
-    audioEngine.setChannelPan(channelId, clamp(pan, -1, 1));
-  },
-
-  setChannelMute(channelId: string, muted: boolean): void {
-    if (!isChannel(channelId)) return;
-    if (muted) {
-      preMuteLevels.set(channelId, audioEngine.getChannelGain(channelId));
-      mutedChannels.add(channelId);
-      audioEngine.setChannelGain(channelId, 0);
-    } else {
-      mutedChannels.delete(channelId);
-      audioEngine.setChannelGain(channelId, preMuteLevels.get(channelId) ?? 0.8);
-    }
-  },
-
-  setPluginParameter(pluginId: string, parameterId: string, value: number): void {
-    writePluginParameter(pluginId, parameterId, value);
   },
 
   getBpm(): number {
@@ -197,34 +104,6 @@ const audioEngineDropAdapter: DropAudioAdapter = {
 
   // Echter FFT-Frame am Master (null = kein Audio → Pegel-Weg in der Bridge).
   readSpectrumFrame,
-
-  // --- Einspiel-Weg (PREP-6): derselbe Pfad, den der Sprachbefehl schon nutzt --
-  // pluginCommandRegistry.ts:199-214 (auto_drop) macht genau diese Kette:
-  // loadTrackSample -> scheduleAtNextBar -> triggerEvent -> fadeChannelToMain.
-  // Hier wird sie als Adapter-Methode verfuegbar gemacht, damit der
-  // DropPluginAdapter einen Drop wirklich auf den Kanal spielen kann.
-  async loadTrackSample(channelId: string, url: string | null): Promise<boolean> {
-    if (!isChannel(channelId)) return false;
-    await audioEngine.loadTrackSample(channelId, url);
-    return true;
-  },
-
-  triggerEvent(channelId: string, velocity: number): boolean {
-    if (!isChannel(channelId)) return false;
-    audioEngine.triggerEvent(channelId, clamp(velocity, 0, 1));
-    return true;
-  },
-
-  fadeChannelToMain(channelId: string, rampSec: number, targetDb: number): boolean {
-    if (!isChannel(channelId)) return false;
-    const ramp = Number.isFinite(rampSec) ? Math.max(0, rampSec) : 4;
-    const db = Number.isFinite(targetDb) ? targetDb : 0;
-    return audioEngine.fadeChannelToMain(channelId, ramp, db);
-  },
-
-  scheduleAtNextBar(cb: () => void): void {
-    audioEngine.scheduleAtNextBar(cb);
-  },
 };
 
 let detachStepListener: (() => void) | null = null;

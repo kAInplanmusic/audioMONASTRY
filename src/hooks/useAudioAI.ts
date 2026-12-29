@@ -142,7 +142,10 @@ export const useAudioAI = () => {
 
       const status: string = data?.status ?? 'local';
       if (status === 'ok') {
-        return { status: 'ok', url: data.url };
+        // Wie jede andere Erzeugung: der Ton selbst geht in die Bibliothek, nicht nur eine Adresse.
+        const audio = await fetch(data.url);
+        if (!audio.ok) throw new Error(`Stimme nicht abrufbar (${audio.status})`);
+        return { status: 'ok', url: URL.createObjectURL(await audio.blob()) };
       }
       // Kein echter Engine verfügbar -> Web-Speech-Fallback.
       throw new Error('voice-engine_unavailable');

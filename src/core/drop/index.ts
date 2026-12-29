@@ -18,9 +18,6 @@ export type { AudioContext,   } from './DropContextAnalyzer';
 export {  aiDropGenerator } from './AiDropGenerator';
 ;
 
-export { DropEngine, dropEngine } from './DropEngine';
-;
-
 export { DropPresetStore, dropPresetStore } from './DropPresetStore';
 
 // Phase 3 Bridges
@@ -38,9 +35,6 @@ export type {
 } from './spectrum';
 export { readAnalyserFrame, createFrameBuffer, DEFAULT_SAMPLE_RATE } from './spectrumTap';
 export type { AnalyserLike } from './spectrumTap';
-;
-
-export { PluginParameterBridge,  } from './PluginParameterBridge';
 ;
 
 ;
@@ -68,7 +62,6 @@ export {
   AudioDropError,
   audioDropProfile,
   isAudioDropProfile,
-  playAudioDrop,
   projectKeyForDrop,
   requestAudioDrop,
 } from './AudioDropClient';

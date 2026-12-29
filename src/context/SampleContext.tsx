@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, useCallback, use
 import { NO_AI_TAG, PRESET_SAMPLE_DATABASE, AudioSample } from '../data/samples';
 import { sessionMediaStore, type SessionMediaItem } from '../core/session/SessionMediaStore';
 import { uploadFileInChunks } from '../utils/chunkedUpload';
+import { audibleSeconds } from '../utils/audioAnalyzer';
+import { offerAudio } from '../utils/djHandoffClient';
 import { fetchCloudSamples, CloudSampleRow, isCloudAvailable, pushSampleToCloud as pushSampleToCloudApi, syncCloudDatabase as syncCloudDatabaseApi, CloudActionResult } from '../lib/supabaseClient';
 
 interface SampleContextType {
@@ -9,7 +11,12 @@ interface SampleContextType {
   selectedSample: AudioSample | null;
   setSelectedSample: (sample: AudioSample | null) => void;
   getSampleById: (id: string) => AudioSample | undefined;
-  addSample: (sample: AudioSample) => void;
+  /**
+   * In die Bibliothek (Audio aus dem Browser geht dabei auf den Server). Mit `forDj` ist es eine
+   * Erzeugung von voiceMONK/songMONK: Leeres wird verworfen, Gespeichertes liegt danach beim DJ.
+   * Ergebnis: `null` = gespeichert, sonst der Grund.
+   */
+  addSample: (sample: AudioSample, forDj?: 'voice' | 'song') => Promise<string | null>;
   cloudEnabled: boolean;
   /** Einzelnes Sample in die externe Supabase-Datenbank upserten (via Server-API). */
   pushSampleToCloud: (sample: AudioSample) => Promise<CloudActionResult>;
@@ -125,32 +132,44 @@ export const SampleProvider: React.FC<{ children: ReactNode }> = ({ children }) 
   const samplesById = useMemo(() => new Map(samples.map((s) => [s.id, s])), [samples]);
   const getSampleById = useCallback((id: string) => samplesById.get(id), [samplesById]);
 
-  const addSample = useCallback((sample: AudioSample) => {
+  const addSample = useCallback(async (sample: AudioSample, forDj?: 'voice' | 'song'): Promise<string | null> => {
+    let seconds: number | null = null;
+    if (forDj) {
+      seconds = sample.url ? await fetch(sample.url).then((r) => r.blob()).then(audibleSeconds).catch(() => 0) : 0;
+      if (seconds === 0) return 'Es kam kein Ton zurück – nichts gespeichert.';
+    }
     setSamples(prev => [...prev, sample]);
     // Betreiber 2026-10-06: nichts auf den Geräten. Neu erzeugtes Audio
     // (Aufnahme, Stimme, Stems …) geht still in die Bibliothek auf dem SERVER;
     // danach zeigt das Sample auf die Server-Adresse statt auf den Browser-Speicher.
     if (sample.url && sample.url.startsWith('blob:')) {
       const kind = /voice/i.test(sample.type) ? 'voice' : /record/i.test(sample.type) ? 'recording' : /stem/i.test(sample.type) ? 'stem' : 'sample';
-      void fetch(sample.url)
+      return fetch(sample.url)
         .then((r) => r.blob())
         .then((blob) => uploadFileInChunks(new File([blob], `${sample.id}.${blob.type === 'audio/midi' ? 'mid' : 'wav'}`, { type: blob.type || 'audio/wav' }), {
           kind,
           fields: { kind, name: sample.name, tags: (sample.tags ?? []).join(',') },
         }))
-        .then((data) => {
+        .then(async (data): Promise<string | null> => {
           const stored = (data as { status?: string; sample?: AudioSample }).sample;
           if ((data as { status?: string }).status !== 'ok' || !stored?.url) throw new Error('Server meldete keinen Erfolg');
           setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, url: stored.url, description: `${x.description ?? ''} · auf dem Server gespeichert`.trim() } : x)));
+          if (forDj && seconds) {
+            const failed = await offerAudio(forDj, { url: stored.url, name: sample.name, seconds, sampleId: stored.id }).catch(() => 'Keine Verbindung zum Studio.');
+            if (failed) console.warn('[für den DJ]', failed);
+          }
+          return null;
         })
         .catch((e: Error) => {
           setSamples((prev) => prev.map((x) => (x.id === sample.id ? { ...x, uploadFailed: true, description: `NICHT gespeichert (Server-Upload fehlgeschlagen: ${e.message}) – nur bis zum Neuladen · ${x.description ?? ''}` } : x)));
+          return `Nicht gespeichert: ${e.message}`;
         });
     }
+    return null;
   }, []);
 
   // Stimme, Gesang und Song aus voiceMONK (Oberfläche und Befehle) gehören in die Bibliothek.
-  useEffect(() => sessionMediaStore.onAdd((item) => addSample(mediaToSample(item))), [addSample]);
+  useEffect(() => sessionMediaStore.onAdd((item) => { void addSample(mediaToSample(item), 'voice').then((failed) => { if (failed) console.warn('[voiceMONK]', failed); }); }), [addSample]);
 
   // Cloud-Schreibpfad: Einzel-Upsert über die Server-API (service_role bleibt
   // serverseitig). Kein Fehler-Wurf – der Aufrufer erhält { ok, error? }.

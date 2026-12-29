@@ -137,7 +137,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
       // Nur echtes Audio kommt in die Bibliothek; Web-Speech spricht direkt und hat keine Datei.
       if (result.url) {
         setResultUrl(result.url);
-        addSample({
+        const failed = await addSample({
           id: `vocal-${Date.now()}`,
           name: `Vocal_${voice}_${Date.now()}`,
           category: 'mids',
@@ -146,7 +146,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
           description: `Generated vocal: "${prompt}"`,
           tags: ['Vocal', 'AI'],
           parameters: {},
-        });
+        }, 'voice');
+        if (failed) { setHasResult(false); setResultUrl(null); setError(failed); }
       }
     } catch (e) {
       setError(friendlyAiError(e instanceof Error ? e.message : String(e)));
@@ -163,12 +164,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
       void new Audio(resultUrl).play().catch(() => { /* Autoplay-Block ignorieren */ });
       return;
     }
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      // Fallback: kurzer hörbarer Test-Oszillator über die AudioEngine.
-      audioEngine.triggerEvent('channel6', 0.6);
-      setTimeout(() => audioEngine.triggerEvent('channel6', 0.4), 180);
-      return;
-    }
+    if (!('speechSynthesis' in window)) return;
     const synth = window.speechSynthesis;
     synth.cancel();
     const utter = new SpeechSynthesisUtterance(prompt);
@@ -225,7 +221,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
           <div className="am-a-ell">
             <b>{hasResult ? 'Letzter Take' : 'Noch kein Take'}</b>
             <div className={`am-a-ell ${error ? 'am-a-err' : 'am-hint'}`} aria-live="polite" title={error ?? undefined}>
-              {error ?? `${style} • ${voice} · ${hasResult && !resultUrl ? 'nur Browser-Stimme, keine Datei' : '→ biblioMONK'}`}
+              {error ?? `${style} • ${voice} · ${hasResult && !resultUrl ? 'nur Browser-Stimme, keine Datei' : '→ Bibliothek und DJ'}`}
             </div>
           </div>
         </div>

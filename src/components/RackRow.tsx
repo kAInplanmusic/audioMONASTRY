@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { AM_MODULE, AM_PATH, AmMark, AmMeter, AmSvg, amColor } from './am/amUi';
 import { useMainLevel } from '../core/audio/mainLevel';
 import { readPluginTransport, setPluginTransport } from '../core/session/pluginTransport';
+import { latestAudio } from '../utils/djHandoffClient';
 import { audioEngine } from '../utils/audioEngine';
 import { getPluginThemeClass } from '../utils/pluginTheme';
 import { PLUGIN_MODE_LABELS, type PluginMode } from '../core/session/pluginMode';
@@ -227,7 +228,15 @@ export const RackRow = React.memo(function RackRow({
             ⟲ SYNC
           </button>
         )}
-        {playable && (
+        {id === 'voice' || id === 'song' ? (
+          <div className="am-tp" role="group" aria-label={`${name} vorhören`}>
+            <button type="button" disabled={!ownedByMe} aria-label={`${name} vorhören`}
+              title={ownedByMe ? 'Letzte Erzeugung vorhören – hörst nur du. Auf Main legt sie der DJ.' : 'Nur der Halter'}
+              onClick={() => { const audio = latestAudio(id); if (audio) audioEngine.previewSample('channel8', undefined, audio.url); }}>▶</button>
+            <button type="button" disabled={!ownedByMe} aria-label={`${name} Vorhören stoppen`} title={ownedByMe ? 'Vorhören beenden' : 'Nur der Halter'}
+              onClick={() => audioEngine.stopPreview()}>■</button>
+          </div>
+        ) : playable && (
           <div className="am-tp" role="group" aria-label={`${name} auf Main`}>
             <button type="button" className={sounding ? 'am-on' : ''} aria-pressed={sounding} disabled={!ownedByMe}
               aria-label={`${name} spielen`} title={ownedByMe ? 'Auf Main spielen' : 'Nur der Halter'}

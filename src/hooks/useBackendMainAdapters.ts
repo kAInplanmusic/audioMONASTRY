@@ -1,5 +1,5 @@
 import { createBackendMainLazyPublisher } from '../core/audio/backendMainLazyPublisher';
-import { readPluginTransport } from '../core/session/pluginTransport';
+import { HANDOFF_ONLY, readPluginTransport } from '../core/session/pluginTransport';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { sourceOfBus, titleBus } from '../core/mixer/deskInputs';
 import { currentDeskInputs } from '../utils/deskTrack';
@@ -63,7 +63,7 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
             if (transport.at > lastPlay) {
               lastPlay = transport.at;
               if (!audioEngine.isMainHolderActive()) {
-                if (transport.playing) audioEngine.triggerEvent(channel, .9);
+                if (transport.playing) { if (!HANDOFF_ONLY.has(id)) audioEngine.triggerEvent(channel, .9); }
                 else audioEngine.v2LiveSink.stopSample(channel);
               }
             }

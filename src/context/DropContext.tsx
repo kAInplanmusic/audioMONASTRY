@@ -1,17 +1,16 @@
 /** dropMONK – React Context & State Management
  * ===========================================
  * Zentrale State für Drop-UI · inkl. Pad-Parameter (pit/lvl/len), Loop-Level, Quantization
- * Session-Persistenz über writePluginSettings/readPluginSettings (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl)
+ * Session-Persistenz über writePluginSettings/readPluginSettings.
+ * dropMONK spielt nichts selbst auf Main: jeder Drop geht als Vorschlag an den DJ.
  */
 
 import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
 import type { DropProfile, GeneratedDropProfile, DropPreset } from '../core/drop';
-import type { QuantizationType } from '../core/drop/types/DropProfile';
 import type { AudioContext as DropAudioContextState } from '../core/drop';
 import {
   dropPresetStore,
   dropContextAnalyzer,
-  dropEngine,
   aiDropGenerator,
   mixerBridge,
   clockBridge,
@@ -19,16 +18,20 @@ import {
   requestAudioDrop,
   audioDropProfile,
   isAudioDropProfile,
-  playAudioDrop,
   projectKeyForDrop,
 } from '../core/drop';
 import type { AudioDropProfile } from '../core/drop';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { attachDropBridges } from '../utils/dropAudioBridge';
+import { padSoundOf } from '../core/drop/dropPlanner';
+import type { DropPlan, DeskNow, DeskNowTitle } from '../core/session/djHandoff';
+import { acceptHandoff, proposeDrop } from '../utils/djHandoffClient';
+import { readStoredAnalysis } from '../utils/audioAnalyzer';
+import { webRTCManager } from '../utils/WebRTCManager';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
-export type DropMode = 'generator' | 'dj_transition' | 'sampler_top';
+export type DropMode = 'generator' | 'dj_transition';
 
 /** Pad Categories gemäß Spec (drp.<cat>) */
 export type PadCategory = 'all' | 'buildup' | 'breakdown' | 'transition' | 'fill' | 'tops' | 'ai' | 'preset' | 'audio' | 'loop';
@@ -43,25 +46,25 @@ export interface PadParameters {
   length: number; // 0 .. 1 (Normalized Länge für Loops)
 }
 
-/** Loop Level State (drp.loop.N.lvl) */
-export interface LoopState {
-  enabled: boolean;
-  levels: Record<string, number>; // channelId -> level 0..1
-}
-
-/** Session Plugin Settings for Drop (drp.q, drp.<cat>.N.pit/lvl/len, drp.loop.N.lvl) */
+/** Gemeinsamer Stand von dropMONK in der Session. */
 interface DropPluginSettings {
   quantization: QuantizationLevel;
   padParameters: Record<string, PadParameters>;
-  loopState: LoopState;
+  /** LOOP: das Pad läuft als Schleife, bis der DJ ■ drückt. */
+  loopState: { enabled: boolean };
+  /** Vorschläge von selbst erzeugen. */
+  autoDrops: boolean;
 }
 
-/** Konvertiert UI-Quantisierung (QuantizationLevel) zu Engine-Typ (QuantizationType) */
-function toQuantizationType(level: QuantizationLevel): QuantizationType {
-  if (level === 'instant') return 'instant';
-  if (level === '1/4') return '1/4bar';
-  if (level === '1/2') return '1/2bar';
-  return level; // '1bar' | '2bar' | '4bar' sind identisch
+/** QUANT in Schlägen (0 = sofort). */
+const QUANT_BEATS: Record<QuantizationLevel, number> = { instant: 0, '1/4': 1, '1/2': 2, '1bar': 4, '2bar': 8, '4bar': 16 };
+const NEUTRAL_PAD: PadParameters = { pitch: 0, level: 1, length: 1 };
+/** Gleiches Pad, gleicher Klang (Vorhören = Main). */
+const seedOf = (text: string) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i += 1) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0; return h; };
+/** Tempo, zu dem ein Pad passen muss: der laufende Titel, sonst das Projekt. */
+function deskTempo(desk: DeskNow | null): number {
+  const live = desk?.titles.find((t) => t.playing), facts = live && readStoredAnalysis(live.url);
+  return live && facts?.bpm ? Math.max(30, Math.min(300, facts.bpm * live.rate)) : desk?.bpm ?? clockBridge.getClockState().bpm;
 }
 
 interface ChatMessage {
@@ -79,12 +82,9 @@ export interface DropContextType {
   selectedProfile: DropProfile | null;
   suggestedProfiles: DropProfile[];
   aiSuggestions: GeneratedDropProfile[];
-  isExecuting: boolean;
-  executionProgress: number;
   chatHistory: ChatMessage[];
-  selectedStartChannel?: string;
-  selectedEndChannel?: string;
-  transitionInProgress: boolean;
+  /** Letzte Meldung zum Einreichen beim DJ (leer = nichts). */
+  dropStatus: string;
   presets: DropPreset[];
   favorites: DropPreset[];
   /** DROP-P1-001: hoerbare KI-Drops (Audio in der Bibliothek, Pad im Raster). */
@@ -96,8 +96,8 @@ export interface DropContextType {
   quantization: QuantizationLevel;
   /** drp.<cat>.N.pit/lvl/len: Pad Parameters per category */
   padParameters: Record<string, PadParameters>;
-  /** drp.loop.N.lvl: Loop State */
-  loopState: LoopState;
+  loop: boolean;
+  autoDrops: boolean;
 
   // Actions
   setMode: (mode: DropMode) => void;
@@ -105,22 +105,22 @@ export interface DropContextType {
   generateDrop: (prompt: string) => Promise<void>;
   /** DROP-P1-001: Audio-Drop mit xl-turbo (RP3) im Tempo/Tonart des Projekts. */
   generateAudioDrop: (prompt: string, bars?: 4 | 8 | 16) => Promise<void>;
-  executeDrop: (profile: DropProfile, quantized?: boolean, channelId?: string, padParams?: { category: PadCategory; padIndex: number }) => Promise<void>;
-  triggerDjTransition: (fromCh: string, toCh: string, profile?: DropProfile) => Promise<void>;
+  /** Pad so, wie es der DJ bekäme (Vorhören und Einreichen rechnen denselben Plan). */
+  padPlan: (profile: DropProfile, padKey: string) => DropPlan;
+  /** Beim DJ einreichen; ist der Halter selbst der DJ, spielt es gleich. */
+  submitDrop: (title: string, detail: string, plan: DropPlan) => Promise<boolean>;
+  submitCrossfade: (from: DeskNowTitle, to: DeskNowTitle, bars: number) => Promise<boolean>;
   savePreset: (profile: DropProfile, name: string, tags?: string[]) => Promise<void>;
   loadPreset: (id: string) => Promise<void>;
   toggleFavorite: (presetId: string) => Promise<void>;
   addChatMessage: (text: string, sender: 'user' | 'ai', profile?: GeneratedDropProfile) => void;
   clearChat: () => void;
-  setSelectedChannels: (start?: string, end?: string) => void;
   /** drp.pit/lvl/len: Setze Pad Parameter (drp.<cat>.N.pit/lvl/len) */
   setPadParameter: (category: PadCategory, padIndex: number, param: 'pitch' | 'level' | 'length', value: number) => void;
   /** drp.q: Setze Quantization */
   setQuantization: (level: QuantizationLevel) => void;
-  /** drp.loop.N.lvl: Setze Loop Level */
-  setLoopLevel: (channelId: string, level: number) => void;
-  /** drp.loop.N.lvl: Enable/Disable Loop */
-  setLoopEnabled: (enabled: boolean) => void;
+  setLoop: (on: boolean) => void;
+  setAutoDrops: (on: boolean) => void;
 }
 
 const DropContext = createContext<DropContextType | undefined>(undefined);
@@ -130,12 +130,8 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [selectedProfile, setSelectedProfile] = useState<DropProfile | null>(null);
   const [suggestedProfiles, setSuggestedProfiles] = useState<DropProfile[]>([]);
   const [aiSuggestions, setAiSuggestions] = useState<GeneratedDropProfile[]>([]);
-  const [isExecuting, setIsExecuting] = useState(false);
-  const [executionProgress, setExecutionProgress] = useState(0);
+  const [dropStatus, setDropStatus] = useState('');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
-  const [selectedStartChannel, setSelectedStartChannel] = useState<string>();
-  const [selectedEndChannel, setSelectedEndChannel] = useState<string>();
-  const [transitionInProgress, setTransitionInProgress] = useState(false);
   const [presets, setPresets] = useState<DropPreset[]>([]);
   const [favorites, setFavorites] = useState<DropPreset[]>([]);
   const [audioDrops, setAudioDrops] = useState<AudioDropProfile[]>([]);
@@ -152,24 +148,21 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const settings = readPluginSettings('drop') as DropPluginSettings | null;
     return settings?.padParameters ?? {};
   });
-  // drp.loop.N.lvl: Loop State
-  const [loopState, setLoopState] = useState<LoopState>(() => {
-    const settings = readPluginSettings('drop') as DropPluginSettings | null;
-    return settings?.loopState ?? { enabled: false, levels: {} };
-  });
+  const [loop, setLoop] = useState(() => (readPluginSettings('drop') as DropPluginSettings | null)?.loopState?.enabled === true);
+  const [autoDrops, setAutoDrops] = useState(() => (readPluginSettings('drop') as DropPluginSettings | null)?.autoDrops !== false);
 
   // J4: Session-Stand live übernehmen (Automation von Pad-Pegel/-Pitch/-Länge,
-  // Undo/Redo, anderer Halter); Pad-Parameter wirken beim nächsten Auslösen.
+  // Undo/Redo, anderer Halter); Pad-Parameter wirken beim nächsten Einreichen.
   useLivePluginSettings<DropPluginSettings>('drop', (s) => {
     if (s.quantization) setQuantizationState(s.quantization);
     if (s.padParameters && typeof s.padParameters === 'object') setPadParameters(s.padParameters);
-    if (s.loopState && typeof s.loopState === 'object') setLoopState(s.loopState);
+    if (s.loopState && typeof s.loopState === 'object') setLoop(s.loopState.enabled === true);
+    if (typeof s.autoDrops === 'boolean') setAutoDrops(s.autoDrops);
   });
 
-  // Persist quantization to session state
   useEffect(() => {
-    writePluginSettings('drop', { quantization, padParameters, loopState });
-  }, [quantization, padParameters, loopState]);
+    writePluginSettings('drop', { quantization, padParameters, loopState: { enabled: loop }, autoDrops });
+  }, [quantization, padParameters, loop, autoDrops]);
 
   /** Setze Pad Parameter (drp.<cat>.N.pit/lvl/len) */
   const setPadParameter = useCallback((category: PadCategory, padIndex: number, param: 'pitch' | 'level' | 'length', value: number) => {
@@ -177,7 +170,7 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setPadParameters((prev) => ({
       ...prev,
       [key]: {
-        ...prev[key] ?? { pitch: 0, level: 1, length: 1 },
+        ...prev[key] ?? NEUTRAL_PAD,
         [param]: value,
       },
     }));
@@ -186,19 +179,6 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
   /** Setze Quantization (drp.q) */
   const setQuantization = useCallback((level: QuantizationLevel) => {
     setQuantizationState(level);
-  }, []);
-
-  /** Setze Loop Level (drp.loop.N.lvl) */
-  const setLoopLevel = useCallback((channelId: string, level: number) => {
-    setLoopState((prev) => ({
-      ...prev,
-      levels: { ...prev.levels, [channelId]: level },
-    }));
-  }, []);
-
-  /** Setze Loop Enabled (drp.loop.N.lvl) */
-  const setLoopEnabled = useCallback((enabled: boolean) => {
-    setLoopState((prev) => ({ ...prev, enabled }));
   }, []);
 
   /** Realer Mix-Zustand (BPM, aktive Plugins, Kanäle, Energie + FFT-Spektrum). */
@@ -231,7 +211,7 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Initialize
   useEffect(() => {
-    // Bridges an die audioEngine hängen (Mixer/Parameter/Clock).
+    // Bridges an die audioEngine hängen (Mixer lesen, Clock).
     const detachBridges = attachDropBridges();
 
     const init = async () => {
@@ -248,23 +228,7 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     init().catch(console.error);
 
-    // Setup Drop Engine Events
-    dropEngine.on('onDropStarted', () => {
-      setIsExecuting(true);
-      setExecutionProgress(0);
-    });
-
-    dropEngine.on('onDropProgress', (progress: number) => {
-      setExecutionProgress(progress);
-    });
-
-    dropEngine.on('onDropFinished', () => {
-      setIsExecuting(false);
-      setExecutionProgress(1);
-    });
-
     return () => {
-      dropEngine.stopAll();
       detachBridges();
     };
   }, [captureMixContext]);
@@ -349,68 +313,25 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, []);
 
-  const executeDrop = useCallback(async (
-    profile: DropProfile,
-    quantized = false,
-    channelId = 'channel1',
-    padParams?: { category: PadCategory; padIndex: number }
-  ) => {
-    // DROP-P1-001: Audio-Drop spielt ueber den Einspiel-Weg (Bar-genau bei quantized).
-    if (isAudioDropProfile(profile)) {
-      const ok = await playAudioDrop(profile, channelId, quantized);
-      if (!ok) setAudioDropStatus('Audio-Drop nicht abspielbar (kein Audio-Weg oder Kanal ungueltig).');
-      return;
-    }
-    try {
-      // drp.<cat>.N.pit/lvl/len: Pad-Parameter-State an die Engine synchronisieren
-      dropEngine.setPadParameters(padParameters);
-      // drp.q: UI-Quantisierung an den Drop-Modus übergeben
-      // („Sofort“ wartete vorher auf das Raster des Profils, auch ohne 4-TAKT.)
-      await dropEngine.triggerDrop(
-        profile,
-        quantized ? 'quantized' : 'immediate',
-        toQuantizationType(quantization),
-        undefined,
-        padParams
-      );
+  const padPlan = useCallback((profile: DropProfile, padKey: string): DropPlan => {
+    const bpm = deskTempo(webRTCManager.getHandoff().desk), { pitch, level, length } = padParameters[padKey] ?? NEUTRAL_PAD;
+    const sound = padSoundOf(profile, bpm, isAudioDropProfile(profile) ? profile.audio.url : undefined);
+    return { kind: 'pad', seed: seedOf(profile.id), bpm, sound, pitch, level, length, loop, quantizeBeats: QUANT_BEATS[quantization] };
+  }, [padParameters, loop, quantization]);
 
-      // Registriere Usage
-      if ('id' in profile && profile.id.startsWith('preset_')) {
-        await dropPresetStore.recordUsage(profile.id);
-      }
-    } catch (err) {
-      console.error('Drop execution failed:', err);
-    }
-  }, [padParameters, quantization]);
+  const submitDrop = useCallback(async (title: string, detail: string, plan: DropPlan): Promise<boolean> => {
+    const { entry, error } = await proposeDrop({ title, detail, plan });
+    if (!entry) { setDropStatus(error ?? ''); return false; }
+    // Wer selbst auflegt, hat mit dem Knopf schon Ja gesagt.
+    const own = webRTCManager.isMainOutOwner ? await acceptHandoff(entry) : null;
+    setDropStatus(own ?? (webRTCManager.isMainOutOwner ? `„${title}“ kommt.` : `„${title}“ liegt beim DJ – er entscheidet.`));
+    return !own;
+  }, []);
 
-  const triggerDjTransition = useCallback(
-    async (fromCh: string, toCh: string, profile?: DropProfile) => {
-      try {
-        setTransitionInProgress(true);
-
-        const context = captureMixContext();
-        const suggestion = dropContextAnalyzer.suggestTransitionProfiles(
-          context.currentEnergy,
-          Math.min(1, context.currentEnergy + 0.3),
-          context
-        )[0]?.profile;
-
-        const transitionProfile = profile || selectedProfile || suggestion || suggestedProfiles[0];
-
-        if (!transitionProfile) {
-          addChatMessage('Kein Transition-Profil verfügbar.', 'ai');
-          return;
-        }
-
-        await dropEngine.triggerChannelTransition(fromCh, toCh, transitionProfile);
-      } catch (err) {
-        console.error('Transition failed:', err);
-      } finally {
-        setTransitionInProgress(false);
-      }
-    },
-    [captureMixContext, selectedProfile, suggestedProfiles, addChatMessage]
-  );
+  const submitCrossfade = useCallback((from: DeskNowTitle, to: DeskNowTitle, bars: number) => {
+    const ref = ({ channel, url, name }: DeskNowTitle) => ({ channel, url, name });
+    return submitDrop(`${from.name} → ${to.name}`, `Übergang über ${bars} Takte`, { kind: 'crossfade', from: ref(from), to: ref(to), bars });
+  }, [submitDrop]);
 
   const savePreset = useCallback(async (profile: DropProfile, name: string, tags?: string[]) => {
     try {
@@ -448,22 +369,13 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setChatHistory([]);
   }, []);
 
-  const setSelectedChannels = useCallback((start?: string, end?: string) => {
-    setSelectedStartChannel(start);
-    setSelectedEndChannel(end);
-  }, []);
-
   const value: DropContextType = {
     mode,
     selectedProfile,
     suggestedProfiles,
     aiSuggestions,
-    isExecuting,
-    executionProgress,
     chatHistory,
-    selectedStartChannel,
-    selectedEndChannel,
-    transitionInProgress,
+    dropStatus,
     presets,
     favorites,
     audioDrops,
@@ -471,23 +383,24 @@ export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children
     audioDropStatus,
     quantization,
     padParameters,
-    loopState,
+    loop,
+    autoDrops,
     setMode,
     selectProfile,
     generateDrop,
     generateAudioDrop,
-    executeDrop,
-    triggerDjTransition,
+    padPlan,
+    submitDrop,
+    submitCrossfade,
     savePreset,
     loadPreset,
     toggleFavorite,
     addChatMessage,
     clearChat,
-    setSelectedChannels,
     setPadParameter,
     setQuantization,
-    setLoopLevel,
-    setLoopEnabled,
+    setLoop,
+    setAutoDrops,
   };
 
   return <DropContext.Provider value={value}>{children}</DropContext.Provider>;
