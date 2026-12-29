@@ -25,7 +25,7 @@ export class MoaHistoryStore {
   constructor() {
     // Async-Load; UI subscribed und rendert nach dem Laden.
     // Erst NACH der Modul-Initialisierung lesen: `moaHistory` entsteht beim
-    // Laden dieses Moduls. Im Produktions-Bundle liegen MoaHistory (ai-core)
+    // Laden dieses Moduls. Im Produktions-Bundle lagen MoaHistory (ai-core)
     // und storage.ts (audio-core) in Chunks, die sich gegenseitig importieren.
     // Ein sofortiger Zugriff traf storage.ts vor seiner Initialisierung
     // (live 2026-12-13: „Cannot access 'Ua' before initialization“).

@@ -54,6 +54,11 @@ export default defineConfig(({ command }) => {
       copyPublicDir: false,
       chunkSizeWarningLimit: 1000,
       rollupOptions: {
+        // Pakete, die sich gegenseitig laden, brechen erst im Browser („Cannot access … before initialization“).
+        onLog(level, log, handler) {
+          if (log.code === 'CIRCULAR_CHUNK') throw new Error(log.message);
+          handler(level, log);
+        },
         output: {
           // #4 Bundle-Splitting: schwere Pfade (Tone, Audio-Kern, AI, React)
           // als eigene Chunks – paralleles Laden + bessere Caches.
@@ -73,7 +78,8 @@ export default defineConfig(({ command }) => {
             if (id.includes('node_modules/jsfive') || id.includes('node_modules/pako')) return 'sofa';
             if (id.includes('node_modules')) return 'vendor';
             if (id.includes('/src/utils/audioEngine') || id.includes('/src/core/audio') || id.includes('/src/core/instrument') || id.includes('/src/audio/')) return 'audio-core';
-            if (id.includes('/src/core/ai') || id.includes('/src/core/voice')) return 'ai-core';
+            // Kein eigenes KI-Paket: KI-Befehle und Audio-Kern teilen sich Module (EQ-Bänder, Mastering-Kette).
+            // Als zwei Pakete luden sie sich gegenseitig, und die gebaute App startete nicht (2026-12-29).
             return undefined;
           },
         },
