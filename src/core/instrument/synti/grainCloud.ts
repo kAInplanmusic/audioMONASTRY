@@ -9,7 +9,7 @@
  *
  * Allokationsfrei: feste Kornplätze; sind alle belegt, entfällt das neue Korn.
  */
-import { sineCycles } from '../fmEngine';
+import { SINE, SINE_SIZE } from '../fmEngine';
 import { mipFor, readHermite, type SyntiSample } from './sampleData';
 
 export interface GrainParams {
@@ -98,9 +98,26 @@ export class GrainCloud {
       // Startversatz im Block steckt als Überlänge in `left`.
       let i = left > total ? left - total : 0;
       if (i > 0) left = total;
-      const inv = 0.5 / total;
+      // Fenster sin² über den halben Umlauf; Tabellenplatz bleibt in 0..SINE_SIZE/2.
+      const inv = (0.5 * SINE_SIZE) / total;
+      // Liegt der ganze Abschnitt im Klang, entfallen die Randprüfungen.
+      const count = Math.min(n - i, left), last = pos + step * count;
+      if (Math.min(pos, last) >= 1 && Math.max(pos, last) < dl.length - 3) {
+        for (const end = i + count; i < end; i++, left--) {
+          const x = (total - left) * inv, k = x | 0, f = SINE[k] + (SINE[k + 1] - SINE[k]) * (x - k), w = f * f;
+          const p0 = pos | 0, t = pos - p0;
+          const y0 = dl[p0 - 1], y1 = dl[p0], y2 = dl[p0 + 1], c = (y2 - y0) * 0.5, v = y1 - y2, b = c + v, d = b + v + (dl[p0 + 2] - y1) * 0.5;
+          const a = (((d * t - (b + d)) * t + c) * t + y1) * w;
+          outL[i] += a * gl;
+          if (dr) {
+            const z0 = dr[p0 - 1], z1 = dr[p0], z2 = dr[p0 + 1], e = (z2 - z0) * 0.5, u = z1 - z2, h = e + u, q = h + u + (dr[p0 + 2] - z1) * 0.5;
+            outR[i] += (((q * t - (h + q)) * t + e) * t + z1) * w * gr;
+          } else outR[i] += a * gr;
+          pos += step;
+        }
+      }
       for (; i < n && left > 0; i++, left--) {
-        const s = sineCycles((total - left) * inv);
+        const x = (total - left) * inv, k = x | 0, s = SINE[k] + (SINE[k + 1] - SINE[k]) * (x - k);
         const w = s * s;
         const a = readHermite(dl, pos) * w;
         outL[i] += a * gl;

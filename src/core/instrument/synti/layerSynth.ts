@@ -422,25 +422,59 @@ export class LayerSynth {
         continue;
       }
       const base = shapeOffset(shape === 1 ? SHAPE_TRIANGLE : SHAPE_SAW, tableLevel(step));
+      if (shape !== 3) {
+        // Zwei Unison-Stimmen je Durchgang sparen die Hälfte der Speicherzugriffe.
+        if (u + 1 < layer.unison) {
+          const step2 = inc * s.ratio[u + 1];
+          this.scanPair(lv, s, u, step, step2, base, shapeOffset(shape === 1 ? SHAPE_TRIANGLE : SHAPE_SAW, tableLevel(step2)), n);
+          u++;
+          continue;
+        }
+        const add = step * TABLE_SIZE;
+        let x = ph * TABLE_SIZE;
+        for (let i = 0; i < n; i++) {
+          x += add;
+          if (x >= TABLE_SIZE) x -= TABLE_SIZE;
+          const k = x | 0, a = t![base + k];
+          const y = a + (t![base + k + 1] - a) * (x - k);
+          tmpL[i] += y * gl; tmpR[i] += y * gr;
+        }
+        lv.phase[u] = x / TABLE_SIZE;
+        continue;
+      }
       for (let i = 0; i < n; i++) {
         ph += step;
         if (ph >= 1) ph -= 1;
         const x = ph * TABLE_SIZE;
         const k = x | 0;
         const a = t![base + k];
-        let y = a + (t![base + k + 1] - a) * (x - k);
-        if (shape === 3) {
-          let q = ph + pw;
-          if (q >= 1) q -= 1;
-          const x2 = q * TABLE_SIZE;
-          const k2 = x2 | 0;
-          const b = t![base + k2];
-          y = (y - (b + (t![base + k2 + 1] - b) * (x2 - k2))) * 0.9;
-        }
+        let q = ph + pw;
+        if (q >= 1) q -= 1;
+        const x2 = q * TABLE_SIZE;
+        const k2 = x2 | 0;
+        const b = t![base + k2];
+        const y = (a + (t![base + k + 1] - a) * (x - k) - (b + (t![base + k2 + 1] - b) * (x2 - k2))) * 0.9;
         tmpL[i] += y * gl; tmpR[i] += y * gr;
       }
       lv.phase[u] = ph;
     }
+  }
+
+  /** Unison-Stimmen `u` und `u + 1` einer festen Wellenform. */
+  private scanPair(lv: LayerVoice, s: LayerSetup, u: number, stepA: number, stepB: number, baseA: number, baseB: number, n: number): void {
+    const { tmpL, tmpR } = this, t = this.tables!;
+    const la = s.left[u], ra = s.right[u], lb = s.left[u + 1], rb = s.right[u + 1];
+    const addA = stepA * TABLE_SIZE, addB = stepB * TABLE_SIZE;
+    let xa = lv.phase[u] * TABLE_SIZE, xb = lv.phase[u + 1] * TABLE_SIZE;
+    for (let i = 0; i < n; i++) {
+      xa += addA; if (xa >= TABLE_SIZE) xa -= TABLE_SIZE;
+      xb += addB; if (xb >= TABLE_SIZE) xb -= TABLE_SIZE;
+      const ka = xa | 0, kb = xb | 0, a = t[baseA + ka], b = t[baseB + kb];
+      const ya = a + (t[baseA + ka + 1] - a) * (xa - ka), yb = b + (t[baseB + kb + 1] - b) * (xb - kb);
+      tmpL[i] += ya * la + yb * lb;
+      tmpR[i] += ya * ra + yb * rb;
+    }
+    lv.phase[u] = xa / TABLE_SIZE; lv.phase[u + 1] = xb / TABLE_SIZE;
   }
 
   private renderWave(lv: LayerVoice, s: LayerSetup, inc: number, mod: number, n: number): void {
@@ -463,9 +497,10 @@ export class LayerSynth {
         const x = ph * TABLE_SIZE;
         const k = x | 0;
         const f = x - k;
-        const a = t[a0 + k] + (t[a0 + k + 1] - t[a0 + k]) * f;
-        const b = t[b0 + k] + (t[b0 + k + 1] - t[b0 + k]) * f;
-        const y = a + (b - a) * mix;
+        // Erst zwischen den Bildern, dann zwischen den Tabellenwerten (gleiches Ergebnis).
+        const p = t[a0 + k], q = t[a0 + k + 1];
+        const c = p + (t[b0 + k] - p) * mix;
+        const y = c + (q + (t[b0 + k + 1] - q) * mix - c) * f;
         tmpL[i] += y * gl; tmpR[i] += y * gr;
       }
       lv.phase[u] = ph;

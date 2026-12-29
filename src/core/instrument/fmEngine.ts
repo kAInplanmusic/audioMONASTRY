@@ -65,8 +65,8 @@ export interface Dx7Patch {
   operators: Dx7OperatorParams[];
 }
 
-const SINE_SIZE = 4096;
-const SINE = new Float32Array(SINE_SIZE + 1);
+export const SINE_SIZE = 4096;
+export const SINE = new Float32Array(SINE_SIZE + 1);
 for (let i = 0; i <= SINE_SIZE; i++) SINE[i] = Math.sin((2 * Math.PI * i) / SINE_SIZE);
 
 /** Sinus mit Phase in Umläufen (beliebiges Vorzeichen). */
@@ -146,13 +146,18 @@ const MOD_CYCLES = 2.087;
 
 const midiToHz = (note: number): number => 440 * 2 ** ((note - 69) / 12);
 
+/** Längster Teilblock eines `render`-Aufrufs. */
+const MAX_BLOCK = 16;
+
 export class FmVoice {
   active = false;
   private patch: Dx7Patch | null = null;
   private alg: Dx7Algorithm = DX7_ALGORITHMS[0];
   /** Bis zu 3 Modulatoren je Operator; 6 = Null-Platz. */
   private readonly src = new Int32Array(18);
-  private readonly out = new Float64Array(7);
+  /** Ausgang je Operator über den Teilblock; Platz 6 bleibt Null. */
+  private readonly opOut = new Float64Array(7 * MAX_BLOCK);
+  private readonly sum = new Float64Array(MAX_BLOCK);
   private readonly phase = new Float64Array(6);
   private readonly hz = new Float64Array(6);
   private readonly fixed = new Uint8Array(6);
@@ -211,7 +216,6 @@ export class FmVoice {
       this.stage[i] = 0;
       this.gain[i] = 0;
       if (patch.oscSync) this.phase[i] = 0;
-      this.out[i] = 0;
     }
     this.fb1 = 0; this.fb2 = 0;
     this.lfoHz = dx7LfoHz(patch.lfo.speed);
@@ -279,19 +283,66 @@ export class FmVoice {
       this.inc[i] = (this.fixed[i] ? this.hz[i] : this.hz[i] * this.baseHz * pitchFactor) / this.sampleRate;
     }
     if (!audible) this.fadeOutDone();
-    const { src, phase, gain, step, inc } = this;
-    const o = this.out;
-    const fbTo = this.alg.feedbackTo;
-    const fbFrom = this.alg.feedbackFrom;
-    const fbGain = this.fbGain;
-    const outGain = this.outGain;
+    // Modulatoren haben immer die höhere Nummer: jeder Operator rechnet den ganzen Teilblock am Stück.
+    // Nur eine Rückkopplung über mehrere Operatoren braucht deren Kette Sample für Sample.
+    const from0 = this.alg.feedbackFrom, to0 = this.alg.feedbackTo;
+    const chained = this.fbGain !== 0 && from0 !== to0;
+    for (let i = 0; i < n; i++) this.sum[i] = 0;
+    for (let op = 5; op >= 0; op--) {
+      if (chained && op <= to0 && op >= from0) {
+        if (op === to0) this.renderChain(n, from0, to0);
+      } else this.renderOperator(op, n, 0, n, !chained && op === to0);
+      if (carriers & (1 << op)) {
+        const o = this.opOut, at = op * MAX_BLOCK, sum = this.sum;
+        for (let i = 0; i < n; i++) sum[i] += o[at + i];
+      }
+    }
+    const { sum, outGain } = this;
+    for (let i = 0; i < n; i++) out[from + i] = sum[i] * outGain;
+  }
+
+  /** Ein Operator für die Samples `a..b` des Teilblocks (Länge `n`). */
+  private renderOperator(op: number, n: number, a: number, b: number, feedback: boolean): void {
+    const o = this.opOut, at = op * MAX_BLOCK, s = op * 3;
+    const m0 = this.src[s] * MAX_BLOCK, m1 = this.src[s + 1] * MAX_BLOCK, m2 = this.src[s + 2] * MAX_BLOCK;
+    const inc = this.inc[op], step = this.step[op];
+    let ph = this.phase[op], g = this.gain[op];
+    if (g === 0 && step === 0 && !feedback) {
+      // Stummer Operator: nur die Phase läuft weiter.
+      for (let i = a; i < b; i++) o[at + i] = 0;
+      ph += inc * (b - a);
+      this.phase[op] = ph - Math.floor(ph);
+      return;
+    }
+    const fbGain = feedback ? this.fbGain : 0;
     let fb1 = this.fb1, fb2 = this.fb2;
-    for (let i = from; i < to; i++) {
-      let sum = 0;
-      for (let op = 5; op >= 0; op--) {
+    for (let i = a; i < b; i++) {
+      ph += inc;
+      ph -= Math.floor(ph);
+      let m = (o[m0 + i] + o[m1 + i] + o[m2 + i]) * MOD_CYCLES;
+      if (feedback) m += (fb1 + fb2) * fbGain;
+      const x = (ph + m) * SINE_SIZE;
+      const k = Math.floor(x);
+      const t = k & (SINE_SIZE - 1);
+      g += step;
+      const y = (SINE[t] + (SINE[t + 1] - SINE[t]) * (x - k)) * g;
+      o[at + i] = y;
+      if (feedback) { fb2 = fb1; fb1 = y; }
+    }
+    this.phase[op] = ph;
+    this.gain[op] = g;
+    if (feedback) { this.fb1 = fb1; this.fb2 = fb2; }
+  }
+
+  /** Kette `to..from` mit gemeinsamer Rückkopplung vom letzten auf den ersten Operator. */
+  private renderChain(n: number, from: number, to: number): void {
+    const { src, phase, gain, step, inc, opOut: o, fbGain } = this;
+    let fb1 = this.fb1, fb2 = this.fb2;
+    for (let i = 0; i < n; i++) {
+      for (let op = to; op >= from; op--) {
         const s = op * 3;
-        let m = (o[src[s]] + o[src[s + 1]] + o[src[s + 2]]) * MOD_CYCLES;
-        if (op === fbTo) m += (fb1 + fb2) * fbGain;
+        let m = (o[src[s] * MAX_BLOCK + i] + o[src[s + 1] * MAX_BLOCK + i] + o[src[s + 2] * MAX_BLOCK + i]) * MOD_CYCLES;
+        if (op === to) m += (fb1 + fb2) * fbGain;
         let ph = phase[op] + inc[op];
         ph -= Math.floor(ph);
         phase[op] = ph;
@@ -300,13 +351,10 @@ export class FmVoice {
         const t = k & (SINE_SIZE - 1);
         const g = gain[op] + step[op];
         gain[op] = g;
-        const y = (SINE[t] + (SINE[t + 1] - SINE[t]) * (x - k)) * g;
-        o[op] = y;
-        if (carriers & (1 << op)) sum += y;
+        o[op * MAX_BLOCK + i] = (SINE[t] + (SINE[t + 1] - SINE[t]) * (x - k)) * g;
       }
       fb2 = fb1;
-      fb1 = o[fbFrom];
-      out[i] = sum * outGain;
+      fb1 = o[from * MAX_BLOCK + i];
     }
     this.fb1 = fb1; this.fb2 = fb2;
   }

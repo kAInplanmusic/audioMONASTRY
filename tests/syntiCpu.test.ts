@@ -1,14 +1,24 @@
+// @vitest-environment node
 import { performance } from 'node:perf_hooks';
-import { describe, expect, it } from 'vitest';
-import { BLOCK, bankWith, SR } from './syntiHelpers';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 /**
  * Rechenzeit des Schicht-Synths je 128er-Block bei 48 kHz (Budget 2,67 ms).
  * Gemessen wird der Median: er zeigt die Rechenlast, nicht die Störungen anderer
- * Prozesse auf dem Prüfrechner.
+ * Prozesse auf dem Prüfrechner. Gerechnet wird mit gebündeltem Code wie im
+ * ausgelieferten Worklet: Der Testlauf ersetzt sonst jeden Zugriff auf Importe
+ * durch einen Umweg, der im Browser nicht existiert und die Zeit fast verdoppelt.
  */
 describe('syntisamplerMONK: Rechenzeit', () => {
-  const budget = (BLOCK / SR) * 1000;
+  let BLOCK: number, SR: number, budget: number;
+  let bankWith: typeof import('./syntiHelpers').bankWith;
+  beforeAll(async () => {
+    const out = await build({ entryPoints: [fileURLToPath(new URL('./syntiHelpers.ts', import.meta.url))], bundle: true, write: false, format: 'esm', platform: 'node', logLevel: 'error' });
+    ({ BLOCK, SR, bankWith } = await import(/* @vite-ignore */ `data:text/javascript;base64,${Buffer.from(out.outputFiles[0].contents).toString('base64')}`) as typeof import('./syntiHelpers'));
+    budget = (BLOCK / SR) * 1000;
+  });
   const measure = (patch: Record<string, unknown>, notes: number) => {
     const bank = bankWith(patch);
     for (let i = 0; i < notes; i++) bank.handle({ kind: 'note', on: true, note: 48 + i * 3, velocity: 0.8 });
