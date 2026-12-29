@@ -12,7 +12,7 @@
  *                  (`POST /api/ai/fleet/worker-report`, `noteWorkerCredit`).
  *                  Fail-closed: kein oder veralteter Bericht (älter als
  *                  `AI_WORKER_CREDIT_MAX_AGE_MS`, Default 10 min), unlesbares
- *                  oder zu niedriges Guthaben → AI bleibt aus. Trifft der erste
+ *                  oder zu niedriges Guthaben → lokaler Ersatz statt Vast. Trifft der erste
  *                  gültige Bericht nach einem so gesperrten Start ein, wird der
  *                  Startmodus einmal erneut angewandt.
  *
@@ -108,7 +108,8 @@ export async function applyAiStartMode(mode: AiStartMode, deps: AiStartDeps = {}
   }
 
   const fail = (message: string, creditUsd: number | null = null): AiStartStatus => {
-    setAiOperatingMode('off', { source: 'start-mode' });
+    // Betreiber 2026-12-29: ohne bezahlte KI läuft der lokale Ersatz; Vast bleibt gesperrt.
+    setAiOperatingMode('pseudo-gpu', { source: 'start-mode' });
     status = { startMode: mode, aiOnVerified: false, countsAsGpuReady: false, health: 'blocked', checkedAt: Date.now(), creditUsd, message };
     aiLogger.warn('ai start mode blocked', { message });
     return status;
@@ -174,6 +175,13 @@ export async function verifyAiOnSwitch(target: AiOperatingMode, deps: AiStartDep
   return { allowed: true, checked: true };
 }
 
+/** Bezahlter Einzelstart außerhalb von „AI on“ (Visuals bei „KI aus“): dieselbe Guthabenprüfung. */
+export async function verifyPaidStart(deps: AiStartDeps = {}): Promise<{ allowed: true } | { allowed: false; message: string }> {
+  if (status.startMode === null && parseAiStartMode(env('AI_START_MODE')) === null) return { allowed: true };
+  const check = await checkKeyAndCredit(deps);
+  return check.ok ? { allowed: true } : { allowed: false, message: check.message.replace(/^AI on/, 'Visuals-Pod') };
+}
+
 /** Serverstart: liest `AI_START_MODE`; ohne Angabe bleibt alles wie bisher. */
 export async function initAiStartModeFromEnv(deps: AiStartDeps = {}): Promise<AiStartStatus> {
   const mode = parseAiStartMode(env('AI_START_MODE'));
@@ -188,7 +196,7 @@ export async function initAiStartModeFromEnv(deps: AiStartDeps = {}): Promise<Ai
  */
 export function fleetHealth(): FleetHealth {
   const mode = getAiOperatingMode();
-  if (mode === 'pseudo-gpu') return 'degraded';
+  if (mode === 'pseudo-gpu') return status.startMode === 'ai-on' && status.health === 'blocked' ? 'blocked' : 'degraded';
   if (mode === 'off') return status.health === 'blocked' ? 'blocked' : 'off';
   return 'ok';
 }
@@ -208,7 +216,7 @@ export function aiStartModeStatus(): AiStartStatus {
 export async function noteWorkerCredit(creditUsd: number, atMs: number = Date.now()): Promise<boolean> {
   if (typeof creditUsd !== 'number' || !Number.isFinite(creditUsd) || creditUsd < 0) return false;
   workerCredit = { creditUsd, at: atMs };
-  if (awaitingWorkerCredit && status.startMode === 'ai-on' && getAiOperatingMode() === 'off') {
+  if (awaitingWorkerCredit && status.startMode === 'ai-on' && getAiOperatingMode() === 'pseudo-gpu') {
     awaitingWorkerCredit = false;
     await applyAiStartMode('ai-on');
   }

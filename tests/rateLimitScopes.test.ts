@@ -30,7 +30,6 @@ let baseUrl = '';
 
 /** Identität A/B wie im echten Betrieb (Kollaborations-UserId je Browser). */
 const SESSION_A = { 'x-session-id': 'user-scope-aaaa', 'authorization': 'Bearer v1.9999999999.test-a.sig' };
-const SESSION_B = { 'x-session-id': 'user-scope-bbbb', 'authorization': 'Bearer v1.9999999999.test-b.sig' };
 
 async function call(path: string, init: RequestInit = {}): Promise<number> {
   const res = await fetch(`${baseUrl}${path}`, init);
@@ -44,7 +43,6 @@ beforeAll(async () => {
   delete process.env.STUDIO_ACCESS_TOKEN;
   process.env.API_RATE_LIMIT_MAX = '1';
   process.env.API_RATE_LIMIT_WINDOW_MS = String(60 * 1000);
-  process.env.AI_AGENT_RATE_LIMIT_MAX = '2';
   process.env.UPLOAD_CHUNK_RATE_LIMIT_MAX = '2';
   const mod = await import('../server');
   server = mod.app.listen(0);
@@ -58,20 +56,6 @@ afterAll(async () => {
 });
 
 describe('F5: Budget-Grenzen nach der Identitäts-Umstellung', () => {
-  it('Agent-Schreibzugriffe (Start) behalten ihr eigenes Budget (2/min je Session)', async () => {
-    const post = (headers: Record<string, string>) => call('/api/ai/agent/runs', { 
-      method: 'POST', 
-      headers: { 'Content-Type': 'application/json', ...headers }, 
-      body: JSON.stringify({ task: 'test', allowWrite: true }) 
-    });
-    expect(await post(SESSION_A)).toBe(202);
-    expect(await post(SESSION_A)).toBe(202);
-    // Eigenes Budget erschöpft – NICHT das allgemeine (das wäre schon nach 1).
-    expect(await post(SESSION_A)).toBe(429);
-    // Und die zweite Session hat davon nichts verbraucht.
-    expect(await post(SESSION_B)).toBe(202);
-  });
-
   it('Visual-Features (30-60 Hz) verbrauchen nicht das allgemeine Budget (1/min)', async () => {
     const headers = { ...SESSION_A, 'x-session-id': 'user-scope-visual', 'Content-Type': 'application/json' };
     for (let i = 0; i < 90; i += 1) {

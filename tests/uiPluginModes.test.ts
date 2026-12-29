@@ -51,7 +51,9 @@ describe('pluginMode – Modus-Button OFF → ON → AI → OFF', () => {
   it('durchläuft den Zyklus für den Halter', () => {
     expect(nextModeStep('eq', 'OFF', null, 'me')).toEqual({ kind: 'acquire' });
     expect(nextModeStep('eq', 'OFF', 'me', 'me')).toEqual({ kind: 'activate' });
-    expect(nextModeStep('eq', 'ON', 'me', 'me')).toEqual({ kind: 'automate' });
+    expect(nextModeStep('drop', 'ON', 'me', 'me')).toEqual({ kind: 'automate' });
+    // eqMONK und dspMONK: nur Aus und An.
+    for (const id of ['eq', 'dsp']) expect(nextModeStep(id, 'ON', 'me', 'me')).toEqual({ kind: 'release' });
     expect(nextModeStep('eq', 'AI', 'me', 'me')).toEqual({ kind: 'release' });
   });
 

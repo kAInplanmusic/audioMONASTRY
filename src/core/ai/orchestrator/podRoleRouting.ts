@@ -16,7 +16,7 @@
  * Der Zustand ist flüchtig im Serverprozess (kein Gerät, kein Browser-Speicher);
  * der Client liest ihn über `GET /api/ai/fleet/status` (`roleRouting`).
  */
-import { getAiOperatingMode, isGpuTrafficAllowed } from '../aiGate';
+import { getAiOperatingMode, isGpuTrafficAllowed, visualsEnabled } from '../aiGate';
 import { roleForTask } from './endpointRegistry';
 import { POD_ROLE_IDS, podRoleFor, type PodRoleId } from './podRouting';
 import type { AiTask } from './types';
@@ -48,6 +48,8 @@ export function effectivePodRoute(pod: PodRoleId): EffectivePodRoute {
   const setting = podRouteSetting(pod);
   if (setting === 'off') return 'off';
   if (setting === 'sim') return 'sim';
+  // Betreiber 2026-12-29: Visuals laufen auch bei „KI aus“; bei „KI an“ rechnet der vis-Pod zusätzlich DeReverb.
+  if (pod === 'vis' && visualsEnabled()) return 'vast';
   return isGpuTrafficAllowed() ? 'vast' : 'sim';
 }
 

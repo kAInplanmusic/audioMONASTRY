@@ -140,12 +140,12 @@ describe('6b · Neustart', () => {
 
   it('lässt kein Plugin ohne gültige Delegation KI-gesteuert zurück', async () => {
     const after = await restarted((runtime) => {
-      runtime.session.acquireLock('eq', 'dj');
-      runtime.delegations.start('eq', 'dj');
-      expect(runtime.session.snapshot().modules.eq.state).toBe('AUTO_AI');
+      runtime.session.acquireLock('effect', 'dj');
+      runtime.delegations.start('effect', 'dj');
+      expect(runtime.session.snapshot().modules.effect.state).toBe('AUTO_AI');
     });
     expect(after.delegations.all()).toEqual([]);
-    expect(after.session.snapshot().modules.eq.state).toBe('OFF');
+    expect(after.session.snapshot().modules.effect.state).toBe('OFF');
   });
 
   it('behält den Undo-Verlauf zusammen mit den Einstellungen', async () => {

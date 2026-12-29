@@ -254,15 +254,15 @@ describe('AM-13 Rollenmatrix (vier Identitäten, zwei Ausgänge)', () => {
       expect((settings(id) as any)?.stale).toBeUndefined();
     };
     // Übernahme durch einen neuen Halter
-    const eq = await delegate(anna, ANNA, 'eq');
+    const effect = await delegate(anna, ANNA, 'effect');
     for (const p of [dj, ben, cleo]) {
-      expect((await ask(p, 'plugin-delegation-request', { action: 'validate', pluginId: 'eq', generationId: eq, target: 'eq' })).ok).toBe(false);
-      expect((await ask(p, 'plugin-delegation-request', { action: 'revoke', pluginId: 'eq', generationId: eq })).ok).toBe(false);
-      expect((await ask(p, 'plugin-delegation-request', { action: 'hand-back', pluginId: 'eq', generationId: eq })).ok).toBe(false);
-      await staleWrite(p, 'eq', eq);
+      expect((await ask(p, 'plugin-delegation-request', { action: 'validate', pluginId: 'effect', generationId: effect, target: 'effect' })).ok).toBe(false);
+      expect((await ask(p, 'plugin-delegation-request', { action: 'revoke', pluginId: 'effect', generationId: effect })).ok).toBe(false);
+      expect((await ask(p, 'plugin-delegation-request', { action: 'hand-back', pluginId: 'effect', generationId: effect })).ok).toBe(false);
+      await staleWrite(p, 'effect', effect);
     }
-    await lock(cleo, CLEO, 'eq');
-    await staleWrite(anna, 'eq', eq);
+    await lock(cleo, CLEO, 'effect');
+    await staleWrite(anna, 'effect', effect);
     // ausdrücklicher Widerruf durch den Auftraggeber
     const sound = await delegate(anna, ANNA, 'sound');
     expect((await ask(anna, 'plugin-delegation-request', { action: 'revoke', pluginId: 'sound', generationId: sound })).ok).toBe(true);
@@ -275,13 +275,13 @@ describe('AM-13 Rollenmatrix (vier Identitäten, zwei Ausgänge)', () => {
     expect(mode('song')).not.toBe('AUTO_AI');
     await staleWrite(anna, 'song', short.generationId);
     // Verlassen
-    const dsp = await delegate(ben, BEN, 'dsp');
+    const spatial = await delegate(ben, BEN, 'spatial');
     ben.socket.emit('leave-session');
-    await until('Delegation weg', () => runtime.delegations.get('dsp') === null);
+    await until('Delegation weg', () => runtime.delegations.get('spatial') === null);
     const back = await join(BEN);
-    await staleWrite(back, 'dsp', dsp);
+    await staleWrite(back, 'spatial', spatial);
     // Nach Neubeitritt und eigener Übernahme zählt nur die neue Generation
-    expect(await delegate(back, BEN, 'dsp')).not.toBe(dsp);
+    expect(await delegate(back, BEN, 'spatial')).not.toBe(spatial);
   }, 30_000);
 
   it('gibt Ausgabegeräten nur, was sie zum Verbinden brauchen', async () => {

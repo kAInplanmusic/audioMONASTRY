@@ -7,9 +7,12 @@ export interface PluginDelegation {
   issuedAt: number;
   expiresAt: number;
 }
+/** Plugins mit KI-Modus. eq und dsp haben nur Aus und An (Betreiber 2026-12-29). */
 export const PLUGIN_AI_ROLE: Readonly<Record<string, string>> = {
   drop: 'audio-brain', song: 'song', effect: 'audio-brain', syntisampler: 'audio-brain',
   drumsampler: 'audio-brain', instru: 'voiceGen', biblio: 'ears', voice: 'voiceGen',
-  sound: 'voiceGen', stem: 'studio', spatial: 'audio-brain', eq: 'audio-brain',
-  dsp: 'audio-brain', master: 'studio', record: 'audio-brain',
+  sound: 'voiceGen', stem: 'studio', spatial: 'audio-brain',
+  master: 'studio', record: 'audio-brain',
 };
+
+export const hasAiMode = (pluginId: string): boolean => Object.hasOwn(PLUGIN_AI_ROLE, pluginId);

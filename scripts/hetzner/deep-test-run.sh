@@ -735,7 +735,7 @@ PY
   for ip in "$APP_IP" "$SFU_IP" "$MEDIA_IP" "$EDGE_IP"; do
     ssh_root "$ip" 'cd /opt/audiomonastry \
       && for kv in API_RATE_LIMIT_MAX=100000 HEALTH_RATE_LIMIT_MAX=100000 \
-                    UPLOAD_CHUNK_RATE_LIMIT_MAX=100000 AI_AGENT_RATE_LIMIT_MAX=100000 \
+                    UPLOAD_CHUNK_RATE_LIMIT_MAX=100000 \
                     CSP_REPORT_RATE_LIMIT_MAX=100000; do \
            k="${kv%%=*}"; \
            grep -q "^${k}=" .env && sed -i "s|^${k}=.*|${kv}|" .env || printf "%s\\n" "$kv" >> .env; \

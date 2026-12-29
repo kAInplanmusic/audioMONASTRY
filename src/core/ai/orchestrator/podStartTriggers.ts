@@ -11,7 +11,8 @@
  */
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { usesVast } from './gpuControl';
-import { isAiDisabled, isPseudoGpuFallback, isRoleAllowed } from '../aiGate';
+import { isAiDisabled, isPseudoGpuFallback, isRoleAllowed, visualsEnabled } from '../aiGate';
+import { verifyPaidStart } from './aiStartMode';
 import { aiLogger } from './aiLogger';
 import { podRouteAllowsGpu } from './podRoleRouting';
 import { podQueue, setJobFinishedHook } from './podJobQueue';
@@ -266,7 +267,7 @@ async function doWakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: strin
   // KI oder Rolle wurde während des Wartens ausgeschaltet: Weckwunsch zurücknehmen, sonst startet der
   // Lifecycle-Worker noch einen bezahlten Pod.
   if (!podAllowed(pod)) {
-    const simulation = isPseudoGpuFallback();
+    const simulation = pod !== 'vis' && isPseudoGpuFallback();
     const block: PodWakeBlock = simulation ? 'simulation' : 'ai-off';
     const message = simulation ? SIMULATION_BLOCK_MESSAGE : 'Rolle wurde während des Startens ausgeschaltet.';
     Object.assign(r, { state: 'blocked', wakeWanted: false, block, error: message });
@@ -337,7 +338,8 @@ async function triggerPodStart(
   reason: string,
   options: { only?: PodRoleId; signal?: AbortSignal } = {},
 ): Promise<PodTriggerReport> {
-  const pods = options.only ? [options.only] : podsForTrigger(trigger);
+  // Ohne Visuals startet der vis-Pod nicht mit der Session, nur für einen Auftrag (DeReverb).
+  const pods = options.only ? [options.only] : podsForTrigger(trigger).filter((pod) => pod !== 'vis' || visualsEnabled());
   if (fleetMode() !== 'pods') {
     return { trigger, reason, mode: 'serverless', blocked: null, message: 'Serverless-Modus: Endpoints skalieren selbst', pods: [] };
   }
@@ -346,9 +348,21 @@ async function triggerPodStart(
   }
   // S2-U/0.4: "AI simulation" (CPU-Fallback) ruft Vast nie auf und meldet nie
   // "ready" – auch nicht für Pods, die vor dem Umschalten bereit waren.
+  // Ausnahme (Betreiber 2026-12-29): der vis-Pod hängt am Visuals-Schalter.
   if (isPseudoGpuFallback()) {
     const message = SIMULATION_BLOCK_MESSAGE;
-    return remember({ trigger, reason, mode: 'pods', blocked: 'simulation', message, pods: pods.map((pod) => ({ pod, state: 'blocked', block: 'simulation', startRequested: false, message })) });
+    const simulated = pods.filter((pod) => pod !== 'vis' || !podAllowed('vis'))
+      .map((pod): PodWakeResult => ({ pod, state: 'blocked', block: 'simulation', startRequested: false, message }));
+    if (simulated.length === pods.length) {
+      return remember({ trigger, reason, mode: 'pods', blocked: 'simulation', message, pods: simulated });
+    }
+    if (simulated.length > 0) {
+      const vis = await triggerPodStart(trigger, reason, { only: 'vis', signal: options.signal });
+      return remember({ ...vis, pods: [...simulated, ...vis.pods] });
+    }
+    // Im lokalen Ersatz hat niemand das Guthaben geprüft: vor dem bezahlten Start nachholen, fail-closed.
+    const credit = rt('vis').state === 'ready' ? { allowed: true as const } : await verifyPaidStart();
+    if (!credit.allowed) return remember(blockAll(['vis'], 'budget', credit.message, trigger, reason));
   }
   // Betreiber 2026-12-16: Rollenaktivitaet (`lastActivityAt`, Grundlage des Worker-
   // Leerlaufstopps) zaehlt nur echte Auftraege und Weckwuensche JE ROLLE. Ein Trigger
@@ -437,6 +451,11 @@ function startTier2(pods: readonly PodRoleId[], trigger: PodStartTrigger, reason
     }
     void wakePod(pod, trigger, reason, signal);
   }
+}
+
+/** Visuals eingeschaltet (Mixer-Halter): nur der vis-Pod, unabhängig von KI an/aus. */
+export function onVisualsSwitchedOn(): Promise<PodTriggerReport> {
+  return triggerPodStart('always', 'visuals on', { only: 'vis' });
 }
 
 /** Session-Start: alle sieben KI-Pods mit startTrigger=always. */
@@ -734,7 +753,7 @@ export function podStartTriggerStatus(): Record<string, unknown> {
         startTrigger: POD_START_TRIGGERS[pod],
         state: r.state,
         // 0.4: im CPU-Fallback zählt kein Pod als GPU-Erfolg.
-        countsAsGpuReady: r.state === 'ready' && !isPseudoGpuFallback(),
+        countsAsGpuReady: r.state === 'ready' && (pod === 'vis' || !isPseudoGpuFallback()),
         trigger: r.trigger,
         reason: r.reason,
         since: r.since,
