@@ -1,9 +1,24 @@
-# vis-Regie-Agent (2026-11-17)
+# vis-Regie-Agent (2026-11-17, angeschlossen 2026-12-29)
 
 Ein kleiner Agent steuert den **Look** des Live-Visual-Renderers (`TODO.md`): Effektwahl und -anzahl, Preset,
 Medien-Stimmung/-Energie, Überblendung, Standzeit. Er arbeitet im Takt von Sekunden, nie pro Frame: die Frame-Ebene bleibt der
 deterministische Effekt-Regisseur (`src/core/visual/effects/registry.ts`). Code: `src/core/visual/visAgent.ts`
 (Kern, rein, getestet) und `visAgentLlm.ts` (Anbindung an die zwei Modelle).
+
+## So läuft die Regie
+- **Kern ohne Modell:** `src/core/visual/visDirection.ts`. Er rechnet im Bildtakt der Vorschau beim Mixer-Halter mit (kein eigener
+  Zeitgeber, nichts im Audio-Thread) und entscheidet bei jedem Abschnittswechsel, sonst alle 16 Takte: Stil (Preset), 1 bis 3 Effekte mit
+  Stärke, Szenen-Energie, Überblendung, Standzeit. Grundlage sind Abschnitt/Phase, geglättete Energie, Tempo/Takt und Melodieklarheit.
+- **Taktgenau und ruhig:** Wechsel nur auf der Taktgrenze (Höchstwartezeit 4 s), mindestens 4 s zwischen zwei Looks, mindestens 2 s zwischen
+  zwei Szenen; `glitch` und `twitch` (8 bis 18 Hz) sind für die Regie gesperrt. Bei Stille ändert sich nichts.
+- **Vorrang des Halters:** ein Stil-Knopf wirkt sofort, ein Textwunsch auf dem nächsten Takt; beides bleibt 60 s stehen, „automatisch“ gibt es frei.
+- **Ein Look für alle Ausgänge:** `useVisualDirection` gibt ihn an Vorschau und Effektstufe (damit an `/visual-out`) und über
+  `visPodClient.setLook` an den vis-Pod.
+- **Schalter:** „REGIE AN/AUS“ im Visuals-Fenster, Session-Speicher `am.visuals.direction`, Standard an. Sie läuft nur beim Mixer-Halter und
+  nur bei eingeschaltetem Visuals-Schalter.
+- **Modellhilfe:** `POST /api/visual/director` → `server/visDirector.ts` → `VisAgent`. Gefragt wird nur eine Rolle, die ohnehin läuft; geweckt
+  wird nichts. Ein Textwunsch darf immer fragen, Abschnittswechsel nur in den 10 Minuten nach einem beantworteten Wunsch, zusammen höchstens
+  60 Fragen je Stunde (jede Frage hält den Pod wach). Zeitüberschreitung, kaputte oder erfundene Antwort: verworfen, Regeln laufen weiter.
 
 ## Aufgabenteilung und Verzweigung (Betreiber 2026-11-17)
 - **Kleines Modell = Steuerung:** Audio-/DAW-Verständnis, muss alle App-Komponenten verstehen und nutzen können. Es bekommt den Überblick über
@@ -39,17 +54,9 @@ Audio, Sitzung oder Sperren. Der Freitext des Halters steht im Prompt als zitier
 | Look-Feld | Pod-Schnittstelle |
 |---|---|
 | `effects`, `maxEffects` | `POST /visual/effects` |
-| `presetId`, `fadeS`, `minDwellS` | `POST /visual/look` (neu) |
-| `mood`, `energy` | App-seitig: wählt die Medienliste der nächsten Szenen; **nicht gebaut** (Medien-Warteschlange fehlt) |
+| `presetId`, `fadeS`, `minDwellS` | `POST /visual/look` |
+| `mood`, `energy` | keine; die Vorschau wählt damit die nächste Szene. Der Pod bekommt keine Szenenliste und zeigt das generative Feld |
 
-## Nicht verdrahtet
-Der Agent läuft noch nirgends. Es fehlen: die Schleife im Server (Takt, `step()` alle 1-2 s), die Musikzustände aus ears (`songformer`-Abschnitte,
-BPM, Energie), der Schalter für den Mixer-Halter, die Medien-Warteschlange nach Stimmung/Energie und der Eingang für den Halter-Text.
-Verdrahtung: `createVisLlm({ runPod: new VastProvider('brain').run, complete: llmRouter.complete })`; die Vast-Provider-Quelle hat zurzeit
-Übersetzungsfehler (`ResolvedGpuRole`, `PROVIDER_ID_BY_ROLE`, `warmup`), die schon vor dieser Arbeit bestanden.
-
-## Offene Frage an den Betreiber
-AGENTS.md hält aiMONK als Textfeld mit ausdrücklich abgesendeten Anforderungen und schließt periodische Hintergrundläufe aus; KI-Delegationen gibt es
-nur für die 16 kanonischen Plugins. Der vis-Agent ist weder aiMONK noch ein Plugin, sondern ein Teil der Visuals-Funktion, die der Mixer-Halter
-ein- und ausschaltet. Er läuft deshalb nur auf dessen ausdrücklichen Schalter und ruft nur die bestehenden Modelle. Ob das so gewollt ist (statt einer
-Delegation nach Runde 5), bitte bestätigen, bevor er verdrahtet wird.
+## Grenzen
+Der Pod zeigt Stil, Überblendung und Standzeit der Regie. Clips und damit die Effektkette (sie arbeitet auf Medien) hat er erst, wenn die App
+ihm beim Start eine Szenenliste mitgibt; das ist nicht gebaut.

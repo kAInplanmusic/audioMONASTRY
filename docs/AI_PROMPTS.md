@@ -9,7 +9,6 @@
 > `src/core/ai/orchestrator/evalMatrix.ts` (verbindliche Rollenliste + Gate),
 > `src/core/ai/orchestrator/promptStore.ts` (Versionierung),
 > `src/core/ai/orchestrator/promptSeed.ts` (DB-Seed),
-> `src/core/ai/vision/visionPrompt.ts` (Bild-/Video-Prompt-Bauer),
 > `src/core/ai/MoaAgent.ts` (Plan-Aufruf),
 > `src/core/ai/LlmRouter.ts` (Provider-Kette).
 >
@@ -50,9 +49,6 @@ bestehen – `docs/PLUGIN_PROMPT_MATRIX.md` dokumentiert den Wechsel.
 Planer-Prompt über den Prompt-Store (`MOA_GLOBAL_PROMPT_KEY`), gespeist aus dem
 Seed.
 
-**Bild-/Video-Rollen (`imageHq`, `videoReal`, `videoAbstract`):** kein
-LLM-Systemprompt, sondern der Bau-Vertrag der Prompt-Bauer – siehe §4.
-
 ## 2. Few-Shots
 
 * Quelle: `promptRoles.fewShotsFor(roleId)` – **ein Beispiel je Kommando** aus
@@ -76,35 +72,14 @@ LLM-Systemprompt, sondern der Bau-Vertrag der Prompt-Bauer – siehe §4.
 * Der Server plant nur (`plugin.command`, `${rolle}.${kommando}`, Permission
   `WRITE`); die Audio-Ausführung passiert client-seitig über die
   `pluginCommandRegistry` – keine Fake-Audio-Tools.
-* Bild/Video: `image.generate`, `image.img2img`, `image.keyframes`,
-  `image.upscale`, `video_real.*`, `video_abstract.*` (Permission `EXECUTION`) –
-  sie gehören zu den GPU-Rollen, nicht zu Plugin-Rollen.
 
-## 4. Bild-/Video-Prompts (Bild-KI)
-
-Bewusst **ohne** Sprachmodell: `buildVisionPrompt({text, style, bpm, energy,
-moodTags})` und `buildMotionPrompt({…})` setzen den Prompt deterministisch aus
-bestehenden Bausteinen zusammen:
-
-* Stile: `VISION_STYLES` (realism, abstract, noir, comic, psychedelic,
-  industrial, cosmic, fantasy, dystopia, geometry, liquid, fire) mit
-  `VISION_STYLE_SUFFIX` (englisch, Bild) bzw. `motionStyleHintFor(style)`
-  (englisch, Bewegung).
-* Energie/Tempo steuern die Wortwahl (z. B. 140 BPM + energy 0.8 ⇒
-  „explosive high energy“, „fast tempo“, „steam vents“-Bewegung).
-* Grenzen: Bild-Prompt max. 1200 Zeichen, Bewegungs-Prompt max. 500 Zeichen;
-  der Clip behält Motiv und Komposition („keep the subject and composition
-  identical, no cuts, no text“).
-* Ohne Eingaben greift ein neutraler Ambient-Prompt – kein Fehler, keine
-  Erfindung.
-
-## 5. Voice/Song-Generierung
+## 4. Voice/Song-Generierung
 
 * TTS: Text wird serverseitig gesäubert (`cleanVoiceText`, max. 500 Zeichen).
 * Song: `SongGenerator` → HF MusicGen-Prompt `{prompt, style, bpm}`;
   Fallback lokaler Formant-Synth (kein Prompt-Engineering nötig).
 
-## 6. Kontextfenster-Strategie
+## 5. Kontextfenster-Strategie
 
 * Planungs-Prompts bleiben **< 2k Tokens** (kein langer Chat-Verlauf).
 * Verlauf/Historie liegt clientseitig in `MoaHistory` (IndexedDB), wird dem
@@ -113,7 +88,7 @@ bestehenden Bausteinen zusammen:
   Default 256–1024 je Provider; der Iterations-/Eval-Aufruf nutzt 256.
 * Kreative Tasks `temperature 0.7`, deterministische Planung/Eval `0.3` bzw. `0`.
 
-## 7. Prompt-Versionen, Seed und Messung
+## 6. Prompt-Versionen, Seed und Messung
 
 * `promptStore.upsert()/hydrate()` versioniert je Rolle; die höchste aktive
   Version gewinnt und geht in den Plan-Prompt (`MoaAgent.plan`, INFRA-AI-003).
@@ -128,7 +103,7 @@ bestehenden Bausteinen zusammen:
 * Offline-Zahlen (Struktur, Abdeckung, Few-Shots, Eval-Fälle) liefert
   `npx tsx scripts/seed-prompt-evals.ts` → `test-results/prompt-coverage.json`.
 
-## 8. Sicherheitsregeln für Prompts
+## 7. Sicherheitsregeln für Prompts
 
 * Kein Prompt-Injection-Rauschen: Steuerzeichen werden entfernt
   (`cleanVoiceText`), Längenlimits überall.

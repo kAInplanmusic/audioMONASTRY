@@ -212,6 +212,30 @@ describe('visPod routes: nur der mixerMONK-Halter', () => {
     });
   });
 
+  it('Regie: geprüfte Effektliste und Look kommen am Pod an, werden aber nicht zur Startvorgabe', async () => {
+    await withApp(async (base, saved, calls) => {
+      const sent = (path: string) => calls.filter((c) => c.url.endsWith(path)).map((c) => JSON.parse(String(c.init?.body)));
+      await post(`${base}/api/visual/pod/start`, 'dj');
+      const effects = [{ id: 'kaleido', amount: 0.6 }, { id: 'bloom', amount: 0.4 }];
+      expect((await post(`${base}/api/visual/pod/control/effects`, 'dj', { effects, cmd: 'x' })).status).toBe(200);
+      expect(sent('/visual/effects')).toEqual([{ effects }]);
+      expect((await post(`${base}/api/visual/pod/control/effects`, 'dj', { effects: [{ id: 'nope', amount: 1 }] })).status).toBe(400);
+      expect((await post(`${base}/api/visual/pod/control/effects`, 'guest', { effects })).status).toBe(403);
+      expect((await post(`${base}/api/visual/pod/control/effects`, 'dj', { effects: 'off', transient: true })).status).toBe(200);
+      expect((await post(`${base}/api/visual/pod/control/look`, 'dj', { presetId: 'psy', show: { fadeS: 1 } })).status).toBe(200);
+      expect(sent('/visual/look')).toEqual([{ presetId: 'psy', show: { fadeS: 1 } }]);
+      expect(saved).toEqual([]);
+    });
+  });
+
+  it('Modellvorschlag der Regie nur für den Halter; ohne Modellweg ehrlich ok:false', async () => {
+    await withApp(async (base) => {
+      expect((await post(`${base}/api/visual/director`, 'guest', {})).status).toBe(403);
+      const res = await post(`${base}/api/visual/director`, 'dj', {});
+      expect([res.status, await res.json()]).toEqual([200, { ok: false, reason: 'MODEL_NOT_RUNNING' }]);
+    });
+  });
+
   it('Halter speichert Effekt/Phase als Session-State, auch wenn der Pod nicht läuft; ungültige Phase 400', async () => {
     await withApp(async (base, saved) => {
       const res = await post(`${base}/api/visual/pod/control/phase`, 'dj', { phase: 'peak' });

@@ -134,6 +134,7 @@ export function createFallbackPublisher(options: FallbackPublisherOptions): Fall
   let lastSentAt = 0;
   let timer: ReturnType<typeof setInterval> | null = null;
   let busy = false;
+  let stopped = false;
 
   const tick = async (): Promise<{ viewers: number; sent: boolean }> => {
     if (!fetchImpl) return { viewers: 0, sent: false };
@@ -153,7 +154,8 @@ export function createFallbackPublisher(options: FallbackPublisherOptions): Fall
       if (!shouldPublishFrame(lastSentAt, now(), maxFps)) return { viewers, sent: false };
 
       const blob = await encodeFrame(canvas, quality);
-      if (!blob) return { viewers, sent: false };
+      // Während des Kodierens angehalten: das letzte Bild nicht mehr nachschicken.
+      if (!blob || stopped) return { viewers, sent: false };
       const res = await fetchImpl(visualFrameUrl(), {
         method: 'POST',
         headers: {
@@ -177,10 +179,12 @@ export function createFallbackPublisher(options: FallbackPublisherOptions): Fall
     tick,
     start() {
       if (timer) return;
+      stopped = false;
       timer = setInterval(() => { void tick(); }, statusIntervalMs);
       timer.unref?.();
     },
     stop() {
+      stopped = true;
       if (timer) clearInterval(timer);
       timer = null;
     },

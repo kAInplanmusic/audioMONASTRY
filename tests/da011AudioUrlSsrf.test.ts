@@ -1,10 +1,8 @@
 /**
  * DA-2026-10-17-011 · SSRF ueber vom Backend gelieferte URLs
  * ==========================================================
- * Zwei Befunde, ein Modul:
- *   1. ACE-Step/DiffRhythm liefern in `query_result` eine `file`-URL, die der
- *      Server ungeprueft geladen hat (`http://169.254.169.254/...`).
- *   2. `/api/ai/vision/video` lud eine CLIENT-URL ungeprueft (`imageUrl`).
+ * ACE-Step/DiffRhythm liefern in `query_result` eine `file`-URL, die der
+ * Server ungeprueft geladen hat (`http://169.254.169.254/...`).
  *
  * Die Unit-Tests pruefen die Pruefstelle, der letzte Test die ECHTE Route gegen
  * einen lokalen ACE-Step-Stub, der eine Metadata-URL zurueckgibt.
@@ -211,17 +209,5 @@ describe('DA-2026-10-17-011 · Route /api/song/generate', () => {
     } finally {
       spy.mockRestore();
     }
-  }, 30_000);
-
-  it('retired video API rejects a CLIENT metadata URL before any generation', async () => {
-    const res = await fetch(`${baseUrl}/api/ai/vision/video`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ imageUrl: 'http://169.254.169.254/latest/meta-data/' }),
-    });
-    expect(res.status).toBe(410);
-    const body = (await res.json()) as { error?: string; code?: string };
-    expect(body.code).toBe('VISUAL_GENERATION_RETIRED');
-    expect(JSON.stringify(body)).not.toMatch(/169\.254|meta-data/i);
   }, 30_000);
 });

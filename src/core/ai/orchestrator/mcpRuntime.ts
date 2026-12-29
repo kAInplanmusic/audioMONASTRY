@@ -175,7 +175,7 @@ export function createDefaultMcpRuntime(deps: {
     ];
   for (const tool of generationTools) {
     const model = fleetMode() === 'pods' && tool.model === 'acestep-v15-xl-sft' ? 'acestep-v15-xl-turbo' : tool.model;
-    if (fleetMode() === 'pods' && (!getModelDefinition(model) || ['image.generate','video.generate','video.abstract','agent.orchestrate'].includes(tool.task))) continue;
+    if (fleetMode() === 'pods' && (!getModelDefinition(model) || tool.task === 'agent.orchestrate')) continue;
     runtime.register(
       { name: tool.name, category: 'generation', permission: 'EXECUTION', description: tool.description },
       (p) => deps.runTask(tool.task, String(p.model ?? model), p),

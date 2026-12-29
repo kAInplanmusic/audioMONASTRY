@@ -10,6 +10,7 @@
  * kein zusätzlicher Code auf dem Audio-Thread, keine Warteschlange.
  */
 import type { AudioFeatures } from '../core/visual/types';
+import type { VisualLook } from '../core/visual/visAgent';
 import { timeSignatureParts } from '../core/audio/live/V2Metronome';
 import { sessionIdentityHeaders } from '../core/session/sessionIdentity';
 
@@ -51,6 +52,11 @@ export interface VisPodClient {
 
   /** V8: Trackwechsel (Künstler, Titel, Tonart) an den Pod – nur Daten; ohne aktiven Pod ein No-op. */
   setTrack(track: { artist?: string; title?: string; key?: string; logoSrc?: string } | null): Promise<void>;
+  /**
+   * Look der Regie an den Pod; `null` = Regie aus, der Pod führt wieder selbst. Gesendet wird nur, was sich geändert hat,
+   * einer nach dem anderen (der jüngste Stand gewinnt); ohne aktiven Pod gemerkt und nach dem Start nachgereicht.
+   */
+  setLook(look: VisualLook | null): void;
   /** Aus der Render-Schleife aufrufen; sendet höchstens mit `featureHz`. */
   pushFeatures(features: AudioFeatures, extra?: { beatPhase?: number; barPhase?: number }): boolean;
   readonly active: boolean;
@@ -80,8 +86,37 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
     }
   };
 
+  // Regie-Look: gewünschter Stand, zuletzt gesendete Teile. `undefined` = die Regie lief nie, dann bleibt der Pod unberührt.
+  let wanted: VisualLook | null | undefined;
+  let sent: Record<string, string> = {};
+  let sending = false;
+  const flushLook = async (): Promise<void> => {
+    if (sending) return;
+    sending = true;
+    try {
+      while (active && wanted !== undefined) {
+        const gen = generation;
+        const parts: Record<string, unknown> = wanted
+          ? { look: { presetId: wanted.presetId, show: { minDwellS: wanted.minDwellS, fadeS: wanted.fadeS } }, effects: { effects: wanted.effects } }
+          : { look: { presetId: null }, effects: { effects: 'auto', transient: true } };
+        if (wanted?.effects === 'off' || wanted?.effects === 'auto') parts.effects = { effects: wanted.effects, transient: true };
+        const next = Object.entries(parts).find(([kind, body]) => sent[kind] !== JSON.stringify(body));
+        if (!next) return;
+        const res = await post(`/api/visual/pod/control/${next[0]}`, next[1]);
+        if (gen !== generation) continue;
+        if (!res?.ok) return; // nächste Änderung versucht es wieder
+        sent[next[0]] = JSON.stringify(next[1]);
+      }
+    } finally { sending = false; }
+  };
+
   return {
     get active() { return active; },
+    setLook(look) {
+      if (look === wanted || (look === null && wanted === undefined)) return;
+      wanted = look;
+      void flushLook();
+    },
     async start(config = {}) {
       const gen = ++generation;
       const res = await post('/api/visual/pod/start', config);
@@ -89,6 +124,8 @@ export function createVisPodClient(options: VisPodClientOptions = {}): VisPodCli
       // Ein inzwischen erfolgtes stop() gewinnt.
       if (gen !== generation) return false;
       active = ok;
+      sent = {};
+      if (ok) void flushLook();
       return ok;
     },
     async stop() {

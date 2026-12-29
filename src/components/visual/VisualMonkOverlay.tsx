@@ -16,6 +16,7 @@ import { drawTextLayer } from '../../core/visual/textLayerCanvas';
 import { getNowPlaying, subscribeNowPlaying } from '../../core/visual/nowPlaying';
 import { composeLayers } from '../../visuals/layerCompositor';
 import { useVisualShow } from '../../hooks/useVisualShow';
+import { useVisualDirection } from '../../hooks/useVisualDirection';
 import { ALL_BANK_SCENES } from '../../visuals/visualBank';
 import { sessionCredits } from '../../visuals/bankCredits';
 import { CreditsPanel } from './CreditsPanel';
@@ -106,8 +107,9 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   const textRevRef = useRef(-1);
   const podModeRef = useRef(podMode);
   useEffect(() => { podModeRef.current = podMode; }, [podMode]);
-  // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine
-  // Effekt-/Phasen-/Look-Bedienung im UI. Nur der Mixer-Halter startet den Pod.
+  // Betreiber 2026-12-16: Visuals laufen vollautomatisch nach der Musik; keine Regler für
+  // Effekte/Phasen. Eingreifen kann der Mixer-Halter über Stil und Textwunsch (2026-12-29).
+  // Nur er startet den Pod.
   useEffect(() => {
     const pod = podRef.current;
     let alive = true;
@@ -138,6 +140,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
    * Zuschauerzahl) - ohne Zuschauer wird kein Frame enkodiert.
    */
   const fallbackPublisherRef = useRef<ReturnType<typeof createFallbackPublisher> | null>(null);
+  // Fenster zu = Visuals aus: ohne dies fragte der Publisher den Server bis zum Neuladen weiter nach Zuschauern.
+  useEffect(() => () => { fallbackPublisherRef.current?.stop(); fallbackPublisherRef.current = null; }, []);
 
   // VISUAL-P1-005/P1-008: Renderer-Umschalter. Canvas2D bleibt die Referenz,
   // WebGL das Upgrade. Seit VISUAL-P1-008 zeichnet auch der GL-Pfad Show-Szenen
@@ -158,6 +162,18 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   const show = useVisualShow();
   const showRef = useRef(show);
   useEffect(() => { showRef.current = show; });
+
+  // Regie (Betreiber 2026-12-29): führt Stil, Effekte, Szenen und Überblendung; gleicher Look für Vorschau,
+  // /visual-out und Pod. Ein neuer Look markiert auch den Stil in der Leiste.
+  const direction = useVisualDirection(show.scenes, presetId, (look) => {
+    podRef.current.setLook(look);
+    if (!look?.presetId) return;
+    presetRef.current = look.presetId;
+    setPresetId(look.presetId);
+  });
+  const directionStepRef = useRef(direction.step);
+  useEffect(() => { directionStepRef.current = direction.step; }, [direction.step]);
+  const [wish, setWish] = useState('');
 
   /**
    * MEDIA-2026-11-04-005: Namensnennung. Nur Clips, die wirklich gezeichnet
@@ -306,6 +322,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
 
       // V8: Palette (Tonart/Cover) und Modulation vom automatischen Regisseur (Stand des letzten Show-Ticks).
       const ap = showRef.current.autopilot();
+      const directed = directionStepRef.current(now, features, ap?.currentPhase.id ?? '', reducedMotionRef.current);
       const basePreset = presetById(presetRef.current);
       const preset = ap ? ap.withPalette(basePreset) : basePreset;
       // UI-P1-002: Reduced-Motion friert die Feldbewegung (kein Flackern/Drift).
@@ -357,10 +374,10 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
         // nach Aktivierung; höchstens ein Wechsel, danach steht elapsedS auf 0)
         // und dieselben Ruhe-Features, die oben schon die Parameter speisen.
         showClockRef.current ??= now;
-        showApi.tick(showClockRef.current, IDLE_AUDIO_FEATURES);
+        showApi.tick(showClockRef.current, IDLE_AUDIO_FEATURES, directed);
       } else {
         showClockRef.current = null;
-        showApi.tick(now, features);
+        showApi.tick(now, features, directed);
       }
 
       const gpu = gpuRendererRef.current;
@@ -400,7 +417,7 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
           const effectsOn = !!ap && !reducedMotionRef.current && podModeRef.current !== 'pod';
           const scene = effectsOn ? showApi.frame() : null;
           if (scene?.current && stage === undefined) stage = createEffectStage();
-          const staged = scene?.current && ap ? stage?.render(scene, ap, features, now, canvas.width, canvas.height) : null;
+          const staged = scene?.current && ap ? stage?.render(scene, ap, features, now, canvas.width, canvas.height, directed?.look) : null;
           if (staged) ctx.drawImage(staged, 0, 0, cssW, cssH);
           const active = staged ? stage!.effects.join(' ') : '';
           if (canvas.dataset.effects !== active) canvas.dataset.effects = active;
@@ -463,6 +480,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
       aria-label="Visual-Liveshow"
       data-renderer={rendererKind}
       data-reduced-motion={reducedMotion ? 'true' : 'false'}
+      data-direction={direction.active ? 'on' : 'off'}
+      data-preset={presetId}
     >
       <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-white/10">
         <span className="text-[10px] font-bold tracking-widest text-fuchsia-300">VISUAL · LIVESHOW</span>
@@ -559,7 +578,8 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
           <button
             key={p.id}
             type="button"
-            onClick={() => setPresetId(p.id)}
+            onClick={() => { if (!direction.override({ presetId: p.id })) setPresetId(p.id); }}
+            aria-pressed={presetId === p.id}
             title={p.description}
             className={`shrink-0 px-2.5 py-1 rounded-full text-[9px] tracking-wide border transition-colors ${presetId === p.id ? 'border-fuchsia-400/70 text-fuchsia-200 bg-fuchsia-400/10' : 'border-neutral-700 text-neutral-400 hover:text-neutral-200'}`}
           >
@@ -567,6 +587,40 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
           </button>
         ))}
       </div>
+
+      {direction.holder && (
+        <form
+          className="flex flex-wrap items-center gap-2 px-3 py-2 border-b border-white/5"
+          onSubmit={(e) => { e.preventDefault(); direction.request(wish); setWish(''); }}
+        >
+          <button
+            type="button"
+            onClick={() => direction.setEnabled(!direction.enabled)}
+            aria-pressed={direction.enabled}
+            title="Regie: wählt Stil, Szenen, Effekte und Übergänge passend zur Musik. Eigene Eingriffe bleiben eine Minute stehen."
+            className={`px-2.5 py-1.5 rounded-full text-[10px] font-bold tracking-widest border transition-colors ${direction.enabled ? 'border-fuchsia-400/70 text-fuchsia-200 bg-fuchsia-400/10' : 'border-neutral-600 text-neutral-300 hover:bg-white/5'}`}
+          >
+            {direction.enabled ? 'REGIE AN' : 'REGIE AUS'}
+          </button>
+          {direction.enabled && (
+            <>
+              <input
+                type="text"
+                value={wish}
+                maxLength={200}
+                onChange={(e) => setWish(e.target.value)}
+                aria-label="Wunsch an die Regie"
+                placeholder="Wunsch: ruhiger, düster, mehr Effekte …"
+                className="flex-1 min-w-[10rem] max-w-md bg-black/60 border border-neutral-700 rounded px-2 py-1 text-[11px] text-neutral-200"
+              />
+              <button type="submit" disabled={!wish.trim()} className="px-2.5 py-1.5 rounded-full text-[10px] font-bold tracking-widest border border-neutral-600 text-neutral-300 hover:bg-white/5 disabled:opacity-40 transition-colors">
+                SENDEN
+              </button>
+            </>
+          )}
+          <span role="status" className="text-[10px] text-neutral-300">{direction.note}</span>
+        </form>
+      )}
 
       {rendererError && <span className="text-[10px] text-red-400">{rendererError}</span>}
 

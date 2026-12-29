@@ -372,14 +372,6 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     });
   });
 
-  // Retired FLUX/Wan generation APIs. Existing media rendering/merge stays available.
-  for (const route of ['/api/ai/vision', '/api/ai/vision/video', '/api/ai/vision/clip']) {
-    app.post(route, (_req, res) => res.status(410).json({
-      status: 'error', code: 'VISUAL_GENERATION_RETIRED',
-      message: 'Visuals renders existing media; image/video generation has been retired.',
-    }));
-  }
-
   // --- POST /api/ai/vision/show/merge  -> Clips der Show zu EINEM mp4 ---
   // Request:  { clips:[{url|dataUri, label?}], width?, height?, fps? }
   // Response: { status:'success', videoUrl, store, bytes, clipCount, mergeMs }

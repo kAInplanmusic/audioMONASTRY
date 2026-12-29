@@ -52,6 +52,42 @@ describe('visPodClient', () => {
     expect(onLost).toHaveBeenCalledOnce();
   });
 
+  it('Regie-Look: nach dem Start nachgereicht, nur Änderungen, der jüngste Stand gewinnt; Regie aus gibt den Pod frei', async () => {
+    const sent: Array<[string, unknown]> = [];
+    let gate: Promise<void> | null = null;
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('/control/')) { sent.push([url.split('/').at(-1)!, JSON.parse(String(init?.body))]); if (gate) await gate; }
+      return new Response('{}');
+    }) as unknown as typeof fetch;
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+    const look = { effects: [{ id: 'bloom', amount: 0.5 }], maxEffects: 1, presetId: 'psy', mood: null, energy: null, fadeS: 2, minDwellS: 8 };
+    const c = createVisPodClient({ fetchImpl });
+    c.setLook(null); // Regie lief nie: nichts anfassen
+    await c.start();
+    await settle();
+    expect(sent).toEqual([]);
+    await c.stop();
+    c.setLook(look); // ohne Pod nur gemerkt
+    expect(sent).toEqual([]);
+    await c.start();
+    await settle();
+    expect(sent).toEqual([['look', { presetId: 'psy', show: { minDwellS: 8, fadeS: 2 } }], ['effects', { effects: look.effects }]]);
+    sent.length = 0;
+    let open: () => void = () => {};
+    gate = new Promise((r) => { open = r; });
+    c.setLook({ ...look, presetId: 'noir' });
+    c.setLook({ ...look, presetId: 'plasma' });
+    c.setLook({ ...look, presetId: 'inferno' });
+    gate = null;
+    open();
+    await settle(); await settle();
+    expect(sent.map(([, b]) => (b as { presetId: string }).presetId)).toEqual(['noir', 'inferno']);
+    sent.length = 0;
+    c.setLook(null);
+    await settle(); await settle();
+    expect(sent).toEqual([['look', { presetId: null }], ['effects', { effects: 'auto', transient: true }]]);
+  });
+
   it('stop during pending start wins', async () => {
     let resolve: (r: Response) => void = () => {};
     const fetchImpl = vi.fn((url: string) => url.endsWith('/start') ? new Promise<Response>((r) => { resolve = r; }) : Promise.resolve(new Response('{}'))) as unknown as typeof fetch;

@@ -16,7 +16,6 @@
 //   * Aufgaben               → `EXAMPLES` (hier), sonst `PLUGIN_MOA_TASKS`
 //   * Min-Score              → `PLUGIN_EVAL_MATRIX`
 //   * Planer-Rolle           → `MOA_GLOBAL_PROMPT_KEY` (promptStore) + docs/AI_PROMPTS.md §1
-//   * GPU-Rollen (Bild/Video) → `GPU_ROLE_IDS` (src/config/aiInfrastructure.ts)
 //   * Bild-/Video-Rollen     → stillgelegt (`RETIRED_VISUAL_GPU_ROLE_IDS`), kein Eintrag im Katalog
 //
 // ABDECKUNG IST EIN VERTRAG: `roleCoverageGaps()` muss leer sein. Die Tests in
@@ -31,7 +30,6 @@ import {
 } from '../../../utils/prompts';
 import { MOA_GLOBAL_PROMPT_KEY } from './promptStore';
 import { GPU_ROLE_IDS } from '../../../config/aiInfrastructure';
-import { VISION_STYLES } from '../vision/visionPrompt';
 import { commandValueHint, splitCatalogEntry } from '../dawExecutor';
 
 /**
@@ -43,7 +41,7 @@ import { commandValueHint, splitCatalogEntry } from '../dawExecutor';
 export const ROLE_PROMPT_VERSION = 3;
 
 /** Art der Rolle – steuert, welche Vertragsfelder verpflichtend sind. */
-type RoleKind = 'plugin-monk' | 'system-module' | 'planner' | 'gpu-role';
+type RoleKind = 'plugin-monk' | 'system-module' | 'planner';
 
 /** Eval-Status einer Rolle (ohne Bericht ehrlich `UNCHECKED`). */
 export type RoleEvalStatus = 'PASS' | 'FAIL' | 'UNCHECKED';
@@ -71,17 +69,14 @@ interface RoleEvalCase {
    *                     genau dieser Fall läuft gegen das Matrix-Gate.
    *   plan-alternativ = anderes gültiges Katalog-Kommando (Grader-Score 4).
    *   plan-negativ    = Kommando außerhalb des Katalogs (Grader-Score 1).
-   *   prompt-bau      = Bild-/Video-Rolle: der Prompt-Bauer muss den Stil liefern.
    */
-  expect: 'plan-exakt' | 'plan-alternativ' | 'plan-negativ' | 'prompt-bau';
+  expect: 'plan-exakt' | 'plan-alternativ' | 'plan-negativ';
   /** Erwartetes Kommando aus dem Katalog der Rolle (bzw. MCP-Tool) – leer beim Negativ-Fall. */
   expectedCommand: string;
   /** Score, den die deterministische Bewertung für diesen Fall liefern MUSS. */
   expectedScore: number;
   /** Mindest-Score (Gate) der Rolle aus `evalMatrix.ts` bzw. deren Default. */
   minScore: number;
-  /** Stil aus `VISION_STYLES` (nur `prompt-bau`). */
-  style?: string;
   /** true = Negativ-Fall: ein Kommando AUSSERHALB des Katalogs taucht auf. */
   negative: boolean;
   /** Nur beim Negativ-Fall: dieses Kommando steht bewusst nicht im Katalog. */
@@ -95,13 +90,12 @@ export interface RolePromptSpec {
   /** Siehe `ROLE_PROMPT_VERSION`. */
   version: number;
   /**
-   * Vollständiger Systemprompt der Rolle. Für `kind: 'gpu-role'` ist das der
-   * deterministische Prompt-Bauer-Vertrag (Bild/Video laufen ohne LLM-Systemprompt).
+   * Vollständiger Systemprompt der Rolle.
    */
   systemPrompt: string;
   /** true = die Rolle bekommt einen echten LLM-Systemprompt (nicht nur einen Bau-Vertrag). */
   llmSystemPrompt: boolean;
-  /** Kommandos aus dem Katalog (leer bei Planer/GPU-Rollen). */
+  /** Kommandos aus dem Katalog (leer beim Planer). */
   commands: string[];
   fewShots: PromptFewShot[];
   /** MCP-Tool-Namen (`mcpRuntime` muss sie registrieren). */
@@ -455,8 +449,6 @@ export function roleCoverageRows(
  *   * Plugin-/System-Rollen: Systemprompt, Few-Shots, MCP-Tools (= 1 je Kommando),
  *     Kommando-Katalog, Eval-Fälle, Mindest-Score aus der Matrix.
  *   * Planer: Systemprompt, Few-Shots, Eval-Fälle (kein eigenes MCP-Tool).
- *   * GPU-/Bild-Video-Rollen: Bau-Vertrag, Few-Shots, MCP-Tools, Eval-Fälle;
- *     ein LLM-Systemprompt ist hier ausdrücklich NICHT gefordert.
  */
 export function roleCoverageGaps(): string[] {
   const gaps: string[] = [];
@@ -477,24 +469,6 @@ export function roleCoverageGaps(): string[] {
       if (evalCase.expect === 'plan-exakt' && evalCase.expectedScore < evalCase.minScore) {
         gaps.push(`${roleId}: Eval-Fall ${evalCase.id} (plan-exakt) liegt unter dem Gate`);
       }
-    }
-
-    if (spec.kind === 'gpu-role') {
-      for (const shot of spec.fewShots) {
-        if (!spec.mcpTools.includes(shot.answer.command)) {
-          gaps.push(`${roleId}: Few-Shot nennt ein MCP-Tool außerhalb der Rolle (${shot.answer.command})`);
-        }
-      }
-      for (const evalCase of spec.evalCases) {
-        if (evalCase.expect !== 'prompt-bau') gaps.push(`${roleId}: Eval-Fall ${evalCase.id} ist kein Prompt-Bau-Fall`);
-        if (!spec.mcpTools.includes(evalCase.expectedCommand)) {
-          gaps.push(`${roleId}: Eval-Fall ${evalCase.id} erwartet ein MCP-Tool außerhalb der Rolle`);
-        }
-        if (!evalCase.style || !(VISION_STYLES as readonly string[]).includes(evalCase.style)) {
-          gaps.push(`${roleId}: Eval-Fall ${evalCase.id} nennt keinen Stil aus VISION_STYLES`);
-        }
-      }
-      continue;
     }
 
     // Plugin-/System-Rolle
