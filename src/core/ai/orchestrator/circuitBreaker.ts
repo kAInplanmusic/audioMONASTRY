@@ -46,8 +46,11 @@ export class CircuitBreaker {
     return true;
   }
 
-  /** Führt `fn` aus; HALF_OPEN erlaubt genau einen Probe-Call (kein Thundering Herd). */
-  async call<T>(fn: () => Promise<T>): Promise<T> {
+  /**
+   * Führt `fn` aus; HALF_OPEN erlaubt genau einen Probe-Call (kein Thundering Herd).
+   * Fehler, für die `ignore` true liefert, sagen nichts über den Dienst: sie ändern den Zustand nicht.
+   */
+  async call<T>(fn: () => Promise<T>, ignore?: (error: unknown) => boolean): Promise<T> {
     if (this.state === 'OPEN' && !this.tryTransitionToHalfOpen()) {
       throw new Error(`circuit breaker open: ${this.name}`);
     }
@@ -60,7 +63,8 @@ export class CircuitBreaker {
       this.recordSuccess();
       return result;
     } catch (error) {
-      this.recordFailure();
+      if (ignore?.(error)) this.probeInFlight = false;
+      else this.recordFailure();
       throw error;
     } finally {
       if (this.state !== 'HALF_OPEN') this.probeInFlight = false;

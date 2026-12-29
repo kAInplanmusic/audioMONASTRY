@@ -190,3 +190,16 @@ export class AiProviderError extends Error {
     this.name = 'AiProviderError';
   }
 }
+
+/** Abbruch, Schalter oder ungültige Eingabe: der Pod ist gesund, der Fehler zählt nicht für den Schutzschalter. */
+const CALLER_FAULT_CODES: ReadonlySet<string> = new Set([
+  'CANCELLED', 'AI_DISABLED', 'AI_VISUALS_OFF', 'ROLE_ROUTE_OFF', 'ROLE_ROUTE_SIM', 'POD_WAKE_AI_OFF', 'POD_WAKE_SIMULATION',
+  'INPUT_TOO_LONG', 'INVALID_INPUT', 'INVALID_PAYLOAD', 'INVALID_TASK', 'INVALID_MODEL',
+]);
+
+/** Mit `signal`: lief darüber ein Zeitlimit ab, hat der Pod zu lange gebraucht – das zählt als Ausfall. */
+export function isCallerFault(error: unknown, signal?: AbortSignal): boolean {
+  if (!(error instanceof AiProviderError) || !CALLER_FAULT_CODES.has(error.code)) return false;
+  const reason: unknown = signal?.aborted ? signal.reason : undefined;
+  return !(error.code === 'CANCELLED' && (reason === 'timeout' || (reason as Error | undefined)?.name === 'TimeoutError'));
+}

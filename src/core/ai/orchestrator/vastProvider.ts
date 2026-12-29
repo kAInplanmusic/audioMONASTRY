@@ -5,7 +5,8 @@
 import { envNumber, type GpuRoleId } from '../../../config/aiInfrastructure';
 import { GPU_ROLES, TASKS_WITHOUT_POD_HANDLER, LONG_RUNNING_TASKS, type GpuRoleDefinition } from './endpointRegistry';
 import { AiGateError, assertRoleAllowed, isRoleAllowed, isPseudoGpuFallback } from '../aiGate';
-import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
+import { getModelDefinition } from './modelRegistry';
+import { AiProviderError, isCallerFault, type AiProviderId, type AiTask, type IAiProvider } from './types';
 import { fleetMode, podBaseUrl, podRoleFor, podToken, type PodRoleId } from './podRouting';
 import { isPodInRotation } from './podHealthMonitor';
 import { isOnDemandPod } from './fleetTiering';
@@ -141,6 +142,10 @@ export class VastProvider implements IAiProvider {
   private async execute(task: AiTask, model: string, input: unknown,
                         signal: AbortSignal | undefined, forceAsync: boolean): Promise<unknown> {
     this.assertConfigured(task, model, input);
+    // Vor dem Wecken abweisen: sonst startet ein bezahlter Pod für einen sicheren Fehlschlag.
+    if (task !== 'warmup' && !getModelDefinition(model)) {
+      throw new AiProviderError(this.id, 'INVALID_MODEL', `Modell ${model} gehört nicht zur Flotte`, false);
+    }
     if (model === 'sonicmaster') {
       const violation = sonicmasterInputViolation(input);
       if (violation) throw new AiProviderError(this.id, 'INPUT_TOO_LONG', violation, false);
@@ -155,7 +160,9 @@ export class VastProvider implements IAiProvider {
       await ensurePodForJob(pod, task, signal);
       return await podQueue(pod).run(
         classifyPodJob(task, model, input), `${task}:${model}`,
-        (jobSignal) => {
+        async (jobSignal) => {
+          // Warten auf /ready und die Warteschlange dauern: der Schalter gilt im Moment des Absendens.
+          this.assertSwitchedOn(pod);
           deadline = AbortSignal.timeout(podTaskDeadlineMs(model, envNumber('VAST_AI_TASK_TIMEOUT_MS', 600_000)));
           return this.runDirect(pod, task, model, input,
             AbortSignal.any([jobSignal, deadline]), forceAsync);
@@ -167,7 +174,7 @@ export class VastProvider implements IAiProvider {
         throw new AiProviderError(this.id, `POD_WAKE_${error.block.toUpperCase().replace(/-/g, '_')}`,
                                   error.message, false);
       }
-      if (isPreemptionError(error)) throw error;
+      if (isPreemptionError(error) || isCallerFault(error)) throw error;
       if (signal?.aborted || deadline?.aborted) {
         throw new AiProviderError(this.id, signal?.aborted ? 'CANCELLED' : 'TIMEOUT',
                                   'Vast request cancelled or timed out', Boolean(deadline?.aborted));
@@ -277,12 +284,12 @@ export class VastProvider implements IAiProvider {
     }
   }
 
-  private assertConfigured(task?: AiTask, model?: string, input?: unknown): void {
+  /** KI-Schalter und Rollenschalter: darf jetzt ein Auftrag an diesen Pod gehen? */
+  private assertSwitchedOn(pod: PodRoleId | null): void {
     try { assertRoleAllowed(this.roleId, 'vast'); } catch (error) {
       if (error instanceof AiGateError) throw new AiProviderError(this.id, error.code, error.message, false);
       throw error;
     }
-    const pod = podRoleFor(this.roleId, task, model, input);
     if (!pod) {
       throw new AiProviderError(this.id, 'NO_POD_FOR_ROLE', `Für ${this.roleId} gibt es keinen Pod`, false);
     }
@@ -293,6 +300,12 @@ export class VastProvider implements IAiProvider {
     if (route === 'sim') {
       throw new AiProviderError(this.id, 'ROLE_ROUTE_SIM', `Rolle ${pod} läuft per Routing-Schalter in der Simulation`, false);
     }
+  }
+
+  private assertConfigured(task?: AiTask, model?: string, input?: unknown): void {
+    const pod = podRoleFor(this.roleId, task, model, input);
+    this.assertSwitchedOn(pod);
+    if (!pod) return;
     if (!podBaseUrl(pod)) {
       throw new AiProviderError(this.id, 'POD_NOT_CONFIGURED', `Pod ${pod} fehlt`, false);
     }

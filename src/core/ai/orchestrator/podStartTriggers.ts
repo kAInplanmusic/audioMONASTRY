@@ -259,9 +259,19 @@ async function doWakePod(pod: PodRoleId, trigger: PodStartTrigger, reason: strin
 
   const deadline = Date.now() + readyTimeoutMs();
   let last = await probeReady(pod, signal); // sofort pruefen, nicht erst nach einer Warteperiode
-  while (!last.ok && Date.now() < deadline && !signal?.aborted) {
+  while (!last.ok && podAllowed(pod) && Date.now() < deadline && !signal?.aborted) {
     await sleep(Math.min(readyPollMs(), Math.max(0, deadline - Date.now())), signal);
     last = await probeReady(pod, signal);
+  }
+  // KI oder Rolle wurde während des Wartens ausgeschaltet: Weckwunsch zurücknehmen, sonst startet der
+  // Lifecycle-Worker noch einen bezahlten Pod.
+  if (!podAllowed(pod)) {
+    const simulation = isPseudoGpuFallback();
+    const block: PodWakeBlock = simulation ? 'simulation' : 'ai-off';
+    const message = simulation ? SIMULATION_BLOCK_MESSAGE : 'Rolle wurde während des Startens ausgeschaltet.';
+    Object.assign(r, { state: 'blocked', wakeWanted: false, block, error: message });
+    aiLogger.warn('fleet pod wake withdrawn', { pod, trigger, reason, block });
+    return { pod, state: 'blocked', block, startRequested: start.requested, message };
   }
   if (last.ok) {
     Object.assign(r, { state: 'ready', readyAt: Date.now(), lastActivityAt: Date.now(), wakeWanted: false, error: null, block: null });

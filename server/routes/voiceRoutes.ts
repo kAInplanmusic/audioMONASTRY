@@ -27,9 +27,9 @@ import type { AiTask } from '../../src/core/ai/orchestrator/types';
 import { MANIFEST_MODEL_IDS, manifestTimeoutMs, yue2MaxSemanticTokens } from '../../src/core/ai/orchestrator/manifestLimits';
 import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../../src/core/ai/outboundUrl';
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
-import { isGpuTrafficAllowed } from '../../src/core/ai/aiGate';
+import { isAiDisabled, isPseudoGpuFallback } from '../../src/core/ai/aiGate';
 import { fleetMode } from '../../src/core/ai/orchestrator/podRouting';
-import { POD_UNAVAILABLE, UpstreamError, isPodUnavailable, isPodUnreachable, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { AI_DISABLED, POD_UNAVAILABLE, UpstreamError, isPodUnavailable, isPodUnreachable, sendUpstreamFailure } from '../../src/core/ai/upstreamErrors';
 
 // ===========================================================================
 // VoiceMONK / soundMONK / songMONK: serverseitige Proxy-Endpunkte
@@ -163,12 +163,14 @@ function roleTaskModel(task: AiTask): string | undefined {
   return task === 'song' && envTrim('AI_FLEET_MODE') === 'pods' ? 'yue2-3b' : ROLE_TASK_MODEL[task];
 }
 
-/** Flotte ist eingeschaltet, aber keine Rolle kann den Task bedienen. */
+/** Pod-Betrieb, aber keine Rolle kann den Task bedienen (Pod fehlt oder KI ist aus). */
 function podMissing(task: AiTask): boolean {
-  return fleetMode() === 'pods' && isGpuTrafficAllowed() && !roleCanRun(task);
+  return fleetMode() === 'pods' && !isPseudoGpuFallback() && !roleCanRun(task);
 }
 
-const podUnavailable = (task: AiTask) => new UpstreamError(POD_UNAVAILABLE, `kein Pod fuer ${task} erreichbar`);
+const podUnavailable = (task: AiTask) => (isAiDisabled()
+  ? new UpstreamError(AI_DISABLED, `KI aus: ${task} nicht gestartet`)
+  : new UpstreamError(POD_UNAVAILABLE, `kein Pod fuer ${task} erreichbar`));
 
 function roleCanRun(task: AiTask): boolean {
   const model = roleTaskModel(task);

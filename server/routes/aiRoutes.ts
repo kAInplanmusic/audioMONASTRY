@@ -27,7 +27,7 @@ import {
 } from "../../shared/schemas";
 import { AiTask, AiProviderError } from '../../src/core/ai/orchestrator/types';
 import { attachServerMetadata, parseLlmJsonObject } from '../../src/core/ai/llmJson';
-import { newCorrelationId, POD_UNAVAILABLE, publicReason, sendUpstreamFailure, upstreamFailure } from '../../src/core/ai/upstreamErrors';
+import { AI_DISABLED, newCorrelationId, POD_UNAVAILABLE, publicReason, sendUpstreamFailure, upstreamFailure } from '../../src/core/ai/upstreamErrors';
 import {
   DropGenerationRequest,
   DropStyle,
@@ -793,8 +793,9 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       // Upstream-Bodies (AiProviderError aus dem RunPod-POST). Nach aussen nur
       // generische Meldung + Code + Correlation-ID, Detail ins Server-Log.
       const failure = upstreamFailure('AI-Orchestrierung', err);
-      const code = failure.code === POD_UNAVAILABLE ? POD_UNAVAILABLE : err instanceof AiProviderError ? err.code : 'AI_ORCHESTRATION_FAILED';
-      const status = code === 'INSUFFICIENT_CREDIT' ? 402 : code === 'RATE_LIMITED' ? 429 : code === POD_UNAVAILABLE ? 503 : 502;
+      const gone = failure.code === POD_UNAVAILABLE || failure.code === AI_DISABLED;
+      const code = gone ? failure.code : err instanceof AiProviderError ? err.code : 'AI_ORCHESTRATION_FAILED';
+      const status = code === 'INSUFFICIENT_CREDIT' ? 402 : code === 'RATE_LIMITED' ? 429 : gone ? 503 : 502;
       return res.status(status).json({
         error: failure.error,
         code,

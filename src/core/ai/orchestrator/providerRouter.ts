@@ -12,10 +12,10 @@ import { GPU_ROLE_LIST, auditRoleEndpointIds } from './endpointRegistry';
 import { isPreemptionError } from './podJobQueue';
 import { fleetMode } from './podRouting';
 import { VastProvider } from './vastProvider';
-import { isGpuTrafficAllowed, isPseudoGpuFallback } from '../aiGate';
+import { blockMessage, isAiDisabled, isPseudoGpuFallback } from '../aiGate';
 import { describeMeasurement, SIMULATION_MODEL, simulationEngine, type MeasuredAudio } from '../simulation/simulationEngine';
 import { anyPodRoutedToSim, taskRoutedToSim } from './podRoleRouting';
-import { AiProviderError, type AiProviderId, type AiTask, type IAiProvider } from './types';
+import { AiProviderError, isCallerFault, type AiProviderId, type AiTask, type IAiProvider } from './types';
 
 // ---------------------------------------------------------------------------
 // Local/Deterministischer Provider (DAW bleibt ohne Cloud nutzbar)
@@ -28,9 +28,10 @@ class LocalProvider implements IAiProvider {
   }
 
   canRun(task: AiTask): boolean {
-    // Betreiber 2026-12-26: fehlt bei eingeschalteter KI ein Pod, kommt ein klarer
-    // Fehler (NO_PROVIDER) statt eines als erledigt gemeldeten Text-Platzhalters.
-    if (fleetMode() === 'pods' && isGpuTrafficAllowed()) return false;
+    // Betreiber 2026-12-26: fehlt im Pod-Betrieb ein Pod, kommt ein klarer Fehler statt eines als
+    // erledigt gemeldeten Text-Platzhalters. Gilt auch bei „KI aus“ und in der Simulation: dort
+    // kam sonst die Eingabe als Ergebnis zurück (Verkabelungslauf 2026-12-29).
+    if (fleetMode() === 'pods') return false;
     // Pseudogpuinstanz: Unterstuetzt alle CPU-faehigen Tasks
     // Visual-Tasks (image.generate, video.generate, video.abstract) benoetigen GPU
     const cpuOnlyTasks: AiTask[] = [
@@ -208,10 +209,14 @@ export class ProviderRouter {
       const completion = await llmRouter.complete({
         prompt: String((input as { prompt?: string })?.prompt ?? input ?? ''),
         complexity: (input as { complexity?: 'simple' | 'moderate' | 'complex' })?.complexity ?? 'moderate',
+        signal,
       });
       return { provider: completion.provider === 'simulation' ? 'pseudoGpu' : completion.provider, result: completion };
     }
     const ranked = this.candidates(task, model, input);
+    if (ranked.length === 0 && fleetMode() === 'pods' && isAiDisabled()) {
+      throw new AiProviderError('local', 'AI_DISABLED', blockMessage('AI_DISABLED'), false);
+    }
     if (ranked.length === 0) throw new AiProviderError('local', 'NO_PROVIDER', `kein Provider für Task ${task}`, false);
     let lastError: Error | null = null;
     for (const provider of ranked) {
@@ -232,7 +237,7 @@ export class ProviderRouter {
             preempted = error;
             return null;
           }
-        });
+        }, (error) => isCallerFault(error, signal));
         if (preempted) throw preempted;
         return { provider: provider.id, result };
       } catch (error) {

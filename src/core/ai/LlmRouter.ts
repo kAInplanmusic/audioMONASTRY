@@ -22,7 +22,7 @@
  */
 import { VastProvider } from './orchestrator/vastProvider';
 import { PLUGIN_COMMAND_CATALOG } from '../../utils/prompts';
-import { aiQualityTier, isPseudoGpuFallback, isRoleAllowed } from './aiGate';
+import { aiQualityTier, isAiDisabled, isPseudoGpuFallback, isRoleAllowed } from './aiGate';
 import { SIMULATION_MODEL, SimulationQuestionError, simulationEngine } from './simulation/simulationEngine';
 import { publicReason } from './upstreamErrors';
 import { aiLogger } from './orchestrator/aiLogger';
@@ -30,7 +30,7 @@ import { CircuitBreaker, type BreakerState } from './orchestrator/circuitBreaker
 import { CostTracker } from './orchestrator/costTracker';
 import { fleetMode, podToken } from './orchestrator/podRouting';
 import { usesVast } from './orchestrator/gpuControl';
-import type { LlmProviderId } from './orchestrator/types';
+import { AiProviderError, isCallerFault, type LlmProviderId } from './orchestrator/types';
 export type { LlmProviderId } from './orchestrator/types';
 
 export type LlmComplexity = 'simple' | 'moderate' | 'complex';
@@ -103,6 +103,11 @@ export class LlmTimeoutError extends Error {
     super(`LLM-Aufruf nach ${ms} ms abgebrochen (LLM_TIMEOUT_MS)`);
     this.name = 'LlmTimeoutError';
   }
+}
+
+function noProviderError(): Error {
+  if (isAiDisabled()) return new AiProviderError('local', 'AI_DISABLED', 'Kein LLM-Provider verfügbar: KI ist ausgeschaltet.', false);
+  return new Error('Kein LLM-Provider verfügbar (KI-Server nicht erreichbar).');
 }
 
 /**
@@ -697,7 +702,7 @@ export class LlmRouter {
     try {
       const ranked = this.rankProviders(req.complexity, req);
       if (ranked.length === 0 && simulated.question) throw new SimulationQuestionError(simulated.question);
-      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (KI-Server nicht erreichbar).');
+      if (ranked.length === 0) throw noProviderError();
       let lastError: unknown;
       for (const provider of ranked) {
         const breaker = this.breakerFor(provider.failureScope?.(req) ?? provider.id);
@@ -707,7 +712,7 @@ export class LlmRouter {
           continue;
         }
         try {
-          const completion = await breaker.call(() => provider.complete(request));
+          const completion = await breaker.call(() => provider.complete(request), (error) => isCallerFault(error, signal));
           this.recordCost(completion, req.complexity);
           return completion;
         } catch (error) {
@@ -746,7 +751,7 @@ export class LlmRouter {
     const request: LlmRequest = { ...req, signal, stream: true };
     try {
       const ranked = this.rankProviders(req.complexity, req);
-      if (ranked.length === 0) throw new Error('Kein LLM-Provider verfügbar (KI-Server nicht erreichbar).');
+      if (ranked.length === 0) throw noProviderError();
       let lastError: unknown;
       for (const provider of ranked) {
         const breaker = this.breakerFor(provider.failureScope?.(req) ?? provider.id);
@@ -760,7 +765,7 @@ export class LlmRouter {
         let text = '';
         try {
           if (!streaming) {
-            const completion = await breaker.call(() => provider.complete(request));
+            const completion = await breaker.call(() => provider.complete(request), (error) => isCallerFault(error, signal));
             ttftMs = completion.latencyMs;
             if (completion.text) onToken(completion.text);
             const result = { ...completion, ttftMs };
@@ -773,7 +778,7 @@ export class LlmRouter {
               text += token;
               onToken(token);
             }
-          });
+          }, (error) => isCallerFault(error, signal));
           const completion: LlmCompletion = {
             provider: provider.id,
             text,
@@ -814,7 +819,7 @@ export class LlmRouter {
       const timeoutMs = req.timeoutMs ?? llmTimeoutMs();
       const { signal, dispose } = combineSignals(timeoutMs, req.signal);
       try {
-        const completion = await this.breakerFor(provider.id).call(() => provider.complete({ ...req, signal }));
+        const completion = await this.breakerFor(provider.id).call(() => provider.complete({ ...req, signal }), (error) => isCallerFault(error, signal));
         this.recordCost(completion, req.complexity);
         return completion;
       } catch (error) {
