@@ -23,8 +23,10 @@ export const SPLIT_STYLES = ['riser', 'stutter', 'halftime', 'break'] as const;
 export type SplitStyle = (typeof SPLIT_STYLES)[number];
 export const PAD_CURVE_KINDS = ['cutoff', 'space', 'drive', 'density', 'level'] as const;
 export type PadCurveKind = (typeof PAD_CURVE_KINDS)[number];
+export const PAD_CURVE_SHAPES = ['linear', 'exponential', 'logarithmic', 's-curve', 'stepped'] as const;
+export type PadCurveShape = (typeof PAD_CURVE_SHAPES)[number];
 /** Verlauf eines Klangparameters über die Pad-Länge (alles 0..1). */
-export interface PadCurve { kind: PadCurveKind; from: number; to: number; start: number; end: number }
+export interface PadCurve { kind: PadCurveKind; shape: PadCurveShape; from: number; to: number; start: number; end: number }
 export interface PadSound {
   name: string;
   category: 'buildup' | 'breakdown' | 'transition' | 'fill' | 'custom';
@@ -98,10 +100,10 @@ function sanitizePadSound(v: unknown): PadSound | null {
   if (!category || bars === null || (r.url !== undefined && !isServerAudioUrl(r.url))) return null;
   const curves: PadCurve[] = [];
   for (const raw of Array.isArray(r.curves) ? r.curves.slice(0, 12) : []) {
-    const c = rec(raw), kind = PAD_CURVE_KINDS.find((k) => k === c.kind);
+    const c = rec(raw), kind = PAD_CURVE_KINDS.find((k) => k === c.kind), shape = PAD_CURVE_SHAPES.find((k) => k === c.shape);
     const [from, to, start, end] = [num(c.from, 0, 1), num(c.to, 0, 1), num(c.start, 0, 1), num(c.end, 0, 1)];
-    if (!kind || from === null || to === null || start === null || end === null || end < start) return null;
-    curves.push({ kind, from, to, start, end });
+    if (!kind || !shape || from === null || to === null || start === null || end === null || end < start) return null;
+    curves.push({ kind, shape, from, to, start, end });
   }
   return { name: handoffText(r.name, 80) || 'Pad', category, curves, bars, ...(r.url ? { url: r.url as string } : {}) };
 }

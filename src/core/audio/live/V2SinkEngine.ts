@@ -55,7 +55,7 @@ export interface V2SinkMessage {
     | 'one-shot'
     /** Busse, auf denen ein Bibliothekstitel liegt (Muster lösen dort nicht den Titel aus). */
     | 'title-channels'
-    | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-trigger' | 'sample-stop' | 'synth-source'
+    | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-patch' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
     /** F2: Rubber-Band-WASM (Rohdaten) für Key Lock (Instanziierung im Port-Handler). */
@@ -162,6 +162,10 @@ export interface V2SinkMessage {
   /** DJ-Deck-Loop-Bereich in Sekunden (`sample-trigger`, `sample-loop`). */
   loopStart?: number;
   loopEnd?: number;
+  /** `sample-trigger`: erst starten, wenn die Stimme dieses Kanals die Stelle `position` (s) erreicht. */
+  alignTo?: { channel: V2Channel; deck?: number; position: number };
+  /** `sample-patch`: erster Frame, den `left`/`right` im geladenen Sample ersetzen. */
+  at?: number;
   /**
    * RT-AUDIT-P1-010: `sfz-regions` – im Main-Thread geparste Regionen-Tabelle;
    * `sources` kommen per Transfer. Kein SFZ-Text mehr im Audio-Thread.
@@ -1113,6 +1117,18 @@ export class V2SinkEngine {
     return slot !== null && (slot.state.playing || slot.state.pendingStart >= 0);
   }
 
+  /**
+   * Samples ab dem nächsten Block, bis die laufende Stimme eines Kanals (bzw. Decks) die Stelle
+   * `position` (s) erreicht: so setzt ein Drop-Pad auf den Schlag des laufenden Titels ein.
+   * `null` = läuft nicht oder ist schon vorbei.
+   */
+  samplesUntil(channel: V2Channel, position: number, deck?: number): number | null {
+    const state = deck === undefined ? this.samplePlayback.get(channel) : this.deckSlot(deck)?.state;
+    if (!state?.playing) return null;
+    const wait = (position * state.sourceRate - state.position) / (state.rate * (state.sourceRate / this.ctxSampleRate));
+    return wait >= 0 && Number.isFinite(wait) ? Math.round(wait) : null;
+  }
+
   /** Stoppt die Sample-Wiedergabe eines Kanals. */
   stopSample(channel: V2Channel): void {
     const state = this.samplePlayback.get(channel);
@@ -1530,7 +1546,8 @@ export class V2SinkEngine {
   ): Float32Array[] {
     const outL = outLBuf;
     const outR = state.right ? outRBuf : null;
-    const pendingStart = state.pendingStart >= 0 ? Math.min(length - 1, state.pendingStart) : -1;
+    // Ein Start jenseits dieses Blocks wartet und zählt am Blockende herunter.
+    const pendingStart = state.pendingStart < length ? state.pendingStart : -1;
     let advance = state.rate * (state.sourceRate / ctxSampleRate);
     const left = state.left;
     const lenL = left.length;
@@ -1642,6 +1659,7 @@ export class V2SinkEngine {
       state.position += advance;
     }
 
+    if (state.pendingStart >= length) state.pendingStart -= length;
     if (state.playing && !state.loop && state.position >= lenL) state.playing = false;
     return outR ? blockStereo : blockMono;
   }

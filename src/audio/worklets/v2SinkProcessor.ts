@@ -563,13 +563,24 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'watchdog-reset':
           if (msg.channel) this.engine.resetWatchdog(msg.channel);
           break;
+        case 'sample-patch': {
+          // dropMONK: ein Stück eines geladenen Titels ersetzen (kleine Portionen, vor der Abspielstelle).
+          const pooled = typeof msg.id === 'string' ? this.samplePool.get(msg.id) : undefined;
+          const at = msg.at;
+          if (!pooled || !(msg.left instanceof Float32Array) || typeof at !== 'number' || at < 0 || at + msg.left.length > pooled.left.length) break;
+          pooled.left.set(msg.left, at);
+          if (pooled.right && at + msg.left.length <= pooled.right.length) pooled.right.set(msg.right instanceof Float32Array ? msg.right : msg.left, at);
+          break;
+        }
         case 'sample-unload':
           // Nur aus dem Pool nehmen; ein noch zugeordneter Kanal behält seine Referenz.
           if (typeof msg.id === 'string') this.samplePool.delete(msg.id);
           break;
         case 'sample-trigger':
           if (msg.channel) {
-            const opts = { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd };
+            const at = msg.alignTo;
+            const startSample = at ? this.engine.samplesUntil(at.channel, at.position, at.deck) ?? 0 : undefined;
+            const opts = { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd, startSample };
             if (typeof msg.deck === 'number') this.engine.triggerDeck(msg.deck, msg.channel, opts);
             else this.engine.triggerSample(msg.channel, opts);
           }

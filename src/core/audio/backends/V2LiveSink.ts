@@ -1314,6 +1314,27 @@ export class V2LiveSink {
     });
   }
 
+  /**
+   * dropMONK: Ton eines geladenen Titels ab Frame `at` ersetzen, in Portionen von ~85 ms, damit
+   * kein Audioblock auf einen großen Kopiervorgang wartet. `false` = Titel nicht (mehr) geladen.
+   */
+  async patchSample(id: string, at: number, left: Float32Array, right: Float32Array | null): Promise<boolean> {
+    const size = 4096;
+    for (let i = 0; i < left.length; i += size) {
+      if (!this.pooledSamples.has(id)) return false;
+      const l = left.slice(i, i + size), r = right ? right.slice(i, i + size) : null;
+      if (!this.post({ type: 'sample-patch', id, at: at + i, left: l, right: r }, r ? [l.buffer, r.buffer] : [l.buffer])) return false;
+      // Höchstens 16 Portionen (~0,1 ms Kopierzeit) am Stück.
+      if ((i / size) % 16 === 15) await new Promise((resolve) => setTimeout(resolve, 4));
+    }
+    return true;
+  }
+
+  /** Startet das Sample eines Kanals genau dann, wenn die Stimme eines anderen Kanals `position` (s) erreicht. */
+  triggerSampleAligned(channel: V2Channel, options: { loop: boolean; alignTo: { channel: V2Channel; deck?: 0 | 1; position: number } | null }): boolean {
+    return this.post({ type: 'sample-trigger', channel, loop: options.loop, ...(options.alignTo ? { alignTo: options.alignTo } : {}) });
+  }
+
   /** Stoppt die Sample-Wiedergabe eines Kanals im V2-Sink. */
   stopSample(channel: V2Channel): boolean {
     return this.post({ type: 'sample-stop', channel });
