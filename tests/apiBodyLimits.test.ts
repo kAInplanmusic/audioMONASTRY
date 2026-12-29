@@ -13,8 +13,7 @@
  *   2. Default-Grenze fuer /api ist klein (1 MB): ein 2-MB-Body auf einer
  *      normalen Route endet 413 mit strukturiertem Fehler.
  *   3. Die nachweislich grossen Routen behalten ihre grosse Grenze:
- *      /api/ai/vision/video (imageBase64 <= 20 MB) und
- *      /api/ai/vision/show/merge (10 Clips x 4 MB) kommen weiter durch.
+ *      /api/ai/vision/show/merge (10 Clips x 4 MB) kommt weiter durch.
  *   4. Der Master-Weg (/api/master/*) behaelt seine 64-MB-Grenze - und zwar
  *      erst NACH der Auth (anonym: 401, authentifiziert: 413 mit Zahlen).
  *   5. Body-Fehler bleiben strukturiert (JSON, kein Stack) - auch 413.
@@ -147,10 +146,10 @@ describe('AUDIT-2026-10-30-P1-005 · Auth und Rate-Limit VOR dem Body-Parser', (
     expect(body.error).not.toBe('invalid JSON body');
   });
 
-  it('anonymer 60-MB-Body auf /api/ai/vision/video → 401, ohne den Body anzufordern', async () => {
+  it('anonymer 60-MB-Body auf /api/ai/vision/show/merge → 401, ohne den Body anzufordern', async () => {
     // 60 MB liegt UEBER der alten globalen 50-MB-Grenze; der Body wird nie
     // gesendet. Antwortet die Auth (401) sofort, hat kein Parser ihn gelesen.
-    const res = await postDeclaredLength('/api/ai/vision/video', 60 * 1024 * 1024);
+    const res = await postDeclaredLength('/api/ai/vision/show/merge', 60 * 1024 * 1024);
     expect(res.status).toBe(401);
     expect(res.text).toContain('STUDIO_TOKEN_REQUIRED');
     expect(res.text).not.toContain('payload too large');
@@ -211,7 +210,7 @@ describe('AUDIT-2026-10-30-P1-005 · installApiBodyParsers (Grenzen und Liste)',
     const app = express();
     installApiBodyParsers(app);
     app.post('/api/normal', (req, res) => res.json({ ok: true, body: req.body ?? {} }));
-    app.post('/api/ai/vision/video', (req, res) => res.json({ ok: true, body: req.body ?? {} }));
+    app.post('/api/ai/vision/show/merge', (req, res) => res.json({ ok: true, body: req.body ?? {} }));
     app.post('/api/session/autosave', (req, res) => res.json({ ok: true, bytes: JSON.stringify(req.body ?? {}).length }));
     app.post('/api/cloud/upload', (req, res) => res.json({ ok: true, bytes: JSON.stringify(req.body ?? {}).length }));
     limitServer = app.listen(0, '127.0.0.1');
@@ -230,10 +229,9 @@ describe('AUDIT-2026-10-30-P1-005 · installApiBodyParsers (Grenzen und Liste)',
     expect(API_JSON_LIMIT_LARGE).toBe('50mb');
   });
 
-  it('die Liste der grossen Routen nennt Vision-Video, Show-Merge, Cloud-Upload und Autosave', () => {
+  it('die Liste der grossen Routen nennt Show-Merge, Cloud-Upload und Autosave', () => {
     const paths = LARGE_JSON_BODY_ROUTES.map((route) => route.path);
     expect(paths).toEqual([
-      '/api/ai/vision/video',
       '/api/ai/vision/show/merge',
       '/api/cloud/upload',
       '/api/session/autosave',
@@ -253,10 +251,10 @@ describe('AUDIT-2026-10-30-P1-005 · installApiBodyParsers (Grenzen und Liste)',
     expect(typeof res.body.requestId).toBe('string');
   });
 
-  it('grosse Route (Video): 5 MB kommen durch', async () => {
-    const res = await post('/api/ai/vision/video', JSON.stringify({ imageBase64: 'A'.repeat(5 * 1024 * 1024) }));
+  it('grosse Route (Show): 5 MB kommen durch', async () => {
+    const res = await post('/api/ai/vision/show/merge', JSON.stringify({ dataUri: 'A'.repeat(5 * 1024 * 1024) }));
     expect(res.status).toBe(200);
-    expect((res.body.body as { imageBase64: string }).imageBase64.length).toBe(5 * 1024 * 1024);
+    expect((res.body.body as { dataUri: string }).dataUri.length).toBe(5 * 1024 * 1024);
   });
 
   it('Autosave (10 MB) und Cloud-Upload (50 MB) sind ebenfalls gross', async () => {
@@ -267,18 +265,6 @@ describe('AUDIT-2026-10-30-P1-005 · installApiBodyParsers (Grenzen und Liste)',
 });
 
 describe('AUDIT-2026-10-30-P1-005 · grosse Routen behalten ihre Grenze', () => {
-  it('/api/ai/vision/video nimmt einen 5-MB-Body an (kein 413 des Default-Parsers)', async () => {
-    const imageBase64 = 'A'.repeat(5 * 1024 * 1024);
-    const res = await postJson('/api/ai/vision/video', JSON.stringify({ imageBase64, prompt: 'test' }));
-    // Der Handler hat den Body gesehen (er antwortet in seiner eigenen Form
-    // `{status:'error', code, …}`); ein Parser-Abbruch saehe anders aus
-    // (`{error:'payload too large'}`). Ohne AI-Endpunkt ist der Code 502/503.
-    expect(res.status).not.toBe(413);
-    expect(res.body.error).not.toBe('payload too large');
-    expect(res.body.status).toBe('error');
-    expect(typeof res.body.code).toBe('string');
-  });
-
   it('/api/ai/vision/show/merge nimmt mehrere MB Clip-Daten an (kein 413)', async () => {
     // 3,5 MB je Clip: unter dem Schema-Deckel (4 000 000 Zeichen), weit ueber
     // der Default-Grenze von 1 MB - genau der Fall, der 413 zeigen wuerde.

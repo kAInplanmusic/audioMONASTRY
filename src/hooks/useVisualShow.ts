@@ -275,7 +275,7 @@ export function useVisualShow(): VisualShowApi {
   const startShow = useCallback(() => {
     const list = scenesRef.current;
     if (list.length === 0) {
-      setError('Keine Szene in der Show – erst "SZENE +" oder "CLIP AUS TEXT".');
+      setError('Keine Szene in der Show: Die Clip-Bank liefert keine Clips.');
       return;
     }
     setError('');
