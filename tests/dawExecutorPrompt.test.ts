@@ -64,3 +64,28 @@ describe('DAW-Executor: Länge der Anweisung', () => {
     }
   });
 });
+
+describe('DAW-Executor: Tempo im Songwunsch verstellt nicht die Session (GPU-Lauf 2026-12-30)', () => {
+  const tempo = (bpm: number) => ({ pluginId: 'transport', command: `set_tempo(${bpm})` });
+  const song = (prompt: string) => ({ pluginId: 'song', command: `generate(${prompt})` });
+  const run = async (task: string, commands: unknown[]) =>
+    (await new DawExecutor(async () => ({ text: JSON.stringify({ commands }), provider: 'x', model: 'y' }) as never).run(task)).commands;
+
+  it.each([
+    ['abgetrennt', 'Baue einen Track: ruhiger Dub bei 123 BPM', [tempo(123), song('ruhiger Dub')], 'ruhiger Dub bei 123 BPM'],
+    ['doppelt', 'Baue einen Track: ruhiger Dub bei 123 BPM', [song('ruhiger Dub bei 123 BPM'), tempo(123)], 'ruhiger Dub bei 123 BPM'],
+    ['nach Komma', 'Baue einen Track: ruhiger, tiefer Dub, 123 BPM', [tempo(123), song('ruhiger, tiefer Dub')], 'ruhiger tiefer Dub 123 BPM'],
+  ])('%s: die Zahl bleibt im Text', async (_name, task, commands, text) => {
+    expect(await run(task, commands)).toEqual([song(text)]);
+  });
+
+  it.each([
+    ['Generiere ruhigen Dub und setz das Tempo auf 123', [song('ruhigen Dub'), tempo(123)]],
+    ['Tempo 123 und generiere ruhigen Dub', [tempo(123), song('ruhigen Dub')]],
+    ['Tempo auf 123 und generiere ruhigen Dub mit 123 BPM', [tempo(123), song('ruhigen Dub mit 123 BPM')]],
+    ['Generiere ruhigen Dub mit 1234 Glocken und Tempo 123', [song('ruhigen Dub mit 1234 Glocken'), tempo(123)]],
+    ['Setz das Tempo auf 123', [tempo(123)]],
+  ])('eigener Tempo-Wunsch bleibt: %s', async (task, commands) => {
+    expect(await run(task, commands)).toEqual(commands);
+  });
+});

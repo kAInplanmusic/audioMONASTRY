@@ -432,6 +432,40 @@ function buildExecutorPrompt(task: string, correction?: string[]): string {
   return build();
 }
 
+/**
+ * „Erstelle … minimaler Dub bei 122 BPM“: die Zahl beschreibt den neuen Titel. Das kleine Modell macht daraus trotz
+ * Regel im Prompt manchmal zusätzlich `transport.set_tempo` und verstellte damit das Tempo der laufenden Session
+ * (GPU-Lauf 2026-12-30). Steht die Zahl in der Aufgabe direkt am Text, kommt sie dorthin zurück und der Tempo-Befehl entfällt.
+ * Ein eigener Tempo-Wunsch („… und setz das Tempo auf 122“) bleibt unberührt.
+ */
+export function keepTempoInText(task: string, validation: ExecutorValidation): ExecutorValidation {
+  const plain = (value: string) => value.replace(/,/g, ' ').replace(/\s+/g, ' ').trim();
+  const source = plain(task), lower = source.toLowerCase();
+  let commands = validation.commands;
+  const repairs = [...validation.repairs];
+  for (const tempo of validation.commands) {
+    const bpm = tempo.pluginId === 'transport' ? /^set_tempo\((\d+(?:\.\d+)?)\)$/.exec(tempo.command)?.[1] : undefined;
+    if (!bpm || (source.match(new RegExp(`(?<![\\d.])${escapeRegex(bpm)}(?![\\d.]*\\d)`, 'g')) ?? []).length !== 1) continue;
+    for (const item of commands) {
+      const match = /^(\w+)\((.+)\)$/.exec(item.command);
+      const params = match && executorCatalog().get(item.pluginId)?.get(match[1])?.params;
+      if (!match || params?.length !== 1 || !['prompt', 'text'].includes(params[0])) continue;
+      const text = plain(match[2]), at = lower.indexOf(text.toLowerCase());
+      if (at < 0) continue;
+      const inside = new RegExp(`(?<![\\d.])${escapeRegex(bpm)}(?![\\d.]*\\d)`).test(text);
+      const tail = inside ? '' : new RegExp(`^\\s*(?:(?:bei|mit|in|at|with|@)\\s*)?${escapeRegex(bpm)}(?:\\s*bpm)?(?![\\w.]*\\w)`, 'i').exec(source.slice(at + text.length))?.[0];
+      if (tail === undefined) continue;
+      const whole = source.slice(at, at + text.length) + tail;
+      if (whole.length > MAX_TEXT_ARG) continue;
+      commands = commands.filter((other) => other !== tempo)
+        .map((other) => (other === item ? { pluginId: item.pluginId, command: `${match[1]}(${whole})` } : other));
+      repairs.push(`Tempo ${bpm} gehört zum Text von ${item.pluginId}.${match[1]}, kein eigener Tempo-Befehl`);
+      break;
+    }
+  }
+  return commands === validation.commands ? validation : { ...validation, commands, repairs, json: canonicalJson(commands) };
+}
+
 /** Ergebnis eines Executor-Laufs. */
 export interface ExecutorResult extends ExecutorValidation {
   /** Anzahl Modellaufrufe (1 oder 2). */
@@ -482,7 +516,7 @@ export class DawExecutor {
         const reason = error instanceof SimulationQuestionError ? error.message : `Modellaufruf fehlgeschlagen: ${publicReason(error)}`;
         return { ok: false, commands: [], errors: [reason], repairs: [], json: canonicalJson([]), attempts: attempt, raw: '' };
       }
-      const validation = validateExecutorOutput(completion.text);
+      const validation = keepTempoInText(clean, validateExecutorOutput(completion.text));
       last = { ...validation, attempts: attempt, provider: completion.provider, model: completion.model, raw: completion.text };
       if (validation.ok) return last;
       correction = validation.errors;

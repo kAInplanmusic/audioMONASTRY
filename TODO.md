@@ -58,11 +58,11 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ### Phase 1 – Rest aus den Mieten vom 2026-12-26
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
-- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
+- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
-- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler**, über Pod und App; danach `down` mit bestätigten 0 Instanzen.
+- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler** (Lauf 52795016527 am 2026-12-30: 48/49, rot nur ein überzähliger Tempo-Befehl im Executor, seither behoben; Zählung beginnt neu), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
@@ -111,12 +111,8 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 6. Betrieb und Deploy (Hetzner + Vast)
 
-- [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Am 2026-12-29 zusätzlich belegt: Ton über den SFU vom Runner, Sicherung und Rückspielen über einen Neuaufbau, Browsertests `smoke`/`collab`/`aiNegative` gegen die Domain. Offen: Upload überlebt Neustart (`mode=server-proof`, prüft auch die drei folgenden Betriebspunkte).
 - [ ] **[A] Beenden auf 0 €:** Vast-Rollen `down` mit bestätigten 0 Instanzen, `bash scripts/hetzner/delete-fleet.sh` (Löschen, Stoppen reicht nicht), `python3 scripts/apptest-gate.py --group cost --run`. Snapshots: nur den letzten je Rolle behalten.
-- [ ] **[A] Überwachung nach `fleet-up` belegen:** `SCRAPE_TOKEN` und `ALERT_WEBHOOK_TOKEN` erzeugt `fleet-env.py` jetzt selbst für beide Knoten; `mode=server-proof` zeigt, ob Prometheus alle Ziele erreicht.
-- [ ] **[A] www.audiomonastry.de ausrollen:** Zertifikat und Weiterleitung stehen im Repo (`Caddyfile`, `WWW_DOMAIN` aus `fleet-env.py`), live erst nach dem nächsten `fleet-up` oder `mode=deploy`; `app-update` tauscht nur `dist/` und lehnt Caddyfile-Änderungen ab.
 - [ ] **[B] Repo-Secrets `SB_URL` und `SB_SERVICE_ROLE`** anlegen, damit der nächtliche RLS-Abgleich wirklich läuft (Nightly reicht sie seit 2026-12-02 durch).
-- [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1: `mode=server-proof`.
 - [ ] **[B] TURN über TLS umsetzen:** Sechs-Schritte-Plan steht seit 2026-12-13 in `docs/OPS_RUNBOOK.md` (Restrisiken → „TURN ohne TLS“); der Server akzeptiert `turns:` bereits. Braucht DNS `turn.<domain>`, Zertifikat auf sfu-1 und eine Firewall-Regel (Betreiber).
 
 ## 7. Qualitätssicherung und Aufräumen
@@ -134,7 +130,7 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 **Mit laufender Flotte (kostet Geld, nur mit Ja des Betreibers)**
 - [ ] **[A] Funktionsprobe je KI-Aufgabe** (aus der Apptest-Liste, ergänzt Phase 1 in Abschnitt 4): SongFormer/beat_this auf echten Dateien, 6-Stem (bf16 gegen fp32, Laufzeitfaktor), TTS mit Referenzstimme, MOSS-SFX samt Warmup, ACE-Step lego/extract/complete/repaint mit Kontext und Abbruch, `POST /api/voice/sing` mit Text. Je Fall Ergebnis, Latenz und Spitzen-VRAM (`scripts/collect-vram-report.py`).
 - [ ] **[A] Restore und Aufräumen durchspielen (AM-29):** Nutzung → 30 min Leerlauf → Snapshot verfügbar → Löschen → Wiederherstellen; dabei neuer Login in der Karenz, laufender Auftrag und fehlschlagender Snapshot.
-- [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** einmal echt auslösen (aus `OPS_RUNBOOK`); den Host-Alarm löst `mode=server-proof` aus.
+- [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** einmal echt auslösen (aus `OPS_RUNBOOK`).
 - [ ] **[A] Frontier-Modelle** (`deploy/gpu/frontier-candidates.json`): Kandidaten bleiben draußen, bis Dateien und Hashes, Lizenz/Zugang, R2-Integrität, Handler, VRAM unter Last, Stem-A/B, Executor-Prüfung, Rollback und Kostenlimit belegt sind. Kein STT/Mikrofon-Weg.
 
 **Freigabe**
