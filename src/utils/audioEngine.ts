@@ -1528,15 +1528,6 @@ class AudioEngine {
     wait();
   }
 
-  /** M-2: Kanal weich auf MAIN faden (Fade-in zu Ziel-DB, Default 0 dB). */
-  public fadeChannelToMain(track: TrackType, rampSec = 4, targetDb = 0): boolean {
-    this.ensureInitialized();
-    const g = this.channelStrip.gainNode(track);
-    if (!g) return false;
-    const v = Number.isFinite(targetDb) ? Math.max(-80, Math.min(12, targetDb)) : 0;
-    try { g.volume.setTargetAtTime(v, Tone.now(), Math.max(0.05, rampSec)); return true; } catch { return false; }
-  }
-
   /**
    * Stellt den per-Kanal-Gain/Pan für einen Track bereit (zwischenspeichert
    * die Tone-Nodes und verdrahtet sie auf den GLOBAL_MASTER-Bus).

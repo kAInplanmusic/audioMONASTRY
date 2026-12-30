@@ -13,7 +13,6 @@
  * Core-Module ohne Tone/Web-Audio laden (Interface-Boundary-Regel).
  */
 import { voiceControlService } from './VoiceControlService';
-import type { TrackType } from '../../types';
 import { controlBus } from '../events/ControlBus';
 import { isEqBandSet, toEqBandQs, toEqBandValues } from '../../../shared/eqBands';
 import type { DeskChannelControl } from '../input/shortcuts';
@@ -211,19 +210,10 @@ function registerDefaultVoiceCommands(): void {
   }, ['plan', 'ki', 'ai', 'mache']);
 
   // --- mixerMONK: Fade-in auf MAIN (M-2) -----------------------------------------
-  // Pult-Module erst beim Befehl laden: statisch zöge das den Audio-Kern in den KI-Baustein (Ladezyklus).
-  const parseChannel = async (v: unknown): Promise<TrackType | null> => {
-    const s = String(v ?? '').toLowerCase().replace(/^ch(?:annel)?/, '').trim();
-    const n = Number.parseInt(s, 10);
-    if (Number.isFinite(n) && n >= 1 && n <= 8) return (await import('../../utils/deskTrack')).trackOfDeskChannel(n);
-    return null;
-  };
   voiceControlService.registerPluginCommand('mixer', 'fade_in_main', async (ctx) => {
-    const { audioEngine } = await import('../../utils/audioEngine');
-    const track = await parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track ?? 1);
-    if (!track) throw new Error('Kanal 1–8 angeben.');
-    const secs = Math.max(1, Number(ctx.intent.parameters.seconds) || 4);
-    audioEngine.fadeChannelToMain(track, secs, 0);
+    const { requestDeskFade } = await import('../mixer/deskFade');
+    const { seconds, channel, track } = ctx.intent.parameters;
+    requestDeskFade({ seconds, channel: channel ?? track });
   }, ['fade', 'faden', 'einblenden', 'main', 'hochfahren', 'langsam']);
 
   // --- dropMONK: neue Vorschläge für den DJ, auf Wunsch mit einer Spur aus biblioMONK (M-3) ---

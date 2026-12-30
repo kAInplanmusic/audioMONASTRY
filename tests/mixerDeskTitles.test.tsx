@@ -47,6 +47,7 @@ vi.mock('../src/core/audio/mainLevel', () => ({
 }));
 
 const { MixerDesk } = await import('../src/components/mixer/MixerDesk');
+const { requestDeskFade } = await import('../src/core/mixer/deskFade');
 const { loadTitleOnDesk } = await import('../src/core/mixer/deskLoad');
 type Desk = { channels: { input: string; cue: boolean; title: unknown }[]; plugins: Record<string, { taken: boolean | null; level: number }> };
 const desk = () => (h.stored as { desk: Desk }).desk;
@@ -326,5 +327,28 @@ describe('MixerDesk: Für den DJ', () => {
     act(() => { vi.advanceTimersByTime(4200); });
     expect(fader(0)).toBeCloseTo(0, 5);
     expect(h.engine.stopDesk).toHaveBeenCalledWith('channel9');
+  });
+
+  it('Einblenden bewegt den echten Fader; der eigene Griff des DJ beendet es', () => {
+    render(<MixerDesk />);
+    live((d) => { (d as unknown as { master: number }).master = 0.2; (d.channels[2] as unknown as { fader: number }).fader = 0; });
+    const master = () => (desk() as unknown as { master: number }).master, ch3 = () => (desk().channels[2] as unknown as { fader: number }).fader;
+    act(() => { vi.advanceTimersByTime(700); }); // erster UI-Takt nach der Übernahme
+    act(() => requestDeskFade({ seconds: 4 }));
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(master()).toBeCloseTo(0.5, 1);
+    act(() => { vi.advanceTimersByTime(2100); });
+    expect(master()).toBeCloseTo(0.8, 5);
+    expect(() => requestDeskFade({ seconds: 4 })).toThrow('Main steht schon oben.');
+    act(() => requestDeskFade({ seconds: 2, channel: 'channel3' }));
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(ch3()).toBeCloseTo(0.375, 1);
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Kanalfader 3' }), { key: 'PageDown' });
+    const own = ch3();
+    act(() => { vi.advanceTimersByTime(2000); });
+    expect(ch3()).toBe(own);
+    expect(() => requestDeskFade({ channel: 9 })).toThrow('Kanal 1–8');
+    h.rtc.isMainOutOwner = false;
+    expect(() => requestDeskFade({})).toThrow('Nur wer den Mixer hält');
   });
 });

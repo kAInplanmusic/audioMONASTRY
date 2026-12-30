@@ -495,6 +495,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
     channel: (i) => { const c = sRef.current.channels[i]; return { fader: c.fader, track: DESK_TRACKS[i], gain: deskChannelGain(sRef.current, i), title: titlesRef.current[i] }; },
     masterChannel: () => (sRef.current.deckMaster === 'R' ? sRef.current.right.ch : sRef.current.deckMaster === 'L' ? sRef.current.left.ch : -1),
     setFader: (i, fader) => patchChannel(i, { fader }),
+    master: () => sRef.current.master,
+    setMaster: (level) => applyMaster(level),
     takeDrop: () => { if (!isPluginTaken('drop', sRef.current.plugins.drop)) patchPlugin('drop', { taken: true }); },
   });
   // Vor allen anderen Effekten: Autoload läuft in demselben Durchgang, in dem der Halter wechselt.

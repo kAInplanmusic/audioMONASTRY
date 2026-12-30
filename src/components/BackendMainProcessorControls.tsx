@@ -55,7 +55,6 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
       {/* Pegel und Panorama je Quelle macht das Pult; hier gesetzte Werte überschrieb es (`mainProcessorSnapshot`). */}
       {field('sendEffect', 'Effect-Send', 0, 1, 0.01, 0, channel, writeChannel)}
       {field('sendSpatial', 'Spatial-Send', 0, 1, 0.01, 0, channel, writeChannel)}
-      <label className="text-xs">Stumm <input aria-label="mixer Main Stumm" type="checkbox" checked={channel.mute === true} onChange={e => writeChannel({ mute: e.target.checked })} /></label>
     </>}
     {pluginId === 'spatial' && <p className="text-xs opacity-70">Die Sends wählt der DJ im Main-Kanalzug von mixerMONK.</p>}
   </fieldset>;

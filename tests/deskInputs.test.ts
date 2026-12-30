@@ -16,7 +16,7 @@ describe('Pult: Kanäle nur für Titel, Plugins übernimmt der DJ', () => {
     const muted = channel('title', 0, { mute: true });
     const state = desk(Array(8).fill(muted), { syntisampler: { taken: true, level: 0.6 } }, { xfd: 1 });
     const other = desk([channel('title', 1, { solo: true }), channel('title', 1, { xf: 'A' })], { syntisampler: { taken: true, level: 0.6 } }, { xfd: 0 });
-    for (const d of [state, other]) expect(mixerDeskParameters(d)!.sources.syntisampler).toEqual({ gain: 0.6 });
+    for (const d of [state, other]) expect(mixerDeskParameters(d)!.sources.syntisampler).toEqual({ gain: 0.6, mute: false });
   });
 
   it('nicht übernommen, herausgenommen oder vom Halter angehalten: still im Main', () => {

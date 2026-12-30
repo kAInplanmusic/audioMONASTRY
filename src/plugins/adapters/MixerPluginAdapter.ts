@@ -1,6 +1,7 @@
 import type { PluginAudioBlock, PluginManifest, PluginParameterValue } from '../plugin_interface';
 import { BasePluginAdapter } from './BasePluginAdapter';
 import { requestDeskMasterLevel } from '../../core/session/masterLevelSession';
+import { requestDeskFade } from '../../core/mixer/deskFade';
 
 /** mixerMONK – Mixing, Routing und Raum (kanonische ID `mixer`). */
 export class MixerPluginAdapter extends BasePluginAdapter {
@@ -106,11 +107,8 @@ export class MixerPluginAdapter extends BasePluginAdapter {
     payload?: Record<string, unknown>;
   }): Promise<unknown> {
     if (command.name === 'fadeInMain') {
-      const { audioEngine } = await import('../../utils/audioEngine');
-      const track = String(command.payload?.track ?? 'channel1');
-      const seconds = Number(command.payload?.seconds ?? 4);
-      audioEngine.fadeChannelToMain(track as import('../../types').TrackType, seconds, 0);
-      return { ok: true, track, seconds };
+      requestDeskFade({ seconds: command.payload?.seconds, channel: command.payload?.track });
+      return { ok: true };
     }
     if (command.name === 'loadTrackSample') {
       const { audioEngine } = await import('../../utils/audioEngine');

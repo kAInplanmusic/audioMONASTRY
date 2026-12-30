@@ -4,6 +4,7 @@ import type { MusicTrack } from '../../data/musicLibrary';
 import type { DeskTrack } from '../../types';
 import { roughGrid } from '../../core/drop/dropPlanner';
 import { nextPhrase } from '../../core/drop/dropRender';
+import { onDeskFade, type DeskFadeRequest } from '../../core/mixer/deskFade';
 import { deskLoadMessage, loadTitleOnDesk } from '../../core/mixer/deskLoad';
 import type { DeskNowTitle, DropPlan, HandoffEntry } from '../../core/session/djHandoff';
 import { readStoredAnalysis } from '../../utils/audioAnalyzer';
@@ -18,6 +19,8 @@ export interface DjDeskAccess {
   channel: (i: number) => { fader: number; track: DeskTrack; gain: number; title: MusicTrack | null };
   masterChannel: () => number;
   setFader: (i: number, fader: number) => void;
+  master: () => number;
+  setMaster: (level: number) => void;
   /** Das Ja zu einem Pad nimmt dropMONK wieder in den Main. */
   takeDrop: () => void;
 }
@@ -80,6 +83,31 @@ export function useDjDesk(access: DjDeskAccess) {
     }, 40);
     fading.current = { stop };
   };
+  /** Befehl „einblenden“: Main- oder Kanalfader gleichmäßig hoch bis zur Grundstellung. Eigener Griff des DJ beendet es. */
+  const fadeIn = ({ seconds, channel }: DeskFadeRequest): string | null => {
+    if (!webRTCManager.isMainOutOwner) return 'Nur wer den Mixer hält, kann einblenden.';
+    const goal = channel === undefined ? 0.8 : 0.75, name = channel === undefined ? 'Main' : `Kanal ${channel + 1}`;
+    const get = () => (channel === undefined ? desk.current.master() : desk.current.channel(channel).fader);
+    const from = get();
+    if (from >= goal - 0.005) return `${name} steht schon oben.`;
+    fading.current?.stop();
+    const start = performance.now();
+    let last = from, sent = 0;
+    const stop = () => { window.clearInterval(timer); fading.current = null; flushPluginSettings('mixer'); };
+    const timer = window.setInterval(() => {
+      const now = performance.now(), p = Math.min(1, (now - start) / 1000 / seconds);
+      if (!webRTCManager.isMainOutOwner || Math.abs(get() - last) > 1e-6) { stop(); return; }
+      last = from + (goal - from) * p;
+      if (channel === undefined) desk.current.setMaster(last); else desk.current.setFader(channel, last);
+      if (now - sent > 100) { sent = now; flushPluginSettings('mixer'); }
+      if (p >= 1) stop();
+    }, 40);
+    fading.current = { stop };
+    return null;
+  };
+  const fadeRef = useRef(fadeIn);
+  useLayoutEffect(() => { fadeRef.current = fadeIn; });
+  useEffect(() => onDeskFade((req) => fadeRef.current(req)), []);
   /** Ja des DJ: erst entscheidet der Server (einmal), dann spielt das Pult. */
   const acceptEntry = async (entry: HandoffEntry): Promise<string | null> => {
     if (!webRTCManager.isMainOutOwner) return handoffError('not-dj');

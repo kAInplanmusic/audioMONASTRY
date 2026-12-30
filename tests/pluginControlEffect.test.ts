@@ -74,7 +74,7 @@ const TABLE: [plugin: string, base: Record<string, Obj>, rows: [string, Obj][]][
       .map(([k, v]): [string, Obj] => [`Kanal ${k}`, desk({}, { [k]: v })]),
     ['Makro 1', desk({ macros: { flt: -0.8, fx: 1, build: 0 } })], ['Makro 2', desk({ macros: { flt: 0, fx: 0.2, build: 0 } })],
     ['Makro 3', desk({ macros: { flt: 0, fx: 1, build: 1 } })],
-    ...Object.entries({ sendEffect: 0.2, sendSpatial: 0, mute: true }).map(([k, v]): [string, Obj] => [`Main-Kanalzug ${k}`, { backendMain: { sources: { desk1: { [k]: v } } } }]),
+    ...Object.entries({ sendEffect: 0.2, sendSpatial: 0 }).map(([k, v]): [string, Obj] => [`Main-Kanalzug ${k}`, { backendMain: { sources: { desk1: { [k]: v } } } }]),
     ['Master-Fader', desk({ master: 0.4 })],
     ['Plugin-Pegel', desk({ plugins: { song: { taken: true, level: 0.2 } } })], ['Plugin herausgenommen', desk({ plugins: { song: { taken: false, level: 0.7 } } })],
     ['Crossfader', desk({ xfd: 0.9 }, { xf: 'A' })],

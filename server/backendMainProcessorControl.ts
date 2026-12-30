@@ -16,7 +16,7 @@ const num = (v: unknown, fallback: number): number => typeof v === 'number' && N
  * Anteile am Backend-Main (`src/core/mixer/deskInputs.ts`): die acht Titelkanäle (`desk1`..`desk8`)
  * mit Fader·Trim·Crossfader, Mute/Solo, EQ, Pan und Filter; dazu die vom DJ übernommenen Plugins
  * nur mit ihrem eigenen Pegel (Betreiber 2026-12-30: egal, was am Pult eingestellt ist).
- * `stopped`: ■ des Plugin-Halters.
+ * `stopped`: ■ des Plugin-Halters. `mute: false`: ein früher gespeicherter „Stumm“-Haken je Quelle gilt nicht mehr.
  */
 export interface MixerDeskParameters {
   sources: Record<string, Record<string, unknown>>;
@@ -34,12 +34,12 @@ export function mixerDeskParameters(desk: unknown, stopped: (pluginId: string) =
   if (!Array.isArray(d.channels)) return null;
   const sources: Record<string, Record<string, unknown>> = {};
   const plugins = deskPlugins(desk);
-  for (const id of DESK_SOURCES) sources[id] = { gain: deskPluginGain(plugins, id, stopped(id)) };
+  for (const id of DESK_SOURCES) sources[id] = { gain: deskPluginGain(plugins, id, stopped(id)), mute: false };
   for (const [i, id] of DESK_LINES.entries()) {
     // Gleiche Rechnung wie der lokale Monitor (`src/core/mixer/deskChannel.ts`).
     // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
     const v = deskChannelValues(d, i);
-    sources[id] = { gain: sanitizeInput(rec(d.channels[i]).input) ? v.gain : 0, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
+    sources[id] = { mute: false, gain: sanitizeInput(rec(d.channels[i]).input) ? v.gain : 0, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
   }
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true, masterLevel: deskMasterLevel(d.master) };
