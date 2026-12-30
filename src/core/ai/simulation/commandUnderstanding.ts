@@ -6,6 +6,7 @@
  * Unsicher, verneint, Wert fehlt oder fachfremd → Rückfrage statt geratenem Befehl. Es wird nichts erfunden.
  */
 import { NUMERIC_PARAM_RANGES, type ExecutorCommand } from '../dawExecutor';
+import { DSP_PARAM_RANGES, MASTER_PARAM_RANGES } from '../../dsp/suiteCommands';
 import { cosine, type SemanticLexicon } from './semanticLexicon';
 
 export type Understanding =
@@ -165,6 +166,50 @@ function tone(text: string): ExecutorCommand | null {
   return { pluginId: 'eq', command: `shift_gain(${bands}, ${sign * size})` };
 }
 
+/** Bandbereiche des 15-Band-EQ von masterMONK, gleiche Klangbereiche wie bei eqMONK. */
+const MASTER_BANDS: Readonly<Record<string, string>> = { '1-3': '1-5', '4-5': '6-8', '5-8': '7-12', '9-10': '13-15' };
+const STAGES: ReadonlyArray<readonly [RegExp, string, string]> = [
+  [/\b(multiband\S*|mehrband\S*)/, 'mb', 'Multiband-Kompressor'], [/\b(sättigung\w*|saturation|saturator|exciter|röhre\w*|tube)\b/, 'sat', 'Sättigung'],
+  [/\b(kompressor\w*|compressor|kompression|compression|buskompressor)\b/, 'comp', 'Kompressor'],
+  [/\b(stereobreite|stereobild|stereo\s?(?:breite|bild|width|image)|stereo|mono)\b/, 'stereo', 'Stereobild'], [/\blimiter\w*\b/, 'limiter', 'Limiter'],
+];
+/** Regler je Stufe: Wort im Satz → Name im Katalog. Ohne Treffer wird nicht geraten. */
+const STAGE_PARAMS: ReadonlyArray<readonly [string, RegExp, string]> = [
+  ['sat', /\b(drive|antrieb|sättigung|saturation|röhre)\b/, 'sat.drive'], ['sat', /\bexciter\b/, 'sat.exciter'],
+  ...['comp', 'mb'].flatMap((stage) => [[stage, /\b(threshold|schwelle|schwellwert)\b/, `${stage}.threshold`], [stage, /\b(ratio|verhältnis)\b/, `${stage}.ratio`]] as const),
+  ['comp', /\battack\b/, 'comp.attack'], ['comp', /\brelease\b/, 'comp.release'], ['comp', /\b(makeup|make-up|aufholverstärkung)\b/, 'comp.makeup'], ['comp', /\bknee\b/, 'comp.knee'],
+  ['stereo', /\b(breite|stereobreite|width)\b/, 'stereo.width'], ['stereo', /\bmono\b/, 'stereo.monoHz'],
+  ['limiter', /\b(ceiling|decke|obergrenze)\b/, 'limiter.ceiling'], ['limiter', /\brelease\b/, 'limiter.release'], ['limiter', /\b(gain|input|eingang)\b/, 'limiter.gain'],
+];
+/** Regler von 0 bis 1 (bzw. 0 bis 2) werden in Prozent gesprochen. */
+const PERCENT = new Set(['sat.exciter', 'stereo.width']);
+const OFF_WORD = /\b(aus|ab|ausschalten|abschalten|deaktivier\w*|off|disable|bypass)\b/, ON_WORD = /\b(an|ein|einschalten|anschalten|aktivier\w*|zuschalten|on|enable)\b/;
+
+/** Mastering-Kette von masterMONK bzw. dspMONK (nur wenn der Satz „dsp“ nennt). null = kein solcher Wunsch. */
+function mastering(text: string): Understanding | null {
+  const pluginId = /\bdsp(monk)?\b/.test(text) ? 'dsp' : 'master', name = pluginId === 'dsp' ? 'dspMONK' : 'masterMONK';
+  const done = (command: string): Understanding => ({ ok: true, commands: [{ pluginId, command }], confidence: 0.9 });
+  const off = OFF_WORD.test(text), on = ON_WORD.test(text);
+  const eq = pluginId === 'master' && /\b(mastermonk|master(ing)?[- ]?(eq|equalizer))\b/.test(text);
+  if (eq) {
+    const shift = tone(text);
+    if (shift) return done(shift.command.replace(/^shift_gain\(([^,]+)/, (_all, bands: string) => `eq_shift(${MASTER_BANDS[bands]}`));
+    if (/\b(eq|equalizer)\b/.test(text) && on !== off) return done(`stage_${on ? 'on' : 'off'}(eq)`);
+  }
+  const named = STAGES.find(([pattern]) => pattern.test(text));
+  if (!named) return null;
+  const [, stage, label] = named, value = /[+-]?\d+(?:\.\d+)?/.exec(text.replace(/\b(\d+(?:\.\d+)?)\s*(?::|zu)\s*1\b/, '$1'));
+  if (pluginId === 'master' && stage === 'limiter') return { ok: false, question: 'Der Limiter von masterMONK bleibt aus Sicherheit Handarbeit. Meinst du den von dspMONK? Dann sag es dazu: dsp Limiter an.' };
+  if (!value) return on !== off ? done(`stage_${on ? 'on' : 'off'}(${stage})`) : { ok: false, question: `Was soll ich mit „${label}“ in ${name} tun? Zum Beispiel: ${label} an.` };
+  const param = STAGE_PARAMS.find(([of, pattern]) => of === stage && pattern.test(text))?.[2];
+  const range = param ? (pluginId === 'master' ? MASTER_PARAM_RANGES : DSP_PARAM_RANGES)[param] : undefined;
+  if (!param || !range) return { ok: false, question: `Welcher Regler von „${label}“? Zum Beispiel: ${stage === 'stereo' ? 'Stereobreite 120 %' : stage === 'sat' ? 'Sättigung Drive 4 dB' : `${label} Threshold −18 dB`}.` };
+  const scale = PERCENT.has(param) ? 100 : 1, number = Number(value[0]) / scale;
+  if (scale === 100 && !/%|prozent|percent/.test(text)) return { ok: false, question: `Wie viel Prozent? Möglich: ${range[0] * 100} bis ${range[1] * 100} %.` };
+  if (!(number >= range[0] && number <= range[1])) return { ok: false, question: `Das geht nur von ${range[0] * scale} bis ${range[1] * scale}.` };
+  return done(`stage_set(${param}, ${number})`);
+}
+
 const STOPWORDS = new Set('das den die der ein eine einen drop pattern muster preset kit drumkit drum mastering master laden lade lad wähle auf in im modus mode performance monitor bitte the a load to set stell stelle setze nimm gib mir für mit und zu please select choose use switch'.split(' '));
 function namedValue(text: string, after: RegExp): string | null {
   const words = text.replace(/[^\p{L}\p{N}_.\- ]/gu, ' ').split(/\s+/).filter(Boolean);
@@ -227,6 +272,8 @@ export class CommandUnderstanding {
     const unsure: Understanding = { ok: false, question: 'Das habe ich nicht sicher als Studio-Befehl verstanden. Bitte kurz und konkret, zum Beispiel: Tempo 128, Bass 2 dB anheben, Aufnahme starten.' };
     if (NEGATION.test(text)) return { ok: false, question: 'Verneinte Anweisungen führe ich nicht aus. Sag bitte, was passieren soll.' };
     if (QUESTION.test(text) && !STATUS.test(text)) return unsure;
+    const suite = mastering(text);
+    if (suite) return suite;
     const eq = tone(text);
     if (eq) return { ok: true, commands: [eq], confidence: 0.9 };
 

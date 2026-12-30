@@ -61,6 +61,22 @@ describe('Befehlsverständnis', () => {
     expect(wrong.length + asked.length).toBeLessThanOrEqual(4);
   });
 
+  it('versteht die Mastering-Kette von masterMONK und dspMONK', () => {
+    const cases: Array<[string, string, string]> = [
+      ['Schalte den Kompressor ein', 'master', 'stage_on(comp)'], ['Multiband-Kompressor aus', 'master', 'stage_off(mb)'],
+      ['Turn on the saturation', 'master', 'stage_on(sat)'], ['dsp Limiter an', 'dsp', 'stage_on(limiter)'],
+      ['Kompressor Threshold auf minus achtzehn dB', 'master', 'stage_set(comp.threshold, -18)'], ['Kompressor Ratio 4:1', 'master', 'stage_set(comp.ratio, 4)'],
+      ['Stereobreite auf 120 %', 'master', 'stage_set(stereo.width, 1.2)'], ['Sättigung Drive 4 dB', 'master', 'stage_set(sat.drive, 4)'],
+      ['dsp Limiter Ceiling auf -1,5 dB', 'dsp', 'stage_set(limiter.ceiling, -1.5)'], ['Im masterMONK die Höhen um 2 dB anheben', 'master', 'eq_shift(13-15, 2)'],
+      ['Mastering-EQ an', 'master', 'stage_on(eq)'], ['Bass 2 dB anheben', 'eq', 'shift_gain(1-3, 2)'],
+    ];
+    expect(misses(cases.map(([task, pluginId, command]) => ({ task, expected: [{ pluginId, command }] })))).toEqual({ wrong: [], asked: [] });
+    for (const [task, hint] of [['Limiter aus', 'dspMONK'], ['Kompressor auf 5', 'Regler'], ['Kompressor Ratio 40', '1 bis 10'], ['Stereobreite 3', 'Prozent'], ['Kompressor', 'tun']]) {
+      const result = engine.understand(task);
+      expect(!result.ok && result.question, task).toContain(hint);
+    }
+  });
+
   it('fragt bei fehlendem oder unmöglichem Wert nach statt zu raten', () => {
     for (const [task, hint] of [['Mach es lauter', 'dB'], ['Ändere das Tempo', 'BPM'], ['Tempo 900', 'BPM']]) {
       const result = engine.understand(task);

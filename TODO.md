@@ -41,10 +41,8 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
 
 Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix.test.ts`, `tests/pluginControlEffect.test.ts`): Vertrag, Bypass, Snapshot und Sperren aller 16 Plugins grün. Offen ist der Weg vom Regler zum Klang:
-- [ ] **[A] P2 Browsertest** für songMONK (Song liegt beim DJ, kommt über dessen Kanal auf Main); Vorlage: voiceMONK in `tests/e2e/drop-handoff.spec.ts`.
 - [ ] **[A] P2 syntisamplerMONK, Abnahme:** Hörtest an der PA, echter MIDI-Controller (Tasten, Pads ab Note 36), zwei Browser über den Backend-Main. Bekannt: Muster folgen immer Main, der SYNC-Knopf löst sie nicht.
 - [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
-- [ ] **[A] P2 Jogwheel auf langsamen Rechnern:** `tests/e2e/decks.spec.ts` „E4“ ist im Testrechner rot (Scratchen mit doppelter Drehzahl bringt 0,8–1,9 s statt über 3 s Vorsprung), schon vor dem Pult-Umbau. Klären, ob nur die Test-Maus ruckelt oder ob Drehung bei wenigen Bildern je Sekunde verloren geht.
 
 ### 2.4 EQ (eqMONK 10, masterMONK 15 Bänder seit 2026-12-29; Einträge davor meinen den alten 12-Band-Satz)
 
@@ -55,7 +53,7 @@ Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix
 
 **Paket B – gemeinsame EQ-Mathematik** (nachgebaut aus dem nie gepushten Zweig `feat/eq-math-headroom`: `eqMath.ts` mit 17 Tests)
 - Stand 2026-12-13: `shared/eqMath.ts` (RBJ für 8 Typen, Kette, Klemmen, `isStableBiquad`, `recommendPreamp`) mit `tests/eqMath.test.ts` (20 Tests) ist da; `eqProcessor` rechnet seine Koeffizienten damit (bitgleich, Test `tests/eqProcessorStereo.test.ts`) und hält den Zustand je Kanal (A7 erledigt). Stand 2026-12-15: Verwerfen instabiler Sätze erledigt – `writeBandStagesStable` (`shared/eqMath.ts`) rechnet in einen vorab angelegten Scratch und übernimmt nur Sätze mit `isStableBiquad`; sonst bleibt der letzte stabile Satz, Zähler `unstableRejected` in `ParametricEqNode` (Monitor + Backend-Main), eqProcessor-Worklet und `EqPluginAdapter` (Test `tests/eqMatchedParityC4.test.ts`). Stand 2026-12-14: B3/B4 erledigt – Vorpegel `preampDb` (Session-Settings, Grenzen `EQ_PREAMP_*`/`sanitizeEqPreampDb` in `shared/eqBands.ts`) läuft über `updateToneShiftEQ` → `master-eq-bands` → `ParametricEqNode.setPreampDb` sowie `EqPluginAdapter`-Parameter `preamp` (Bounce); das EQ-Terminal zeigt die `recommendPreamp`-Empfehlung (+0,5 dB Reserve) mit „übernehmen“ (nur Halter) und zeichnet seine Kurve mit `shared/eqMath.ts` (`src/components/eqTerminalCurve.ts`, Test `tests/eqPreampAndCurve.test.ts`). Stand 2026-12-14: A5 und B7 Rest erledigt – `computeBiquadCoefficients` (`ParametricEqNode`) rechnet mit `shared/eqMath.ts` (Klemmen 20 Hz/0,999·Nyquist, Q 0,1–18, Shelf-Steilheit `clampShelfSlope`; 0-dB-Bypass unverändert), Backend-Main-EQ übernimmt `preampDb`; Parität Monitor 48 kHz / Backend 96 kHz vs. eqMath ≤ 0,1 dB in `tests/eqMonitorBackendParity.test.ts`.
-- Stand 2026-12-15: B6 erledigt – `src/data/masteringPresets.ts` liefert nur noch Gains je SSOT-Band (Frequenz/Güte/Typ aus `shared/eqBands.ts`, keine eigenen Frequenzfelder; eqMONK-Presets waren schon reine Gains). Gains per Least-Squares (log-Raster 20 Hz–20 kHz, 96 kHz, matched) an die frühere Kurve angenähert; Abweichung je Preset max 0,00–1,72 dB, RMS ≤ 0,73 dB, jeweils besser als die bisherige 1:1-Gain-Übernahme (Test/Tabelle `tests/masteringPresetsSsot.test.ts`). Offen: Frequenz-/Q-Regler im alten `MasteringOverlay` wirken nicht auf den Klang (Audio nutzt nur Gains) – entfernen/sperren.
+- Stand 2026-12-15: B6 erledigt – `src/data/masteringPresets.ts` liefert nur noch Gains je SSOT-Band (Frequenz/Güte/Typ aus `shared/eqBands.ts`, keine eigenen Frequenzfelder; eqMONK-Presets waren schon reine Gains). Gains per Least-Squares (log-Raster 20 Hz–20 kHz, 96 kHz, matched) an die frühere Kurve angenähert; Abweichung je Preset max 0,00–1,72 dB, RMS ≤ 0,73 dB, jeweils besser als die bisherige 1:1-Gain-Übernahme (Test/Tabelle `tests/masteringPresetsSsot.test.ts`).
 - [ ] **[B] B6 Presets abhören.**
 
 **Paket C – EQ-Ausbau** (aus dem Abgleich mit Pro-Q, Ozone, Oxford, nach A und B)
@@ -188,7 +186,7 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 ## 7. Qualitätssicherung und Aufräumen
 
 - [ ] **[A] P2 Bildvergleich `visual.spec.ts`:** Vorlagen von 10/2026 passen weder zur Oberfläche noch zum Dateinamen (`-chromium-linux`); er läuft nirgends. Vorlagen auf dem CI-Runner neu erzeugen, wenn die Oberfläche steht, oder Test und Bilder entfernen.
-- [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor). Die Offline-Simulation kennt die Mastering-Befehle noch nicht.
+- [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor).
 - [ ] **[B] KI-Güte messen (kostet Geld, nur mit Ja):** alle 19 Rollen sind nur statisch geprüft, Eval-Stand `UNCHECKED`; dazu Spitzenlast des studio-Pods (≤ 42 GB nicht belegt).
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
 - [ ] **[B] Unterbrechungen auf echten Geräten** (Anruf, Bildschirmsperre, Kopfhörer ab); Mikrofon in Safari (WebKit bietet kein künstliches).

@@ -4,7 +4,7 @@
  * Slip an den Schattenkopf. Plus reine Jog-Logik (core/mixer/jogScratch.ts).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { angleDelta, isJogTop, jogScratchRate, midiJog, JOG_REV_PER_SEC } from '../src/core/mixer/jogScratch';
+import { angleDelta, isJogTop, jogScratchRate, JogTurn, midiJog, JOG_REV_PER_SEC } from '../src/core/mixer/jogScratch';
 import { DeckPlayer, type DeckVoice, type DeckVoiceLoop } from '../src/core/mixer/deckPlayer';
 
 let now = 0;
@@ -119,5 +119,38 @@ describe('Jog-Logik', () => {
   it('MIDI-Jog: Berührung = Scratch-Rate, sonst Nudge', () => {
     expect(midiJog(0.75, true)).toEqual({ scratchRate: 1.5 });
     expect(midiJog(0.5, false)).toEqual({ nudge: 0 });
+  });
+});
+
+describe('JogTurn: der Titel folgt der gedrehten Strecke', () => {
+  /** Dreht `speed`-fach; `at` = Zeiten der Bewegungen, `late` = Verzug bis zur Verarbeitung (ms). Ergebnis: gespielte Sekunden. */
+  function turn(at: readonly number[], speed: number, late: (i: number) => number = () => 0): number {
+    const angle = (ms: number) => (2 * Math.PI * JOG_REV_PER_SEC * speed * ms) / 1000;
+    const jog = new JogTurn(0, 0, 1, 0);
+    let rate = 1, last = 0, out = 0, hold = jog.stillAfter();
+    const until = (now: number) => {
+      if (last + hold < now) { out += (rate * hold) / 1000; last += hold; rate = jog.hold(last); hold = Infinity; }
+      out += (rate * (now - last)) / 1000; last = now;
+    };
+    at.forEach((ms, i) => { const now = ms + late(i); until(now); rate = jog.move(angle(ms), ms, now) ?? rate; hold = jog.stillAfter(); });
+    return out;
+  }
+  const every = (step: number) => Array.from({ length: Math.floor(5000 / step) }, (_, i) => (i + 1) * step);
+
+  it('flüssige Meldungen: 5 s doppelte Drehzahl spielen 10 s Titel', () => {
+    expect(turn(every(16), 2)).toBeCloseTo(10, 0);
+    expect(turn(every(16), 1)).toBeCloseTo(5, 0);
+  });
+  it('langsamer Rechner: seltene, ungleich verspätete Meldungen verlieren keine Drehung', () => {
+    for (const step of [80, 150, 200]) expect(turn(every(step), 2), `${step} ms`).toBeGreaterThan(9.3);
+    const jitter = turn(every(50), 2, (i) => (i % 4 === 0 ? 45 : 0));
+    expect(jitter).toBeGreaterThan(9.3);
+    expect(jitter).toBeLessThan(10.7);
+  });
+  it('ruhende Hand bremst, danach startet nichts nach', () => {
+    const jog = new JogTurn(0, 0, 1, 0);
+    expect(jog.hold(60)).toBe(0.25);
+    expect(jog.hold(5000)).toBe(0.25);
+    expect(jog.move(0.001, 5016, 5016)).toBeLessThan(0.3);
   });
 });

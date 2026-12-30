@@ -24,7 +24,7 @@ import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo
 import { cueButton, hotCueClear, hotCueClick, masterAfterStop, masterDeckSyncInput, planSync, pressMaster, syncInputFromTempo, type CueOp, type DeckId } from '../../core/mixer/deckControls';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, type ShortcutAction } from '../../core/input/shortcuts';
 import { runDeckAction, type DeckActionHandlers } from '../../core/mixer/deckActions';
-import { angleDelta, isJogTop, jogAngle, jogScratchRate, midiJog } from '../../core/mixer/jogScratch';
+import { isJogTop, jogAngle, JogTurn, midiJog } from '../../core/mixer/jogScratch';
 import { AUTO_LOOP_BEATS, BEAT_JUMP_BEATS, MAX_SAVED_LOOPS, autoLoop, deleteSavedLoop, loopAfterJump, loopDouble, loopHalve, loopIn, loopOut, quantizeToBeat, recallSavedLoop, reloopExit, sameLoop, saveLoop, type BeatClock, type SavedLoop, type SessionLoop } from '../../core/mixer/deckLoops';
 import { TitleSelect } from './TitleShelf';
 import { DeckWaveOverview, DeckWaveScroll } from './DeckWaves';
@@ -164,21 +164,18 @@ function ScopeStrip({ color, playing, height = 46 }: { color: string; playing: b
   return <canvas ref={ref} style={{ width: '100%', height, display: 'block' }} aria-hidden="true" />;
 }
 
-/** Teller berührt, aber so lange unbewegt: gilt als angehalten (ms). */
-const JOG_STILL_MS = 60;
-
 /** Jogwheel: dreht mit dem Transport, Ziehen schiebt das Tempo kurz an (Nudge). */
 type JogDeck = { getPosition: () => number; nudge: (offset: number) => void; scratchStart: () => void; scratchRate: (rate: number) => void; scratchEnd: () => void };
 export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false }: { bpm: number; playing: boolean; disabled: boolean; color: string; deckPlayer: JogDeck; scratch?: boolean }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   const nudgePos = useRef<{ x: number } | null>(null);
   // E4/G3: Scratch – Teller oben berührt; Rate folgt der Drehung, Loslassen stellt zurück.
-  const scr = useRef<{ cx: number; cy: number; a: number; t: number } | null>(null);
+  const scr = useRef<{ cx: number; cy: number; turn: JogTurn } | null>(null);
   // Ruhende Hand: ohne Bewegung meldet der Browser nichts, die Rate bliebe stehen.
   const still = useRef(0);
   const watchStill = () => {
     window.clearTimeout(still.current);
-    still.current = window.setTimeout(() => { if (scr.current) deckPlayer.scratchRate(0); }, JOG_STILL_MS);
+    still.current = window.setTimeout(() => { if (scr.current) deckPlayer.scratchRate(scr.current.turn.hold(performance.now())); }, scr.current?.turn.stillAfter());
   };
   useEffect(() => () => window.clearTimeout(still.current), []);
   const release = () => {
@@ -238,7 +235,7 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
         const cx = r.left + r.width / 2;
         const cy = r.top + r.height / 2;
         if (scratch && isJogTop(e.clientX, e.clientY, cx, cy, Math.min(r.width, r.height) / 2)) {
-          scr.current = { cx, cy, a: jogAngle(e.clientX, e.clientY, cx, cy), t: e.timeStamp };
+          scr.current = { cx, cy, turn: new JogTurn(jogAngle(e.clientX, e.clientY, cx, cy), e.timeStamp, 1, performance.now()) };
           deckPlayer.scratchStart();
           watchStill();
           return;
@@ -248,9 +245,8 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
       onPointerMove={(e) => {
         const sc = scr.current;
         if (sc) {
-          const a = jogAngle(e.clientX, e.clientY, sc.cx, sc.cy);
-          const rate = jogScratchRate(angleDelta(sc.a, a), (e.timeStamp - sc.t) / 1000);
-          if (rate !== null) { deckPlayer.scratchRate(rate); sc.a = a; sc.t = e.timeStamp; }
+          const rate = sc.turn.move(jogAngle(e.clientX, e.clientY, sc.cx, sc.cy), e.timeStamp, performance.now());
+          if (rate !== null) deckPlayer.scratchRate(rate);
           watchStill();
           return;
         }

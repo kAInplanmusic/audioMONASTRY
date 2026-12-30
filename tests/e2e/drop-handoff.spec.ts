@@ -164,7 +164,11 @@ test('Vorschlag → DJ hört privat vor, lehnt ab oder nimmt an; nur Angenommene
   } finally { for (const c of ctx) await c.close().catch(() => undefined); }
 });
 
-test('voiceMONK: ▶ hört nur der Halter; die Erzeugung liegt beim DJ und kommt über dessen Kanal auf Main', async ({ browser }) => {
+/** Erzeugtes Audio: ▶ hört nur der Halter, der Eintrag liegt beim DJ und kommt über dessen Kanal auf Main. */
+for (const made of [
+  { id: 'voice', name: 'voiceMONK', api: '**/api/voice/tts', button: 'Sprechen' },
+  { id: 'song', name: 'songMONK', api: '**/api/song/generate', button: 'Song generieren', prompt: 'warmer Techno mit Vocals' },
+]) test(`${made.name}: ▶ hört nur der Halter; die Erzeugung liegt beim DJ und kommt über dessen Kanal auf Main`, async ({ browser }) => {
   const size = { viewport: { width: 1920, height: 1080 } }, tone = 3000;
   const ctx = [await newStudioContext(browser, size), await newStudioContext(browser, size), await newStudioContext(browser)];
   try {
@@ -175,19 +179,22 @@ test('voiceMONK: ▶ hört nur der Halter; die Erzeugung liegt beim DJ und kommt
     await main.goto('/master-out');
     await main.getByRole('button', { name: 'Main-Ausgabe aktivieren' }).click();
     await expect(main.getByText(/Backend-Main (verbunden|aktiv)/)).toBeVisible({ timeout: 30_000 });
-    const voice = await openStudio(ctx[1]);
-    await voice.route('**/api/voice/tts', (r) => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav({ bpm: 120, tone }, 12) }));
-    await switchPluginOn(voice, 'voice', 'voiceMONK');
-    await rackRow(voice, 'voice').getByRole('button', { name: 'Sprechen' }).click();
-    const entry = dj.getByTestId('for-dj').locator('li').filter({ hasText: 'voiceMONK' });
+    // Ersatz für den Musik-Server: ohne ihn ist „Song generieren“ gesperrt.
+    await ctx[1].route('**/api/ai/fleet/status*', (r) => r.fulfill({ json: { aiMode: 'gpu', podStartTriggers: { mode: 'auto', pods: [{ pod: 'music', state: 'ready' }] }, podHealth: { roles: { music: { inRotation: true } } }, roleRouting: {} } }));
+    const maker = await openStudio(ctx[1]);
+    await maker.route(made.api, (r) => r.fulfill({ status: 200, contentType: 'audio/wav', body: wav({ bpm: 120, tone }, 12) }));
+    await switchPluginOn(maker, made.id, made.name);
+    if (made.prompt) await rackRow(maker, made.id).getByLabel('Song-Prompt').fill(made.prompt);
+    await rackRow(maker, made.id).getByRole('button', { name: made.button }).click();
+    const entry = dj.getByTestId('for-dj').locator('li').filter({ hasText: made.name });
     await expect(entry).toHaveCount(1, { timeout: 30_000 });
 
-    await voice.getByRole('button', { name: 'voiceMONK vorhören', exact: true }).click();
-    await expect.poll(() => level(voice, tone), { timeout: 20_000, intervals: [150] }).toBeGreaterThan(-60);
-    const [private_, atMain] = await Promise.all([loudest(voice, tone, 3000), loudest(main, tone, 5000)]);
-    console.log(`voiceMONK ▶: Halter ${private_.toFixed(1)} dB, Main ${atMain.toFixed(1)} dB`);
+    await maker.getByRole('button', { name: `${made.name} vorhören`, exact: true }).click();
+    await expect.poll(() => level(maker, tone), { timeout: 20_000, intervals: [150] }).toBeGreaterThan(-60);
+    const [private_, atMain] = await Promise.all([loudest(maker, tone, 3000), loudest(main, tone, 5000)]);
+    console.log(`${made.name} ▶: Halter ${private_.toFixed(1)} dB, Main ${atMain.toFixed(1)} dB`);
     expect(atMain).toBeLessThan(-90);
-    await voice.getByRole('button', { name: 'voiceMONK Vorhören stoppen' }).click();
+    await maker.getByRole('button', { name: `${made.name} Vorhören stoppen` }).click();
 
     await entry.getByRole('button', { name: 'Auf freien Kanal' }).click();
     const input = dj.getByLabel(/^Titel Kanal \d$/);
