@@ -169,4 +169,19 @@ test.describe('Responsive/Touch-Matrix', () => {
       await expect(page.locator(`${TOOLBAR} button`)).toHaveCount(16);
     });
   });
+
+  test.describe('Schmales Fenster (390 px, ohne Touch)', () => {
+    test.use({ viewport: { width: 390, height: 844 } });
+    test('kein Knopf im Rack-Kopf verdeckt einen anderen', async ({ page }) => {
+      await startStudio(page);
+      await expect(page.locator('#rack-record .am-sh')).toBeVisible();
+      const covered = await page.evaluate(() => [...document.querySelectorAll('.am-sh')].flatMap((head) => {
+        const boxes = [...head.querySelectorAll('button')].map((b) => ({ name: b.getAttribute('aria-label'), r: b.getBoundingClientRect() }));
+        return boxes.flatMap((a, i) => boxes.slice(i + 1)
+          .filter(({ r }) => a.r.left < r.right - 1 && r.left < a.r.right - 1 && a.r.top < r.bottom - 1 && r.top < a.r.bottom - 1)
+          .map((b) => `${a.name} × ${b.name}`));
+      }));
+      expect(covered).toEqual([]);
+    });
+  });
 });

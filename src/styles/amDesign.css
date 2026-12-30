@@ -877,3 +877,5 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 [data-main-processor] legend{font:600 11px var(--f-disp);letter-spacing:.06em;color:var(--dm);padding:0 6px}
 [data-main-processor] input[type=number],[data-main-processor] select{height:30px;padding:0 8px;background:var(--pn2);border:1px solid var(--ln2);border-radius:7px;color:var(--tx);font:500 12px var(--f-mono)}
 .am-seg select{font:600 11px var(--f-disp)}
+/* Schmales Fenster (Betriebsart, SYNC und ▶/■ passen nicht nebeneinander): zweite Zeile statt Überdeckung */
+@media (max-width:640px){.am-sh:has(.am-tp){flex-wrap:wrap}.am-sh:has(.am-tp) .am-nm{flex-basis:calc(100% - 60px)}.am-sh:has(.am-tp) .am-fold{margin-left:auto}}
