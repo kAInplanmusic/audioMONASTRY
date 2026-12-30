@@ -230,6 +230,14 @@ async function socketPhase() {
 
     // plugin-state-Relay zwischen Client 1 -> 2, 20 Runden
     const [a, b] = joiners;
+    // Seit 2026-12-29 schaltet nur der Halter: erst nehmen, sonst lehnt der Server jede Runde ab ("not held").
+    try {
+      const locked = once(a, 'plugin-lock', 5_000);
+      a.emit('plugin-lock', { pluginId: 'eq' });
+      await locked;
+    } catch (e) {
+      errors.push(`plugin-lock: ${e.message}`);
+    }
     for (let r = 0; r < 20; r++) {
       const t0 = Date.now();
       try {
@@ -249,6 +257,8 @@ async function socketPhase() {
         errors.push(`relay ${r}: ${e.message}`);
       }
     }
+
+    a.emit('plugin-unlock', { pluginId: 'eq' });
 
     // 5. Client muss abgewiesen werden (session-full)
     try {
