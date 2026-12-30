@@ -854,6 +854,64 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
   .dj-lib{flex:none;height:80vh}
 }
 
+/* ---- Großansicht (Betreiber 2026-12-30): ein eigenes Plugin im Vollbild, Ziele ab 44 px ---- */
+.bv-tabs{display:flex;gap:inherit;flex:none}
+.dj-view .bv-tab[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:#06101c}
+.bv-view{--g:8px;--th:44px;position:fixed;inset:0;z-index:65;display:flex;flex-direction:column;gap:var(--g);background:#050a14;color:var(--tx);font:600 14px var(--f-disp);outline:0;overflow:auto;overscroll-behavior:none;
+  padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left))}
+.bv-view :is(button,select){height:var(--th);min-width:var(--th);padding:0 12px;border-radius:10px;border:1.5px solid var(--ln2);background:var(--pn);color:var(--tx);font:600 14px var(--f-disp);white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.bv-view button[aria-pressed="true"]{background:var(--c);border-color:var(--c);color:#06101c}
+.bv-view :is(button,select):disabled{opacity:.4}
+.bv-view :is(button,select):focus-visible{outline:2px solid #fff;outline-offset:2px}
+.bv-top{display:flex;align-items:center;gap:var(--g);flex:none}
+.bv-view select{width:auto;flex:0 1 auto}
+.bv-info{flex:1;min-width:0;text-align:right;color:var(--dm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bv-view .bv-sym{font-size:18px;padding:0}
+.bv-view .bv-stop[aria-pressed="true"]{background:var(--hot);border-color:var(--hot);color:#fff}
+.bv-body{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) auto minmax(0,1fr)/minmax(0,1fr) 104px;gap:var(--g)}
+.bv-pads{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:var(--g)}
+.bv-view .bv-pads button{height:auto;min-height:44px;min-width:0;padding:6px 8px;border-color:transparent;background:color-mix(in srgb,var(--pc) 62%,#050a14);color:#fff;text-align:left;white-space:normal;line-height:1.1;display:flex;align-items:flex-end;touch-action:none;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.bv-view .bv-pads button[aria-pressed="true"]{border:3px solid #fff;padding:4.5px 6.5px}
+.bv-view .bv-pads button.bv-hit{background:var(--pc)}
+.bv-row{display:flex;align-items:center;gap:var(--g);overflow-x:auto;scrollbar-width:none}
+.bv-row>*{flex:none}.bv-row>.bv-gap{flex:1}
+.bv-row .am-undo-redo{display:flex;gap:var(--g);padding:0;border:0;background:none}
+.bv-row .am-undo-redo button{justify-content:center;padding:0}
+.bv-row .am-undo-redo span{display:none}
+.bv-view .bv-here:not([aria-pressed="true"]){border-color:var(--c)}
+.bv-steps{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));grid-auto-rows:minmax(0,1fr);gap:var(--g)}
+.bv-view .bv-steps button{height:auto;min-height:44px;min-width:0;padding:0 2px;font-size:17px;overflow:hidden;border-color:color-mix(in srgb,var(--sc) 70%,transparent);background:color-mix(in srgb,var(--sc) 13%,#050a14)}
+.bv-view .bv-steps button[aria-pressed="true"]{background:var(--sc);border-color:var(--sc)}
+.bv-view .bv-steps button.bv-now{outline:3px solid #fff;outline-offset:-3px}
+.bv-side{grid-column:2;grid-row:1/4;display:grid;grid-template-rows:minmax(0,1.5fr) repeat(3,minmax(44px,1fr));gap:var(--g)}
+.bv-side button{height:auto!important;padding:0!important}
+.bv-side .am-kn{width:auto;justify-content:center;border:1.5px solid var(--ln);border-radius:10px;background:var(--pn)}
+.bv-side .am-kn b{font-size:14px}.bv-side .am-kn i{font-size:13px;text-transform:none;color:var(--tx)}
+@media (min-width:1000px) and (min-height:600px){
+  .bv-view{--g:12px;--th:56px;font-size:17px}
+  .bv-view :is(button,select){font-size:17px;padding:0 16px}
+  .bv-body{grid-template-columns:minmax(0,1fr) 140px}
+  .bv-view .bv-pads button{font-size:19px;padding:12px}.bv-view .bv-pads button[aria-pressed="true"]{padding:10.5px}
+  .bv-view .bv-steps button{font-size:23px}
+  .bv-side .am-kn.am-l svg{width:76px;height:76px}.bv-side .am-kn b{font-size:18px}.bv-side .am-kn i{font-size:16px}
+}
+@media (max-width:760px){.bv-info{font-size:12px}}
+/* Kleines Handy quer: die Musterzeile bleibt ohne Wischen vollständig */
+@media (max-width:760px) and (orientation:landscape){.bv-row,.bv-row .am-undo-redo{gap:4px}.bv-view .bv-row button{min-width:40px;padding:0 7px}.bv-top{gap:6px}.bv-view .bv-top :is(button,select){padding:0 9px;font-size:13px}}
+/* Hochkant: fünf Pads und vier Steps je Zeile, der Groove liegt darunter */
+@media (orientation:portrait){
+  .bv-top,.bv-row{flex-wrap:wrap}.bv-info{flex-basis:30%}.bv-row>.bv-gap{display:none}
+  .bv-body{flex:none;grid-template:auto auto auto auto/minmax(0,1fr)}.bv-row{overflow:visible}
+  .bv-pads{grid-template-columns:repeat(5,minmax(0,1fr))}.bv-steps{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .bv-view :is(.bv-pads,.bv-steps) button{min-height:clamp(54px,7.4vh,96px)}
+  .bv-side{grid-column:1;grid-row:auto;grid-template:auto/repeat(4,minmax(0,1fr))}
+  .bv-side button{min-height:64px}.bv-side .am-kn{padding:6px 0}
+}
+/* Rückfragen über der Großansicht stehen in echter Breite: fingergroße Tasten */
+body:has(.dj-view,.bv-view) .am-modal-backdrop button{min-height:44px;padding-inline:16px;font-size:14px}
+/* Knopf in der Plugin-Zeile: das Studio ist am Handy und Tablet verkleinert, deshalb größer als die Nachbarn */
+.am .bv-open{height:48px;padding:0 18px;font-size:17px;border-color:var(--c);color:var(--tx)}
+
 /* ---- Titelliste am Pult, Hochladen und Ziehen (Betreiber 2026-12-23) ---- */
 /* Handy: das Studio ist eine verkleinerte Kopie, dieser Knopf bleibt fingergroß */
 .am.am-djphone{position:fixed;top:auto;min-height:0;left:4vw;right:4vw;bottom:4vw;z-index:64;height:15vw;border-radius:3vw;border:.5vw solid var(--cue);background:#0b1a24;color:var(--tx);font:700 5vw var(--f-disp);box-shadow:0 2vw 6vw rgba(0,0,0,.7)}
@@ -903,10 +961,11 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 /* Ohne Meldung kein Platz: den Abstand der Umgebung wieder aufheben. */
 .am-conn[data-connection="quiet"]{margin-bottom:-8px}
 .dj-view>.am-conn[data-connection="quiet"]{margin-bottom:-6px}
+.bv-view>.am-conn[data-connection="quiet"]{margin-bottom:calc(-1*var(--g))}
 .am-conn>div:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:40px;padding:6px 14px;border:1px solid var(--warn);border-radius:8px;background:#241a06;color:var(--tx);font:500 14px/1.35 var(--f-body)}
 .am-conn>[role="alert"]:not(:empty){border-color:var(--hot);background:#2a0f18}
 .am-conn>.am-ok:not(:empty){border-color:var(--ok);background:#0a2417}
 .am-conn :is(button,a){margin-left:auto;min-height:32px;padding:0 14px;display:inline-flex;align-items:center;border:1px solid var(--tx);border-radius:8px;background:none;color:var(--tx);font:600 14px var(--f-body);text-decoration:none;cursor:pointer}
 .am-conn :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:2px}
 /* Offene DJ-Ansicht zeigt ihr eigenes Band; das verdeckte im Studio soll nicht doppelt angesagt werden. */
-body:has(.dj-view) .am-wrap>.am-conn{display:none}
+body:has(.dj-view,.bv-view) .am-wrap>.am-conn{display:none}

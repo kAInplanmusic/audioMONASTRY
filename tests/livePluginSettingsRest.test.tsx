@@ -18,6 +18,7 @@ const m = vi.hoisted(() => ({
   samples: { samples: [], addSample: () => {}, pendingSample: null, setPendingSample: () => {}, takeoverRequest: null, clearTakeoverRequest: () => {} },
 }));
 
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: m.lock }) }));
 vi.mock('../src/context/SampleContext', () => ({ useSamples: () => m.samples }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'me' } }));

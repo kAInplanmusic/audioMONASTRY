@@ -49,6 +49,7 @@ import { useSamples } from './context/SampleContext';
 import { SettingsDialog } from './components/SettingsDialog';
 import { OutputsPanel } from './components/OutputsPanel';
 import { Gauge } from 'lucide-react';
+import { BIG_VIEW_PLUGINS, setOwnBigViews } from './hooks/useBigView';
 import { useDeviceLayout, requestAppFullscreen, exitAppFullscreen, dismissInstallHint, setNativeViewport } from './hooks/useDeviceLayout';
 import { flushPluginSettings, isPluginSettingsHolder, readPluginSettings, writePluginSettings } from './utils/pluginSettings';
 import { subscribePluginSettings } from './utils/pluginSettingsEvents';
@@ -306,6 +307,12 @@ function AppComponent() {
     const mode = pluginModeOf(id, moduleStates[id], pluginLocks[id]);
     void selectMode(id, mode === 'OFF' ? 'ON' : mode === 'ON' && hasAiMode(id) ? 'AI' : 'OFF');
   }, [moduleStates, pluginLocks, selectMode]);
+
+  // Großansicht: nur Plugins, die man selbst hält und deren Bedienfläche offen ist.
+  useEffect(() => {
+    const me = webRTCManager.userId;
+    setOwnBigViews(BIG_VIEW_PLUGINS.filter((id) => pluginPanelOpen(id, pluginModeOf(id, moduleStates[id], pluginLocks[id]), pluginOwnerOf(pluginLocks[id]), me)));
+  }, [moduleStates, pluginLocks]);
 
   // UI2-P0-003: SYNC-Zustand (Standard an) fuer spielende Plugins.
   useSyncExternalStore(subscribePluginSync, pluginSyncVersion, pluginSyncVersion);

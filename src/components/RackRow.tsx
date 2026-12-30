@@ -1,9 +1,9 @@
 import { storageGetJson, storageSetJson } from '../utils/storage';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { AM_MODULE, AM_PATH, AmMark, AmSvg, amColor } from './am/amUi';
 import { onMainLevel, readMainLevel } from '../core/audio/mainLevel';
 import { LiveMeter } from './am/live';
-import { readPluginTransport, setPluginTransport } from '../core/session/pluginTransport';
+import { setPluginTransport } from '../core/session/pluginTransport';
 import { latestAudio } from '../utils/djHandoffClient';
 import { audioEngine } from '../utils/audioEngine';
 import { getPluginThemeClass } from '../utils/pluginTheme';
@@ -12,6 +12,9 @@ import { PluginPresetFileControls } from './terminalShared';
 import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDragItem } from '../core/session/sessionScratchpad';
 import { UndoRedoControls } from './UndoRedoControls';
 import { beginPluginGesture, endPluginGesture } from '../utils/pluginSettings';
+import { usePluginPlaying } from '../hooks/usePluginPlaying';
+import { useBigView } from '../hooks/useBigView';
+import { BigViewOpenButton } from './BigView';
 import { CaptureAutomationControls } from './CaptureAutomationControls';
 import { hasAiMode } from '../core/session/pluginDelegation';
 
@@ -75,17 +78,6 @@ const StripMeter = React.memo(function StripMeter({ active }: { active: boolean 
   );
 });
 
-/** ▶/■-Stand eines Plugins aus der Session (UI-Takt). */
-function usePluginPlaying(id: string, enabled: boolean): boolean {
-  const [playing, setPlaying] = useState(() => readPluginTransport(id).playing);
-  useEffect(() => {
-    if (!enabled) return;
-    const t = window.setInterval(() => setPlaying(readPluginTransport(id).playing), 500);
-    return () => window.clearInterval(t);
-  }, [id, enabled]);
-  return playing;
-}
-
 const MODES: readonly PluginMode[] = ['OFF', 'ON', 'AI'];
 
 /**
@@ -130,6 +122,8 @@ export const RackRow = React.memo(function RackRow({
     const others = readFolded().filter((x) => x !== id);
     storageSetJson(VIEW_KEY, { folded: next ? others : [...others, id] });
   };
+  // Großansicht eines zugeklappten Plugins: aufklappen, sonst ist dessen Bedienfläche nicht da (und bliebe beim Schließen stumm).
+  if (useBigView().current === id && !expanded) setExpanded(true);
   // STORE-P1-001: nach einem Preset-Import die Bedienfläche neu einhängen, damit
   // sie den importierten Session-Stand (readPluginSettings) als Einstieg liest.
   const [presetRev, setPresetRev] = useState(0);
@@ -247,6 +241,7 @@ export const RackRow = React.memo(function RackRow({
           </div>
         )}
         <StripMeter active={mode !== 'OFF' && (!playable || playing)} />
+        <BigViewOpenButton id={id} name={name} />
         <button
           type="button"
           className={`am-fold ${showPanel ? 'am-open' : ''}`}
