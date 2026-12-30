@@ -80,11 +80,11 @@ describe('syntisampler › MPC live', () => {
     render(<McpTerminal />);
     m.write.mockClear();
     act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
-    expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 3', pressed: true })).toBeTruthy();
     expect(screen.getByRole('slider', { name: /Swing/ }).getAttribute('aria-valuetext')).toBe('40%');
     act(() => emitPluginSettings('syntisampler', state(0.1, [5])));
     act(() => emitPluginSettings('syntisampler', state(0.4, [2])));
-    expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 3', pressed: true })).toBeTruthy();
     expect(m.write).not.toHaveBeenCalled();
     // Der Swing der MPC gilt nur für ihre Pads, nicht für den Transport.
     expect(m.engine.setSwing).not.toHaveBeenCalled();
@@ -109,7 +109,7 @@ describe('syntisampler › Synth live', () => {
     const cutoff = () => screen.getByRole('slider', { name: /^Eckfrequenz/ }).getAttribute('aria-valuetext');
     act(() => emitPluginSettings('syntisampler', synth(3000, [1])));
     const shown = cutoff();
-    expect(screen.getByLabelText('Step 2 aus')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 2', pressed: true })).toBeTruthy();
     expect((screen.getByLabelText('Klang wählen') as HTMLSelectElement).selectedOptions[0].textContent).toBe('Fremd (geändert)');
     act(() => emitPluginSettings('syntisampler', synth(800, [])));
     expect(cutoff()).not.toBe(shown);
@@ -170,7 +170,7 @@ describe('drumsampler play options live', () => {
     m.write.mockClear(); m.engine.setSwing.mockClear();
     act(() => emitPluginSettings('drumsampler', drum(0.5, 'B', 32)));
     expect(m.engine.setSwing).toHaveBeenLastCalledWith(0.5);
-    expect(screen.getByLabelText('Step 32 an')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 32', pressed: false })).toBeTruthy();
     expect(screen.getByText('FLAM').closest('button')?.getAttribute('aria-pressed')).toBe('true');
     expect(m.write).not.toHaveBeenCalled();
   });

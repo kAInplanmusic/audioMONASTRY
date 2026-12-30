@@ -129,7 +129,7 @@ export const McpTerminal = React.memo(function McpTerminal() {
             return (
               <React.Fragment key={i}>
                 {i % 16 === 0 && <span className="am-c-trk am-on" style={{ ['--c' as string]: selColor }}>PAD {selPad + 1}{seqCount === 32 ? (i === 0 ? ' ·1' : ' ·2') : ''}</span>}
-                <button type="button" aria-label={`Step ${i + 1} ${on ? 'aus' : 'an'}`} aria-pressed={on} onClick={() => toggleStep(i)} disabled={lockedByOther}
+                <button type="button" aria-label={`Step ${i + 1}`} aria-pressed={on} onClick={() => toggleStep(i)} disabled={lockedByOther}
                   className={`am-stp ${on ? 'am-v2' : ''} ${i % 4 === 0 ? 'am-q' : ''} ${step === i ? 'am-ph' : ''}`}
                   style={{ ['--c' as string]: selColor }}>
                   {i + 1}
