@@ -150,7 +150,7 @@ test('Sampler: Slices liegen auf Pads und spielen ihren Teil; LOOP hält, Muster
   // Muster: Pad 4 auf Schritt 1 und 9; Main starten.
   await ui.getByRole('button', { name: /^Pad 4:/ }).click();
   await silent(page, 'Vorhören ist ausgeklungen');
-  for (const step of [1, 9]) await ui.getByRole('button', { name: `Pad 4 Step ${step} an`, exact: true }).click();
+  for (const step of [1, 9]) await ui.getByRole('button', { name: `Pad 4 Step ${step}`, exact: true, pressed: false }).click();
   await page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: { play: () => Promise<void> } } }).__audioMonastry.audioEngine.play());
   await expect.poll(async () => { const t = await heard(page); return t.rms > 3e-3 ? Math.round(t.hz / 100) * 100 : 0; }, { timeout: 15_000 }).toBe(900);
   await expect(ui.locator('[data-live-value="step"]')).toContainText('STEP');

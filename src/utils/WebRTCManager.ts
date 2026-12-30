@@ -58,6 +58,9 @@ export const SESSION_FEEDBACK = {
 } as const;
 type SessionFeedbackEvent = keyof typeof SESSION_FEEDBACK;
 
+/** `stopped`: getrennt, und socket.io verbindet nicht von selbst neu. `denied`: kein gültiger Zugang. */
+export type ConnectionState = 'online' | 'reconnecting' | 'stopped' | 'denied';
+
 class WebRTCManager {
   private socket: Socket | null = null;
   private peerConnections: Map<string, RTCPeerConnection> = new Map();
@@ -161,6 +164,9 @@ class WebRTCManager {
   private remoteModes = new Map<string, SessionMode>();
   private connectionErrorListeners = new Set<(message: string) => void>();
   private lastConnectionError = '';
+  /** Ohne Signalisierung (kein Socket) gibt es nichts zu melden. */
+  private connectionState: ConnectionState = 'online';
+  private connectionStateListeners = new Set<(state: ConnectionState) => void>();
   private readonly sessionFeedbackListeners = new Set<(message: string, event: SessionFeedbackEvent) => void>();
 
   public onSessionFeedback(listener: (message: string, event: SessionFeedbackEvent) => void): () => void {
@@ -171,6 +177,21 @@ class WebRTCManager {
     this.connectionErrorListeners.add(cb);
     if (this.lastConnectionError) cb(this.lastConnectionError);
     return () => { this.connectionErrorListeners.delete(cb); };
+  }
+  /** Verbindungsstand des Studio-Sockets; neue Zuhörer bekommen den aktuellen Stand sofort. */
+  public onConnectionState(cb: (state: ConnectionState) => void): () => void {
+    this.connectionStateListeners.add(cb);
+    cb(this.connectionState);
+    return () => { this.connectionStateListeners.delete(cb); };
+  }
+  private setConnectionState(state: ConnectionState): void {
+    this.connectionState = state;
+    this.connectionStateListeners.forEach((cb) => cb(state));
+  }
+  /** Sofort neu verbinden, statt auf den nächsten Versuch von socket.io zu warten. */
+  public reconnectNow(): void {
+    if (!this.socket || this.socket.connected) return;
+    this.socket.disconnect().connect();
   }
   private reportConnectionError(message: string): void {
     this.lastConnectionError = message;
@@ -566,10 +587,12 @@ class WebRTCManager {
 
   private setupSignaling() {
     if (!this.socket) return;
+    this.connectionState = 'reconnecting';
 
     // Ein Raum pro Sitzung: Nach dem Connect automatisch der festen
     // Studio-Session beitreten (kein Raum-Erstellen im UI).
     this.socket.on('connect', () => {
+      this.setConnectionState('online');
       this.socket?.emit('join-session', { userId: this.sessionUserId, mode: this.sessionMode() });
       // Session-Ausgänge: Meldung NACH dem Join, sonst verwirft der Server sie.
       if (this.endpointReport) this.socket?.emit('endpoint-report', this.endpointReport);
@@ -840,10 +863,13 @@ class WebRTCManager {
     this.socket.on('connect_error', (error) => {
       console.warn('Signaling connection failed:', error.message);
       this.reportConnectionError('Verbindung zum Studio fehlgeschlagen.');
+      // Lehnt der Server ab, versucht socket.io es nicht noch einmal (`active` = false).
+      this.setConnectionState(error.message === 'unauthorized' ? 'denied' : this.retryState());
     });
 
     if (typeof window !== 'undefined') window.addEventListener?.('pagehide', () => { this.socket?.emit('leaving'); });
     this.socket.on('disconnect', () => {
+      this.setConnectionState(this.retryState());
       this.pluginSettingsListeners.forEach((l) => l(null, 'offline'));
       this.setDelegations([]);
       this.delegationExecution.clear();
@@ -855,6 +881,10 @@ class WebRTCManager {
       this.resetPluginRevisions();
       this.emitSessionUpdate();
     });
+  }
+
+  private retryState(): ConnectionState {
+    return this.socket?.active === false ? 'stopped' : 'reconnecting';
   }
 
   private createPeerConnection(targetId: string): RTCPeerConnection {
