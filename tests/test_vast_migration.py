@@ -306,14 +306,14 @@ class MigrationTests(unittest.TestCase):
     def test_budget_excludes_hetzner_and_supabase_but_includes_disk_and_reserve(self):
         policy = json.loads(vast.POLICY.read_text())
         self.assertEqual(0, policy['otherServicesEurPerHourReserve'])
-        self.assertEqual(8, policy['maxTotalEurPerHour'])
+        self.assertEqual(10, policy['maxTotalEurPerHour'])
         plan = {'budget': {'usdToEur': .92, 'taxMultiplier': 1.19,
                           'unbilledEurPerHourReserve': .4},
                 'fastExecutorAndSongAssignment': {'roles': {str(i): {} for i in range(8)},
                                                   'usdPerHourIncludingDisk': 6}}
         self.assertAlmostEqual(6.9688, vast.cost_check(plan, policy)[1])
         with self.assertRaises(RuntimeError):
-            vast.cost_check(plan, policy, foreign_usd=1)
+            vast.cost_check(plan, policy, foreign_usd=2.8)
         broken = copy.deepcopy(plan)
         broken['fastExecutorAndSongAssignment']['usdPerHourIncludingDisk'] = float('nan')
         with self.assertRaises(RuntimeError):

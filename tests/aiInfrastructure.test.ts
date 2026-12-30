@@ -80,7 +80,7 @@ describe('AI-Infrastruktur (Rollen + Budgets)', () => {
     // Hetzner ist nach der Vast-Freigabe ausdrücklich vom GPU-Limit ausgenommen.
     expect(() => assertFleetHourlyBudget([...GPU_ROLE_IDS], 6)).not.toThrow();
     expect(() => assertFleetHourlyBudget([...GPU_ROLE_IDS], 20)).not.toThrow();
-    expect(AI_MAX_FLEET_EUR_PER_HOUR).toBe(8);
+    expect(AI_MAX_FLEET_EUR_PER_HOUR).toBe(10);
   });
 
   it('FLEET-P1-015 (e): genau eine Preis-Tabelle - der Guard liegt nie darunter', () => {
@@ -113,7 +113,7 @@ describe('Budget-Guards wirksam machen (INFRA-FEAT-003)', () => {
   });
 
   it('setzt die Grenzen zur Laufzeit und lässt die Guards reagieren', () => {
-    expect(getBudgetLimits().maxEurPerHour).toBe(8);
+    expect(getBudgetLimits().maxEurPerHour).toBe(10);
     expect(() => assertFleetHourlyBudget([...GPU_ROLE_IDS])).not.toThrow();
 
     setBudgetLimits({ maxEurPerHour: 2 });

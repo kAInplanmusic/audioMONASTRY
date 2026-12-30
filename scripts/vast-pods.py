@@ -159,7 +159,7 @@ def cost_check(plan, policy, foreign_usd=0):
     total = (float(choice['usdPerHourIncludingDisk']) + foreign_usd) * budget['usdToEur'] * budget['taxMultiplier']
     total += budget['unbilledEurPerHourReserve'] + policy['otherServicesEurPerHourReserve']
     if not math.isfinite(total) or total >= policy['maxTotalEurPerHour']:
-        raise RuntimeError('Total hourly estimate is not below authorized 8 EUR/h')
+        raise RuntimeError('Total hourly estimate is not below the authorized limit')
     return choice, total
 
 
@@ -404,8 +404,8 @@ HEDGE_CEILING_HARD_MAX_EUR_PER_HOUR = 12.0     # Betreiber 2026-11-18: erst bis 
 
 
 def hedge_ceiling_eur(policy):
-    """Obergrenze der ersten Stunde fuer Primaer + Zweit-Hosts: Standard `maxTotalEurPerHour` (8); `VAST_HEDGE_CEILING_EUR_PER_HOUR`
-    darf sie bis hoechstens 9 anheben. Die Wachter der Primaer-Mieten bleiben unveraendert bei 8."""
+    """Obergrenze der ersten Stunde fuer Primaer + Zweit-Hosts: Standard `maxTotalEurPerHour`; `VAST_HEDGE_CEILING_EUR_PER_HOUR`
+    darf sie bis `HEDGE_CEILING_HARD_MAX_EUR_PER_HOUR` anheben. Die Waechter der Primaer-Mieten bleiben bei `maxTotalEurPerHour`."""
     default = float(policy['maxTotalEurPerHour'])
     raw = os.environ.get('VAST_HEDGE_CEILING_EUR_PER_HOUR', '').strip()
     if not raw:
@@ -639,8 +639,8 @@ def write_runtime_env(state, state_dir, token, eur_by_role):
     Ohne VAST_API_KEY: die Datei wird in die App-.env uebernommen, und die App haelt nie einen Vast-Schluessel."""
     ca = state_dir / 'ca.pem'
     private_write(ca, ''.join(Path(v['cert']).read_text() for v in state['instances'].values()))
-    output = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=8',
-        'AI_MAX_FLEET_EUR_PER_HOUR=8', 'NODE_EXTRA_CA_CERTS=' + str(ca), 'AI_POD_TOKEN=' + token]
+    output = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=10',
+        'AI_MAX_FLEET_EUR_PER_HOUR=10', 'NODE_EXTRA_CA_CERTS=' + str(ca), 'AI_POD_TOKEN=' + token]
     for role, item in state['instances'].items():
         name = role.upper().replace('-', '_')
         output += ['VAST_POD_URL_' + name + '=' + item['url'],
@@ -1003,7 +1003,7 @@ def snapshot_resume(args, policy, state_dir, state_path):
     budget = shared.load_fleet()['budget']
     total = sum(eur_by_role.values()) + budget['unbilledEurPerHourReserve'] + policy['otherServicesEurPerHourReserve']
     if not math.isfinite(total) or total >= policy['maxTotalEurPerHour']:
-        raise RuntimeError('Total hourly estimate is not below authorized 8 EUR/h')
+        raise RuntimeError('Total hourly estimate is not below the authorized limit')
     print(json.dumps({'provider': 'vast', 'resume': True, 'estimatedTotalEurPerHour': round(total, 4),
                       'hourlyCeiling': policy['maxTotalEurPerHour']}), flush=True)
     models = shared.load_models()

@@ -36,7 +36,7 @@ def choose_winners(state, result):
 
 
 def runtime_lines(winners, ports, token, eur_by_role=None):
-    lines = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=8', 'AI_MAX_FLEET_EUR_PER_HOUR=8',
+    lines = ['AI_GPU_PROVIDER=vast', 'AI_FLEET_MODE=pods', 'AI_MAX_AI_EUR_PER_HOUR=10', 'AI_MAX_FLEET_EUR_PER_HOUR=10',
              'NODE_EXTRA_CA_CERTS=/etc/audiomonastry-vast/ca.pem', 'AI_POD_TOKEN=' + token]
     for role, (_, item) in sorted(winners.items()):
         name = role.upper().replace('-', '_')

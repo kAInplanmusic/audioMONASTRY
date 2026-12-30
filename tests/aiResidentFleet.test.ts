@@ -23,7 +23,7 @@ describe('Canonical eight-role resident fleet', () => {
       expect(residentVramGb(p)).toBeLessThanOrEqual(gpu.vramGb-pod.vramSafetyMarginGb);
     }
   });
-  it('uses the eight-euro whole-fleet cap', () => {
+  it('uses the whole-fleet cap from the layout', () => {
     expect(AI_MAX_AI_EUR_PER_HOUR).toBe(fleet.budget.maxEurPerHour);
     expect(fleet.pods.length + Number(fleet.visPod.enabled)).toBe(8);
     expect(manifest.models.length).toBe(21);

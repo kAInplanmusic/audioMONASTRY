@@ -39,7 +39,7 @@ def render():
     coverage = ('Alle GPU-Bezeichnungen wurden erfolgreich gegen die Angebots-API geprüft; Preise und Verfügbarkeit bleiben Momentaufnahmen.' if data.get('allGpuTypesQuoted') else 'Die tägliche Suchzeilenquote wurde erreicht; vollständige aktuelle Preisabdeckung aller 107 Bezeichnungen ist noch nicht bestätigt. Die Fortsetzung ist für 01:10 Uhr deutscher Zeit eingerichtet, ohne Vermietung oder Produktionsänderung.')
     lines = ['# Vast: theoretische GPU-Alternativen unter 1 EUR/h', '',
         'Stand: 12. November 2026, Europe/Berlin. Diese Liste erweitert die Alternativen für die acht bestehenden Rollen. Sie ändert keine aktive GPU-Priorität, kein Modell, keine Gewichte und keine Image-Digests.', '',
-        '**Die Betriebsgrenze beträgt 8 EUR/h für die gesamte aktive Flotte ohne Hetzner und Supabase. Einzelne Instanzen dürfen mehr als 1 EUR/h kosten.** Die 1-EUR-Schwelle ist nur der Filter dieses ergänzenden Katalogs.', '',
+        '**Die Betriebsgrenze beträgt 10 EUR/h für die gesamte aktive Flotte ohne Hetzner und Supabase. Einzelne Instanzen dürfen mehr als 1 EUR/h kosten.** Die 1-EUR-Schwelle ist nur der Filter dieses ergänzenden Katalogs.', '',
         f"Die native Vast-Typenliste enthält {data.get('gpuCatalogTypeCount', 107)} GPU-Bezeichnungen. Dokumentiert sind {len(data['variants'])} Speicher-/Kartenvarianten mit Unter-1-EUR-Preisbeleg über {len(priced)} Bezeichnungen. {coverage}", '',
         '## Preis- und Prüfstatus', '',
         '- Umrechnung wie im Flottenbudget: 0,92 EUR/USD und 19 Prozent Steuerannahme. Die Quote ist keine Reservierung.',
@@ -74,7 +74,7 @@ def render():
         '## Besonders wichtig für die Auswahl', '',
         '- CMP 170HX mit 40/64 GB: theoretisch für speicherpassende Audio-/Generierungsrollen interessant; unverändertes FP8-Brain und komplette Vis-Grafikrolle sind damit nicht freigegeben. 64 GB reichen außerdem nicht für das aktuelle 69-GiB-Studio-Budget.',
         '- Modifizierte RTX 4090 mit 48 GB: als eigene gemeldete Variante dokumentieren; Stabilität und das konkrete Modell müssen separat bestätigt werden.',
-        '- Für Studio dürfen 80-/96-GB-Karten über 1 EUR/h verwendet werden, solange die gesamte Acht-Rollen-Zuordnung unter 8 EUR/h bleibt.',
+        '- Für Studio dürfen 80-/96-GB-Karten über 1 EUR/h verwendet werden, solange die gesamte Acht-Rollen-Zuordnung unter 10 EUR/h bleibt.',
         '- Speicher verschiedener GPUs wird in der aktuellen Konfiguration nicht einfach addiert. Zwei 24-GB-Karten ersetzen keine einzelne erforderliche 48-/80-/96-GB-Zuweisung.', '',
         'Maschinenlesbare Zuordnung: `deploy/vast/gpu-alternatives-under-1eur.json`, insbesondere `byRole`. Neu erzeugen: `python scripts/vast-gpu-report.py`.',
         'Nach Quotenreset vollständige Preise aktualisieren: `python scripts/vast-gpu-alternatives.py --refresh --output deploy/vast/gpu-alternatives-under-1eur.json`. Der Scanner ist ausschließlich lesend und berücksichtigt das Providerlimit.', '']

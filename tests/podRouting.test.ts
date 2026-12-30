@@ -42,7 +42,7 @@ describe('SSOT Pod-Routing', () => {
       }
     }
   });
-  it('accounts for the mixed GPUs and caps a higher environment override at the authorized eight-euro test ceiling', () => {
+  it('accounts for the mixed GPUs and caps a higher environment override at the authorized fleet ceiling', () => {
     process.env.AI_GPU_PROVIDER = 'vast';
     expect(podFleetEurPerHour(POD_ROLE_IDS)).toBe(Number.POSITIVE_INFINITY);
     for (const role of POD_ROLE_IDS) process.env[`VAST_POD_EUR_PER_HOUR_${role.toUpperCase().replace(/-/g, '_')}`] = '.5';
@@ -50,7 +50,7 @@ describe('SSOT Pod-Routing', () => {
     const previous = process.env.AI_MAX_AI_EUR_PER_HOUR;
     try {
       process.env.AI_MAX_AI_EUR_PER_HOUR = '16';
-      expect(podFleetMaxEurPerHour()).toBe(8);
+      expect(podFleetMaxEurPerHour()).toBe(10);
       process.env.AI_MAX_AI_EUR_PER_HOUR = '5';
       expect(podFleetMaxEurPerHour()).toBe(5);
     } finally {

@@ -17,7 +17,7 @@ class LifecyclePreflightTests(unittest.TestCase):
         report = lifecycle.audit(ROOT)
         self.assertEqual(report["status"], "pass", report["problems"])
         self.assertEqual(set(report["roles"]), lifecycle.ROLES)
-        self.assertEqual(report["gpuHourlyCapEUR"], 8)
+        self.assertEqual(report["gpuHourlyCapEUR"], 10)
         self.assertEqual(report["idleDeleteMinutes"], 30)
         self.assertEqual(report["gpuAction"], "dry-run-only")
         self.assertEqual(report["productionModelIds"], 21)

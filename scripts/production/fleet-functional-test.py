@@ -803,6 +803,53 @@ def first_ready(run, vast, role, candidates, live, row):
     raise CheckFailed('nicht rechtzeitig bereit: ' + ', '.join('%s=%s' % (c['name'], c['state']) for c in alive))
 
 
+def measure_resume(run, vast, item, live, row, role):
+    """Pause und Aufwachen eines fertig geprueften Pods (TODO 4.1): Sekunden bis Container laeuft und bis `/ready`.
+    Reiner Messwert, kein Pruefpunkt: scheitert das Aufwachen, steht der Grund im Bericht."""
+    ident = str(item['id'])
+
+    def wait(done, limit):
+        begin = time.time()
+        while time.time() - begin < limit and run.remaining() > 60:
+            found = done(live.get(ident) or {})
+            if found:
+                return found
+            time.sleep(1)
+        return None
+
+    if run.remaining() < 240:
+        row['resume'] = {'skipped': 'Mietzeit zu knapp'}
+        return
+    result = row['resume'] = {}
+    try:
+        begin = time.time()
+        vast.set_instance_state(ident, 'stopped')
+        need(wait(vast.is_stopped, 90), 'Pause nicht bestaetigt')
+        result['pausedAfterSeconds'] = round(time.time() - begin, 1)
+        time.sleep(5)
+        begin = time.time()
+        vast.set_instance_state(ident, 'running')
+
+        def port(inst):
+            ports = (inst.get('ports') or {}).get('8000/tcp') or []
+            return int(ports[0]['HostPort']) if inst.get('actual_status') == 'running' and ports else None
+        found = wait(port, 420)
+        need(found, 'GPU nicht zurueckbekommen: ' + str((live.get(ident) or {}).get('status_msg') or 'kein Start')[:160])
+        result['containerSeconds'] = round(time.time() - begin, 1)
+        pod = Pod(run, role, 'https://%s:%d' % (item['host'], found), item['cert'])
+
+        def ready(_inst):
+            try:
+                return pod.request('/ready', timeout=5)[0] == 200
+            except OSError:
+                return False
+        need(wait(ready, 420), 'nach dem Aufwachen nicht bereit')
+        result['readySeconds'] = round(time.time() - begin, 1)
+    except Exception as exc:      # noqa: BLE001 - Messung darf den Funktionstest nicht kippen
+        result['error'] = redact(type(exc).__name__ + ': ' + str(exc), run.secrets)[:300]
+    run.log(role=role, resume=result)
+
+
 def role_worker(run, vast, role, candidates, live, models, expected):
     row = run.roles[role]
     item = candidates[0][1]
@@ -811,6 +858,8 @@ def role_worker(run, vast, role, candidates, live, models, expected):
         row['readiness'] = outcome
         row['readyMinute'] = run.minute()
         test_role(run, role, pod, models, expected)
+        if os.environ.get('MEASURE_RESUME') == 'true' and role != 'vis':      # vis bleibt immer an
+            measure_resume(run, vast, item, live, row, role)
     except Exception as exc:      # noqa: BLE001
         row['error'] = redact(type(exc).__name__ + ': ' + str(exc), run.secrets)[:700]
         run.log(role=role, error=row['error'])

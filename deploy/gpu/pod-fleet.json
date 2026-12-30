@@ -4,11 +4,11 @@
   "imageEnv": "VAST_POD_IMAGE",
   "port": 8000,
   "cloudType": "COMMUNITY",
-  "$comment": "Authoritative eight-role model and base-image inventory. Active GPU provider: deploy/gpu-provider.json. Hard total cap 8 EUR/h.",
+  "$comment": "Authoritative eight-role model and base-image inventory. Active GPU provider: deploy/gpu-provider.json. Hard total cap 10 EUR/h.",
   "$commentImage": "pods[].image/visPod.image = Build-Basis fuer vast-fleet-images.yml (BASE_IMAGE), NICHT das Startimage. Gestartet wird ausschliesslich der attestierte Digest aus deploy/vast/images.json.",
   "$commentModels": "pods[].models + visPod.models sind die EINZIGEN residenten Auswahl-IDs. Verifizierte Revisionen/Handler im model_manifest.json. gpuPriority ist Hardware-Prioritaet, kein Model-Fallback.",
   "budget": {
-    "maxEurPerHour": 8,
+    "maxEurPerHour": 10,
     "targetEurPerHour": 7.5,
     "usdToEur": 0.92,
     "taxMultiplier": 1.19,
@@ -39,7 +39,7 @@
       "NVIDIA RTX PRO 6000 Blackwell Server Edition MIG 2g.48gb",
       "NVIDIA RTX PRO 6000 Blackwell Workstation Edition"
     ],
-    "rule": "HARD: total fleet below 8 EUR/h; GPU <= 2 EUR/h including tax assumption; Vast target provider, preserve model identity.",
+    "rule": "HARD: total fleet below 10 EUR/h; GPU <= 2 EUR/h including tax assumption; Vast target provider, preserve model identity.",
     "targetMinEurPerHour": 5,
     "maxGpuGrossEurPerHour": 2,
     "preferredGpuGrossEurPerHour": 1.5,

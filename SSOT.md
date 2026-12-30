@@ -102,7 +102,7 @@ Diese Dateien sind die Wahrheit; Dokumente verweisen nur auf sie.
 - **Visuals-Regie (2026-12-29):** läuft regelbasiert in der Vorschau des Mixer-Halters (`src/core/visual/visDirection.ts`); ein Look für Vorschau, `/visual-out` und vis-Pod. Handeingriffe gelten 60 s. Das Sprachmodell hilft nur auf ohnehin laufenden Rollen über `/api/visual/director`, höchstens 60 Fragen je Stunde, und weckt nichts. Der vis-Pod bekommt beim Start neun Clips der eigenen Bank (Server wählt, kurzlebige Lese-URLs); Stil, Effekte, Standzeit und Schnitte wirken dort, die Szenenwahl nach Energie und Stimmung nicht. `am.visuals.direction` setzt nur der Mixer-Halter. Details: `docs/VIS_AGENT.md`.
 - **Verbindung zwischen Geräten (2026-12-29):** ein Aufbau, der nach 10 s weder gelingt noch scheitert, gilt als Ausfall und wird erneuert (`connectionRecovery.ts`); gehen alle ICE-Kandidaten verloren, meldet der Browser selbst nie einen Ausfall. Ein doppelt gemeldeter Ausfall zählt als ein Versuch, nur eine Seite baut auf.
 - KI ist per Einstellung abschaltbar; dann laufen nur die Hetzner-Server und kein GPU-Aufruf.
-- Kostenrahmen: GPU-Flotte ≤ 8 €/h (≤ 2 €/h je GPU, Betriebsziel 5–7,5 €/h), Gesamt inkl. Hetzner ≤ 10 €/h, Storage/Snapshots ≤ 5 €/Monat, max. 5 Hetzner-Server, 50 € je Testsession (R5). Löschen statt Stoppen ist Standard.
+- Kostenrahmen: GPU-Flotte ≤ 10 €/h (Betreiber 2026-12-30, vorher 8; ≤ 2 €/h je GPU, Betriebsziel 5–7,5 €/h) zuzüglich Hetzner (rund 0,22 €/h), Storage/Snapshots ≤ 5 €/Monat, max. 5 Hetzner-Server, 50 € je Testsession (R5). Löschen statt Stoppen ist Standard.
 - Locks und Delegation: B2B-Lock je Plugin, mixerMONK immer an mit genau einem Halter; R5-Delegation nur mit einem Koordinator. Redis-Freigabe und -Übergabe laufen atomar (Lua); Delegation und DJ-Übernahme sind bei geteiltem Lock-Backend fail-closed gesperrt.
 - Quellen und Grenzen (Abgleich mit DJ-, DAW- und EQ-Software, 2026-11-16, bestätigt 2026-12-02): Keine Streaming-Kataloge (Spotify, Apple Music, TIDAL) als Quelle für Stems, Bounce oder Aufnahme (DRM, Nutzungsbedingungen). Kein Hosting fremder VST3/AU-Plugins und keine systemweiten Eingriffe oder exklusiven Treiber; die App läuft im Browser. Datensätze Dritter (z. B. AutoEQ, OPRA) erst nach Eintrag in `docs/LICENSE_EXTERNAL_RESOURCES.md`.
 - Filter und Latenz: Standard sind latenzfreie IIR-Filter (Minimum Phase). Filter mit eigener Latenz (Linear Phase, lange FIR) nur mit gemeldeter und ausgeglichener Latenz (PDC), bevorzugt im Offline-Bounce (Live-Mandat, AGENTS.md 1.3).
@@ -148,7 +148,7 @@ Numerische Bestands-DoD bleibt bis zur authentifizierten Inventur blockiert.
 GPU-Provider: `vast` laut `deploy/gpu-provider.json`; Dispatcher:
 `scripts/gpu-pods.py`. Rollen-/Modellauswahl: `deploy/gpu/pod-fleet.json`
 und `services/audiomonastry-ai-runtime/model_manifest.json`.
-Die konfigurierte Grenze beträgt 8 EUR/h, ohne Hetzner und Supabase;
+Die konfigurierte Grenze beträgt 10 EUR/h, ohne Hetzner und Supabase;
 sie beweist weder tatsächliche Kosten noch laufende Instanzen.
 Start-/Readiness-Bedingungen: [AI_FLEET_STARTPLAN.md](AI_FLEET_STARTPLAN.md).
 
@@ -268,7 +268,7 @@ wurde im Rahmen dieses Abgleichs ausgeführt.
 
 ### Konfigurationsquellen
 
-- `deploy/gpu-provider.json`: Provider `vast`, globale Regionssuche, 8 EUR/h
+- `deploy/gpu-provider.json`: Provider `vast`, globale Regionssuche, 10 EUR/h
   Gesamtgrenze ohne Hetzner/Supabase, höchstens 28 Minuten Testlauf,
   Runtime-Übernahme erst nach Readiness.
 - `deploy/gpu/pod-fleet.json`: Rollen und Modellzuordnung.
@@ -508,7 +508,7 @@ A40 und L40 (Betreiber); **erste Wahl ist die RTX 4090** (Betreiber 2026-11-17),
 **Budget (alle 8, Repo-Formel USD x 0,92 x 1,19 + 0,4 EUR Reserve + 0,39 EUR Disk-Median):**
 - erste Wahlen: 5,99 USD/h = **7,35 EUR/h**
 - Sparprofil (ears und music auf RTX A6000): 5,17 USD/h = **6,45 EUR/h**
-- jede Rolle auf ihrer teuersten Ausweichkarte: 10,67 EUR/h; das verhindert der Planer, er bricht bei Plänen über 8 EUR/h ab.
+- jede Rolle auf ihrer teuersten Ausweichkarte: 10,67 EUR/h; das verhindert der Planer, er bricht bei Plänen über 10 EUR/h ab.
 
 
 #### MOSS-Audio: Stand 2026-11-17 (nur Befund, nichts geändert)

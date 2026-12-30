@@ -17,7 +17,7 @@ All candidates are uploaded, when authorized, into a distinct prefix: weights-ca
 5. Voice handles Qwen-TTS and MOSS sound effects, not STT. ACE-Step shared assets are logically managed by Music.
 6. Vis is two paths: real-time feature-bus-driven WebGL/WebGPU and offline neural image/video generation. Rendered frames must not block audio processing.
 7. Noncommercial use is intended; gated access, publisher licenses and downstream terms must still be checked.
-8. Keep the 8 EUR/h budget guardrail. Load expensive high-quality models sequentially where needed.
+8. Keep the 10 EUR/h budget guardrail. Load expensive high-quality models sequentially where needed.
 
 ## Model candidates with immutable references
 

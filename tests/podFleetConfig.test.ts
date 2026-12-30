@@ -17,7 +17,7 @@ describe('RunPod production SSOT 2026-11-10', () => {
   });
 
   it('enforces the hard fleet-wide budget with tax and reserve', () => {
-    expect(fleet.budget.maxEurPerHour).toBe(8);
+    expect(fleet.budget.maxEurPerHour).toBe(10);
     const totalUsd = pods.reduce((sum: number, p: any) => {
       const gpu = fleet.gpuPools[p.gpuPool].find((g: any) => g.id === p.gpuPoolId);
       expect(gpu, p.role).toBeDefined();

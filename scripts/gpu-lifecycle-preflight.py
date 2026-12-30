@@ -39,8 +39,8 @@ def audit(root: Path = ROOT) -> dict:
         problems.append("production model IDs missing in manifest: " + ", ".join(missing))
     if invalid:
         problems.append("unpinned manifest entries: " + ", ".join(invalid))
-    if policy.get("maxTotalEurPerHour", 99) > 8:
-        problems.append("GPU hourly cap exceeds 8 EUR")
+    if policy.get("maxTotalEurPerHour", 99) > 10:
+        problems.append("GPU hourly cap exceeds 10 EUR")
     if policy.get("promoteOnlyAfterReadiness") is not True:
         problems.append("readiness gating disabled")
     if (root / ".github/workflows/hf-endpoint.yml").exists():

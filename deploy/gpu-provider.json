@@ -1,7 +1,7 @@
 {
   "provider": "vast",
   "regionPolicy": "global",
-  "maxTotalEurPerHour": 8,
+  "maxTotalEurPerHour": 10,
   "otherServicesEurPerHourReserve": 0,
   "maxTestMinutes": 32,
   "coldStartTargetMinutes": 15,

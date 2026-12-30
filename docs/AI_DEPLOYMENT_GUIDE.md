@@ -31,6 +31,6 @@ Prüfe den App-Status unter `/api/ai/orchestrator/status`, den Runtime-Gesundhei
 
 ## Kosten und Secrets
 
-GPU-Hardcap: 8 €/h gemäß `deploy/gpu-provider.json`; Hetzner und Supabase separat. `HF_TOKEN` dient ausschließlich dem Zugang zu HF Hub-Modellgewichten. Cloudflare R2 verwendet `CFS3_*`/ `CFR2_*` Secrets, niemals eingecheckte Werte.
+GPU-Hardcap: 10 €/h gemäß `deploy/gpu-provider.json`; Hetzner und Supabase separat. `HF_TOKEN` dient ausschließlich dem Zugang zu HF Hub-Modellgewichten. Cloudflare R2 verwendet `CFS3_*`/ `CFR2_*` Secrets, niemals eingecheckte Werte.
 
 **Kein Hugging-Face-A100-Inference-Endpoint, keine automatische HF-Endpoint-Provisionierung.**

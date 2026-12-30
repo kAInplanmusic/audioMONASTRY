@@ -41,7 +41,7 @@ echo "== Vorpruefung (mietet nichts) =="
 python3 scripts/vast-pods.py preflight --plan vast-plan.json || exit 1
 
 echo
-echo "Jetzt wird die Flotte GEMIETET: geschaetzt 6,00 EUR/h (Obergrenze 8 EUR/h), Kaltstart bis ca. 1,02 EUR, Testfenster 28 Min,"
+echo "Jetzt wird die Flotte GEMIETET: geschaetzt 6,00 EUR/h (Obergrenze 10 EUR/h), Kaltstart bis ca. 1,02 EUR, Testfenster 28 Min,"
 echo "hoechstens ca. 3,82 EUR. Am Ende wird alles wieder entfernt."
 read -rp 'Zum Starten "ja" eingeben: ' answer
 [ "$answer" = "ja" ] || { echo "Abgebrochen, nichts gemietet."; exit 0; }

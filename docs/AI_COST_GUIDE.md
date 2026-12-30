@@ -31,4 +31,4 @@
   `SSOT.md` §1). Stand 2026-09-20: die frühere Angabe
   „max. 4–5 €/h" ist überholt.
 
-**Aktueller Budgetvertrag:** `deploy/gpu-provider.json` begrenzt die GPU-Flotte auf 8 €/h; Hetzner und Supabase sind davon ausdrücklich ausgenommen. Keine zusätzlichen GPU-Abos oder HF-Inference-Endpoints.
+**Aktueller Budgetvertrag:** `deploy/gpu-provider.json` begrenzt die GPU-Flotte auf 10 €/h; Hetzner und Supabase sind davon ausdrücklich ausgenommen. Keine zusätzlichen GPU-Abos oder HF-Inference-Endpoints.
