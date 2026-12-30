@@ -1156,6 +1156,11 @@ class WebRTCManager {
     });
   }
 
+  /** Einmal mehr Bedenkzeit; die neue Frist kommt als aktualisierte Anfrage vom Server. */
+  public extendTakeover(requestId: string): void {
+    this.socket?.emit('plugin-takeover-extend', { requestId });
+  }
+
   public returnTakeover(pluginId: string): Promise<any> {
     return new Promise((resolve, reject) => {
       if (!this.socket?.connected) { reject(new Error('Studio is not connected')); return; }
