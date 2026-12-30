@@ -25,7 +25,7 @@ for role in "${ROLES[@]}"; do
   cat "$c" >> "$SIM_DIR/ca.pem"
   extra=()
   [ "${FAIL_ROLE:-}" = "$role" ] && extra+=(--fail-task "${FAIL_TASK:-}")
-  python3 scripts/sim/fake_pod.py --role "$role" --port "$port" --host "$HOST" --cert "$c" --key "$k" --token "$TOKEN" \
+  python3 scripts/sim/fake_pod.py --role "$role" --port "$port" --host "$HOST" --cert "$c" --key "$k" --token="$TOKEN" \
     --log "$SIM_DIR/requests.jsonl" --ready-after "${READY_AFTER:-0}" --latency "${LATENCY:-0}" "${extra[@]}" >> "$SIM_DIR/fake-pods.log" 2>&1 &
   echo $! >> "$SIM_DIR/pids"
   echo "VAST_POD_URL_$name=https://$HOST:$port" >> "$SIM_DIR/sim-runtime.env"

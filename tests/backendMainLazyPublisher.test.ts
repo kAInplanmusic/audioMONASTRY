@@ -60,3 +60,22 @@ it('returns 0 for getClipCount when transport not yet open', () => {
   lazy.send(block(0));
   expect(lazy.getClipCount()).toBe(0);
 });
+it('sendet einen langen Startpuffer in kurzen Portionen, vollständig und in der richtigen Reihenfolge', async () => {
+  vi.useFakeTimers();
+  try {
+    let clock = 0, resolve!: (value: BackendMainPublisher) => void;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const sent: number[] = [], transport = mockPublisher();
+    transport.send = (item) => { clock += 1.5; sent.push(item.channels[0][0]); }; // Umrechnen eines Blocks: 1,5 ms
+    const lazy = createBackendMainLazyPublisher(() => new Promise(done => { resolve = done; }), vi.fn());
+    const values = Array.from({ length: 90 }, (_, i) => Math.fround((i + 1) / 128));
+    for (const value of values.slice(0, 80)) lazy.send(block(value));
+    resolve(transport); await Promise.resolve();
+    expect(sent.length, 'erste Portion bleibt kurz').toBe(3);
+    // Neue Blöcke überholen den Rest nicht.
+    for (const value of values.slice(80)) { const before = clock; lazy.send(block(value)); expect(clock - before).toBeLessThan(6); }
+    await vi.runAllTimersAsync();
+    expect(sent).toEqual(values);
+    lazy.close(); now.mockRestore();
+  } finally { vi.useRealTimers(); }
+});

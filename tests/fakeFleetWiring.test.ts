@@ -34,7 +34,9 @@ async function freeBasePort(): Promise<number> {
 
 beforeAll(async () => {
   // Nur PATH/HOME: weder echte Anbieter-Schlüssel noch eine lokale KI-Einstellung dürfen mitwirken.
-  const env = { PATH: process.env.PATH, HOME: process.env.HOME, BASE_PORT: String(await freeBasePort()) } as unknown as NodeJS.ProcessEnv;
+  const env = { PATH: process.env.PATH, HOME: process.env.HOME, BASE_PORT: String(await freeBasePort()),
+    // Zufällige Schlüssel beginnen in 1 von 64 Fällen mit „-“; damit müssen die Pods ebenfalls starten.
+    AI_POD_TOKEN: `-${'t'.repeat(47)}` } as unknown as NodeJS.ProcessEnv;
   // `bash -c`: die Pods laufen im Hintergrund weiter und dürfen die Ausgabe des Startskripts nicht offen halten.
   await run('bash', ['-c', 'bash scripts/sim/run_fake_fleet.sh "$0" >/dev/null 2>&1', dir], { cwd: ROOT, env });
   const fleet = Object.fromEntries(readFileSync(file('sim-runtime.env'), 'utf8').split('\n').filter(Boolean)

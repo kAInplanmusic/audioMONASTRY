@@ -11,7 +11,7 @@
  * (0–2 Controller, auch zweimal derselbe Skin). Der Stand liegt im Mixer-Stand
  * der Session; bedienen darf nur der Mixer-Halter.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
@@ -475,7 +475,8 @@ export function mapTempoNow(): { bpm: number; timeSig: unknown; segmentSeconds: 
 export function useDeckActionEvents(p: DeckControllerProps): void {
   const { handlers } = useDeckHandlers(p);
   const ref = useRef<(a: ShortcutAction) => void>(() => {});
-  useEffect(() => {
+  // Zusammen mit dem Bild, nicht danach: sonst rechnet die nächste Taste noch mit dem vorigen Deck-Stand.
+  useLayoutEffect(() => {
     ref.current = (a) => {
       // K3: verweigerte Aktion (nicht Halter) sichtbar melden statt still ignorieren.
       if (p.disabled && 'side' in a && a.side === p.side && !(a.kind === 'hotCue' && a.event === 'up') && a.kind !== 'jog') {

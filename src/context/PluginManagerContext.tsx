@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
+import React, { createContext, useContext, useMemo, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { LockStatus } from '../plugins/types';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { parseSessionSnapshot } from '../core/session/sessionStateBridge';
@@ -13,6 +13,14 @@ const DEFAULT_LOCK_TTL = 5 * 60 * 1000;
 const LOCK_SWEEP_INTERVAL = 30_000;
 /** Heartbeat für eigene Locks (deutlich unter der Server-TTL von 60 s). */
 const LOCK_HEARTBEAT_MS = 20_000;
+
+/** Sieht jede Sperre für die Oberfläche gleich aus (Halter, aktiv)? Zeitstempel und Lease zählen nicht. */
+function sameHolders(a: Record<string, LockStatus>, b: Record<string, LockStatus>): boolean {
+  for (const id of new Set([...Object.keys(a), ...Object.keys(b)])) {
+    if ((a[id]?.active ?? false) !== (b[id]?.active ?? false) || (a[id]?.lockedBy ?? null) !== (b[id]?.lockedBy ?? null)) return false;
+  }
+  return true;
+}
 
 interface PluginManagerContextType {
   pluginLocks: Record<string, LockStatus>;
@@ -37,7 +45,9 @@ export const PluginManagerProvider: React.FC<{ children: ReactNode }> = ({ child
 
   const commit = useCallback((next: Record<string, LockStatus>) => {
     locksRef.current = next;
-    setPluginLocks(next);
+    // Lebenszeichen der Halter verlängern nur die Lease (locksRef). Die ganze App dafür neu zu zeichnen,
+    // blockierte bei vier Nutzern alle paar Sekunden den Browser und bremste den Ton.
+    setPluginLocks((shown) => (sameHolders(shown, next) ? shown : next));
   }, []);
 
   // Beständige Plugins: nur der Halter schreibt den Plugin-Stand (zentraler Lock).
@@ -224,8 +234,9 @@ export const PluginManagerProvider: React.FC<{ children: ReactNode }> = ({ child
     return true;
   }, []);
 
+  const value = useMemo(() => ({ pluginLocks, requestLock, releaseLock, transferLock }), [pluginLocks, requestLock, releaseLock, transferLock]);
   return (
-    <PluginManagerContext.Provider value={{ pluginLocks, requestLock, releaseLock, transferLock }}>
+    <PluginManagerContext.Provider value={value}>
       {children}
     </PluginManagerContext.Provider>
   );

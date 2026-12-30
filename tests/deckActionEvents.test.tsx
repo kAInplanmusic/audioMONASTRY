@@ -5,6 +5,7 @@
  * Key Lock wird aus der Session im Player hergestellt.
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { useLayoutEffect } from 'react';
 import { renderHook, act, cleanup } from '@testing-library/react';
 
 const state = { playing: false, keyLock: false, duration: 60 };
@@ -54,6 +55,20 @@ describe('useDeckActionEvents (MIDI, Pad-Skin angezeigt)', () => {
     expect(engine.deckPlay).toHaveBeenCalledWith('L');
     expect(set).toHaveBeenCalledWith({ keyLock: true });
     expect(engine.deckSetKeyLock).toHaveBeenCalledWith('L', true);
+  });
+
+  it('eine Taste direkt nach dem Bildwechsel rechnet mit dem neuen Deck-Stand, nicht mit dem vorigen', () => {
+    const set = vi.fn();
+    const view = renderHook(({ loop, press }: { loop: { start: number; end: number; on: boolean }; press: boolean }) => {
+      useDeckActionEvents({
+        side: 'L', s: { ...freshSide('pads', 0), loop }, set, titles: [{ name: 'T', bpm: 120 }] as never,
+        info: {}, onLoad: () => {}, bpm: 120, setBpm: () => {}, playing: false, disabled: false,
+      });
+      // Frühester Zeitpunkt, zu dem das neue Bild steht.
+      useLayoutEffect(() => { if (press) applyMappedParameter('deck.L.loopToggle', 1); }, [press]);
+    }, { initialProps: { loop: { start: 4, end: 0, on: false }, press: false } });
+    view.rerender({ loop: { start: 4, end: 6, on: true }, press: true });
+    expect(set).toHaveBeenCalledWith({ loop: { start: 4, end: 6, on: false } });
   });
 
   it('Nicht-Halter: MIDI startet kein Deck und schreibt nichts', () => {
