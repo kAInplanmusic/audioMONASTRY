@@ -105,6 +105,20 @@
       "reason": "nvenc-open-session-unsupported-device",
       "sourceRun": 52388410428,
       "excludeUntil": "2027-01-28T00:00:00+00:00"
+    },
+    {
+      "machineId": 3624,
+      "role": "voice",
+      "reason": "weights-never-ready-15-minutes",
+      "sourceRun": 52816853944,
+      "excludeUntil": "2027-01-30T00:00:00+00:00"
+    },
+    {
+      "machineId": 149879,
+      "role": "voice",
+      "reason": "image-12-minutes-ready-after-19-minutes",
+      "sourceRun": 52816853944,
+      "excludeUntil": "2027-01-30T00:00:00+00:00"
     }
   ]
 }

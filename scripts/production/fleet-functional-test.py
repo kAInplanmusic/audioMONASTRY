@@ -803,6 +803,12 @@ def first_ready(run, vast, role, candidates, live, row):
     raise CheckFailed('nicht rechtzeitig bereit: ' + ', '.join('%s=%s' % (c['name'], c['state']) for c in alive))
 
 
+def unmeasured(fleet, role):
+    """Nur Abruf-Rollen ohne Messwert pausieren: jede Pause kostet Mietzeit und kann die Karte kosten."""
+    tiering = next((pod.get('tiering') or {} for pod in fleet['pods'] if pod['role'] == role), {})
+    return tiering.get('startMode') == 'on-demand' and tiering.get('measuredReadySeconds') is None
+
+
 def measure_resume(run, vast, item, live, row, role):
     """Pause und Aufwachen eines fertig geprueften Pods (TODO 4.1): Sekunden bis Container laeuft und bis `/ready`.
     Reiner Messwert, kein Pruefpunkt: scheitert das Aufwachen, steht der Grund im Bericht."""
@@ -858,7 +864,7 @@ def role_worker(run, vast, role, candidates, live, models, expected):
         row['readiness'] = outcome
         row['readyMinute'] = run.minute()
         test_role(run, role, pod, models, expected)
-        if os.environ.get('MEASURE_RESUME') == 'true' and role != 'vis':      # vis bleibt immer an
+        if os.environ.get('MEASURE_RESUME') == 'true' and unmeasured(vast.shared.load_fleet(), role):
             measure_resume(run, vast, item, live, row, role)
     except Exception as exc:      # noqa: BLE001
         row['error'] = redact(type(exc).__name__ + ': ' + str(exc), run.secrets)[:700]

@@ -61,6 +61,12 @@ class MeasureResume(unittest.TestCase):
         self.assertIn('GPU nicht zurueckbekommen', row['resume']['error'])
         self.assertTrue(row['passed'])
 
+    def test_only_on_demand_roles_without_value_are_paused(self):
+        fleet = {'pods': [{'role': 'voice', 'tiering': {'startMode': 'on-demand', 'measuredReadySeconds': None}},
+                          {'role': 'song', 'tiering': {'startMode': 'on-demand', 'measuredReadySeconds': 44}},
+                          {'role': 'brain', 'tiering': {'startMode': 'always-on', 'measuredReadySeconds': None}}]}
+        self.assertEqual(['voice'], [r for r in ('voice', 'song', 'brain', 'vis') if fft.unmeasured(fleet, r)])
+
     def test_short_rental_time_skips_the_pause(self):
         row, calls, _urls = self.measure(budget=200)
         self.assertEqual([], calls)

@@ -33,7 +33,7 @@ on:
         type: string
         default: ''
       measure_resume:
-        description: functional - jede Rolle nach ihren Pruefungen einmal pausieren und das Aufwachen messen
+        description: functional - Abruf-Rollen ohne Messwert nach ihren Pruefungen einmal pausieren und das Aufwachen messen
         type: boolean
         default: false
       cleanup_existing:

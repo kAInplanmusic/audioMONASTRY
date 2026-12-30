@@ -97,13 +97,13 @@ def load_tiering(path: Path = ROOT / 'deploy/gpu/pod-fleet.json') -> dict:
 
 
 def effective_start_mode(tiering: dict) -> str:
-    """Wie `effectiveStartMode` in fleetTiering.ts: Abruf nur bei gemessener Bereitzeit <= 60 s."""
+    """Wie `effectiveStartMode` in fleetTiering.ts: Abruf nur bei gemessener Bereitzeit bis zur Grenze der Rolle (Standard 60 s)."""
     if tiering.get('startMode') != 'on-demand':
         return 'always-on'
     ready = tiering.get('measuredReadySeconds')
     if not isinstance(ready, (int, float)) or isinstance(ready, bool) or ready != ready or ready < 0:
         return 'always-on'
-    return 'on-demand' if ready <= ON_DEMAND_MAX_READY_SECONDS else 'always-on'
+    return 'on-demand' if ready <= tiering.get('maxReadySeconds', ON_DEMAND_MAX_READY_SECONDS) else 'always-on'
 
 
 def hard_ready_timeout_s(policy_path: Path = ROOT / 'deploy/gpu-provider.json') -> float:

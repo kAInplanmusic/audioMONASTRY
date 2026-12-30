@@ -78,6 +78,7 @@ class CleanupDecisionTests(unittest.TestCase):
     def test_effective_mode_matches_fleet_tiering_rule(self):
         self.assertEqual(w.effective_start_mode(ON_DEMAND), 'on-demand')
         self.assertEqual(w.effective_start_mode({'startMode': 'on-demand', 'measuredReadySeconds': 60}), 'on-demand')
+        self.assertEqual(w.effective_start_mode({'startMode': 'on-demand', 'measuredReadySeconds': 116, 'maxReadySeconds': 120}), 'on-demand')
         for t in TIERING['music'], TIERING['ears'], TIERING['brain'], {'startMode': 'on-demand', 'measuredReadySeconds': -1}:
             self.assertEqual(w.effective_start_mode(t), 'always-on')
 
@@ -94,8 +95,11 @@ class CleanupDecisionTests(unittest.TestCase):
         self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet({}), now), [])  # Aktivität unbekannt
         self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, {}, now), [])          # Signal fehlt
         self.assertEqual(w.decide_role_stops(TIERING, ACTIVE, fleet(old), now, stopped={'voice': 1}), [])
-        # heutige Konfiguration: alle always-on -> nie Stopp
-        self.assertEqual(w.decide_role_stops(w.load_tiering(), ACTIVE, fleet(old), now), [])
+        # heutige Konfiguration (Betreiber 2026-12-30): nur freigegebene Rollen mit Messwert; voice noch ohne
+        real = w.load_tiering()
+        every = fleet(old)
+        every['podStartTriggers']['pods'] = [{'pod': r, 'state': 'ready', 'lastActivityAt': (now - 900) * 1000} for r in real]
+        self.assertEqual(w.decide_role_stops(real, ACTIVE, every, now), ['music', 'song', 'studio'])
 
     def test_resume_only_on_role_demand_while_app_active(self):
         st = {'idleStops': {'voice': 1}}

@@ -4,6 +4,14 @@
  * nur seine eigenen Modelle sperren.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// Geprüft wird die Unabhängigkeit bei AUSFALL, also mit dauerhaft laufenden Rollen. Abruf-Rollen (pausiert,
+// der nächste Auftrag weckt sie) bleiben absichtlich Kandidat: tests/podOnDemandWake.test.ts.
+vi.mock('../deploy/gpu/pod-fleet.json', async (original) => {
+  const fleet = structuredClone((await original<{ default: { pods: Array<{ tiering: { startMode: string } }> } }>()).default);
+  for (const pod of fleet.pods) pod.tiering.startMode = 'always-on';
+  return { default: fleet };
+});
 import { __resetAiGate, setAiOperatingMode } from '../src/core/ai/aiGate';
 import { LlmRouter } from '../src/core/ai/LlmRouter';
 import { __resetPodHealth, runPodHealthTick } from '../src/core/ai/orchestrator/podHealthMonitor';
