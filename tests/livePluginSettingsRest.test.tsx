@@ -14,7 +14,7 @@ const m = vi.hoisted(() => ({
     setSwing: vi.fn(), setDrumKit: vi.fn(), automateItSynthParam: vi.fn(),
     setWorkletParam: vi.fn(), setDynamicsParams: vi.fn(),
   },
-  instLoad: vi.fn(async () => {}),
+  sampleLoad: vi.fn(async (_url: string) => true), instLoad: vi.fn(async () => {}),
   samples: { samples: [], addSample: () => {}, pendingSample: null, setPendingSample: () => {}, takeoverRequest: null, clearTakeoverRequest: () => {} },
 }));
 
@@ -35,7 +35,7 @@ vi.mock('../src/hooks/useMidiClockOut', () => ({
 vi.mock('../src/components/Scratchpad', () => ({ Scratchpad: () => null, default: () => null }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
 vi.mock('../src/core/instrument/InstrumentBackend', () => ({
-  instrumentBackend: { load: m.instLoad, noteOn: () => {}, noteOff: () => {}, current: () => null, handleProgramChange: async () => {} },
+  instrumentBackend: { load: m.instLoad, loadSample: m.sampleLoad, noteOn: () => {}, noteOff: () => {}, current: () => null, handleProgramChange: async () => {} },
 }));
 vi.mock('../src/core/adapters', () => ({
   webMIDIAdapter: { onControl: () => {}, connect: async () => {}, disconnect: () => {} },
@@ -142,6 +142,22 @@ describe('instru live', () => {
     act(() => emitPluginSettings('instru', { instrumentId: inst.id, activeCategory: 'Alle', playView: 'pads' }));
     expect(m.instLoad).toHaveBeenLastCalledWith(inst.id);
     expect(m.instLoad).toHaveBeenCalledTimes(3);
+  });
+
+  it('ein eigenes Sample gehört zum Stand: der nächste Halter hört es, Undo bringt das Instrument zurück', async () => {
+    render(<InstrumentsTerminal />);
+    m.write.mockClear();
+    const base = { instrumentId: inst.id, activeCategory: 'Alle', playView: 'keys' };
+    act(() => emitPluginSettings('instru', base));
+    m.instLoad.mockClear();
+    await act(async () => emitPluginSettings('instru', { ...base, sampleUrl: '/x.wav', sampleName: 'Glas' }));
+    expect(m.sampleLoad).toHaveBeenCalledWith('/x.wav');
+    expect(m.instLoad).not.toHaveBeenCalled();
+    expect(screen.getByText('Glas liegt auf den Tasten')).toBeTruthy();
+    await act(async () => emitPluginSettings('instru', base));
+    expect(m.instLoad).toHaveBeenLastCalledWith(inst.id);
+    expect(screen.getByText('Sample hierher ziehen')).toBeTruthy();
+    expect(m.write).not.toHaveBeenCalled();
   });
 });
 

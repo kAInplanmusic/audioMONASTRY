@@ -701,7 +701,7 @@ Authorization: Bearer <RP_AGENT_KEY|RP_API_KEY|RUNPOD_API_KEY>
 | Erwartet | Verwendet | Default | Komponenten | Secret |
 |---|---|---|---|---|
 | `DEEPSEEK_API_KEY` | `DEEPSEEK_API_KEY` | – | src/core/ai/clientLlm.ts, LlmRouter | **ja** |
-| `AI_JOB_TIMEOUT_MS` | `AI_JOB_TIMEOUT_MS` | 120000 | aiOrchestrator.ts | nein |
+| `AI_JOB_TIMEOUT_MS` | `AI_JOB_TIMEOUT_MS` | 120000, je Modell mindestens die Frist aus `model_manifest.json` | aiOrchestrator.ts | nein |
 | `AI_SESSION_IDLE_TIMEOUT` | `AI_SESSION_IDLE_TIMEOUT` | – | SessionManager (Scale-to-Zero) | nein |
 | `AI_LOG_LEVEL` | `AI_LOG_LEVEL` | INFO | aiLogger.ts | nein |
 | `AI_COST_*` | `AI_COST_*_USD_PER_HOUR` u. a. | rollenabhängig | costTracker.ts | nein |

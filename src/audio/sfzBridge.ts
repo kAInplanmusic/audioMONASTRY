@@ -12,6 +12,7 @@
  */
 import { SfzVoiceBank } from '../core/instrument/sfzVoice';
 import { parseSfz } from '../core/instrument/sfzParser';
+import type { SfzRegion } from '../core/instrument/sfzRegion';
 import { SfzSampleCache, planChunkRanges } from '../core/sampler/sfzStreaming';
 import { copySfzSources, type V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { TrackType } from '../types';
@@ -29,6 +30,7 @@ const SFZ_STREAM_CACHE_BYTES = 64 * 1024 * 1024;
 export class SfzBridge {
   private bank: SfzVoiceBank | null = null;
   private v2Channel: TrackType = 'channel4';
+  private loaded: { regions: SfzRegion[]; sources: Record<string, Float32Array> } | null = null;
   private readonly cache = new SfzSampleCache<Float32Array>(SFZ_STREAM_CACHE_BYTES);
 
   constructor(private readonly deps: SfzBridgeDeps) {}
@@ -51,12 +53,18 @@ export class SfzBridge {
       this.v2Channel = channel;
       // Phase 3 Rest: SFZ-Bank auch im V2-Sink als Quelle ablegen – fertige
       // Regionen + kopierte Quellen per Transfer (die Bank hier behält die Originale).
-      const sink = this.deps.getSink();
-      if (sink.isConnected) sink.loadSfzRegions(channel, parsed.regions, copySfzSources(sources));
+      this.loaded = { regions: parsed.regions, sources };
+      this.resend();
       return parsed.errors;
     } catch {
       return ['SFZ konnte nicht geladen werden'];
     }
+  }
+
+  /** Frischer Prozessor (Verbinden, Neuaufbau): er kennt das Instrument noch nicht. */
+  resend(): void {
+    const sink = this.deps.getSink();
+    if (this.loaded && sink.isConnected) sink.loadSfzRegions(this.v2Channel, this.loaded.regions, copySfzSources(this.loaded.sources));
   }
 
   noteOn(note: number, velocity = 100): void {

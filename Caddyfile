@@ -30,9 +30,10 @@
 	# App + API + Signaling (gleicher Ursprung, COOP/COEP-Header bleiben erhalten)
 	# WebSockets (Socket.io) werden von Caddy automatisch über den gleichen Pfad getunnelt.
 	reverse_proxy audiomonastry:8080 {
-		# Längere Idle-Timeouts für Socket.io-/SSE-Verbindungen
+		# Länger als die längste KI-Frist (yue2-3b: 1200 s in model_manifest.json), sonst bricht
+		# Caddy einen langen Song ab. Socket.io und SSE senden selbst regelmäßig Lebenszeichen.
 		transport http {
-			read_timeout 5m
+			read_timeout 21m
 			write_timeout 30s
 		}
 	}

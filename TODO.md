@@ -49,7 +49,6 @@ Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix
 - [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
 - [ ] **[A] P2 Jogwheel auf langsamen Rechnern:** `tests/e2e/decks.spec.ts` „E4“ ist im Testrechner rot (Scratchen mit doppelter Drehzahl bringt 0,8–1,9 s statt über 3 s Vorsprung), schon vor dem Pult-Umbau. Klären, ob nur die Test-Maus ruckelt oder ob Drehung bei wenigen Bildern je Sekunde verloren geht.
 - [ ] **[A] P2 mixerMONK:** „Stumm“ je Quelle wirkt im Main, nicht im Monitor; die Fade-Befehle ändern nur den Stand.
-- [ ] **[A] P2 instruMONK:** ein hineingezogenes Sample gilt als geladen, wird aber nie gespielt.
 - [ ] **[A] P2 voiceMONK ohne KI:** Server-Ersatzweg verliert den Stil, die Browser-Stimme ignoriert die Stimmenwahl (`VoiceGenTerminal.tsx`).
 - [ ] **[A] P2 Befehle mit Erfolgsmeldung ohne volle Wirkung:** drumsampler `kit` (nur Engine, nicht Session), spatial `setup`/`mode` (nur lokale Engine), `eq.shift_gain`, während der 15-Band-EQ eqMONK umgeht, MIDI-Ziele `worklet.*` und `cc_*`.
 - [ ] **[A] P2 Sampler:** Sequenzer spielt nur das Muster des gewählten Pads; der erste Schlag eines Pads kann beim Dekodieren zu spät kommen.
@@ -196,7 +195,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 ## 7. Qualitätssicherung und Aufräumen
 
 - [ ] **[A] P2 Bildvergleich `visual.spec.ts`:** Vorlagen von 10/2026 passen weder zur Oberfläche noch zum Dateinamen (`-chromium-linux`); er läuft nirgends. Vorlagen auf dem CI-Runner neu erzeugen, wenn die Oberfläche steht, oder Test und Bilder entfernen.
-- [ ] **[A] P2 KI-Fristen:** `AI_JOB_TIMEOUT_MS` (120 s) ist kürzer als die Frist langer Modelle; lange Songs können über Orchestrate abbrechen.
 - [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor). Die Offline-Simulation kennt die Mastering-Befehle noch nicht.
 - [ ] **[B] KI-Güte messen (kostet Geld, nur mit Ja):** alle 19 Rollen sind nur statisch geprüft, Eval-Stand `UNCHECKED`; dazu Spitzenlast des studio-Pods (≤ 42 GB nicht belegt).
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.

@@ -14,6 +14,7 @@ import { JobManager } from './jobManager';
 import { AiJobRuntime, type AiRuntimeJobResult } from './aiJobRuntime';
 import { McpRuntime, createDefaultMcpRuntime } from './mcpRuntime';
 import type { MusicLibraryPort } from './musicContextTools';
+import { podTaskDeadlineMs } from './manifestLimits';
 import { ModelManager, type EndpointClient } from './modelManager';
 import { listModels, validateRegistry } from './modelRegistry';
 import { ProviderRouter } from './providerRouter';
@@ -62,17 +63,19 @@ export class AiOrchestrator {
   readonly mcp: McpRuntime;
   /** AI-P1-002: Warteschlange/Timeout/Cancellation, isoliert vom Aufrufer-Thread. */
   readonly runtime: AiJobRuntime;
-  private readonly jobTimeoutMs: number;
+  /** Frist je Auftrag; ohne ausdrückliche Vorgabe nie kürzer als die Frist des Modells im Manifest. */
+  private readonly jobTimeoutFor: (model: string) => number;
   /** LEGO-P1-001: Server-Bibliothek fuer die Musik-Kontext-Werkzeuge (vom Server injiziert). */
   private musicLibrary: MusicLibraryPort | null = null;
 
   constructor(options: AiOrchestratorOptions = {}) {
-    this.jobTimeoutMs = Number.isFinite(options.jobTimeoutMs)
-      ? Math.max(0, Math.floor(options.jobTimeoutMs as number))
-      : Number(process.env.AI_JOB_TIMEOUT_MS ?? 120_000);
+    const fixed = Number.isFinite(options.jobTimeoutMs) ? Math.max(0, Math.floor(options.jobTimeoutMs as number)) : null;
+    const base = fixed ?? Number(process.env.AI_JOB_TIMEOUT_MS ?? 120_000);
+    // 0 = keine Frist. Lange Songs (yue2-3b: 1200 s) brachen sonst nach 120 s ab, während der Pod weiterrechnete.
+    this.jobTimeoutFor = (model) => (fixed !== null || !(base > 0) ? base : podTaskDeadlineMs(model, base));
     this.runtime = new AiJobRuntime({
       maxConcurrent: options.jobRuntimeConcurrency ?? 4,
-      defaultTimeoutMs: this.jobTimeoutMs,
+      defaultTimeoutMs: base,
     });
     this.jobs = new JobManager({ maxConcurrency: options.jobMaxConcurrency });
     this.sessions = new SessionManager(undefined, {
@@ -142,7 +145,7 @@ export class AiOrchestrator {
     if (job.status !== 'QUEUED') {
       // Deduplizierter oder idempotent wiederholter Job – Ergebnis abwarten
       // (bei COMPLETED liefert `waitForJob` sofort das gespeicherte Resultat).
-      return this.waitForJob(job.jobId);
+      return this.waitForJob(job.jobId, this.jobTimeoutFor(job.model) || undefined);
     }
     this.sessions.jobStarted(job.model);
     const started = Date.now();
@@ -155,7 +158,7 @@ export class AiOrchestrator {
         this.jobs.markRunning(job.jobId);
         return this.providers.run(job.task, job.model, req.input, signal);
       },
-      { id: job.jobId, timeoutMs: this.jobTimeoutMs, label: `${job.task}:${job.model}` },
+      { id: job.jobId, timeoutMs: this.jobTimeoutFor(job.model), label: `${job.task}:${job.model}` },
     );
     const outcome = await handle.promise;
 

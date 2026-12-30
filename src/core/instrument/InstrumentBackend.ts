@@ -23,6 +23,9 @@ let engineRef: {
   instrumentExpression(expr: InstrumentExpression): void;
   recordInstrumentCc(controller: number, value: number): void;
   recordInstrumentPitchBend(value14: number): void;
+  loadInstrumentSample(url: string): Promise<boolean>;
+  sfzNoteOn(note: number, velocity: number): void;
+  sfzNoteOff(note: number): void;
 } | null = null;
 
 async function getEngine() {
@@ -53,6 +56,10 @@ export class InstrumentBackend implements IInstrumentBackend {
   readonly instrumentCount = INSTRUMENT_CATALOG.length;
 
   private loaded: InstrumentDefinition | undefined;
+  /** Eigenes Sample statt eines Katalog-Instruments; `ready` erst, wenn es im Audiokern liegt. */
+  private sample: { url: string; ready: boolean } | null = null;
+  /** Klingende Sample-Noten: gespielte Note → gestimmte MIDI-Note (überlebt den Instrumentwechsel). */
+  private readonly sampleNotes = new Map<NoteInput, number>();
   /**
    * Serialisiert Engine-Aufrufe (load/noteOn/noteOff). Ohne diese Kette konnte
    * ein `await getEngine()` eine Note NACH einem späteren Instrument-Wechsel
@@ -86,6 +93,7 @@ export class InstrumentBackend implements IInstrumentBackend {
     const def = getInstrument(id);
     if (!def) throw new Error(`Instrument nicht gefunden: ${id}`);
     this.loaded = def;
+    this.sample = null;
     this.preset = { ...this.preset, instrumentId: id };
     // Alle Arten (auch die additiven Patches 1..50) werden bei Note-On über
     // playSynthesisInstrument im V2-Worklet (itSynth) erzeugt. Alte Stimmen
@@ -93,12 +101,25 @@ export class InstrumentBackend implements IInstrumentBackend {
     await this.enqueue(async () => { await getEngine(); });
   }
 
+  /** Sample auf die Tasten legen; `false` = nicht ladbar oder inzwischen etwas anderes gewählt. */
+  async loadSample(url: string): Promise<boolean> {
+    const sample = { url, ready: false };
+    this.sample = sample;
+    // Nicht über `enqueue`: ein langer Ladevorgang hielte sonst Note-Offs des alten Klangs auf.
+    const ok = await (await getEngine()).loadInstrumentSample(url).catch(() => false);
+    if (this.sample !== sample) return false;
+    // Bis hierher und bei einem Fehler spielt das bisherige Instrument weiter.
+    if (ok) { sample.ready = true; this.loaded = undefined; } else this.sample = null;
+    return ok;
+  }
+
   noteOn(note: NoteInput, velocity?: number): void {
     // Ereigniszeitpunkt: der Zustand wird HIER eingefroren, nicht erst im
     // `await getEngine()` – sonst spielte eine Note nach einem Instrument-/
     // Preset-Wechsel mit dem neuen Zustand.
     const def = this.loaded;
-    if (!def) return;
+    const sample = this.sample?.ready;
+    if (!def && !sample) return;
     // Unbrauchbare Noten (NaN/Infinity) duerfen die Audio-Kette nicht erreichen:
     // eine NaN-Frequenz vergiftet die Stimme und liefert dauerhaft Stille.
     if (typeof note === 'number' && !Number.isFinite(note)) return;
@@ -106,6 +127,14 @@ export class InstrumentBackend implements IInstrumentBackend {
     const gain = this.preset.gain;
     const transposed = this.transpose(note);
     this.expression.noteOn(note);
+    if (!def) {
+      const midi = typeof transposed === 'number' ? clampMidi(transposed) : this.nameToMidi(transposed);
+      if (midi === null) return;
+      this.sampleNotes.set(note, midi);
+      const level = Math.max(1, Math.min(127, Math.round(v * gain * 127)));
+      void this.enqueue(async () => { (await getEngine()).sfzNoteOn(midi, level); });
+      return;
+    }
     void this.enqueue(async () => {
       (await getEngine()).playSynthesisInstrument(def, transposed, v * gain);
     });
@@ -124,6 +153,12 @@ export class InstrumentBackend implements IInstrumentBackend {
   }
 
   private releaseNow(note?: NoteInput, time?: number): void {
+    for (const [played, midi] of [...this.sampleNotes]) {
+      if (note !== undefined && played !== note) continue;
+      this.sampleNotes.delete(played);
+      void this.enqueue(async () => { (await getEngine()).sfzNoteOff(midi); });
+      if (note !== undefined) return;
+    }
     // Capture-Log: dieselbe (transponierte) Note wie beim Note-On.
     const captureNote = note === undefined ? undefined : this.transpose(note);
     void this.enqueue(async () => { (await getEngine()).instrumentRelease(note, time, captureNote); });

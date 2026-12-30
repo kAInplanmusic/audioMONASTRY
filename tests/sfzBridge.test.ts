@@ -37,6 +37,20 @@ describe('SfzBridge', () => {
     expect(bridge.channel).toBe('channel6');
   });
 
+  it('gibt einem frischen Prozessor das geladene Instrument erneut (Neuaufbau, spätes Verbinden)', () => {
+    const { deps, sink } = makeDeps();
+    const load = sink.loadSfzRegions as unknown as ReturnType<typeof vi.fn>;
+    const bridge = new SfzBridge(deps);
+    bridge.resend();
+    expect(load).not.toHaveBeenCalled();
+    Object.assign(sink, { isConnected: false });
+    bridge.load('<region> sample=a', { a: new Float32Array([1, 2]) }, 'channel5');
+    expect(load).not.toHaveBeenCalled();
+    Object.assign(sink, { isConnected: true });
+    bridge.resend();
+    expect(load).toHaveBeenCalledWith('channel5', [expect.objectContaining({ sample: 'a' })], { a: new Float32Array([1, 2]) });
+  });
+
   it('routet Note-On/Off an Bank und V2-Sink (geladener Kanal)', () => {
     const noteOn = vi.fn();
     const noteOff = vi.fn();

@@ -865,7 +865,7 @@ class AudioEngine {
   constructor() {
     // G6: Hintergrundanalyse pausiert, solange der Transport läuft.
     registerAnalysisBusyProbe(() => this.isPlaying);
-    this.v2LiveSink.onSyntiReset = () => this.synti.resend();
+    this.v2LiveSink.onSyntiReset = () => { this.synti.resend(); this.sfz.resend(); };
     this.v2LiveSink.onSyntiStep = (abs) => this.synti.emitStep(abs);
     // Nur der echte Main-Bus wird als Audio-Node vorgehalten. USER_1..4/MON1..4
     // waren tote Tone.Volume-Knoten ohne Ausgang – die Cue-Matrix lebt als
@@ -1345,6 +1345,18 @@ class AudioEngine {
   /** SFZ-Instrument laden (Text + Sample-Buffer-Map) und als V2-Quelle registrieren. */
   public loadSfzInstrument(sfzText: string, sources: Record<string, Float32Array>, channel: TrackType = 'channel4'): string[] {
     return this.sfz.load(sfzText, sources, channel);
+  }
+
+  /** Sample als Instrument auf den Tasten von instruMONK: C4 klingt im Original, der Rest gestimmt. */
+  public async loadInstrumentSample(url: string): Promise<boolean> {
+    const buffer = (await this.getMusicBuffer(url)).get?.() as AudioBuffer | undefined;
+    if (!buffer || buffer.numberOfChannels === 0 || buffer.length === 0) return false;
+    const mono = new Float32Array(buffer.getChannelData(0));
+    if (buffer.numberOfChannels > 1) {
+      const right = buffer.getChannelData(1);
+      for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] + right[i]) * 0.5;
+    }
+    return this.sfz.load('<region> sample=s pitch_keycenter=60', { s: mono }, SOURCE_CHANNEL.instru).length === 0;
   }
 
   public sfzNoteOn(note: number, velocity = 100): void {

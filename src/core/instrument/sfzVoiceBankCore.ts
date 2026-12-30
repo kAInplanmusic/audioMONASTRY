@@ -28,6 +28,8 @@ interface SfzVoice {
   active: boolean;
   releasing: boolean;
   noteHz: number;
+  /** Abspielrate der Taste gegen den Grundton der Region. */
+  step: number;
   velocity: number;
   age: number;
   envPos: number;
@@ -103,11 +105,15 @@ export class SfzVoiceBankCore {
     const source = this.sources[region.sample];
     if (!source || source.length === 0) return;
 
-    let voice = this.voices.find((v) => v.releasing);
+    // SFZ: `key` setzt auch den Grundton, sonst gilt pitch_keycenter (Standard 60).
+    const step = Math.pow(2, (note - (region.pitchKeycenter ?? region.key ?? 60) + (region.tune ?? 0) / 100) / 12);
+
+    // Freie Stimme, sonst neue; erst bei vollem Satz eine ausklingende oder die älteste.
+    let voice = this.voices.find((v) => !v.active);
     if (!voice && this.voices.length >= MAX_VOICES) {
       let oldest = this.voices[0];
       for (const v of this.voices) if (v.age < oldest.age) oldest = v;
-      voice = oldest;
+      voice = this.voices.find((v) => v.releasing) ?? oldest;
     }
     if (voice) {
       voice.region = region;
@@ -116,12 +122,13 @@ export class SfzVoiceBankCore {
       voice.active = true;
       voice.releasing = false;
       voice.noteHz = note;
+      voice.step = step;
       voice.velocity = velocity / 127;
       voice.age = ++this.ageCounter;
       voice.envPos = 0;
       voice.voicesAmpRelease = 0;
     } else {
-      this.voices.push({ region, source, pos: 0, active: true, releasing: false, noteHz: note, velocity: velocity / 127, age: ++this.ageCounter, envPos: 0, voicesAmpRelease: 0 });
+      this.voices.push({ region, source, pos: 0, active: true, releasing: false, noteHz: note, step, velocity: velocity / 127, age: ++this.ageCounter, envPos: 0, voicesAmpRelease: 0 });
     }
   }
 
@@ -168,9 +175,12 @@ export class SfzVoiceBankCore {
           env = Math.min(1, v.envPos / atk);
           v.envPos += 1;
         }
-        if (v.releasing) v.voicesAmpRelease = (v.voicesAmpRelease ?? 0) + 1 / rel;
+        if (v.releasing) {
+          v.voicesAmpRelease = (v.voicesAmpRelease ?? 0) + 1 / rel;
+          if (v.voicesAmpRelease >= 1) v.active = false;
+        }
         mix += s * env * v.velocity;
-        v.pos += rate;
+        v.pos += rate * v.step;
       }
       mix *= this.gain;
       if (!Number.isFinite(mix)) mix = 0;

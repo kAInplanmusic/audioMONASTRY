@@ -4,7 +4,6 @@ import { AmCard } from './am/amUi';
 import { DropTarget } from './DropTarget';
 import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
-import { audioEngine } from '../utils/audioEngine';
 import { SYNTHESIS_INSTRUMENTS } from '../core/instrument/catalog';
 import { instrumentBackend } from '../core/instrument/InstrumentBackend';
 import { dispatchInstrumentControl } from '../core/instrument/instrumentControl';
@@ -113,12 +112,17 @@ const SYNTH_PRESET_INSTRUMENTS: Instrument[] = SYNTHESIS_INSTRUMENTS.map(d => ({
 type PlayView = 'preview' | 'keys' | 'pads' | 'canvas' | 'garageband';
 const PLAY_VIEWS: PlayView[] = ['preview', 'keys', 'pads', 'canvas', 'garageband'];
 
+const INSTRU_DEFAULTS = { instrumentId: -1, activeCategory: 'Alle', playView: 'keys', sampleUrl: '', sampleName: '' };
+interface InstruSample { url: string; name: string }
+const NO_SAMPLE: InstruSample = { url: '', name: '' };
+const readSample = (s: typeof INSTRU_DEFAULTS): InstruSample => (s.sampleUrl ? { url: s.sampleUrl, name: s.sampleName } : NO_SAMPLE);
+
 export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   const { lockStatus } = usePluginState('instru', 'PRO');
   const lockStatusRef = useRef(lockStatus);
   useLayoutEffect(() => { lockStatusRef.current = lockStatus; }, [lockStatus]);
   // Beständige Plugins: Einstiegsstand = zuletzt gewähltes Instrument + Ansicht.
-  const [saved] = useState(() => mergeKnown({ instrumentId: -1, activeCategory: 'Alle', playView: 'keys' }, readPluginSettings('instru')));
+  const [saved] = useState(() => mergeKnown(INSTRU_DEFAULTS, readPluginSettings('instru')));
   const [activeCategory, setActiveCategory] = useState(saved.activeCategory);
   const [search, setSearch] = useState('');
   const [instruments] = useState<Instrument[]>([...PRESET_INSTRUMENTS, ...SYNTH_PRESET_INSTRUMENTS]);
@@ -126,7 +130,17 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
     () => [...PRESET_INSTRUMENTS, ...SYNTH_PRESET_INSTRUMENTS].find((i) => i.id === saved.instrumentId) ?? null,
   );
   const [isLoading, setIsLoading] = useState(false);
-  const [droppedSample, setDroppedSample] = useState<AudioSample | null>(null);
+  // Eigenes Sample statt eines Katalog-Instruments (Session-Stand, wie die Instrumentwahl).
+  const [sample, setSample] = useState<InstruSample>(() => readSample(saved));
+  const [sampleState, setSampleState] = useState<'laden' | 'da' | 'fehlt'>('laden');
+  const sampleRef = useRef(sample.url);
+  const applySample = (next: InstruSample) => {
+    sampleRef.current = next.url;
+    setSample(next);
+    if (!next.url) return;
+    setSampleState('laden');
+    void instrumentBackend.loadSample(next.url).then((ok) => { if (sampleRef.current === next.url) setSampleState(ok ? 'da' : 'fehlt'); });
+  };
   // Task 2: MIDI-Program-Change – zuletzt empfangene Programmnummer (UI-Spiegelung).
   const [midiProgram, setMidiProgram] = useState<number | null>(null);
   // Spielansichten: Pad-/Klavier-Eingabe als Standard (NEW-MONK-5).
@@ -135,7 +149,8 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   );
   // Übernahme: das gespeicherte Instrument einmal laden (Klang wie beim Vorgänger).
   useEffect(() => {
-    if (saved.instrumentId >= 0) void instrumentBackend.load(saved.instrumentId).catch(() => { /* Instrument nicht verfügbar */ });
+    if (sampleRef.current) applySample(readSample(saved));
+    else if (saved.instrumentId >= 0) void instrumentBackend.load(saved.instrumentId).catch(() => { /* Instrument nicht verfügbar */ });
   }, [saved]);
   // H1: offenes Terminal folgt dem Session-Stand (Undo/Redo, Delegation,
   // anderer Halter): neues Instrument wird im Backend geladen, Kategorie und
@@ -144,24 +159,26 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   const activeIdRef = useRef(activeInstrument?.id ?? -1);
   activeIdRef.current = activeInstrument?.id ?? -1;
   useLivePluginSettings('instru', (raw) => {
-    const next = mergeKnown({ instrumentId: -1, activeCategory: 'Alle', playView: 'keys' }, raw);
+    const next = mergeKnown(INSTRU_DEFAULTS, raw), nextSample = readSample(next);
     const inst = instruments.find((i) => i.id === next.instrumentId) ?? null;
     const view = PLAY_VIEWS.includes(next.playView as PlayView) ? next.playView as PlayView : 'keys';
-    appliedRef.current = JSON.stringify({ instrumentId: inst?.id ?? -1, activeCategory: next.activeCategory, playView: view });
+    appliedRef.current = JSON.stringify({ instrumentId: inst?.id ?? -1, activeCategory: next.activeCategory, playView: view, sampleUrl: nextSample.url, sampleName: nextSample.name });
     setActiveCategory(next.activeCategory);
     setPlayView(view);
-    if ((inst?.id ?? -1) !== activeIdRef.current) {
+    const hadSample = sampleRef.current;
+    if (nextSample.url !== hadSample) applySample(nextSample);
+    if ((inst?.id ?? -1) !== activeIdRef.current || (hadSample && !nextSample.url)) {
       activeIdRef.current = inst?.id ?? -1;
       setActiveInstrument(inst);
-      if (inst) void instrumentBackend.load(inst.id).catch(() => { /* Instrument nicht verfügbar */ });
+      if (inst && !nextSample.url) void instrumentBackend.load(inst.id).catch(() => { /* Instrument nicht verfügbar */ });
     }
   });
   useEffect(() => {
-    const settings = { instrumentId: activeInstrument?.id ?? -1, activeCategory, playView };
+    const settings = { instrumentId: activeInstrument?.id ?? -1, activeCategory, playView, sampleUrl: sample.url, sampleName: sample.name };
     if (JSON.stringify(settings) === appliedRef.current) return;
     appliedRef.current = null;
     writePluginSettings('instru', settings);
-  }, [activeInstrument, activeCategory, playView]);
+  }, [activeInstrument, activeCategory, playView, sample]);
 
   // MIDI-Program-Change via WebMIDIAdapter (controllerMONK) → instrumentBackend.
   useEffect(() => {
@@ -182,6 +199,7 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
         const def = instrumentBackend.current();
         if (def) {
           setActiveInstrument({ id: def.id, name: def.name, category: def.category, type: 'synth2' });
+          applySample(NO_SAMPLE);
           setMidiProgram(program);
         }
       });
@@ -192,18 +210,15 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleSampleDrop = (sample: AudioSample) => {
+  const handleSampleDrop = (dropped: AudioSample) => {
     if (lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId) return;
-    setDroppedSample(sample);
-    // Tell audioEngine to map this sample to the active instrument slot
-    if (sample.url) {
-        audioEngine.loadTrackSample('channel5', sample.url);
-    }
+    if (dropped.url) applySample({ url: dropped.url, name: dropped.name });
   };
 
   const loadInstrument = async (inst: Instrument) => {
     setIsLoading(true);
     setActiveInstrument(inst);
+    applySample(NO_SAMPLE);
 
     try {
       // Instruktionen über den instrumentMONK-Backend (Interface) laden –
@@ -239,16 +254,16 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
           {INSTRUMENT_CATEGORIES.map((cat) => <option key={cat.name} value={cat.name}>{cat.name}</option>)}
         </select>
         <input className="am-libq" placeholder="Instrument suchen …" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Instrument suchen" />
-        <select className="am-sel" aria-label="Instrument wählen" value={activeInstrument?.id ?? ''}
+        <select className="am-sel" aria-label="Instrument wählen" value={sample.url ? '' : activeInstrument?.id ?? ''}
           onChange={(e) => { const inst = instruments.find((x) => x.id === Number(e.target.value)); if (inst) void loadInstrument(inst); }}>
           <option value="">{filtered.length} Instrumente – wählen …</option>
           {filtered.map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
         </select>
         <div className="am-hint" aria-live="polite">
-          {isLoading ? 'lädt …' : activeInstrument ? `${activeInstrument.name} · ${activeInstrument.category}` : 'kein Instrument geladen'}
+          {isLoading ? 'lädt …' : sample.url && sampleState !== 'fehlt' ? `Eigenes Sample · ${sample.name}` : activeInstrument ? `${activeInstrument.name} · ${activeInstrument.category}` : 'kein Instrument geladen'}
         </div>
         <DropTarget onDrop={handleSampleDrop} className="am-drop">
-          <span>{droppedSample ? `${droppedSample.name} geladen` : 'Sample hierher ziehen'}</span>
+          <span>{!sample.url ? 'Sample hierher ziehen' : sampleState === 'da' ? `${sample.name} liegt auf den Tasten` : sampleState === 'laden' ? `${sample.name} lädt …` : `${sample.name} lässt sich nicht laden`}</span>
         </DropTarget>
       </AmCard>
       <AmCard title="Spielen" style={{ flex: 1, minWidth: 520 }}
