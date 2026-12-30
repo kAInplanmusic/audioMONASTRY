@@ -214,17 +214,17 @@ describe('7 Tiering-Regel (nur Logik)', () => {
     expect(decideTiering('x', { startMode: 'on-demand', measuredReadySeconds: null }).reason).toMatch(/unbekannt/);
   });
 
-  it('heutige Flotte: acht Rollen, vier Abruf-Rollen (Betreiber 2026-12-30), voice erst mit Messwert', () => {
+  it('heutige Flotte: acht Rollen, vier Abruf-Rollen (Betreiber 2026-12-30)', () => {
     const decisions = fleetTieringDecisions();
     expect(decisions).toHaveLength(8);
     for (const d of decisions) {
-      expect(d.effective, d.role).toBe(['song', 'music', 'studio'].includes(d.role) ? 'on-demand' : 'always-on');
+      expect(d.effective, d.role).toBe(['song', 'music', 'studio', 'voice'].includes(d.role) ? 'on-demand' : 'always-on');
     }
     expect(decisions.filter((d) => d.configured === 'on-demand').map((d) => d.role).sort()).toEqual(['music', 'song', 'studio', 'voice']);
     expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 120, maxReadySeconds: 120 })).toBe('on-demand');
     expect(effectiveStartMode({ startMode: 'on-demand', measuredReadySeconds: 121, maxReadySeconds: 120 })).toBe('always-on');
     expect(Object.fromEntries(decisions.map((d) => [d.role, d.measuredReadySeconds]))).toEqual({
-      brain: 46, ears: 39, voice: null, music: 102, studio: 116, 'audio-brain': 41, song: 44, vis: null,
+      brain: 46, ears: 39, voice: 97, music: 102, studio: 116, 'audio-brain': 41, song: 44, vis: null,
     });
   });
 });

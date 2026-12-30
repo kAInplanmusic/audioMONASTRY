@@ -729,6 +729,10 @@ def lacks_nvenc(pod):
     return code == 200 and isinstance(caps, dict) and caps.get('nvenc') is False
 
 
+# Lauf 52828059652: ears hing auf zwei L40S 24 min ohne offenen Port. Laengste gute Funkstille bisher: rund 7 min (brain).
+SILENT_LIMIT_SECONDS = 600
+
+
 def first_ready(run, vast, role, candidates, live, row):
     """Wartet, bis einer der gemieteten Hosts der Rolle bereit ist, und loescht den anderen sofort.
     'failed' = der letzte verbliebene Pod hat aufgegeben (seine geladenen Modelle werden trotzdem geprueft)."""
@@ -781,7 +785,14 @@ def first_ready(run, vast, role, candidates, live, row):
                 code, body = cand['pod'].request('/ready', timeout=10)
             except OSError as exc:
                 note(cand, 'noch nicht erreichbar: ' + type(exc).__name__)
+                cand.setdefault('silentSince', time.time())
+                if time.time() - cand['silentSince'] > SILENT_LIMIT_SECONDS:
+                    note(cand, 'stumm, aufgegeben')
+                    if len(alive) == 1:
+                        raise CheckFailed('Container laeuft, antwortet aber seit %d min nicht' % (SILENT_LIMIT_SECONDS / 60))
+                    drop(cand)
                 continue
+            cand.pop('silentSince', None)
             state = 'ready' if code == 200 else str(body.get('status') or body.get('detail') or code)
             if state == 'failed':
                 detail = redact(json.dumps({k: body.get(k) for k in ('errorCode', 'errors', 'childExitCode')}, ensure_ascii=False), run.secrets)[:1500]

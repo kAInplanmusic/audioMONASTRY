@@ -119,6 +119,20 @@
       "reason": "image-12-minutes-ready-after-19-minutes",
       "sourceRun": 52816853944,
       "excludeUntil": "2027-01-30T00:00:00+00:00"
+    },
+    {
+      "machineId": 56722,
+      "role": "ears",
+      "reason": "l40s-runtime-never-opened-port-24-minutes",
+      "sourceRun": 52828059652,
+      "excludeUntil": "2027-01-30T00:00:00+00:00"
+    },
+    {
+      "machineId": 53018,
+      "role": "ears",
+      "reason": "l40s-runtime-never-opened-port-24-minutes",
+      "sourceRun": 52828059652,
+      "excludeUntil": "2027-01-30T00:00:00+00:00"
     }
   ]
 }

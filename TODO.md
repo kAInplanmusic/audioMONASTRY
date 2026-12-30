@@ -62,7 +62,8 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
-- [ ] **[A] 2.6 Acht-Rollen-Lauf zweimal hintereinander ohne Fehler** (Betreiber 2026-12-30, vorher dreimal) (Stand 0 von 2: 52802551329 war am 2026-12-30 mit 49/49 grün, der direkt folgende 52816853944 nicht: 47/49, die Mietzeit von 22 min lief ab, weil voice erst nach 19,5 min bereit war, dazu Löschfehler durch das Vast-Anfragelimit; ein roter Lauf setzt die Zählung zurück), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
+- [ ] **[A] 2.6 Acht-Rollen-Lauf zweimal hintereinander ohne Fehler** (Betreiber 2026-12-30, vorher dreimal), über Pod und App; danach `down` mit bestätigten 0 Instanzen. Stand 0 von 2: 52824300790 war am 2026-12-30 mit 49/49 grün (13,5 min), der direkt folgende 52828059652 nicht: sieben Rollen 37/37, ears öffnete auf zwei L40S-Rechnern nie den Port (letzte Logzeile „starting runtime“). Verdacht L40S, Ursache nicht bewiesen; für ears entfernt und Rechner gesperrt. Braucht Vast-Guthaben von rund 5 $.
+- [ ] **[A] Nachtprüfung `stress-longtest` hängt vom Tempo des Rechners ab:** `tests/e2e/stress.spec.ts` verlangt unter Last weniger FPS als im Leerlauf; am 2026-12-30 waren es 59 und 59 (Lauf 52824282250, rot). Einen Lastnachweis wählen, der auch bei einem schnellen Rechner gilt, ohne die Prüfung abzuschwächen.
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
@@ -72,7 +73,6 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
-- [ ] **[A] 4.1 Tier-Strategie, Rest:** Aufwachzeit von voice messen (KI-Funktionstest mit `measure_resume`) und als `measuredReadySeconds` in `pod-fleet.json` eintragen; bis dahin bleibt voice dauerhaft an. song, music und studio dürfen pausieren (Betreiber 2026-12-30); wirksam erst, wenn der Lifecycle-Worker mit `--apply` läuft.
 - [ ] **[A] 4.3 Experiment studio ohne Dauerresidenz** (eigener Pod bleibt): Modellwechselzeit, SonicMaster-Isolation, Readiness-Vertrag; Pins unverändert.
 - [ ] **[A] 4.6 Mikro-Messung Host-RAM-Cache** (14-GB-Modell Pinned-RAM ↔ VRAM, 10 Wiederholungen). Erst danach 4.3 entscheiden.
 - [ ] **[A] 4.7 `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt).

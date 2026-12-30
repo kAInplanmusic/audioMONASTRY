@@ -29,6 +29,41 @@ class LostHost(unittest.TestCase):
         self.assertEqual(['erst', 'zweit'], hosts)
 
 
+class SilentHost(unittest.TestCase):
+    """Lauf 52828059652: Container laeuft, der Port oeffnet nie -> nicht bis zum Zeitlimit bezahlen."""
+    def wait(self, names, answers_after=None):
+        clock = {'now': 0.0}
+
+        class Pod:
+            def __init__(self, *_args):
+                pass
+
+            def request(self, *_a, **_k):
+                if answers_after is None or clock['now'] < answers_after:
+                    raise ConnectionRefusedError
+                return 200, {}
+        run = SimpleNamespace(minute=lambda: clock['now'] / 60, remaining=lambda: 1800 - clock['now'], log=lambda **_k: None, secrets=[])
+        destroyed = []
+        vast = SimpleNamespace(destroy=destroyed.append, provider_failure=lambda _i: None)
+        live = {str(i): {'actual_status': 'running', 'ports': {'8000/tcp': [{'HostPort': '1'}]}} for i in range(1, len(names) + 1)}
+        cands = [(n, {'id': i, 'host': '1.2.3.4', 'cert': 'x'}) for i, n in enumerate(names, 1)]
+        with patch.object(fft, 'Pod', Pod), patch.object(fft, 'forward'), patch.object(fft.time, 'time', lambda: clock['now']), \
+                patch.object(fft.time, 'sleep', lambda s: clock.__setitem__('now', clock['now'] + s)):
+            try:
+                return fft.first_ready(run, vast, 'ears', cands, live, {})[2], clock['now'], destroyed
+            except fft.CheckFailed as exc:
+                return str(exc), clock['now'], destroyed
+
+    def test_two_silent_hosts_end_after_the_limit(self):
+        outcome, seconds, destroyed = self.wait(['erst', 'zweit'])
+        self.assertIn('antwortet aber', outcome)
+        self.assertLess(seconds, fft.SILENT_LIMIT_SECONDS + 30)
+        self.assertEqual([1], destroyed)
+
+    def test_slow_but_answering_host_still_wins(self):
+        self.assertEqual('ready', self.wait(['erst'], answers_after=480)[0])
+
+
 class VisWithoutNvenc(unittest.TestCase):
     def run_vis(self, nvenc):
         answers = {'https://9.9.9.%d:1' % i: ok for i, ok in nvenc.items()}
