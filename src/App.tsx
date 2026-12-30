@@ -26,7 +26,7 @@ import { useSessionAutosave, describeAutosaveSync } from './hooks/useSessionAuto
 import { BackendMainProcessorControls } from './components/BackendMainProcessorControls';
 import { isMainProcessor } from './core/audio/backendMainProcessorSettings';
 import { RackRow } from './components/RackRow';
-import { headerIconStatus } from './components/HeaderPluginIcon';
+import { HolderTag, headerIconStatus } from './components/HeaderPluginIcon';
 import { hasAiMode } from './core/session/pluginDelegation';
 import { VISUALS_SWITCH_KEY as VISUALS_KEY } from './core/visual/visualsSwitch';
 import { AiSwitch } from './components/AiSwitch';
@@ -813,6 +813,7 @@ function AppComponent() {
                   aria-label={`${m.name}, ${statusText}${on ? ', aktiv' : ''}`}
                   title={`${m.name} · ${statusText}`}
                 >
+                  <HolderTag status={status} name={personLabel(owner, people)} color={personColor(owner, people)} />
                   <AmSvg d={AM_ICON[m.id]} />
                   <span>{m.short}</span>
                   {on && <i className="am-ondot" aria-hidden="true" />}
@@ -1109,7 +1110,7 @@ function AppComponent() {
 
 
       <TakeoverHost ask={takeover.ask} secondsLeft={takeover.secondsLeft} notices={takeover.notices}
-        onAnswer={(accept) => { void takeover.answer(accept); }} />
+        onAnswer={(accept) => { void takeover.answer(accept); }} onExtend={takeover.extend} />
 
       {/* Settings / Audio-I/O */}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

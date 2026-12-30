@@ -896,3 +896,5 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .am-seg select{font:600 11px var(--f-disp)}
 /* Schmales Fenster (Betriebsart, SYNC und ▶/■ passen nicht nebeneinander): zweite Zeile statt Überdeckung */
 @media (max-width:640px){.am-sh:has(.am-tp){flex-wrap:wrap}.am-sh:has(.am-tp) .am-nm{flex-basis:calc(100% - 60px)}.am-sh:has(.am-tp) .am-fold{margin-left:auto}}
+/* Halter am Kopf-Symbol: Name in der Nutzerfarbe, sitzt auf der oberen Kante. */
+.am-ic .am-holder{position:absolute;top:-8px;left:6px;max-width:calc(100% - 22px);padding:0 5px;border-radius:4px;background:var(--u);color:#06101c;font:600 11px/14px var(--f-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

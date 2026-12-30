@@ -12,6 +12,8 @@ export interface TakeoverRequest {
   fromUserId: string;
   toUserId: string;
   deadline: number;
+  /** Der Halter hat seine einmalige Verlängerung genutzt. */
+  extended: boolean;
 }
 
 export type TakeoverOutcome = 'accepted' | 'denied' | 'timeout' | 'holder-offline';
@@ -40,6 +42,7 @@ export interface TakeoverDeps {
 }
 
 const COOLDOWN_MS = 10_000;
+const EXTEND_MS = 10_000;
 const HISTORY_LIMIT = 50;
 
 export class PluginTakeoverCoordinator {
@@ -88,7 +91,7 @@ export class PluginTakeoverCoordinator {
       return { outcome: 'holder-offline' };
     }
 
-    const request: TakeoverRequest = { id: randomUUID(), pluginId, fromUserId: holder, toUserId: requesterId, deadline: this.now() + this.timeout() };
+    const request: TakeoverRequest = { id: randomUUID(), pluginId, fromUserId: holder, toUserId: requesterId, deadline: this.now() + this.timeout(), extended: false };
     const timer = this.schedule(() => { void this.timeoutRequest(request.id); }, this.timeout());
     this.pending.set(request.id, { request, timer });
     this.byPlugin.set(pluginId, request.id);
@@ -114,6 +117,20 @@ export class PluginTakeoverCoordinator {
     this.takenFrom.set(request.pluginId, request.fromUserId);
     this.record(request.pluginId, request.fromUserId, request.toUserId, 'accepted');
     return { ok: true, outcome: 'accepted' };
+  }
+
+  /** „Mehr Zeit“ (operator 2026-12-30): the addressed holder may extend the deadline once. */
+  extend(userId: string, requestId: string): { ok: boolean; deadline?: number; reason?: string } {
+    const entry = this.pending.get(requestId);
+    if (!entry) return { ok: false, reason: 'unknown-request' };
+    if (entry.request.fromUserId !== userId) return { ok: false, reason: 'not-holder' };
+    if (entry.request.extended) return { ok: false, reason: 'already-extended' };
+    this.cancel(entry.timer);
+    const request: TakeoverRequest = { ...entry.request, deadline: entry.request.deadline + EXTEND_MS, extended: true };
+    const timer = this.schedule(() => { void this.timeoutRequest(request.id); }, request.deadline - this.now());
+    this.pending.set(request.id, { request, timer });
+    this.deps.onChange?.({ kind: 'ask', request });
+    return { ok: true, deadline: request.deadline };
   }
 
   /** Deadline reached: the operator's rule is an automatic takeover. */
