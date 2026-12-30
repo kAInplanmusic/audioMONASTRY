@@ -11,6 +11,7 @@ const m = vi.hoisted(() => ({
     clockOut: { stop: () => {}, start: () => {}, setBpm: () => {}, isRunning: () => false, emitStep: () => {} } },
   catalog: [],
 }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));
 vi.mock('../src/context/SampleContext', () => ({
   useSamples: () => m.samples,

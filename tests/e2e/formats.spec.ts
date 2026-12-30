@@ -81,3 +81,37 @@ test.describe('Drehen', () => {
     await expect(page.getByRole('slider', { name: 'Main-Out LEVEL' })).toBeVisible();
   });
 });
+
+test.describe('Großansicht', () => {
+  test.use({ viewport: { width: 852, height: 393 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 });
+
+  test('Handy quer: eigenes Plugin füllt den Bildschirm, wechselt zur DJ-Ansicht und zurück ins Studio', async ({ page }) => {
+    await page.goto('/');
+    await entryButton(page).click();
+    await expect(page.locator('#rack-mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+    const rack = page.locator('#rack-drumsampler');
+    await rack.getByRole('button', { name: 'drumsamplerMONK An', exact: true }).click();
+    await expect(rack).toHaveAttribute('data-plugin-owner', 'me');
+    // Zugeklappt: die Großansicht klappt das Plugin auf, sonst wäre sie leer.
+    await rack.getByRole('button', { name: 'drumsamplerMONK zuklappen' }).click();
+    await rack.getByRole('button', { name: 'drumsamplerMONK groß öffnen' }).tap();
+    const big = page.getByRole('dialog', { name: 'drumsamplerMONK groß' });
+    const step = big.getByRole('button', { name: 'Step 5', exact: true });
+    await expect(step).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(852);
+    const sizes = await big.locator('button, select').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { n: e.getAttribute('aria-label') ?? e.textContent, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; }));
+    expect(sizes.filter((s) => s.w < 44 || s.h < 44), 'alles fingergroß').toEqual([]);
+    expect(sizes.filter((s) => s.right > 852 || s.bottom > 393), 'alles im Bild').toEqual([]);
+    await step.tap();
+    await expect(step).toHaveAttribute('aria-pressed', 'true');
+    await big.getByRole('button', { name: 'DJ', exact: true }).tap();
+    await expect(page.getByRole('dialog', { name: 'DJ-Ansicht' })).toBeVisible();
+    await page.getByRole('button', { name: 'drumsampler', exact: true }).tap();
+    await expect(step).toHaveAttribute('aria-pressed', 'true');
+    await big.getByRole('button', { name: '‹ Studio' }).tap();
+    await expect(big).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => Math.abs(window.innerWidth - 1440) <= 2)).toBe(true);
+    // Derselbe Stand steht im Studio.
+    await expect(rack.locator('button[aria-label="Step 5"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+});

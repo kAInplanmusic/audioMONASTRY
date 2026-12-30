@@ -39,7 +39,8 @@ Vorlage: `public/uidesign/uiübersichtapp.jpg` (ganze App), `uimixerMONKdigital.
 
 ## Formate (Betreiber 2026-10-06): gleiche Kopie, nur in klein
 
-„Jedes Gerät gleiche Kopie, nur in klein." Es gibt **keine** eigenen Handy- oder Pad-Ansichten.
+„Jedes Gerät gleiche Kopie, nur in klein." Es gibt **keine** eigenen Handy- oder Pad-Ansichten des Studios.
+Einzige Ausnahme ist die Großansicht (nächster Abschnitt).
 
 - Handy und Pad zeichnen die Oberfläche in der **Referenzbreite 1440 px**; der Browser verkleinert sie auf
   den Bildschirm (Viewport-Angabe `width=1440`). Zoomen mit zwei Fingern bleibt möglich.
@@ -54,6 +55,19 @@ Vorlage: `public/uidesign/uiübersichtapp.jpg` (ganze App), `uimixerMONKdigital.
   ohne Browserleisten läuft.
 - Prüfung: `tests/deviceLayout.test.ts`, `tests/e2e/formats.spec.ts` (alle vier Formate zeichnen 1440 px,
   Mixer und Kopf gleich wie am PC, kein waagerechter Überlauf, Drehen).
+
+## Großansicht (Betreiber 2026-12-30): eigenes Plugin im Vollbild
+
+Die meisten Sessions werden per Tablet oder großem Handy quer gesteuert. Das Studio mit allen Plugins
+untereinander bleibt auf jedem Gerät die Standardansicht; zusätzlich füllt ein eigenes Plugin den Bildschirm.
+
+- Öffnen: „⤢ Groß“ in der Plugin-Zeile (nur Handy und Pad) oder am Handy der große Knopf unten.
+- Leiste oben: „‹ Studio“ zurück, daneben die eigenen Plugins zum Umschalten. mixerMONK groß = DJ-Ansicht.
+- Eine Oberfläche für Handy und Pad, für quer gebaut, hochkant nutzbar. Ziele ab 44 px, quer ohne Scrollen
+  (nur sehr kleine Handys unterschreiten in der Musterzeile die Breite).
+- Nur eine zweite Ansicht auf denselben Stand: Rechte, Sperren, Undo und Ton sind unverändert. Wer das Plugin
+  verliert, landet wieder im Studio.
+- Stand: mixerMONK und drumsamplerMONK. Weitere Plugins nach [`design/GROSSANSICHT_VORLAGE.md`](design/GROSSANSICHT_VORLAGE.md).
 
 ## Nichts auf den Geräten (Betreiber 2026-10-06)
 

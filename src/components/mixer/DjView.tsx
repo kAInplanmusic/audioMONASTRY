@@ -2,11 +2,12 @@
  * DJ-Ansicht des mixerMONK: Vollbild mit zwei Decks, laufenden Wellenformen, Crossfader und Titelsuche.
  * Nur eine zweite Oberfläche: Stand, Rechte und Ton sind dieselben wie am Pult (Mixer-Session, Halter-Sperre).
  */
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { createPortal } from 'react-dom';
 import { audioEngine } from '../../utils/audioEngine';
 import type { MusicTrack } from '../../data/musicLibrary';
-import { setNativeViewport } from '../../hooks/useDeviceLayout';
+import { closeBigView } from '../../hooks/useBigView';
+import { BigViewTabs, useBigViewFrame } from '../BigView';
 import { AmFader, AmHFader, AmKnob } from '../am/amUi';
 import { pitchPercent } from '../../core/mixer/deckTempo';
 import { HotCueButtons, Jog, useDeckHandlers, useDeckStatus, type DeckControllerProps } from './DeckControllers';
@@ -23,7 +24,6 @@ export interface DjViewProps {
   loadToDeck: (side: 'L' | 'R', t: MusicTrack) => void;
   holderName: string;
   onStopAll: () => void;
-  onClose: () => void;
   /** „Für den DJ“ unter den Decks. */
   forDj?: React.ReactNode;
 }
@@ -85,24 +85,17 @@ function DjDeck({ p, strip, patchStrip, onPick }: { p: DeckControllerProps; stri
 }
 
 export function DjView(p: DjViewProps) {
-  const root = useRef<HTMLDivElement | null>(null);
+  const root = useBigViewFrame();
   const disabled = p.left.disabled;
-  useEffect(() => {
-    setNativeViewport('dj', true);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    root.current?.focus();
-    return () => { document.body.style.overflow = overflow; setNativeViewport('dj', false); };
-  }, []);
   // Am Handy liegt die Titelliste unter den Decks: hin beim Antippen des Titels, nach dem Laden zurück.
   const pick = () => root.current?.querySelector('.dj-lib')?.scrollIntoView({ block: 'end' });
   const load = (side: 'L' | 'R', t: MusicTrack) => { p.loadToDeck(side, t); root.current?.scrollTo({ top: 0 }); };
   const l = useDeckHandlers(p.left), r = useDeckHandlers(p.right);
   return createPortal(
-    <div ref={root} className="am dj-view" role="dialog" aria-modal="true" aria-label="DJ-Ansicht" tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') p.onClose(); }}>
+    <div ref={root} className="am dj-view" role="dialog" aria-modal="true" aria-label="DJ-Ansicht" tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') closeBigView(); }}>
       <ConnectionBanner />
       <div className="dj-top">
-        <button type="button" onClick={p.onClose} aria-label="DJ-Ansicht schließen">✕ Studio</button>
+        <BigViewTabs />
         <span className="dj-who" role="status">{disabled ? `${p.holderName} hält den Mixer – du schaust zu` : 'Du legst auf'}</span>
         <button type="button" className="dj-stop" disabled={disabled} onClick={p.onStopAll}>■ ALLES STOPP</button>
       </div>

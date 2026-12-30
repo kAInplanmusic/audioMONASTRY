@@ -23,8 +23,6 @@
 import { deskChannelGain } from '../../core/mixer/deskChannel';
 import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { useDeviceLayout } from '../../hooks/useDeviceLayout';
 import { webRTCManager } from '../../utils/WebRTCManager';
 import { audioEngine } from '../../utils/audioEngine';
 import { analyzeMusic } from '../../utils/audioAnalyzer';
@@ -58,6 +56,8 @@ import { sanitizeLoop, sanitizeSavedLoops } from '../../core/mixer/deckLoops';
 import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../../core/audio/live/V2Metronome';
 import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
 import { DjView } from './DjView';
+import { BigViewPhoneButton } from '../BigView';
+import { openBigView, useBigView } from '../../hooks/useBigView';
 import { TitleSelect, TitleShelf, uploadSongs } from './TitleShelf';
 import { DESK_DROP_EVENT, type DeskDropTarget } from './deskDrag';
 import { titleErrorText } from '../../core/audio/titleSource';
@@ -273,7 +273,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const { moduleStates } = useModuleState();
   const { pluginLocks } = usePluginManager();
 
-  const phone = useDeviceLayout().device === 'phone';
   const [isHolder, setIsHolder] = useState(holdsMixer);
   const [playing, setPlaying] = useState(() => audioEngine.getIsPlaying());
   const [bpm, setBpmState] = useState(() => audioEngine.getBpm());
@@ -554,7 +553,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   }, [onAirTrack, onAirKey, onAirDeck, onAirBus]);
 
   /* ---- DJ-Ansicht ---- */
-  const [djOpen, setDjOpen] = useState(false);
+  const djOpen = useBigView().current === 'mixer';
   /** Titel auf ein Deck: nie das andere Deck verdrängen, dann nimmt das Deck einen freien Kanal. */
   const loadToDeck = (side: 'L' | 'R', t: MusicTrack) => {
     if (disabled) return;
@@ -632,7 +631,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         <DjView left={deckL} right={deckR} strips={{ L: s.channels[s.left.ch], R: s.channels[s.right.ch] }}
           patchStrip={(side, v) => patchChannel(side === 'L' ? s.left.ch : s.right.ch, v)} xfd={s.xfd} setXfd={setDjXfd} loadToDeck={loadToDeck}
           forDj={isHolder ? <ForDjList position={positionOf} /> : null}
-          holderName={personLabel(webRTCManager.mainOutOwnerId, people)} onStopAll={() => { if (webRTCManager.isMainOutOwner) audioEngine.stop(); }} onClose={() => setDjOpen(false)} />
+          holderName={personLabel(webRTCManager.mainOutOwnerId, people)} onStopAll={() => { if (webRTCManager.isMainOutOwner) audioEngine.stop(); }} />
       ) : null}
       {/* Kopfleiste: Tempo, Tonart, Transport, Autoload, Controller ein/aus */}
       <div className="am-mxbar">
@@ -662,8 +661,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
             void _old;
             return { ...rest, ...tempoMapField(next) };
           })} />
-        <button type="button" className="am-btn am-pri am-djopen" style={{ ['--c' as string]: 'var(--cue)' }} onClick={() => setDjOpen(true)} title="Zwei Decks im Vollbild: Wellenformen, Crossfader, Titelsuche">DJ-ANSICHT</button>
-        {phone && !djOpen && createPortal(<button type="button" className="am am-djphone" onClick={() => setDjOpen(true)}>▶ DJ-Ansicht öffnen</button>, document.body)}
+        <button type="button" className="am-btn am-pri am-djopen" style={{ ['--c' as string]: 'var(--cue)' }} onClick={() => openBigView('mixer')} title="Zwei Decks im Vollbild: Wellenformen, Crossfader, Titelsuche">DJ-ANSICHT</button>
+        <BigViewPhoneButton />
         <span className="am-hint">mixerMONK · 8 CH · 2 Bänke</span>
         <div className="am-ctltoggles" role="group" aria-label="Controller ein-/ausblenden">
           <AmToggle on={s.left.on} onClick={() => patchSide('left', { on: !s.left.on })} ariaLabel="Controller links" title="Controller links ein/aus">◧ L</AmToggle>
