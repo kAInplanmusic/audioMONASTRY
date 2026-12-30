@@ -84,6 +84,7 @@ import {
   createItSynthWorkletNode as _createItSynthWorkletNode,
 } from '../core/audio/worklets/workletInitializers';
 import { SpatialScene } from '../core/spatial/SpatialScene';
+import { spatialMeterBridge } from '../core/spatial/v2/meterBridge';
 import { SourceExtractionPipeline, type AudioSourceInput } from '../core/spatial/SourceExtractionPipeline';
 import { GraphPlaybackEngine } from '../core/audio/compat/GraphPlaybackEngine';
 import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
@@ -3655,6 +3656,7 @@ try {
   if (typeof window !== 'undefined') {
     (window as unknown as Record<string, unknown>).__audioMonastry = {
       audioEngine,
+      spatialMeterBridge,
     };
   }
 } catch {

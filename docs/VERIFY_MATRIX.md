@@ -47,8 +47,10 @@ ersten Fehler).
 | React.memo-Audit | `npm run check:memo` | `ci.yml` ✅ | keine | – |
 | Memory-Pressure-Gate (< 512 MB Heap-Delta) | `npm run check:memory` | nur `nightly.yml` ✅ | keine | – |
 | Stresstest (Playwright, FPS/Heap) | `npm run test:stress` | `nightly.yml` Job `stress-longtest` ✅, `live-stress.yml` (manuell) ✅ | keine; FPS-Gate läuft jetzt **während** der Last (P2-005) | – |
-| Kollaboration, Netzprofile und 3D-Monitor (2–4 Browser-Kontexte; vier WAN-Profile, 1 Mbit/s, offline und zurück; vier 32-Kanal-Monitore, 48/96 kHz; die Netzprofile zusätzlich mit 1 % Paketverlust per `tc netem`) | `npx playwright test tests/e2e/collab.spec.ts tests/e2e/wan.spec.ts tests/e2e/spatialFourUsers.spec.ts` | `nightly.yml` Job `collab-smoke` ✅ | keine; ohne `AUDIOMONASTRY_TEST_RESET=1` läuft er ohne Session-Reset | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
-| Übrige E2E-Specs (`smoke`, `aiNegative`, `responsive`, `a11y`, `decks`, `startState`, `v2-live`, …; neue Dateien laufen automatisch mit) und CPU-Last | `npm run test:e2e*` | `nightly.yml` Job `browser-suite` ✅ (`performance` dort als eigener Schritt); `ci.yml` fährt nur `audio-smoke` | `visual` läuft nirgends: die Vorlagen passen nicht mehr zu Oberfläche und Dateinamen | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
+| Kollaboration und Netzprofile (2–4 Browser-Kontexte; vier WAN-Profile, 1 Mbit/s, offline und zurück; die Netzprofile zusätzlich mit 1 % Paketverlust per `tc netem`) | `npx playwright test tests/e2e/collab.spec.ts tests/e2e/wan.spec.ts` | `nightly.yml` Job `collab-smoke` ✅ | keine; ohne `AUDIOMONASTRY_TEST_RESET=1` läuft er ohne Session-Reset | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
+| Vier 32-Kanal-3D-Monitore in Echtzeit, 48/96 kHz (gebaute App) | `E2E_BUILT=1 npx playwright test tests/e2e/spatialFourUsers.spec.ts` | `nightly.yml` Job `collab-smoke` ✅ | keine; ohne `AUDIOMONASTRY_TEST_RESET=1` läuft er ohne Session-Reset | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
+| Übrige E2E-Specs (`smoke`, `aiNegative`, `responsive`, `a11y`, `decks`, `startState`, `v2-live`, …; neue Dateien laufen automatisch mit) und CPU-Last | `npm run test:e2e*` | `nightly.yml` Job `browser-suite` ✅ (`performance` dort als eigener Schritt); `ci.yml` fährt nur `audio-smoke` | keine | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
+| Bildvergleich `visual.spec.ts` (Vorlagen vom GitHub-Runner, 2026-12-30 freigegeben) | `npx playwright test tests/e2e/visual.spec.ts` (lokal weicht die Schrift ab) | `nightly.yml` Job `visual` ✅ | keine | `STUDIO_ACCESS_TOKEN` (im Job zufällig erzeugt) |
 | Bundle/`dist`-Build | `npm run build` | `ci.yml` ✅, `nightly.yml` ✅, `spatial-monk.yml` ✅ | keine | – |
 | Secret-Scan | gitleaks 8.30.1 (Version und Prüfsumme gepinnt), Ausnahmen in `.gitleaks.toml` | `ci.yml` Job `secret-scan` ✅ (aktueller Baum + jeder neue Commit; die alte Historie nicht) | keine | – |
 | Compose-Validierung (Deploy-Manifeste) | `bash scripts/validate-compose.sh` | `ci.yml` Job `compose` ✅ | keine | – |
@@ -96,7 +98,7 @@ Grenzen dieser Zeile, damit sie nicht für mehr gehalten wird, als sie ist:
    Ausrollen prüft `production-deploy.yml` deshalb selbst, ob `verify`, `weight-assets`,
    `browser-audio-smoke` und `Verify Summary` für den Commit grün sind (Modi `deploy`, `full`,
    `app-update`, `fleet-up`; `scripts/production/require-green-checks.py`). Alle anderen Modi laufen ohne.
-6. **Browsertests laufen vollständig nur nachts** (`nightly.yml`), nicht je Push; einzige Ausnahme ist `visual`.
+6. **Browsertests laufen vollständig nur nachts** (`nightly.yml`), nicht je Push.
 
 ## Browser-Matrix (TODO K2)
 

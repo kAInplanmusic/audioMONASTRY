@@ -51,6 +51,14 @@ export const TRUE_PEAK_ABS_GAIN = ((): number => {
   return max;
 })();
 
+// Als Konstanten kann der Browser sie direkt einrechnen; die Schleife über das Feld war dreimal so teuer.
+const [
+  C0, C1, C2, C3, C4, C5, C6, C7, C8, C9, C10, C11,
+  C12, C13, C14, C15, C16, C17, C18, C19, C20, C21, C22, C23,
+  C24, C25, C26, C27, C28, C29, C30, C31, C32, C33, C34, C35,
+  C36, C37, C38, C39, C40, C41, C42, C43, C44, C45, C46, C47,
+] = TRUE_PEAK_COEFFS;
+
 /**
  * Zustandsbehafteter True-Peak-Detektor je Kanal. `push()` ist allokationsfrei
  * und liefert den True-Peak des aktuellen Frames (Maximum der 4 Phasen).
@@ -59,6 +67,7 @@ export class TruePeakDetector {
   /** Doppelt abgelegte Historie (2·TAPS) → kein Modulo pro Tap. */
   private readonly hist = new Float64Array(2 * TRUE_PEAK_TAPS);
   private pos = 0;
+  private line = new Float64Array(128 + TRUE_PEAK_TAPS - 1);
 
   reset(): void {
     this.hist.fill(0);
@@ -82,6 +91,34 @@ export class TruePeakDetector {
       if (a > peak) peak = a;
     }
     this.pos = (p + 1) % n;
+    return peak;
+  }
+
+  /**
+   * Höchster True-Peak eines ganzen Blocks – bitgleich zum Maximum aus `push()` je Sample.
+   * Stille wird übersprungen. Allokiert nur, wenn der Block größer ist als alle davor.
+   */
+  blockPeak(samples: Float32Array, length: number): number {
+    const n = TRUE_PEAK_TAPS;
+    if (this.line.length < length + n - 1) this.line = new Float64Array(length + n - 1);
+    const h = this.line, hist = this.hist;
+    let loud = false;
+    for (let k = 0; k < n - 1; k++) { const v = hist[this.pos + 1 + k]; h[k] = v; if (v !== 0) loud = true; }
+    for (let i = 0; i < length; i++) { const v = samples[i]; h[n - 1 + i] = v; if (v !== 0) loud = true; }
+    let peak = 0;
+    if (loud) for (let i = 0; i < length; i++) {
+      const a = Math.abs(C0 * h[i + 11] + C1 * h[i + 10] + C2 * h[i + 9] + C3 * h[i + 8] + C4 * h[i + 7] + C5 * h[i + 6] + C6 * h[i + 5] + C7 * h[i + 4] + C8 * h[i + 3] + C9 * h[i + 2] + C10 * h[i + 1] + C11 * h[i]);
+      if (a > peak) peak = a;
+      const b = Math.abs(C12 * h[i + 11] + C13 * h[i + 10] + C14 * h[i + 9] + C15 * h[i + 8] + C16 * h[i + 7] + C17 * h[i + 6] + C18 * h[i + 5] + C19 * h[i + 4] + C20 * h[i + 3] + C21 * h[i + 2] + C22 * h[i + 1] + C23 * h[i]);
+      if (b > peak) peak = b;
+      const c = Math.abs(C24 * h[i + 11] + C25 * h[i + 10] + C26 * h[i + 9] + C27 * h[i + 8] + C28 * h[i + 7] + C29 * h[i + 6] + C30 * h[i + 5] + C31 * h[i + 4] + C32 * h[i + 3] + C33 * h[i + 2] + C34 * h[i + 1] + C35 * h[i]);
+      if (c > peak) peak = c;
+      const d = Math.abs(C36 * h[i + 11] + C37 * h[i + 10] + C38 * h[i + 9] + C39 * h[i + 8] + C40 * h[i + 7] + C41 * h[i + 6] + C42 * h[i + 5] + C43 * h[i + 4] + C44 * h[i + 3] + C45 * h[i + 2] + C46 * h[i + 1] + C47 * h[i]);
+      if (d > peak) peak = d;
+    }
+    // Die letzten 12 Samples zurück in die Historie: das älteste liegt an Platz 0.
+    if (length >= n) { for (let k = 0; k < n; k++) hist[k] = hist[k + n] = h[length - 1 + k]; this.pos = 0; }
+    else for (let i = 0; i < length; i++) { hist[this.pos] = hist[this.pos + n] = samples[i]; this.pos = (this.pos + 1) % n; }
     return peak;
   }
 }

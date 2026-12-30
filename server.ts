@@ -1277,7 +1277,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     return next();
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  // `AUDIOMONASTRY_SERVE_DIST=1`: Browsertests messen die gebaute App, behalten aber den Session-Reset.
+  if (!isProductionEnv && process.env.AUDIOMONASTRY_SERVE_DIST !== '1') {
     // Lazy-Import: vite ist eine Dev-Dependency und darf im Produktions-Image
     // (npm prune --omit=dev) fehlen.
     const { createServer: createViteServer } = await import('vite');

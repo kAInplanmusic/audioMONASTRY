@@ -1,11 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 import { collectErrors, entryButton, rackRow, switchPluginOff, switchPluginOn } from './helpers/studioNav';
 import { newStudioContext, resetSession } from './helpers/studioAuth';
+import type { SpatialMeterBridge as Bridge } from '../../src/core/spatial/v2/meterBridge';
 
 /**
  * spatialMONK im echten Chromium: vier Nutzer sehen denselben Raum, nur der Halter
  * ändert ihn, und jeder hört seinen eigenen 32-Kanal-Kopfhörer-Monitor ohne Aussetzer.
  * Die Messwerte kommen aus dem Post-Router-Ring des Worklets (nicht aus der Anzeige).
+ * Der Nightly misst mit `E2E_BUILT=1` die gebaute App: vier Entwicklungsfassungen lasten die vier Kerne allein aus.
  */
 test.use({ actionTimeout: 15_000 });
 test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Mehrkontext-Session');
@@ -41,9 +43,7 @@ const SOURCES: Source[] = [DROP,
 /** Rauschen auf der eigenen Quelle und `seconds` lang den Messring lesen. */
 function measure(page: Page, seconds: number, source = DROP): Promise<Probe> {
   return page.evaluate(async ([duration, channel]) => {
-    const path = '/src/core/spatial/v2/meterBridge.ts';
-    const { spatialMeterBridge } = await import(/* @vite-ignore */ path) as typeof import('../../src/core/spatial/v2/meterBridge');
-    const engine = (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine;
+    const { audioEngine: engine, spatialMeterBridge } = (window as unknown as { __audioMonastry: { audioEngine: Engine; spatialMeterBridge: Bridge } }).__audioMonastry;
     const sink = engine.v2LiveSink;
     const ctx = sink.getAudioContext();
     if (!ctx) throw new Error('Kein AudioContext');

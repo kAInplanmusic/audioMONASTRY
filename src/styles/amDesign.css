@@ -444,6 +444,8 @@
 
 /* ---- mixerMONK: Controller links/rechts + Pult in der Mitte (Vorlage uimixerMONKdigital) ---- */
 .am-desk3{display:flex;flex-wrap:nowrap;gap:8px;align-items:stretch}
+/* Außerhalb des Bildes nicht zeichnen: das Pult kostete den Halter auch weggescrollt rund ein Viertel der Oberflächen-Rechenzeit. */
+.am-desk3{content-visibility:auto;contain-intrinsic-size:auto 700px}
 .am-center{flex:1;min-width:0;display:grid;grid-template-columns:auto auto auto minmax(140px,1fr);gap:8px;align-items:stretch}
 .am-center>.am-xbar{grid-column:1/-1;padding:4px 6px 2px;background:linear-gradient(180deg,#161c28,#0d121c);border:1px solid #232c3d;border-radius:10px}
 .am-chans{align-items:stretch}

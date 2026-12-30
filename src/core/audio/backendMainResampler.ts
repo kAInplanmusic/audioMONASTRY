@@ -65,13 +65,13 @@ export class BackendMainResampler {
         else { coefficients = { weights, sum }; this.phases.set(phase, coefficients); }
       }
       let left = 0, right = 0;
-      for (let offset = -31; offset <= 32; offset++) {
-        const index = center + offset, local = index - this.base;
-        if (index >= 0 && local >= 0 && local < this.length) {
-          const weight = coefficients.weights[offset + 31];
-          left += historyLeft[local] * weight;
-          right += historyRight[local] * weight;
-        }
+      // Vorab geklemmt statt je Koeffizient geprüft: gleiche Summanden, gleiche Reihenfolge, bitgleich.
+      const weights = coefficients.weights, start = center - 31 - this.base;
+      const from = Math.max(0, -start, 31 - center), to = Math.min(64, this.length - start);
+      for (let k = from; k < to; k++) {
+        const weight = weights[k];
+        left += historyLeft[start + k] * weight;
+        right += historyRight[start + k] * weight;
       }
       output[0][out] = left / coefficients.sum; output[1][out] = right / coefficients.sum;
       out++; this.outputIndex++;

@@ -148,8 +148,9 @@ export class V2Meters {
     let blockCorrSum = 0;
     let blockL2 = 0;
     let blockR2 = 0;
-    let tpPeakL = 0;
-    let tpPeakR = 0;
+    // True-Peak (4×-Oversampling-FIR, BS.1770-4)
+    const tpPeakL = this.tpL.blockPeak(left, len);
+    const tpPeakR = this.tpR.blockPeak(right, len);
 
     for (let i = 0; i < len; i++) {
       const sL = left[i];
@@ -160,12 +161,6 @@ export class V2Meters {
       const aR = Math.abs(sR);
       if (aL > pL) pL = aL;
       if (aR > pR) pR = aR;
-
-      // True-Peak (4×-Oversampling-FIR, BS.1770-4)
-      const tL = this.tpL.push(sL);
-      if (tL > tpPeakL) tpPeakL = tL;
-      const tR = this.tpR.push(sR);
-      if (tR > tpPeakR) tpPeakR = tR;
 
       // RMS / Energy
       blockL2 += sL * sL;

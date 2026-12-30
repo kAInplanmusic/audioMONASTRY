@@ -128,9 +128,10 @@ export default defineConfig({
   webServer: E2E_BASE_URL
     ? undefined
     : {
-        command: 'npm run dev',
+        // `E2E_BUILT=1`: die ausgelieferte App statt der Entwicklungsfassung (Echtzeitmessungen).
+        command: process.env.E2E_BUILT === '1' ? 'npm run build && AUDIOMONASTRY_SERVE_DIST=1 node dist/server.cjs' : 'npm run dev',
         url: 'http://localhost:8080/api/health',
         reuseExistingServer: !process.env.CI,
-        timeout: 120_000,
+        timeout: 300_000,
       },
 });

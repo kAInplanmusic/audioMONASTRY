@@ -16,10 +16,11 @@ async function freezeTime(page: import('@playwright/test').Page): Promise<void> 
 
 /**
  * Visuelle Regression (A/B-Baseline): Playwright `toHaveScreenshot` mit
- * committeten Baselines (tests/e2e/__screenshots__).
+ * committeten Baselines (`visual.spec.ts-snapshots/`), freigegeben vom Betreiber am 2026-12-30.
  *
- * Baselines aktualisieren:
- *   npx playwright test visual.spec.ts --update-snapshots
+ * Die Vorlagen stammen vom GitHub-Runner (andere Rechner zeichnen Schrift anders). Neu aufnehmen,
+ * nur wenn das neue Aussehen gewollt ist: die betroffenen PNGs löschen und den Nightly starten;
+ * sein Job `visual` legt die neuen Bilder als Artefakt `visual` ab.
  *
  * Animationen werden für stabile Pixel-Vergleiche deaktiviert.
  *
@@ -118,7 +119,7 @@ async function pluginRowsFromNav(page: import('@playwright/test').Page): Promise
     })).filter((r) => r.id));
 }
 
-test('P1-2: Screenshot-Baselines für alle 21 Plugin-/Sektions-Ansichten', async ({ page }) => {
+test('Alle Plugin-Ansichten', async ({ page }) => {
   // 18 Ansichten mit asynchronem Rack-Inhalt: in dieser Umgebung dauert das je
   // nach Last 2-4 Minuten; 300 s rissen bei langsamen Laeufen (VISUAL-P1-010).
   // P1-2-Befund 2026-10-18: Jede Ansicht wird jetzt VOR der Aufnahme auf ON
@@ -129,6 +130,7 @@ test('P1-2: Screenshot-Baselines für alle 21 Plugin-/Sektions-Ansichten', async
   // KEINE eingefrorene Uhr: die Racks rendern ueber Timer - mit pausierter Uhr
   // kommt die Ansicht nicht voran (gemessen). Die Standbild-Baselines oben
   // brauchen sie dagegen, sonst sind sie nicht reproduzierbar.
+  await resetSession(); // sonst hält noch der vorige Test mixerMONK
   await page.goto('/');
   await entryButton(page).click();
   await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 20_000 });
