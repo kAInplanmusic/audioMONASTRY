@@ -23,8 +23,6 @@ test('Browser-Rückfall: Clip läuft durch die Effektkette', async ({ page }) =>
   await expect(page.getByTitle('mixerMONK').first()).toBeVisible({ timeout: 20_000 });
   const toggle = page.getByLabel('Visual-Liveshow öffnen');
   await expect(toggle).toBeEnabled({ timeout: 30_000 });
-  if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await toggle.click();
 
   const canvas = page.getByTestId('visual-canvas');

@@ -47,13 +47,7 @@ test.describe('A11y (UI-P1-002)', () => {
     // bis der Server den Mixer-Lock (Main-Halter) vergibt. Darauf warten.
     const visToggle = page.getByLabel('Visual-Liveshow öffnen');
     await expect(visToggle).toBeEnabled({ timeout: 30_000 });
-    // Der Visual-Zustand lebt auf dem SERVER ('am.visuals.on', Studio-Speicher)
-    // und ueberlebt Suite-Laeufe - bei 'AN' schließt der Klick, statt zu
-    // oeffnen (toggleVisuals: next = !visualsOn). Erst auf AUS normieren.
-    if ((await visToggle.getAttribute('aria-pressed')) === 'true') {
-      await visToggle.click();
-      await expect(visToggle).toHaveAttribute('aria-pressed', 'false');
-    }
+    // Ein Klick öffnet immer, auch wenn die Show vom letzten Lauf noch als „an" gemerkt ist (`toggleVisuals`).
     await visToggle.click();
     const dialog = page.locator(VM_DIALOG);
     // Unter Maschinenlast kann der Mount dauern (Kaltstart-Flake, gemessen).
@@ -71,6 +65,13 @@ test.describe('A11y (UI-P1-002)', () => {
     }, VM_DIALOG);
     expect(focusInside).toBe(true);
 
+    // Verschwindet das fokussierte Element, holt Tab den Fokus zurück und Escape wirkt trotzdem.
+    const dropFocus = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await dropFocus();
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate((sel) => document.querySelector(sel)?.contains(document.activeElement) ?? false, VM_DIALOG)).toBe(true);
+    await dropFocus();
+
     // Escape schließt den Dialog.
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
@@ -81,13 +82,7 @@ test.describe('A11y (UI-P1-002)', () => {
       // Explizit VOR dem Laden emulieren (die Context-Option allein greift hier nicht).
       await page.emulateMedia({ reducedMotion: 'reduce' });
       await startStudio(page);
-      // Visual-Zustand lebt auf dem SERVER ('am.visuals.on') - bei 'AN'
-      // schließt der Klick, statt zu oeffnen. Erst auf AUS normieren.
       const rmToggle = page.getByLabel('Visual-Liveshow öffnen');
-      if ((await rmToggle.getAttribute('aria-pressed')) === 'true') {
-        await rmToggle.click();
-        await expect(rmToggle).toHaveAttribute('aria-pressed', 'false');
-      }
       await rmToggle.click();
       const dialog = page.locator(VM_DIALOG);
       await expect(dialog).toHaveAttribute('data-reduced-motion', 'true');

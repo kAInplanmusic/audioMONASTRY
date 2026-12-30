@@ -67,21 +67,30 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
   }, []);
   // Beim Öffnen den Fokus in den Dialog holen (Keyboard/Screenreader).
   useEffect(() => { dialogRef.current?.focus(); }, []);
-  const onDialogKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
-    if (e.key !== 'Tab') return;
-    const root = dialogRef.current;
-    if (!root) return;
-    const focusables = Array.from(root.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    ));
-    if (focusables.length === 0) return;
-    const first = focusables[0];
-    const last = focusables[focusables.length - 1];
-    const active = document.activeElement as HTMLElement | null;
-    if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
-    else if (e.shiftKey && (active === first || active === root)) { e.preventDefault(); last.focus(); }
-  };
+  // Am Dokument statt am Dialog: verschwindet das fokussierte Element (Anzeige wechselt), liegt der Fokus
+  // auf der Seite, und Escape/Tab kämen im Dialog nie an.
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; });
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const root = dialogRef.current;
+      if (!root || (e.key !== 'Escape' && e.key !== 'Tab')) return;
+      const active = document.activeElement as HTMLElement | null;
+      const lost = !active || active === document.body;
+      if (!lost && !root.contains(active)) return;
+      if (e.key === 'Escape') { e.stopPropagation(); closeRef.current(); return; }
+      const focusables = Array.from(root.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ));
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (!e.shiftKey && (active === last || lost)) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && (active === first || active === root || lost)) { e.preventDefault(); last.focus(); }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
   const [presetId, setPresetId] = useState<string>(VISUAL_PRESETS[0].id);
   const [audioLinked, setAudioLinked] = useState(false);
   const presetRef = useRef(presetId);
@@ -479,7 +488,6 @@ export const VisualMonkOverlay: React.FC<VisualMonkOverlayProps> = ({ onClose })
     <div
       ref={dialogRef}
       tabIndex={-1}
-      onKeyDown={onDialogKeyDown}
       className="fixed inset-0 z-[80] bg-black/95 backdrop-blur-sm flex flex-col outline-none"
       role="dialog"
       aria-modal="true"

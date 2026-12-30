@@ -63,7 +63,6 @@ async function playTitle(page: Page): Promise<void> {
 async function openVisuals(page: Page): Promise<void> {
   const toggle = page.getByLabel('Visual-Liveshow öffnen');
   await expect(toggle).toBeEnabled({ timeout: 30_000 });
-  if ((await toggle.getAttribute('aria-pressed')) === 'true') await toggle.click();
   await toggle.click();
   await expect(page.getByRole('dialog', { name: 'Visual-Liveshow' })).toBeVisible();
 }
