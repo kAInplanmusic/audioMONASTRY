@@ -66,7 +66,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] Nachtprüfung `stress-longtest` hängt vom Tempo des Rechners ab:** `tests/e2e/stress.spec.ts` verlangt unter Last weniger FPS als im Leerlauf; am 2026-12-30 waren es 59 und 59 (Lauf 52824282250, rot). Einen Lastnachweis wählen, der auch bei einem schnellen Rechner gilt, ohne die Prüfung abzuschwächen.
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
+- [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Scharfschalten hat der Betreiber am 2026-12-30 freigegeben, aber erst nach den zwei fehlerfreien Läufen aus 2.6 (warten auf Vast-Guthaben). Offen (kostet Geld): dann Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Rolle pausiert und wacht auf, Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 - [ ] **[A] 3.2 Dynamische Endpunkte:** fertig für ersetzte und fortgesetzte Rollen sowie nach App-Neustart (`server/podEndpoints.ts`, `tests/podEndpoints.test.ts`). Offen: Live-Nachweis zusammen mit 3.1.
