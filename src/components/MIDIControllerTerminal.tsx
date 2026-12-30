@@ -110,10 +110,7 @@ export const MIDIControllerTerminal = React.memo(function MIDIControllerTerminal
         audioEngine.previewSample('channel5', undefined, sample.url);
       }
     }
-    // Control Change (0xB0 = 176) – Fader/Knobs
-    else if (messageType === 0xB0) {
-      audioEngine.setWorkletParam(`cc_${note}`, velocity / 127);
-    }
+    // Regler (Control Change) wirken über die gelernten Zuordnungen (`useControlMappings`).
   }, [lastMessage, padMappings]);
 
   // Mappe Profil-ID → Gerätetyp für die generische Skin-Engine.

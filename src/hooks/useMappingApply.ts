@@ -1,11 +1,9 @@
 import { useEffect } from 'react';
-import { audioEngine } from '../utils/audioEngine';
 import { webMIDIAdapter } from '../core/adapters';
 import { controlHub } from '../core/hardware/ControlHub';
 import { mappingStore } from '../core/mapping/MappingStore';
 import { webMidiGranted } from '../utils/midiAccess';
 import { webRTCManager } from '../utils/WebRTCManager';
-import { isPluginSettingsHolder } from '../utils/pluginSettings';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT, type DeskChannelControl, type ShortcutAction } from '../core/input/shortcuts';
 import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
 
@@ -19,7 +17,6 @@ import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
  * Unterstützte Targets:
  * - `mixer.<channel1..8>.<volume|pan>`
  * - `master.volume`
- * - `worklet.<param>` (generische Worklet-Parameter)
  * - `deck.<L|R>.<action>` (Deck-spezifische Aktionen für MIDI-Learn)
  */
 export function applyMappedParameter(target: string, value01: number): boolean {
@@ -38,16 +35,6 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   // TODO 3.5: Pult-Master-Fader in den Session-Stand (nur Mixer-Halter); Main/PA und
   // Monitor folgen über `mainOutputGain`, keine lokale Wirkung.
   if (target === 'master.volume') return requestDeskMasterLevel(v);
-
-  if (target.startsWith('worklet.')) {
-    const param = target.slice('worklet.'.length);
-    // MIDI-P2-001: `worklet.` ohne Parameter ist KEIN Erfolg – vorher meldete
-    // der Dispatcher hier `true`, ohne irgendetwas zu setzen (stiller
-    // Fake-Erfolg; vom Test tests/mappingApply.test.tsx aufgedeckt).
-    if (!param) return false;
-    audioEngine.setWorkletParam(param, v);
-    return true;
-  }
 
   // Deck-Aktionen für MIDI-Learn (G4). Alles, was die Mixer-Session betrifft
   // (Loop, Hot Cues, CUE, Beat Jump, Quantisieren, Tempo), läuft über das
@@ -127,11 +114,10 @@ export function useControlMappings(): void {
     controlHub.register(webMIDIAdapter);
     const off = controlHub.onControlEvent((ev) => {
       for (const m of mappingStore.engineRef.map(ev)) {
-        // Kanalregler gehören dem mixerMONK-Halter, Worklet-Parameter dem von dspMONK;
-        // Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
-        const denied = m.target.startsWith('mixer.') ? !webRTCManager.isMainOutOwner : m.target.startsWith('worklet.') && !isPluginSettingsHolder('dsp');
-        if (denied) window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: DENIED_NOTICE }));
-        else applyMappedParameter(m.target, m.value01);
+        // Kanalregler gehören dem mixerMONK-Halter; Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
+        const known = /^(mixer|master|deck)\./.test(m.target);
+        if (known && !(m.target.startsWith('mixer.') && !webRTCManager.isMainOutOwner)) { applyMappedParameter(m.target, m.value01); continue; }
+        window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: known ? DENIED_NOTICE : `Das MIDI-Ziel „${m.target}“ gibt es nicht mehr. Bitte neu zuordnen.` }));
       }
     });
     void mappingStore.load();
@@ -146,7 +132,6 @@ export const SUPPORTED_MAPPING_TARGETS: { pattern: string; description: string }
   { pattern: 'mixer.channel1.volume', description: 'Kanal-Lautstärke (channel1..channel8)' },
   { pattern: 'mixer.channel1.pan', description: 'Kanal-Pan (channel1..channel8)' },
   { pattern: 'master.volume', description: 'Master-Lautstärke' },
-  { pattern: 'worklet.cc_21', description: 'Generischer Worklet-Parameter' },
   { pattern: 'deck.L.play', description: 'Deck L Play' },
   { pattern: 'deck.R.play', description: 'Deck R Play' },
   { pattern: 'deck.L.cue', description: 'Deck L CUE' },

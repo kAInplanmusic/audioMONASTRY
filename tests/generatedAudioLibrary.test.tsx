@@ -175,11 +175,19 @@ describe('voiceMONK → Bibliothek → Mischpult', () => {
 
     // Nur Browser-Sprache: gesprochen wird, aber es gibt keine Datei.
     ai = { '/api/voice/tts': () => json(503, { error: 'tts: keine Voice-Runtime konfiguriert' }), '/api/generate-voice': () => json(200, { status: 'local', url: '' }) };
-    vi.stubGlobal('SpeechSynthesisUtterance', class { onend?: () => void });
-    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [], cancel() {}, speak: (u: { onend?: () => void }) => u.onend?.() } });
+    const said: Record<string, unknown>[] = [];
+    vi.stubGlobal('SpeechSynthesisUtterance', class { onend?: () => void; constructor(public text: string) {} });
+    Object.defineProperty(window, 'speechSynthesis', { configurable: true, value: { getVoices: () => [], cancel() {}, speak: (u: { onend?: () => void }) => { said.push({ ...u }); u.onend?.(); } } });
     mount(<VoiceGenTerminal />);
+    fireEvent.change(screen.getByLabelText('Voice Model'), { target: { value: 'DISTORTED_DEMON' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Singing' }));
     fireEvent.click(screen.getByRole('button', { name: 'GENERATE VOCAL' }));
     await screen.findByText(/keine Datei/);
+    // Stimme und Vortragsart kommen an, beim Wiederholen genauso.
+    fireEvent.change(screen.getByLabelText('Voice Model'), { target: { value: 'AI_NEWSCASTER' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Take abspielen' }));
+    expect(said).toHaveLength(2);
+    for (const u of said) expect(u).toMatchObject({ pitch: expect.closeTo(0.3), rate: expect.closeTo(0.525) });
     expect(generated('Vocal')).toHaveLength(0);
     Reflect.deleteProperty(window, 'speechSynthesis');
   });

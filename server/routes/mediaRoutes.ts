@@ -358,7 +358,7 @@ export function registerMediaRoutes(app: Express): void {
     if (!parsedVoice.success) {
       return res.status(400).json({ error: parsedVoice.error.issues[0]?.message ?? 'invalid payload' });
     }
-    const { text, voicePreset } = parsedVoice.data;
+    const { text, voicePreset, style } = parsedVoice.data;
     // S6350: Eingabe sanitieren, bevor sie als CLI-Argument verwendet wird.
     const raw = String(text ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 500);
     // VOICE-P1-001: Sprach-Normalisierung VOR der Synthese. Ohne sie liest jedes
@@ -383,7 +383,7 @@ export function registerMediaRoutes(app: Express): void {
         const audioUrl = await new Promise<string>((resolve, reject) => {
           const stamp = `${Date.now()}-${randomBytes(4).toString('hex')}`;
           const outFile = `dist/voices/voice_${stamp}.wav`;
-          const args = ['--input', query, '--output', outFile, '--preset', preset];
+          const args = ['--input', query, '--output', outFile, '--preset', preset, '--style', style];
           execFile(voiceCli, args, { timeout: 45000 }, (err: Error | null) => {
             if (err) return reject(err);
             resolve(`/voices/voice_${stamp}.wav`);
@@ -403,6 +403,7 @@ export function registerMediaRoutes(app: Express): void {
       text: raw,
       speechText: query,
       voicePreset: preset,
+      style,
       hint: 'Web-Speech (browser) verwenden',
     });
   });

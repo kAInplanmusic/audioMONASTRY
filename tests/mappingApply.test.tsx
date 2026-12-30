@@ -16,7 +16,6 @@ import type { ControlEvent } from '../src/core/interfaces';
 const setChannelGain = vi.fn();
 const setChannelPan = vi.fn();
 const setMasterVolume = vi.fn();
-const setWorkletParam = vi.fn();
 const deckStub = {
   play: vi.fn(), cue: vi.fn(), hotCue: vi.fn(), setRate: vi.fn(),
   setLoopIn: vi.fn(), setLoopOut: vi.fn(), toggleLoop: vi.fn(),
@@ -30,7 +29,6 @@ vi.mock('../src/utils/audioEngine', () => ({
     setChannelGain: (track: string, v: number) => setChannelGain(track, v),
     setChannelPan: (track: string, v: number) => setChannelPan(track, v),
     setMasterVolume: (v: number) => setMasterVolume(v),
-    setWorkletParam: (param: string, v: number) => setWorkletParam(param, v),
     getDeckPlayer: () => deckStub,
   },
 }));
@@ -42,7 +40,6 @@ const { webRTCManager } = await import('../src/utils/WebRTCManager');
 const { useMapping } = await import('../src/hooks/useMapping');
 const { mappingStore } = await import('../src/core/mapping/MappingStore');
 const { setMasterLevelWriter } = await import('../src/core/session/masterLevelSession');
-const { setPluginSettingsHolderCheck } = await import('../src/utils/pluginSettings');
 const deskMaster = vi.fn();
 /** Kanalregler laufen über den Pult-Stand (Main/PA, Anzeige, andere Nutzer), nicht direkt in die Engine. */
 const deskChannel = vi.fn();
@@ -66,7 +63,6 @@ beforeEach(() => {
   setChannelPan.mockClear();
   deskChannel.mockClear();
   setMasterVolume.mockClear();
-  setWorkletParam.mockClear();
   deskMaster.mockClear();
   masterGain.mockClear();
   mappingStore.engineRef.clear();
@@ -98,24 +94,21 @@ describe('Mapping-Anwendung (Dispatcher)', () => {
     expect(deskChannel).toHaveBeenLastCalledWith({ index: 1, patch: { pan: -1 } });
   });
 
-  it('setzt Master-Lautstärke und generische Worklet-Parameter', () => {
+  it('setzt die Master-Lautstärke', () => {
     // TODO 3.5: Pult-Master-Fader nur in den Session-Stand, keine lokale Engine-Wirkung.
     expect(applyMappedParameter('master.volume', 0.8)).toBe(true);
     expect(deskMaster).toHaveBeenCalledWith(0.8);
     expect(masterGain).not.toHaveBeenCalled();
     expect(setMasterVolume).not.toHaveBeenCalled();
-    expect(applyMappedParameter('worklet.cc_21', 0.25)).toBe(true);
-    expect(setWorkletParam).toHaveBeenCalledWith('cc_21', 0.25);
   });
 
   it('weist unbekannte Ziele und ungültige Werte ab (kein stiller Engine-Aufruf)', () => {
     expect(applyMappedParameter('mixer.channel99.volume', 0.5)).toBe(false);
     expect(applyMappedParameter('mixer.channel1.gain', 0.5)).toBe(false);
-    expect(applyMappedParameter('worklet.', 0.5)).toBe(false);
+    expect(applyMappedParameter('worklet.cc_21', 0.5)).toBe(false);
     expect(applyMappedParameter('master.volume', Number.NaN)).toBe(false);
     expect(setMasterVolume).not.toHaveBeenCalled();
     expect(deskMaster).not.toHaveBeenCalled();
-    expect(setWorkletParam).not.toHaveBeenCalled();
   });
 
   it('dokumentiert genau die Ziele, die der Dispatcher auch annimmt', () => {
@@ -268,19 +261,12 @@ describe('Studio-weite Anwendung (useControlMappings)', () => {
     expect(seen).toEqual([]);
   });
 
-  it('Worklet-Parameter nur für den dspMONK-Halter, sonst sichtbarer Hinweis', async () => {
+  it('altes Ziel ohne Wirkung: sagt es, statt still nichts zu tun', async () => {
     await mappingStore.replaceAll([{ sourceProtocol: 'midi', kind: 'absolute', id: 'w', parameter: 21, message: 'cc', target: 'worklet.cutoff' }]);
     renderHook(() => useControlMappings());
     await connectMidiMappings();
-    setPluginSettingsHolderCheck(() => false);
     send(0xb0, 21, 127);
-    expect(setWorkletParam).not.toHaveBeenCalled();
-    expect(notices).toEqual([DENIED_NOTICE]);
-    setPluginSettingsHolderCheck((id) => id === 'dsp');
-    send(0xb0, 21, 127);
-    setPluginSettingsHolderCheck(() => false);
-    expect(setWorkletParam).toHaveBeenCalledWith('cutoff', 1);
-    expect(notices).toHaveLength(1);
+    expect(notices).toEqual([expect.stringContaining('worklet.cutoff')]);
   });
 
   it('fragt beim Start nicht nach MIDI und meldet sich beim Verlassen ab', async () => {

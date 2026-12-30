@@ -27,6 +27,18 @@ export const PLUGIN_COMMAND_IDS: readonly string[] = Object.freeze([
 
 let registered = false;
 
+/** Befehl ändert den Session-Stand (nur Halter/gültige Delegation) und zeigt ihn dem offenen Fenster. */
+async function saveSettings(id: string, patch: Record<string, unknown>, opts: { section?: string } = {}): Promise<void> {
+  const [settings, { emitPluginSettings }] = await Promise.all([
+    import('../../utils/pluginSettings'),
+    import('../../utils/pluginSettingsEvents'),
+  ]);
+  if (!settings.isPluginSettingsHolder(id)) throw new Error('Plugin zuerst selbst übernehmen.');
+  settings.writePluginSettings(id, { ...settings.readPluginSettings<Record<string, unknown>>(id, opts), ...patch }, opts);
+  const next = settings.readPluginSettings(id);
+  if (next) emitPluginSettings(id, next, { local: true });
+}
+
 function registerDefaultVoiceCommands(): void {
   if (registered) return;
   registered = true;
@@ -84,12 +96,14 @@ function registerDefaultVoiceCommands(): void {
     const id = String(ctx.intent.parameters.id ?? ctx.intent.parameters.setup ?? '');
     // Unbekanntes würde der Spatial-Bus still durch 10.0 ersetzen.
     if (!SPATIAL_SETUPS.some((setup) => setup.id === id)) throw new Error(`Unbekanntes Raumformat. Möglich: ${SPATIAL_SETUPS.map((setup) => setup.id).join(', ')}.`);
+    await saveSettings('spatial', { setup: id });
     audioEngine.setSpatialSetup(id);
   }, ['setup', 'spatial', 'layout']);
   voiceControlService.registerPluginCommand('spatial', 'mode', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
     const mode = String(ctx.intent.parameters.mode ?? '').toUpperCase();
     if (mode !== 'ON_TOP' && mode !== 'SEPARATION') throw new Error('Raum-Modus: ON_TOP oder SEPARATION.');
+    await saveSettings('spatial', { mode });
     audioEngine.setSpatialMode(mode);
   }, ['mode', 'modus']);
 
@@ -103,17 +117,7 @@ function registerDefaultVoiceCommands(): void {
   // --- effectMONK / dspMONK / eqMONK -------------------------------------------
   // Nur der Session-Stand: Backend-Main, Monitor und Terminal lesen ihn. Die alten Einzel-Worklets von
   // effect/dsp/eq liegen in keinem Signalweg mehr; eine Rampe dorthin wäre ein stiller Leer-Erfolg.
-  const raiseEffectDepth = async () => {
-    const [settings, { emitPluginSettings }] = await Promise.all([
-      import('../../utils/pluginSettings'),
-      import('../../utils/pluginSettingsEvents'),
-    ]);
-    if (!settings.isPluginSettingsHolder('effect')) throw new Error('Plugin zuerst selbst übernehmen.');
-    const saved = settings.readPluginSettings<Record<string, unknown>>('effect', { section: 'backendMain' });
-    settings.writePluginSettings('effect', { ...saved, depth: 0.8 }, { section: 'backendMain' });
-    const next = settings.readPluginSettings('effect');
-    if (next) emitPluginSettings('effect', next, { local: true });
-  };
+  const raiseEffectDepth = () => saveSettings('effect', { depth: 0.8 }, { section: 'backendMain' });
   voiceControlService.registerCommand('effect', 'automate', raiseEffectDepth);
   voiceControlService.registerPluginCommand('effect', 'automate', raiseEffectDepth, ['automat', 'filter', 'sweep']);
   // dsp/eq haben eigene, begrenzte Befehle; ein fester Sprung würde sich im KI-Modus alle 90 s aufaddieren.
@@ -132,6 +136,8 @@ function registerDefaultVoiceCommands(): void {
       'eq', { legacyKey: 'eq-state' },
     );
     if (saved?.power === false) throw new Error('EQ zuerst aktivieren.');
+    // Vorrang masterMONK (AGENTS.md #7): eqMONK ist dann umgangen, die Änderung wäre nicht zu hören.
+    if (audioEngine.masterEqHasPriority()) throw new Error('masterMONK regelt gerade den EQ, eqMONK wirkt so lange nicht. Dort ändern oder den EQ in masterMONK ausschalten.');
     const old = saved?.gains;
     // Alter Stand mit 12 oder 36 Bändern: nach Frequenz übernehmen, nicht nach Bandnummer.
     const gains = eq.shiftEqGains(isEqBandSet(old) ? toEqBandValues(old, 0) : old ?? [], bands, deltaDb);
@@ -249,6 +255,7 @@ function registerDefaultVoiceCommands(): void {
     const kit=DRUM_KITS.find(item=>item.id.replace(/[^a-z0-9]/g,'')===wanted
       || (/^[0-9]{3}$/.test(wanted) && item.id.endsWith(wanted)));
     if (!kit) throw new Error('Unbekanntes Drumkit');
+    await saveSettings('drumsampler', { kit: kit.id });
     audioEngine.setDrumKit(kit.id);
   }, ['kit', 'drum']);
   voiceControlService.registerPluginCommand('drumsampler', 'pattern_random', async () => {

@@ -104,12 +104,13 @@ describe('VOICE-P1-001 · Normalisierung in der Sprach-Kette', () => {
     const res = await fetch(`${baseUrl}/api/generate-voice`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: 'Test um 14:30 mit 12 %' }),
+      body: JSON.stringify({ text: 'Test um 14:30 mit 12 %', voicePreset: 'MALE_GRITTY', style: 'CHANT' }),
     });
     const body = await res.json();
     expect(body.status).toBe('local');
     expect(body.text).toBe('Test um 14:30 mit 12 %'); // Original bleibt erhalten
     expect(body.speechText).toContain('vierzehn Uhr dreißig');
     expect(body.speechText).toContain('zwölf Prozent');
+    expect(body).toMatchObject({ voicePreset: 'MALE_GRITTY', style: 'CHANT' });
   }, 30_000);
 });

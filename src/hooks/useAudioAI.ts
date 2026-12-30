@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config/runtime';
+import { languageOf, speakInBrowser } from '../core/voice/browserVoice';
 import { hfVoiceRequest, throwIfPodMissing } from '../core/voice/hfApi';
 
 /** fetch mit Timeout (ersetzt axios – Bundle-Diät P2-5). */
@@ -119,7 +120,7 @@ export const useAudioAI = () => {
   };
 
   /** `url` ist leer, wenn nur der Browser gesprochen hat – dann gibt es keine Datei. */
-  const generateVoice = async (text: string, voicePreset: string, style = 'SPOKEN'): Promise<{ status: 'ok' | 'spoken'; url: string | null }> => {
+  const generateVoice = async (text: string, voicePreset: string, style = 'SPOKEN'): Promise<{ status: 'ok' | 'spoken'; url: string | null; spokenText?: string }> => {
     try {
       const audio = await hfVoiceRequest('tts', { text, instruct: `${voicePreset.replace(/_/g, ' ').toLowerCase()} voice, ${style.toLowerCase()}` });
       return { status: 'ok', url: URL.createObjectURL(audio) };
@@ -131,16 +132,19 @@ export const useAudioAI = () => {
     // anfragen. Der Server liefert 'ok' (RVC/VITS-Engine via env) oder
     // 'local' (dann Web-Speech). Bei Netzwerk-/Serverfehler fällt auf
     // Browser-Web-Speech zurück (kein Cloud-TTS nötig).
+    let speechText = text;
     try {
       const data = await fetchWithRetry(async () => {
           return fetchJson(`${API_BASE_URL}/generate-voice`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text, voicePreset }),
+            body: JSON.stringify({ text, voicePreset, style }),
           });
       });
 
       const status: string = data?.status ?? 'local';
+      // Zahlen und Abkürzungen ausgeschrieben – der Server schreibt sie deutsch aus.
+      if (typeof data?.speechText === 'string' && data.speechText && languageOf(text) === 'de') speechText = data.speechText;
       if (status === 'ok') {
         // Wie jede andere Erzeugung: der Ton selbst geht in die Bibliothek, nicht nur eine Adresse.
         const audio = await fetch(data.url);
@@ -159,26 +163,9 @@ export const useAudioAI = () => {
       );
 
       // Browser-Web-Speech-Fallback (deterministisch, offline, keine Cloud).
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          const synth = window.speechSynthesis;
-          const speak = new Promise<string>((resolve) => {
-            const utter = new SpeechSynthesisUtterance(text);
-            const voices = synth.getVoices();
-            const match = voices.find(v => v.lang === voicePreset) || voices[0];
-            if (match) utter.voice = match;
-            utter.rate = 0.95;
-            utter.volume = 1;
-            utter.onend = () => resolve('ok-spoken');
-            utter.onerror = () => resolve('error-speech');
-            synth.speak(utter);
-          });
-          await Promise.race([speak, new Promise(r => setTimeout(r, 1500))]);
-          return { status: 'spoken', url: null };
-        } catch (e) {
-          console.warn('Web-Speech nicht verfügbar.', e);
-        }
-      }
+      // Nicht bis zum Ende warten (langer Text), aber einen sofortigen Fehler melden.
+      const spoken = await Promise.race([speakInBrowser(speechText, voicePreset, style), new Promise<true>((r) => setTimeout(() => r(true), 1500))]);
+      if (spoken) return { status: 'spoken', url: null, spokenText: speechText };
 
       throw new Error('Keine Sprachausgabe verfügbar.', { cause: error });
     }

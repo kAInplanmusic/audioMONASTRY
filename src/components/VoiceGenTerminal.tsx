@@ -17,6 +17,7 @@ import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus
 import { CountInControl, useCountIn } from './am/CountIn';
 import { markRecordingActive } from '../utils/analysisThrottle';
 import { friendlyAiError } from '../utils/friendlyAiError';
+import { speakInBrowser } from '../core/voice/browserVoice';
 
 const STYLE_OPTIONS = [['SPOKEN', 'Spoken'], ['CHANT', 'Chant'], ['SINGING', 'Singing']] as const;
 
@@ -34,6 +35,8 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
   const [isGenerating, setIsGenerating] = useState(false);
   const [hasResult, setHasResult] = useState(false);
   const [resultUrl, setResultUrl] = useState<string | null>(null);
+  /** Letzter Take der Browser-Stimme (hat keine Datei): genau so noch einmal sprechen. */
+  const [spoken, setSpoken] = useState<{ text: string; voice: string; style: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ttsMode, setTtsMode] = useState<'AI' | 'SPEECH'>(saved.ttsMode === 'SPEECH' ? 'SPEECH' : 'AI');
   // TODO 2.6 I2: Vorzähler-Einstellung im Session-Plugin-Stand.
@@ -133,6 +136,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
     try {
       const result = await generateVoice(prompt, voice, style);
       setTtsMode(result.url ? 'AI' : 'SPEECH');
+      setSpoken(result.url ? null : { text: result.spokenText ?? prompt, voice, style });
       setHasResult(true);
       // Nur echtes Audio kommt in die Bibliothek; Web-Speech spricht direkt und hat keine Datei.
       if (result.url) {
@@ -164,16 +168,7 @@ export const VoiceGenTerminal = React.memo(function VoiceGenTerminal({ enabled =
       void new Audio(resultUrl).play().catch(() => { /* Autoplay-Block ignorieren */ });
       return;
     }
-    if (!('speechSynthesis' in window)) return;
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(prompt);
-    const match = synth.getVoices().find(v => v.lang === voice) || synth.getVoices()[0];
-    if (match) utter.voice = match;
-    utter.rate = style === 'SINGING' ? 0.7 : style === 'CHANT' ? 0.85 : 0.95;
-    utter.pitch = style === 'SINGING' ? 1.2 : 1;
-    utter.volume = 1;
-    synth.speak(utter);
+    if (spoken) void speakInBrowser(spoken.text, spoken.voice, spoken.style);
   };
 
   const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;

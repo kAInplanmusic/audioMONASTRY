@@ -10,6 +10,7 @@ const deps = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
   audio: vi.fn(),
+  priority: vi.fn(),
   flush: vi.fn(),
 }));
 
@@ -20,7 +21,7 @@ vi.mock('../src/utils/pluginSettings', () => ({
   flushPluginSettings: deps.flush,
 }));
 vi.mock('../src/utils/audioEngine', () => ({
-  audioEngine: { updateToneShiftEQ: deps.audio },
+  audioEngine: { updateToneShiftEQ: deps.audio, masterEqHasPriority: deps.priority },
 }));
 
 beforeEach(() => {
@@ -50,6 +51,15 @@ it('refuses writes without the EQ lock or while the EQ is bypassed', async () =>
     expect(result.error).toContain(message);
   }
   expect(deps.audio).not.toHaveBeenCalled();
+  expect(deps.write).not.toHaveBeenCalled();
+});
+
+it('says so instead of claiming success while the 15-band EQ of masterMONK has priority', async () => {
+  deps.read.mockReturnValue({ gains: [], power: true });
+  deps.priority.mockReturnValue(true);
+  const result = await voiceControlService.executePluginCommand('localUser', 'eq', 'shift_gain(1-3, 2)');
+  expect(result.handled).toBe(false);
+  expect(result.error).toContain('masterMONK regelt gerade den EQ');
   expect(deps.write).not.toHaveBeenCalled();
 });
 

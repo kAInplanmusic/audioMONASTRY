@@ -111,6 +111,7 @@ import {
 } from '../audio/graphStateIO';
 import { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { WatchdogReason } from '../core/audio/live/workletWatchdog';
+import { masterEqOverrides } from '../core/dsp/masterSuiteSettings';
 import { masteringLookaheadSamples } from '../core/dsp/masteringDynamics';
 import { SinkRecoveryController, type SinkRecoveryStatus } from '../core/audio/backends/sinkRecovery';
 import { EventCaptureLog, freqToMidi, sequenceNoteCode, type CaptureMidiEvent } from '../core/capture/eventCaptureLog';
@@ -1277,11 +1278,6 @@ class AudioEngine {
       Tone.context.lookAhead = oneWayLatency / 1000 + 0.05;
   }
 
-  public setWorkletParam(name: string, value: number) {
-    this.ensureInitialized();
-    this.worklets.setWorkletParam(name, value);
-  }
-
   /** Effekt-Engine (effectProcessor) steuern – Insert/Send. */
   private effectNode: AudioWorkletNode | null = null;
 
@@ -1720,8 +1716,13 @@ class AudioEngine {
 
   /** TODO 3.5: Backend-Main-Limiter im lokalen Monitor nachbilden (masterMONK aktiv + `backendMain`). */
   public setMonitorMasterLimiter(pluginActive: boolean, parameters: unknown, makeupDb = 0): void {
+    this.masterEqPriority = masterEqOverrides(pluginActive, (parameters as { suite?: unknown } | null)?.suite);
     this.v2LiveSink.setMasterLimiter(pluginActive, parameters, makeupDb);
   }
+
+  private masterEqPriority = false;
+  /** Umgeht der 15-Band-EQ von masterMONK gerade eqMONK (Main und Monitor gleich)? */
+  public masterEqHasPriority(): boolean { return this.masterEqPriority; }
 
   public setMasterEffectLevel(level: number): void {
     this.ensureInitialized();

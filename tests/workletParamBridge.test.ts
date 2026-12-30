@@ -63,14 +63,6 @@ describe('WorkletParamBridge – Nachrichten & Spiegelung', () => {
     expect(mirrors.dynamics).toHaveBeenCalledWith(true, -12, 6, 2);
   });
 
-  it('setWorkletParam nutzt AudioParam.setValueAtTime mit der injizierten Zeit', () => {
-    const dsp = fakeNode();
-    const { deps } = makeDeps({ getDspNode: () => dsp.node });
-    new WorkletParamBridge(deps).setWorkletParam('cutoff', 900);
-    expect(dsp.node.parameters.get).toHaveBeenCalledWith('cutoff');
-    expect(dsp.setValueAtTime).toHaveBeenCalledWith(900, 1234);
-  });
-
   it('flushAutomation routet den Key auf den richtigen Node', () => {
     const effect = fakeNode();
     const eq = fakeNode();

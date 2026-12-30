@@ -61,12 +61,6 @@ export class WorkletParamBridge {
     } catch { /* Worklet nicht verfügbar – Coalescer verwirft den Batch */ }
   }
 
-  setWorkletParam(name: string, value: number): void {
-    const node = this.deps.getDspNode();
-    if (!node || typeof (node as unknown as { parameters?: { get?: unknown } }).parameters?.get !== 'function') return;
-    node.parameters.get(name)?.setValueAtTime(value, this.deps.now());
-  }
-
   isDynamicsInsertReady(): boolean {
     return isConnected(this.deps.getDynamicsNode());
   }

@@ -19,6 +19,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { DISPLAY_STEP_MS } from '../../core/audio/mainLevel';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
+import { subscribePluginSettings } from '../../utils/pluginSettingsEvents';
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
 import { DESK_TRACKS, type TrackType } from '../../types';
 import { LegacyRoomNotice, SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom, pendingRoomConversion, saveSpatialRoom } from '../spatial/SpatialRoomEditor';
@@ -216,6 +217,13 @@ export const SpatialRack = React.memo(function SpatialRack() {
       saveSpatialRoom(withRoomRevision(loadSpatialRoom(), initial.room));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nur beim Einhängen
   }, []);
+
+  // Eigene Befehle (aiMONK, Stimme) setzen Raumformat und Modus im Session-Stand; das Fenster des Halters übernimmt sie.
+  useEffect(() => subscribePluginSettings('spatial', (settings, meta) => {
+    if (!settings || !meta?.local) return;
+    const { setup, mode } = parseState(settings, roomRef.current).state;
+    setState((p) => (p.setup === setup && p.mode === mode ? p : { ...p, setup, mode }));
+  }), []);
 
   useEffect(()=>{
     const unsubscribe=subscribeSpatialSettings(settings=>{

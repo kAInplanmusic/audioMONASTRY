@@ -6,7 +6,7 @@ import { MoaAgent } from '../src/core/ai/MoaAgent';
 
 const m = vi.hoisted(() => ({
   holder: true, saved: {} as Record<string, any>, write: vi.fn(), level: vi.fn(), nlu: vi.fn(),
-  engine: { updateToneShiftEQ: vi.fn(), setSpatialSetup: vi.fn(), setSpatialMode: vi.fn(), setChannelGain: vi.fn(), automateEqBandGain: vi.fn(), automateDsp: vi.fn(), automateEffect: vi.fn() },
+  engine: { updateToneShiftEQ: vi.fn(), masterEqHasPriority: vi.fn(() => false), setSpatialSetup: vi.fn(), setSpatialMode: vi.fn(), setChannelGain: vi.fn(), automateEqBandGain: vi.fn(), automateDsp: vi.fn(), automateEffect: vi.fn() },
 }));
 vi.mock('../src/utils/pluginSettings', () => ({
   isPluginSettingsHolder: () => m.holder, readPluginSettings: (id: string) => m.saved[id] ?? null, writePluginSettings: m.write, flushPluginSettings: vi.fn(),

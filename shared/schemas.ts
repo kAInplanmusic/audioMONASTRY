@@ -211,6 +211,7 @@ export const AiVisionStylesQuerySchema = z.object({
 export const GenerateVoiceSchema = z.object({
   text: z.string().max(4000).optional(),
   voicePreset: z.string().trim().regex(/^[A-Za-z0-9_-]{1,32}$/).optional(),
+  style: z.enum(['SPOKEN', 'CHANT', 'SINGING']).default('SPOKEN'),
 });
 
 /** POST /api/voice/tts – Text zu Sprache (TTS). */
