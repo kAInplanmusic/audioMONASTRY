@@ -7,6 +7,8 @@ export interface TakeoverAsk {
   fromUserId: string;
   toUserId: string;
   deadline: number;
+  /** Die einmalige Verlängerung ist schon genutzt. */
+  extended: boolean;
 }
 
 export interface TakeoverNotice {
@@ -45,7 +47,7 @@ export function usePluginTakeover(input: { userId: string }) {
   useEffect(() => {
     const offAsk = webRTCManager.onTakeoverAsk((msg: TakeoverAsk & { type?: string }) => {
       if (!msg || typeof msg.requestId !== 'string') return;
-      const next: TakeoverAsk = { requestId: msg.requestId, pluginId: String(msg.pluginId), fromUserId: String(msg.fromUserId), toUserId: String(msg.toUserId), deadline: Number(msg.deadline) };
+      const next: TakeoverAsk = { requestId: msg.requestId, pluginId: String(msg.pluginId), fromUserId: String(msg.fromUserId), toUserId: String(msg.toUserId), deadline: Number(msg.deadline), extended: msg.extended === true };
       setNow(Date.now());
       if (next.toUserId === userId) setOutgoing({ pluginId: next.pluginId, deadline: next.deadline });
       if (next.fromUserId === userId) setAsk(next);
@@ -111,6 +113,10 @@ export function usePluginTakeover(input: { userId: string }) {
     return reply;
   }, [notify]);
 
+  const extend = useCallback(() => {
+    if (askRef.current) webRTCManager.extendTakeover(askRef.current.requestId);
+  }, []);
+
   const giveBack = useCallback(async (pluginId: string) => {
     const reply = await webRTCManager.returnTakeover(pluginId);
     if (reply?.ok) { setTaken(prev => prev.filter(id => id !== pluginId)); notify(`${pluginId}MONK zurückgegeben.`); }
@@ -124,6 +130,6 @@ export function usePluginTakeover(input: { userId: string }) {
     notices,
     taken,
     secondsLeft: ask ? remainingSeconds(ask.deadline, now) : outgoing ? remainingSeconds(outgoing.deadline, now) : 0,
-    request, answer, giveBack,
+    request, answer, extend, giveBack,
   };
 }

@@ -947,7 +947,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             if (event.kind === 'ask' && event.request) {
               socket.server.to(editorsRoom(room)).emit('plugin-takeover-ask', {
                 requestId: event.request.id, pluginId: event.request.pluginId,
-                fromUserId: event.request.fromUserId, toUserId: event.request.toUserId, deadline: event.request.deadline,
+                fromUserId: event.request.fromUserId, toUserId: event.request.toUserId, deadline: event.request.deadline, extended: event.request.extended,
               });
               return;
             }
@@ -1003,6 +1003,17 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
       };
       socket.on('plugin-takeover-accept', (data: any, ack?: (result: unknown) => void) => { void answerTakeover(data, true, ack); });
       socket.on('plugin-takeover-reject', (data: any, ack?: (result: unknown) => void) => { void answerTakeover(data, false, ack); });
+      socket.on('plugin-takeover-extend', (data: any, ack?: (result: unknown) => void) => {
+        markSocketActivity();
+        if (!canMutateSessionSocket(socket.data)) { ack?.({ ok: false }); return; }
+        const room = String(socket.data?.sessionRoom ?? SESSION_ROOM_ID);
+        const requestId = typeof data?.requestId === 'string' ? data.requestId : '';
+        const senderUserId = String(socket.data?.sessionUserId ?? '');
+        if (!requestId || !senderUserId) { ack?.({ ok: false }); return; }
+        const result = takeoverFor(room).extend(senderUserId, requestId);
+        addServerAudit(senderUserId, String(socket.data?.sessionRole ?? 'guest'), 'PLUGIN_TAKEOVER_EXTEND', result.ok, result.reason ?? '');
+        ack?.(result);
+      });
       socket.on('plugin-takeover-return', async (data: any, ack?: (result: unknown) => void) => {
         markSocketActivity();
         if (!canMutateSessionSocket(socket.data)) { ack?.({ ok: false }); return; }

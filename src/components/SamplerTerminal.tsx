@@ -217,7 +217,7 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
                     const on = seqs[seqKey(i)]?.[s] ?? false, pitch = stepPitches[seqKey(i)]?.[s] ?? 0;
                     return (
                       <button type="button" key={s}
-                        aria-label={`Pad ${i + 1} Step ${s + 1} ${on ? 'aus' : 'an'}`} aria-pressed={on}
+                        aria-label={`Pad ${i + 1} Step ${s + 1}`} aria-pressed={on}
                         onClick={() => { setSel(i); setSelStep(s); toggleSeq(i, s); }}
                         className={`am-stp ${on ? 'am-v2' : ''} ${s % 4 === 0 ? 'am-q' : ''} ${step === s ? 'am-ph' : ''} ${sel === i && selStep === s ? 'am-c-pick' : ''}`}
                         style={{ ['--c' as string]: PAD_COLORS[i] }}>

@@ -26,7 +26,7 @@ import { useSessionAutosave, describeAutosaveSync } from './hooks/useSessionAuto
 import { BackendMainProcessorControls } from './components/BackendMainProcessorControls';
 import { isMainProcessor } from './core/audio/backendMainProcessorSettings';
 import { RackRow } from './components/RackRow';
-import { headerIconStatus } from './components/HeaderPluginIcon';
+import { HolderTag, headerIconStatus } from './components/HeaderPluginIcon';
 import { hasAiMode } from './core/session/pluginDelegation';
 import { VISUALS_SWITCH_KEY as VISUALS_KEY } from './core/visual/visualsSwitch';
 import { AiSwitch } from './components/AiSwitch';
@@ -58,6 +58,7 @@ import { Logo } from './components/Logo';
 import { AM_ICON, AM_MODULES, AM_PATH, AmDefs, AmSvg } from './components/am/amUi';
 import { StudioMastergraph } from './components/am/StudioMastergraph';
 import { personColor, personLabel, setSessionPeople, useSessionPeople } from './core/session/sessionPeople';
+import { ConnectionBanner } from './components/ConnectionBanner';
 import { AiMonkDock } from './components/AiMonkDock';
 import { MoaAssistant } from './components/MoaAssistant';
 import { Scratchpad } from './components/Scratchpad';
@@ -173,6 +174,8 @@ function AppComponent() {
   /** COLLAB-P0-004 Teil 2: die Session-Nutzer, damit der Halter auswaehlen kann. */
   const [sessionPeers, setSessionPeers] = useState<{ socketId: string; userId: string }[]>([]);
   const [sessionFull, setSessionFull] = useState(false);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => webRTCManager.onConnectionState((state) => setOffline(state !== 'online')), []);
   // Betreiberentscheidung 2026-09-17: Wenn beim Start eine Ansicht markiert ist,
   // dann das Mischpult (mixerMONK) - vorher 'instru'. Die Markierung sagt nur,
   // welche Ansicht gewaehlt ist; Module bleiben davon unberuehrt und starten OFF (P0-1).
@@ -774,6 +777,7 @@ function AppComponent() {
     <div id="studio-main" tabIndex={-1} data-layout-label={deviceLayout.label} className="am min-h-screen pb-28"><div className="am-wrap" style={{ margin: '0 auto', padding: '8px 16px 40px', display: 'flex', flexDirection: 'column', gap: 8 }}>
       <a href="#studio-main" className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:bg-cyan-500 focus:text-black focus:rounded focus:font-bold">Zum Studio-Inhalt springen</a>
       <AmDefs />
+      <ConnectionBanner />
       <ShortcutOverlay open={shortcuts.helpOpen} onClose={shortcuts.closeHelp} />
       <ShortcutNotice notice={shortcuts.notice} />
       {/* Kopf + Mastergraph nach Entwurf (docs/design/audioMONASTRY-design.html) */}
@@ -813,6 +817,7 @@ function AppComponent() {
                   aria-label={`${m.name}, ${statusText}${on ? ', aktiv' : ''}`}
                   title={`${m.name} · ${statusText}`}
                 >
+                  <HolderTag status={status} name={personLabel(owner, people)} color={personColor(owner, people)} />
                   <AmSvg d={AM_ICON[m.id]} />
                   <span>{m.short}</span>
                   {on && <i className="am-ondot" aria-hidden="true" />}
@@ -850,7 +855,7 @@ function AppComponent() {
                 );
               })}
               <span className="am-ucount" style={{ color: sessionFull ? 'var(--hot)' : undefined }}>
-                {sessionFull ? 'SESSION VOLL' : `SESSION ${sessionMembers + 1}/4`}
+                {offline ? 'SESSION –/4' : sessionFull ? 'SESSION VOLL' : `SESSION ${sessionMembers + 1}/4`}
               </span>
               {Object.entries(remoteNav).slice(0, 3).map(([userId, nav]) => (
                 <span key={userId} className="am-hint" style={{ marginLeft: 4, color: personColor(userId, people), fontSize: 10 }} title="Wo die anderen gerade sind">
@@ -1109,7 +1114,7 @@ function AppComponent() {
 
 
       <TakeoverHost ask={takeover.ask} secondsLeft={takeover.secondsLeft} notices={takeover.notices}
-        onAnswer={(accept) => { void takeover.answer(accept); }} />
+        onAnswer={(accept) => { void takeover.answer(accept); }} onExtend={takeover.extend} />
 
       {/* Settings / Audio-I/O */}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} />

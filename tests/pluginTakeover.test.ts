@@ -12,6 +12,7 @@ function harness(options: { members?: string[]; holders?: Record<string, string>
   ]);
   const timers = new Map<string, () => void>();
   const events: string[] = [];
+  const delays: number[] = [];
   const sessionStates: Array<{ modules: Record<string, { state: string; revision: number; updatedBy: string }> }> = [];
   let seq = 0;
   const coordinator = new PluginTakeoverCoordinator({
@@ -23,7 +24,7 @@ function harness(options: { members?: string[]; holders?: Record<string, string>
     },
     acquire: (id, to) => { if (locks.has(id)) return { ok: false }; locks.set(id, to); return { ok: true }; },
     release: (id, from) => { if ((locks.get(id) ?? null) !== from) return false; locks.delete(id); return true; },
-    schedule: (fn) => { const key = `t${seq++}`; timers.set(key, fn); return key; },
+    schedule: (fn, ms) => { const key = `t${seq++}`; timers.set(key, fn); delays.push(ms); return key; },
     cancel: (handle) => { timers.delete(String(handle)); },
     onChange: (event) => {
       events.push(event.kind);
@@ -34,7 +35,7 @@ function harness(options: { members?: string[]; holders?: Record<string, string>
     },
   });
   return {
-    coordinator, locks, members, settings, moduleStates, events, sessionStates,
+    coordinator, locks, members, settings, moduleStates, events, delays, sessionStates,
     fireTimers: () => { for (const [key, fn] of [...timers]) { timers.delete(key); fn(); } },
     timerCount: () => timers.size,
   };
@@ -115,6 +116,25 @@ describe('R17 DJ takeover — scenarios A–E', () => {
     const ask = await h.coordinator.request('dj', 'eq');
     expect(await h.coordinator.answer('third', ask.requestId!, true)).toMatchObject({ ok: false, reason: 'not-holder' });
     expect(h.locks.get('eq')).toBe('holder');
+  });
+
+  it('gives the holder ten more seconds, exactly once, and only the holder', async () => {
+    const h = harness({ holders: { mixer: 'dj', eq: 'holder' } });
+    const ask = await h.coordinator.request('dj', 'eq');
+    expect(h.coordinator.extend('dj', ask.requestId!)).toMatchObject({ ok: false, reason: 'not-holder' });
+    const more = h.coordinator.extend('holder', ask.requestId!);
+    expect(more).toMatchObject({ ok: true, deadline: ask.deadline! + 10_000 });
+    // Ein Timer, nicht zwei: der alte darf nicht mehr übergeben.
+    expect(h.timerCount()).toBe(1);
+    expect(h.delays.at(-1)).toBeGreaterThan(10_000);
+    // Beide Seiten bekommen die neue Frist über dieselbe Frage.
+    expect(h.events.filter((e) => e === 'ask')).toHaveLength(2);
+    expect(h.coordinator.pendingFor('eq')).toMatchObject({ extended: true });
+    expect(h.coordinator.extend('holder', ask.requestId!)).toMatchObject({ ok: false, reason: 'already-extended' });
+    h.fireTimers();
+    await Promise.resolve();
+    expect(h.locks.get('eq')).toBe('dj');
+    expect(h.coordinator.extend('holder', ask.requestId!)).toMatchObject({ ok: false, reason: 'unknown-request' });
   });
 
   it('transfers module state (ON/OFF/AUTO_AI) so the new holder sees the plugin as ON, not OFF', async () => {

@@ -52,7 +52,7 @@ describe('drumMONK follows session settings live', () => {
     act(() => emitPluginSettings('drumsampler', { kit: kit.id, patterns: { [`A:${kit.id}:${sound}`]: steps }, stepSamples: {} }));
     expect(m.setDrumKit).toHaveBeenLastCalledWith(kit.id);
     expect((screen.getByLabelText('Drum-Kit (Modell)') as HTMLSelectElement).value).toBe(kit.id);
-    expect(screen.getByLabelText('Step 3 aus')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 3', pressed: true })).toBeTruthy();
     expect(m.write).not.toHaveBeenCalled();
   });
 
@@ -87,7 +87,7 @@ describe('syntisampler › sampler follows session settings live', () => {
     m.write.mockClear();
     const seq = Array(16).fill(false); seq[4] = true;
     act(() => emitPluginSettings('syntisampler', { sampler: { seqs: { 'A:0': seq }, stepPitches: {}, quantize: true, seqCount: 16, bank: 'A', pads: { A: [{ url: 'blob:x', name: 'Kick', pitch: 3 }], B: [] } } }));
-    expect(screen.getByLabelText('Pad 1 Step 5 aus')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Pad 1 Step 5', pressed: true })).toBeTruthy();
     expect(m.write).not.toHaveBeenCalled();
   });
 });

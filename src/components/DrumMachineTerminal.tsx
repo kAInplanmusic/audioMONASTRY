@@ -433,7 +433,8 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
                   className={`am-stp ${isOn ? 'am-v2' : ''} ${isCurrent ? 'am-ph' : ''}`}
                   style={{ ['--c' as string]: TR808_STEP_COLORS[Math.floor((i % 16) / 4)] }}
                   title={sample ? `Step ${i + 1}: ${sample.name}` : `Step ${i + 1}`}
-                  aria-label={`Step ${i + 1} ${isOn ? 'aus' : 'an'}`}
+                  aria-label={sample ? `Step ${i + 1}, ${sample.name}` : `Step ${i + 1}`}
+                  aria-pressed={isOn}
                 >
                   {sample && <i />}
                   {sample ? sample.name.slice(0, 6) : `${i + 1}`}

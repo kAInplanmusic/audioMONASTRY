@@ -71,7 +71,7 @@ export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerm
           <div className="am-c-seq am-c-st am-c-grow" role="group" aria-label="Notenmuster">
             <span className="am-c-trk am-on">SYNTH</span>
             {notes.map((n, i) => (
-              <button type="button" key={i} aria-label={`Step ${i + 1} ${n > 0 ? 'aus' : 'an'}`} aria-pressed={n > 0}
+              <button type="button" key={i} aria-label={`Step ${i + 1}`} aria-pressed={n > 0}
                 className={`am-stp ${n > 0 ? 'am-v2' : ''} ${i % 4 === 0 ? 'am-q' : ''} ${step === i ? 'am-ph' : ''} ${selStep === i ? 'am-c-pick' : ''}`}
                 onClick={() => { setSelStep(i); setNote(i, n > 0 ? 0 : drawNote); }}>
                 {n > 0 ? noteName(n) : i + 1}

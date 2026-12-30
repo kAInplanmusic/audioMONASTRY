@@ -96,7 +96,7 @@ describe('drumsamplerMONK · Capture', () => {
   it('übernommener Takt erscheint sofort in der Step-Ansicht und geht in die Session', () => {
     render(<DrumMachineTerminal />);
     // Gewählter Sound ist der erste des Kits (Bass Drum).
-    expect(screen.getByRole('button', { name: 'Step 5 an' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Step 5', pressed: false })).toBeTruthy();
     const detail = dispatchMerge([
       { bar: 0, step: 4, kitId: 'tr-808', soundId: 'kick', velocity: 1 },
       { bar: 0, step: 12, kitId: 'tr-808', soundId: 'kick', velocity: 1 },
@@ -104,9 +104,9 @@ describe('drumsamplerMONK · Capture', () => {
     ]);
     expect(detail.handled).toBe(true);
     expect(detail.bank).toBe('A');
-    // aria-label „Step n aus“ = Step ist an (Klick schaltet aus).
-    expect(screen.getByRole('button', { name: 'Step 5 aus' }).className).toMatch(/am-v2/);
-    expect(screen.getByRole('button', { name: 'Step 13 aus' })).toBeTruthy();
+    // Der Zustand steht in aria-pressed, nicht im Namen.
+    expect(screen.getByRole('button', { name: 'Step 5', pressed: true }).className).toMatch(/am-v2/);
+    expect(screen.getByRole('button', { name: 'Step 13', pressed: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Snare/ }).textContent).toMatch(/1\/16/);
     const last = writes.filter((w) => w.id === 'drumsampler').at(-1)!;
     const patterns = last.s.patterns as Record<string, boolean[]>;
@@ -120,7 +120,7 @@ describe('drumsamplerMONK · Capture', () => {
     render(<DrumMachineTerminal />);
     const detail = dispatchMerge([{ bar: 0, step: 4, kitId: 'tr-808', soundId: 'kick', velocity: 1 }]);
     expect(detail.handled).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Step 5 aus' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Step 5', pressed: true })).toBeNull();
   });
 
   it('Engine-Kanal-Patterns (Ziel der Kanal-Steps) werden angezeigt und folgen Änderungen', () => {

@@ -109,7 +109,7 @@ describe('syntisamplerMONK spielt auf seinem eigenen Bus', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: /^Pad 2: Titel/ }));
     const backward = renderOut(0.3);
     expect(level(backward, 0, 2400)).toBeGreaterThan(2 * level(backward, 7200, 9600));
-    fireEvent.click(screen.getByRole('button', { name: 'Pad 2 Step 2 an' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pad 2 Step 2', pressed: false }));
     const seq = renderOut(0.4, { steps: 3 });
     expect(level(seq, 0, 6000)).toBe(0);
     expect(level(seq, 6000, 12000)).toBeGreaterThan(0.05);

@@ -10,6 +10,7 @@ import { setNativeViewport } from '../../hooks/useDeviceLayout';
 import { AmFader, AmHFader, AmKnob } from '../am/amUi';
 import { pitchPercent } from '../../core/mixer/deckTempo';
 import { HotCueButtons, Jog, useDeckHandlers, useDeckStatus, type DeckControllerProps } from './DeckControllers';
+import { ConnectionBanner } from '../ConnectionBanner';
 import { TitleShelf } from './TitleShelf';
 import { DECK_COLOR, DeckWaveOverview, DeckWaveScroll } from './DeckWaves';
 
@@ -99,6 +100,7 @@ export function DjView(p: DjViewProps) {
   const l = useDeckHandlers(p.left), r = useDeckHandlers(p.right);
   return createPortal(
     <div ref={root} className="am dj-view" role="dialog" aria-modal="true" aria-label="DJ-Ansicht" tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') p.onClose(); }}>
+      <ConnectionBanner />
       <div className="dj-top">
         <button type="button" onClick={p.onClose} aria-label="DJ-Ansicht schließen">✕ Studio</button>
         <span className="dj-who" role="status">{disabled ? `${p.holderName} hält den Mixer – du schaust zu` : 'Du legst auf'}</span>

@@ -402,6 +402,8 @@
 .am-ic{position:relative;height:50px}
 .am-ic.am-cur{background:linear-gradient(#14233f,#0b1528);border-width:2px}
 .am-ic .am-ondot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--c);box-shadow:0 0 6px var(--c)}
+/* Halter am Kopf-Symbol: Name in der Nutzerfarbe, sitzt auf der oberen Kante. */
+.am-ic .am-holder{position:absolute;top:-8px;left:6px;max-width:calc(100% - 22px);padding:0 5px;border-radius:4px;background:var(--u);color:#06101c;font:600 11px/14px var(--f-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .am-hr2{flex-direction:column;align-items:flex-end;gap:6px}
 .am-tools{display:flex;align-items:center;gap:5px}
 .am-tool{height:30px;min-width:30px;padding:0 8px;border-radius:999px;background:var(--pn2);border:1px solid var(--ln2);display:inline-flex;align-items:center;justify-content:center;gap:5px;font:700 9px var(--f-disp);letter-spacing:.08em;color:var(--dm);white-space:nowrap}
@@ -896,3 +898,15 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .am-seg select{font:600 11px var(--f-disp)}
 /* Schmales Fenster (Betriebsart, SYNC und ▶/■ passen nicht nebeneinander): zweite Zeile statt Überdeckung */
 @media (max-width:640px){.am-sh:has(.am-tp){flex-wrap:wrap}.am-sh:has(.am-tp) .am-nm{flex-basis:calc(100% - 60px)}.am-sh:has(.am-tp) .am-fold{margin-left:auto}}
+/* Verbindungsband: im Studio oben im Fluss (bleibt beim Scrollen sichtbar), in der DJ-Ansicht über den Decks. */
+.am-conn{position:sticky;top:env(safe-area-inset-top,0px);z-index:40;flex:none}
+/* Ohne Meldung kein Platz: den Abstand der Umgebung wieder aufheben. */
+.am-conn[data-connection="quiet"]{margin-bottom:-8px}
+.dj-view>.am-conn[data-connection="quiet"]{margin-bottom:-6px}
+.am-conn>div:not(:empty){display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:40px;padding:6px 14px;border:1px solid var(--warn);border-radius:8px;background:#241a06;color:var(--tx);font:500 14px/1.35 var(--f-body)}
+.am-conn>[role="alert"]:not(:empty){border-color:var(--hot);background:#2a0f18}
+.am-conn>.am-ok:not(:empty){border-color:var(--ok);background:#0a2417}
+.am-conn :is(button,a){margin-left:auto;min-height:32px;padding:0 14px;display:inline-flex;align-items:center;border:1px solid var(--tx);border-radius:8px;background:none;color:var(--tx);font:600 14px var(--f-body);text-decoration:none;cursor:pointer}
+.am-conn :is(button,a):focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* Offene DJ-Ansicht zeigt ihr eigenes Band; das verdeckte im Studio soll nicht doppelt angesagt werden. */
+body:has(.dj-view) .am-wrap>.am-conn{display:none}
