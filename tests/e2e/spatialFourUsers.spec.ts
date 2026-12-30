@@ -109,11 +109,14 @@ test('vier Nutzer: ein Raum, ein Halter, vier eigene 32-Kanal-Monitore', async (
     // Eine Kreisbahn des Halters läuft bei jedem mit dessen eigener Quelle durch die Lautsprecher.
     // Gemessen wird immer an allen vier zugleich: jeder rechnet seinen Monitor, keiner setzt aus.
     const tab = (name: string) => rackRow(holder, 'spatial').getByRole('tab', { name }).click();
+    const demo = (name: RegExp) => rackRow(holder, 'spatial').getByTestId('spatial-demo').getByRole('button', { name }).first().click();
     for (const [mover, src] of SOURCES.entries()) {
+      // Eine laufende Bahn sperrt die Quellenwahl: erst beenden, dann die nächste Quelle.
+      if (mover) await demo(/^Alles aus$/i);
       await tab('Objekte');
       await rackRow(holder, 'spatial').getByRole('button', { name: src.label, exact: true }).click();
       await tab('Demo');
-      await rackRow(holder, 'spatial').getByTestId('spatial-demo').getByRole('button', { name: /^Kreis/i }).first().click();
+      await demo(/^Kreis/i);
       const probes = await Promise.all(pages.map((p, i) => measure(p, 8, SOURCES[i])));
       console.log(JSON.stringify(probes));
       for (const p of probes) {
