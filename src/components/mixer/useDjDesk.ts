@@ -2,17 +2,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { MusicTrack } from '../../data/musicLibrary';
 import type { DeskTrack } from '../../types';
-import { roughGrid } from '../../core/drop/dropPlanner';
 import { nextPhrase } from '../../core/drop/dropRender';
 import { onDeskFade, type DeskFadeRequest } from '../../core/mixer/deskFade';
 import { deskLoadMessage, loadTitleOnDesk } from '../../core/mixer/deskLoad';
 import type { DeskNowTitle, DropPlan, HandoffEntry } from '../../core/session/djHandoff';
-import { readStoredAnalysis } from '../../utils/audioAnalyzer';
 import { audioEngine } from '../../utils/audioEngine';
 import { handoffError, onAcceptHandoff } from '../../utils/djHandoffClient';
-import { runDrop } from '../../utils/dropPlayer';
+import { runDrop, titleGrid } from '../../utils/dropPlayer';
 import { flushPluginSettings } from '../../utils/pluginSettings';
 import { webRTCManager } from '../../utils/WebRTCManager';
+
+/** Vorlauf bis zum Einsatz eines Übergangs (s): Zeit, ihn dem Audio-Takt zu übergeben. */
+const START_LEAD_S = 0.5;
 
 /** Zugriff auf den aktuellen Pultstand (nie auf einen Stand aus einem alten Zeichnen). */
 export interface DjDeskAccess {
@@ -52,36 +53,47 @@ export function useDjDesk(access: DjDeskAccess) {
   };
   const fading = useRef<{ stop: () => void } | null>(null);
   useEffect(() => () => fading.current?.stop(), []);
-  /** Überblendung über die beiden Kanal-Fader. Greift der DJ einen davon selbst, gehört er wieder ihm. */
-  const crossfade = (plan: Extract<DropPlan, { kind: 'crossfade' }>): void => {
+  /**
+   * Überblendung über die beiden Kanal-Fader. Der neue Titel beginnt so, dass sein nächster Schlag auf
+   * den Anfang der Taktgruppe des laufenden fällt; den Einsatz setzt der Audio-Takt, nicht diese Uhr.
+   * Greift der DJ einen der Fader selbst, gehört er wieder ihm.
+   */
+  const crossfade = async (plan: Extract<DropPlan, { kind: 'crossfade' }>): Promise<void> => {
     fading.current?.stop();
+    let timer = 0, over = false;
+    const stop = () => { if (over) return; over = true; window.clearInterval(timer); fading.current = null; flushPluginSettings('mixer'); };
+    fading.current = { stop };
     const [a, b] = [plan.from.channel, plan.to.channel], at = (i: number) => desk.current.channel(i), ta = at(a).track, tb = at(b).track;
-    const facts = readStoredAnalysis(plan.from.url), grid = facts && roughGrid(facts), state = audioEngine.deskTitleState(ta);
-    const wait = grid && state.playing ? (nextPhrase(grid, state.position, 0.1, 4) - state.position) / state.rate : 0;
+    const [grid, next] = await Promise.all([titleGrid(plan.from.url, plan.from.name), titleGrid(plan.to.url, plan.to.name)]);
+    if (over) return;
+    const state = audioEngine.deskTitleState(ta), incoming = audioEngine.deskTitleState(tb);
+    const running = state.playing && grid ? { grid, position: nextPhrase(grid, state.position, START_LEAD_S * state.rate, 4) } : null;
+    const wait = running ? (running.position - state.position) / state.rate : 0;
     const length = (plan.bars * 240) / ((grid?.bpm ?? audioEngine.getBpm()) * (state.playing ? state.rate : 1));
+    // So lange läuft der neue Titel bis zu seinem nächsten Schlag.
+    const pickup = running && next ? Math.min(wait, (nextPhrase(next, incoming.position, 0, 1) - incoming.position) / incoming.rate) : 0;
     const start = performance.now() + wait * 1000, a0 = at(a).fader;
-    let b0 = at(b).fader, setA = a0, setB = b0, begun = false, sent = 0;
+    let b0 = at(b).fader, setA = a0, setB = b0, begun = false;
     const goal = Math.max(b0, a0);
-    const stop = () => { window.clearInterval(timer); fading.current = null; flushPluginSettings('mixer'); };
-    const timer = window.setInterval(() => {
+    timer = window.setInterval(() => {
       const now = performance.now();
       if (!webRTCManager.isMainOutOwner || at(a).fader !== setA || at(b).fader !== setB || at(a).title?.url !== plan.from.url || at(b).title?.url !== plan.to.url) { stop(); return; }
-      if (now < start) return;
-      if (!begun) {
+      if (!begun && now >= start - (pickup + START_LEAD_S / 2) * 1000) {
         begun = true;
         // Der neue Titel kommt von unten; läuft er schon, bleibt sein Fader der Anfang.
-        if (!audioEngine.deskTitleState(tb).playing) { b0 = setB = 0; desk.current.setFader(b, 0); audioEngine.triggerDesk(tb, 0.9); }
+        if (!audioEngine.deskTitleState(tb).playing) {
+          b0 = setB = 0; desk.current.setFader(b, 0);
+          audioEngine.triggerDesk(tb, 0.9, running ? { track: ta, position: running.position - pickup * state.rate } : undefined);
+        }
       }
+      if (now < start) return;
       const p = Math.min(1, (now - start) / 1000 / length);
       setA = a0 * Math.cos((p * Math.PI) / 2); setB = b0 + (goal - b0) * Math.sin((p * Math.PI) / 2);
       desk.current.setFader(a, setA); desk.current.setFader(b, setB);
-      // Der Session-Stand ist sonst entprellt: Main bekäme den Verlauf erst am Ende.
-      if (now - sent > 100) { sent = now; flushPluginSettings('mixer'); }
       if (p < 1) return;
       stop();
       audioEngine.stopDesk(ta);
     }, 40);
-    fading.current = { stop };
   };
   /** Befehl „einblenden“: Main- oder Kanalfader gleichmäßig hoch bis zur Grundstellung. Eigener Griff des DJ beendet es. */
   const fadeIn = ({ seconds, channel }: DeskFadeRequest): string | null => {
@@ -92,14 +104,13 @@ export function useDjDesk(access: DjDeskAccess) {
     if (from >= goal - 0.005) return `${name} steht schon oben.`;
     fading.current?.stop();
     const start = performance.now();
-    let last = from, sent = 0;
+    let last = from;
     const stop = () => { window.clearInterval(timer); fading.current = null; flushPluginSettings('mixer'); };
     const timer = window.setInterval(() => {
       const now = performance.now(), p = Math.min(1, (now - start) / 1000 / seconds);
       if (!webRTCManager.isMainOutOwner || Math.abs(get() - last) > 1e-6) { stop(); return; }
       last = from + (goal - from) * p;
       if (channel === undefined) desk.current.setMaster(last); else desk.current.setFader(channel, last);
-      if (now - sent > 100) { sent = now; flushPluginSettings('mixer'); }
       if (p >= 1) stop();
     }, 40);
     fading.current = { stop };
@@ -121,7 +132,7 @@ export function useDjDesk(access: DjDeskAccess) {
     const plan = r.entry?.plan;
     if (!r.ok || !plan) return handoffError(r.reason);
     if (plan.kind === 'pad') desk.current.takeDrop();
-    if (plan.kind === 'crossfade') { crossfade(plan); return null; }
+    if (plan.kind === 'crossfade') { void crossfade(plan); return null; }
     try {
       await runDrop(entry.id, plan, { track: 'target' in plan ? desk.current.channel(plan.target.channel).track : null, lead: leadTitle() });
       return null;

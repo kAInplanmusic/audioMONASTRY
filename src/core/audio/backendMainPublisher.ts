@@ -3,6 +3,7 @@ import { BACKEND_MAIN_HEADROOM_MAX, BACKEND_MAIN_HEADROOM_SHIFT, BACKEND_MAIN_PA
 import type { MainTransportTicket } from '../transport/backendMainClient';
 import type { BackendMainSourceId } from './backendMainAdapter';
 import { BackendMainResampler } from './backendMainResampler';
+import type { BackendMainTimeline } from './backendMainTimeline';
 import { BACKEND_MAIN_RESAMPLER_LOOKAHEAD_FRAMES, reportBackendMainPublisherLatency } from './backendMainLatency';
 
 export interface BackendMainPublisherDependencies {
@@ -12,6 +13,8 @@ export interface BackendMainPublisherDependencies {
   onError?: (error: Error) => void;
   /** TODO 3.5: gemeldete Verarbeitungslatenz der Kette bis zum Abgriff (Frames, Quellrate); Standard 0. */
   pluginLatencyFrames?: () => number;
+  /** Gemeinsame Achse aller Quellen dieses Geräts; ohne sie startet die Quelle für sich (Server + 1 s). */
+  timeline?: BackendMainTimeline;
   /** Uhr für die Versatzmessung (Tests); Standard `performance.now`. */
   now?: () => number;
 }
@@ -42,8 +45,15 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
     let pending: [Float32Array, Float32Array] = [new Float32Array(0), new Float32Array(0)];
     let pendingStart = 0, pendingLength = 0;
     let pcm = new Uint8Array(0);
+    let leaveTimeline: (() => void) | null = null;
     const timeout = setTimeout(() => fail(new Error('Main contributor ready timeout')), 5000);
-    const close = () => { if (!closed) { closed = true; clearTimeout(timeout); socket.close(); reportBackendMainPublisherLatency(plugin, null); } };
+    /** Einmalig beim Ende, egal von welcher Seite. */
+    const end = (): boolean => {
+      if (closed) return false;
+      closed = true; clearTimeout(timeout); leaveTimeline?.(); reportBackendMainPublisherLatency(plugin, null);
+      return true;
+    };
+    const close = () => { if (end()) socket.close(); };
     const now = deps.now ?? (() => performance.now());
     let readyFrame = 0, readyAt = 0;
     const fail = (error: Error) => {
@@ -52,7 +62,7 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
       if (!ready) reject(error); else deps.onError?.(error);
     };
     socket.onerror = () => fail(new Error('Main contributor socket error'));
-    socket.onclose = () => { if (!closed) { closed = true; clearTimeout(timeout); reportBackendMainPublisherLatency(plugin, null); const error = new Error('Main contributor socket closed'); if (!ready) reject(error); else deps.onError?.(error); } };
+    socket.onclose = () => { if (end()) { const error = new Error('Main contributor socket closed'); if (!ready) reject(error); else deps.onError?.(error); } };
     socket.onmessage = event => {
       if (closed || ready) return;
       try {
@@ -70,6 +80,10 @@ export async function openBackendMainPublisher(deps: BackendMainPublisherDepende
           try {
             if (![44100, ...BACKEND_MAIN_RATES].includes(block.sampleRate)) throw new Error('Unsupported source sample rate');
             if (sourceRate && sourceRate !== block.sampleRate) throw new Error('Main source sample rate changed');
+            if (!sourceRate && deps.timeline && Number.isFinite(block.timestamp)) {
+              const start = deps.timeline.join({ session: ticket.session, sourceRate: block.sampleRate, rate, sourceFrame: Math.round(block.timestamp * block.sampleRate), readyFrame });
+              frame = start.frame; leaveTimeline = start.leave;
+            }
             sourceRate = block.sampleRate;
             if (!Number.isSafeInteger(block.frameCount) || block.frameCount <= 0 || block.frameCount > block.sampleRate / 10 || block.channels.length !== 2 || block.channels.some(channel => channel.length < block.frameCount)) throw new Error('Invalid Main audio block');
             if (sourceRate !== rate && !resampler) resampler = new BackendMainResampler(sourceRate, rate);

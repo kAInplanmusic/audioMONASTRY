@@ -192,12 +192,19 @@ export interface V2StepInfo {
   follow?: boolean;
 }
 
+/** Der Ring zählt Frames in 32 Bit (Umlauf nach 12–24 h); ergänzt die volle Geräteuhr. */
+const CURSOR_WRAP = 2 ** 32;
+function unwrapTimestamp(block: PluginAudioBlock, now: number): PluginAudioBlock {
+  const turns = Math.round((now - block.timestamp) * block.sampleRate / CURSOR_WRAP);
+  return turns > 0 ? { ...block, timestamp: block.timestamp + turns * CURSOR_WRAP / block.sampleRate } : block;
+}
+
 export class V2LiveSink {
   private backendSourceRing: BackendMainSourceRing | null = null;
   /** Observes an existing source before the monitor graph, without changing its routing. */
   subscribeBackendMainSource(channel: V2Channel, callback: (block: PluginAudioBlock) => void, onError: (error: unknown) => void): () => void {
     if (!this.node || !this.context || !this.backendSourceRing) throw new Error('Backend Main source capture requires an active isolated V2 sink');
-    const ring = this.backendSourceRing, rate = this.context.sampleRate;
+    const ring = this.backendSourceRing, context = this.context, rate = context.sampleRate;
     ring.enable(channel, true);
     let lastDrain = performance.now();
     const timer = setInterval(() => {
@@ -205,7 +212,7 @@ export class V2LiveSink {
       const now = performance.now(), gapMs = Math.round(now - lastDrain); lastDrain = now;
       try {
         if (this.backendSourceRing !== ring) throw new Error('Backend Main source sink was replaced');
-        for (let i = 0; i < 16; i++) { const block = ring.read(channel, rate); if (!block) break; callback(block); }
+        for (let i = 0; i < 16; i++) { const block = ring.read(channel, rate); if (!block) break; callback(unwrapTimestamp(block, context.currentTime)); }
       } catch (error) {
         ring.enable(channel, false); clearInterval(timer);
         onError(error instanceof Error ? new Error(`${error.message} (drain gap ${gapMs} ms at ${rate} Hz)`, { cause: error }) : error);
@@ -1380,7 +1387,7 @@ export class V2LiveSink {
    * den Steuer-Ring, damit Start, `setSampleRate` und `setSampleLoop` in
    * Sendereihenfolge ankommen (Ring und Port haben keine gemeinsame Ordnung).
    */
-  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null }, deck?: 0 | 1): boolean {
+  startDeckSample(channel: V2Channel, options: { offset: number; rate: number; loop: { start: number; end: number } | null; alignTo?: { channel: V2Channel; deck?: 0 | 1; position: number } }, deck?: 0 | 1): boolean {
     return this.post({
       type: 'sample-trigger',
       channel,
@@ -1389,6 +1396,7 @@ export class V2LiveSink {
       loop: options.loop !== null,
       loopStart: options.loop?.start,
       loopEnd: options.loop?.end,
+      ...(options.alignTo ? { alignTo: options.alignTo } : {}),
       ...(deck === undefined ? {} : { deck }),
     });
   }

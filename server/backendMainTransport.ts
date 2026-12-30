@@ -34,6 +34,8 @@ export interface BackendMainTransportOptions<P> {
    * and scope are not interpreted). Without it every block asks `authorize` again.
    */
   authorizationEvents?: (invalidate: (event: BackendMainAuthEvent) => void) => () => void;
+  /** Meldet jede angenommene Plugin-Einstellung: Main übernimmt sie sofort in seine Zeitachse statt erst beim nächsten 100-ms-Abgleich. */
+  settingsEvents?: (changed: () => void) => () => void;
   /** Synchronous per-block fence for a cached verdict (membership, lock owner, mode, delegation expiry). */
   confirmCached?: (access: BackendMainAccess<P>) => boolean;
   /** Backstop: a cached verdict is re-validated with `authorize` after this age (default 1000 ms). */
@@ -401,5 +403,8 @@ export function attachBackendMainTransport<P>(server: Server, options: BackendMa
     })().catch(() => socket.destroy());
   };
   server.on('upgrade', upgrade);
-  return { close() { closed = true; unsubscribeAuth?.(); authCache.clear(); server.off('upgrade', upgrade); for (const session of sessions.values()) { clearInterval(session.timer); session.mixer.close(); for (const client of session.clients) client.ws.terminate(); } sessions.clear(); wss.close(); } };
+  const unsubscribeSettings = options.settingsEvents?.(() => {
+    for (const [id, session] of sessions) if (session.clients.size && !session.failed) session.mixer.snapshot(options.processorSnapshot?.(id) ?? {});
+  });
+  return { close() { closed = true; unsubscribeAuth?.(); unsubscribeSettings?.(); authCache.clear(); server.off('upgrade', upgrade); for (const session of sessions.values()) { clearInterval(session.timer); session.mixer.close(); for (const client of session.clients) client.ws.terminate(); } sessions.clear(); wss.close(); } };
 }

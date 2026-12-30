@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DESK_LINES, isDeskLine } from '../plugins/sourceChannels';
 import { BACKEND_MAIN_ADAPTERS, BackendMainAdapter, type BackendMainPluginId, type BackendMainSourceId } from '../core/audio/backendMainAdapter';
 import { openBackendMainPublisher } from '../core/audio/backendMainPublisher';
+import { backendMainTimeline } from '../core/audio/backendMainTimeline';
 import { trackBackendMainClipSource } from '../core/audio/backendMainClipStats';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
@@ -32,6 +33,7 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
           if (!await sinkReady) throw new Error('Backend Main requires the live V2 source renderer');
           const publisher = createBackendMainLazyPublisher(() => openBackendMainPublisher({
             origin: location.href,
+            timeline: backendMainTimeline,
             requestTicket: target => webRTCManager.requestBackendMainTicket('contributor', target, webRTCManager.delegationProof(target)),
             createSocket: url => webRTCManager.createBackendMainSocket(url),
             onError: fail,

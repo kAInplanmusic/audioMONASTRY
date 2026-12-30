@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AuthoritativeSession, MAX_PLUGIN_SETTINGS_CHARS } from '../src/core/session/authoritativeSession';
 import { PluginSettingsStore, mergeKnown, type PluginSettingsTransport } from '../src/core/session/pluginSettingsSync';
 
@@ -100,6 +100,53 @@ describe('PluginSettingsStore – Client', () => {
     store.write('eq', { v: 2 });
     runTimers();
     expect(sent).toEqual([{ pluginId: 'eq', settings: { v: 2 } }]);
+  });
+
+  it('Regler des Main: erste Änderung sofort, beim Ziehen alle 100 ms ein Zwischenstand; andere Plugins bleiben entprellt', () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const store = new PluginSettingsStore({
+        send: (id, s) => sent.push(`${id} ${s.v as number} @${performance.now() - start}`), isHolder: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      });
+      const start = performance.now();
+      for (let ms = 0; ms <= 300; ms += 20) { store.write('mixer', { v: ms }); store.write('voice', { v: ms }); vi.advanceTimersByTime(20); }
+      vi.advanceTimersByTime(1000);
+      expect(sent).toEqual(['mixer 0 @0', 'mixer 80 @100', 'mixer 180 @200', 'mixer 280 @300', 'mixer 300 @400', 'voice 300 @550']);
+      sent.length = 0;
+      store.write('mixer', { v: 1 }); vi.advanceTimersByTime(0);
+      expect(sent).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('Beim Ziehen springt der Regler nicht auf einen älteren bestätigten Stand zurück', () => {
+    vi.useFakeTimers();
+    try {
+      const store = new PluginSettingsStore({
+        send: () => {}, isHolder: () => true,
+        setTimer: (fn, ms) => setTimeout(fn, ms), clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+      });
+      const v = () => store.read<{ v: number }>('mixer')?.v;
+      const write = (n: number) => { store.write('mixer', { v: n }); vi.advanceTimersByTime(100); };
+      write(1); write(2); write(3); // drei Stände unterwegs, nichts mehr in der Warteschlange
+      expect(store.hasPending('mixer')).toBe(false);
+      expect(store.acknowledge('mixer', { settings: { v: 1 }, revision: 11 })).toBe(false);
+      const all = (n: number, revision: number) => store.acceptSnapshot({ pluginSettings: { mixer: { settings: { v: n }, revision } } });
+      all(2, 12); // Sammelstand vom Server
+      expect(v()).toBe(3);
+      store.acknowledge('mixer', { settings: { v: 2 }, revision: 12 });
+      expect(store.acknowledge('mixer', { settings: { v: 3 }, revision: 13 })).toBe(true);
+      expect(v()).toBe(3);
+      // Danach gilt der Server wieder, auch nach Ablehnung, Abbruch oder ausbleibender Antwort.
+      all(9, 14); expect(v()).toBe(9);
+      write(4); store.rejected('mixer'); all(10, 15); expect(v()).toBe(10);
+      write(5); store.connectionLost(); all(11, 16); expect(v()).toBe(11);
+      write(6); vi.advanceTimersByTime(5000); all(12, 17); expect(v()).toBe(12);
+      // Schreibt ein anderer (Undo, KI), gilt das sofort; der Server weist den eigenen Stand dann ab.
+      write(7);
+      expect(store.accept('mixer', { settings: { v: 13 }, revision: 18 })).toBe(true);
+    } finally { vi.useRealTimers(); }
   });
 
   it('Verlassen sendet sofort (flush), ein ausstehender eigener Stand gewinnt gegen ältere Meldungen', () => {

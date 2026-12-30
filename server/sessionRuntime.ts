@@ -86,6 +86,8 @@ export interface SessionRuntime {
    * delegation grant/revoke/expiry, session switch/restore). Notification only.
    */
   onAuthorityChange(listener: (reason: string, pluginId?: string) => void): () => void;
+  /** Jede angenommene Plugin-Einstellung. Notification only. */
+  onSettingsChange(listener: () => void): () => void;
   /** Austausch des Zustands - NUR fuer die Wiederherstellung (Redis/Snapshot). */
   setSession(session: AuthoritativeSession): void;
   getPersistence(): AuthoritativeSessionPersistence;
@@ -205,10 +207,14 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
   const emitAuthority = (reason: string, pluginId?: string): void => {
     for (const listener of [...authorityListeners]) { try { listener(reason, pluginId); } catch { /* notification only */ } }
   };
-  const bindSession = (target: AuthoritativeSession): void => { target.onAuthorityChange = emitAuthority; };
+  const settingsListeners = new Set<() => void>();
+  const bindSession = (target: AuthoritativeSession): void => {
+    target.onAuthorityChange = emitAuthority;
+    target.onSettingsChange = () => { for (const listener of [...settingsListeners]) listener(); };
+  };
   bindSession(session);
   const replaceSession = (next: AuthoritativeSession): void => {
-    if (session !== next) session.onAuthorityChange = null;
+    if (session !== next) { session.onAuthorityChange = null; session.onSettingsChange = null; }
     session = next; bindSession(session); emitAuthority('session-switch');
   };
   delegations.subscribe((pluginId, reason) => emitAuthority(`delegation-${reason}`, pluginId));
@@ -257,6 +263,7 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     captureAutomation,
     get session() { return session; },
     setSession(next) { delegations.clear(); undoHistory.clear(); captureAutomation.clear(); replaceSession(next); },
+    onSettingsChange(listener) { settingsListeners.add(listener); return () => { settingsListeners.delete(listener); }; },
     onAuthorityChange(listener) { authorityListeners.add(listener); return () => { authorityListeners.delete(listener); }; },
     getPersistence: () => persistence,
     setPersistence(next) { persistence = next; },

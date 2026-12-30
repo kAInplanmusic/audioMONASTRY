@@ -1170,7 +1170,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     }
     if (this.backendSourceRing) {
       for (let c = 0; c < V2_CHANNELS.length; c++) {
-        this.backendSourceRing.write(c, this.engine.studio.sources.get(V2_CHANNELS[c])?.sourceBuffer, length);
+        this.backendSourceRing.write(c, this.engine.studio.sources.get(V2_CHANNELS[c])?.sourceBuffer, length, currentFrame);
       }
     }
 

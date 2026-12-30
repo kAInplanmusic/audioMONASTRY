@@ -34,6 +34,9 @@ async function openTrack(url: string, name: string): Promise<Track> {
   return { pcm, facts, grid };
 }
 
+/** Genaues Taktraster eines Titels; `null` ohne erkennbares Tempo. */
+export const titleGrid = (url: string, name: string): Promise<Grid | null> => openTrack(url, name).then((t) => t.grid, () => null);
+
 /** Rechnet Teilung/Überlagerung für den Einsatz ab `position` (s) des Titels. */
 async function renderInto(plan: Extract<DropPlan, { kind: 'split' | 'overlay' }>, title: Track, position: number): Promise<TitlePatch> {
   const { pcm, grid, facts } = title, start = nextPhrase(grid, position, DROP_LEAD_S);
@@ -130,7 +133,7 @@ export async function playPad(lead?: { track: TrackType; url: string; name: stri
   const state = lead ? audioEngine.deskTitleState(lead.track) : null;
   if (lead && state?.playing && pad.quantizeBeats > 0) {
     // Auf den Schlag des laufenden Titels; ohne erkennbares Tempo sofort.
-    const grid = await openTrack(lead.url, lead.name).then((t) => t.grid, () => null);
+    const grid = await titleGrid(lead.url, lead.name);
     if (grid) alignTo = { channel: lead.track, deck: state.deck, position: nextPhrase(grid, audioEngine.deskTitleState(lead.track).position, 0.06, pad.quantizeBeats) };
   }
   const start = () => audioEngine.v2LiveSink.triggerSampleAligned(DROP_BUS, { loop: pad.loop, alignTo });

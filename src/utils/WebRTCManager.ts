@@ -74,7 +74,7 @@ class WebRTCManager {
   private outputBusyListeners = new Set<() => void>();
   private workletWatchdogListeners = new Set<(msg: unknown) => void>();
   private workletWatchdogResetListeners = new Set<(msg: unknown) => void>();
-  private pluginSettingsListeners = new Set<(msg: any) => void>();
+  private pluginSettingsListeners = new Set<(msg: any, answer?: 'ack' | 'rejected' | 'offline') => void>();
   private pluginUndoStateListeners = new Set<(msg: any) => void>();
   private captureLaneListeners = new Set<(msg: any) => void>();
   private captureRejectedListeners = new Set<(msg: any) => void>();
@@ -640,7 +640,7 @@ class WebRTCManager {
     this.socket.on('worklet-watchdog-reset', (data: unknown) => this.workletWatchdogResetListeners.forEach((l) => l(data)));
     this.socket.on('plugin-settings', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
     // SP-P2-03: Bestätigung des eigenen Stands (Serverrevision) – gleiche Übernahmeregel.
-    this.socket.on('plugin-settings-ack', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data)));
+    this.socket.on('plugin-settings-ack', (data: any) => this.pluginSettingsListeners.forEach((l) => l(data, 'ack')));
     this.socket.on('plugin-undo-state', (data: any) => this.pluginUndoStateListeners.forEach((l) => l(data)));
     this.socket.on('capture-automation-lane', (data: any) => this.captureLaneListeners.forEach((l) => l(data)));
     this.socket.on('capture-automation-rejected', (data: any) => this.captureRejectedListeners.forEach((l) => l(data)));
@@ -687,7 +687,8 @@ class WebRTCManager {
         }
       });
     }
-    this.socket.on('plugin-settings-rejected', () => {
+    this.socket.on('plugin-settings-rejected', (data: any) => {
+      this.pluginSettingsListeners.forEach((l) => l(data, 'rejected'));
       // A rejected optimistic write must be replaced by the server's settings.
       this.requestSessionResync();
     });
@@ -843,6 +844,7 @@ class WebRTCManager {
 
     if (typeof window !== 'undefined') window.addEventListener?.('pagehide', () => { this.socket?.emit('leaving'); });
     this.socket.on('disconnect', () => {
+      this.pluginSettingsListeners.forEach((l) => l(null, 'offline'));
       this.setDelegations([]);
       this.delegationExecution.clear();
       // Peers werden serverseitig per 'peer-left' benachrichtigt; lokal sauber aufräumen.
@@ -1273,7 +1275,7 @@ class WebRTCManager {
   }
 
   /** Beständige Plugins: gespeicherte Stände anderer Halter empfangen. */
-  public onPluginSettings(cb: (msg: any) => void): () => void {
+  public onPluginSettings(cb: (msg: any, answer?: 'ack' | 'rejected' | 'offline') => void): () => void {
     this.pluginSettingsListeners.add(cb);
     return () => { this.pluginSettingsListeners.delete(cb); };
   }

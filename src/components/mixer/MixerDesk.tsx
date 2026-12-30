@@ -301,10 +301,14 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [camelots, setCamelots] = useState<Record<number, string>>({});
 
   /* ---- Stand ändern: Engine + Session ---- */
+  // Sofort speichern, nicht erst nach dem Zeichnen: sonst holt eine Server-Meldung dazwischen den alten Stand zurück.
+  const savedRef = useRef<DeskState | null>(null);
   const update = (fn: (prev: DeskState) => DeskState, push: 'all' | number | 'none' = 'none') => {
     const next = fn(sRef.current);
     sRef.current = next;
     setS(next);
+    savedRef.current = next;
+    writePluginSettings('mixer', { desk: next });
     if (push === 'all') pushAll(next);
     else if (typeof push === 'number') pushChannel(next, push);
   };
@@ -315,9 +319,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   // E3: Master-Deck in der Session; nur der Halter (Deck-Handler prüfen `disabled`).
   const setMasterDeck = (m: 'L' | 'R' | null) => { if (!disabled) update((prev) => (prev.deckMaster === m ? prev : { ...prev, deckMaster: m })); };
 
-  useEffect(() => {
-    writePluginSettings('mixer', { desk: s });
-  }, [s]);
+  useEffect(() => { if (s === sRef.current && s !== savedRef.current) writePluginSettings('mixer', { desk: s }); }, [s]);
 
   // J4: Session-Stand live übernehmen (Automation, Undo/Redo). Der Halter gibt
   // ihn an die lokale Engine; Main rendert Backend-Main aus dem Server-Stand.

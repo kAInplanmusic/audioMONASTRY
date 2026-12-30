@@ -30,6 +30,9 @@ export interface DeckVoiceLoop {
   end: number;
 }
 
+/** Start erst, wenn ein anderer Titel `position` (s) erreicht; `wait`: voraussichtliche Wartezeit (s). */
+export interface DeckStartAlign { channel: TrackType; deck?: 0 | 1; position: number; wait: number }
+
 /**
  * Hörbare Stimme eines Decks (Sample-Stimme des gebundenen V2-Kanals).
  * Befehle müssen in Aufrufreihenfolge wirken (Start → Rate → Loop).
@@ -38,7 +41,7 @@ export interface DeckVoice {
   /** Audio-Uhr in Sekunden (gleiche Uhr, mit der die Stimme rendert). */
   now(): number;
   /** Startet ab `offset` (s); `false`, wenn das Deck nicht abspielen darf. */
-  start(offset: number, rate: number, loop: DeckVoiceLoop | null): boolean;
+  start(offset: number, rate: number, loop: DeckVoiceLoop | null, align?: DeckStartAlign): boolean;
   stop(): void;
   setRate(rate: number): void;
   setLoop(loop: DeckVoiceLoop | null): void;
@@ -181,10 +184,11 @@ export class DeckPlayer {
   }
 
   /** Startet die Stimme ab `offset`; bei Ablehnung bleibt das Deck gestoppt. */
-  private startVoice(offset: number): boolean {
+  private startVoice(offset: number, align?: DeckStartAlign): boolean {
     if (!this.voice || !this.state.buffer) return false;
-    const ok = this.voice.start(offset, this.state.rate, this.activeLoop());
+    const ok = this.voice.start(offset, this.state.rate, this.activeLoop(), ...(align ? [align] : []));
     this.anchor(offset);
+    if (align) this.anchorTime += align.wait;
     return ok;
   }
 
@@ -198,7 +202,7 @@ export class DeckPlayer {
   /** Aktuelle Position aus dem Anker (inklusive Loop-Umlauf). */
   private computePosition(): number {
     if (!this.voice || !this.state.playing) return this.state.position;
-    const pos = this.anchorPosition + (this.voice.now() - this.anchorTime) * this.state.rate;
+    const pos = this.anchorPosition + Math.max(0, this.voice.now() - this.anchorTime) * this.state.rate;
     return Math.min(this.state.duration, DeckPlayer.wrapInLoop(pos, this.activeLoop()));
   }
 
@@ -226,10 +230,10 @@ export class DeckPlayer {
   }
 
   /** Spielt ab aktueller Position. */
-  play(): void {
+  play(align?: DeckStartAlign): void {
     if (!this.state.buffer || !this.voice || this.state.playing) return;
     const from = this.state.position >= this.state.duration ? 0 : this.state.position;
-    if (!this.startVoice(from)) return;
+    if (!this.startVoice(from, align)) return;
     // Schatten stand in der Pause still und läuft ab jetzt weiter.
     if (this.slipHolds !== 0) this.slipAnchorTime = this.voice.now();
     this.state.playing = true;

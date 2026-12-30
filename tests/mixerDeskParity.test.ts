@@ -73,7 +73,7 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
     const stored = runtime.session.snapshot().pluginSettings.mixer?.settings.desk;
     const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, unknown>>).desk2;
     expect(monitorStrip(stored, 1).cue).toBe(true);
-    expect(backend).toEqual({ gain: 1, pan: 0, filter: 0, deskSend: 0, hi: -26, mid: 3, low: -10 });
+    expect(backend).toEqual({ mute: false, gain: 1, pan: 0, filter: 0, deskSend: 0, hi: -26, mid: 3, low: -10 });
     // Monitor: dieselben Werte im V2-Kanalzug (`DeskChannelEq`, gleiche Klasse wie Backend-Main).
     const v = deskChannelValues(stored, 1);
     const g = new V2StudioGraph();

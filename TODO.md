@@ -41,9 +41,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 ### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
 
 Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix.test.ts`, `tests/pluginControlEffect.test.ts`): Vertrag, Bypass, Snapshot und Sperren aller 16 Plugins grün. Offen ist der Weg vom Regler zum Klang:
-- [ ] **[A] P2 Drop-Pad gegen Titel im Main:** zwei Busse liegen im Backend-Main nicht samplegenau zueinander; auf eine gemeinsame Zeitachse legen. Teilung und Überlagerung sind nicht betroffen (sie liegen im Titel selbst).
-- [ ] **[A] P2 Übergang von dropMONK:** startet per Timer, Fader-Schritte erreichen den Main etwa alle 100 ms; samplegenauer Start und feinere Schritte (`src/components/mixer/useDjDesk.ts`).
-- [ ] **[A] P2 Browsertest** für Drop-Pads (LOOP, PITCH), Übergang und songMONK; bisher nur Unit-Tests. Drop-Teilung und voiceMONK sind am Main gemessen (`tests/e2e/drop-handoff.spec.ts`).
+- [ ] **[A] P2 Browsertest** für songMONK (Song liegt beim DJ, kommt über dessen Kanal auf Main); Vorlage: voiceMONK in `tests/e2e/drop-handoff.spec.ts`.
 - [ ] **[A] P2 syntisamplerMONK, Abnahme:** Hörtest an der PA, echter MIDI-Controller (Tasten, Pads ab Note 36), zwei Browser über den Backend-Main. Bekannt: Muster folgen immer Main, der SYNC-Knopf löst sie nicht.
 - [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
 - [ ] **[A] P2 Jogwheel auf langsamen Rechnern:** `tests/e2e/decks.spec.ts` „E4“ ist im Testrechner rot (Scratchen mit doppelter Drehzahl bringt 0,8–1,9 s statt über 3 s Vorsprung), schon vor dem Pult-Umbau. Klären, ob nur die Test-Maus ruckelt oder ob Drehung bei wenigen Bildern je Sekunde verloren geht.

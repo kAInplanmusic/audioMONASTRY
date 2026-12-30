@@ -74,7 +74,12 @@ export function startPluginSettingsSync(): void {
     notifyAll();
   });
   webRTCManager.onSessionState((snapshot: unknown) => { store.acceptSnapshot(snapshot); notifyAll(); });
-  webRTCManager.onPluginSettings((msg: { pluginId?: unknown }) => { const id = String(msg?.pluginId ?? ''); if (store.accept(id, msg)) notifyPlugin(id); });
+  webRTCManager.onPluginSettings((msg: { pluginId?: unknown }, answer) => {
+    const id = String(msg?.pluginId ?? '');
+    if (answer === 'offline') { store.connectionLost(); return; }
+    if (answer === 'rejected') store.rejected(id);
+    else if (answer === 'ack' ? store.acknowledge(id, msg) : store.accept(id, msg)) notifyPlugin(id);
+  });
   window.addEventListener('pagehide', () => store.flushAll());
 }
 

@@ -160,7 +160,7 @@ import { SyntiHost } from '../audio/syntiHost';
 import { DrumHost } from '../audio/drumHost';
 import { drumKitSampleId } from '../core/sampler/drumSequence';
 import { mainClickAlign, type ClickAlignment } from '../core/audio/live/followClickAlign';
-import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
+import { DeckPlayer, createDeckPlayers, type DeckStartAlign, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
 
 export { pluginAudioChannels };
@@ -2048,19 +2048,29 @@ class AudioEngine {
     return this.samplePlayers[track]?.buffer?.get?.() ?? null;
   }
 
-  /** ▶ am Pultkanal: spielt den Titel, der dort liegt. */
-  public triggerDesk(track: DeskTrack, velocity = 1): void {
+  /**
+   * ▶ am Pultkanal: spielt den Titel, der dort liegt. Mit `at` beginnt er samplegenau, wenn der
+   * Titel auf `at.track` die Stelle `at.position` (s) erreicht (Übergang im Takt).
+   */
+  public triggerDesk(track: DeskTrack, velocity = 1, at?: { track: DeskTrack; position: number }): void {
     if (!this.trackSampleUrl[track]) return;
     // Liegt der Titel auf einem Deck, spielt das Deck: eine Wiedergabe, die ▶/❚❚, CUE und ■ gemeinsam steuern.
     const side = (['L', 'R'] as const).find((d) => this.deckBindings[d]?.track === track && this.deckPlayers[d].hasVoice());
-    if (side) { this.deckPlayers[side].play(); return; }
+    const align = (): DeckStartAlign | undefined => {
+      const lead = at ? this.deskTitleState(at.track) : null;
+      return at && lead?.playing ? { channel: at.track, deck: lead.deck, position: at.position, wait: Math.max(0, (at.position - lead.position) / lead.rate) } : undefined;
+    };
+    if (side) { this.deckPlayers[side].play(align()); return; }
     const stops = this.stopSerial, run = (this.stripStart.get(track) ?? 0) + 1;
     this.stripStart.set(track, run);
     void this.connectV2LiveOutput().then((ok) => {
       if (!ok || stops !== this.stopSerial || this.stripStart.get(track) !== run) return;
-      this.triggerEvent(track, velocity);
-      const duration = this.samplePlayers[track]?.buffer?.get?.()?.duration ?? 0;
-      this.stripRuns.set(track, { at: this.v2LiveSink.getAudioContext()?.currentTime ?? 0, duration });
+      const wanted = align(), buffer = this.samplePlayers[track]?.buffer?.get?.();
+      if (wanted && buffer) {
+        this.bridgeAudioBufferToV2(track, buffer);
+        this.v2LiveSink.triggerSampleAligned(track, { loop: false, alignTo: { channel: wanted.channel, deck: wanted.deck, position: wanted.position } });
+      } else this.triggerEvent(track, velocity);
+      this.stripRuns.set(track, { at: (this.v2LiveSink.getAudioContext()?.currentTime ?? 0) + (wanted?.wait ?? 0), duration: buffer?.duration ?? 0 });
     });
   }
 
@@ -2137,13 +2147,13 @@ class AudioEngine {
     const deck: 0 | 1 = side === 'L' ? 0 : 1;
     return {
       now: () => this.v2LiveSink.getAudioContext()?.currentTime ?? Tone.now(),
-      start: (offset, rate, loop) => {
+      start: (offset, rate, loop, align) => {
         if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(track)) return false;
         const buffer = this.samplePlayers[track]?.buffer?.get?.();
         if (!buffer || buffer.numberOfChannels === 0) return false;
         // Kanal-Zuordnung sicherstellen (zwischengespeichert, sendet nur bei Wechsel).
         this.bridgeAudioBufferToV2(track, buffer);
-        return this.v2LiveSink.startDeckSample(track, { offset, rate, loop }, deck);
+        return this.v2LiveSink.startDeckSample(track, { offset, rate, loop, ...(align ? { alignTo: { channel: align.channel, deck: align.deck, position: align.position } } : {}) }, deck);
       },
       stop: () => { this.v2LiveSink.stopDeckSample(track, deck); },
       setRate: (rate) => { this.v2LiveSink.setSampleRate(track, rate, deck); },

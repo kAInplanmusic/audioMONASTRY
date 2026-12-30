@@ -1,17 +1,22 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { BackendMainMixer } from './backendMainMixer';
 import type { MainProcessorSnapshot } from './backendMainProcessors';
+import { SettingsTimeline } from './backendMainSettingsTimeline';
+import { DESK_LINES } from '../src/plugins/sourceChannels';
 import { mainThreadCpu } from './backendMainCpu';
 import { backendMainFrameServerMs, followBackendMainAnchor } from '../src/core/transport/backendMainProtocol';
 import { BACKEND_MAIN_FADE_SAMPLES, backendMainBlockFrames, parseBackendMainBlockMs } from './backendMainBlock';
 const port = parentPort!;
 const audit = process.env.BACKEND_MAIN_AUDIT === '1';
 // Schon der erste Block rechnet mit den Session-Einstellungen: mit dem Default liefe der Limiter an und bliebe als Verzögerung im Weg.
-let snapshot: MainProcessorSnapshot = workerData.snapshot ?? {};
+const settings = new SettingsTimeline(workerData.sampleRate, workerData.snapshot ?? {});
+let snapshot: MainProcessorSnapshot = {};
+/** Leitungen des Pults: ihr Vorlauf bestimmt, wann eine Einstellung zum Ton passt. */
+const DESK_AUDIO: ReadonlySet<string> = new Set([...DESK_LINES, 'drop']);
 const streamIds = new Map<string,string>();
 /** TODO 3.5: kleinster Vorlauf-Rest (Frames) je Spur bei Ankunft im Mixer seit dem letzten Block. */
 const leadMin = new Map<string, number>();
-const mixer = new BackendMainMixer(workerData.sampleRate, () => snapshot, { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
+const mixer: BackendMainMixer = new BackendMainMixer(workerData.sampleRate, () => (snapshot = settings.at(mixer.frame, frames)), { fadeSamples: BACKEND_MAIN_FADE_SAMPLES, reuseOutput: true });
 const blockMs = parseBackendMainBlockMs(workerData.blockMs);
 const frames = backendMainBlockFrames(mixer.sampleRate, blockMs);
 const origin = process.hrtime.bigint();
@@ -57,7 +62,7 @@ port.on('message', message => {
   try {
     switch (message.type) {
       case 'state': port.postMessage({ id: message.id, frame: mixer.frame }); break;
-      case 'snapshot': snapshot = message.snapshot; break;
+      case 'snapshot': settings.push(message.snapshot, mixer.frame); break;
       case 'remove': mixer.removeTrack(message.plugin); streamIds.delete(message.plugin); break;
       case 'revoke-source':
         mixer.removeTrack(message.plugin);
@@ -70,6 +75,7 @@ port.on('message', message => {
       case 'enqueue': {
         const bytes = new Uint8Array(message.pcm);
         try { mixer.enqueue(message.plugin, message.sequence, message.frame, bytes, message.shift === 2 ? 2 : 0); streamIds.set(message.plugin,message.streamId);
+          if (DESK_AUDIO.has(message.plugin)) settings.noteAudio(message.frame + bytes.byteLength / 6, mixer.frame);
           const lead = message.frame - mixer.frame, prev = leadMin.get(message.plugin);
           if (prev === undefined || lead < prev) leadMin.set(message.plugin, lead); }
         catch (error) {

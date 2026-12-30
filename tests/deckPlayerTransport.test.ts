@@ -278,3 +278,15 @@ describe('DeckPlayer-Transport über die V2-Stimme', () => {
     expect(d.getPosition()).toBeCloseTo(30.9, 6);
   });
 });
+
+it('wartet mit der Position, bis der Einsatz im Audio-Takt kommt', () => {
+  const player = new DeckPlayer('R'), starts: unknown[][] = [];
+  now = 10;
+  player.setVoice({ now: () => now, start: (...a) => { starts.push(a); return true; }, stop() {}, setRate() {}, setLoop() {}, setKeyLock() {} });
+  void player.loadSample({ duration: 100 } as AudioBuffer, 'channel10');
+  player.play({ channel: 'channel9', deck: 0, position: 32, wait: 0.5 });
+  expect(starts[0][3]).toEqual({ channel: 'channel9', deck: 0, position: 32, wait: 0.5 });
+  now = 10.4; expect(player.getPosition()).toBe(0);
+  now = 11.5; expect(player.getPosition()).toBeCloseTo(1, 9);
+  player.stopToCue();
+});

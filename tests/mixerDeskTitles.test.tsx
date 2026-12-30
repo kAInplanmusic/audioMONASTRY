@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   rtc: { isMainOutOwner: true, userId: 'me', mainOutOwnerId: 'me', delegationProof: () => null, addMainOutUpdateListener: () => () => {}, sendMainOutUpdate: () => {},
     getHandoff: () => h.handoff, subscribeHandoff: () => () => {}, publishDeskNow: vi.fn(), requestHandoff: vi.fn(async () => h.answer) },
   handoff: { entries: [], desk: null } as { entries: unknown[]; desk: unknown }, answer: { ok: true } as Record<string, unknown>,
-  runDrop: vi.fn(async () => {}), previewDrop: vi.fn(async () => {}), none: [] as unknown[],
+  runDrop: vi.fn(async () => {}), titleGrid: vi.fn(async (): Promise<{ bpm: number; first: number } | null> => null), previewDrop: vi.fn(async () => {}), none: [] as unknown[],
   locks: {} as Record<string, unknown>, engine: null as unknown as Record<string, ReturnType<typeof vi.fn>>,
 }));
 vi.mock('../src/utils/audioEngine', () => {
@@ -31,7 +31,7 @@ vi.mock('../src/utils/audioEngine', () => {
 });
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: h.rtc }));
 vi.mock('../src/utils/audioAnalyzer', () => ({ analyzeMusic: (url: string) => new Promise((r) => { h.analysis[url] = r; }), readStoredAnalysis: () => null }));
-vi.mock('../src/utils/dropPlayer', () => ({ runDrop: h.runDrop, previewDrop: h.previewDrop, playPad: vi.fn(async () => true), forgetPad: () => {}, cancelDrop: () => {}, runningDrops: () => h.none, subscribeRunningDrops: () => () => {} }));
+vi.mock('../src/utils/dropPlayer', () => ({ runDrop: h.runDrop, titleGrid: h.titleGrid, previewDrop: h.previewDrop, playPad: vi.fn(async () => true), forgetPad: () => {}, cancelDrop: () => {}, runningDrops: () => h.none, subscribeRunningDrops: () => () => {} }));
 vi.mock('../src/utils/pluginSettings', async () => ({
   ...(await import('../src/core/session/pluginSettingsSync')), readPluginSettings: () => h.stored, writePluginSettings: (_id: string, v: unknown) => { h.stored = v; }, flushPluginSettings: () => {},
 }));
@@ -327,6 +327,22 @@ describe('MixerDesk: Für den DJ', () => {
     act(() => { vi.advanceTimersByTime(4200); });
     expect(fader(0)).toBeCloseTo(0, 5);
     expect(h.engine.stopDesk).toHaveBeenCalledWith('channel9');
+  });
+
+  it('Übergang: der neue Titel setzt im Audio-Takt so ein, dass sein erster Schlag auf der Taktgruppe liegt', async () => {
+    offer({ plan: { kind: 'crossfade', from: ref(0, T[0]), to: ref(1, T[1]), bars: 4 } });
+    await act(async () => { loadTitleOnDesk({ track: T[0], channel: 0 }); });
+    await act(async () => { loadTitleOnDesk({ track: T[1], channel: 1 }); });
+    act(() => { vi.advanceTimersByTime(700); });
+    // Titel 1 läuft bei 10,2 s mit 120 BPM (Schläge ab 0), Titel 2 steht am Anfang, sein erster Schlag liegt bei 0,2 s.
+    const began = performance.now();
+    h.titleGrid.mockImplementation(async (...a: unknown[]) => ({ bpm: 120, first: a[0] === T[0].url ? 0 : 0.2 }));
+    h.engine.deskTitleState.mockImplementation(((track: string) => (track === 'channel9'
+      ? { playing: true, position: 10.2 + (performance.now() - began) / 1000, rate: 1 } : { playing: false, position: 0, rate: 1 })) as never);
+    await press('Annehmen');
+    act(() => { vi.advanceTimersByTime(2000); });
+    // Nächste Taktgruppe mit 0,5 s Vorlauf: 12,0 s; Einsatz 0,2 s davor.
+    expect(h.engine.triggerDesk.mock.calls).toEqual([['channel10', 0.9, { track: 'channel9', position: expect.closeTo(11.8, 6) }]]);
   });
 
   it('Einblenden bewegt den echten Fader; der eigene Griff des DJ beendet es', () => {

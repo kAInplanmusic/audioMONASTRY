@@ -178,6 +178,8 @@ export class AuthoritativeSession {
    * decides anything itself and must not throw.
    */
   onAuthorityChange: ((reason: string, pluginId?: string) => void) | null = null;
+  /** Eine Plugin-Einstellung wurde angenommen (nur Meldung). */
+  onSettingsChange: (() => void) | null = null;
   private authorityChanged(reason: string, pluginId?: string): void {
     try { this.onAuthorityChange?.(reason, pluginId); } catch { /* notification only */ }
   }
@@ -456,6 +458,7 @@ export class AuthoritativeSession {
       updatedAt: now,
     };
     this.pluginSettings.set(pluginId, entry);
+    try { this.onSettingsChange?.(); } catch { /* notification only */ }
     return { ok: true, entry };
   }
 

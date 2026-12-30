@@ -37,16 +37,31 @@ export interface PluginSettingsTransport {
   /** Hält dieser Nutzer das Plugin gerade? Nur dann wird gesendet. */
   isHolder(pluginId: string): boolean;
   setTimer(fn: () => void, ms: number): unknown;
+  /** Uhr in ms (Tests); Standard `performance.now`. */
+  now?(): number;
   clearTimer(handle: unknown): void;
 }
 
 const PLUGIN_SETTINGS_DEBOUNCE_MS = 250;
+/**
+ * Regler, die den Main formen: die erste Änderung geht sofort raus, beim Ziehen folgt alle 100 ms
+ * ein Zwischenstand. Reines Entprellen ließ Main eine ganze Fahrt als einen Sprung am Ende hören.
+ */
+const LIVE_PLUGINS: ReadonlySet<string> = new Set(['mixer', 'eq', 'dsp', 'effect', 'spatial', 'master']);
+const LIVE_PACE_MS = 100;
+/** So lange wartet ein gesendeter Stand auf seine Bestätigung, danach gilt wieder jeder Server-Stand. */
+const ACK_WAIT_MS = 5000;
 
 const isPlainObject = (v: unknown): v is PluginSettings => !!v && typeof v === 'object' && !Array.isArray(v);
 
 export class PluginSettingsStore {
   private readonly records = new Map<string, PluginSettingsRecord>();
   private readonly pending = new Map<string, { settings: PluginSettings; timer: unknown; generation?: string | null; automated?: Record<string, number> }>();
+
+  private readonly sentAt = new Map<string, number>();
+  /** Gesendete, noch nicht bestätigte Stände je Plugin. */
+  private readonly unconfirmed = new Map<string, number>();
+  private now(): number { return this.transport.now?.() ?? performance.now(); }
 
   constructor(private readonly transport: PluginSettingsTransport, private readonly debounceMs = PLUGIN_SETTINGS_DEBOUNCE_MS) {}
 
@@ -64,10 +79,31 @@ export class PluginSettingsStore {
     return true;
   }
 
+  /**
+   * Antwort auf einen eigenen Stand. Beim Ziehen sind mehrere unterwegs: Solange ein neuerer aussteht,
+   * zählt von der Bestätigung nur die Revision – sonst spränge der Regler auf eine ältere Stelle zurück.
+   */
+  acknowledge(pluginId: string, raw: unknown): boolean {
+    const open = (this.unconfirmed.get(pluginId) ?? 0) - 1;
+    if (open > 0) this.unconfirmed.set(pluginId, open); else this.unconfirmed.delete(pluginId);
+    if (open <= 0 && !this.pending.has(pluginId)) return this.accept(pluginId, raw);
+    const current = this.records.get(pluginId), revision = Number((raw as { revision?: unknown } | null)?.revision);
+    if (current && revision > current.revision) this.records.set(pluginId, { ...current, revision });
+    return false;
+  }
+  /** Der Server hat einen eigenen Stand abgelehnt: ab jetzt gilt wieder seiner. */
+  rejected(pluginId: string): void { this.unconfirmed.delete(pluginId); }
+  /** Verbindung weg: ausstehende Bestätigungen kommen nicht mehr, nach dem Wiederbeitritt gilt der Server-Stand. */
+  connectionLost(): void { this.unconfirmed.clear(); }
+  private awaitsAck(pluginId: string): boolean {
+    return this.unconfirmed.has(pluginId) && this.now() - (this.sentAt.get(pluginId) ?? 0) < ACK_WAIT_MS;
+  }
+
   /** A different session instance starts with a fresh revision sequence. */
   reset(): void {
     for (const entry of this.pending.values()) this.transport.clearTimer(entry.timer);
     this.pending.clear();
+    this.unconfirmed.clear();
     this.records.clear();
   }
 
@@ -75,7 +111,8 @@ export class PluginSettingsStore {
   acceptSnapshot(snapshot: unknown): void {
     const map = (snapshot as { pluginSettings?: unknown } | null)?.pluginSettings;
     if (!isPlainObject(map)) return;
-    for (const [pluginId, entry] of Object.entries(map)) this.accept(pluginId, entry);
+    // Ein Sammelstand kann vor dem eigenen, noch unbestätigten Stand entstanden sein.
+    for (const [pluginId, entry] of Object.entries(map)) if (!this.awaitsAck(pluginId)) this.accept(pluginId, entry);
   }
 
   /**
@@ -110,11 +147,14 @@ export class PluginSettingsStore {
     if (current && JSON.stringify(current.settings) === JSON.stringify(copy)) return;
     this.records.set(pluginId, { settings: copy, revision: current?.revision ?? 0, updatedBy: current?.updatedBy ?? '' });
     const prev = this.pending.get(pluginId);
-    if (prev) this.transport.clearTimer(prev.timer);
-    const timer = this.transport.setTimer(() => this.flush(pluginId), this.debounceMs);
+    // Im Live-Tempo läuft die Frist ab dem letzten Senden weiter, sonst beginnt sie mit jeder Änderung neu.
+    const live = LIVE_PLUGINS.has(pluginId);
+    if (prev && !live) this.transport.clearTimer(prev.timer);
     // Wiedergabe-Werte bis zum Senden sammeln (Capture-Ausschluss am Server).
     const automated = prev?.automated || meta?.automated ? { ...prev?.automated, ...meta?.automated } : undefined;
-    this.pending.set(pluginId, { settings: copy, timer, generation: this.transport.getGeneration?.(pluginId), ...(automated ? { automated } : {}) });
+    const entry = { settings: copy, timer: prev?.timer, generation: this.transport.getGeneration?.(pluginId), ...(automated ? { automated } : {}) };
+    this.pending.set(pluginId, entry);
+    if (!prev || !live) entry.timer = this.transport.setTimer(() => this.flush(pluginId), live ? Math.max(0, (this.sentAt.get(pluginId) ?? -Infinity) + LIVE_PACE_MS - this.now()) : this.debounceMs);
   }
 
   /** Ausstehenden Stand sofort senden (Verlassen, Übergabe, Seite schließen). */
@@ -123,6 +163,8 @@ export class PluginSettingsStore {
     if (!p) return;
     this.transport.clearTimer(p.timer);
     this.pending.delete(pluginId);
+    this.unconfirmed.set(pluginId, (this.awaitsAck(pluginId) ? this.unconfirmed.get(pluginId) ?? 0 : 0) + 1);
+    this.sentAt.set(pluginId, this.now());
     // SP-P2-03: Basis = letzte bekannte Serverrevision; ein veralteter Stand eines
     // anderen Akteurs wird vom Server abgewiesen (→ Resync).
     const base = this.records.get(pluginId)?.revision ?? 0;
