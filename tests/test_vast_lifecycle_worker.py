@@ -326,6 +326,93 @@ class CleanupExecutionTests(unittest.TestCase):
             wire.assert_not_called()
 
 
+class PausedCardTests(unittest.TestCase):
+    """Betreiber 2026-12-30: pausierte Karten beobachten, Verlust sofort ersetzen."""
+    def cleanup(self, sp, now, answer='free', fl=None, idle=ACTIVE, apply=True, code=0):
+        asked, calls = [], []
+        res = w.cleanup('u', 't', sp, apply, now, fl or fleet(), credit_fn=lambda: 5.0, idle_fn=lambda *_: idle,
+                        tiering=TIERING, timeout_s=1800, downer=lambda r: 0,
+                        pods=lambda c, r: calls.append((c, r)) or code, prober=lambda r: asked.append(r) or answer)
+        return res, asked, calls
+
+    def stopped(self, d):
+        sp = Path(d) / 's.json'
+        w.write_state(sp, {'rents': {}, 'idleStops': {'voice': 1}})
+        return sp
+
+    def test_free_card_stays_paused_and_is_asked_only_every_two_minutes(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            asked = [self.cleanup(sp, now)[1] for now in (10000, 10010, 10000 + w.PAUSE_CHECK_S)]
+            self.assertEqual([['voice'], [], ['voice']], asked)
+            self.assertEqual({'voice': 1}, w.read_state(sp)['idleStops'])
+            self.assertEqual([], w.decide({'voice': DOWN}, w.read_state(sp), 99999))
+
+    def test_one_empty_answer_or_unknown_is_no_loss(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            for step, answer in enumerate(('taken', 'free', 'taken', None, None)):
+                self.cleanup(sp, 10000 + step * w.PAUSE_CHECK_S, answer)
+            self.assertIn('voice', w.read_state(sp)['idleStops'])
+            self.assertNotIn('voice', w.read_state(sp).get('lostPaused', {}))
+
+    def test_confirmed_loss_rents_a_substitute_without_any_request(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            for step in range(3):
+                res, _, _ = self.cleanup(sp, 10000 + step * w.PAUSE_CHECK_S, 'taken')
+            self.assertNotIn('voice', res['roles'])
+            rents = []
+            cleaner = lambda *a: {'all': False, 'roles': [], 'appActive': True}
+            now = 10000 + 3 * w.PAUSE_CHECK_S
+            self.assertEqual(['voice'], w.tick('u', 't', sp, True, now, lambda *_: fleet(), lambda r: rents.append(r) or 0, cleaner))
+            st = w.read_state(sp)
+            self.assertEqual((rents, st['lostPaused'], st['pendingRents']), (['voice'], {}, {'voice': now}))
+            _, _, calls = self.cleanup(sp, now + 10, fl=fleet({'voice': 1}))
+            self.assertEqual([], calls)                      # Ersatz lädt: nicht gleich wieder pausieren
+
+    def test_vanished_instance_is_lost_at_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            self.cleanup(sp, 10000, 'gone')
+            self.assertEqual(['voice'], w.decide({}, w.read_state(sp), 10001))
+
+    def test_failed_wake_up_rents_immediately_and_keeps_cooldown_and_daily_limit(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            _, asked, calls = self.cleanup(sp, 20000, fl=fleet(queued=['voice']), code=4)
+            self.assertEqual(([('resume', 'voice')], []), (calls, asked))
+            st = w.read_state(sp)
+            self.assertEqual(['voice'], w.decide({}, st, 20000))
+            st['rents']['voice'] = [20000]
+            self.assertEqual([], w.decide({}, st, 20001))
+            st['rents']['voice'] = [1, 2, 3]
+            self.assertEqual([], w.decide({}, st, 20000))
+
+    def test_no_question_in_dry_run_or_app_idle(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = self.stopped(d)
+            self.assertEqual([], self.cleanup(sp, 10000, 'gone', apply=False)[1])
+            self.assertEqual([], self.cleanup(sp, 10000, 'gone', idle=APP_IDLE)[1])
+
+    def test_stale_loss_never_replaces_a_running_card(self):
+        with tempfile.TemporaryDirectory() as d:
+            sp = Path(d) / 's.json'
+            w.write_state(sp, {'rents': {}, 'lostPaused': {'voice': 1}})
+            w.write_state(Path(d) / 'state.json', {'promoted': True, 'instances': {'voice': {'id': 9}}})
+            self.assertEqual([], w.tick('u', 't', sp, True, 5000, lambda *_: fleet(), lambda r: 0))
+
+    def test_state_question_is_read_only(self):
+        vp = w._vast_pods()
+        item, asked = {'id': 7, 'machineId': 11, 'label': 'x'}, []
+        with unittest.mock.patch.object(vp, 'instances', return_value=[{'id': 7, 'label': 'x'}]), \
+                unittest.mock.patch.object(vp, 'api', side_effect=AssertionError('kein Schreibzugriff')), \
+                unittest.mock.patch.object(vp.planner, 'search', side_effect=lambda q: asked.append(q) or ([{}] if len(asked) == 1 else [])):
+            self.assertEqual(['free', 'taken'], [vp.paused_gpu_state(item), vp.paused_gpu_state(item)])
+            self.assertEqual({'eq': 11}, asked[0]['machine_id'])
+            self.assertEqual('gone', vp.paused_gpu_state({**item, 'id': 8}))
+
+
 class RoleDownTests(unittest.TestCase):
     def test_vast_pods_role_down_deletes_only_that_role(self):
         from types import SimpleNamespace

@@ -878,6 +878,22 @@ def is_stopped(instance):
             instance.get('actual_status') in ('exited', 'stopped', 'offline', None))
 
 
+def paused_gpu_state(item):
+    """Nur lesend: ist die GPU einer pausierten Instanz noch zu haben? 'free' | 'taken' | 'gone' (Instanz weg).
+
+    Vast gibt die GPU beim Stoppen frei und bietet den Rechner wieder an; ohne Angebot ist sie vergeben.
+    Bei Rechnern mit mehreren GPUs kann ein Angebot eine andere Karte meinen - dann faengt das gescheiterte
+    Wecken den Verlust auf."""
+    current = next((x for x in instances() if str(x['id']) == str(item['id'])), None)
+    if current is None:
+        return 'gone'
+    if current.get('label') != item['label']:
+        raise RuntimeError('Instance ownership mismatch')
+    offers = planner.search({'machine_id': {'eq': int(item['machineId'])}, 'rentable': {'eq': True},
+                             'type': 'on-demand', 'limit': 4})
+    return 'free' if offers else 'taken'
+
+
 def cold_start_deadline(state, policy):
     """Zeitpunkt, bis zu dem alle Rollen bereit sein muessen (Vorgabe: unter `coldStartTargetMinutes`, derzeit 15)."""
     from vast_transfer_budget import cold_start_target_minutes

@@ -32,6 +32,10 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
     Guthaben, das dieser Worker meldet (`POST /api/ai/fleet/worker-report`, Zeitstempel und
     HMAC-SHA256 mit eigenem Geheimnis `AI_FLEET_WORKER_SECRET`; das Geheimnis selbst wird nie gesendet).
     Unbekannte Aktivität = kein Stopp; always-on-Rollen bleiben provisioniert.
+  * Pausierte Karten beobachten (Betreiber 2026-12-30): eine Pause gibt die GPU beim Anbieter frei. Alle
+    PAUSE_CHECK_S fragt der Worker nur lesend, ob sie noch zu haben ist (kein Wecken). Ist sie über LOST_CONFIRM_S
+    durchgehend weg, die Instanz verschwunden oder das Wecken gescheitert (`lostPaused`), mietet er sofort Ersatz,
+    nicht erst beim nächsten Auftrag. Tageslimit, eine Miete je Durchlauf und Preisgrenze gelten weiter.
   * App-Leerlauf (`idle`/`unknown`): der Worker stoppt und startet nichts. Das
     Gesamt-Löschen auf 0 EUR macht allein `fleet-idle-teardown.py` (`down` der
     ganzen Flotte, einschließlich gestoppter Rollen) - eine Zuständigkeit.
@@ -69,6 +73,8 @@ MIN_OUTAGE_S = 120  # kurze Netzstörung: die App nimmt die Rolle selbst wieder 
 MAX_RENTS_PER_ROLE_DAY = 3
 WAKE_POLL_S = 10  # solange eine Abruf-Rolle gestoppt ist oder startet: der Weckwunsch wartet sonst bis zu zwei volle Takte
 WAKE_WINDOW_S = 300
+PAUSE_CHECK_S = 120  # Vast begrenzt Suchen je Tag; die Abfrage selbst kostet nichts
+LOST_CONFIRM_S = 240  # eine einzelne leere Antwort des Marktplatzes ist noch kein Verlust
 
 
 def _ts_const(path: str, name: str) -> float:
@@ -156,6 +162,33 @@ def role_idle_s(fleet: dict):
     return ms / 1000.0 if isinstance(ms, (int, float)) and ms > 0 else None
 
 
+def watch_paused(state: dict, now: float, probe) -> list:
+    """Pausierte Rollen nur lesend prüfen; liefert die endgültig verlorenen. `probe(role)`: 'free' | 'taken' | 'gone' | None.
+    Unbekannt (None) ändert nichts: kein Ersatz auf Verdacht."""
+    watch = {r: w for r, w in state.get('pauseWatch', {}).items() if r in state.get('idleStops', {})}
+    lost = []
+    for role in sorted(state.get('idleStops', {})):
+        entry = watch.setdefault(role, {})
+        if now - entry.get('checkedAt', 0) < PAUSE_CHECK_S:
+            continue
+        entry['checkedAt'] = now
+        result = probe(role)
+        if result == 'free':
+            entry.pop('missingSince', None)
+        elif result == 'gone':
+            lost.append(role)
+        elif result == 'taken' and now - entry.setdefault('missingSince', now) >= LOST_CONFIRM_S:
+            lost.append(role)
+    state['pauseWatch'] = watch
+    return lost
+
+
+def mark_lost(state: dict, role: str, now: float) -> None:
+    state.get('idleStops', {}).pop(role, None)
+    state.get('pauseWatch', {}).pop(role, None)
+    state.setdefault('lostPaused', {})[role] = now
+
+
 def decide_role_stops(tiering: dict, idle: dict, fleet: dict, now: float, stopped=()) -> list:
     """Während der Nutzung: on-demand-Rollen ohne Aktivität seit `idleMs` stoppen."""
     if not idle or idle.get('verdict') != 'active':
@@ -167,7 +200,7 @@ def decide_role_stops(tiering: dict, idle: dict, fleet: dict, now: float, stoppe
     out = []
     for role, t in sorted(tiering.items()):
         a = act.get(role)
-        if role in stopped or effective_start_mode(t) != 'on-demand' or not a or a['busy']:
+        if role in stopped or effective_start_mode(t) != 'on-demand' or not a or a['busy'] or a['demand']:
             continue
         if a['lastActivityAt'] is not None and now - a['lastActivityAt'] >= limit:
             out.append(role)
@@ -185,16 +218,17 @@ def decide_resume(state: dict, idle: dict, fleet: dict) -> list:
 def decide(roles: dict, state: dict, now: float, cooldown_s=COOLDOWN_S, max_day=MAX_RENTS_PER_ROLE_DAY) -> list:
     """Rollen, die jetzt neu gemietet werden sollen (Reihenfolge stabil)."""
     history = state.get('rents', {})
+    lost = state.get('lostPaused', {})  # die App hält diese Rollen für „auf Abruf“ und meldet sie nicht als ausgefallen
     out = []
-    for role in sorted(roles):
-        e = roles[role] or {}
-        if e.get('inRotation', True) or not e.get('replacementRequestedAt'):
+    for role in sorted(set(roles) | set(lost)):
+        e = roles.get(role) or {}
+        if role not in lost and (e.get('inRotation', True) or not e.get('replacementRequestedAt')):
             continue
         if role in state.get('idleStops', {}):  # absichtlich gestoppt: Wiederaufnahme statt Neumiete
             continue
         if role in state.get('pendingRents', {}):  # Ersatz lädt noch; ein Fehlschlag löscht ihn vorher
             continue
-        if now - (_sec(e['replacementRequestedAt']) or 0) < MIN_OUTAGE_S:
+        if role not in lost and now - (_sec(e['replacementRequestedAt']) or 0) < MIN_OUTAGE_S:
             continue
         times = [t for t in history.get(role, []) if now - t < 86400]
         if times and now - max(times) < cooldown_s:
@@ -234,6 +268,18 @@ def fetch_credit():
     except Exception as exc:  # noqa: BLE001 - Antworttexte enthalten ggf. Geheimnisse
         print(f'[worker] Guthaben nicht lesbar: {type(exc).__name__}', file=sys.stderr, flush=True)
         return None
+
+
+def probe_paused(state_dir: Path, provider=None):
+    """Prüfer für `watch_paused`; Fehler -> None (unbekannt)."""
+    def probe(role):
+        try:
+            vp = provider or _vast_pods()
+            return vp.paused_gpu_state(read_state(state_dir / 'state.json')['instances'][role])
+        except Exception as exc:  # noqa: BLE001 - Antworttexte enthalten ggf. Geheimnisse
+            print(f'[worker] {role}: pausierte Karte nicht prüfbar: {type(exc).__name__}', file=sys.stderr, flush=True)
+            return None
+    return probe
 
 
 def _post_signed(app_url: str, token: str, path: str, signed: str, body: dict, what: str, timeout=15) -> bool:
@@ -364,7 +410,7 @@ def teardown(role=None) -> int:
 
 def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: dict,
             credit_fn=fetch_credit, idle_fn=fetch_idle, tiering=None, timeout_s=None, downer=teardown,
-            pods=gpu_pods, reporter=None) -> dict:
+            pods=gpu_pods, reporter=None, prober=None) -> dict:
     """Guthaben 0 / Zeitüberschreitung: löschen; Rollen-Leerlauf bei laufender App: stoppen, bei Bedarf fortsetzen.
     Liefert {'all': bool, 'roles': [vom Mieten ausgenommen], 'appActive': bool (sonst keine Miete)}."""
     roles = (fleet.get('podHealth') or {}).get('roles') or {}
@@ -397,7 +443,7 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         idle = {}
     stops = state.get('idleStops', {})
     idle_roles = [r for r in decide_role_stops(load_tiering() if tiering is None else tiering, idle, fleet, now,
-                                               stopped=stops) if r not in timed_out]
+                                               stopped=stops) if r not in timed_out and r not in pending]  # Ersatz lädt noch: nicht mittendrin stoppen
     for role in timed_out:
         print(f'[worker] {role}: löschen (nicht bereit nach Zeitgrenze){note}', flush=True)
         if not apply:
@@ -422,7 +468,7 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         print(f'[worker] {role}: fortsetzen (Bedarf){note}', flush=True)
         if not apply:
             continue
-        # zählt wie eine Miete: Abkühlzeit gegen Doppelmiete, Tageslimit, Zeitgrenze bis bereit
+        # zählt bei Erfolg wie eine Miete: Abkühlzeit gegen Doppelmiete, Tageslimit, Zeitgrenze bis bereit
         state.setdefault('rents', {}).setdefault(role, []).append(now)
         write_state(state_path, state)
         resumed.append(role)
@@ -430,11 +476,20 @@ def cleanup(app_url, token, state_path: Path, apply: bool, now: float, fleet: di
         if code == 0:  # `sync` meldet die neue Adresse in einem der nächsten Durchläufe
             state.setdefault('resumed', {})[role] = now
         print(f'[worker] {role}: gpu-pods resume --role -> Exit {code}', flush=True)
-        # Erfolg oder Fehlschlag: Rolle verlässt den Stopp-Zustand; bei Fehlschlag übernimmt die
-        # normale Ersatzmiete (mit Abkühlzeit/Tageslimit), sobald die App sie als ausgefallen meldet.
+        # Erfolg oder Fehlschlag: Rolle verlässt den Stopp-Zustand; nach einem Fehlschlag wird sofort Ersatz gemietet.
         stops.pop(role, None)
         state['idleStops'] = stops
+        if code != 0:
+            state['rents'][role].remove(now)  # nichts gemietet: die Abkühlzeit darf den Ersatz nicht aufhalten
+            mark_lost(state, role, now)
+            resumed.remove(role)
         write_state(state_path, state)
+    if apply and stops and bool(idle) and idle.get('verdict') == 'active':
+        for role in watch_paused(state, now, prober or probe_paused(state_path.parent)):
+            print(f'[worker] {role}: pausierte Karte ist beim Anbieter vergeben -> Ersatz', flush=True)
+            mark_lost(state, role, now)
+        write_state(state_path, state)
+        stops = state['idleStops']
     targets = sorted(set(timed_out) | set(stops) | set(resumed))
     return {'all': False, 'roles': targets, 'appActive': bool(idle) and idle.get('verdict') == 'active'}
 
@@ -473,6 +528,9 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
             state.setdefault('timeoutDowns', {})[role] = max(state['rents'][role])
             write_state(state_path, state)
             print(f'[worker] {role}: gpu-pods down --role -> Exit {downer(role)}', flush=True)
+    for role in list(state.get('lostPaused', {})):
+        if role in recorded.get('instances', {}) and role not in recorded.get('stoppedRoles', {}):
+            state['lostPaused'].pop(role)  # inzwischen läuft eine andere Karte (z. B. neue Flotte): nichts zu ersetzen
     todo = decide(roles, state, now)[:1]  # höchstens eine Miete je Durchlauf
     for role in todo:
         print(f'[worker] {role}: Ersatz nötig' + ('' if apply else ' (Trockenlauf, --apply fehlt)'), flush=True)
@@ -493,6 +551,7 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
                 print(f'[worker] {role}: App nicht mehr aktiv, eben gemietete Rolle löschen -> Exit {downer(role)}', flush=True)
                 continue
             state.setdefault('pendingRents', {})[role] = now
+            state.get('lostPaused', {}).pop(role, None)
             write_state(state_path, state)
     return todo
 

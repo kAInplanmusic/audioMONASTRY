@@ -72,7 +72,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
-- [ ] **[A] 4.1 Tier-Strategie, Rest:** Wiederanlaufzeit aus gestopptem Zustand je generierender Rolle messen (`vast-pods.py stop/resume`), in `pod-fleet.json` als `measuredReadySeconds` eintragen, bei höchstens 60 s `startMode: on-demand` (vis bleibt immer an). Regel, Worker und Wecken durch den nächsten Auftrag sind fertig und getestet; ohne Messwert bleibt jede Rolle dauerhaft an.
+- [ ] **[A] 4.1 Tier-Strategie, Rest:** Wiederanlaufzeit aus gestopptem Zustand je generierender Rolle messen (KI-Funktionstest mit `measure_resume`), in `pod-fleet.json` als `measuredReadySeconds` eintragen, bei höchstens 60 s `startMode: on-demand` (vis bleibt immer an). Regel, Worker, Wecken durch den nächsten Auftrag und Ersatz für verlorene pausierte Karten sind fertig und getestet; die Vast-Antwort für pausierte Karten (`paused_gpu_state`) ist noch an einer echten Pause zu bestätigen; ohne Messwert bleibt jede Rolle dauerhaft an.
 - [ ] **[A] 4.3 Experiment studio ohne Dauerresidenz** (eigener Pod bleibt): Modellwechselzeit, SonicMaster-Isolation, Readiness-Vertrag; Pins unverändert.
 - [ ] **[A] 4.6 Mikro-Messung Host-RAM-Cache** (14-GB-Modell Pinned-RAM ↔ VRAM, 10 Wiederholungen). Erst danach 4.3 entscheiden.
 - [ ] **[A] 4.7 `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt).
