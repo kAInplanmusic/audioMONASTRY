@@ -3065,7 +3065,7 @@ class RegistryWegTest(unittest.TestCase):
         # "Zu viele Argumente" - ein Fehler in der Pruefung, nicht im Skript.
         return subprocess.run(
             [self.BASH, "-c", "cd " + shlex.quote(str(ROOT)) + " && source scripts/hetzner/lib/registry.sh\n" + script],
-            capture_output=True, text=True, cwd=ROOT, timeout=120, env=clean_env(**env),
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, cwd=ROOT, timeout=120, env=clean_env(**env),
         )
 
     # --- 1. Tag-/Namensbildung --------------------------------------------

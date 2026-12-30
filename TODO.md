@@ -111,12 +111,12 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 6. Betrieb und Deploy (Hetzner + Vast)
 
-- [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Am 2026-12-29 zusätzlich belegt: Ton über den SFU vom Runner, Sicherung und Rückspielen über einen Neuaufbau, Browsertests `smoke`/`collab`/`aiNegative` gegen die Domain. Offen: Upload überlebt Neustart.
+- [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Am 2026-12-29 zusätzlich belegt: Ton über den SFU vom Runner, Sicherung und Rückspielen über einen Neuaufbau, Browsertests `smoke`/`collab`/`aiNegative` gegen die Domain. Offen: Upload überlebt Neustart (`mode=server-proof`, prüft auch die drei folgenden Betriebspunkte).
 - [ ] **[A] Beenden auf 0 €:** Vast-Rollen `down` mit bestätigten 0 Instanzen, `bash scripts/hetzner/delete-fleet.sh` (Löschen, Stoppen reicht nicht), `python3 scripts/apptest-gate.py --group cost --run`. Snapshots: nur den letzten je Rolle behalten.
-- [ ] **[B] `SCRAPE_TOKEN`** in die `.env` von app-1 und edge-1 (Prometheus-App-Job bleibt sonst 401).
+- [ ] **[A] Überwachung nach `fleet-up` belegen:** `SCRAPE_TOKEN` und `ALERT_WEBHOOK_TOKEN` erzeugt `fleet-env.py` jetzt selbst für beide Knoten; `mode=server-proof` zeigt, ob Prometheus alle Ziele erreicht.
 - [ ] **[A] www.audiomonastry.de ausrollen:** Zertifikat und Weiterleitung stehen im Repo (`Caddyfile`, `WWW_DOMAIN` aus `fleet-env.py`), live erst nach dem nächsten `fleet-up` oder `mode=deploy`; `app-update` tauscht nur `dist/` und lehnt Caddyfile-Änderungen ab.
 - [ ] **[B] Repo-Secrets `SB_URL` und `SB_SERVICE_ROLE`** anlegen, damit der nächtliche RLS-Abgleich wirklich läuft (Nightly reicht sie seit 2026-12-02 durch).
-- [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1 (`bash scripts/r2-backup-run.sh --check` → `docker:…`, danach Upload + Restore mit gleichem SHA-256).
+- [ ] **[A] Off-Site-Backup auf dem Knoten nachweisen:** `scripts/r2-backup-run.sh` fährt `r2-backup.mjs` seit 2026-12-13 ohne Host-Node im App-Image (Docker); `backup-run.sh`, `backup.sh`, `backup-supabase.sh` und der Watchdog nutzen ihn. Offen ist nur der echte Lauf auf app-1: `mode=server-proof`.
 - [ ] **[B] TURN über TLS umsetzen:** Sechs-Schritte-Plan steht seit 2026-12-13 in `docs/OPS_RUNBOOK.md` (Restrisiken → „TURN ohne TLS“); der Server akzeptiert `turns:` bereits. Braucht DNS `turn.<domain>`, Zertifikat auf sfu-1 und eine Firewall-Regel (Betreiber).
 
 ## 7. Qualitätssicherung und Aufräumen
@@ -135,7 +135,7 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 **Mit laufender Flotte (kostet Geld, nur mit Ja des Betreibers)**
 - [ ] **[A] Funktionsprobe je KI-Aufgabe** (aus der Apptest-Liste, ergänzt Phase 1 in Abschnitt 4): SongFormer/beat_this auf echten Dateien, 6-Stem (bf16 gegen fp32, Laufzeitfaktor), TTS mit Referenzstimme, MOSS-SFX samt Warmup, ACE-Step lego/extract/complete/repaint mit Kontext und Abbruch, `POST /api/voice/sing` mit Text. Je Fall Ergebnis, Latenz und Spitzen-VRAM (`scripts/collect-vram-report.py`).
 - [ ] **[A] Restore und Aufräumen durchspielen (AM-29):** Nutzung → 30 min Leerlauf → Snapshot verfügbar → Löschen → Wiederherstellen; dabei neuer Login in der Karenz, laufender Auftrag und fehlschlagender Snapshot.
-- [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** und die Host-Alarme (Node-Exporter, cAdvisor) einmal echt auslösen (aus `OPS_RUNBOOK`).
+- [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** einmal echt auslösen (aus `OPS_RUNBOOK`); den Host-Alarm löst `mode=server-proof` aus.
 - [ ] **[A] Frontier-Modelle** (`deploy/gpu/frontier-candidates.json`): Kandidaten bleiben draußen, bis Dateien und Hashes, Lizenz/Zugang, R2-Integrität, Handler, VRAM unter Last, Stem-A/B, Executor-Prüfung, Rollback und Kostenlimit belegt sind. Kein STT/Mikrofon-Weg.
 
 **Freigabe**

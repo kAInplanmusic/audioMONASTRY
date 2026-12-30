@@ -237,7 +237,8 @@ def main():
                           'studioTokenSealed': seal(provider['STUDIO_ACCESS_TOKEN'], recipient)}), flush=True)
 
     generated = {}
-    for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET', 'AI_FLEET_WORKER_SECRET'):
+    # ALERT_WEBHOOK_TOKEN: ohne ihn weist die App jeden Alarm von edge-1 mit 401 ab.
+    for key in ('SESSION_SECRET', 'SCRAPE_TOKEN', 'TURN_STATIC_AUTH_SECRET', 'AI_FLEET_WORKER_SECRET', 'ALERT_WEBHOOK_TOKEN'):
         if not str(provider.get(key) or '').strip():
             generated[key] = secrets.token_hex(32)
             mask(generated[key])
