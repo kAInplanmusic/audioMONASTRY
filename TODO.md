@@ -58,11 +58,11 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ### Phase 1 – Rest aus den Mieten vom 2026-12-26
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
-- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
+- [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527), 30,3 fps beim Empfänger auf einem weiteren Host (Lauf 52802551329). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
-- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler** (Lauf 52795016527 am 2026-12-30: 48/49, rot nur ein überzähliger Tempo-Befehl im Executor, seither behoben; Zählung beginnt neu), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
+- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler** (Stand 1 von 3: Lauf 52802551329 am 2026-12-30, 49/49, 15 min Mietzeit, 2,42 $; der nächste muss direkt darauf ohne Fehler sein, ein roter Lauf setzt die Zählung zurück), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
