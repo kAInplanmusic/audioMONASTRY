@@ -16,6 +16,12 @@ describe('private monitor relay authority',()=>{
   expect(routeMonitorSignal({type:'candidate',targetUserId:'owner',candidate:{candidate:'candidate:1',sdpMid:'0',sdpMLineIndex:0,extra:'dropped'}},actor('dj'),participants,'owner')).toMatchObject({ok:true,payload:{candidate:{candidate:'candidate:1',sdpMid:'0',sdpMLineIndex:0}}});
   expect(routeMonitorSignal({type:'candidate',targetUserId:'dj',candidate:null},actor('owner'),participants,'owner').ok).toBe(true);
  });
+ it('ready: nur ein Mitglied an den DJ; die Kennung des Aufbaus wird geprüft durchgereicht',()=>{
+  expect(routeMonitorSignal({type:'ready',targetUserId:'owner',sdp:'weg'},actor('dj'),participants,'owner')).toEqual({ok:true,targetSocketId:'owner-socket',payload:{type:'ready',senderUserId:'dj',targetUserId:'owner'}});
+  expect(routeMonitorSignal({type:'ready',targetUserId:'dj'},actor('owner'),participants,'owner').ok).toBe(false);
+  expect(routeMonitorSignal({type:'offer',targetUserId:'dj',link:'a-1',sdp:audio},actor('owner'),participants,'owner')).toMatchObject({payload:{link:'a-1'}});
+  for(const link of ['','a b','x'.repeat(65),7])expect(routeMonitorSignal({type:'offer',targetUserId:'dj',link,sdp:audio},actor('owner'),participants,'owner').ok).toBe(false);
+ });
  it('rejects unjoined, output, cross-session and member-to-member paths',()=>{
   for(const [who,target,type]of [['unknown','owner','answer'],['pa','owner','answer'],['owner','pa','offer'],['owner','outside','offer'],['dj','other','candidate'],['dj','owner','offer'],['owner','dj','answer']]){
    expect(routeMonitorSignal({targetUserId:target,type,sdp:audio,candidate:null},actor(who,who==='pa'?'master-out':'member'),participants,'owner').ok).toBe(false);

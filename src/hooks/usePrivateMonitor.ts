@@ -13,32 +13,44 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
   const [connected, setConnected] = useState(false);
   // DJ: je Mitglied der Main ohne dessen eigene Plugins (die hört es schon direkt).
   // Mitglied: nur die eigenen, vom DJ übernommenen Plugins, für den Kopfhörer des DJ.
+  const membersNow = useRef(members), syncTaps = useRef<() => void>(() => {});
   useEffect(() => {
     if (!userId || !ownerId) return;
     const dj = userId === ownerId, taps = new Map<string, MediaStreamAudioDestinationNode>();
-    const wanted = dj ? members.split('\n').filter(id => id && id !== userId) : [userId];
-    const capture = () => {
-      let added = false;
+    const release = (id: string, tap: MediaStreamAudioDestinationNode) => {
+      taps.delete(id);
+      audioEngine.disconnectMasterStreamDestination(tap);
+      for (const track of tap.stream.getTracks()) track.stop();
+    };
+    // Abgriffe bestehender Mitglieder bleiben: kommt oder geht jemand, hören die anderen ohne Lücke weiter.
+    const sync = () => {
+      const wanted = dj ? membersNow.current.split('\n').filter(id => id && id !== userId) : [userId];
+      let changed = false;
+      for (const [id, tap] of [...taps]) if (!wanted.includes(id)) { release(id, tap); changed = true; }
       for (const id of wanted) {
         if (taps.has(id)) continue;
         const tap = dj ? audioEngine.createMasterStreamDestination(id) : audioEngine.createOwnMainDestination();
-        if (tap) { taps.set(id, tap); added = true; }
+        if (tap) { taps.set(id, tap); changed = true; }
       }
-      if (!added) return;
+      if (!changed) return;
       if (dj) setStreams(new Map([...taps].map(([id, tap]) => [id, tap.stream])));
       else controller.current?.setPluginTrack(taps.get(userId)?.stream.getAudioTracks()[0] ?? null);
     };
-    const initial = setTimeout(capture, 0);
-    const timer = setInterval(capture, 1000);
+    syncTaps.current = sync;
+    const initial = setTimeout(sync, 0);
+    const timer = setInterval(sync, 1000);
     return () => {
+      syncTaps.current = () => {};
       clearTimeout(initial); clearInterval(timer);
       if (dj) queueMicrotask(() => setStreams(new Map())); else controller.current?.setPluginTrack(null);
-      for (const tap of taps.values()) {
-        audioEngine.disconnectMasterStreamDestination(tap);
-        for (const track of tap.stream.getTracks()) track.stop();
-      }
+      for (const [id, tap] of [...taps]) release(id, tap);
     };
-  }, [userId, ownerId, members]);
+  }, [userId, ownerId]);
+  useEffect(() => {
+    membersNow.current = members;
+    const timer = setTimeout(() => syncTaps.current(), 0);
+    return () => clearTimeout(timer);
+  }, [members]);
   useEffect(() => {
     const transport = new PrivateMonitorTransport({
       sendSignal: signal => webRTCManager.sendMonitorSignal(signal),

@@ -18,12 +18,10 @@ class FakePeer {
  private sender(track: any = null) { const x = { track, replaceTrack: async (t: any) => { x.track = t; } }; return x; }
  candidates: any[] = [];
  calls: string[] = [];
- constructor() { FakePeer.peers.push(this); }
+ constructor(public config: any = {}) { FakePeer.peers.push(this); }
  addTransceiver(track: any, options: any) { this.transceivers.push({ track, direction: options.direction, sender: this.sender(track) }); }
  getTransceivers() { return this.transceivers; }
- configs: any[] = []; offerOptions: any[] = [];
- setConfiguration(c: any) { this.configs.push(c); }
- async createOffer(o?: any) { this.offerOptions.push(o); return FakePeer.delayedOffer ?? { type: 'offer' as const, sdp }; }
+ async createOffer() { return FakePeer.delayedOffer ?? { type: 'offer' as const, sdp }; }
  async createAnswer() { return { type: 'answer' as const, sdp }; }
  async setLocalDescription(value: RTCSessionDescriptionInit) { this.localDescription = value; this.calls.push('local'); }
  async setRemoteDescription(value: RTCSessionDescriptionInit) { this.remoteDescription = value; this.calls.push('remote'); if (!this.transceivers.length) this.transceivers.push({ direction: 'sendrecv', sender: this.sender() }); }
@@ -70,12 +68,13 @@ it('member accepts only current-owner audio, queues early ICE and answers in bot
  f.signal({ senderUserId: 'b', targetUserId: 'a', type: 'offer', sdp });
  f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'offer', sdp: sdp + 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\n' });
  expect(FakePeer.peers).toHaveLength(0);
- f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'candidate', candidate: { candidate: 'early' } }); await tick();
- const pc = FakePeer.peers[0]; expect(pc.candidates).toEqual([]);
- f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'offer', sdp }); await tick();
+ f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'candidate', link: 'neu', candidate: { candidate: 'early' } }); await tick();
+ expect(FakePeer.peers).toHaveLength(0);
+ f.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'offer', link: 'neu', sdp }); await tick();
+ const pc = FakePeer.peers[0];
  expect(pc.calls.indexOf('remote')).toBeLessThan(pc.calls.indexOf('candidate'));
  expect(pc.candidates).toEqual([{ candidate: 'early' }]); expect(pc.transceivers.every(t => t.direction === 'sendrecv')).toBe(true);
- expect(f.send).toHaveBeenCalledWith({ targetUserId: 'owner', type: 'answer', sdp });
+ expect(f.send).toHaveBeenCalledWith({ targetUserId: 'owner', type: 'answer', link: 'neu', sdp });
  const audio = { kind: 'audio', id: 'track' }, video = { kind: 'video' };
  pc.ontrack!({ track: audio, streams: [new FakeStream([audio, video])] });
  expect(f.audio.mock.calls.at(-1)?.[0].getAudioTracks()).toEqual([audio]);
@@ -88,7 +87,7 @@ it('owner change while offer is pending prevents stale description or signaling;
  const f = fixture(), stop = vi.fn(); f.transport.update({ userId: 'owner', ownerId: 'owner', memberIds: ['owner', 'a'], streams: new Map([['a', new FakeStream([{ kind: 'audio', id: 'audio', stop }]) as unknown as MediaStream]]) });
  const old = FakePeer.peers[0]; f.transport.update({ userId: 'owner', ownerId: 'a', memberIds: ['owner', 'a'] });
  resolveOffer({ type: 'offer', sdp }); await tick();
- expect(old.closed).toBe(true); expect(old.localDescription).toBeNull(); expect(f.send).not.toHaveBeenCalled();
+ expect(old.closed).toBe(true); expect(old.localDescription).toBeNull(); expect(f.send.mock.calls).toEqual([[{ targetUserId: 'a', type: 'ready' }]]);
  f.transport.dispose(); f.transport.dispose(); expect(f.unsubscribe).toHaveBeenCalledOnce(); expect(stop).not.toHaveBeenCalled();
 });
 
@@ -96,11 +95,13 @@ it('Halter handelt eine nicht zustande gekommene Verbindung neu aus, ab dem zwei
  vi.useFakeTimers();
  try {
   const f = fixture(); f.transport.update({ userId: 'owner', ownerId: 'owner', memberIds: ['owner', 'a'], streams: new Map([['a', new FakeStream([{ kind: 'audio', id: 'x' }]) as unknown as MediaStream]]) });
-  const pc = FakePeer.peers[0]; await vi.advanceTimersByTimeAsync(8100);
-  expect(pc.offerOptions).toEqual([undefined, { iceRestart: true }]); expect(pc.configs[0].iceTransportPolicy).toBe('all');
-  await vi.advanceTimersByTimeAsync(8100); expect(pc.configs[1].iceTransportPolicy).toBe('relay');
-  pc.connectionState = 'connected'; pc.onconnectionstatechange!(); await vi.advanceTimersByTimeAsync(60000);
-  expect(pc.offerOptions).toHaveLength(3); f.transport.dispose();
+  const policies = () => FakePeer.peers.map(pc => pc.config.iceTransportPolicy ?? 'all');
+  await vi.advanceTimersByTimeAsync(8100); expect(policies()).toEqual(['all', 'all']); expect(FakePeer.peers[0].closed).toBe(true);
+  await vi.advanceTimersByTimeAsync(8100); expect(policies()).toEqual(['all', 'all', 'relay']);
+  // Gibt nie auf: auch nach Minuten kommt der Ton noch, sobald das Netz es zulässt.
+  await vi.advanceTimersByTimeAsync(180_000); const tries = FakePeer.peers.length; expect(tries).toBeGreaterThan(9); expect(tries).toBeLessThan(14);
+  const pc = FakePeer.peers.at(-1)!; pc.connectionState = 'connected'; pc.onconnectionstatechange!(); await vi.advanceTimersByTimeAsync(60000);
+  expect(FakePeer.peers).toHaveLength(tries); f.transport.dispose();
  } finally { vi.useRealTimers(); }
 });
 it('Mithörer meldet Empfang erst bei stehender Verbindung', async () => {
@@ -109,4 +110,26 @@ it('Mithörer meldet Empfang erst bei stehender Verbindung', async () => {
  const pc = FakePeer.peers[0]; expect(f.connected).not.toHaveBeenCalled();
  pc.connectionState = 'connected'; pc.onconnectionstatechange!(); expect(f.connected).toHaveBeenLastCalledWith(true);
  pc.connectionState = 'failed'; pc.onconnectionstatechange!(); expect(f.connected).toHaveBeenLastCalledWith(false); f.transport.dispose();
+});
+it('kommt oder geht jemand, läuft der Ton der anderen auf derselben Verbindung weiter', async () => {
+ const f = fixture(), streams = new Map([['a', stream(track('for-a'))]]), owner = { userId: 'owner', ownerId: 'owner' };
+ f.transport.update({ ...owner, memberIds: ['owner', 'a'], streams }); await tick();
+ streams.set('b', stream(track('for-b'))); f.transport.update({ ...owner, memberIds: ['owner', 'a', 'b'], streams: new Map(streams) }); await tick();
+ expect(FakePeer.peers.map(pc => pc.closed)).toEqual([false, false]);
+ f.transport.update({ ...owner, memberIds: ['owner', 'a'], streams: new Map(streams) }); expect(FakePeer.peers.map(pc => pc.closed)).toEqual([false, true]);
+ const g = fixture(); g.transport.update({ userId: 'a', ownerId: 'owner', memberIds: ['owner', 'a'] });
+ g.signal({ senderUserId: 'owner', targetUserId: 'a', type: 'offer', link: '1', sdp }); await tick(); g.audio.mockClear();
+ g.transport.update({ userId: 'a', ownerId: 'owner', memberIds: ['owner', 'a', 'b'] });
+ expect(FakePeer.peers[2].closed).toBe(false); expect(g.audio).not.toHaveBeenCalled(); f.transport.dispose(); g.transport.dispose();
+});
+it('Mitglied meldet sich bereit, der DJ baut sofort neu auf; Post eines früheren Aufbaus zählt nicht', async () => {
+ const f = fixture(), g = fixture();
+ g.transport.update({ userId: 'a', ownerId: 'owner', memberIds: ['owner', 'a'] }); expect(g.send.mock.calls).toEqual([[{ targetUserId: 'owner', type: 'ready' }]]);
+ f.transport.update({ userId: 'owner', ownerId: 'owner', memberIds: ['owner', 'a'], streams: new Map([['a', stream(track('x'))]]) }); await tick();
+ f.signal({ senderUserId: 'a', targetUserId: 'owner', type: 'ready' }); await tick();
+ expect(FakePeer.peers.map(pc => pc.closed)).toEqual([true, false]);
+ const [old, now] = f.send.mock.calls.map(c => c[0].link); expect(old).not.toBe(now);
+ f.signal({ senderUserId: 'a', targetUserId: 'owner', type: 'answer', link: old, sdp }); await tick(); expect(FakePeer.peers[1].remoteDescription).toBeNull();
+ f.signal({ senderUserId: 'a', targetUserId: 'owner', type: 'answer', link: now, sdp }); await tick(); expect(FakePeer.peers[1].remoteDescription).toMatchObject({ type: 'answer' });
+ f.transport.dispose(); g.transport.dispose();
 });

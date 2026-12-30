@@ -529,6 +529,7 @@ export class V2LiveSink {
       } else this.cueOutputTarget = null;
       this.context = ctx;
       this.node = node;
+      this.mainExtras.reattach(node);
       // TODO J5: ein neuer Prozessor kennt den alten Stem-Ring nicht – Aufnahme endet.
       this.stemCaptureRing?.stop();
       // RT-AUDIT-P1-010: neuer Prozessor = leerer Sample-Pool.

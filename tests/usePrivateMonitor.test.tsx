@@ -45,3 +45,13 @@ it('Mitglied: schickt nur die eigenen Plugins und hört beim Wechsel damit auf',
   unmount();
   expect(setPluginTrack).toHaveBeenLastCalledWith(null);
 });
+it('DJ: kommt jemand dazu oder geht, bleiben die Abgriffe der anderen bestehen', () => {
+  vi.useFakeTimers();
+  const { rerender } = renderHook(({ memberIds }) => usePrivateMonitor({ userId: 'owner', ownerId: 'owner', memberIds }), { initialProps: { memberIds: ['a', 'b'] } });
+  act(() => { vi.advanceTimersByTime(10); });
+  rerender({ memberIds: ['a', 'c'] });
+  act(() => { vi.advanceTimersByTime(10); });
+  expect(engine.createMasterStreamDestination.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'c']);
+  expect(engine.disconnectMasterStreamDestination).toHaveBeenCalledTimes(1);
+  expect([...(update.mock.lastCall![0].streams as Map<string, unknown>).keys()]).toEqual(['a', 'c']);
+});

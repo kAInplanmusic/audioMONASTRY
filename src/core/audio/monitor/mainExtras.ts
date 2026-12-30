@@ -25,6 +25,13 @@ export class MainExtras {
     for (const [id, node] of this.sources) if (except !== id) link(node, tap);
   }
 
+  /** Neuer Tonprozessor: jeder Abgriff bekommt den reinen Main dieses Geräts (Ausgang 2) wieder. */
+  reattach(node: AudioNode): void {
+    for (const tap of this.taps.keys()) {
+      try { node.connect(tap, 2); } catch { /* Abgriff eines alten Audio-Kontexts */ }
+    }
+  }
+
   removeTap(tap: AudioNode): void {
     if (!this.taps.delete(tap)) return;
     for (const node of this.sources.values()) unlink(node, tap);

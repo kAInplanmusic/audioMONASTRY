@@ -4,7 +4,7 @@ const MONITOR_SIGNAL_MAX_BYTES = 64 * 1024;
 export interface MonitorParticipant { userId: string; sessionId: string; mode: string; socketId: string }
 export interface MonitorActor { userId: string; sessionId: string; mode: string }
 export interface MonitorSignal {
-  senderUserId: string; targetUserId: string; type: 'offer' | 'answer' | 'candidate';
+  senderUserId: string; targetUserId: string; type: 'offer' | 'answer' | 'candidate' | 'ready'; link?: string;
   sdp?: string; candidate?: Record<string, unknown> | null;
 }
 export type MonitorRoute = { ok: true; targetSocketId: string; payload: MonitorSignal } | { ok: false; reason: string };
@@ -24,9 +24,14 @@ export function routeMonitorSignal(raw: unknown, actor: MonitorActor, participan
   const target = participants.find(p => p.userId === input.targetUserId && p.sessionId === actor.sessionId && p.mode === 'member');
   if (!target) return denied('target-member-required');
   const type = input.type;
-  if (type !== 'offer' && type !== 'answer' && type !== 'candidate') return denied('invalid-type');
-  if (!ownerId || (type === 'offer' ? actor.userId !== ownerId : type === 'answer' ? target.userId !== ownerId : actor.userId !== ownerId && target.userId !== ownerId)) return denied('monitor-owner-direction-required');
+  if (type !== 'offer' && type !== 'answer' && type !== 'candidate' && type !== 'ready') return denied('invalid-type');
+  if (!ownerId || (type === 'offer' ? actor.userId !== ownerId : type === 'answer' || type === 'ready' ? target.userId !== ownerId : actor.userId !== ownerId && target.userId !== ownerId)) return denied('monitor-owner-direction-required');
   const payload: MonitorSignal = { senderUserId: actor.userId, targetUserId: target.userId, type };
+  if (input.link !== undefined) {
+    if (typeof input.link !== 'string' || !/^[\w-]{1,64}$/.test(input.link)) return denied('invalid-link');
+    payload.link = input.link;
+  }
+  if (type === 'ready') return { ok: true, targetSocketId: target.socketId, payload };
   if (type === 'offer' || type === 'answer') {
     if (typeof input.sdp !== 'string' || Buffer.byteLength(input.sdp, 'utf8') > 48 * 1024) return denied('invalid-audio-sdp');
     const lines = input.sdp.split(/\r?\n/);
