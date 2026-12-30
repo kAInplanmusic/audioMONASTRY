@@ -56,4 +56,12 @@ describe('TODO 3.5 Rollenzustand', () => {
     expect(btn.title).toMatch(/aus der Rotation/);
     expect(screen.getByRole('status').textContent).toMatch(/KI offline/);
   });
+
+  it('zeigt vom langen Sperrgrund nur den Anfang, der volle Text steht im Tooltip', () => {
+    const reason = 'Start der Rolle music gesperrt (Budget): Preis für Pod brain fehlt; Preis für Pod ears fehlt (VAST_POD_EUR_PER_HOUR_BRAIN) – ohne Preis startet kein Pod (fail-closed).';
+    render(<AiRoleBadge availability={{ disabled: true, reason, roles: [] } as never} />);
+    const badge = screen.getByRole('status');
+    expect(badge.textContent).toBe('KI offline – Start der Rolle music gesperrt (Budget)');
+    expect(badge.title).toBe(reason);
+  });
 });

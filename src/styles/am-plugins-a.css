@@ -15,7 +15,7 @@
 .am-rackrow .am-list button>span{min-width:0}
 
 /* dropMONK: 2×8 Pads + Parameter-Verlauf */
-.am-a-padrow{display:flex;gap:10px;align-items:stretch;min-width:0}
+.am-a-padrow{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;min-width:0}
 .am-pads.am-a-pads8{grid-template-columns:repeat(8,58px);gap:5px;padding:6px;flex:none}
 .am-a-pads8 .am-pad{width:58px;height:48px;font-size:9px;letter-spacing:0;padding:2px;overflow:hidden;overflow-wrap:break-word}
 .am-a-pads8 .am-pad.am-a-empty{background:#0a0f19;border-style:dashed;border-color:#1b2538;box-shadow:none}
@@ -29,8 +29,8 @@
 .am-a-drop .am-btn.am-pri{width:100%}
 
 /* songMONK: Prompt + Spur mit Playhead */
-.am-a-top{align-items:flex-end;flex-wrap:nowrap}
-.am-a-song .am-a-ta{flex:1;min-width:0}
+.am-a-top{align-items:flex-end;flex-wrap:wrap}
+.am-a-song .am-a-ta{flex:1 1 260px;min-width:0}
 .am-a-lane{position:relative;display:flex;gap:2px;height:30px;padding:4px;background:#040912;border:1px solid #10204a;border-radius:7px;overflow:hidden}
 .am-a-lane i{flex:1;min-width:2px;border-radius:2px;background:color-mix(in srgb,var(--pc) 55%,#050b16);box-shadow:inset 0 0 6px rgba(255,255,255,.12)}
 .am-a-lane b{position:absolute;top:0;bottom:0;width:2px;background:#fff;box-shadow:0 0 6px #fff;transition:left .25s linear}

@@ -1,6 +1,6 @@
 # TODO · audioMONASTRY
 
-**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-21 (alle verstreuten Restlisten eingezogen, siehe 7b und Quellen am Ende). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
+**Die einzige To-do-Liste des Projekts (Abschluss-SSOT-TODO).** Stand: 2026-12-30 (alle verstreuten Restlisten eingezogen, siehe 7b und Quellen am Ende). Frühere Vollprüfung: 2026-12-13 gegen `main` @ `d9e5de0`.
 
 **Abschlussprüfung 2026-12-13:** Grundlage ist die letzte vollständige Fassung (`aaff089`, 2026-12-06),
 nachdem `b1999ac` 188 offene Punkte ohne Erledigung gelöscht hatte. Jeder Punkt wurde gegen den Code
@@ -15,6 +15,7 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 
 **Regeln für diese Datei**
 - Nur offene Punkte. Erledigtes wird gelöscht, die Historie liegt in git.
+- Keine Punkte, die nur einen Live-, Hör- oder Gerätetest des Betreibers brauchen (Betreiber 2026-12-30): Das zeigt der erste Live-Test von selbst. Was dabei auffällt, kommt als Fehler hierher.
 - Ein Punkt gilt erst als erledigt, wenn er im hörbaren bzw. echten Pfad wirkt und ein
   Nachweis vorliegt (Test, Messung, Beleg). Zustand allein ist kein Nachweis.
 - Neue Aufgaben kommen hierher, nicht in neue Dateien. `npm run audit:deep -- --update-todo`
@@ -29,54 +30,6 @@ Grundsätze, Architektur und feste Werte stehen in [`SSOT.md`](SSOT.md), nicht h
 - [ ] **[B] Nur vor einer Veröffentlichung – Angaben im Datenschutz:** Drittländer und Übermittlungsgrundlage je Dienst (Vast.ai, Cloudflare, Supabase, Hetzner), Rechtsgrundlage je Verarbeitung, Löschfristen für Audio, Metadaten und Sicherungen, Einordnung der Stimme nach Art. 9 DSGVO, zuständige Aufsichtsbehörde (`LEGAL_SUPERVISORY`). Die Seite benennt diese Lücken offen; Beleglage in `docs/RECHT_ENTWURF_DATENSCHUTZ_IMPRESSUM.md`.
 - [ ] **[B] Rest der Schlüsselerneuerung:** Cloudflare-API-Token und `TURN_STATIC_AUTH_SECRET` neu ausstellen (standen in der Git-Historie, Gültigkeit ungeprüft). Neue Funde verhindert der CI-Job `secret-scan`.
 - [ ] **[A] GPU-Löschung nach 45 min ohne App live belegen (kostet Geld, nur mit Ja des Betreibers):** Die Leerlauf-Abschaltung ist belegt (2026-12-29 mit getrennten Uhren je Knoten: app-1 nach 30 min selbst aus; die Regel gegen einzelne Lastspitzen ist nur per Test belegt; app-1 aus → GPU in unter einer Minute gelöscht). Offen: die App ist ohne Abschaltung unerreichbar. Dabei auch prüfen, dass KV `state` bei gemieteter GPU `App aktiv` zeigt (Portal-`STUDIO_ACCESS_TOKEN` ist seit 2026-12-27 neu).
-
-## 2. Plugins und Verdrahtung (UI → Engine → Session)
-
-### 2.1 mixerMONK (`src/components/mixer/MixerDesk.tsx`)
-- [ ] **[B] Send je Kanal im Monitor abhören:** gemessen 2026-12-27 (`tests/v2MonitorFxSend.test.ts`): ein Titel läuft ohne Eingriff, ab zwei vollen Titeln greift die Master-Stufe ein, bei acht vollen Kanälen im Mittel 7–12 dB (Kompressorstufe + Limiter); das Ceiling −1 dBFS hält.
-- [ ] **[B] DJ-Kanal-EQ Hi/Mid/Low und Pad-Regler – im Browser abhören** (Betreiber 2026-12-15, AGENTS.md #7). Stand 2026-12-15 umgesetzt: eine Rechnung `DeskChannelEq` in `src/core/mixer/deskChannel.ts` (Low-Shelf 70 Hz, Mid-Glocke 1 kHz Q 0,7, High-Shelf 13 kHz; −26…+6 dB, 0 dB = bitgleicher Bypass; dB-Glättung τ 10 ms, Koeffizienten je 32 Samples, instabile Sätze verworfen, keine Allokation im Block). V2-Kanalzug Quelle → `DeskChannelEqNode` → Kanalfilter → Fader (Monitor + Studio-Spiegel; Nachricht `channel-eq` über `V2LiveSink → v2SinkProcessor → V2SinkEngine`), Backend-Main je Quelle vor dem Kanalfilter (`backendMainProcessors.ts`, Werte `hi/mid/low` aus `desk.channels[ch]` über `mixerDeskParameters`). Damit vor der Summe und vor eqMONK. `MixerDesk.pushChannel` liest den Pult-Stand (nur Halter schreibt), nicht mehr nur `channelStripState`. Automation `desk.channels.N.hi|mid|low` läuft über den bestehenden Pfad (Beschriftung „EQ Hi/Mid/Low“). Pad-Skin: Regler 1–6 = Trim, Hi, Mid, Low, Color/Filter, FX-Send des Deck-Kanals (`DESK_PAD_KNOBS`, Patch auf `desk.channels[ch]`), Deck-Rate nur am Tempo-Fader (jetzt auch im Pad-Skin). MIDI-Learn hat keine Pad-Regler-Ziele (nichts anzugleichen). Tests `tests/mixerDeskChannelEq.test.ts`, `tests/mixerDeskParity.test.ts`, `tests/deckPadSkin.test.tsx`. Offen: Abhören im Browser (Kill-Charakter, Glättung, Headroom bei +6 dB), `audio:gate`/`audit:rt` nicht ausgeführt; das alte Feld `knobs` im Deck-Stand ist ungenutzt (bleibt für Sessionkompatibilität).
-
-### 2.2 Plugin-Zustand in der Session (Regel AGENTS.md 2.2: Einstellungen leben in der Session)
-
-### 2.3 Weitere Plugin-Verträge (aus den Plugin-Audits)
-
-Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix.test.ts`, `tests/pluginControlEffect.test.ts`): Vertrag, Bypass, Snapshot und Sperren aller 16 Plugins grün. Offen ist der Weg vom Regler zum Klang:
-- [ ] **[A] P2 syntisamplerMONK, Abnahme:** Hörtest an der PA, echter MIDI-Controller (Tasten, Pads ab Note 36), zwei Browser über den Backend-Main. Bekannt: Muster folgen immer Main, der SYNC-Knopf löst sie nicht.
-- [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
-
-### 2.4 EQ (eqMONK 10, masterMONK 15 Bänder seit 2026-12-29; Einträge davor meinen den alten 12-Band-Satz)
-
-**Regel (Betreiber 2026-12-02, steht in SSOT.md Kapitel 2):** Der lokale Monitor hat keinen eigenen EQ. Hört ein Nutzer nur seinen Monitor-/Cue-Anteil, kommt der Klang ohne EQ. Ist Main im Monitor mit drin, wirkt auf diesen Anteil der Haupt-EQ (derselbe Bandsatz wie Backend-Main/PA). Stand 2026-12-13: A1–A3 erledigt – `V2MonitorGraph.masterEq` ist ein 12-Band-`ParametricEqNode` mit den SSOT-Specs (IDs `b0`…`b11` wie Backend), Nachricht `master-eq-bands` (`V2LiveSink → v2SinkProcessor → V2SinkEngine → V2MonitorGraph`, Prüfung `sanitizeEqBandGains` in `shared/eqBands.ts`, Wiedereinspielen in `syncMasterChain`), flache Bänder werden übersprungen, Cue-Weg ohne EQ getestet (`tests/v2MonitorMasterEq.test.ts`). Stand 2026-12-14: A4 und A6 erledigt – Low/Mid/High-Altpfad entfernt (`setEqBand(index, gain)` auf SSOT-Index, `masterMeHighpass` → Band 0); `EqPluginAdapter` rechnet die 12-Band-Kette aus `shared/eqMath.ts`, der Bounce bekommt die eqMONK-Session-Settings (`eqBounceSnapshot`).
-
-**Paket A – Haupt-EQ im Main-Anteil des Monitors** (nachgebaut aus dem nie gepushten Zweig `fix/eqmonk-live-bands` vom 2026-11-16, angepasst an 12 Bänder)
-- Abnahme Paket A: Monitor nur Cue → kein EQ hörbar/messbar; Monitor mit Main → identischer Frequenzgang wie PA; `audit:rt`, `audio:gate`, Golden-Tests grün.
-
-**Paket B – gemeinsame EQ-Mathematik** (nachgebaut aus dem nie gepushten Zweig `feat/eq-math-headroom`: `eqMath.ts` mit 17 Tests)
-- Stand 2026-12-13: `shared/eqMath.ts` (RBJ für 8 Typen, Kette, Klemmen, `isStableBiquad`, `recommendPreamp`) mit `tests/eqMath.test.ts` (20 Tests) ist da; `eqProcessor` rechnet seine Koeffizienten damit (bitgleich, Test `tests/eqProcessorStereo.test.ts`) und hält den Zustand je Kanal (A7 erledigt). Stand 2026-12-15: Verwerfen instabiler Sätze erledigt – `writeBandStagesStable` (`shared/eqMath.ts`) rechnet in einen vorab angelegten Scratch und übernimmt nur Sätze mit `isStableBiquad`; sonst bleibt der letzte stabile Satz, Zähler `unstableRejected` in `ParametricEqNode` (Monitor + Backend-Main), eqProcessor-Worklet und `EqPluginAdapter` (Test `tests/eqMatchedParityC4.test.ts`). Stand 2026-12-14: B3/B4 erledigt – Vorpegel `preampDb` (Session-Settings, Grenzen `EQ_PREAMP_*`/`sanitizeEqPreampDb` in `shared/eqBands.ts`) läuft über `updateToneShiftEQ` → `master-eq-bands` → `ParametricEqNode.setPreampDb` sowie `EqPluginAdapter`-Parameter `preamp` (Bounce); das EQ-Terminal zeigt die `recommendPreamp`-Empfehlung (+0,5 dB Reserve) mit „übernehmen“ (nur Halter) und zeichnet seine Kurve mit `shared/eqMath.ts` (`src/components/eqTerminalCurve.ts`, Test `tests/eqPreampAndCurve.test.ts`). Stand 2026-12-14: A5 und B7 Rest erledigt – `computeBiquadCoefficients` (`ParametricEqNode`) rechnet mit `shared/eqMath.ts` (Klemmen 20 Hz/0,999·Nyquist, Q 0,1–18, Shelf-Steilheit `clampShelfSlope`; 0-dB-Bypass unverändert), Backend-Main-EQ übernimmt `preampDb`; Parität Monitor 48 kHz / Backend 96 kHz vs. eqMath ≤ 0,1 dB in `tests/eqMonitorBackendParity.test.ts`.
-- Stand 2026-12-15: B6 erledigt – `src/data/masteringPresets.ts` liefert nur noch Gains je SSOT-Band (Frequenz/Güte/Typ aus `shared/eqBands.ts`, keine eigenen Frequenzfelder; eqMONK-Presets waren schon reine Gains). Gains per Least-Squares (log-Raster 20 Hz–20 kHz, 96 kHz, matched) an die frühere Kurve angenähert; Abweichung je Preset max 0,00–1,72 dB, RMS ≤ 0,73 dB, jeweils besser als die bisherige 1:1-Gain-Übernahme (Test/Tabelle `tests/masteringPresetsSsot.test.ts`).
-- [ ] **[B] B6 Presets abhören.**
-
-**Paket C – EQ-Ausbau** (aus dem Abgleich mit Pro-Q, Ozone, Oxford, nach A und B)
-- Stand 2026-12-14: C1 erledigt – EQ-Terminal „LVL“ (pegelgleicher A/B: B wird per LUFS-S des V2-Sinks auf A gezogen, ±12 dB, `src/components/eqCompare.ts`) und „Δ“ (Delta-Solo nass − trocken); nur Halter, nur lokaler Monitor über eigene Nachricht `master-eq-compare` → `ParametricEqNode.setCompare` (eigener Vergleichs-Pegel hinter der Kette, nicht `preampDb`, nicht in Settings/`syncMasterChain`/Backend-Main; Vergleichsende setzt 0 dB/aus). Test `tests/eqCompareLevelMatch.test.ts`. Nicht im Browser mit Hörvergleich abgenommen.
-- Stand 2026-12-14: C6 erledigt – Sicherheitsstart beim Laden fremder Kurven (EQ-Terminal „Import“, JSON mit 12 Gains): `eqSafeStartDb` (`shared/eqMath.ts`, Spitze > +6 dB oder Leistungsmittel-Anstieg > 3 dB, jeweils inkl. Vorpegel) setzt `safeStartDb` (≤ 0, `sanitizeEqSafeStartDb`) in die eqMONK-Session-Settings (nur Halter/gültige Delegation); wirksamer Vorpegel `eqEffectivePreampDb` (geklemmt −24…0 dB) gilt identisch im Backend-Main und Monitor, gerampt im `ParametricEqNode`. Hinweis „Sicherheitsstart: −x dB, bitte bestätigen“, „bestätigen“ nur Halter. Eingebaute Presets/eigener Stand ohne Sicherheitsstart. Test `tests/eqSafeStart.test.ts`. Nicht im Browser abgenommen; Messungs-Import außer JSON-Datei gibt es noch nicht.
-- Stand 2026-12-14: C5 erledigt – Messung (`tests/eqPrecisionC5.test.ts`, Q 18 bei 20/30/40 Hz, ±12 dB, HP 48 dB/Okt., Shelf; 48/96 kHz; Worklet, `ParametricEqNode`, Backend-Main): Fehler gegen Float64-Referenz −150,7 bis −174 dBFS (nur Float32-Ein-/Ausgang), Frequenzgang ≤ 1,5·10⁻⁵ dB, keine Drift über 8 s. Koeffizienten/Zustand waren überall schon Float64; ein Float32-Zustand läge bei −10 bis −75 dBFS. Behoben: Worklet hielt Gain/Frequenz/Güte/Rampen als `Float32Array` (jetzt Float64) und klemmte abweichend (10 Hz–22 kHz, Q ≤ 12, ohne Shelf-Steilheitsgrenze → NaN-Koeffizienten möglich); jetzt dieselben Klemmen wie Monitor/Backend (`shared/eqMath.ts`).
-- Stand 2026-12-14: C7 erledigt – `tests/eqMeasurementChainC7.test.ts`: volle 12-Band-Kette (Preset; ±23 dB abwechselnd Q 18; Cuts 48 dB/Okt. + Shelves + Glocke Q 18) als PCM24-Beitrag über `BackendMainMixer` mit aktivem masterMONK-Limiter bei 48/96 kHz, empfohlener Vorpegel: Pegel je Messton ≤ 0,1 dB gegen `shared/eqMath.ts`, Limiter-Gain-Reduktion 0 dB, `clippedSamples`/`waveform.clipped` 0. CPU-Aussetzer bleiben bei `audio:gate`/`audit:rt` (unverändert, nicht neu ausgeführt).
-- Stand 2026-12-14: C4 gemessen (`tests/eqCrampingC4.test.ts`, gegen analogen RBJ-Prototyp 20 Hz–20 kHz): RBJ weicht bei 96 kHz bis 1,44 dB ab (20-kHz-Glocke; Shelves bis 12 kHz < 0,5 dB), bei 48 kHz bis 6,97 dB. Daher optionaler matched-Entwurf (Vicanek) für Glocken, ohne Oversampling/Latenz: `shared/eqMath.ts` (`EqBandParams.matched`), `ParametricEqNode.setMatchedDesign`, Backend-Main über eqMONK-Setting `design: 'matched'`, `V2MonitorGraph.setMasterEqDesign`, Worklet-Nachricht `{ design }`. Ergebnis: 96 kHz ≤ 0,07 dB, 48 kHz ≤ 1,22 dB; EQ linear, Aliasing (`aliasingMeasure.ts`) < −137 dB. Standard bleibt RBJ (bitgleich).
-- Stand 2026-12-15: C4 Rest angeschlossen – EQ-Terminal-Schalter „RBJ / Analog-genau“ (nur Halter; Session-Setting `design: 'matched'`, RBJ = Feld fehlt), Monitor (`updateToneShiftEQ` → `master-eq-bands.design` → `V2MonitorGraph.setMasterEqBands`), Terminal-Kurve/Vorpegel-Empfehlung (`EqTerminalShapes.design`), Bounce (`eqBounceSnapshot` → `EqPluginAdapter`-Parameter `design`). Parität Monitor/Backend-Main/Bounce/Kurve ≤ 0,1 dB bei 48 kHz, RBJ-Standard bitgleich (`tests/eqMatchedParityC4.test.ts`). Nicht im Browser abgenommen.
-- Stand 2026-12-15: C4 matched ist Standard – `EQ_DEFAULT_DESIGN`/`resolveEqDesign` (`shared/eqBands.ts`): fehlendes Feld = matched, nur gespeichertes `design: 'rbj'` bleibt RBJ; Session speichert den Entwurf immer (`eqSessionSettings`). Gleich in Session-Stand/Terminal, eqProcessor-Worklet, `ParametricEqNode` (Monitor + Backend-Main), `V2LiveSink`, Kurve und Bounce (`eqBounceSnapshot`/`EqPluginAdapter`). matched gilt für Glocken; Shelves/Pässe/Notch haben keinen matched-Entwurf und bleiben RBJ (Shelf bis 12 kHz bei 96 kHz < 0,5 dB, `tests/eqCrampingC4.test.ts`). Referenz-Hashes in `tests/eqFilterTypesSlopes.test.ts` neu aufgezeichnet (RBJ-Hashes gelten weiter für `design: 'rbj'`), unabhängig geprüft über Frequenzgang gegen das analoge Vorbild (Backend-Main 96 kHz ohne Feld < 0,1 dB) und bitgleiche DF2T-Referenz mit matched-Koeffizienten (`tests/eqProcessorStereo.test.ts`); keine Toleranz geändert. Der Rampentest in `tests/backendMainProcessors.test.ts` prüft das Einblenden ausdrücklich mit RBJ (Einschwingen des matched-Entwurfs überschreitet dort die 0,01-Grenze bei Sample 1).
-- [ ] **[B] C4 matched-Standard im Browser abhören.**
-
-### 2.5 DJ-Decks (geprüft 2026-12-02 gegen `src/components/mixer/DeckControllers.tsx`)
-
-Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am Ausgang gemessen (`tests/e2e/decks.spec.ts`). Grenze: ein externer Block (SFZ/Instrument) auf demselben Kanal verdrängt die Deck-Stimme (Deck läuft stumm weiter).
-
-**Paket F – Key Lock**
-- [ ] **[B] F2 Klang abhören:** Key Lock mit echter Musik (Transienten, Polyphonie).
-
-### 2.6 DAW-Grundfunktionen (geprüft 2026-12-02)
-
-**Paket I – Metronom, Taktart, Tempo-Map**
-- [ ] **[A] I3 Pattern-Länge aus der Taktart – erst nach v1.0.0 (Betreiber 2026-12-28):** 12/14/16/20/24 Steps statt nur 16/32; eigenes Paket über Engine, Worklet, gemeinsame Uhr, Session-Format, Capture und vier Oberflächen (15 Dateien prüfen heute ausdrücklich 16/32; Risiko mittel bis hoch). Bis dahin fallen bei 5/4 die Steps 17–20 je Takt weg, das wird sichtbar gemeldet.
 
 ## 3. Backend-Main: der Weg eines Samples zur PA (Analyse 2026-11-19, R9-Reihenfolge Qualität > Funktion > Stabilität > Latenz)
 
@@ -99,24 +52,17 @@ Decks, Loops, Beat Jump, SYNC, Jogwheel, Slip und MIDI-Learn sind in Chromium am
 
   Grenze: ≤ 25 % eines Kerns je Session für Mix+FLAC – 10 ms liegt mit 12,9 % darunter (FLAC je Block +24 ms/s gegenüber 100 ms durch STREAMINFO/Frame-Header, +1,4 % Datenrate). Je Block 3 WS-Nachrichten (Chunk-Meta, Audio, Waveform) und eine Berechtigungsabfrage je Quelle/Empfänger (3.2): bei 10 ms 100 Abfragen/s statt 10. Encoder-Ausfallschwellen (`encoder-delayed` ≥ 1 Block, `encoder-slow` > 80 %) skalieren mit der Blockdauer. Main-Vorlauf (1 s), Lückenrampen (fest 192 Samples wie bisher), Limiter-Lookahead/PDC und Widerruf „spätestens nächster Block“ (jetzt ≤ 10 ms) unverändert; Empfänger (`BackendMainPlayback`, 0,5 s Vorpuffer) sind größenunabhängig. Bitgleich zu 100 ms ohne Prozessoren und mit EQ/FX/Spatial/Mixer/Limiter inkl. Lücke und Paketversatz (`tests/backendMainBlockSize.test.ts`). Legitime Blockgrenzen-Abhängigkeiten: (1) DspFilterNode berechnet seine Hüllkurven-Koeffizienten an jedem Blockbeginn neu → gemessen ≤ 128 LSB (≈ −96 dBFS) allein, ≤ 6842 LSB (≈ −62 dBFS) nach Drive/FX-Feedback/Limiter; (2) Ausblenden vor einer Lücke an einer Blockgrenze nur, wenn Folgepakete schon vorliegen (siehe 3.1); (3) Prozessor-Snapshots wirken ab Blockbeginn (feinere Wirkung). Die Snapshot-/Prüfschleife der Transportschicht läuft weiter im 100-ms-Takt. Bench-Skript nicht eingecheckt (Messaufbau wie Test, Zeiten via `performance.now()`).
 
-### 3.5 Architektur
-- [ ] **[B] dspMONK Lautsprecher-Ausgang an echter Hardware prüfen:** Mehrkanal-Interface an `/master-out`, Weichen, Laufzeiten und Raumkorrektur nachmessen (bisher nur gerechnet und mit 2 Browser-Kanälen geprüft).
-- [ ] **[B] masterMONK und dspMONK abhören:** Sättigung, Multiband, Bus-Kompressor, Stereobild; Presets mit dem 15-Band-EQ.
-
 ## 4. KI-Flotte auf Vast (8 Rollen, keine Konsolidierung – Betreiber 29.11.)
 
 Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten vom 2026-12-26: **8 von 8 `APP_CONNECTED`, 0 von 8 `PRODUCTION_READY`.** Belege je Rolle: `deploy/gpu/fleet-status.json`, Zeiten: `docs/COLD_START_LOG.md`. Funktionstest: `vast-http-fleet-qa.yml` mit `production_mode=functional`.
 
 ### Phase 1 – Rest aus den Mieten vom 2026-12-26
-- [ ] **[A] Kaltstart mit schnellen Hosts bestätigen:** seit Miete 6 gelten 1000 Mbit/s für alle Rollen (studio 800); darunter riss der Download der größten Image-Schicht regelmäßig ab.
 - [ ] **[A] Images für Blackwell-Karten:** Basis-Image auf ein torch mit CUDA 12.8+ heben (Neubau aller Images auf dieser Basis), dann `BLACKWELL_PROVEN_ROLES` je Rolle erweitern. Bis dahin bleibt für studio nur die A100.
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
-- [ ] **[A] 2.1 Rest – Betriebs-Gate live bestätigen:** `VAST_FLEET_GATE=operation` (Standard von `gpu-pods.py up`, siehe `SSOT.md`) ist fertig und getestet: eigene Frist je Rolle, eine gescheiterte Rolle beendet die anderen nicht. Live zusammen mit 2.3 prüfen.
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
-- [ ] **[A] 2.5 Gemeinsamer Acht-Rollen-Lauf ohne Fehler:** 2026-12-26 waren einmal alle 8 Rollen gleichzeitig bereit (Miete 2, 13,5 min), aber noch kein Lauf war über Pod **und** App vollständig grün; einzeln sind alle Rollen belegt (Mieten 4, 5 und 7). Danach `down` mit bestätigten 0 Instanzen.
-- [ ] **[A] 2.6 Dreimal hintereinander erfolgreich.**
+- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler**, über Pod und App; danach `down` mit bestätigten 0 Instanzen.
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
@@ -134,14 +80,11 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 ### Phase V – Visuals (vis), parallel
 - [ ] **[A] V1 Rest:** im Pod gerendert 1080p30 mit 30,0 fps (RTX A6000 und RTX 4090, NVENC), 1440p30 mit 29,9 fps (4090) bzw. 28,4 fps (A6000); beim Empfänger 28,8–28,9 fps über das Messfenster samt Anlauf. Offen: Der Renderer meldet weder GPU-Auslastung noch VRAM-Spitze (`usage` war am 2026-12-28 leer); Abtastung wie in den anderen Rollen einbauen.
 - [ ] **[A] V2 Hostwahl vis:** NVENC-Prüfung und Hostwechsel bei `encoderFallback` live bestätigen.
-- [ ] **[A] V3 Rest:** Leitung am Beamer messen. Nur wenn sie unter 80 Mbit/s bleibt (MJPEG 1080p30 braucht 19 bis 73 Mbit/s), den H.264-Strom des Pods direkt durchreichen. Der SFU-Weg entfällt: `/visual-out` hat genau einen Empfänger.
-- [ ] **[A] V4 Rest:** Taktphase (`beat-this`) an echtem Titel und Pod ansehen. Songstruktur (`songformer`) nur mit einem eigenen Merkmal `sectionPhase` im Pod und dem nächsten Image-Neubau.
+- [ ] **[A] V4 Rest:** Songstruktur (`songformer`) nur mit einem eigenen Merkmal `sectionPhase` im Pod und dem nächsten Image-Neubau.
 - [ ] **[A] Pod mit Clips:** Bei der nächsten vis-Miete Clip-Start messen (Ladezeit, `loadedScenes`/`skippedScenes`, Bildrate mit neun Clips). Beim nächsten Image-Neubau `/visual/look` um `energy`/`mood` erweitern und `steerScene` im Pod aufrufen.
 - [ ] **[A] V5 Preload/VRAM bei mehreren Layern messen.**
 - [ ] **[A] V6 Offline-Asset-Tagging mit Vision-Modell** (Betreiber 2026-12-16 freigegeben): Modell wählen (Qualität, VRAM, Lizenz), als neue Modell-ID in Manifest/Image aufnehmen, Image neu attestieren, Tags in die Bibliothek schreiben.
 - Entschieden: vis-Effektliste: Betreiber 2026-12-16 – **alle 25 Effekte bleiben**.
-- [ ] **[B] V7 Rest:** Genauigkeit des Melodie-Signals bei echter Musik ansehen.
-- [ ] **[A] V8 Rest:** Schwellen der Phasenerkennung und Bild auf echter GPU mit echter Musik ansehen. Bewusst offen: Text und Mischmodi im WebGPU-Pfad (nur von Hand erreichbar).
 
 ### Phase 5 – Produktionstest und Freigabe
 - [ ] **[A] Belastungstest** mit parallelen Anfragen, Ausfalltest (GPU fällt aus), Wiederanlauf nach vollständigem Löschen, Kosten des Testzyklus, 30-min-Idle-Löschung live (`scripts/hetzner/check-idle-shutdown.sh`). Erst danach `PRODUCTION_READY`; Schlüsseltausch erst, wenn das System vollständig steht.
@@ -152,12 +95,9 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 
 ### 5.2 Binaural-Monitor (Kopfhörer)
 - [ ] **[A] Kopfverfolgung – Rest:** Der Kopfhörer-Monitor nimmt eine Blickrichtung an (Yaw), aber noch kein Gerät liefert sie (Smartphone-Bridge, siehe Backlog).
-- [ ] **[B] Eigenes Kopfhörergerät am echten Rechner prüfen:** Gerät in „Dein Monitor“ wählen, Seite neu laden, ohne Klick muss der Ton oder ein klarer Hinweis kommen. Alles andere ist getestet (`SSOT.md` spatialMONK).
 
 ### 5.3 Meilenstein B – nativer PipeWire-Bridge (nur auf ausdrückliche Wahl)
-- [ ] **[A] Virtuelles Testgerät „MONK Interface“ – Rest:** Seit 2026-12-28 wählbare Soundkarte in den Einstellungen, sobald das Programm auf dem Rechner läuft (`src/audio/spatial/monkInterface.ts`, Test `tests/spatialMonkInterface.test.ts`): 12/16/24/32 Satellitenkanäle an die virtuelle Soundkarte aus dem Repo virtual-spatialMONK, Rückmeldung in die Live-Anzeige. Offen: Bestätigung auf dem Linux-Mint-Rechner des Betreibers.
 - [ ] **[A] PipeWire-32-Kanal-Knoten:** Fähigkeiten abfragen, native SPA-Kanalpositionen aushandeln, Knoten nur auf Anforderung unter dem aktuellen Nutzer anlegen, eigene Node-ID, beim Schließen entfernen, verwaiste Knoten nach Absturz per Besitz-Token aufräumen, Standardgerät nie ohne Zustimmung ändern, kein root, nur lokal authentifizierte Bridge. Kein Pulse-AUX16–AUX31 (`scripts/spatial-virtual-32.sh` bricht bewusst sicher ab).
-- [ ] **[B] Leistung am echten Gerät:** Im Browser belegt sind 12–32 Lautsprecher bei 48/96 kHz und vier Nutzer (`tests/e2e/spatialFourUsers.spec.ts`). Offen nur, was ein echtes Gerät braucht: Drift über Stunden und Geräteverlust.
 
 ### 5.4 Meilenstein C – Geräte (USB/LAN, Sponsor-Hardware)
 - [ ] **[A] Adapter nach Fähigkeiten – Rest:** Auswahl, Test, Einmessen und Musik auf USB- und Soundkarten-Geräte stehen (`SSOT.md` spatialMONK „Ausgabegeräte“). Offen, alles nur über die native Bridge (5.3): 32+2 Kanäle, denn der Browser kann höchstens 32; AES67/RTP+PTP, Dante-Endpunkte und AVB/Milan ohne Soundkarten-Treiber.
@@ -165,17 +105,13 @@ Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatial
 - [ ] **[B] Referenz-Hardware** (z. B. RME Digiface USB + 4 × ADA8200 bei 48 kHz) nur als Referenz; 32 + 2 Subs braucht einen eigenen Ausgangsplan. Verstärkerleistung und Lautstärke bei Zuordnungstests sicher halten, ausdrückliche Bestätigung.
 - [ ] **[B] Hardware-Freigabe** erst nach echtem 32-Kanal-Loopback, Takt-Drift, Mehrkanal-DAC-Routing, Polarität, akustischer Impulsantwort und Sicherheitstests.
 
-### 5.5 Meilenstein D – Einmessen (Xonar U7)
-- [ ] **[A] U7 unabhängig halten** (Stereo/2.2, auch neben dem virtuellen Ausgang), Linux-Capture/Playback und Vollduplex prüfen; keine Phantomspeisung annehmen.
-- [ ] **[B] Einmessen im echten Raum prüfen:** Assistent steht seit 2026-12-29 (`SSOT.md` spatialMONK „Einmessen“), bisher nur im gerechneten Raum getestet. Einmal mit echtem Interface und Mikrofon messen, Korrektur A/B anhören, Ergebnis mit REW vergleichen.
-
 ### 5.6 spatialMONK-Architektur-Backlog (SP-*, aus dem früheren Architekturplan)
 SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.test.ts`, `tests/spatialRoutingInventory.test.ts`, `tests/spatialBusLifecycle.test.ts`, `tests/spatialNodeLifecycle.test.ts`, `tests/spatialCapabilitySplit.test.ts` mit `SPATIAL_CAPABILITIES` in `pluginContract.ts`). SP-P1-02 seit 2026-12-16 erledigt (exakter 2D-VBAP `vbap2d.ts` als wählbares Gesetz `room.panLaw` im Monitor-Bus und in der Offline-Referenz; Beleg `tests/spatialVbapPanLaw.test.ts`: 360°-Sweep, Wrap, Energienorm, Paarwahl, Grenzfälle, klickfreie Umschaltung, Kanal-ID). SP-P1-03…08 seit 2026-12-16 erledigt: 03 explizites Ausgangslayout `virtualSpatialOutputLayout` (SAT01.., SUB01..), 16+2 eigene Puffer, Impuls-Isolation; 04 `setDevice`/`resolveV2DeviceMapping`/`renderToDevice` in `V2OutputGraph.ts`, Stereo/8/16/24-Kanal-Loopback nur simuliert (Fixture); 05 LR4 80 Hz (`bassManagement.ts`), Satelliten-Hochpass, zwei getrennte Subs (nächster Sub laut Raumplan) statt 120-Hz-Näherung, Summe flach ±0,05 dB und phasengleich; 06 `spatialOutputPdc`/`spatialBlockEndFrame` in `v2Pdc.ts` (Faltung 0, Crossover 0 + ausgewiesene Gruppenlaufzeit, Main/PA +0, ganzzahlig ohne Drift); 07 Label/Tooltip mit Gerätekanälen und „simuliert, kein Hardwareausgang“; 08 `scripts/spatial-regression.ts` mit 18-Kanal-WAV/FFT/Impuls/Kanal-ID/Mute-Automation und Goldens (`tests/fixtures/spatial-regression-goldens.json`) im Workflow `spatial-monk.yml`. Belege: `tests/spatialBassManagement.test.ts`, `tests/spatialOutputDevicePdc.test.ts`, `tests/spatialVirtualSpatialOutput.test.ts`. Offen bleibt nur, was echte Geräte braucht (5.3/5.4) und eine Mess-IR echter Subs (5.5). SceneV2 (`src/core/spatial/v2/model.ts`) ist weiter nur teilweise begonnen. Test- und Release-Gates dazu in `SSOT.md`, Kapitel spatialMONK.
 - [ ] **[A] SP-P3-01** Rest: ADM-OSC und Audio-over-IP (ADM-BWF-Export seit 2026-12-29); braucht die Bridge auf dem Studio-Rechner (5.3).
 
 ## 6. Betrieb und Deploy (Hetzner + Vast)
 
-- [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Am 2026-12-29 zusätzlich belegt: Ton über den SFU vom Runner, Sicherung und Rückspielen über einen Neuaufbau, Browsertests `smoke`/`collab`/`aiNegative` gegen die Domain. Offen: Visuals ≥ 30 fps im Browser, Upload überlebt Neustart.
+- [ ] **[A] Abnahme nach dem Deploy – Rest:** Generalprobe 2026-12-13 über `production-deploy` (`fleet-up`, 3× cpx32 + cx23, nbg1) grün: HTTPS/ACME, `/api/health` (commit = Branch-HEAD), `/api/online`, `/api/cloud/health` (Supabase service_role + R2 PUT/DELETE ok), `/api/library` (999 Samples, 434 Tracks), Uploads beschreibbar, `/api/metrics`, Impressum/Datenschutz, Stresstest (0 Fehler, Relay 20/20, session-full), SFU-Signalisierung/DTLS/Producer/Consumer. Am 2026-12-29 zusätzlich belegt: Ton über den SFU vom Runner, Sicherung und Rückspielen über einen Neuaufbau, Browsertests `smoke`/`collab`/`aiNegative` gegen die Domain. Offen: Upload überlebt Neustart.
 - [ ] **[A] Beenden auf 0 €:** Vast-Rollen `down` mit bestätigten 0 Instanzen, `bash scripts/hetzner/delete-fleet.sh` (Löschen, Stoppen reicht nicht), `python3 scripts/apptest-gate.py --group cost --run`. Snapshots: nur den letzten je Rolle behalten.
 - [ ] **[B] `SCRAPE_TOKEN`** in die `.env` von app-1 und edge-1 (Prometheus-App-Job bleibt sonst 401).
 - [ ] **[A] www.audiomonastry.de ausrollen:** Zertifikat und Weiterleitung stehen im Repo (`Caddyfile`, `WWW_DOMAIN` aus `fleet-env.py`), live erst nach dem nächsten `fleet-up` oder `mode=deploy`; `app-update` tauscht nur `dist/` und lehnt Caddyfile-Änderungen ab.
@@ -185,11 +121,10 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] P2 Bildvergleich `visual.spec.ts`:** Vorlagen von 10/2026 passen weder zur Oberfläche noch zum Dateinamen (`-chromium-linux`); er läuft nirgends. Vorlagen auf dem CI-Runner neu erzeugen, wenn die Oberfläche steht, oder Test und Bilder entfernen.
+- [ ] **[A] P2 Bildvergleich `visual.spec.ts`:** Vorlagen von 10/2026 passen weder zur Oberfläche noch zum Dateinamen (`-chromium-linux`); er läuft nirgends. Alt und neu liegen dem Betreiber seit 2026-12-30 vor. Gibt er das heutige Aussehen frei: Vorlagen auf dem CI-Runner neu erzeugen und den Test in den Nightly aufnehmen.
 - [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor).
 - [ ] **[B] KI-Güte messen (kostet Geld, nur mit Ja):** alle 19 Rollen sind nur statisch geprüft, Eval-Stand `UNCHECKED`; dazu Spitzenlast des studio-Pods (≤ 42 GB nicht belegt).
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
-- [ ] **[B] Unterbrechungen auf echten Geräten** (Anruf, Bildschirmsperre, Kopfhörer ab); Mikrofon in Safari (WebKit bietet kein künstliches).
 
 ## 7b. Abnahme vor dem Release (eingezogen 2026-12-21 aus `RELEASE_TODO.md` und den Restlisten)
 
@@ -200,7 +135,6 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 
 **Mit laufender Flotte (kostet Geld, nur mit Ja des Betreibers)**
 - [ ] **[A] Funktionsprobe je KI-Aufgabe** (aus der Apptest-Liste, ergänzt Phase 1 in Abschnitt 4): SongFormer/beat_this auf echten Dateien, 6-Stem (bf16 gegen fp32, Laufzeitfaktor), TTS mit Referenzstimme, MOSS-SFX samt Warmup, ACE-Step lego/extract/complete/repaint mit Kontext und Abbruch, `POST /api/voice/sing` mit Text. Je Fall Ergebnis, Latenz und Spitzen-VRAM (`scripts/collect-vram-report.py`).
-- [ ] **[A] KI aus, live belegt:** `tests/e2e/aiNegative.spec.ts` gegen die Instanz, alle Antworten `503 AI_DISABLED`, kein GPU-Verkehr.
 - [ ] **[A] Restore und Aufräumen durchspielen (AM-29):** Nutzung → 30 min Leerlauf → Snapshot verfügbar → Löschen → Wiederherstellen; dabei neuer Login in der Karenz, laufender Auftrag und fehlschlagender Snapshot.
 - [ ] **[A] Kostenalarm `fleetMaxEurPerHour`** und die Host-Alarme (Node-Exporter, cAdvisor) einmal echt auslösen (aus `OPS_RUNBOOK`).
 - [ ] **[A] Frontier-Modelle** (`deploy/gpu/frontier-candidates.json`): Kandidaten bleiben draußen, bis Dateien und Hashes, Lizenz/Zugang, R2-Integrität, Handler, VRAM unter Last, Stem-A/B, Executor-Prüfung, Rollback und Kostenlimit belegt sind. Kein STT/Mikrofon-Weg.
@@ -209,33 +143,17 @@ Aus den 33 Tickets des Planzweigs `docs/release-todo-2026-11-21` stehen hier nur
 - [ ] **[A] Freigabeprüfung (AM-31):** je Plugin eine Zeile mit Revision und Beleg für alle 16, Go/No-Go mit Datum; CI, Ersatz-Flotte und Staging auf derselben Revision, geübter Rollback.
 - [ ] **[A/B] Veröffentlichen (AM-33):** Tag, Versionshinweise, Digests, Wiederherstellungspunkt; danach Smoke mit Login, Projekt laden, Stereo-Main, Zusammenarbeit, KI-Start.
 
-## 8. Handprüfungen (nur mit Menschen oder Hardware möglich)
-
-- [ ] **[B] GPU-Live-Kosten und Langzeitverhalten** bei Vollbetrieb.
-- [ ] **[B] Einmal mit echten Geräten prüfen** (Software am 2026-12-27 im Browser am Ausgang gemessen, `tests/e2e/decks.spec.ts`, `tests/e2e/dawSession.spec.ts`): DJ-Controller (Jogwheel, Slip, gelernte Tasten), zwei Ausgabegeräte bzw. Bluetooth-Kopfhörer, VOICE→MIDI mit Mikrofon, ⌘-Kürzel am Mac, Folger-Klick gegen hörbaren Main (Loopback).
-- [ ] **[B] Geschmack der Visuals** (Session-Ende-Umfrage).
-
 ## 9. Offene Entscheidungen für den Betreiber
 
 Getroffene Entscheidungen, auch der Release-Umfang v1.0.0, stehen in `SSOT.md` Kapitel 2.
 
-Zurzeit keine; die Antworten vom 2026-12-29 stehen in `SSOT.md` Kapitel 2, ihre Umsetzung in 2.3.
+Zurzeit keine; die Antworten vom 2026-12-29 stehen in `SSOT.md` Kapitel 2.
 
 ### 9a. Rack-Design
 
 U1 bis U9 hat der Betreiber am 2026-12-21 entschieden, sie sind umgesetzt (Regeln in `AGENTS.md` 2.2 und `docs/UI_SPEC.md`).
 
-- [ ] **[B] U5 am Gerät prüfen:** Bedienflächen im Streifen auf echtem Tablet und Handy antippen; auf dem Handy bleibt die verkleinerte Kopie trotz 40 px klein.
-
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
-
-## 9b. Zurückgestellt bis alles andere erledigt ist (Betreiber 2026-12-16)
-
-Erst nach allen übrigen Aufgaben, **gemeinsam beim Vier-Personen-Test**; der Vier-Personen-Browsertest startet erst, wenn die App sinnvoll läuft. Hörtests und eigene Geräte (Kopfhörer, Bluetooth, Hardware) gehören dazu und stehen nicht in den Haupt-Aufgaben:
-
-- Vier-Personen-Test (WAN, Audio-Strom, Locks, Wiederverbindung; bisher nur lokale Vier-Kontext-Nachweise R6–R8; dazu vier Nutzer im Browser für Binaural/Cue: Underruns, CPU, Latenz).
-- Hörtests: Sony WF-1000XM4 (A2DP-Stereo, Bluetooth-Latenz), V2-Drum-/Synth-Stimmen, additive Instrumente 1..50, Solo-Pegelgrenze, Panning im Raum.
-- Eigene Geräte: Xonar U7, 2.1-System, MIDI-Controller; Verhalten echter Browser mit eigenem Kopfhörer-/Cue-Gerät (Autoplay, Bluetooth-Latenz gegen Main); Render-Last in Firefox und Safari; physische Monitorlatenz < 20 ms mit kalibriertem Loopback.
 
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
@@ -248,7 +166,7 @@ Erst nach allen übrigen Aufgaben, **gemeinsam beim Vier-Personen-Test**; der Vi
 - Patch-Bay-Router, Hardware-Clock, Steckmodul-Hub, Auto-Codegen, Edge-NPUs, Analog/Digital, Routing-Vorschläge, Paritätstest (VISION-B1..B8)
 - Optionaler Smartphone-IMU-Bridge für Kopfverfolgung im Binaural-Monitor
 
-### 10.1 Ausbau DJ/DAW (Abgleich 2026-11-16, nach den Grundfunktionen aus 2.5/2.6)
+### 10.1 Ausbau DJ/DAW (Abgleich 2026-11-16)
 - DJ: Pre-Listen-Sandbox im Cue · Automix an SongFormer-Grenzen · Beatgrid-Editor mit „fluidem“ Grid · Stem-EQ und Stem-Swap · Hybrid-Stems (offline auf studio rechnen, in R2 cachen, live nur mischen) · Telefon als Fernbedienung für das eigene Plugin
 - DAW: Step-Sequencer mit Wahrscheinlichkeit/Ratchet/Länge je Reihe · Pattern-Referenzen statt Kopien · Akkordspur mit „Snap to Key“ · allgemeines Sidechain/Ducking (heute nur dropMONK) · Freeze/Prerender unbedienter Kanäle · Lazy-Load der Plugins nach Manifest · Clip-Zugriff als Plugin-Vertrag (ganzer Clip + Timing + Tempo) · DAWproject immer mit gebouncten Einzelspuren
 - Zu überlegen (berührt Grundsätze oder groß): mehrere Spuren innerhalb eines Kanals (Kanal bleibt Lock-Einheit) · paralleles Routing in dsp/effectMONK · universelle Modulation (`modMatrix.ts`; Rechte bei Locks klären) · Fremd-Plugins (WAM/WebCLAP) nur mit Sandbox und Auto-Bypass · CDJ-/OneLibrary-Export (Format nicht offen) · Ableton Link nur über native Brücke · Beat/BPM/Abschnitt nach außen statt Lichtsteuerung · Lyrics auf dem Beamer (Lizenzen) · agentischer Assistent mit fester Befehlsliste, Rechten und Undo · GPU-Kosten der Session in perforMONK
@@ -268,12 +186,12 @@ Diese Punkte standen in den alten Listen, gelten aber nicht mehr:
 - **RunPod-Schritte** (DEPLOY_TODO Phase 3/4.5/6, DEPLOY_STATUS_REPORT, DEPLOY_FINAL_STATUS, INTEGRATION_STATUS): Provider ist Vast (`deploy/gpu-provider.json`); gilt als Abschnitt 4.
 - **visualsUMSETZUNGSPLAN** (RunPod-Endpoints, FLUX/SDXL, Wan-Video-Worker, LoRA-Training): FLUX/Wan/Trainingsstarter sind seit 2026-11-13 endgültig entfernt (AGENTS.md 2.3).
 - **„Acht A40-Pods“** (podliste.md, AI_FLEET_6X48_PLAN): Karten je Rolle stehen in `deploy/gpu/pod-fleet.json`; die dort verlinkte RUNPOD_FLEET_SSOT gibt es nicht mehr.
-- **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen; der WAN-Nachweis steht als Handprüfung in Abschnitt 8.
-- **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus 2.4 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
+- **R19-WAN-Bot-Schritte** (Bot-SSH, Admin-Passwort, CCX33-Simulation): Runde abgeschlossen.
+- **EQ-Befund vom 2026-11-16 (eqMONK zeigt 36 Bänder, hörbar wirken 3):** durch die 12-Band-SSOT vom 2026-12-02 gelöst; die PA wendet alle 12 Bänder an. Für den Monitor gilt seit 2026-12-02 die Regel aus `SSOT.md` Kapitel 2 (kein eigener EQ, Main-Anteil mit Haupt-EQ). Die drei Zweige vom 2026-11-16 (`fix/eqmonk-live-bands`, `feat/eq-math-headroom`, `feat/dj-deck-tempo-keylock`) wurden nie gepusht; ihr Inhalt ist in 2.4 (Pakete A, B) und 2.5 (Pakete E, F) nachgebaut beschrieben.
 
 - **RELEASE_TODO AM-01…06, 08, 09, 12, 15…19, 24, 25:** im Code erledigt oder oben an anderer Stelle geführt (Typecheck/Lint, PCM-Senken, 100 Bus-Neuaufbauten, Limiter −1 dB, Mixer-Regler samt Send/Makros/Pads, Preset-Papierkorb, Ereignisse, Scratchpad). Zugangsdaten hat der Betreiber laut eigener Angabe am 2026-12-21 getauscht.
 - **Apptest-Liste, RunPod-Zeilen** (Endpoints, Guthaben, Pod-IDs) und **ZUK-001/003/004/005:** Provider ist Vast; WASM-Knoten, Faltung und Automation sind eingebunden.
-- **spatialMONK-Ledger/-Scope/-Handoff vom 2026-11-09:** Monitor-Worklet, PCM-Bus, HRIR-Binaural und Messung sind gebaut; Reste stehen in Abschnitt 5, Sony/A2DP in 9b.
+- **spatialMONK-Ledger/-Scope/-Handoff vom 2026-11-09:** Monitor-Worklet, PCM-Bus, HRIR-Binaural und Messung sind gebaut; Reste stehen in Abschnitt 5.
 
 ## 13. Automatische Funde (audit:deep)
 

@@ -462,6 +462,21 @@
 .am-chjump button{width:26px}
 .am-bankcol .am-macros{flex-direction:column}
 .am-ctltoggles{display:inline-flex;gap:4px}
+/* Unter 1440 px passt die Bank-Spalte nicht neben vier Kanäle und zwei Controller: als Zeile darunter, nie unter dem rechten Deck. */
+@media (max-width:1435px){
+  .am-center{grid-template-columns:auto auto minmax(0,1fr)}
+  .am-center>.am-chans{justify-content:space-between}
+  .am-center>.am-bankcol{grid-column:1/-1;flex-flow:row wrap;justify-content:center;gap:6px 12px}
+  .am-bankcol .am-banksw{width:132px}
+  .am-bankcol .am-banksw button{height:44px}
+  .am-bankcol .am-macros{flex-direction:row}
+}
+/* Noch schmaler: das Pult über die ganze Breite, beide Controller darunter. */
+@media (max-width:1270px){
+  .am-desk3{flex-wrap:wrap}
+  .am-desk3>.am-center{order:-1;flex:1 0 100%}
+  .am-desk3>.am-ctl{flex:1 1 290px}
+}
 /* Controller */
 .am-ctl{width:290px;flex:none;display:flex;flex-direction:column;gap:7px;padding:8px;background:linear-gradient(180deg,#1a1d23,#0e1014);border-color:#2a2f38}
 .am-ctlhead{display:flex;align-items:center;gap:6px}

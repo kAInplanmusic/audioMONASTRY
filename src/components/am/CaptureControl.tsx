@@ -248,7 +248,7 @@ export function CaptureControl({ mainHolder }: { mainHolder: boolean }) {
       const bank = applyDrumHits(barDrumHits.map((h) => ({ ...h, bar: 0 })));
       parts.push(`${barDrumHits.length - droppedCaptureSteps(barDrumHits)} Drum-Steps (Bank ${bank})`);
     }
-    // TODO 2.6 I3-Rest: bei Takten > 16 16tel (5/4) fallen Steps 17–20 aus dem Raster.
+    // Muster bleiben 16/32 Schritte (SSOT Kapitel 2): bei 5/4 fallen die Schritte 17–20 weg.
     const dropped = droppedCaptureSteps(barDrumHits);
     if (dropped > 0) parts.push(`${dropped} Steps jenseits Step 16 nicht übernommen (Sequencer hat 16 Steps je Takt)`);
     setNotice(`Takt ${barIndex + 1} in den Sequencer (drumsamplerMONK) übernommen: ${parts.join(', ') || 'keine Steps'}.`);

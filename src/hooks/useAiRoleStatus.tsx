@@ -17,13 +17,15 @@ export function useAiFunctionAvailability(fn: AiFunctionId): AiFunctionAvailabil
   return aiFunctionAvailability(status, fn);
 }
 
-/** Kompakte Zustandsanzeige der benötigten Rolle(n) samt Sperrgrund. */
+/** Kompakte Zustandsanzeige der benötigten Rolle(n) mit kurzem Sperrgrund; der volle Grund steht im Tooltip. */
 export function AiRoleBadge({ availability }: { availability: AiFunctionAvailability }): React.ReactElement {
   const text = availability.roles.map((r) => `${r.role}: ${r.label}`).join(' · ');
+  // „Start gesperrt (Budget): Preis für Pod … fehlt; …“: die Einzelheiten hinter dem Doppelpunkt sprengten die Bedienflächen.
+  const short = availability.reason && availability.reason.length > 90 ? availability.reason.split(/[:;]/)[0] : availability.reason;
   return (
     <span className="am-lbl" role="status" data-ai-role-state={availability.roles.map((r) => r.state).join(',')}
       title={availability.reason ?? text}>
-      {availability.disabled ? `KI offline – ${availability.reason}` : text}
+      {availability.disabled ? `KI offline – ${short}` : text}
     </span>
   );
 }
