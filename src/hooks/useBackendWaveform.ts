@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type React from 'react';
 import { webRTCManager } from '../utils/WebRTCManager';
 
 /** R16 §P3: peak/RMS of the finished backend master block. Numbers only. */
@@ -54,6 +55,20 @@ export function applyWaveformMessage(
     compressorDb: num('compressorDb'), limiterDb: num('limiterDb'), makeupDb: num('makeupDb') ?? 0,
     glueDb: num('glueDb') ?? 0, mbLowDb: num('mbLowDb') ?? 0, mbMidDb: num('mbMidDb') ?? 0, mbHighDb: num('mbHighDb') ?? 0,
     dspCompDb: num('dspCompDb') ?? 0, dspMbDb: num('dspMbDb') ?? 0, dspLimiterDb: num('dspLimiterDb') ?? 0, receivedAt: now };
+}
+
+/** Wie `useBackendWaveform`, zeichnet aber nur bei neuem Zustand oder Übersteuerungszähler neu; der Messwert liegt im Ref. */
+export function useBackendWaveformFeed(): { latest: React.RefObject<BackendWaveformValue | null>; state: BackendWaveformState; clipped: number } {
+  const latest = useRef<BackendWaveformValue | null>(null);
+  const [state, setState] = useState<BackendWaveformState>('missing');
+  const [clipped, setClipped] = useState(0);
+  useEffect(() => {
+    const show = () => { setState(waveformState(latest.current)); setClipped(latest.current?.clipped ?? 0); };
+    const off = webRTCManager.onWaveformPeak((msg) => { latest.current = applyWaveformMessage(latest.current, msg); show(); });
+    const timer = window.setInterval(show, 100);
+    return () => { off(); window.clearInterval(timer); };
+  }, []);
+  return { latest, state, clipped };
 }
 
 /** Subscribes to the backend telemetry; returns the value plus its freshness. */

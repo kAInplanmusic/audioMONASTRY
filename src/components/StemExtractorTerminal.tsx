@@ -23,8 +23,9 @@ import { NO_AI_TAG } from '../data/samples';
 import { useAudioAI, type StemServerResult } from '../hooks/useAudioAI';
 import { routeStemToMixer } from '../utils/StemRouter';
 import { audioEngine } from '../utils/audioEngine';
-import { useMainLevel } from '../core/audio/mainLevel';
-import { AmCard, AmMeter } from './am/amUi';
+import { readMainLevel } from '../core/audio/mainLevel';
+import { LiveMeter } from './am/live';
+import { AmCard } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import type { TrackType } from '../types';
 import { splitStemsLocally, LocalStemUrls } from '../utils/stemSplitter';
@@ -84,11 +85,10 @@ function resultBadge(r: StemRunResult): string {
 }
 
 const StemMeters = React.memo(function StemMeters() {
-  const main = useMainLevel();
   return (
     <div className="am-stmvm" aria-label="Main-Pegel">
-      <AmMeter level={main.level} peak={main.peak} />
-      <AmMeter level={main.level} peak={main.peak} />
+      <LiveMeter level={() => readMainLevel().level} peak={() => readMainLevel().peak} />
+      <LiveMeter level={() => readMainLevel().level} peak={() => readMainLevel().peak} />
     </div>
   );
 });

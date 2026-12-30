@@ -9,7 +9,7 @@ const { listeners, rtc } = vi.hoisted(() => {
 });
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: rtc }));
 
-import { useBackendWaveform } from '../src/hooks/useBackendWaveform';
+import { useBackendWaveform, useBackendWaveformFeed } from '../src/hooks/useBackendWaveform';
 import { usePluginTakeover } from '../src/hooks/usePluginTakeover';
 
 beforeEach(() => { vi.useFakeTimers({ now: 1_000_000 }); });
@@ -52,5 +52,16 @@ describe('Ruhezustand zeichnet nichts neu', () => {
     const stale = renders();
     pass(5_000);
     expect(renders()).toBe(stale);
+  });
+
+  it('Mastergraph: neue Pegelwerte zeichnen nicht neu, der Übersteuerungszähler schon', () => {
+    const { view, renders } = counted(() => useBackendWaveformFeed());
+    const wave = (peakL: number, clipped: number) => act(() => listeners.wave({ type: 'waveform-peak', peakL, peakR: 0.5, rmsL: 0.1, rmsR: 0.1, frame: 0, frames: 960, sampleRate: 96000, clipped }));
+    wave(0.1, 0); wave(0.2, 0);
+    const before = renders();
+    wave(0.3, 0); wave(0.4, 0);
+    expect([renders(), view.result.current.latest.current?.peakL, view.result.current.state]).toEqual([before, 0.4, 'live']);
+    wave(0.4, 2);
+    expect(view.result.current.clipped).toBe(2);
   });
 });

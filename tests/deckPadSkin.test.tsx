@@ -22,7 +22,7 @@ const engine = {
 vi.mock('../src/utils/audioEngine', () => ({ audioEngine: engine }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { isMainOutOwner: true } }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
-vi.mock('../src/core/audio/mainLevel', () => ({ readMainLevel: () => ({ raw: 0 }) }));
+vi.mock('../src/core/audio/mainLevel', () => ({ readMainLevel: () => ({ raw: 0 }), onMainLevel: () => () => {} }));
 
 const { DeckController, useDeckActionEvents, freshSide } = await import('../src/components/mixer/DeckControllers');
 

@@ -392,19 +392,6 @@ export function AmSeg<T extends string>({ value, options, onChange, label, disab
   );
 }
 
-/** Pegelsäule (0..1) mit Spitzenmarke. */
-export const AmMeter = React.memo(function AmMeter({ level, peak, width, height }: {
-  level: number; peak?: number; width?: number; height?: number | string;
-}) {
-  const l = clamp(level, 0, 1);
-  return (
-    <div className="am-vm" data-live-value="meter" style={{ width, height }}>
-      <i style={{ height: `${l * 100}%` }} />
-      {peak !== undefined ? <b style={{ bottom: `${clamp(peak, 0, 1) * 100}%` }} /> : null}
-    </div>
-  );
-});
-
 /** Karte mit Titelzeile (Plugin-Inhalte). */
 export function AmCard({ title, right, children, style, className = '' }: {
   title?: React.ReactNode; right?: React.ReactNode; children: React.ReactNode; style?: React.CSSProperties; className?: string;

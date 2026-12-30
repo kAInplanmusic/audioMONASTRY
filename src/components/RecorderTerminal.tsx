@@ -17,11 +17,12 @@ import { sampleToContent } from '../core/audio/audioContent';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
-import { AmCard, AmMeter } from './am/amUi';
+import { AmCard } from './am/amUi';
 import { CountInControl, useCountIn } from './am/CountIn';
 import { TakeLaneRows, type TakeWave } from './am/TakeLaneRows';
 import { computePeaks, toMonoChunked } from '../utils/audioAnalyzer';
-import { useMainLevel } from '../core/audio/mainLevel';
+import { onMainLevel, readMainLevel } from '../core/audio/mainLevel';
+import { LiveMeter } from './am/live';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { useModuleState } from '../context/ModuleStateContext';
@@ -117,11 +118,10 @@ function detectRecordFormat(): string {
 }
 
 const RecMeters = React.memo(function RecMeters() {
-  const main = useMainLevel();
   return (
     <div className="am-recvm" aria-label="Main-Pegel">
-      <AmMeter level={main.level} peak={main.peak} />
-      <AmMeter level={main.level} peak={main.peak} />
+      <LiveMeter level={() => readMainLevel().level} peak={() => readMainLevel().peak} />
+      <LiveMeter level={() => readMainLevel().level} peak={() => readMainLevel().peak} />
     </div>
   );
 });
@@ -131,13 +131,12 @@ const RecMeters = React.memo(function RecMeters() {
  * liest den gemeinsamen Main-Pegel-Abgriff, berührt den Audio-Pfad nicht.
  */
 const RecScope = React.memo(function RecScope({ recording }: { recording: boolean }) {
-  const main = useMainLevel();
   const ref = useRef<HTMLCanvasElement | null>(null);
   const hist = useRef<number[]>([]);
   const color = useRef<string | null>(null);
-  useEffect(() => {
+  useEffect(() => onMainLevel(() => {
     const h = hist.current;
-    h.push(main.raw);
+    h.push(readMainLevel().raw);
     if (h.length > 400) h.shift();
     const cv = ref.current;
     if (!cv) return;
@@ -163,7 +162,7 @@ const RecScope = React.memo(function RecScope({ recording }: { recording: boolea
       const a = Math.max(1, v * (mid - 2));
       g.fillRect(w - (n - i) * 2, mid - a, 1.5, a * 2);
     }
-  }, [main, recording]);
+  }), [recording]);
   return <canvas ref={ref} className="am-cv am-recscope" aria-label="Wellenform des Main-Ausgangs" />;
 });
 

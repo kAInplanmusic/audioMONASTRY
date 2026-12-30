@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Activity, Cpu, Gauge, Network, Waves, Play } from 'lucide-react';
 import { performanceMonitor, PerformanceSnapshot } from '../utils/PerformanceMonitor';
 import { audioEngine } from '../utils/audioEngine';
+import { DISPLAY_STEP_MS } from '../core/audio/mainLevel';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { telemetry } from '../utils/telemetry';
 import { backendMainClipStats, type BackendMainClipStat } from '../core/audio/backendMainClipStats';
@@ -111,7 +112,11 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
     if (!ctx) return;
     let animationId = 0;
     const palette = ['#0f766e', '#14b8a6', '#2dd4bf', '#67e8f9', '#22d3ee'];
-    const draw = () => {
+    let shown = -Infinity;
+    const draw = (now: number) => {
+      animationId = requestAnimationFrame(draw);
+      if (now - shown < DISPLAY_STEP_MS) return;
+      shown = now;
       const buf = audioEngine.sharedWaveformBuffer;
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (buf && buf.length > 0) {
@@ -137,9 +142,8 @@ export const PerformanceMonitorTerminal = React.memo(function PerformanceMonitor
           }
         }
       }
-      animationId = requestAnimationFrame(draw);
     };
-    draw();
+    animationId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(animationId);
   }, [signalMode]);
 

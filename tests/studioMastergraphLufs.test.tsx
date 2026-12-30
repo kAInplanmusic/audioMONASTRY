@@ -12,7 +12,7 @@ vi.mock('../src/core/session/autoloadSong', () => ({ loadAutoloadSong: () => nul
 vi.mock('../src/core/session/projectTimeSignature', () => ({ readProjectTempoMap: () => [], readProjectTimeSignature: () => '4/4' }));
 vi.mock('../src/components/EngineStatusBadge', () => ({ EngineStatusBadge: () => null }));
 vi.mock('../src/components/am/CaptureControl', () => ({ CaptureControl: () => null }));
-vi.mock('../src/hooks/useBackendWaveform', () => ({ useBackendWaveform: () => ({ state: 'missing', value: null }) }));
+vi.mock('../src/hooks/useBackendWaveform', () => ({ useBackendWaveformFeed: () => ({ latest: { current: null }, state: 'missing', clipped: 0 }), waveformState: () => 'missing' }));
 
 import { StudioMastergraph } from '../src/components/am/StudioMastergraph';
 

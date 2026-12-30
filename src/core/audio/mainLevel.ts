@@ -7,11 +7,10 @@
  * LUFS/Korrelation schreibt – kein Analyser-Knoten mehr, keine 60-ms-Abfrage
  * mit Sample-Verlust.
  *
- * Abfrage per requestAnimationFrame (folgt der Anzeige, kein fester 60-ms-Takt).
- * Der abgelesene Wert ist der Peak-Hold über ~20 ms, damit zwischen zwei Frames
- * kein Spitzenwert verloren geht.
+ * Gelesen wird bei jedem Bild (Peak-Hold über ~20 ms, kein Spitzenwert geht
+ * verloren), gemeldet höchstens 30-mal je Sekunde: mehr sieht man an einem Pegel
+ * nicht, und jedes gezeichnete Bild nimmt dem Ton Rechenzeit.
  */
-import { useSyncExternalStore } from 'react';
 import { audioEngine } from '../../utils/audioEngine';
 
 export interface MainLevel {
@@ -27,23 +26,33 @@ const SILENT: MainLevel = { level: 0, peak: 0, raw: 0 };
 let current: MainLevel = SILENT;
 const listeners = new Set<() => void>();
 let raf = 0;
+/** Etwas unter 33 ms: jedes zweite Bild bei 60 Hz, auch wenn eines früh kommt. */
+export const DISPLAY_STEP_MS = 30;
+let shown = -Infinity;
+let held = 0;
 
-function tick(): void {
+function tick(now: number): void {
   raf = window.requestAnimationFrame(tick);
   const v = audioEngine.readMeterValues();
   if (!v) return;
+  held = Math.max(held, v.peakHoldL, v.peakHoldR);
+  if (now - shown < DISPLAY_STEP_MS) return;
+  // Abfall der Spitze wie bisher: 0,02 je 1/60 s.
+  const fall = Math.min(1, (now - shown) * 0.0012);
+  shown = now;
   // Wellenform-Ring des Sinks in den gemeinsamen Puffer (Anzeige liest ihn direkt).
   audioEngine.readWaveform();
-  // Peak-Hold über ~20 ms (beide Kanäle) – kein Sample-Verlust zwischen Frames.
-  const p = Math.max(v.peakHoldL, v.peakHoldR);
+  const p = held;
+  held = 0;
   const level = Math.max(0, Math.min(1, (20 * Math.log10(Math.max(p, 1e-5)) + 48) / 48));
-  const peak = Math.max(level, current.peak - 0.02);
+  const peak = Math.max(level, current.peak - fall);
   if (level === current.level && peak === current.peak && p === current.raw) return;
   current = { level, peak, raw: Math.min(1, p) };
   listeners.forEach((l) => l());
 }
 
-function subscribe(l: () => void): () => void {
+/** Meldet jedes neue Pegelbild; gelesen wird mit `readMainLevel`. Ohne Zuhörer läuft keine Abfrage. */
+export function onMainLevel(l: () => void): () => void {
   listeners.add(l);
   if (!raf) raf = window.requestAnimationFrame(tick);
   return () => {
@@ -52,22 +61,13 @@ function subscribe(l: () => void): () => void {
       window.cancelAnimationFrame(raf);
       raf = 0;
       current = SILENT;
+      shown = -Infinity;
+      held = 0;
     }
   };
 }
 
-const get = () => current;
-
-const idle = () => () => {};
-const silent = () => SILENT;
-
-/** `on = false`: Stille ohne Abo; eine Anzeige, die nichts zeigt, zeichnet auch nicht je Bild neu. */
-export function useMainLevel(on = true): MainLevel {
-  const read = on ? get : silent;
-  return useSyncExternalStore(on ? subscribe : idle, read, read);
-}
-
-/** Für Canvas-Zeichner außerhalb von React (liest nur, startet nichts). */
+/** Letztes Pegelbild (liest nur, startet nichts). */
 export function readMainLevel(): MainLevel {
   return current;
 }

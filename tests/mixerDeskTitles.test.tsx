@@ -42,11 +42,9 @@ vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => T }));
 vi.mock('../src/core/session/sessionPeople', () => ({ personColor: () => '#fff', personLabel: () => '', useSessionPeople: () => [] }));
 vi.mock('../src/core/session/pluginTransport', () => ({ readPluginTransport: () => ({ playing: true, at: 0 }), HANDOFF_ONLY: new Set(['drop', 'voice', 'song']) }));
 vi.mock('../src/core/session/autoloadSong', () => ({ loadAutoloadSong: () => h.autoload, saveAutoloadSong: () => {}, clearAutoloadSong: () => {} }));
-vi.mock('../src/core/audio/mainLevel', async () => {
-  const { useSyncExternalStore } = await import('react');
-  const read = () => h.level, watch = (l: () => void) => { h.levelWatch.add(l); return () => { h.levelWatch.delete(l); }; };
-  return { useMainLevel: () => useSyncExternalStore(watch, read), readMainLevel: read };
-});
+vi.mock('../src/core/audio/mainLevel', () => ({
+  readMainLevel: () => h.level, onMainLevel: (l: () => void) => { h.levelWatch.add(l); return () => { h.levelWatch.delete(l); }; },
+}));
 
 const { MixerDesk } = await import('../src/components/mixer/MixerDesk');
 const { loadTitleOnDesk } = await import('../src/core/mixer/deskLoad');

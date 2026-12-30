@@ -1,7 +1,8 @@
 import { storageGetJson, storageSetJson } from '../utils/storage';
 import React, { useCallback, useEffect, useState } from 'react';
-import { AM_MODULE, AM_PATH, AmMark, AmMeter, AmSvg, amColor } from './am/amUi';
-import { useMainLevel } from '../core/audio/mainLevel';
+import { AM_MODULE, AM_PATH, AmMark, AmSvg, amColor } from './am/amUi';
+import { onMainLevel, readMainLevel } from '../core/audio/mainLevel';
+import { LiveMeter } from './am/live';
 import { readPluginTransport, setPluginTransport } from '../core/session/pluginTransport';
 import { latestAudio } from '../utils/djHandoffClient';
 import { audioEngine } from '../utils/audioEngine';
@@ -65,12 +66,11 @@ interface RackRowProps {
 
 /** Mini-Pegel im Streifen: Main-Pegel, solange das Plugin an ist und spielt. */
 const StripMeter = React.memo(function StripMeter({ active }: { active: boolean }) {
-  const main = useMainLevel(active);
-  const lv = active && audioEngine.getIsPlaying() ? main.level : 0;
+  const level = () => (active && audioEngine.getIsPlaying() ? readMainLevel().level : 0), listen = active ? onMainLevel : null;
   return (
     <div className="am-smeter" title="Pegel" aria-hidden="true">
-      <AmMeter level={lv} />
-      <AmMeter level={lv * 0.94} />
+      <LiveMeter level={level} listen={listen} />
+      <LiveMeter level={() => level() * 0.94} listen={listen} />
     </div>
   );
 });

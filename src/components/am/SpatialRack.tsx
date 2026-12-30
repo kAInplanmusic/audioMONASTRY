@@ -16,6 +16,7 @@
  * Der Pfad (`sp.spd`) ist echt: er bewegt die Quelle über setSpatialPosition.
  */
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DISPLAY_STEP_MS } from '../../core/audio/mainLevel';
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
@@ -63,8 +64,8 @@ interface SpatialState {
   effectSlots: string[];
 }
 
-/** „Reduzierte Bewegung“ im Betriebssystem: Anzeige zweimal je Sekunde statt fließend (Ton unverändert). */
-const displayStepMs = () => (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 500 : 0);
+/** Bahn-Anzeige: 30 Bilder je Sekunde; bei „Reduzierte Bewegung“ im Betriebssystem zwei (Ton unverändert). */
+const displayStepMs = () => (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 500 : DISPLAY_STEP_MS);
 
 const nowMs = () => performance.now();
 const serverNowMs = () => localToServerMs(performance.now(), masterClock.getServerOffsetMs());
