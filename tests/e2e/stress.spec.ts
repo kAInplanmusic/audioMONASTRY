@@ -57,6 +57,8 @@ const SLOTS_PER_EVENT = 4;
  */
 const EVENTS_PER_CHUNK = 10;
 /** Plugins, die im Lastfenster umgeschaltet werden (an/aus = 2 Klicks je Plugin). */
+/** So viel teurer als leere Ereignisse muss die echte Last mindestens sein. */
+const MIN_LOAD_FACTOR = 20;
 const HOT_SWAP_PLUGINS = 5;
 const PLAY_STOP_CYCLES = 10;
 const BENIGN_CONSOLE = ['Signaling connection failed', 'WebSocket', 'websocket error', 'Failed to load resource'];
@@ -152,6 +154,30 @@ async function readApplyStats(page: Page): Promise<ApplyStats> {
   });
 }
 
+/**
+ * Ein Last-Paket senden; liefert die Rechenzeit der Ereignisse im Hauptthread (Listener laufen synchron).
+ * Mit einem Ereignisnamen ohne Listener ist es die Referenz „leerer Dispatch“ auf demselben Rechner.
+ */
+async function dispatchPatternChunk(page: Page, eventName: string): Promise<number> {
+  return page.evaluate(({ count, slots, name }) => {
+    const tracks = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'];
+    let busyMs = 0;
+    for (let i = 0; i < count; i++) {
+      const matrices: Record<string, boolean[]>[] = [];
+      for (let s = 0; s < slots; s++) {
+        const patterns: Record<string, boolean[]> = {};
+        for (const t of tracks) patterns[t] = Array.from({ length: 16 }, () => Math.random() < 0.35);
+        matrices.push(patterns);
+      }
+      const event = new CustomEvent(name, { detail: { slots: matrices, bpm: 90 + Math.floor(Math.random() * 90) } });
+      const start = performance.now();
+      window.dispatchEvent(event);
+      busyMs += performance.now() - start;
+    }
+    return busyMs;
+  }, { count: EVENTS_PER_CHUNK, slots: SLOTS_PER_EVENT, name: eventName });
+}
+
 test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen, Play/Stop-Zyklen', async ({ page }) => {
   test.setTimeout(180_000); // Plugin-Last + 4000 Pattern-Slot-Anwendungen brauchen mehr als 30 s.
   const pageErrors: string[] = [];
@@ -225,24 +251,12 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
   let hotSwapClicks = 0;
   let hotSwapError = '';
   const CHUNKS_PER_ROUND = PATTERN_EVENTS_PER_ROUND / EVENTS_PER_CHUNK;
+  let loadBusyMs = 0;
   await startFrameCounter(page);
   const loadStart = Date.now();
   for (let round = 0; round < PATTERN_ROUNDS; round++) {
     for (let chunk = 0; chunk < CHUNKS_PER_ROUND; chunk++) {
-      await page.evaluate(({ count, slots }) => {
-        const tracks = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'];
-        for (let i = 0; i < count; i++) {
-          const matrices: Record<string, boolean[]>[] = [];
-          for (let s = 0; s < slots; s++) {
-            const patterns: Record<string, boolean[]> = {};
-            for (const t of tracks) patterns[t] = Array.from({ length: 16 }, () => Math.random() < 0.35);
-            matrices.push(patterns);
-          }
-          window.dispatchEvent(new CustomEvent('monk:apply-patterns', {
-            detail: { slots: matrices, bpm: 90 + Math.floor(Math.random() * 90) },
-          }));
-        }
-      }, { count: EVENTS_PER_CHUNK, slots: SLOTS_PER_EVENT });
+      loadBusyMs += await dispatchPatternChunk(page, 'monk:apply-patterns');
       // Hot-Swap: 5 Plugins im laufenden Betrieb aus-/einschalten. Bewusst
       // innerhalb des Messfensters (ein Plugin je Chunk), damit die echten
       // UI-Klicks zur Last gehören und nicht danach stattfinden. Bounded
@@ -282,6 +296,12 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
   // --- 6) Referenz: Bildrate im Idle (NACH der Last, ohne Last) ---
   const uiFpsIdle = await measureIdleFps(page, 1500);
 
+  // Referenz für „Last wirkt“: gleich viele, gleich große Ereignisse, aber ohne Listener.
+  let emptyDispatchMs = 0;
+  for (let chunk = 0; chunk < PATTERN_ROUNDS * CHUNKS_PER_ROUND; chunk++) {
+    emptyDispatchMs += await dispatchPatternChunk(page, 'monk:stress-reference');
+  }
+
   // --- 7) Heap nach der Last ---
   const heapAfter = await page.evaluate(() => (performance as any).memory?.usedJSHeapSize ?? 0);
 
@@ -303,6 +323,8 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
     eventsPerChunk: EVENTS_PER_CHUNK,
     loadChunks: PATTERN_ROUNDS * CHUNKS_PER_ROUND,
     loadWallClockMs,
+    loadBusyMs: Math.round(loadBusyMs * 10) / 10,
+    emptyDispatchMs: Math.round(emptyDispatchMs * 10) / 10,
     hotSwapClicks,
     reloadsDuringLoad,
     playStopCycles: PLAY_STOP_CYCLES,
@@ -315,7 +337,7 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
     uiFpsUnderLoadWindowMs: uiFpsUnderLoad.durationMs,
     uiFrameGapP95Ms: uiFpsUnderLoad.p95GapMs,
     uiFrameGapMaxMs: uiFpsUnderLoad.maxGapMs,
-    // Referenzwert ohne Last (Vergleichsbasis für „Last wirkt“).
+    // Referenzwert ohne Last (Einordnung; „Last wirkt“ prüft loadBusyMs).
     uiFpsIdleAfterLoad: uiFpsIdle.fps,
     uiFpsDropPctUnderLoad: fpsDropPct,
     loadNote:
@@ -352,12 +374,13 @@ test('Engine-/UI-Stresstest: alle Toolbar-Plugins, 4000 Pattern-Slot-Anwendungen
   // Idle-Referenz bleibt ebenfalls gegated: bricht sie ein, ist die Ursache
   // nicht die Last, sondern die Seite selbst.
   expect(uiFpsIdle.fps, `FPS im Idle: ${uiFpsIdle.fps} (${uiFpsIdle.frames} Frames)`).toBeGreaterThanOrEqual(fpsMin);
-  // Die Last ist jetzt echte Engine-Arbeit und muss sich in der Bildrate zeigen:
-  // unter Last nachweislich niedriger als im Idle (sonst hat sie nicht gewirkt).
+  // Die Last muss echte Engine-Arbeit sein, nicht nur ein Dispatch. Gemessen an der Rechenzeit im selben Lauf statt an
+  // der Bildrate: die ist durch vsync auf 60 begrenzt und zeigt auf schnellen Rechnern keinen Unterschied
+  // (Nachtlauf 52824282250: 59 zu 59 FPS trotz voller Last).
   expect(
-    uiFpsUnderLoad.fps,
-    `Last wirkt nicht: unter Last ${uiFpsUnderLoad.fps} FPS vs. Idle ${uiFpsIdle.fps} FPS`,
-  ).toBeLessThan(uiFpsIdle.fps);
+    loadBusyMs,
+    `Last wirkt nicht: ${report.loadBusyMs} ms Rechenzeit vs. ${report.emptyDispatchMs} ms für leere Ereignisse`,
+  ).toBeGreaterThan(Math.max(emptyDispatchMs, 1) * MIN_LOAD_FACTOR);
   // AM-E5-2 (Memory-Pressure-Anteil): kein ungebremstes Heap-Wachstum unter Last.
   expect(report.heapDeltaMb, `Heap-Wachstum: ${report.heapDeltaMb} MB`).toBeLessThan(512);
 });
