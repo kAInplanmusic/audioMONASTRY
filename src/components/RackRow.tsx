@@ -65,7 +65,7 @@ interface RackRowProps {
 
 /** Mini-Pegel im Streifen: Main-Pegel, solange das Plugin an ist und spielt. */
 const StripMeter = React.memo(function StripMeter({ active }: { active: boolean }) {
-  const main = useMainLevel();
+  const main = useMainLevel(active);
   const lv = active && audioEngine.getIsPlaying() ? main.level : 0;
   return (
     <div className="am-smeter" title="Pegel" aria-hidden="true">

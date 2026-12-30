@@ -10,7 +10,7 @@ const T = [{ id: 'a', name: 'Titel A', artist: 'X', url: 'a.mp3' }, { id: 'b', n
 const h = vi.hoisted(() => ({
   modes: {} as Record<string, string>, stored: null as unknown, live: null as null | ((d: unknown) => void),
   autoload: null as unknown, pfl: new Set<string>(), analysis: {} as Record<string, (a: unknown) => void>,
-  engineHolder: null as boolean | null,
+  engineHolder: null as boolean | null, level: { level: 0, peak: 0 }, levelWatch: new Set<() => void>(), deskRenders: 0,
   rtc: { isMainOutOwner: true, userId: 'me', mainOutOwnerId: 'me', delegationProof: () => null, addMainOutUpdateListener: () => () => {}, sendMainOutUpdate: () => {},
     getHandoff: () => h.handoff, subscribeHandoff: () => () => {}, publishDeskNow: vi.fn(), requestHandoff: vi.fn(async () => h.answer) },
   handoff: { entries: [], desk: null } as { entries: unknown[]; desk: unknown }, answer: { ok: true } as Record<string, unknown>,
@@ -37,12 +37,16 @@ vi.mock('../src/utils/pluginSettings', async () => ({
 }));
 vi.mock('../src/hooks/useLivePluginSettings', () => ({ useLivePluginSettings: (_id: string, fn: (d: unknown) => void) => { h.live = fn; } }));
 vi.mock('../src/context/PluginManagerContext', () => ({ usePluginManager: () => ({ pluginLocks: h.locks }) }));
-vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => ({ moduleStates: h.modes }) }));
+vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => { h.deskRenders += 1; return { moduleStates: h.modes }; } }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => T }));
 vi.mock('../src/core/session/sessionPeople', () => ({ personColor: () => '#fff', personLabel: () => '', useSessionPeople: () => [] }));
 vi.mock('../src/core/session/pluginTransport', () => ({ readPluginTransport: () => ({ playing: true, at: 0 }), HANDOFF_ONLY: new Set(['drop', 'voice', 'song']) }));
 vi.mock('../src/core/session/autoloadSong', () => ({ loadAutoloadSong: () => h.autoload, saveAutoloadSong: () => {}, clearAutoloadSong: () => {} }));
-vi.mock('../src/core/audio/mainLevel', () => ({ useMainLevel: () => ({ level: 0, peak: 0 }), readMainLevel: () => ({ level: 0, peak: 0 }) }));
+vi.mock('../src/core/audio/mainLevel', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const read = () => h.level, watch = (l: () => void) => { h.levelWatch.add(l); return () => { h.levelWatch.delete(l); }; };
+  return { useMainLevel: () => useSyncExternalStore(watch, read), readMainLevel: read };
+});
 
 const { MixerDesk } = await import('../src/components/mixer/MixerDesk');
 const { loadTitleOnDesk } = await import('../src/core/mixer/deskLoad');
@@ -52,10 +56,24 @@ const title = (n: number) => (screen.getByLabelText(`Titel Kanal ${n}`) as HTMLS
 const rerender = (ui: ReturnType<typeof render>) => act(async () => { ui.rerender(<MixerDesk {...({ tick: Math.random() } as object)} />); });
 const live = (change: (d: Desk) => void) => act(() => { const d = JSON.parse(JSON.stringify(desk())) as Desk; change(d); h.live?.(d); });
 
-beforeEach(() => { vi.useFakeTimers(); h.modes = {}; h.locks = {}; h.stored = null; h.autoload = null; h.pfl.clear(); h.rtc.isMainOutOwner = true; h.engineHolder = null; h.handoff = { entries: [], desk: null }; h.answer = { ok: true }; vi.clearAllMocks(); });
+beforeEach(() => { vi.useFakeTimers(); h.modes = {}; h.locks = {}; h.stored = null; h.autoload = null; h.pfl.clear(); h.rtc.isMainOutOwner = true; h.engineHolder = null; h.level = { level: 0, peak: 0 }; h.handoff = { entries: [], desk: null }; h.answer = { ok: true }; vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('MixerDesk: Titel folgen der Belegung', () => {
+  it('ein neues Pegelbild zeichnet nur die Pegel, nicht das ganze Pult', () => {
+    const { container } = render(<MixerDesk />);
+    act(() => { loadTitleOnDesk({ track: T[0], channel: 0 }); });
+    const lit = () => [...container.querySelectorAll('.am-bankm')].map((b) => b.querySelectorAll('.am-on').length);
+    const strip = () => (container.querySelector('.am-chans .am-vm i') as HTMLElement).style.height;
+    expect([lit(), strip()]).toEqual([[0, 0], '0%']);
+    const before = h.deskRenders;
+    act(() => { h.level = { level: 1, peak: 1 }; h.levelWatch.forEach((l) => l()); });
+    expect(lit()[0]).toBeGreaterThan(0);
+    expect(lit()[1]).toBe(0); // Bank II ist leer
+    expect(parseFloat(strip())).toBeGreaterThan(0);
+    expect(h.deskRenders).toBe(before);
+  });
+
   it('Undo legt den Titel wieder bereit, ein leerer Kanal ist wirklich leer', async () => {
     render(<MixerDesk />);
     act(() => { loadTitleOnDesk({ track: T[0], channel: 0 }); });

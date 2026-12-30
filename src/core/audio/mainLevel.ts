@@ -58,8 +58,13 @@ function subscribe(l: () => void): () => void {
 
 const get = () => current;
 
-export function useMainLevel(): MainLevel {
-  return useSyncExternalStore(subscribe, get, get);
+const idle = () => () => {};
+const silent = () => SILENT;
+
+/** `on = false`: Stille ohne Abo; eine Anzeige, die nichts zeigt, zeichnet auch nicht je Bild neu. */
+export function useMainLevel(on = true): MainLevel {
+  const read = on ? get : silent;
+  return useSyncExternalStore(on ? subscribe : idle, read, read);
 }
 
 /** Für Canvas-Zeichner außerhalb von React (liest nur, startet nichts). */

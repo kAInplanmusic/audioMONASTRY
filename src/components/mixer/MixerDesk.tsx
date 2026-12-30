@@ -208,10 +208,42 @@ const goTo = (id: string) => document.getElementById(`rack-${id}`)?.scrollIntoVi
 
 const notice = (text: string) => window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: text }));
 
-function ChannelStrip({ i, c, level, title, loading, catalog, onDropData, onTitle, onClear, onStop, onPatch, onPlay, disabled }: {
+/*
+ * Pegel zeichnen sich allein neu. Im Pult selbst abonniert, zeichnete jedes Pegelbild alle Kanäle,
+ * beide Decks und die ganze Titelliste neu; das nahm dem Ton auf schwachen Rechnern Rechenzeit.
+ */
+function ChannelMeter({ gain }: { gain: number }) {
+  return <AmMeter level={Math.min(1, useMainLevel().level * gain)} />;
+}
+
+function BankMeter({ gain, ...bank }: { name: string; color: string; gain: number }) {
+  return <BankLamps {...bank} lit={Math.round(Math.min(1, useMainLevel().level * gain) * 10)} />;
+}
+
+const BankLamps = React.memo(function BankLamps({ name, color, lit }: { name: string; color: string; lit: number }) {
+  return (
+    <div className="am-bankm" style={{ ['--bk' as string]: color }}>
+      <div className="am-hm">{Array.from({ length: 10 }, (_, k) => <i key={k} className={k < lit ? 'am-on' : ''} />)}</div>
+      <b>{name}</b>
+    </div>
+  );
+});
+
+/** Getrennte L/R-Meter am Master (echte Werte aus dem Mess-SAB des V2-Sinks). */
+function MasterMeters() {
+  const main = useMainLevel(), mv = audioEngine.readMeterValues();
+  return (
+    <>
+      <AmMeter level={mv ? mv.peakL : main.level} peak={mv ? mv.peakHoldL : main.peak} />
+      <AmMeter level={mv ? mv.peakR : main.level} peak={mv ? mv.peakHoldR : main.peak} />
+    </>
+  );
+}
+
+function ChannelStrip({ i, c, gain, title, loading, catalog, onDropData, onTitle, onClear, onStop, onPatch, onPlay, disabled }: {
   loading: boolean; onDropData: (e: React.DragEvent) => void;
   title: MusicTrack | null; catalog: MusicTrack[]; onTitle: (t: MusicTrack) => void; onClear: () => void; onStop: () => void;
-  i: number; c: DeskChannel; level: number;
+  i: number; c: DeskChannel; gain: number;
   onPatch: (p: Partial<DeskChannel>) => void; onPlay: () => void; disabled: boolean;
 }) {
   const n = i + 1;
@@ -238,7 +270,7 @@ function ChannelStrip({ i, c, level, title, loading, catalog, onDropData, onTitl
       </div>
       <button type="button" className={`am-cuebtn ${c.cue ? 'am-on' : ''}`} aria-pressed={c.cue} aria-label={`CUE Kanal ${n}${c.cue ? ' aktiv' : ''}`} title="Vorhören (Kopfhörer)" disabled={disabled || free} onClick={() => onPatch({ cue: !c.cue })}>CUE</button>
       <div className="am-fz">
-        <AmMeter level={level} />
+        <ChannelMeter gain={gain} />
         <AmFader value={c.fader} def={0.75} label={`Kanalfader ${n}`} onChange={(v) => onPatch({ fader: v })} disabled={disabled} />
       </div>
       <div className="am-xf" role="group" aria-label={`Crossfader-Zuweisung Kanal ${n}`}>
@@ -272,7 +304,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
   // TODO 2.6 I4-Rest: Tempo an der Transportposition (Tempo-Map); ohne Map = `bpm`.
   const [mapBpm, setMapBpm] = useState<number | null>(() => { const t = mapTempoNow(); return t?.mapped ? t.bpm : null; });
   const curBpm = mapBpm ?? bpm;
-  const main = useMainLevel();
   const tapTimes = useRef<number[]>([]);
 
   // Autoload Kanal 1 und Titel je Kanal (Titel brauchen Audiodaten – nicht im Stand).
@@ -420,12 +451,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const disabled = !isHolder;
   const idx = s.bank === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
   // Kanalpegel: Main-Pegel × Kanal-Anteil (bis die v2-Kette eigene Kanalpegel liefert).
-  const levels = s.channels.map((c, i) => (c.input ? Math.min(1, main.level * deskChannelGain(s, i)) : 0));
-  // Getrennte L/R-Meter am Master (echte Werte aus dem Mess-SAB des V2-Sinks).
-  const mv = audioEngine.readMeterValues();
-  const mvLevels = mv
-    ? { l: mv.peakL, r: mv.peakR, peakL: mv.peakHoldL, peakR: mv.peakHoldR }
-    : { l: main.level, r: main.level, peakL: main.peak, peakR: main.peak };
+  const gains = s.channels.map((c, i) => (c.input ? deskChannelGain(s, i) : 0));
 
   /* ---- Aktionen ---- */
   const setBpm = (v: number) => {
@@ -605,8 +631,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
     channels: prev.channels.map((c, i) => (i === prev.left.ch ? { ...c, xf: 'A' as Xf } : i === prev.right.ch ? { ...c, xf: 'B' as Xf } : c)),
   }), 'all');
 
-  const bankLevel = (bank: number[]) => Math.max(0, ...bank.map((i) => levels[i]));
-
   // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
   // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
   const deckShared = { masterDeck: s.deckMaster, setMasterDeck, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
@@ -740,8 +764,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
             <span className="am-lbl">Master</span>
             <div className="am-mf">
               <AmFader big value={s.master} def={0.8} label="Main-Out LEVEL" onChange={applyMaster} disabled={disabled} />
-              <AmMeter level={mvLevels.l} peak={mvLevels.peakL} />
-              <AmMeter level={mvLevels.r} peak={mvLevels.peakR} />
+              <MasterMeters />
             </div>
             <span className="am-hint am-mono">{Math.round(s.master * 100)} %</span>
             <div className="am-ab">
@@ -757,7 +780,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
                 key={i}
                 i={i}
                 c={s.channels[i]}
-                level={levels[i]}
+                gain={gains[i]}
                 title={titles[i]}
                 loading={loading[i]}
                 onDropData={(e) => dropData(i, e)}
@@ -802,15 +825,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
             <span className="am-ab">A</span>
             <AmHFader value={s.xfd} def={0.5} label="Crossfader A–B" disabled={disabled} onChange={(v) => update((p) => ({ ...p, xfd: v }), 'all')} />
             <span className="am-ab">B</span>
-            {([['I', [0, 1, 2, 3], 'var(--cue)'], ['II', [4, 5, 6, 7], 'var(--warn)']] as const).map(([n, bank, col]) => {
-              const lit = Math.round(bankLevel([...bank]) * 10);
-              return (
-                <div key={n} className="am-bankm" style={{ ['--bk' as string]: col }}>
-                  <div className="am-hm">{Array.from({ length: 10 }, (_, k) => <i key={k} className={k < lit ? 'am-on' : ''} />)}</div>
-                  <b>{n}</b>
-                </div>
-              );
-            })}
+            <BankMeter name="I" color="var(--cue)" gain={Math.max(...gains.slice(0, 4))} />
+            <BankMeter name="II" color="var(--warn)" gain={Math.max(...gains.slice(4))} />
             <AmSeg value={s.curve} label="Crossfader-Kurve" disabled={disabled} options={[['smooth', 'Weich'], ['cut', 'Hart']] as const}
               onChange={(v) => update((p) => ({ ...p, curve: v }), 'all')} />
           </div>
