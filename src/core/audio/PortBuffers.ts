@@ -17,6 +17,15 @@
  * Bypass-Pfade kopieren in den eigenen Port-Puffer.
  */
 
+/**
+ * Kein Sample ungleich 0 (NaN zählt als Signal); bricht beim ersten Ton ab. Die meisten Leitungen
+ * sind meist still: sie werden damit weder summiert noch im Raum verteilt.
+ */
+export function isSilent(buffer: Float32Array | undefined, frames: number): boolean {
+  if (buffer) for (let i = 0; i < frames; i++) if (buffer[i] !== 0) return false;
+  return true;
+}
+
 let allocatedChannels = 0;
 
 /**

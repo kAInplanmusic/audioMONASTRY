@@ -138,6 +138,12 @@ export class AudioParameter implements IAudioParameter {
   private smoothCoef = 0;
   private smoothRate = 0;
 
+  /** Fester Wert, wenn sich `nextSmoothed` nicht mehr bewegt, sonst NaN (Ergebnis bitgleich, spart die Rechnung je Sample). */
+  settled(sampleRate: number): number {
+    const c = this.smoothCurrent;
+    return this.smoothRate === sampleRate && c + (this.value - c) * this.smoothCoef === c ? c : NaN;
+  }
+
   /**
    * Liefert den nächsten geglätteten Wert (One-Pole, Zeitkonstante 10 ms) und
    * schreibt ihn nach `value`. Der Koeffizient wird je Sample-Rate einmal

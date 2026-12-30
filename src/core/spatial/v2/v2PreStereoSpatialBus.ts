@@ -1,3 +1,4 @@
+import {isSilent} from '../../audio/PortBuffers';
 import {V2_CHANNELS,type V2Channel} from '../../audio/V2StudioGraph';
 import type {ClubPlan} from './clubPlanner';
 import {assignSpatialOutputChannels} from './channelMapping';
@@ -50,6 +51,9 @@ export class V2PreStereoSpatialBus {
   private readonly prevGains:Float32Array[];
   private readonly targetGains:Float32Array;
   private readonly primed:boolean[];
+  /** Position, zu der `prevGains` gehört (NaN = neu rechnen). */
+  private readonly settledX:Float64Array;
+  private readonly settledY:Float64Array;
   private readonly demos:(DemoSlot|null)[];
   private readonly demoX=new Float32Array(MAX_FRAMES);
   private readonly demoY=new Float32Array(MAX_FRAMES);
@@ -62,6 +66,8 @@ export class V2PreStereoSpatialBus {
     this.prevGains=V2_CHANNELS.map(()=>new Float32Array(MAX_CH));
     this.targetGains=new Float32Array(MAX_CH);
     this.primed=V2_CHANNELS.map(()=>false);
+    this.settledX=new Float64Array(V2_CHANNELS.length).fill(NaN);
+    this.settledY=new Float64Array(V2_CHANNELS.length).fill(NaN);
     this.demos=V2_CHANNELS.map(()=>null);
   }
   /**
@@ -78,6 +84,7 @@ export class V2PreStereoSpatialBus {
     // prevGains innerhalb eines Blocks; laufende Demo-Bahnen blenden ebenso
     // vom letzten Gewichtsvektor über (Gesetz-/Positionswechsel klickfrei).
     this.panner=new PlanPanner(mapped);
+    this.settledX.fill(NaN);
     for(const d of this.demos)if(d)d.fadeIn=true;
   }
   /** Aktives Panning-Gesetz (Diagnose/Tests). */
@@ -162,9 +169,14 @@ export class V2PreStereoSpatialBus {
       const pos=this.positions.get(track)??this.plan.listenerM;
       let x=pos.x,y=pos.y;
       if(demo&&this.demoBlockEnd(demo,frames)){x=this.demoX[0];y=this.demoY[0];}
+      // Stille Leitung: nichts zu verteilen, nur die Gewichte müssen zur Position passen.
+      const silent=isSilent(main,frames)&&isSilent(cue,frames);
+      if(silent&&this.settledX[t]===x&&this.settledY[t]===y)continue;
       tgt.fill(0);
       this.addGains(x,y,tgt);
       if(!this.primed[t]){prev.set(tgt);this.primed[t]=true;}
+      this.settledX[t]=x;this.settledY[t]=y;
+      if(silent){prev.set(tgt);continue;}
       for(let c=0;c<this.channelCount;c++){
         const g0=prev[c],g1=tgt[c];
         if(g0===0&&g1===0)continue;
@@ -257,6 +269,7 @@ export class V2PreStereoSpatialBus {
     prev[sats[p.first].outputChannel as number]+=p.gainFirst;
     prev[sats[p.second].outputChannel as number]+=p.gainSecond;
     this.primed[t]=true;
+    this.settledX[t]=NaN;
     return true;
   }
 }

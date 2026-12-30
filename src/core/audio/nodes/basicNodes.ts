@@ -4,7 +4,7 @@
  * Gain/Pan/EQ-Kette als reine IAudioNode-Implementierungen ohne WebAudio.
  */
 import { AudioParameter, AudioPort } from '../AudioGraph';
-import { ensureBufferSet, SilenceBuffer } from '../PortBuffers';
+import { ensureBufferSet, isSilent, SilenceBuffer } from '../PortBuffers';
 import { Stereo21Crossover } from '../../output/crossover';
 import type { IAudioNode, IProcessingContext } from '../types';
 import { panGainLeft, panGainRight } from '../../mixer/panLaw';
@@ -140,6 +140,15 @@ export class GainNode extends BaseNode {
     const out = this.ensureOutput(input.length, len);
     // RT-AUDIT-P2-016: Gain pro Sample geglättet (One-Pole, 10 ms) – ein
     // Parameterwechsel springt nicht mehr blockweise (Zipper-Geräusch).
+    const fixed = this.gain.settled(ctx.sampleRate);
+    if (Number.isFinite(fixed)) {
+      for (let ch = 0; ch < input.length; ch++) {
+        const src = input[ch], dst = out[ch];
+        for (let i = 0; i < len; i++) dst[i] = src[i] * fixed;
+      }
+      this.outputs[0].buffer = out;
+      return;
+    }
     for (let i = 0; i < len; i++) {
       const g = this.gain.nextSmoothed(ctx.sampleRate);
       for (let ch = 0; ch < input.length; ch++) out[ch][i] = input[ch][i] * g;
@@ -251,7 +260,7 @@ export class MasterSumNode extends BaseNode {
       if (!src) continue;
       const left = src[0];
       const right = src[1] ?? src[0];
-      if (!left) continue;
+      if (!left || (isSilent(left, len) && isSilent(right, len))) continue;
       for (let i = 0; i < len; i++) {
         out[0][i] += left[i] * g;
         out[1][i] += (right[i] ?? left[i]) * g;
@@ -301,7 +310,7 @@ export class StereoSumNode extends BaseNode {
       if (!src || src.length === 0) continue;
       for (let ch = 0; ch < this.outputChannels; ch++) {
         const srcCh = src[Math.min(ch, src.length - 1)] ?? src[0];
-        if (!srcCh) continue;
+        if (!srcCh || isSilent(srcCh, len)) continue;
         for (let i = 0; i < len; i++) out[ch][i] += srcCh[i] * g;
       }
     }
