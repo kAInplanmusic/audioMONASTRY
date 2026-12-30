@@ -60,6 +60,7 @@ vi.mock('../src/hooks/useMidiClockOut', () => ({
     clockOut: { stop: vi.fn(), start: vi.fn(), setBpm: vi.fn(), isRunning: () => false, emitStep: vi.fn() },
   }),
 }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/components/MoaAssistant', () => ({ MoaAssistant: () => null }));
 vi.mock('../src/components/SampleModuleWrapper', () => ({ SampleModuleWrapper: () => null }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'user-me' } }));

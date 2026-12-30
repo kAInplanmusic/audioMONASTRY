@@ -15,6 +15,8 @@ import { useMidiClockOut } from '../hooks/useMidiClockOut';
 import { drumNoteFor } from '../core/hardware/midiClockOut';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
+import { DrumBigView, type DrumPatternPreset } from './DrumBigView';
+import { useBigView } from '../hooks/useBigView';
 import {
   CAPTURE_DRUM_MERGE_EVENT,
   mergeCaptureDrumHits,
@@ -299,7 +301,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     setStepSamples((prev) => ({ ...prev, [key]: {} }));
   };
 
-  const applyPatternPreset = (preset: 'FOUR' | 'OFF' | 'FILL' | 'RANDOM') => {
+  const applyPatternPreset = (preset: DrumPatternPreset) => {
     const arr = emptyPattern();
     const total = stepCount;
     if (preset === 'FOUR') { for (let i = 0; i < total; i += 4) arr[i] = true; }
@@ -310,6 +312,18 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     setPatterns((prev) => ({ ...prev, [key]: arr }));
   };
 
+  const pressStep = (i: number) => {
+    // Touch-Fallback: armiertes Sample hat Vorrang vor Step-Toggle.
+    if (pendingSample) {
+      handleSampleDrop(pendingSample, i);
+      setPendingSample(null);
+    } else {
+      toggleStep(i);
+    }
+  };
+  const changeSwing = (v: number) => { const n = Math.round(v * 100) / 100; setSwing(n); audioEngine.setSwing(n); };
+  const bigOpen = useBigView().current === 'drumsampler';
+
   const activeSteps = useMemo(() => selectedPattern.filter(Boolean).length, [selectedPattern]);
 
   const stepNow = Math.max(0, currentStep) % stepCount;
@@ -318,6 +332,14 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   return (
     <div className={`am-rackrow am-c-ui ${lockedByOther ? 'am-c-locked' : ''}`}>
 
+
+      {bigOpen && selectedSound && (
+        <DrumBigView kit={activeDrumKit} onKit={handleKitChange} selectedId={selectedSound.id} hitId={flashId} onPad={handlePad}
+          pattern={selectedPattern} samples={selectedSamples} stepCount={stepCount} onStepCount={setStepCount} stepNow={isPlaying ? stepNow : -1} onStep={pressStep}
+          onPreset={applyPatternPreset} onClear={clearSelected} bank={bank} onBank={setBank} chain={chain} onChain={() => setChain(!chain)}
+          flam={flam} onFlam={() => setFlam(!flam)} roll={roll} onRoll={() => setRoll(!roll)} swing={swing} onSwing={changeSwing}
+          bpm={bpm} isPlaying={isPlaying} disabled={lockedByOther} typeColors={TYPE_COLORS} stepColors={TR808_STEP_COLORS} />
+      )}
 
       {/* Kit-/Modell-Auswahl (TR-808, TR-909, …) + Sample-Suche + MIDI-Out */}
       <AmCard title="Kit" style={{ width: 236 }} right={<span className="am-vb">{activeDrumKit.origin} · {activeDrumKit.year}</span>}>
@@ -388,7 +410,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
         </div>
         <div className="am-c-row" style={{ flexWrap: 'nowrap' }}>
           <AmKnob size="s" value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing (systemweit)"
-            onChange={(v) => { const n = Math.round(v * 100) / 100; setSwing(n); audioEngine.setSwing(n); }} />
+            onChange={changeSwing} />
           <AmToggle on={flam} kind="m" disabled={lockedByOther} onClick={() => setFlam(!flam)} title="Flam: zweiter Schlag nach 30 ms">FLAM</AmToggle>
           <AmToggle on={roll} kind="m" disabled={lockedByOther} onClick={() => setRoll(!roll)} title="Roll: zwei Nachschläge">ROLL</AmToggle>
         </div>
@@ -420,15 +442,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
                 className="am-c-dstep"
               >
                 <button type="button"
-                  onClick={() => {
-                    // Touch-Fallback: armiertes Sample hat Vorrang vor Step-Toggle.
-                    if (pendingSample) {
-                      handleSampleDrop(pendingSample, i);
-                      setPendingSample(null);
-                    } else {
-                      toggleStep(i);
-                    }
-                  }}
+                  onClick={() => pressStep(i)}
                   disabled={lockedByOther}
                   className={`am-stp ${isOn ? 'am-v2' : ''} ${isCurrent ? 'am-ph' : ''}`}
                   style={{ ['--c' as string]: TR808_STEP_COLORS[Math.floor((i % 16) / 4)] }}

@@ -149,6 +149,13 @@ U1 bis U9 hat der Betreiber am 2026-12-21 entschieden, sie sind umgesetzt (Regel
 
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
 
+### 9b. Großansicht auf Handy und Tablet (Betreiber 2026-12-30)
+
+**Hinweis: Vor jedem Umbau [`docs/design/GROSSANSICHT_VORLAGE.md`](docs/design/GROSSANSICHT_VORLAGE.md) lesen** (Aufbau, Maße, Verhalten, Schritte, Prüfliste). Muster: `src/components/DrumBigView.tsx`.
+
+- [ ] **[A] recordMONK** nach der Vorlage.
+- [ ] **[A] Übrige live gespielte Plugins** nach der Vorlage, je Plugin ein Pull Request: dropMONK, instruMONK, syntisamplerMONK, effectMONK, spatialMONK, stemMONK (Vorschlag je Plugin in Abschnitt 6 der Vorlage). Selten live bediente bleiben ohne.
+
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
 - Idee B · Mix-Doktor: Pegel-, Clip-, Phasen- und Bass-Konflikt-Check pro Kanal mit Ein-Klick-Gain-Staging
@@ -161,7 +168,7 @@ U1 bis U9 hat der Betreiber am 2026-12-21 entschieden, sie sind umgesetzt (Regel
 - Optionaler Smartphone-IMU-Bridge für Kopfverfolgung im Binaural-Monitor
 
 ### 10.1 Ausbau DJ/DAW (Abgleich 2026-11-16)
-- DJ: Pre-Listen-Sandbox im Cue · Automix an SongFormer-Grenzen · Beatgrid-Editor mit „fluidem“ Grid · Stem-EQ und Stem-Swap · Hybrid-Stems (offline auf studio rechnen, in R2 cachen, live nur mischen) · Telefon als Fernbedienung für das eigene Plugin
+- DJ: Pre-Listen-Sandbox im Cue · Automix an SongFormer-Grenzen · Beatgrid-Editor mit „fluidem“ Grid · Stem-EQ und Stem-Swap · Hybrid-Stems (offline auf studio rechnen, in R2 cachen, live nur mischen)
 - DAW: Step-Sequencer mit Wahrscheinlichkeit/Ratchet/Länge je Reihe · Pattern-Referenzen statt Kopien · Akkordspur mit „Snap to Key“ · allgemeines Sidechain/Ducking (heute nur dropMONK) · Freeze/Prerender unbedienter Kanäle · Lazy-Load der Plugins nach Manifest · Clip-Zugriff als Plugin-Vertrag (ganzer Clip + Timing + Tempo) · DAWproject immer mit gebouncten Einzelspuren
 - Zu überlegen (berührt Grundsätze oder groß): mehrere Spuren innerhalb eines Kanals (Kanal bleibt Lock-Einheit) · paralleles Routing in dsp/effectMONK · universelle Modulation (`modMatrix.ts`; Rechte bei Locks klären) · Fremd-Plugins (WAM/WebCLAP) nur mit Sandbox und Auto-Bypass · CDJ-/OneLibrary-Export (Format nicht offen) · Ableton Link nur über native Brücke · Beat/BPM/Abschnitt nach außen statt Lichtsteuerung · Lyrics auf dem Beamer (Lizenzen) · agentischer Assistent mit fester Befehlsliste, Rechten und Undo · GPU-Kosten der Session in perforMONK
 
