@@ -219,24 +219,6 @@ describe('Klänge erreichen den V2-Sink', () => {
     }
   });
 
-  it('Pad-Klang: Bus des Plugins, Anschlagstärke und beide Kanäle kommen an', async () => {
-    const stereo = [Float32Array.of(1, 0, 0.5), Float32Array.of(0, 1, 0.5)];
-    const buffer = vi.spyOn(engine, 'getMusicBuffer').mockResolvedValue({ get: () => ({ numberOfChannels: 2, sampleRate: 44100, getChannelData: (c: number) => stereo[c] }) });
-    audioEngine.setMainHolderActive(false);
-    const play = () => audioEngine.playPadSample('channel4', 'blob:pad', 0.4);
-    expect(await played(play)).toEqual([]);
-    audioEngine.setBackendMainSourceAuthority('channel4', true);
-    try {
-      const [shot] = await played(play);
-      expect(shot).toMatchObject({ bus: 'channel4', velocity: 0.4 });
-      expect([...shot.samples]).toEqual([0.5, 0.5, 0.5]);
-      expect([...stereo[0]]).toEqual([1, 0, 0.5]);
-    } finally {
-      audioEngine.setBackendMainSourceAuthority('channel4', false);
-      buffer.mockRestore();
-    }
-  });
-
   it('Synth-Note geht an den Klangerzeuger des syntisamplerMONK, nie an instruMONK', async () => {
     const sink = (audioEngine as unknown as { v2LiveSink: Record<'postSynti' | 'connect', (...a: unknown[]) => unknown> & { isConnected: boolean } }).v2LiveSink;
     const posted: { kind: string; note?: number; velocity?: number; gate?: number }[] = [];

@@ -157,6 +157,8 @@ function projectClockMeter(): SharedClockMeter | undefined {
   return clockMeterReader?.() ?? undefined;
 }
 import { SyntiHost } from '../audio/syntiHost';
+import { DrumHost } from '../audio/drumHost';
+import { drumKitSampleId } from '../core/sampler/drumSequence';
 import { mainClickAlign, type ClickAlignment } from '../core/audio/live/followClickAlign';
 import { DeckPlayer, createDeckPlayers, type DeckVoice } from '../core/mixer/deckPlayer';
 import { registerAnalysisBusyProbe } from './analysisThrottle';
@@ -167,6 +169,16 @@ export { pluginAudioChannels };
  * P0-2: Kanal-Zuordnung der Audio-einspeisenden Plugins (PluginAudioRouter-Kern).
  * Implementierung jetzt in `src/core/audio/pluginChannelMap.ts` (Tone-frei).
  */
+
+/** Mono-Fassung eines Klangs für einen Quell-Bus. */
+function monoOf(buffer: AudioBuffer): Float32Array {
+  const mono = new Float32Array(buffer.getChannelData(0));
+  if (buffer.numberOfChannels > 1) {
+    const right = buffer.getChannelData(1);
+    for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] + right[i]) * 0.5;
+  }
+  return mono;
+}
 
 /** Pegel der Vorhör-Töne: Rechteck/Sägezahn reichen bis Vollaussteuerung. */
 const SYNTH_PREVIEW_GAIN = 0.5;
@@ -182,6 +194,7 @@ class AudioEngine {
   public setBackendMainSourceAuthority(channel: TrackType, active: boolean): void {
     if (active) this.backendMainSourceChannels.add(channel); else this.backendMainSourceChannels.delete(channel);
     if (channel === SOURCE_CHANNEL.syntisampler) this.synti.refresh();
+    if (channel === SOURCE_CHANNEL.drumsampler) this.drums.refresh();
   }
   /** Engine-seitiges Coalescing für hochfrequente Worklet-Automation. */
   private automationCoalescer = new AutomationCoalescer((key, payload) => this.worklets.flushAutomation(key, payload), 16);
@@ -866,7 +879,8 @@ class AudioEngine {
   constructor() {
     // G6: Hintergrundanalyse pausiert, solange der Transport läuft.
     registerAnalysisBusyProbe(() => this.isPlaying);
-    this.v2LiveSink.onSyntiReset = () => { this.synti.resend(); this.sfz.resend(); };
+    this.v2LiveSink.onSyntiReset = () => { this.synti.resend(); this.sfz.resend(); this.drums.resend(); };
+    this.v2LiveSink.onDrumStep = (abs) => this.drums.emitStep(abs);
     this.v2LiveSink.onSyntiStep = (abs) => this.synti.emitStep(abs);
     // Nur der echte Main-Bus wird als Audio-Node vorgehalten. USER_1..4/MON1..4
     // waren tote Tone.Volume-Knoten ohne Ausgang – die Cue-Matrix lebt als
@@ -1054,9 +1068,6 @@ class AudioEngine {
       console.warn('masterClock konnte nicht angebunden werden:', e);
     }
 
-    // Sicherstellen, dass beim ersten Start ein hörbarer Drum-Loop aktiv ist.
-    this.ensureDemoPattern();
-
     // P0-1/P0-4: Start-Silence – beim Studio-Eintritt ist kein Plugin aktiv,
     // deshalb startet der Master stumm. `activatePlugin()` hebt das Gate auf.
     try {
@@ -1069,19 +1080,6 @@ class AudioEngine {
   /** P2-2: Diagnose-Snapshot der singulären Master-Clock (für perfMONK/Audit). */
   public getClockDiagnostics() {
     return masterClock.getDiagnostics();
-  }
-
-  /**
-   * Stellt sicher, dass ein hörbares Standard-Drum-Pattern vorliegt.
-   * Sampler-Kanäle (channel4/5/6/8) spielen nur, wenn ein Sample zugewiesen
-   * ist; die synthetischen Stimmen (kick/hat/clap/bass) laufen immer.
-   */
-  public ensureDemoPattern(): void {
-    // Nur befüllen, wenn noch nichts programmiert wurde (Logik in SequencerState).
-    const filled = this.sequencer.ensureDemoPattern();
-    if (!filled) return;
-    this.publishSessionPatterns();
-    this.emitStep(this.currentStep);
   }
 
   /** Schaltet den Sequencer zwischen 16 und 32 Steps um (Patterns werden gepolstert). */
@@ -1803,12 +1801,22 @@ class AudioEngine {
     // festhalten. Flam/Roll-Nachschläge übergeben `null` (kein eigener Step).
     if (capture) this.recordDrumCapture(kitId, soundId, velocity, capture);
     await this.ensureInitialized();
+    const drum = await this.drumKitBuffer(kitId, soundId);
+    if (!drum || !this.ctx) return;
+
+    // Der frühere Weg hing an einem Tone-Kanalknoten ohne Verbindung zum Ausgang – das Kit
+    // war stumm. Jetzt spielt es mehrstimmig im V2-Sink auf dem Bus des drumsamplerMONK.
+    await this.playSourceOneShot(SOURCE_CHANNEL.drumsampler, drumKitSampleId(kitId, soundId), () => new Float32Array(drum.getChannelData(0)), drum.sampleRate, velocity);
+  }
+
+  /** Gerenderter Kit-Klang; ein laufender Render wird geteilt. */
+  private async drumKitBuffer(kitId: string, soundId: string): Promise<AudioBuffer | undefined> {
     const key = `${kitId}:${soundId}`;
 
     let buffer = this.drumBufferCache.get(key);
     if (!buffer) {
       const sound = getDrumSound(kitId, soundId);
-      if (!sound) return;
+      if (!sound) return undefined;
 
       // Laufenden Render teilen (kein Doppel-Render bei schnellem Klicken).
       let pending = this.drumBufferPromises.get(key);
@@ -1824,12 +1832,7 @@ class AudioEngine {
       if (buffer) this.drumBufferCache.set(key, buffer);
     }
 
-    if (!buffer || !this.ctx) return;
-
-    // Der frühere Weg hing an einem Tone-Kanalknoten ohne Verbindung zum Ausgang – das Kit
-    // war stumm. Jetzt spielt es mehrstimmig im V2-Sink auf dem Bus des drumsamplerMONK.
-    const drum = buffer;
-    await this.playSourceOneShot(SOURCE_CHANNEL.drumsampler, `drum:${key}`, () => new Float32Array(drum.getChannelData(0)), drum.sampleRate, velocity);
+    return buffer;
   }
 
   /** Quell-Plugins spielt, wer sie hält (auch ohne Verbindung zum Main), sonst nur der Mixer-Halter. */
@@ -1843,21 +1846,23 @@ class AudioEngine {
     this.v2LiveSink.playOneShot(bus, id, data, sampleRate, Math.max(0, Math.min(1.5, velocity)));
   }
 
-  /** Pad mit eigenem Klang: mehrstimmig und mit Anschlagstärke auf dem Bus des Plugins (mono). */
-  public async playPadSample(bus: TrackType, url: string, velocity = 1): Promise<void> {
-    if (!this.canPlaySource(bus)) return;
-    this.captureLog.record(this.ctx?.currentTime ?? 0, 'trigger', bus, -1, velocity);
-    const buffer = (await this.getMusicBuffer(url)).get?.() as AudioBuffer | undefined;
-    if (!buffer) return;
-    await this.playSourceOneShot(bus, `pad:${url}`, () => {
-      const mono = new Float32Array(buffer.getChannelData(0));
-      if (buffer.numberOfChannels > 1) {
-        const right = buffer.getChannelData(1);
-        for (let i = 0; i < mono.length; i++) mono[i] = (mono[i] + right[i]) * 0.5;
-      }
-      return mono;
-    }, buffer.sampleRate, velocity);
-  }
+  /** Muster des drumsamplerMONK im Audio-Takt. */
+  public readonly drums = new DrumHost({
+    canPlay: () => this.canPlaySource(SOURCE_CHANNEL.drumsampler),
+    connect: () => this.connectV2LiveOutput(),
+    post: (pattern) => { this.v2LiveSink.postDrumPattern(SOURCE_CHANNEL.drumsampler, pattern); },
+    has: (id) => this.v2LiveSink.hasPooledSample(id),
+    load: (id, clip) => { this.v2LiveSink.loadSample(id, clip.data, null, clip.sampleRate); },
+    kitSound: async (kit, soundId) => {
+      await this.ensureInitialized();
+      const buffer = await this.drumKitBuffer(kit, soundId);
+      return buffer ? { data: new Float32Array(buffer.getChannelData(0)), sampleRate: buffer.sampleRate } : null;
+    },
+    sample: async (url) => {
+      const buffer = (await this.getMusicBuffer(url)).get?.() as AudioBuffer | undefined;
+      return buffer ? { data: monoOf(buffer), sampleRate: buffer.sampleRate } : null;
+    },
+  });
 
   /** Rendert einen Drum-Sound (AUDIO-P1-002: Logik in `src/audio/drumRender.ts`). */
   private async renderDrumBuffer(sound: DrumSoundPreset): Promise<AudioBuffer | null> {
@@ -1980,6 +1985,7 @@ class AudioEngine {
     for (const t of tracks) this.ownSources.add(t);
     this.v2LiveSink.setOwnSources(tracks);
     this.synti.refresh();
+    this.drums.refresh();
   }
 
   private hasTitles(): boolean { return DESK_TRACKS.some((t) => this.trackSampleUrl[t]); }
@@ -2385,6 +2391,7 @@ class AudioEngine {
     if (!active && this.monitor.isMainHolderActive()) for (const track of DESK_TRACKS) this.haltTitle(track);
     this.monitor.setMainHolderActive(active);
     this.synti.refresh();
+    this.drums.refresh();
   }
   public isMainHolderActive(): boolean { return this.monitor.isMainHolderActive(); }
 

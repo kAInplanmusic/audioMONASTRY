@@ -467,6 +467,26 @@ describe('Pult-Titel und Einzelklänge (2026-12-22)', () => {
     expect(render(p, 100, 40)).toBeLessThan(1e-3);
   });
 
+  it('drumsamplerMONK: Muster schlägt auf das Sample genau, mit Nachschlag, auch ab Schritt 17', () => {
+    const p = createProcessor();
+    const click = new Float32Array(8).fill(0.8);
+    const steps = Array.from({ length: 32 }, (_, i) => (i === 0 ? [{ id: 'drum:x', gain: 1, delaySec: 0 }, { id: 'drum:x', gain: 0.5, delaySec: 0.03 }] : i === 20 ? [{ id: 'drum:x', gain: 1, delaySec: 0 }, { id: 'fehlt', gain: 1, delaySec: 0 }] : []));
+    p.port.onmessage?.({ data: { type: 'sample-load', id: 'drum:x', left: click, right: null, sourceRate: SR } });
+    p.port.onmessage?.({ data: { type: 'drum-pattern', channel: 'channel3', drums: steps } });
+    p.port.onmessage?.({ data: { type: 'transport', playing: true, bpm: 120, transportEpoch: 1 } });
+    const hits: number[] = [];
+    let silent = SR;
+    for (let b = 0; b < Math.ceil(2.7 * SR / QUANTUM); b++) {
+      const left = runBlock(p, b * QUANTUM)[0];
+      for (let i = 0; i < QUANTUM; i++) {
+        if (Math.abs(left[i]) > 0.02) { if (silent > 200) hits.push(b * QUANTUM + i); silent = 0; } else silent++;
+      }
+    }
+    expect(hits).toHaveLength(3);
+    expect(hits[1] - hits[0]).toBe(0.03 * SR);
+    expect(hits[2] - hits[0]).toBe(20 * 0.125 * SR);
+  });
+
   it('▶ über den Steuer-Ring wartet nicht, wenn eine Port-Nachricht unlesbar ankam', () => {
     const p = createProcessor();
     const ring = ControlRing.create(16);

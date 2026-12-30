@@ -13,7 +13,7 @@
  *
  * Verhalten 1:1 aus `audioEngine` übernommen (`patterns`, `synthNotes`,
  * `mutedStems`, `stepListeners`, `normalizeAllPatterns`, `emitStep`,
- * `ensureDemoPattern`, `loadPatterns`, `setStep`, `setPattern`) – reine
+ * `loadPatterns`, `setStep`, `setPattern`) – reine
  * Struktur-Extraktion, keine Verhaltensänderung.
  */
 import { ALL_TRACKS, BUS_TRACKS, type TrackType } from '../types';
@@ -21,9 +21,6 @@ import { normalizeNotes, normalizeSteps } from '../core/audio/state/sequenceUtil
 
 /** Spuren mit Step-Muster: nur Quellen, Titel am Pult haben keins. */
 const SEQUENCER_TRACKS: readonly TrackType[] = ALL_TRACKS;
-
-/** Spuren, die das Demo-Pattern befüllt (Sampler-Spuren bewusst ausgenommen). */
-const DEMO_TRACKS: TrackType[] = ['channel1', 'channel2', 'channel3', 'channel7', 'channel8'];
 
 function emptyPatterns(): Record<TrackType, boolean[]> {
   const out = {} as Record<TrackType, boolean[]>;
@@ -132,26 +129,6 @@ export class SequencerState {
       this.patterns[t] = normalizeSteps(this.patterns[t] ?? [], stepCount);
     }
     this.synthNotes = normalizeNotes(this.synthNotes, stepCount);
-  }
-
-  /**
-   * Stellt sicher, dass ein hörbares Standard-Drum-Pattern vorliegt. Liefert
-   * `true`, wenn neu befüllt wurde (die Engine emittiert dann den Step).
-   */
-  ensureDemoPattern(): boolean {
-    const hasContent = DEMO_TRACKS.some((t) => this.patterns[t].some(Boolean));
-    if (hasContent) return false;
-
-    // klassischer Industrieller 4-on-the-Floor-Beat (16tel)
-    this.patterns.channel1 = [true,false,false,false,true,false,false,false,true,false,false,false,true,false,false,false];          // kick
-    this.patterns.channel2 = [false,false,true,false,false,false,true,false,false,false,true,false,false,false,true,false];          // hat (offbeat)
-    this.patterns.channel3 = [false,false,false,false,true,false,false,false,false,false,false,false,true,false,false,false];       // clap (backbeat)
-    this.patterns.channel7 = [true,false,true,false,false,true,false,true,true,false,false,true,false,true,false,true];          // bass-Groove
-    this.patterns.channel8 = [true,false,false,false,false,false,true,false,true,false,false,false,false,false,true,false];          // lead (nur falls Sample)
-    this.synthNotes = [0,4,0,7, 3,7,0,5, 0,3,0,7, 4,0,3,7];
-    this.normalizeAll(this.deps.getStepCount());
-    this.emitPatternChange();
-    return true;
   }
 
   /** Setzt einen einzelnen Drum-Step (rastergebunden an den Sequencer-StepCount). */

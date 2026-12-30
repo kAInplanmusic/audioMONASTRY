@@ -24,6 +24,7 @@
  * AudioWorklet (über den v2SinkProcessor) als auch in Node-Tests nutzbar.
  */
 import type { SyntiMessage } from '../../instrument/synti/syntiBank';
+import type { DrumPattern } from '../../sampler/drumSequence';
 import { V2_CHANNELS, type V2Channel } from '../V2StudioGraph';
 import { V2MonitorGraph } from '../V2MonitorGraph';
 import { V2OutputGraph } from '../V2OutputGraph';
@@ -53,12 +54,15 @@ import { ItSynthBank, type InstrumentPitchDef } from '../../instrument/itSynthVo
 export interface V2SinkMessage {
   /** syntisamplerMONK (`synti`): Nachricht an den Klangerzeuger des Plugins. */
   synti?: SyntiMessage;
+  /** drumsamplerMONK (`drum-pattern`): Muster des Halters; `null` = keins. */
+  drums?: DrumPattern | null;
   /** Folger: Position ohne Klick-Angleich – Muster eigener Quellen müssen auf der echten Uhr liegen. */
   sourcePosition?: number;
   type: 'test-tone' | 'gain-db' | 'pan' | 'channel-filter' | 'channel-eq' | 'master-gain' | 'transport' | 'pattern'
     | 'synti'
     /** Drum-Kit: mehrstimmiger Einzelklang aus dem Sample-Pool auf einem Bus. */
     | 'one-shot'
+    | 'drum-pattern'
     /** Quellkanäle, die dieses Gerät liefert (Muster eines Folgers). */
     | 'own-sources'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-patch' | 'sample-trigger' | 'sample-stop' | 'synth-source'
@@ -1256,7 +1260,7 @@ export class V2SinkEngine {
   }
 
   /** Mehrstimmiger Einzelklang (Drum-Kit) auf einem Bus; bei vollem Pool weicht der älteste. Allokationsfrei. */
-  triggerOneShot(channel: V2Channel, data: Float32Array, sourceRate: number, gain: number): void {
+  triggerOneShot(channel: V2Channel, data: Float32Array, sourceRate: number, gain: number, startSample = 0): void {
     const idx = V2_CHANNELS.indexOf(channel);
     if (idx < 0 || this.mutedChannels.has(channel) || !(sourceRate > 0)) return;
     let slot = this.oneShots[0];
@@ -1270,6 +1274,7 @@ export class V2SinkEngine {
     slot.gain = Number.isFinite(gain) ? Math.max(0, Math.min(1.5, gain)) : 1;
     slot.channelIdx = idx;
     slot.position = 0;
+    slot.wait = startSample > 0 ? Math.floor(startSample) : 0;
     slot.serial = ++this.oneShotSerial;
   }
 
@@ -1280,7 +1285,7 @@ export class V2SinkEngine {
   }
 
   private oneShotSerial = 0;
-  private readonly oneShots = Array.from({ length: 24 }, () => ({ data: null as Float32Array | null, sourceRate: 48000, gain: 1, channelIdx: 0, position: 0, serial: 0 }));
+  private readonly oneShots = Array.from({ length: 24 }, () => ({ data: null as Float32Array | null, sourceRate: 48000, gain: 1, channelIdx: 0, position: 0, wait: 0, serial: 0 }));
 
   /** Übergibt einen extern erzeugten Audio-Block (z. B. SFZ) für den nächsten Render. */
   setExternalSource(channel: V2Channel, block: Float32Array[]): void {
@@ -1442,6 +1447,7 @@ export class V2SinkEngine {
       const shot = this.oneShots[v];
       const data = shot.data;
       if (!data) continue;
+      if (shot.wait >= length) { shot.wait -= length; continue; }
       const c = shot.channelIdx;
       const buffer = this.voiceBuffers[c];
       if (!this.voiceOnChannel[c]) {
@@ -1450,7 +1456,9 @@ export class V2SinkEngine {
       }
       const step = shot.sourceRate / ctx.sampleRate;
       let pos = shot.position;
-      for (let i = 0; i < length; i++) {
+      const from = shot.wait;
+      shot.wait = 0;
+      for (let i = from; i < length; i++) {
         const k = Math.floor(pos);
         if (k >= data.length) break;
         const a = data[k], b = k + 1 < data.length ? data[k + 1] : 0;

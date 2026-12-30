@@ -1,4 +1,5 @@
 import type { SyntiMessage } from '../../instrument/synti/syntiBank';
+import type { DrumPattern } from '../../sampler/drumSequence';
 import type {DemoMotionState,DemoRoom} from '../../spatial/v2/demoMotion';
 import { BackendMainSourceRing } from '../backendMainSourceTap';
 import { deskEqDb } from '../../mixer/deskChannel';
@@ -1195,6 +1196,15 @@ export class V2LiveSink {
     return this.post({ type: 'synti', synti }, transfer);
   }
 
+  /** drumsamplerMONK: Muster des Halters; seine Klänge bleiben im Sample-Speicher. */
+  postDrumPattern(channel: V2Channel, drums: DrumPattern | null): boolean {
+    this.drumSampleIds = new Set((drums ?? []).flatMap((hits) => hits.map((h) => h.id)));
+    return this.post({ type: 'drum-pattern', channel, drums });
+  }
+  private drumSampleIds: ReadonlySet<string> = new Set();
+  /** drumsamplerMONK: Schritt des Musters (absolute 16tel-Position). */
+  onDrumStep: ((absStep: number) => void) | null = null;
+
   /** syntisamplerMONK: ein frischer Prozessor braucht den ganzen Stand noch einmal. */
   onSyntiReset: (() => void) | null = null;
   /** syntisamplerMONK: Schritt des Musters (absolute 16tel-Position). */
@@ -1564,6 +1574,10 @@ export class V2LiveSink {
         if (typeof data.absStep === 'number') this.onSyntiStep?.(data.absStep);
         return;
       }
+      if (data.type === 'drum-step') {
+        if (typeof data.absStep === 'number') this.onDrumStep?.(data.absStep);
+        return;
+      }
       // TODO J2: Punch-out-Marke erreicht.
       if (data.type === 'keylock-ready') { this.keyLockEngine = 'rubberband'; return; }
       if (data.type === 'frame-mark') {
@@ -1767,6 +1781,7 @@ export class V2LiveSink {
   }
 
   private isSampleAssigned(id: string): boolean {
+    if (this.drumSampleIds.has(id)) return true;
     for (const used of this.channelSampleIds.values()) if (used === id) return true;
     return false;
   }

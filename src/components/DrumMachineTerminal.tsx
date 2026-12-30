@@ -5,8 +5,7 @@ import { DropTarget } from './DropTarget';
 import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
 import { audioEngine } from '../utils/audioEngine';
-import { SOURCE_CHANNEL } from '../plugins/sourceChannels';
-import { isTrustedMediaUrl } from '../utils/mediaUrlGuard';
+import { buildDrumSequence } from '../core/sampler/drumSequence';
 import { readPluginSettings, writePluginSettings } from '../utils/pluginSettings';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
 import { SampleModuleWrapper } from './SampleModuleWrapper';
@@ -101,7 +100,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   const [patterns, setPatterns] = useState<Record<string, boolean[]>>(loadedDrumState.patterns);
   const [stepSamples, setStepSamples] = useState<Record<string, Record<number, AudioSample>>>(loadedDrumState.stepSamples);
   const [flashId, setFlashId] = useState<string | null>(null);
-  const [currentStep, setCurrentStep] = useState(0);
+  const [currentStep, setCurrentStep] = useState(-1);
   // NEW-MONK-1: 16/32 Steps, Pattern-Bank A/B + Chain, Flam/Roll, Swing.
   // H1-Rest: Teil des Session-Stands (der nächste Halter startet damit).
   const [stepCount, setStepCount] = useState<16 | 32>(loadedDrumState.play.stepCount);
@@ -119,9 +118,8 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
   const { outputs } = useMIDI();
   const midiOut = useMidiClockOut(outputs);
 
-  // Eigener Step-Subscriber (Mehrfach-Listener statt Single-Slot): Das Terminal
-  // aktualisiert seinen Step unabhängig vom App-Shell-Render (UI-Performance).
-  useEffect(() => audioEngine.addStepListener(setCurrentStep), []);
+  // Schritte des eigenen Musters, gemeldet vom Audio-Thread (absolute 16tel).
+  useEffect(() => audioEngine.drums.onStep(setCurrentStep), []);
 
   const activeDrumKit = DRUM_KITS.find((k) => k.id === activeKit) ?? DRUM_KITS[0];
   const selectedSound = activeDrumKit.sounds.find((s) => s.id === selectedSoundId) ?? activeDrumKit.sounds[0];
@@ -221,59 +219,31 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
     setSelectedSoundId(kit?.sounds[0]?.id ?? '');
   }, []);
 
-  const playStepSample = useCallback((sample: AudioSample) => {
-    if (sample.url) {
-      // F4-Fix: Peer-gesteuerte URLs nur nach Allowlist laden.
-      if (!isTrustedMediaUrl(sample.url)) return;
-      // Über die Engine wie die Kit-Klänge – ein eigenes <audio> erreichte Main und Kanalzug nie.
-      void audioEngine.playPadSample(SOURCE_CHANNEL.drumsampler, sample.url, 0.9)
-        .catch((e) => console.warn('[drum] Step-Sample nicht abspielbar:', e));
-      return;
-    }
-    const t = sample.type.toLowerCase();
-    const match = activeDrumKit.sounds.find((s) => t.includes(s.type) || s.type.includes(t));
-    // Capture-Log schreibt der Step-Loop selbst (kein Doppel-Eintrag).
-    if (match) void audioEngine.triggerDrumSound(activeDrumKit.id, match.id, 1, null);
-  }, [activeDrumKit]);
+  // Der Ton läuft im Audio-Takt (`DrumHost`); hier hängen nur Aufnahmeprotokoll, MIDI-Ausgang und Anzeige am Schritt.
+  const sequence = useMemo(() => buildDrumSequence({ kit: activeKit, patterns, stepSamples, bank, chain, stepCount, flam, roll }),
+    [activeKit, patterns, stepSamples, bank, chain, stepCount, flam, roll]);
+  useEffect(() => { audioEngine.drums.set(lockedByOther ? null : sequence); }, [sequence, lockedByOther]);
+  useEffect(() => () => audioEngine.drums.set(null), []);
 
-  // Transport: aktive Steps am Step-Edge triggern (16/32 Steps, A/B-Chain, Flam/Roll).
   useEffect(() => {
     if (!isPlaying) {
-      lastStepRef.current = -1;
+      lastStepRef.current = currentStep; // der alte Schritt zählt beim nächsten Start nicht noch einmal
       midiOut.clockOut.stop();
       return;
     }
-    const step = currentStep % stepCount;
-    if (step === lastStepRef.current) return;
-    lastStepRef.current = step;
-
-    const playBank = chain ? (Math.floor(currentStep / 16) % 2 === 0 ? 'A' : 'B') : bank;
-    const accent = step % 4 === 0 ? 1 : 0.72;
-    const trigger = (soundId: string, velocity: number) => {
-      // IDEA-2026-10-07-A-F1: gespielter Step ins Capture-Log; Flam/Roll-Nachschläge nicht.
-      void audioEngine.triggerDrumSound(activeKit, soundId, velocity, 'drum-step');
-      if (flam) setTimeout(() => void audioEngine.triggerDrumSound(activeKit, soundId, velocity * 0.6, null), 30);
-      if (roll) [40, 80].forEach((ms) => setTimeout(() => void audioEngine.triggerDrumSound(activeKit, soundId, velocity * 0.5, null), ms));
-    };
-    // NEW-MONK-1: Noten dieses Steps für die Hardware sammeln (GM-Percussion).
-    const midiNotes: Array<{ note: number; velocity: number }> = [];
-    activeDrumKit.sounds.forEach((s) => {
-      const key = `${playBank}:${activeKit}:${s.id}`;
-      if (!patterns[key]?.[step]) return;
-      const sample = stepSamples[key]?.[step];
-      if (sample) {
-        audioEngine.recordDrumCapture(activeKit, s.id, accent, 'drum-step');
-        playStepSample(sample);
-      } else trigger(s.id, accent);
-      midiNotes.push({ note: drumNoteFor(s.id, s.type), velocity: accent });
+    if (currentStep < 0 || currentStep === lastStepRef.current) return;
+    lastStepRef.current = currentStep;
+    // NEW-MONK-1: Noten dieses Steps für die Hardware (GM-Percussion).
+    const midiNotes = sequence.steps[currentStep % sequence.steps.length].map((hit) => {
+      audioEngine.recordDrumCapture(activeKit, hit.soundId, hit.accent, 'drum-step');
+      return { note: drumNoteFor(hit.soundId, activeDrumKit.sounds.find((s) => s.id === hit.soundId)?.type ?? 'kick'), velocity: hit.accent };
     });
-
     // Hardware-Sync: Clock (6 Pulse/Step) + Note-Out am selben Step-Raster.
     const now = performance.now();
     midiOut.clockOut.setBpm(bpm);
-    if (!midiOut.clockOut.isRunning()) midiOut.clockOut.start(step, now);
+    if (!midiOut.clockOut.isRunning()) midiOut.clockOut.start(currentStep % 16, now);
     midiOut.clockOut.emitStep({ notes: midiNotes, timestampMs: now, bpm });
-  }, [isPlaying, currentStep, patterns, stepSamples, activeKit, activeDrumKit, playStepSample, stepCount, bank, chain, flam, roll, bpm, midiOut.clockOut]);
+  }, [isPlaying, currentStep, sequence, activeKit, activeDrumKit, bpm, midiOut.clockOut]);
 
   const flash = (id: string) => {
     setFlashId(id);
@@ -342,7 +312,7 @@ export const DrumMachineTerminal: React.FC<DrumMachineProps> = React.memo(({ isP
 
   const activeSteps = useMemo(() => selectedPattern.filter(Boolean).length, [selectedPattern]);
 
-  const stepNow = currentStep % stepCount;
+  const stepNow = Math.max(0, currentStep) % stepCount;
   const tune = selectedSound?.freqStart ?? selectedSound?.freq;
 
   return (

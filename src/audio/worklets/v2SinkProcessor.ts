@@ -71,6 +71,7 @@ import { V2StepQueue, V2_STEP_QUEUE_CAPACITY } from '../../core/audio/live/V2Ste
 import { DRUM_PATTERN_ROLES, V2_CHANNELS, type V2Channel } from '../../core/audio/V2StudioGraph';
 // RT-AUDIT-P1-010: nur die parserfreie Bank – kein SFZ-Text-Parser im Audio-Thread.
 import { SyntiBank } from '../../core/instrument/synti/syntiBank';
+import type { DrumPattern } from '../../core/sampler/drumSequence';
 import { SfzVoiceBankCore, type SfzSourceMap } from '../../core/instrument/sfzVoiceBankCore';
 import { V2RenderFaultGuard } from '../../core/audio/live/V2RenderFaultGuard';
 import { watchdogReasonName, PROCESSOR_WATCHDOG_PLUGINS, type WatchdogReason } from '../../core/audio/live/workletWatchdog';
@@ -136,6 +137,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private syntiBlock: Float32Array[] = [];
   private syntiHasPattern = false;
   private readonly syntiStepMsg = { type: 'synti-step', absStep: 0 };
+  /** drumsamplerMONK: Muster des Halters, Klänge aus `samplePool`. */
+  private drums: DrumPattern | null = null;
+  private drumChannel: V2Channel = 'channel3';
+  private readonly drumStepMsg = { type: 'drum-step', absStep: 0 };
   /** Step des Folgers (nur Anzeige und Muster im UI-Thread, kein eigener Transport). */
   private readonly followStepMsg = { type: 'step', follow: true, step: 0, frame: 0, time: 0, secondsPerStep: 0, triggered: 0, absStep: 0, epoch: 0 };
   /**
@@ -571,6 +576,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (pooled && msg.channel) this.engine.triggerOneShot(msg.channel, pooled.left, pooled.sourceRate, typeof msg.velocity === 'number' ? msg.velocity : 1);
           break;
         }
+        case 'drum-pattern':
+          this.drums = msg.channel && Array.isArray(msg.drums) && msg.drums.length > 0 ? msg.drums : null;
+          if (msg.channel) this.drumChannel = msg.channel;
+          break;
         case 'own-sources':
           this.ownSources = new Set(Array.isArray(msg.ownSources) ? msg.ownSources : []);
           break;
@@ -888,6 +897,18 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     this.port.postMessage(this.syntiStepMsg);
   }
 
+  private drumStep(abs: number, offset: number): void {
+    const drums = this.drums;
+    if (!drums) return;
+    const hits = drums[abs % drums.length];
+    for (let h = 0; h < hits.length; h++) {
+      const hit = hits[h], pooled = this.samplePool.get(hit.id);
+      if (pooled) this.engine.triggerOneShot(this.drumChannel, pooled.left, pooled.sourceRate, hit.gain, offset + hit.delaySec * sampleRate);
+    }
+    this.drumStepMsg.absStep = abs;
+    this.port.postMessage(this.drumStepMsg);
+  }
+
   /** Kanal, auf dem ein Muster-Step erklingt: das eigene Sample, sonst gehören Kick, Bass und Lead zur Drum-Quelle. */
   private patternOutput(channel: V2Channel): V2Channel {
     return !this.engine.hasSample(channel) && DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel;
@@ -1029,6 +1050,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         const planned = this.clockOut[k];
         const at = planned.frame - currentFrame, abs = planned.absStep ?? -1;
         if (this.syntiHasPattern) this.syntiStep(abs >= 0 ? abs : planned.step, at, planned.secondsPerStep);
+        this.drumStep(abs >= 0 ? abs : planned.step, at);
         const triggered = this.patternHits(planned.step);
         const msg = this.followStepMsg;
         msg.step = planned.step; msg.frame = planned.frame; msg.time = planned.frame / sampleRate;
@@ -1062,6 +1084,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       // TODO 2.6 I1: Folger ist kein zweiter Transport – nur Klick/Count-in.
       if (this.follower) continue;
       if (this.syntiHasPattern) this.syntiStep(this.firedAbs[k] >= 0 ? this.firedAbs[k] : step, startSample, this.firedSps[k]);
+      this.drumStep(this.firedAbs[k] >= 0 ? this.firedAbs[k] : step, startSample);
 
       const triggered = this.patternHits(step);
 

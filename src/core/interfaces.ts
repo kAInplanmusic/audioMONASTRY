@@ -121,8 +121,6 @@ export interface IAudioBackend {
   getTrackSampleUrl(track: string): string | null;
   /** Musik-Sample-Kanäle lesen. */
   getMusicSampleChannels(url: string): Promise<{ output: Float32Array[]; sampleRate: number; durationSeconds: number } | null>;
-  /** Demo-Pattern sicherstellen (Bounce). */
-  ensureDemoPattern?(): Promise<void>;
 
   /** Fortschritt des Sequenzers (Step 0..15). */
   onStepUpdate: (cb: (step: number) => void) => void;

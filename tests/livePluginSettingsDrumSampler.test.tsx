@@ -4,7 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
-  write: vi.fn(), setDrumKit: vi.fn(), pad: vi.fn(async () => {}), step: null as ((s: number) => void) | null,
+  write: vi.fn(), setDrumKit: vi.fn(), drums: vi.fn(), capture: vi.fn(), step: null as ((s: number) => void) | null,
   samples: { samples: [], addSample: () => {}, pendingSample: null, setPendingSample: () => {}, takeoverRequest: null, clearTakeoverRequest: () => {} },
   midi: { outputs: [] },
   clock: { ports: [], connected: false, enabled: false, setEnabled: () => {}, outputId: '', setOutputId: () => {},
@@ -29,7 +29,7 @@ vi.mock('../src/components/Scratchpad', () => ({ Scratchpad: () => null, default
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => m.catalog }));
 vi.mock('../src/utils/audioEngine', async (orig) => ({ ...(await orig<Record<string, unknown>>()),
   audioEngine: {
-    setDrumKit: m.setDrumKit, playPadSample: m.pad, recordDrumCapture: () => {}, addStepListener: (f: (s: number) => void) => { m.step = f; return () => {}; }, getSequencerPatterns: () => null, addPatternListener: () => () => {},
+    setDrumKit: m.setDrumKit, recordDrumCapture: m.capture, drums: { set: m.drums, onStep: (f: (s: number) => void) => { m.step = f; return () => {}; } }, getSequencerPatterns: () => null, addPatternListener: () => () => {},
     setSwing: () => {}, triggerDrumSound: async () => {}, loadTrackSample: async () => {}, getTrackSampleUrl: () => null,
     synti: { onStep: () => () => {}, sampleStatus: () => null, subscribe: () => () => {} },
   },
@@ -38,7 +38,6 @@ vi.mock('../src/utils/audioEngine', async (orig) => ({ ...(await orig<Record<str
 import { emitPluginSettings } from '../src/utils/pluginSettingsEvents';
 import { DrumMachineTerminal } from '../src/components/DrumMachineTerminal';
 import { SamplerTerminal } from '../src/components/SamplerTerminal';
-import { SOURCE_CHANNEL } from '../src/plugins/sourceChannels';
 import { DRUM_KITS } from '../src/data/drumKits';
 
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -57,18 +56,20 @@ describe('drumMONK follows session settings live', () => {
     expect(m.write).not.toHaveBeenCalled();
   });
 
-  it('spielt ein Step-Sample auf dem Bus des drumsamplerMONK statt über ein eigenes <audio>', () => {
-    const audio = vi.fn();
-    vi.stubGlobal('Audio', audio);
-    render(<DrumMachineTerminal isPlaying />);
-    const key = `A:tr-808:${DRUM_KITS.find((k) => k.id === 'tr-808')!.sounds[0].id}`;
-    const steps = Array(16).fill(false); steps[2] = true;
+  it('gibt das Muster mit Step-Sample an den Audio-Takt; der Schritt selbst löst nur das Protokoll aus', () => {
+    const { unmount } = render(<DrumMachineTerminal isPlaying />);
+    const sound = DRUM_KITS.find((k) => k.id === 'tr-808')!.sounds[0].id, key = `A:tr-808:${sound}`;
+    const steps = Array(32).fill(false); steps[2] = true; steps[20] = true;
     const sample = { id: 's', name: 'Clap', category: 'highs', type: 'Clap', url: 'blob:clap' };
-    act(() => emitPluginSettings('drumsampler', { kit: 'tr-808', patterns: { [key]: steps }, stepSamples: { [key]: { 2: sample } } }));
-    act(() => m.step?.(2));
-    expect(m.pad.mock.calls).toEqual([[SOURCE_CHANNEL.drumsampler, 'blob:clap', 0.9]]);
-    expect(audio).not.toHaveBeenCalled();
-    vi.unstubAllGlobals();
+    act(() => emitPluginSettings('drumsampler', { kit: 'tr-808', patterns: { [key]: steps }, stepSamples: { [key]: { 2: sample } }, stepCount: 32 }));
+    const seq = m.drums.mock.lastCall![0];
+    expect(seq.steps).toHaveLength(32);
+    expect(seq.steps[2]).toEqual([{ soundId: sound, accent: 0.72, url: 'blob:clap' }]);
+    // Schritt 21 von 32 kam früher nie dran: die Anzeige zählte nur bis 16.
+    act(() => m.step?.(52));
+    expect(m.capture.mock.calls).toEqual([['tr-808', sound, 1, 'drum-step']]);
+    unmount();
+    expect(m.drums).toHaveBeenLastCalledWith(null);
   });
 
   it('ignores an unknown kit and keeps the current engine kit', () => {

@@ -51,7 +51,6 @@ function makeContext(triggerEvent: (track: string, velocity: number) => void): P
       readMeterValues: () => null,
       getTrackSampleUrl: () => null,
       getMusicSampleChannels: async () => null,
-      ensureDemoPattern: async () => undefined,
       noteOnWorklet: () => undefined,
       setSpatialSetup: () => undefined,
       setSpatialMode: () => undefined,

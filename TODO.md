@@ -47,7 +47,6 @@ Gesamtprüfung 2026-12-29 (`tests/pluginMatrix.test.ts`, `tests/pluginLockMatrix
 - [ ] **[A] P2 syntisamplerMONK, Abnahme:** Hörtest an der PA, echter MIDI-Controller (Tasten, Pads ab Note 36), zwei Browser über den Backend-Main. Bekannt: Muster folgen immer Main, der SYNC-Knopf löst sie nicht.
 - [ ] **[B] voiceMONK und songMONK einmal mit echtem KI-Server prüfen** (Übergabe an den DJ und Bibliothekskopie sind nur mit Ersatzantworten getestet).
 - [ ] **[A] P2 Jogwheel auf langsamen Rechnern:** `tests/e2e/decks.spec.ts` „E4“ ist im Testrechner rot (Scratchen mit doppelter Drehzahl bringt 0,8–1,9 s statt über 3 s Vorsprung), schon vor dem Pult-Umbau. Klären, ob nur die Test-Maus ruckelt oder ob Drehung bei wenigen Bildern je Sekunde verloren geht.
-- [ ] **[A] P2 Sampler:** Sequenzer spielt nur das Muster des gewählten Pads; der erste Schlag eines Pads kann beim Dekodieren zu spät kommen.
 
 ### 2.4 EQ (eqMONK 10, masterMONK 15 Bänder seit 2026-12-29; Einträge davor meinen den alten 12-Band-Satz)
 

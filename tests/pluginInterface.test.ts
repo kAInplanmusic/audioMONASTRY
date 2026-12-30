@@ -39,7 +39,6 @@ function makeContext(overrides: Partial<PluginRuntimeContext> = {}): PluginRunti
       readMeterValues: () => null,
       getTrackSampleUrl: () => null,
       getMusicSampleChannels: async () => null,
-      ensureDemoPattern: async () => undefined,
       noteOnWorklet: () => undefined,
       setSpatialSetup: () => undefined,
       setSpatialMode: () => undefined,

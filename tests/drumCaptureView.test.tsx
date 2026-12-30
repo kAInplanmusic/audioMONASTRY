@@ -24,7 +24,7 @@ const { engine, writes, lock } = vi.hoisted(() => {
     recordDrumCapture: vi.fn(),
     setDrumKit: vi.fn(),
     setSwing: vi.fn(),
-    addStepListener: vi.fn(() => () => {}),
+    drums: { set: vi.fn(), onStep: () => () => {} },
     getSequencerPatterns: () => {
       const out: Record<string, boolean[]> = {};
       for (const k of Object.keys(patterns)) out[k] = [...patterns[k]];

@@ -49,6 +49,7 @@ vi.mock('../src/utils/audioEngine', async (orig) => ({
       if (prop === 'getSequencerPatterns') return () => null;
       if (prop === 'getAudioHealth') return () => ({ state: 'running', sampleRate: 48000, baseLatencyMs: 0 });
       if (prop === 'v2LiveSink') return null;
+      if (prop === 'drums') return { set: () => {}, onStep: () => () => {} };
       if (prop === 'synti') return { onStep: () => () => {}, sampleStatus: () => null, subscribe: () => () => {}, noteOff: () => {} };
       return () => undefined;
     },

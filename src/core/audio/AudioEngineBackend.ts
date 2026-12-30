@@ -196,10 +196,6 @@ class AudioEngineBackend implements IAudioBackend {
     };
   }
 
-  async ensureDemoPattern?(): Promise<void> {
-    return AE.ensureDemoPattern?.();
-  }
-
   onStepUpdate: (cb: (step: number) => void) => void = () => {};
 }
 
