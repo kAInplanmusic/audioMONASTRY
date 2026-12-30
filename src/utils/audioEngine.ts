@@ -2731,11 +2731,15 @@ class AudioEngine {
    */
   public async restartAudioContext(options?: AudioContextOptions): Promise<boolean> {
     const state = this.exportGraphState();
+    // Alle Leitungen starten zu; Pegel und Abhörwahl gelten nach dem Neustart weiter.
+    const gains = BUS_TRACKS.map((t) => [t, this.getChannelGain(t)] as const), view = this.monitor.getRequest();
     this.dispose(); // stoppt den Transport, raeumt Node-/Kanalzustand ab
     const ctx = Tone.replaceAudioContext(options);
     if (!ctx) return false;
     await this.init();
     try { this.importGraphStateV2(state); } catch { /* Zustand ist best effort */ }
+    for (const [t, gain] of gains) this.setChannelGain(t, gain);
+    this.monitor.setMonitorSource(view.source, view.mon, view.tracks ?? view.track);
     this.syncV2FromV1();
     this.syncV2PatternsToLiveSink();
     this.syncV2SamplesToLiveSink();

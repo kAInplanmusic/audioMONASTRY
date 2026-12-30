@@ -10,6 +10,7 @@ const T = [{ id: 'a', name: 'Titel A', artist: 'X', url: 'a.mp3' }, { id: 'b', n
 const h = vi.hoisted(() => ({
   modes: {} as Record<string, string>, stored: null as unknown, live: null as null | ((d: unknown) => void),
   autoload: null as unknown, pfl: new Set<string>(), analysis: {} as Record<string, (a: unknown) => void>,
+  engineHolder: null as boolean | null,
   rtc: { isMainOutOwner: true, userId: 'me', mainOutOwnerId: 'me', delegationProof: () => null, addMainOutUpdateListener: () => () => {}, sendMainOutUpdate: () => {},
     getHandoff: () => h.handoff, subscribeHandoff: () => () => {}, publishDeskNow: vi.fn(), requestHandoff: vi.fn(async () => h.answer) },
   handoff: { entries: [], desk: null } as { entries: unknown[]; desk: unknown }, answer: { ok: true } as Record<string, unknown>,
@@ -19,7 +20,7 @@ const h = vi.hoisted(() => ({
 vi.mock('../src/utils/audioEngine', () => {
   const deck = new Proxy({}, { get: (_t, k) => (k === 'getState' ? () => ({ playing: false, rate: 1, currentLoop: null, hotCues: [], duration: 0 }) : k === 'getPosition' ? () => 0 : k === 'getSlipPosition' ? () => null : () => false) });
   const own: Record<string, ReturnType<typeof vi.fn>> = {
-    loadTitle: vi.fn(async () => true), decodedTitle: vi.fn(() => null),
+    isMainHolderActive: vi.fn(() => h.engineHolder ?? h.rtc.isMainOutOwner), loadTitle: vi.fn(async () => true), decodedTitle: vi.fn(() => null),
     getPflTracks: vi.fn(() => [...h.pfl]), setChannelPfl: vi.fn((t: string, on: boolean) => { if (on) h.pfl.add(t); else h.pfl.delete(t); }),
     getDeckPlayer: vi.fn(() => deck), getBpm: vi.fn(() => 120), getIsPlaying: vi.fn(() => false), getBeatGrid: vi.fn(() => null),
     readMeterValues: vi.fn(() => null), getTransportSeconds: vi.fn(() => 0), getTransportTempoNow: vi.fn(() => null),
@@ -51,7 +52,7 @@ const title = (n: number) => (screen.getByLabelText(`Titel Kanal ${n}`) as HTMLS
 const rerender = (ui: ReturnType<typeof render>) => act(async () => { ui.rerender(<MixerDesk {...({ tick: Math.random() } as object)} />); });
 const live = (change: (d: Desk) => void) => act(() => { const d = JSON.parse(JSON.stringify(desk())) as Desk; change(d); h.live?.(d); });
 
-beforeEach(() => { vi.useFakeTimers(); h.modes = {}; h.locks = {}; h.stored = null; h.autoload = null; h.pfl.clear(); h.rtc.isMainOutOwner = true; h.handoff = { entries: [], desk: null }; h.answer = { ok: true }; vi.clearAllMocks(); });
+beforeEach(() => { vi.useFakeTimers(); h.modes = {}; h.locks = {}; h.stored = null; h.autoload = null; h.pfl.clear(); h.rtc.isMainOutOwner = true; h.engineHolder = null; h.handoff = { entries: [], desk: null }; h.answer = { ok: true }; vi.clearAllMocks(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('MixerDesk: Titel folgen der Belegung', () => {
@@ -190,6 +191,23 @@ describe('MixerDesk: Autoload', () => {
     h.rtc.isMainOutOwner = true;
     act(() => { vi.advanceTimersByTime(700); });
     expect(h.engine.loadTitle).toHaveBeenCalledWith('channel9', 'a.mp3');
+  });
+
+  it('Übernahme: Titel laden erst, wenn auch die Engine den neuen Halter kennt – dann aber sicher', () => {
+    render(<MixerDesk />);
+    act(() => { loadTitleOnDesk({ track: T[1], channel: 0 }); });
+    cleanup();
+    h.rtc.isMainOutOwner = false;
+    render(<MixerDesk />);
+    h.engine.loadTitle.mockClear();
+    // Der Server meldet den Wechsel, bevor die App die Engine umstellt: ein Laden würde jetzt verpuffen.
+    h.rtc.isMainOutOwner = true; h.engineHolder = false;
+    act(() => { vi.advanceTimersByTime(700); });
+    act(() => { h.live?.(JSON.parse(JSON.stringify(desk()))); });
+    expect(h.engine.loadTitle).not.toHaveBeenCalled();
+    h.engineHolder = true;
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(h.engine.loadTitle).toHaveBeenCalledWith('channel9', 'b.mp3');
   });
 
   it('wirft bei der Übernahme keinen Titel von Kanal 1', () => {

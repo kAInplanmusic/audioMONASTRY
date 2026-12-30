@@ -38,8 +38,10 @@ export function PluginBar({ plugins, modes, isHolder, onPatch, onPad }: {
               title={!on ? `${name} ist aus` : inMain ? 'Läuft im Main. Tippen nimmt es heraus.' : 'In den Main nehmen, unabhängig von den Kanälen'}>
               {inMain ? 'Im Main' : 'Übernehmen'}
             </button>
-            <AmHFader value={p.level} def={DESK_PLUGIN_LEVEL} label={`Pegel ${name}`} valueText={`${Math.round(p.level * 100)} %`} disabled={!isHolder} onChange={(level) => onPatch(id, { level })} />
-            {id === 'drop' ? <button type="button" className="am-play" aria-label="Drop-Pad spielen" title="Freigegebenes Pad noch einmal spielen" disabled={!isHolder || !inMain} onClick={onPad}>▶</button> : null}
+            <div className="am-plugf">
+              <AmHFader value={p.level} def={DESK_PLUGIN_LEVEL} label={`Pegel ${name}`} valueText={`${Math.round(p.level * 100)} %`} disabled={!isHolder} onChange={(level) => onPatch(id, { level })} />
+              {id === 'drop' ? <button type="button" className="am-play" aria-label="Drop-Pad spielen" title="Freigegebenes Pad noch einmal spielen" disabled={!isHolder || !inMain} onClick={onPad}>▶</button> : null}
+            </div>
           </div>
         );
       })}

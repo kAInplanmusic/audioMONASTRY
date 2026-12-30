@@ -187,6 +187,9 @@ export class MonitorRoutingState {
   setPrivateMainPresent(present: boolean): void { this.privateMain = present; this.applyPlan(); }
   isMainHolderActive(): boolean { return this.mainHolderActive; }
 
+  /** Aktuelle Abhörwahl (für den Neustart der Audio-Engine). */
+  getRequest(): Readonly<{ source: MonitorSource; mon: MonitorUser; track?: TrackType; tracks?: readonly TrackType[] }> { return this.request; }
+
   setTrackReleased(track: TrackType, released: boolean): void {
     if (released) this.released.add(track);
     else this.released.delete(track);

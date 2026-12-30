@@ -114,6 +114,25 @@ test('Synth-Halter ohne Mixer hört sich immer; mit „Übernehmen“ hören ihn
   } finally { for (const c of ctx) await c.close().catch(() => undefined); }
 });
 
+for (const [name, width] of [['PC', 1920], ['Handy', 390]] as const) {
+  test(`Leiste „Plugins“ am ${name}: jeder Regler bleibt in seiner Karte und liegt auf keiner Taste`, async ({ browser }) => {
+    await resetSession();
+    const ctx = await newStudioContext(browser, { viewport: { width, height: 900 } });
+    try {
+      const dj = await openDj(ctx);
+      const cards = dj.getByLabel('Plugins im Main', { exact: true }).locator('.am-plug');
+      await expect(cards).toHaveCount(8);
+      const wrong = await cards.evaluateAll((els) => els.flatMap((card) => {
+        const c = card.getBoundingClientRect(), f = card.querySelector('[role="slider"]')!.getBoundingClientRect();
+        const hits = [...card.querySelectorAll('button')].some((b) => { const r = b.getBoundingClientRect(); return r.left < f.right && f.left < r.right && r.top < f.bottom && f.top < r.bottom; });
+        const inside = f.height >= 30 && f.width >= 60 && f.top >= c.top && f.bottom <= c.bottom && f.left >= c.left && f.right <= c.right;
+        return inside && !hits ? [] : [`${(card as HTMLElement).dataset.plugin}: ${JSON.stringify({ c, f, hits })}`];
+      }));
+      expect(wrong).toEqual([]);
+    } finally { await ctx.close(); }
+  });
+}
+
 test('Main-Ausgang: das Plugin klingt erst nach „Übernehmen“, unabhängig von Fadern und Crossfader', async ({ browser }) => {
   await resetSession();
   const ctx = [await newStudioContext(browser, size), await newStudioContext(browser, size), await newStudioContext(browser)];

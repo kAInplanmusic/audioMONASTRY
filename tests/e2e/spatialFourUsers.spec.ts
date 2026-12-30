@@ -11,7 +11,7 @@ test.use({ actionTimeout: 15_000 });
 test.skip(({ browserName }) => browserName !== 'chromium', 'nur Chromium: Mehrkontext-Session');
 
 interface Probe { seen: number; frames: number; underruns: number; active: number; maxLatencyMs: number; clock: number; wall: number; channels: number; rate: number }
-interface Engine { setChannelGain(c: string, g: number): void; connectV2LiveOutput(): Promise<boolean>; applyLatencyProfile(hint: string, rate: number): void; restartAudioContext(): Promise<boolean>; v2LiveSink: { getAudioContext(): AudioContext | null; playOneShot(c: string, id: string, d: () => Float32Array, rate: number, v: number): boolean } }
+interface Engine { connectV2LiveOutput(): Promise<boolean>; applyLatencyProfile(hint: string, rate: number): void; restartAudioContext(): Promise<boolean>; v2LiveSink: { getAudioContext(): AudioContext | null; playOneShot(c: string, id: string, d: () => Float32Array, rate: number, v: number): boolean } }
 
 async function openStudio(page: Page): Promise<void> {
   await page.goto('/');
@@ -30,18 +30,24 @@ async function openAudio(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine.connectV2LiveOutput()), { timeout: 15_000 }).toBe(true);
 }
 
-/** Rauschen auf Kanal 1 und `seconds` lang den Messring lesen. */
-function measure(page: Page, seconds: number): Promise<Probe> {
-  return page.evaluate(async (duration) => {
+/** Eigene Quelle: ihr Halter hört sie immer durch seinen Raum-Monitor. */
+type Source = { id: string; name: string; channel: string; label: string };
+const DROP: Source = { id: 'drop', name: 'dropMONK', channel: 'channel1', label: 'Kanal Drops' };
+const SOURCES: Source[] = [DROP,
+  { id: 'song', name: 'songMONK', channel: 'channel2', label: 'Kanal Song' },
+  { id: 'drumsampler', name: 'drumsamplerMONK', channel: 'channel3', label: 'Kanal Drums' },
+  { id: 'syntisampler', name: 'syntisamplerMONK', channel: 'channel4', label: 'Kanal Synth' }];
+
+/** Rauschen auf der eigenen Quelle und `seconds` lang den Messring lesen. */
+function measure(page: Page, seconds: number, source = DROP): Promise<Probe> {
+  return page.evaluate(async ([duration, channel]) => {
     const path = '/src/core/spatial/v2/meterBridge.ts';
     const { spatialMeterBridge } = await import(/* @vite-ignore */ path) as typeof import('../../src/core/spatial/v2/meterBridge');
     const engine = (window as unknown as { __audioMonastry: { audioEngine: Engine } }).__audioMonastry.audioEngine;
     const sink = engine.v2LiveSink;
     const ctx = sink.getAudioContext();
     if (!ctx) throw new Error('Kein AudioContext');
-    // Wer das Pult hält, hört nur, was auf einem Kanal liegt: für die Messung den Kanal öffnen.
-    engine.setChannelGain('channel1', 1);
-    sink.playOneShot('channel1', 'e2e-noise', () => new Float32Array(ctx.sampleRate * (duration + 3)).map(() => (Math.random() - 0.5) * 0.4), ctx.sampleRate, 1);
+    sink.playOneShot(channel, 'e2e-noise', () => new Float32Array(ctx.sampleRate * (duration + 3)).map(() => (Math.random() - 0.5) * 0.4), ctx.sampleRate, 1);
     await new Promise((r) => setTimeout(r, 1000));
     const seen = new Set<number>();
     const p = { seen: 0, frames: 0, underruns: 0, active: 0, maxLatencyMs: 0, clock: ctx.currentTime, wall: performance.now(), channels: 0, rate: ctx.sampleRate };
@@ -56,7 +62,7 @@ function measure(page: Page, seconds: number): Promise<Probe> {
     stop(); p.seen = seen.size;
     p.clock = ctx.currentTime - p.clock; p.wall = (performance.now() - p.wall) / 1000;
     return p;
-  }, seconds);
+  }, [seconds, source.channel] as const);
 }
 
 /** Die Audio-Uhr hält mit der Wanduhr Schritt und höchstens 1 % der Blöcke fehlen. */
@@ -77,8 +83,13 @@ test('vier Nutzer: ein Raum, ein Halter, vier eigene 32-Kanal-Monitore', async (
     const [holder, second] = pages;
 
     await switchPluginOn(holder, 'spatial', 'spatialMONK');
-    const enable = rackRow(holder, 'spatial').getByRole('button', { name: /im Raum aktiv$/ });
-    if ((await enable.getAttribute('aria-pressed')) !== 'true') await enable.click();
+    // Jeder hält ein eigenes Quell-Plugin; alle vier Quellen stehen im Raum.
+    for (const [i, src] of SOURCES.entries()) {
+      await switchPluginOn(pages[i], src.id, src.name);
+      await rackRow(holder, 'spatial').getByRole('button', { name: src.label, exact: true }).click();
+      const enable = rackRow(holder, 'spatial').getByRole('button', { name: /im Raum aktiv$/ });
+      if ((await enable.getAttribute('aria-pressed')) !== 'true') await enable.click();
+    }
     await openRoomTab(holder);
     await satellites(holder).selectOption('32');
 
@@ -95,16 +106,22 @@ test('vier Nutzer: ein Raum, ein Halter, vier eigene 32-Kanal-Monitore', async (
 
     for (const page of pages) await page.getByLabel('Kopfhörer 3D (Binaural)').check();
     await holder.getByLabel('Raumanteil im Kopfhörer').fill('1');
-    // Eine Kreisbahn des Halters muss bei allen durch die Lautsprecher laufen.
-    await rackRow(holder, 'spatial').getByRole('tab', { name: 'Demo' }).click();
-    await rackRow(holder, 'spatial').getByTestId('spatial-demo').getByRole('button', { name: /^Kreis/i }).first().click();
-    const probes = await Promise.all(pages.map((p) => measure(p, 8)));
-    console.log(JSON.stringify(probes));
-    for (const p of probes) {
-      expect(p.channels).toBe(32);
-      expect(p.active).toBeGreaterThan(0);
-      expect(p.seen).toBeGreaterThanOrEqual(16);
-      expectRealtime(p);
+    // Eine Kreisbahn des Halters läuft bei jedem mit dessen eigener Quelle durch die Lautsprecher.
+    // Gemessen wird immer an allen vier zugleich: jeder rechnet seinen Monitor, keiner setzt aus.
+    const tab = (name: string) => rackRow(holder, 'spatial').getByRole('tab', { name }).click();
+    for (const [mover, src] of SOURCES.entries()) {
+      await tab('Objekte');
+      await rackRow(holder, 'spatial').getByRole('button', { name: src.label, exact: true }).click();
+      await tab('Demo');
+      await rackRow(holder, 'spatial').getByTestId('spatial-demo').getByRole('button', { name: /^Kreis/i }).first().click();
+      const probes = await Promise.all(pages.map((p, i) => measure(p, 8, SOURCES[i])));
+      console.log(JSON.stringify(probes));
+      for (const p of probes) {
+        expect(p.channels).toBe(32);
+        expect(p.active).toBeGreaterThan(0);
+        expectRealtime(p);
+      }
+      expect(probes[mover].seen, src.name).toBeGreaterThanOrEqual(16);
     }
 
     // Satellitenzahl wechseln: alle folgen.
@@ -138,6 +155,7 @@ for (const rate of [48_000, 96_000]) {
       await openStudio(page);
       await switchPluginOn(page, 'spatial', 'spatialMONK');
       await rackRow(page, 'spatial').getByRole('button', { name: /im Raum aktiv$/ }).click();
+      await switchPluginOn(page, 'drop', 'dropMONK');
       await openRoomTab(page);
       await openAudio(page);
       await page.evaluate(async (r) => {
@@ -183,6 +201,7 @@ test('Lebenszyklus: Neuladen, Abriss, Aus und Handygröße lassen keinen Rest zu
     await effect.focus();
     await holder.keyboard.press('Enter');
     await expect(effect).toHaveAttribute('aria-pressed', 'true');
+    await switchPluginOn(other, 'drop', 'dropMONK');
     await openAudio(other);
     await expect(label(other)).toContainText('16', { timeout: 20_000 });
     expect((await measure(other, 5)).seen).toBeGreaterThan(5);

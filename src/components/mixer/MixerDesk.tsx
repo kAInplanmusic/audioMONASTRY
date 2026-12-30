@@ -198,6 +198,8 @@ function pushChannel(s: DeskState, i: number): void {
 }
 const pushAll = (s: DeskState): void => { for (let i = 0; i < 8; i += 1) pushChannel(s, i); };
 
+/** Halter ist, wer es laut Server ist und wessen Engine es schon weiß; vorher nimmt sie keine Titel an. */
+const holdsMixer = (): boolean => webRTCManager.isMainOutOwner && audioEngine.isMainHolderActive();
 const goTo = (id: string) => document.getElementById(`rack-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
 /* ------------------------------------------------------------------ */
@@ -264,7 +266,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const { pluginLocks } = usePluginManager();
 
   const phone = useDeviceLayout().device === 'phone';
-  const [isHolder, setIsHolder] = useState(() => webRTCManager.isMainOutOwner);
+  const [isHolder, setIsHolder] = useState(holdsMixer);
   const [playing, setPlaying] = useState(() => audioEngine.getIsPlaying());
   const [bpm, setBpmState] = useState(() => audioEngine.getBpm());
   // TODO 2.6 I4-Rest: Tempo an der Transportposition (Tempo-Map); ohne Map = `bpm`.
@@ -316,14 +318,14 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = restoreState({ desk });
     sRef.current = next;
     setS(next);
-    if (webRTCManager.isMainOutOwner) applyRef.current();
+    if (holdsMixer()) applyRef.current();
   }, { section: 'desk' });
 
   // Halterwechsel, Transport und Tempo im UI-Takt nachziehen.
   const holderRef = useRef(false);
   useEffect(() => {
     const t = window.setInterval(() => {
-      const now = webRTCManager.isMainOutOwner;
+      const now = holdsMixer();
       if (now && !holderRef.current) {
         const restored = restoreState(readPluginSettings('mixer'));
         sRef.current = restored;
