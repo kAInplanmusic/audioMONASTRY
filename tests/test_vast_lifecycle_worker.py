@@ -402,14 +402,18 @@ class PausedCardTests(unittest.TestCase):
             w.write_state(Path(d) / 'state.json', {'promoted': True, 'instances': {'voice': {'id': 9}}})
             self.assertEqual([], w.tick('u', 't', sp, True, 5000, lambda *_: fleet(), lambda r: 0))
 
-    def test_state_question_is_read_only(self):
+    def test_state_question_is_read_only_and_only_occupied_means_taken(self):
         vp = w._vast_pods()
-        item, asked = {'id': 7, 'machineId': 11, 'label': 'x'}, []
+        item = {'id': 7, 'machineId': 11, 'label': 'x'}
+        offer = lambda n, rentable, rented: {'num_gpus': n, 'rentable': rentable, 'rented': rented}
+        cases = [([offer(1, True, True)], 'free'), ([offer(1, False, False), offer(4, False, True)], 'free'),
+                 ([offer(1, False, True)], 'taken'), ([], None), ([offer(2, False, True)], None)]
         with unittest.mock.patch.object(vp, 'instances', return_value=[{'id': 7, 'label': 'x'}]), \
-                unittest.mock.patch.object(vp, 'api', side_effect=AssertionError('kein Schreibzugriff')), \
-                unittest.mock.patch.object(vp.planner, 'search', side_effect=lambda q: asked.append(q) or ([{}] if len(asked) == 1 else [])):
-            self.assertEqual(['free', 'taken'], [vp.paused_gpu_state(item), vp.paused_gpu_state(item)])
-            self.assertEqual({'eq': 11}, asked[0]['machine_id'])
+                unittest.mock.patch.object(vp, 'api', side_effect=AssertionError('kein Schreibzugriff')):
+            for offers, expected in cases:
+                with unittest.mock.patch.object(vp.planner, 'search', return_value=offers) as search:
+                    self.assertEqual(expected, vp.paused_gpu_state(item))
+                    self.assertEqual({'eq': 11}, search.call_args[0][0]['machine_id'])
             self.assertEqual('gone', vp.paused_gpu_state({**item, 'id': 8}))
 
 

@@ -214,13 +214,15 @@ describe('7 Tiering-Regel (nur Logik)', () => {
     expect(decideTiering('x', { startMode: 'on-demand', measuredReadySeconds: null }).reason).toMatch(/unbekannt/);
   });
 
-  it('heutige Flotte: acht Rollen, Bereitzeit unbekannt, alle always-on', () => {
+  it('heutige Flotte: acht Rollen, gemessene Bereitzeiten (2026-12-30), trotzdem alle always-on', () => {
     const decisions = fleetTieringDecisions();
     expect(decisions).toHaveLength(8);
     for (const d of decisions) {
-      expect(d.measuredReadySeconds, d.role).toBeNull();
       expect(d.effective, d.role).toBe('always-on');
     }
+    expect(Object.fromEntries(decisions.map((d) => [d.role, d.measuredReadySeconds]))).toEqual({
+      brain: 46, ears: 39, voice: null, music: 102, studio: 116, 'audio-brain': 41, song: 44, vis: null,
+    });
   });
 });
 

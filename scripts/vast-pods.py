@@ -80,6 +80,10 @@ def fail_on_terminal_instance(instance, role):
         raise RuntimeError('Terminal instance status: ' + role + ' (' + status + ')')
 
 
+# Lauf 52816853944: nach 3 Versuchen (15 s) scheiterte das Loeschen am Anfragelimit; Loeschen muss laenger durchhalten.
+API_RATE_LIMIT_RETRIES = 8
+
+
 def api(method, path, body=None, _attempt=0):
     global _LAST_API_REQUEST, _LAST_CREATE_REQUEST
     create = method == 'PUT' and path.startswith('/api/v0/asks/')
@@ -100,7 +104,7 @@ def api(method, path, body=None, _attempt=0):
         with urllib.request.urlopen(req, timeout=60) as response:
             return json.load(response) if response.status != 204 else {}
     except urllib.error.HTTPError as exc:
-        if exc.code == 429 and _attempt < 3:
+        if exc.code == 429 and _attempt < API_RATE_LIMIT_RETRIES:
             try:
                 pause = float(exc.headers.get('Retry-After') or 5)
             except ValueError:
@@ -879,19 +883,22 @@ def is_stopped(instance):
 
 
 def paused_gpu_state(item):
-    """Nur lesend: ist die GPU einer pausierten Instanz noch zu haben? 'free' | 'taken' | 'gone' (Instanz weg).
+    """Nur lesend: ist die GPU einer pausierten Instanz noch zu haben? 'free' | 'taken' | 'gone' (Instanz weg) | None (unklar).
 
-    Vast gibt die GPU beim Stoppen frei und bietet den Rechner wieder an; ohne Angebot ist sie vergeben.
-    Bei Rechnern mit mehreren GPUs kann ein Angebot eine andere Karte meinen - dann faengt das gescheiterte
-    Wecken den Verlust auf."""
+    Vast fuehrt den Rechner auch belegt im Marktplatz. Gemessen 2026-12-30 an sechs pausierten Karten: vergeben heisst
+    `rentable` falsch UND `rented` wahr - das kam bei laufenden Karten vor, waehrend einer Pause nie. `rentable` allein
+    springt im Sekundentakt. Bei Rechnern mit mehreren GPUs kann ein Angebot eine andere Karte meinen; dann faengt das
+    gescheiterte Wecken den Verlust auf."""
     current = next((x for x in instances() if str(x['id']) == str(item['id'])), None)
     if current is None:
         return 'gone'
     if current.get('label') != item['label']:
         raise RuntimeError('Instance ownership mismatch')
-    offers = planner.search({'machine_id': {'eq': int(item['machineId'])}, 'rentable': {'eq': True},
-                             'type': 'on-demand', 'limit': 4})
-    return 'free' if offers else 'taken'
+    offers = [o for o in planner.search({'machine_id': {'eq': int(item['machineId'])}, 'type': 'on-demand', 'limit': 8})
+              if o.get('num_gpus') == 1]
+    if not offers:
+        return None
+    return 'taken' if all(o.get('rentable') is False and o.get('rented') is True for o in offers) else 'free'
 
 
 def cold_start_deadline(state, policy):

@@ -62,7 +62,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 
 ### Phase 2 – Betriebsregeln und gemeinsamer Lauf
 - [ ] **[A] 2.3 Rest – Ersatzmiete im Betrieb:** Der Weg ist fertig und getestet (Ausfall → Anforderung → `gpu-pods.py replace --role` → `sync` → neue Adresse in der App). Offen: live auf Vast bestätigen, ebenso den Retry beim Start (2.2).
-- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler** (Stand 1 von 3: Lauf 52802551329 am 2026-12-30, 49/49, 15 min Mietzeit, 2,42 $; der nächste muss direkt darauf ohne Fehler sein, ein roter Lauf setzt die Zählung zurück), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
+- [ ] **[A] 2.6 Acht-Rollen-Lauf dreimal hintereinander ohne Fehler** (Stand 0 von 3: 52802551329 war am 2026-12-30 mit 49/49 grün, der direkt folgende 52816853944 nicht: 47/49, die Mietzeit von 22 min lief ab, weil voice erst nach 19,5 min bereit war, dazu Löschfehler durch das Vast-Anfragelimit; ein roter Lauf setzt die Zählung zurück), über Pod und App; danach `down` mit bestätigten 0 Instanzen.
 
 ### Phase 3 – App-Integration und Lifecycle
 - [ ] **[A] 3.1 Lifecycle-Worker/Fleet Manager:** `mode=fleet-up` richtet ihn auf edge-1 ein; Trockenlauf dort am 2026-12-27 live belegt (`mode=fleet-check`). Offen (kostet Geld): Repo-Variable `LIFECYCLE_APPLY=1` mit Live-Nachweis: Ausfall einer Rolle, Ersatz bereit, App nutzt neue Adresse ohne Neustart.
@@ -72,7 +72,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.
 
 ### Phase 4 – Kosten und Tiering (ohne Konsolidierung)
-- [ ] **[A] 4.1 Tier-Strategie, Rest:** Wiederanlaufzeit aus gestopptem Zustand je generierender Rolle messen (KI-Funktionstest mit `measure_resume`), in `pod-fleet.json` als `measuredReadySeconds` eintragen, bei höchstens 60 s `startMode: on-demand` (vis bleibt immer an). Regel, Worker, Wecken durch den nächsten Auftrag und Ersatz für verlorene pausierte Karten sind fertig und getestet; die Vast-Antwort für pausierte Karten (`paused_gpu_state`) ist noch an einer echten Pause zu bestätigen; ohne Messwert bleibt jede Rolle dauerhaft an.
+- [ ] **[A] 4.1 Tier-Strategie, Rest:** Aufwachzeiten gemessen (Lauf 52816853944, je einmal): ears 38 s, audio-brain 40 s, song 43 s, brain 46 s, music 101 s, studio 115 s; voice fehlt noch, vis bleibt immer an. Der Betreiber entscheidet, welche Rollen `startMode: on-demand` bekommen und ob für music/studio mehr als 60 s gelten. Regel, Worker, Wecken und Ersatz für verlorene pausierte Karten sind fertig und getestet; bis dahin bleibt jede Rolle dauerhaft an.
 - [ ] **[A] 4.3 Experiment studio ohne Dauerresidenz** (eigener Pod bleibt): Modellwechselzeit, SonicMaster-Isolation, Readiness-Vertrag; Pins unverändert.
 - [ ] **[A] 4.6 Mikro-Messung Host-RAM-Cache** (14-GB-Modell Pinned-RAM ↔ VRAM, 10 Wiederholungen). Erst danach 4.3 entscheiden.
 - [ ] **[A] 4.7 `ModelManager` um RAM-Cache erweitern** (nur wenn 4.6 trägt).
