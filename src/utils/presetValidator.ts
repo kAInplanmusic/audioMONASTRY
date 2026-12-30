@@ -3,7 +3,7 @@
 // API bleibt kompatibel: validatePreset / validateGeminiPreset werfen bei
 // ungültigen Daten (wie vorher zod .parse).
 
-import { TRACK_ROLE_MAP, emptyPatterns } from '../types';
+import { ALL_TRACKS, emptyPatterns } from '../types';
 import { isNum, isObj, isStr } from './validation';
 
 interface PresetTrack {
@@ -65,7 +65,7 @@ export function validatePreset(data: unknown): Preset {
 export function validateTrackPreset(patterns: unknown): boolean {
   if (!patterns || typeof patterns !== 'object') return false;
   const p = patterns as Record<string, unknown>;
-  for (const track of Object.keys(TRACK_ROLE_MAP)) {
+  for (const track of ALL_TRACKS) {
     const steps = p[track];
     if (!Array.isArray(steps) || steps.length !== 16) {
       return false;

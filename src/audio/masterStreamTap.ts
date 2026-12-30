@@ -38,14 +38,15 @@ export class MasterStreamTap {
   /**
    * Erzeugt eine MediaStream-Destination am Master-Ausgang (für Stream/SFU).
    * Liefert null, wenn kein AudioContext/Master vorhanden ist (kein Fake).
+   * `except`: Person, deren eigener Ton fehlen soll (sie hört sich selbst schon direkt).
    */
-  create(): MediaStreamAudioDestinationNode | null {
+  create(except?: string): MediaStreamAudioDestinationNode | null {
     try {
       const ctx = this.deps.getContext();
       if (!ctx || typeof ctx.createMediaStreamDestination !== 'function') return null;
       const dest = ctx.createMediaStreamDestination();
       // AUDIO-P0-002: Bevorzugt den hörbaren V2-Ausgang abgreifen.
-      if (this.deps.getSink().isConnected && this.deps.getSink().connectExtra(dest)) {
+      if (this.deps.getSink().isConnected && this.deps.getSink().connectExtra(dest, except)) {
         this.dest = dest;
         this.connectedViaV2 = true;
         return dest;

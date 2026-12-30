@@ -1,3 +1,4 @@
+import {isBusTrack} from '../../types';
 import type {SpatialMonitorObject} from './spatialMonitorState';
 
 /** Session-authoritative plugin bypass plus actual spatial source enablement. */
@@ -6,5 +7,5 @@ export function shouldRunSpatialBinaural(
   objects:Readonly<Record<string,SpatialMonitorObject>>,
 ):boolean{
   return moduleState!==undefined&&moduleState!=='OFF'&&
-    Object.entries(objects).some(([id,o])=>/^channel[1-8]$/.test(id)&&o?.on===true);
+    Object.entries(objects).some(([id,o])=>isBusTrack(id)&&o?.on===true);
 }

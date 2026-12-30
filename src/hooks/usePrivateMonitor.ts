@@ -8,32 +8,44 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
   const { userId, ownerId } = input;
   const [status, setStatus] = useState<'waiting' | 'receiving' | 'sending' | 'error'>('waiting');
   const controller = useRef<PrivateMonitorTransport | null>(null);
-  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [streams, setStreams] = useState<ReadonlyMap<string, MediaStream>>(() => new Map());
+  const members = [...new Set([...input.memberIds, userId])].sort().join('\n');
   const [connected, setConnected] = useState(false);
+  // DJ: je Mitglied der Main ohne dessen eigene Plugins (die hört es schon direkt).
+  // Mitglied: nur die eigenen, vom DJ übernommenen Plugins, für den Kopfhörer des DJ.
   useEffect(() => {
-    if (userId !== ownerId) { queueMicrotask(() => setStream(null)); return; }
-    let destination: MediaStreamAudioDestinationNode | null = null;
+    if (!userId || !ownerId) return;
+    const dj = userId === ownerId, taps = new Map<string, MediaStreamAudioDestinationNode>();
+    const wanted = dj ? members.split('\n').filter(id => id && id !== userId) : [userId];
     const capture = () => {
-      if (destination) return;
-      destination = audioEngine.createMasterStreamDestination();
-      if (destination) setStream(destination.stream);
+      let added = false;
+      for (const id of wanted) {
+        if (taps.has(id)) continue;
+        const tap = dj ? audioEngine.createMasterStreamDestination(id) : audioEngine.createOwnMainDestination();
+        if (tap) { taps.set(id, tap); added = true; }
+      }
+      if (!added) return;
+      if (dj) setStreams(new Map([...taps].map(([id, tap]) => [id, tap.stream])));
+      else controller.current?.setPluginTrack(taps.get(userId)?.stream.getAudioTracks()[0] ?? null);
     };
     const initial = setTimeout(capture, 0);
     const timer = setInterval(capture, 1000);
     return () => {
-      clearTimeout(initial); clearInterval(timer); queueMicrotask(() => setStream(null));
-      if (destination) {
-        audioEngine.disconnectMasterStreamDestination(destination);
-        for (const track of destination.stream.getTracks()) track.stop();
+      clearTimeout(initial); clearInterval(timer);
+      if (dj) queueMicrotask(() => setStreams(new Map())); else controller.current?.setPluginTrack(null);
+      for (const tap of taps.values()) {
+        audioEngine.disconnectMasterStreamDestination(tap);
+        for (const track of tap.stream.getTracks()) track.stop();
       }
     };
-  }, [userId, ownerId]);
+  }, [userId, ownerId, members]);
   useEffect(() => {
     const transport = new PrivateMonitorTransport({
       sendSignal: signal => webRTCManager.sendMonitorSignal(signal),
       subscribeSignals: listener => webRTCManager.addMonitorSignalListener(listener),
       getRtcConfiguration: () => rtcConfig,
       onAudioStream: stream => { void audioEngine.setPrivateMainMonitorStream(stream).then(() => { if (!stream) setConnected(false); setStatus(stream ? 'receiving' : 'waiting'); }).catch(() => setStatus('error')); },
+      onPluginStream: (id, stream) => { void audioEngine.setPluginReturn(id, stream).catch(() => setStatus('error')); },
       onConnected: value => { setConnected(value); if (value) setStatus('receiving'); },
       onError: () => setStatus('error'),
     });
@@ -54,10 +66,9 @@ export function usePrivateMonitor(input: { userId: string; ownerId: string; memb
     }, 1000);
     return () => { clearInterval(id); mainClickAlign.webrtc.reset(); };
   }, [status, userId, ownerId]);
-  const members = [...new Set([...input.memberIds, userId])].sort().join('\n');
   useEffect(() => {
-    controller.current?.update({ userId, ownerId, stream, memberIds: members ? members.split('\n') : [] });
-  }, [userId, ownerId, stream, members]);
+    controller.current?.update({ userId, ownerId, streams, memberIds: members ? members.split('\n') : [] });
+  }, [userId, ownerId, streams, members]);
   // Erst mit stehender Verbindung ist wirklich etwas zu hören.
-  return userId === ownerId ? (stream ? 'sending' : 'waiting') : status === 'receiving' && !connected ? 'waiting' : status;
+  return userId === ownerId ? (streams.size > 0 ? 'sending' : 'waiting') : status === 'receiving' && !connected ? 'waiting' : status;
 }

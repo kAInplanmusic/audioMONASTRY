@@ -1,5 +1,5 @@
 import { decodeBackendAudio, AudioDecodeError } from './server/backendAudioDecode';
-import { deskTitleContributor, mainProcessorSnapshot } from './server/backendMainProcessorControl';
+import { deskContributor, mainProcessorSnapshot } from './server/backendMainProcessorControl';
 import { attachBackendMainTransport } from './server/backendMainTransport';
 import { speakerOutputState } from './server/speakerOutput';
 import { attachBackendMainAccess } from './server/backendMainAccess';
@@ -1389,7 +1389,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     resolveLockOwner: id => sessionRuntime.resolveLockOwner(id),
     resolveMode: id => sessionRuntime.session.snapshot().modules[id]?.state,
     validateDelegation: (proof, actor, target) => sessionRuntime.delegations.valid(proof, actor, target),
-    titleContributor: id => deskTitleContributor(sessionRuntime.session, id),
+    deskContributor: id => deskContributor(sessionRuntime.session, id),
     // TODO 3.2: authority events invalidate the backend-Main authorization cache.
     authorityEvents: listener => sessionRuntime.onAuthorityChange(listener),
     // TODO 3.2: fail-closed, solange der Redis-Lockspiegel auf Prozessspeicher zurückgefallen ist.
@@ -1403,8 +1403,8 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
     confirmAuthority: principal => {
       const plugin = principal.plugin;
       if (!plugin) return false;
-      const titleHolder = deskTitleContributor(sessionRuntime.session, plugin);
-      if (titleHolder !== null) return !principal.delegation && titleHolder === principal.userId;
+      const deskHolder = deskContributor(sessionRuntime.session, plugin);
+      if (deskHolder !== null) return !principal.delegation && deskHolder === principal.userId;
       const mode = sessionRuntime.session.snapshot().modules[plugin]?.state;
       return mode === 'PRO' && !principal.delegation
         ? sessionRuntime.session.lockOwner(plugin) === principal.userId

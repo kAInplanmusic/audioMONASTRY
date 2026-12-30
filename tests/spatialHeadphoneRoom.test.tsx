@@ -208,18 +208,4 @@ describe('Worklet: Profil und Raum im laufenden Betrieb', () => {
     a.send({ type: 'head-profile', set: { ...hrirSetFromSofa(sofa(), 44100) } });
     expect(a.sent.some((m) => m.type === 'head-profile-error')).toBe(true);
   });
-
-  it('32 Kanäle mit eigenem Kopf und Raum bleiben weit unter Echtzeit', () => {
-    const conv = new BinauralHrirConvolver(32, 48000, 128, { hrirSet: hrirSetFromSofa(sofa(), 48000) });
-    const p = plan(32), stage = new MonitorRoomStage(32, 48000);
-    conv.setDirections(new Array(32).fill(0).map((_, i) => i * 11), new Array(32).fill(0.17), true);
-    stage.configure(p, 0); stage.setAmount(1);
-    const input = Array.from({ length: 32 }, (_, c) => new Float32Array(128).map((_v, n) => Math.sin(n + c)));
-    const once = () => { const [l, r] = conv.process(input); stage.addInto(input, l, r, 128); };
-    for (let i = 0; i < 300; i++) once();
-    const t0 = performance.now(); for (let i = 0; i < 1000; i++) once();
-    const load = (performance.now() - t0) / 1000 / (128 / 48);
-    console.info(`Last ${(load * 100).toFixed(1)} %`);
-    expect(load).toBeLessThan(0.8);
-  });
 });

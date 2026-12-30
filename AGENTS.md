@@ -85,7 +85,8 @@ Der konfigurierte GPU-Provider ist Vast (`deploy/gpu-provider.json`, Dispatcher 
 You are tasked with maintaining, improving, or developing the following plugin ecosystem:
 
 ### #1 Mischpult (DJ Mixer)
-* **Spec:** neutral 8-channel DJ mixer (2 banks of 4). No channel is reserved for a plugin; every channel selects its input freely: a source plugin or a library title (operator 2026-12-22, `src/core/mixer/deskInputs.ts`).
+* **Spec:** neutral 8-channel DJ mixer (2 banks of 4). The eight channels are for mixing titles only, never for plugins (operator 2026-12-30: „Die sind zum mischen da und nicht irgendwelche Plugins“; replaces the free input choice of 2026-12-22).
+* **Plugins und Main (Betreiber 2026-12-30):** Wer ein Plugin hält, hört es immer, auch ohne Mixer; das gilt für alle Quell-Plugins gleich. In den Main kommt es, wenn der DJ es in der Leiste „Plugins“ übernimmt. Dann ist es zu hören, egal wie Fader, Crossfader, Solo oder Stumm der Kanäle stehen; ein eigener Pegel je Plugin sitzt in der Leiste. Was der DJ selbst einschaltet, ist gleich übernommen. Ein Drop gilt durch das Ja des DJ als übernommen. Niemand hört sich doppelt. Prüfung: `tests/e2e/pluginHearing.spec.ts`.
 * **Aesthetics:** Styled after a modern Pioneer DJ hardware mixer.
 * **Control:** Native, zero-configuration Plug & Play mapping for all standard MIDI controllers.
 

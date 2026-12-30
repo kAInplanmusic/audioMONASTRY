@@ -109,7 +109,7 @@ const tempo = (page: Page, side: 'L' | 'R') => deck(page, side).getByLabel('Temp
 
 async function load(page: Page, side: 'L' | 'R', channel: number, t: Title): Promise<void> {
   if (side === 'R') await deck(page, 'R').getByRole('button', { name: 'CDJ', exact: true }).click();
-  const pick = deck(page, side).getByLabel(new RegExp(`^Track laden auf Kanal ${channel} `));
+  const pick = deck(page, side).getByLabel(`Track laden auf Kanal ${channel}`, { exact: true });
   await pick.focus();
   await pick.selectOption(t.url);
   await expect(deck(page, side).getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });
@@ -129,8 +129,8 @@ test.beforeEach(async () => { await resetSession(); });
 test('D1: zwei Titel auf zwei Decks mit eigenem Abspielkopf; Pause trifft nur ein Deck, STOP beide', async ({ page }) => {
   await openStudio(page);
   await twoDecks(page);
-  await expect(page.getByLabel('Eingang Kanal 1')).toHaveValue('title');
-  await expect(page.getByLabel('Eingang Kanal 2')).toHaveValue('title');
+  await expect(page.getByLabel('Titel Kanal 1')).toHaveValue(A.url);
+  await expect(page.getByLabel('Titel Kanal 2')).toHaveValue(B.url);
 
   await play(page, 'L');
   await page.waitForTimeout(4000);
@@ -164,12 +164,13 @@ test('Pult: ein eingeschaltetes Plugin reißt den laufenden Titel nicht ab, ▶/
   await play(page, 'L');
   await page.waitForTimeout(4000);
   const before = await pos(page, A);
-  // Der Titel auf Kanal 1 nutzt den Bus von dropMONK und zieht jetzt um.
   await modeButton(page, 'dropMONK').click();
   await expect(rackRow(page, 'drop')).toHaveAttribute('data-plugin-mode', 'ON');
-  await expect.poll(() => page.getByLabel(/^Eingang Kanal/).evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).value))).toContain('drop');
+  await expect(page.getByRole('button', { name: 'dropMONK aus dem Main nehmen', exact: true })).toBeVisible();
   await settle(page);
-  await expect(page.getByLabel('Eingang Kanal 1')).toHaveValue('title');
+  // Plugins belegen keinen Kanal: die beiden Titel liegen unverändert.
+  await expect(page.getByLabel('Titel Kanal 1')).toHaveValue(A.url);
+  await expect(page.getByLabel('Titel Kanal 2')).toHaveValue(B.url);
   const after = await pos(page, A);
   expect(after, 'Deck L läuft an derselben Stelle weiter').toBeGreaterThan(before);
   expect(after - before).toBeLessThan(12);
@@ -184,9 +185,9 @@ test('Pult: ein eingeschaltetes Plugin reißt den laufenden Titel nicht ab, ▶/
   await settle(page);
   expect(await heard(page, A)).toBeNull();
 
-  // Eingang abnehmen und zurücknehmen: der Titel liegt wieder bereit und klingt.
+  // Titel vom Kanal nehmen und zurückholen: er liegt wieder bereit und klingt.
   await page.waitForTimeout(1500);
-  await page.getByLabel('Eingang Kanal 1').selectOption('');
+  await page.getByLabel('Titel Kanal 1').selectOption('');
   await page.waitForTimeout(1500);
   await page.getByTestId('mixer-desk').getByText('mixerMONK · 8 CH').click();
   await page.keyboard.press('Control+KeyZ');
@@ -371,16 +372,16 @@ test('D4: Deck-Stand übersteht die Übergabe des Mixers an einen zweiten Browse
     const unfold = two.getByRole('button', { name: 'mixerMONK aufklappen' });
     if (await unfold.isVisible()) await unfold.click();
     const L2 = deck(two, 'L');
-    await expect(two.getByLabel('Eingang Kanal 1')).toHaveValue('title');
-    await expect(two.getByLabel('Eingang Kanal 2')).toHaveValue('title');
+    await expect(two.getByLabel('Titel Kanal 1')).toHaveValue(A.url);
+    await expect(two.getByLabel('Titel Kanal 2')).toHaveValue(B.url);
     await expect(tempo(two, 'L')).toHaveValue('0.5');
     await expect(L2.getByTitle(/^Hot Cue A anspielen/)).toBeVisible();
     await expect(L2.getByTitle(/^Loop 1 abrufen/)).toBeVisible();
     await expect(L2.getByTitle(/^Quantisieren/)).toHaveAttribute('aria-pressed', 'true');
     await expect(two.getByTestId('deck-master-L')).toBeVisible();
 
-    // Den Titel selbst lädt der neue Halter neu; Cue, Rate und Loop gelten sofort.
-    await load(two, 'L', 1, A);
+    // Die Titel liegen beim neuen Halter von selbst auf den Kanälen; Cue, Rate und Loop gelten sofort.
+    await expect(L2.getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });
     await L2.getByTitle(/^Hot Cue A anspielen/).click();
     await settle(two);
     const h = await heard(two, A);

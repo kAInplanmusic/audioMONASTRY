@@ -41,7 +41,9 @@ describe('spatial local monitor state',()=>{
       channel1:{x:Number.POSITIVE_INFINITY,y:0,on:true},
       channel2:{x:0.5,y:-0.5,on:true},
       channel9:{x:0,y:0,on:true},
+      channel17:{x:0,y:0,on:true},
     }});
-    expect(getSpatialMonitorSnapshot()).toEqual({channel2:{x:0.5,y:-0.5,on:true}});
+    // channel9 ist Titelkanal 1 des Pults, channel17 gibt es nicht.
+    expect(getSpatialMonitorSnapshot()).toEqual({channel2:{x:0.5,y:-0.5,on:true},channel9:{x:0,y:0,on:true}});
   });
 });

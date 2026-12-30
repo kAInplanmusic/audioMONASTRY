@@ -69,8 +69,8 @@ describe('Phase 4 · GraphStateBridge auf 8 Kanäle', () => {
     bridge.importState(state);
     const exported = bridge.exportState(state);
 
-    expect(bridge.gainNodes.size).toBe(8);
-    expect(bridge.panNodes.size).toBe(8);
+    expect(bridge.gainNodes.size).toBe(16);
+    expect(bridge.panNodes.size).toBe(16);
     expect(exported.channelGainsDb.channel7).toBeCloseTo(-7, 5);
     expect(exported.channelGainsDb.channel8).toBeCloseTo(3, 5);
     expect(exported.channelPans.channel7).toBeCloseTo(-0.75, 5);
@@ -97,10 +97,10 @@ describe('Phase 4 · pluginChannelMap/Monitor-Routing in V2', () => {
 });
 
 describe('Phase 4 · V2MonitorGraph – Cue/Main/Monitor als V2-Graph', () => {
-  it('baut 8 Kanalzüge + Cue-Bus + Monitor-Mischer ohne Zyklus', () => {
+  it('baut 16 Kanalzüge (8 Plugins, 8 Titel) + Cue-Bus + Monitor-Mischer ohne Zyklus', () => {
     const graph = new V2MonitorGraph();
-    expect(graph.sources.size).toBe(8);
-    expect(graph.cueGains.size).toBe(8);
+    expect(graph.sources.size).toBe(16);
+    expect(graph.cueGains.size).toBe(16);
     const plan = graph.graph.compile();
     expect(plan.validated).toBe(true);
   });

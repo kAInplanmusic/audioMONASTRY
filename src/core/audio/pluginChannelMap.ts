@@ -1,4 +1,4 @@
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { BUS_TRACKS, type TrackType } from '../../types';
 import { CONTRACT_BY_ID } from '../../plugins/pluginContract';
 
 /**
@@ -74,7 +74,7 @@ export function pluginSoloCueTracks(
 ): Record<TrackType, number> {
   const channels = new Set(pluginAudioChannels(pluginId));
   const cueTracks = {} as Record<TrackType, number>;
-  for (const track of ALL_TRACKS) {
+  for (const track of BUS_TRACKS) {
     if (!channels.has(track)) {
       cueTracks[track] = 0;
       continue;

@@ -5,16 +5,18 @@ import { masterMainParameters } from '../src/core/dsp/loudnessFollow';
 import { mainProcessorActive } from '../src/core/audio/monitorSendState';
 import { deskChannelValues, deskMasterLevel } from '../src/core/mixer/deskChannel';
 import { toEqBandQs, toEqBandValues } from '../shared/eqBands';
-import { DESK_SOURCES, busOfSource, deskBuses, deskInputs, titleBus } from '../src/core/mixer/deskInputs';
+import { DESK_SOURCES, deskPluginGain, deskPlugins, sanitizeInput } from '../src/core/mixer/deskInputs';
+import { DESK_LINES, isDeskLine } from '../src/plugins/sourceChannels';
 
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 const num = (v: unknown, fallback: number): number => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
 
 /**
  * TODO 2.1: mixerMONK-Pult (`desk`, nur der Mixer-Halter schreibt per `setPluginSettings`) →
- * Kanalparameter des Backend-Main. Welche Quelle auf welchem Kanal liegt, wählt der Halter frei
- * (`src/core/mixer/deskInputs.ts`); eine Quelle ohne Kanal ist nicht im Mix (Gain 0).
- * Gain wie `effectiveGain` im Pult (Fader·Trim·Crossfader, Mute/Solo); Pan; DJ-Filter; Makro 1.
+ * Anteile am Backend-Main (`src/core/mixer/deskInputs.ts`): die acht Titelkanäle (`desk1`..`desk8`)
+ * mit Fader·Trim·Crossfader, Mute/Solo, EQ, Pan und Filter; dazu die vom DJ übernommenen Plugins
+ * nur mit ihrem eigenen Pegel (Betreiber 2026-12-30: egal, was am Pult eingestellt ist).
+ * `stopped`: ■ des Plugin-Halters.
  */
 export interface MixerDeskParameters {
   sources: Record<string, Record<string, unknown>>;
@@ -27,38 +29,30 @@ export interface MixerDeskParameters {
   masterLevel: number;
 }
 
-export function mixerDeskParameters(desk: unknown): MixerDeskParameters | null {
+export function mixerDeskParameters(desk: unknown, stopped: (pluginId: string) => boolean = () => false): MixerDeskParameters | null {
   const d = rec(desk);
   if (!Array.isArray(d.channels)) return null;
   const sources: Record<string, Record<string, unknown>> = {};
-  const buses = deskBuses(desk);
-  for (const id of DESK_SOURCES) {
-    const i = buses.indexOf(busOfSource(id));
-    if (i < 0) { sources[id] = { gain: 0 }; continue; }
-    if (i >= d.channels.length) continue;
+  const plugins = deskPlugins(desk);
+  for (const id of DESK_SOURCES) sources[id] = { gain: deskPluginGain(plugins, id, stopped(id)) };
+  for (const [i, id] of DESK_LINES.entries()) {
     // Gleiche Rechnung wie der lokale Monitor (`src/core/mixer/deskChannel.ts`).
     // Pult-Send (0..1) post-fader, getrennt von anderen `sendEffect`; Makro 2 skaliert nur ihn.
     const v = deskChannelValues(d, i);
-    sources[id] = { gain: v.gain, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
+    sources[id] = { gain: sanitizeInput(rec(d.channels[i]).input) ? v.gain : 0, pan: v.pan, filter: v.filter, deskSend: v.send, hi: v.hi, mid: v.mid, low: v.low };
   }
   const macros = rec(d.macros);
   return { sources, masterFilter: num(macros.flt, 0), fxMacro: num(macros.fx, 0), buildMacro: num(macros.build, 0), fxLock: d.fxLock === true, masterLevel: deskMasterLevel(d.master) };
 }
 
 /**
- * Mixer-Halter, wenn auf dem Bus dieser Quelle gerade ein Titel liegt: Dann liefert NUR sein
- * Gerät den Bus an den Backend-Main – auch wenn jemand das Plugin hält oder eingeschaltet hat
- * (es liegt dann auf keinem Kanal und wäre sonst im Kanalzug des Titels zu hören). Für dropMONK
- * gilt das immer, solange es an ist. Sonst null.
+ * Wer einen Pult-Beitrag liefert: die acht Titelkanäle und jeden Drop (Betreiber 2026-12-29: ohne
+ * das Ja des DJ kommt nichts in den Main) nur der Mixer-Halter. '' = gerade niemand; `null` = kein
+ * Pult-Beitrag, dann gelten Halter bzw. Delegation des Plugins.
  */
-export function deskTitleContributor(session: AuthoritativeSession, pluginId: string): string | null {
-  const id = DESK_SOURCES.find((x) => x === pluginId);
-  if (!id) return null;
-  const snapshot = session.snapshot();
-  const inputs = deskInputs(rec(snapshot.pluginSettings.mixer?.settings).desk);
-  if (inputs.some((v) => titleBus(v) === busOfSource(id))) return session.lockOwner('mixer') ?? null;
-  // Drops spielt nur das Pult des DJ (Betreiber 2026-12-29): ohne sein Ja kommt nichts in den Main.
-  return id === 'drop' && (snapshot.modules.drop?.state ?? 'OFF') !== 'OFF' ? session.lockOwner('mixer') ?? '' : null;
+export function deskContributor(session: AuthoritativeSession, id: string): string | null {
+  const desk = isDeskLine(id) || (id === 'drop' && (session.snapshot().modules.drop?.state ?? 'OFF') !== 'OFF');
+  return desk ? session.lockOwner('mixer') ?? '' : null;
 }
 
 export const MAIN_PROCESSOR_IDS = ['eq', 'dsp', 'effect', 'spatial', 'mixer', 'master'] as const;
@@ -86,7 +80,7 @@ export function mainProcessorSnapshot(session: AuthoritativeSession, delegations
     // Betreiber 2026-12-29: dspMONK-Kette (`suite`) auf der Hauptsumme.
     if (id === 'dsp' && all?.suite) parameters = { ...parameters, suite: all.suite };
     if (id === 'mixer') {
-      const desk = mixerDeskParameters(all?.desk);
+      const desk = mixerDeskParameters(all?.desk, (src) => rec(rec(snapshot.pluginSettings[src]?.settings).transport).playing === false);
       if (desk) {
         const sources: Record<string, unknown> = { ...rec(parameters.sources) };
         for (const [src, values] of Object.entries(desk.sources)) sources[src] = { ...rec(sources[src]), ...values };

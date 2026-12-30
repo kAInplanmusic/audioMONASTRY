@@ -7,9 +7,9 @@
  *   gültige R5-Delegation im Modus AUTO_AI (OFF = nie aktiv).
  * - Parameter: `pluginSettings.effect.backendMain` (gleiche Quelle wie das Backend).
  * - Quell-Sends: `pluginSettings.mixer.backendMain.sources[id].sendEffect`, Kanal
- *   über `SOURCE_CHANNEL_NUMBERS` (drop=1 … stem=8, Index = Nummer − 1).
+ *   über `SOURCE_CHANNEL_NUMBERS` (drop=1 … stem=8) und `DESK_LINE_NUMBERS` (desk1=9 … desk8=16), Index = Nummer − 1.
  */
-import { SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
+import { DESK_LINE_NUMBERS, SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
 
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
 
@@ -39,6 +39,8 @@ export interface MonitorSendEffectState {
   sourceSends: number[];
 }
 
+const LINE_NUMBERS: readonly [string, number][] = Object.entries({ ...SOURCE_CHANNEL_NUMBERS, ...DESK_LINE_NUMBERS });
+
 export interface MonitorSpatialReturnState { active: boolean; pan: number; width: number; sourceSends: number[] }
 
 /**
@@ -53,8 +55,8 @@ export function monitorSpatialReturnState(input: { state: string | undefined; ow
   const p = rec(rec(input.spatialSettings).backendMain);
   const num = (v: unknown, fb: number, lo: number, hi: number) => typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fb;
   const sources = rec(rec(rec(input.mixerSettings).backendMain).sources);
-  const sourceSends = new Array<number>(8).fill(0);
-  for (const [id, ch] of Object.entries(SOURCE_CHANNEL_NUMBERS)) sourceSends[ch - 1] = num(rec(sources[id]).sendSpatial, 0, 0, 1);
+  const sourceSends = new Array<number>(LINE_NUMBERS.length).fill(0);
+  for (const [id, ch] of LINE_NUMBERS) sourceSends[ch - 1] = num(rec(sources[id]).sendSpatial, 0, 0, 1);
   return { active, pan: num(p.pan, 0, -1, 1), width: num(p.width, 1, 0, 2), sourceSends };
 }
 
@@ -82,8 +84,8 @@ export function monitorSendEffectState(input: MonitorSendEffectInput): MonitorSe
   const active = mainProcessorActive('effect', input.state, input.owner, delegated);
   const params = { ...rec(rec(input.effectSettings).backendMain) };
   const sources = rec(rec(rec(input.mixerSettings).backendMain).sources);
-  const sourceSends = new Array<number>(8).fill(0);
-  for (const [id, ch] of Object.entries(SOURCE_CHANNEL_NUMBERS)) {
+  const sourceSends = new Array<number>(LINE_NUMBERS.length).fill(0);
+  for (const [id, ch] of LINE_NUMBERS) {
     const v = rec(sources[id]).sendEffect;
     sourceSends[ch - 1] = typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
   }

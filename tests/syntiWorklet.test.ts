@@ -89,15 +89,10 @@ describe('syntisamplerMONK im V2-Worklet', () => {
     expect(rms(w.run(0.6))).toBeLessThan(1e-6);
   });
 
-  it('ein Titel auf dem Bus und Mute gewinnen', () => {
+  it('Mute gewinnt', () => {
     const w = create();
     w.synti({ kind: 'note', on: true, note: 69, velocity: 0.8 });
-    w.run(0.2);
-    w.send({ type: 'title-channels', titleChannels: ['channel4'] });
     w.run(0.3);
-    expect(rms(w.run(0.2))).toBeLessThan(1e-6);
-    w.send({ type: 'title-channels', titleChannels: [] });
-    w.run(0.1);
     expect(rms(w.run(0.2))).toBeGreaterThan(0.01);
     w.send({ type: 'mute', channel: 'channel4', muted: true });
     w.run(0.5);

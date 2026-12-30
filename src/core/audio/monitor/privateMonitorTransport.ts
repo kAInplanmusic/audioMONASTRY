@@ -1,17 +1,26 @@
 import type { WebRtcPlayoutSample } from '../live/followClickAlign';
-/** Separate, one-way headphone audio. Never adds tracks to Main-Out peers. */
+import { withMusicOpus } from '../../transport/opusMusicSdp';
+/**
+ * Private headphone audio between the DJ (mixerMONK holder) and each member. Never adds tracks to
+ * Main-Out peers. DJ → member: Main without the member's own plugins. Member → DJ: only the
+ * member's own plugins that the DJ has taken into Main.
+ */
 export interface PrivateMonitorSignal {
   senderUserId: string; targetUserId: string; type: 'offer' | 'answer' | 'candidate';
   sdp?: string; candidate?: RTCIceCandidateInit | null;
 }
 export interface PrivateMonitorState {
-  userId: string; ownerId: string; memberIds: readonly string[]; stream?: MediaStream | null;
+  userId: string; ownerId: string; memberIds: readonly string[];
+  /** DJ: Main-Ton je Mitglied. */
+  streams?: ReadonlyMap<string, MediaStream>;
 }
 export interface PrivateMonitorDeps {
   sendSignal(signal: Omit<PrivateMonitorSignal, 'senderUserId'>): void;
   subscribeSignals(listener: (signal: PrivateMonitorSignal) => void): () => void;
   getRtcConfiguration(): RTCConfiguration;
   onAudioStream(stream: MediaStream | null): void;
+  /** DJ: Ton der eigenen Plugins eines Mitglieds (oder sein Ende). */
+  onPluginStream?(userId: string, stream: MediaStream | null): void;
   onError?(error: Error): void;
   /** Mithörer: steht die Verbindung zum Halter wirklich? Ein Track allein beweist noch keinen Ton. */
   onConnected?(connected: boolean): void;
@@ -35,25 +44,39 @@ export class PrivateMonitorTransport {
   private disposed = false;
   private peers = new Map<string, Peer>();
   private unsubscribe: () => void;
+  /** Mitglied: eigener Plugin-Ton für den DJ. */
+  private pluginTrack: MediaStreamTrack | null = null;
   constructor(private readonly deps: PrivateMonitorDeps) {
     this.unsubscribe = deps.subscribeSignals(signal => this.receive(signal));
   }
   update(state: PrivateMonitorState): void {
     if (this.disposed) return;
     const members = [...new Set(state.memberIds.filter(Boolean))].sort();
-    const stream = state.userId === state.ownerId ? state.stream : null;
-    const key = JSON.stringify([state.userId, state.ownerId, members, stream?.id ?? '', stream?.getAudioTracks().map(t => t.id) ?? []]);
+    const streams = state.userId === state.ownerId ? state.streams : undefined;
+    const key = JSON.stringify([state.userId, state.ownerId, members, members.map(m => streams?.get(m)?.getAudioTracks().map(t => t.id) ?? [])]);
     if (key === this.key) return;
-    this.reset(); this.key = key; this.state = { ...state, memberIds: members, stream };
+    this.reset(); this.key = key; this.state = { ...state, memberIds: members, streams };
     if (!state.userId || !state.ownerId || !members.includes(state.userId) || !members.includes(state.ownerId)) return;
-    if (state.userId !== state.ownerId || !stream?.getAudioTracks().length) return;
+    if (state.userId !== state.ownerId) return;
     const epoch = this.epoch;
     for (const member of members) if (member !== state.userId) {
+      const stream = streams?.get(member);
+      if (!stream?.getAudioTracks().length) continue;
       const peer = this.create(member, epoch);
       // Borrow tracks from the existing master destination. Never stop them.
-      for (const track of stream.getAudioTracks()) peer.pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] });
+      for (const track of stream.getAudioTracks()) peer.pc.addTransceiver(track, { direction: 'sendrecv', streams: [stream] });
       void this.offer(member, peer, epoch);
     }
+  }
+  /** Mitglied: Ton der eigenen Plugins setzen oder wegnehmen; keine neue Aushandlung nötig. */
+  setPluginTrack(track: MediaStreamTrack | null): void {
+    if (this.disposed || this.pluginTrack === track) return;
+    this.pluginTrack = track;
+    const peer = this.state.userId !== this.state.ownerId ? this.peers.get(this.state.ownerId) : undefined;
+    if (peer) void this.sendPlugins(peer).catch(error => this.error(error));
+  }
+  private async sendPlugins(peer: Peer): Promise<void> {
+    await Promise.all(peer.pc.getTransceivers().map(t => (t.sender.track === this.pluginTrack ? undefined : t.sender.replaceTrack(this.pluginTrack))));
   }
   /** TODO I1: Empfangszähler des Main-Monitor-Tracks vom Halter (getStats). */
   async receiverPlayoutStats(): Promise<WebRtcPlayoutSample | null> {
@@ -80,7 +103,9 @@ export class PrivateMonitorTransport {
       this.deps.sendSignal({ targetUserId: id, type: 'candidate', candidate: event.candidate?.toJSON() ?? null });
     };
     pc.ontrack = event => {
-      if (!this.active(id, peer, epoch) || this.state.userId === this.state.ownerId || id !== this.state.ownerId || event.track.kind !== 'audio') return;
+      if (!this.active(id, peer, epoch) || event.track.kind !== 'audio') return;
+      if (this.state.userId === this.state.ownerId) { this.deps.onPluginStream?.(id, new MediaStream([event.track])); return; }
+      if (id !== this.state.ownerId) return;
       const tracks = event.streams[0]?.getAudioTracks() ?? [event.track];
       this.deps.onAudioStream(new MediaStream(tracks));
     };
@@ -114,7 +139,8 @@ export class PrivateMonitorTransport {
   private async offer(id: string, peer: Peer, epoch: number, iceRestart = false) {
     this.watch(id, peer, epoch);
     try {
-      const offer = await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
+      // Musik statt Sprache: Stereo und volle Bitrate, sonst klingt der Kopfhörer wie ein Telefon.
+      const offer = withMusicOpus(await peer.pc.createOffer(iceRestart ? { iceRestart: true } : undefined));
       if (!this.active(id, peer, epoch)) return;
       await peer.pc.setLocalDescription(offer);
       if (!this.active(id, peer, epoch)) return;
@@ -141,15 +167,17 @@ export class PrivateMonitorTransport {
         else await current.pc.addIceCandidate(signal.candidate ?? undefined);
         return;
       }
-      await current.pc.setRemoteDescription({ type: signal.type, sdp: signal.sdp });
+      await current.pc.setRemoteDescription(withMusicOpus({ type: signal.type, sdp: signal.sdp }));
       if (!this.active(id, current, epoch)) return;
       for (const candidate of current.pending.splice(0)) {
         if (!this.active(id, current, epoch)) return;
         await current.pc.addIceCandidate(candidate ?? undefined);
       }
       if (signal.type === 'offer') {
-        for (const transceiver of current.pc.getTransceivers()) transceiver.direction = 'recvonly';
-        const answer = await current.pc.createAnswer();
+        for (const transceiver of current.pc.getTransceivers()) transceiver.direction = 'sendrecv';
+        await this.sendPlugins(current);
+        if (!this.active(id, current, epoch)) return;
+        const answer = withMusicOpus(await current.pc.createAnswer());
         if (!this.active(id, current, epoch)) return;
         await current.pc.setLocalDescription(answer);
         if (this.active(id, current, epoch)) this.deps.sendSignal({ targetUserId: id, type: 'answer', sdp: current.pc.localDescription?.sdp ?? answer.sdp });
@@ -160,6 +188,7 @@ export class PrivateMonitorTransport {
   private reset() {
     this.epoch++;
     for (const peer of this.peers.values()) { if (peer.timer) clearTimeout(peer.timer); peer.pc.ontrack = null; peer.pc.onicecandidate = null; peer.pc.onconnectionstatechange = null; peer.pc.close(); }
+    if (this.state.userId === this.state.ownerId) for (const id of this.peers.keys()) this.deps.onPluginStream?.(id, null);
     this.peers.clear(); this.deps.onAudioStream(null);
   }
   dispose() {

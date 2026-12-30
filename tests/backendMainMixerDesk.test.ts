@@ -14,7 +14,7 @@ const tone = (hz: number, frames = PACKET) => {
   for (let f = 0; f < frames; f++) { const v = 0.2 * Math.sin(2 * Math.PI * hz * f / SR); x[2 * f] = v; x[2 * f + 1] = v; }
   return x;
 };
-const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, filter: 0, pan: 0, fader: 1, mute: false, solo: false, xf: 'T', ...p });
+const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, filter: 0, pan: 0, fader: 1, mute: false, solo: false, xf: 'T', input: 'title', ...p });
 const desk = (channels: Record<number, Record<string, unknown>> = {}, flt = 0) =>
   ({ desk: { channels: Array.from({ length: 8 }, (_, i) => channel(channels[i])), xfd: 0.5, macros: { flt, fx: 0, build: 0 } } });
 
@@ -39,30 +39,30 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     const { runtime, write, render } = setup();
     await runtime.acquirePluginLock('mixer', 'a');
     expect(write('a', desk()).ok).toBe(true);
-    const ref = render({ song: 1000, drop: 1000 });
-    // Kanal 2 = song: Fader 0 → nur drop bleibt.
+    const ref = render({ desk1: 1000, desk2: 1000 });
+    // Kanal 2: Fader 0 → nur Kanal 1 bleibt.
     write('a', desk({ 1: { fader: 0 } }));
-    expect(render({ song: 1000 }).l).toBeLessThan(1e-6);
-    expect(render({ drop: 1000 }).l).toBeCloseTo(ref.l / 2, 3);
-    // Pan rechts auf Kanal 1 (drop): links stumm.
+    expect(render({ desk2: 1000 }).l).toBeLessThan(1e-6);
+    expect(render({ desk1: 1000 }).l).toBeCloseTo(ref.l / 2, 3);
+    // Pan rechts auf Kanal 1: links stumm.
     write('a', desk({ 0: { pan: 1 } }));
-    const panned = render({ drop: 1000 });
+    const panned = render({ desk1: 1000 });
     expect(panned.l).toBeLessThan(1e-6);
     expect(panned.r).toBeGreaterThan(0.1);
-    // DJ-Filter Tiefpass am linken Anschlag (60 Hz) auf Kanal 2 dämpft 1 kHz stark; drop unberührt.
+    // DJ-Filter Tiefpass am linken Anschlag (60 Hz) auf Kanal 2 dämpft 1 kHz stark; Kanal 1 unberührt.
     write('a', desk({ 1: { filter: -1 } }));
-    expect(render({ song: 1000 }).l).toBeLessThan(0.01);
-    expect(render({ drop: 1000 }).l).toBeCloseTo(render({ drop: 1000 }).l, 12);
-    expect(render({ drop: 1000 }).l).toBeGreaterThan(0.1);
+    expect(render({ desk2: 1000 }).l).toBeLessThan(0.01);
+    expect(render({ desk1: 1000 }).l).toBeCloseTo(render({ desk1: 1000 }).l, 12);
+    expect(render({ desk1: 1000 }).l).toBeGreaterThan(0.1);
   });
 
   it('non-holder writes are rejected and have no effect', async () => {
     const { runtime, write, render } = setup();
     await runtime.acquirePluginLock('mixer', 'a');
     write('a', desk());
-    const before = render({ song: 1000 });
+    const before = render({ desk2: 1000 });
     expect(write('b', desk({ 1: { fader: 0 } })).ok).toBe(false);
-    expect(render({ song: 1000 }).l).toBeCloseTo(before.l, 12);
+    expect(render({ desk2: 1000 }).l).toBeCloseTo(before.l, 12);
   });
 
   it('without desk settings the output is bit-identical to the input sum', async () => {
@@ -70,7 +70,7 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     await runtime.acquirePluginLock('mixer', 'a');
     const blocks = Array.from({ length: 5 }, () => tone(440));
     const p = withLimiterOff(new BackendMainProcessors(SR));
-    const out = blocks.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
+    const out = blocks.map(x => [...p.process(new Map([['desk2', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
     expect(out).toEqual(blocks.map(x => [...x]));
   });
 
@@ -80,7 +80,7 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     write('a', desk());
     const blocks = Array.from({ length: 5 }, () => tone(440));
     const p = withLimiterOff(new BackendMainProcessors(SR));
-    const out = blocks.map(x => [...p.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
+    const out = blocks.map(x => [...p.process(new Map([['desk2', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations))]);
     expect(out).toEqual(blocks.map(x => [...x]));
   });
 
@@ -88,14 +88,14 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     const { runtime, write, render } = setup();
     await runtime.acquirePluginLock('mixer', 'a');
     write('a', desk());
-    const flat = render({ song: 5000, drop: 100 });
+    const flat = render({ desk2: 5000, desk1: 100 });
     write('a', desk({}, -1)); // Tiefpass 200 Hz
-    const lp5k = render({ song: 5000 }).l, lp100 = render({ drop: 100 }).l;
+    const lp5k = render({ desk2: 5000 }).l, lp100 = render({ desk1: 100 }).l;
     expect(lp5k).toBeLessThan(0.01);
     expect(lp100).toBeGreaterThan(0.1);
     write('a', desk({}, 1)); // Hochpass 2 kHz
-    expect(render({ drop: 100 }).l).toBeLessThan(0.01);
-    expect(render({ song: 5000 }).l).toBeGreaterThan(0.1);
+    expect(render({ desk1: 100 }).l).toBeLessThan(0.01);
+    expect(render({ desk2: 5000 }).l).toBeGreaterThan(0.1);
     expect(flat.l).toBeGreaterThan(0.1);
   });
 
@@ -106,9 +106,9 @@ describe('Backend-Main follows the mixerMONK desk', () => {
     const p = withLimiterOff(new BackendMainProcessors(SR));
     const dc = () => { const x = new Float32Array(PACKET * 2).fill(0.5); return x; };
     const snap = () => mainProcessorSnapshot(runtime.session, runtime.delegations);
-    const a = p.process(new Map([['song', dc()]]), snap()).slice();
+    const a = p.process(new Map([['desk2', dc()]]), snap()).slice();
     write('a', desk({ 1: { fader: 0 } }));
-    const b = p.process(new Map([['song', dc()]]), snap());
+    const b = p.process(new Map([['desk2', dc()]]), snap());
     expect(Math.abs(b[0] - a[a.length - 2])).toBeLessThan(0.01);
     expect(b[b.length - 2]).toBeLessThan(1e-6);
   });

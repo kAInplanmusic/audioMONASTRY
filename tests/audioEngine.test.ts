@@ -173,7 +173,7 @@ describe('Klänge erreichen den V2-Sink', () => {
     v2LiveSink: { playOneShot: (...a: unknown[]) => boolean };
     connectV2LiveOutput: () => Promise<boolean>;
     getMusicBuffer: (url: string) => Promise<{ get: () => unknown }>;
-    titleTracks: Set<string>;
+    previewTrack: string | null;
   };
   const engine = audioEngine as unknown as Internals;
   const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -200,11 +200,7 @@ describe('Klänge erreichen den V2-Sink', () => {
       expect(rest).toEqual([]);
       expect(shot.bus).toBe('channel4');
       expect(peak(shot.samples)).toBeGreaterThan(0.5);
-      // Ein Bibliothekstitel auf dem Bus hat Vorrang.
-      engine.titleTracks.add('channel4');
-      expect(await played(play)).toEqual([]);
     } finally {
-      engine.titleTracks.delete('channel4');
       audioEngine.setBackendMainSourceAuthority('channel4', false);
     }
   });
@@ -215,7 +211,7 @@ describe('Klänge erreichen den V2-Sink', () => {
     try {
       const [shot] = await played(() => audioEngine.previewSynthesizedSample({ frequency: 440, decay: 0.2 }));
       expect(shot.bus).not.toBe('channel8');
-      expect(shot.bus).toBe(audioEngine.getPreviewTrack());
+      expect(shot.bus).toBe(engine.previewTrack);
       expect(peak(shot.samples)).toBeGreaterThan(0.5);
     } finally {
       audioEngine.stopPreview();

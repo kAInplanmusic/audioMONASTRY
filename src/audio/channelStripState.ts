@@ -63,8 +63,6 @@ export class ChannelStripState {
   /** F1: Pre-Fader-Eingang je Kanal – alle Quellen speisen hier ein, damit
    *  Fader/EQ/Pan und Cue/PFL real wirken. */
   private inputs: Partial<Record<TrackType, ChannelStripNodes['input']>> = {};
-  /** Letzte Nutzer-Gains je Kanal – für sanftes OFF/ON (D2-hybrid). */
-  private restoreGain: Partial<Record<TrackType, number>> = {};
   private sends: Partial<Record<TrackType, number>> = {};
 
   constructor(private readonly deps: ChannelStripDeps) {}
@@ -146,33 +144,6 @@ export class ChannelStripState {
     // F6-Fix: NaN/Inf abfangen (Math.max/min allein lassen NaN durch).
     const v = Number.isFinite(gain) ? Math.max(-24, Math.min(12, gain)) : 0;
     try { eq[band].gain.rampTo?.(v, 0.03); } catch { /* ignore */ }
-  }
-
-  /** Liest die letzte Nutzer-Gain eines Kanals (linear, Default 1). */
-  getRestoreGain(track: TrackType): number {
-    return this.restoreGain[track] ?? 1;
-  }
-
-  /**
-   * Merkt die zuletzt hörbare Nutzer-Gain eines Kanals (linear) und schaltet den
-   * Kanal sanft auf den gemerkten Pegel laut (D2-hybrid Re-Activate).
-   */
-  restoreToRememberedGain(track: TrackType, rampSec = 0.03): void {
-    const restore = this.restoreGain[track] ?? 1;
-    const db = restore <= 0.001 ? -Infinity : 20 * Math.log10(restore);
-    try { this.gains[track]!.volume.rampTo(db, rampSec); } catch { /* ignore */ }
-  }
-
-  /**
-   * Stummschaltung mit Merken der aktuellen Nutzer-Gain: liest den aktuellen
-   * dB-Pegel, merkt ihn linear (nur wenn hörbar) und rampt auf -∞.
-   */
-  muteAndRemember(track: TrackType, rampSec = 0.05): void {
-    const g = this.gains[track];
-    if (!g) return;
-    const current = g.volume.value;
-    if (current > 0.001) this.restoreGain[track] = Math.pow(10, current / 20);
-    try { g.volume.rampTo(-Infinity, rampSec); } catch { /* ignore */ }
   }
 
   /** Kanalzug-Zustand zurücksetzen (dispose; die Knoten sind reine Zustandsträger). */

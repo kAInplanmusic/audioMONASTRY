@@ -49,7 +49,7 @@ vi.mock('../src/core/audio/compat/nativeAudioKit', () => {
   };
 });
 
-import { ALL_TRACKS, type TrackType } from '../src/types';
+import { ALL_TRACKS, BUS_TRACKS, type TrackType } from '../src/types';
 import {
   MONITOR_USERS, defaultMonitorPlan, planMonitorRouting,
   type MonitorRoutingPlan, type MonitorUser,
@@ -59,7 +59,7 @@ import { audioEngine, pluginAudioChannels } from '../src/utils/audioEngine';
 
 /** Voller Cue-Mix (Rollen-Matrix) eines Users – hier neutral 1.0 je Kanal. */
 const fullMix = (): Record<TrackType, number> =>
-  Object.fromEntries(ALL_TRACKS.map((t) => [t, 1])) as Record<TrackType, number>;
+  Object.fromEntries(BUS_TRACKS.map((t) => [t, 1])) as Record<TrackType, number>;
 
 /** Simuliert die 4 Session-User mit je eigenem Abhörweg (eigener Browser). */
 function makeSession(): Record<MonitorUser, MonitorRoutingPlan> {

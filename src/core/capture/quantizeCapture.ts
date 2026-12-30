@@ -39,13 +39,13 @@
  *
  * Rein (keine Plattform-APIs), direkt testbar.
  */
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { ALL_TRACKS, isSourceTrack, type SourceTrack, type TrackType } from '../../types';
 import { barLengthSixteenths, barStartSeconds, barStartSixteenth, secondsToSixteenth, sixteenthToBarCount, tempoAtBar, tempoSegments, type TempoChange } from '../audio/live/meter';
 import { CAPTURE_BARS, barSeconds, isDrumCaptureKind, type CaptureEvent } from './eventCaptureLog';
 
 const CAPTURE_STEPS_PER_BAR = 16;
 
-export type CaptureBar = Record<TrackType, boolean[]>;
+export type CaptureBar = Record<SourceTrack, boolean[]>;
 
 export interface CaptureNote {
   bar: number;
@@ -162,6 +162,8 @@ export function quantizeCapture(events: readonly CaptureEvent[], bpm: number, op
       drumBarHit[bar] = true;
       continue;
     }
+    // Titel am Pult haben kein Muster.
+    if (!isSourceTrack(e.track)) continue;
     bars[bar][e.track][step] = true;
     if (e.kind === 'note-on' && e.note >= 0) {
       notes.push({ bar, step, track: e.track, note: e.note, velocity: e.velocity });
@@ -214,6 +216,8 @@ function quantizeOnMap(sorted: readonly CaptureEvent[], segs: ReturnType<typeof 
       drumBarHit[bar] = true;
       continue;
     }
+    // Titel am Pult haben kein Muster.
+    if (!isSourceTrack(e.track)) continue;
     bars[bar][e.track][step] = true;
     if (e.kind === 'note-on' && e.note >= 0) notes.push({ bar, step, track: e.track, note: e.note, velocity: e.velocity });
   }

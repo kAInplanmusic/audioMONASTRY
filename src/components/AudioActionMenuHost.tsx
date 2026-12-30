@@ -24,10 +24,9 @@ import { audioEngine } from '../utils/audioEngine';
 import { useProject } from '../context/ProjectContext';
 import { useModuleState } from '../context/ModuleStateContext';
 import { useSamples } from '../context/SampleContext';
-import { AM_MODULE } from './am/amUi';
-import { isDeskSource } from '../core/mixer/deskInputs';
+import { DESK_STRIPS, sanitizeInput } from '../core/mixer/deskInputs';
 import { loadTitleOnDesk } from '../core/mixer/deskLoad';
-import { currentDeskInputs } from '../utils/deskTrack';
+import { readPluginSettings } from '../utils/pluginSettings';
 import type { AudioContentRef } from '../core/session/projectState';
 import {
   canPreview,
@@ -280,13 +279,14 @@ export const AudioActionMenuHost: React.FC = () => {
         {/* Submenu: Track */}
         {submenu === 'track' && (
           <div className="border-t border-white/5 p-1 max-h-56 overflow-y-auto">
-            {currentDeskInputs().map((input, i) => {
+            {Array.from({ length: DESK_STRIPS }, (_, i) => {
+              const input = sanitizeInput(readPluginSettings<{ desk?: { channels?: { input?: unknown }[] } }>('mixer')?.desk?.channels?.[i]?.input);
               const allowed = audioEngine.isMainHolderActive() && !!content.url;
               return (
                 <MenuItem
                   key={i}
                   label={`Kanal ${i + 1}`}
-                  sub={!allowed ? 'nur wer den Mixer hält' : input === '' ? 'frei' : `ersetzt: ${isDeskSource(input) ? AM_MODULE[input]?.name ?? input : 'Titel'}`}
+                  sub={!allowed ? 'nur wer den Mixer hält' : input === '' ? 'frei' : 'ersetzt den Titel'}
                   disabled={!allowed}
                   onClick={() => handleTrack(i)}
                 />

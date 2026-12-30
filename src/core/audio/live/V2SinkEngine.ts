@@ -59,8 +59,8 @@ export interface V2SinkMessage {
     | 'synti'
     /** Drum-Kit: mehrstimmiger Einzelklang aus dem Sample-Pool auf einem Bus. */
     | 'one-shot'
-    /** Busse, auf denen ein Bibliothekstitel liegt (Muster lösen dort nicht den Titel aus). */
-    | 'title-channels'
+    /** Quellkanäle, die dieses Gerät liefert (Muster eines Folgers). */
+    | 'own-sources'
     | 'sample-load' | 'sample-assign' | 'sample-unload' | 'sample-patch' | 'sample-trigger' | 'sample-stop' | 'synth-source'
     /** DJ-Deck: Rate einer laufenden Sample-Stimme ohne Positionssprung, Loop-Bereich setzen/lösen. */
     | 'sample-rate' | 'sample-loop' | 'sample-keylock'
@@ -148,8 +148,8 @@ export interface V2SinkMessage {
    * Transfer) gibt es nicht mehr.
    */
   id?: string;
-  /** `title-channels`: Busse mit Bibliothekstitel. */
-  titleChannels?: V2Channel[];
+  /** `own-sources`: Quellkanäle, die dieses Gerät liefert. */
+  ownSources?: V2Channel[];
   left?: Float32Array;
   right?: Float32Array | null;
   sourceRate?: number;
@@ -385,7 +385,7 @@ export interface V2SynthSourceConfig {
 }
 
 /** AUDIO-P0-001: Rollen-Default-Stimmen je V2-Kanal (V1-Parität kick/hat/clap/bass). */
-const ROLE_VOICE: Record<V2Channel, V2SynthVoice> = {
+const ROLE_VOICE: Partial<Record<V2Channel, V2SynthVoice>> = {
   channel1: 'kick',
   channel2: 'lead',
   channel3: 'hat',
@@ -396,7 +396,7 @@ const ROLE_VOICE: Record<V2Channel, V2SynthVoice> = {
   channel8: 'bass',
 };
 
-const ROLE_FREQ: Record<V2Channel, number> = {
+const ROLE_FREQ: Partial<Record<V2Channel, number>> = {
   channel1: 50,   // kick
   channel2: 440,
   channel3: 6000, // hat
@@ -854,6 +854,11 @@ export class V2SinkEngine {
   /** TODO G7: privater DJ-Kopfhörerblock des letzten Renders (zweiter Worklet-Ausgang). */
   getHeadphoneOutput(): Float32Array[] | null {
     return this.studio.headphoneOutput;
+  }
+
+  /** Fertiger Main des letzten Renders, vor Vorhören, Klick und Hörpegel (dritter Worklet-Ausgang). */
+  getMainOutput(): Float32Array[] | null {
+    return this.studio.mainOutput;
   }
 
   /** Aktueller Monitor-Plan des V2-Graphs (für Sync/Diagnose). */

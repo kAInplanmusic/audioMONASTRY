@@ -410,12 +410,51 @@ describe('Pult-Titel und Einzelklänge (2026-12-22)', () => {
     return peak;
   };
 
-  it('ein Step-Muster klingt nie in den Kanalzug eines Titels', () => {
+  it('wer nur ein Plugin hält, hört dessen Muster zum Transport des DJ – nie fremde Muster', () => {
+    const own = createProcessor(), foreign = createProcessor();
+    for (const p of [own, foreign]) {
+      const send = (data: Record<string, unknown>) => p.port.onmessage?.({ data });
+      send({ type: 'sample-load', id: 's', left: new Float32Array(2000).fill(0.4), right: null, sourceRate: SR });
+      send({ type: 'sample-assign', channel: 'channel3', id: 's' });
+      send({ type: 'pattern', channel: 'channel3', steps: Array(16).fill(true) });
+      send({ type: 'own-sources', ownSources: p === own ? ['channel3'] : ['channel5'] });
+      send({ type: 'follow-transport', playing: true, bpm: 120, stepCount: 16, followPosition: 0, followFrame: 0, transportEpoch: 1 });
+    }
+    expect(render(own, 0, 120)).toBeGreaterThan(0.05);
+    expect(render(foreign, 0, 120)).toBeLessThan(1e-6);
+    // STOP des DJ hält auch das eigene Muster an.
+    own.port.onmessage?.({ data: { type: 'follow-transport', playing: false, bpm: 120, stepCount: 16, followPosition: 0, followFrame: 0, transportEpoch: 1 } });
+    render(own, 120, 60);
+    expect(render(own, 180, 120)).toBeLessThan(1e-3);
+  });
+
+  it('Ausgang 2 trägt den reinen Main: ohne Vorhören, Hörpegel und Klick', () => {
     const p = createProcessor();
-    p.port.onmessage?.({ data: { type: 'title-channels', titleChannels: ['channel3'] } });
-    for (const channel of ['channel1', 'channel3']) p.port.onmessage?.({ data: { type: 'pattern', channel, steps: Array(16).fill(true) } });
-    p.port.onmessage?.({ data: { type: 'transport', playing: true, bpm: 120, swing: 0, gate: 0.9, stepCount: 16 } });
-    expect(render(p, 0, 120)).toBeLessThan(1e-6);
+    const send = (data: Record<string, unknown>) => p.port.onmessage?.({ data });
+    send({ type: 'sample-load', id: 's', left: new Float32Array(SR).fill(0.4), right: null, sourceRate: SR });
+    for (const channel of ['channel3', 'channel4']) send({ type: 'sample-assign', channel, id: 's' });
+    // channel3 ist im Main, channel4 nur im Vorhören; der Hörpegel des Main steht hier auf 0.
+    send({ type: 'monitor-plan', plan: { mainMonitorGain: 0, cueGain: 1, soloTrack: null, cueTracks: { channel3: 0, channel4: 1 } } });
+    send({ type: 'gain-db', channel: 'channel4', db: -120 });
+    const peaks = (channel: string, from: number) => {
+      send({ type: 'sample-trigger', channel, velocity: 1 });
+      const peak = [0, 0];
+      for (let b = from; b < from + 60; b++) {
+        const global = globalThis as unknown as Record<string, number>;
+        global.currentFrame = b * QUANTUM; global.currentTime = (b * QUANTUM) / SR;
+        const out = [0, 1, 2].map(() => [new Float32Array(QUANTUM), new Float32Array(QUANTUM)]);
+        p.process([], out);
+        [0, 2].forEach((o, i) => { for (const v of out[o][0]) peak[i] = Math.max(peak[i], Math.abs(v)); });
+      }
+      send({ type: 'sample-stop', channel });
+      render(p, from + 60, 60);
+      return peak;
+    };
+    render(p, 0, 60);
+    const [heard, main] = peaks('channel3', 60);
+    expect(heard).toBeLessThan(1e-3); expect(main).toBeGreaterThan(0.1);
+    const [cue, clean] = peaks('channel4', 200);
+    expect(cue).toBeGreaterThan(0.05); expect(clean).toBeLessThan(1e-3);
   });
 
   it('STOP hält auch einen laufenden Drum-Kit-Klang an', () => {

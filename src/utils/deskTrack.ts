@@ -1,12 +1,4 @@
-import { busOfInput, deskInputs } from '../core/mixer/deskInputs';
-import type { TrackType } from '../types';
-import { readPluginSettings } from './pluginSettings';
+import { DESK_TRACKS, type DeskTrack } from '../types';
 
-/** Eingänge der acht Pultkanäle aus dem Session-Stand. */
-export const currentDeskInputs = (): string[] => deskInputs(readPluginSettings<{ desk?: unknown }>('mixer')?.desk);
-
-/** Interner Bus des Pultkanals n (1..8); freier Kanal → null. Für Sprach- und MIDI-Befehle („Kanal 3"). */
-export function trackOfDeskChannel(n: number): TrackType | null {
-  const bus = busOfInput(currentDeskInputs()[n - 1]);
-  return bus === null ? null : `channel${bus + 1}` as TrackType;
-}
+/** Leitung des Pultkanals n (1..8). Für Sprach- und MIDI-Befehle („Kanal 3"). */
+export const trackOfDeskChannel = (n: number): DeskTrack | null => DESK_TRACKS[n - 1] ?? null;

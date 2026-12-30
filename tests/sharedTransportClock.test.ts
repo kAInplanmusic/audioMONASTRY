@@ -100,8 +100,8 @@ describe('v2SinkProcessor · Folgemodus (Nicht-Halter)', () => {
     const pdc = v2MasteringLookaheadSamples(SR);
     // Schläge bei Position 4, 8, 12, 16 … = Frame (pos-2)*6000 (+ PDC).
     expect(onsets.slice(0, 4)).toEqual([12000, 36000, 60000, 84000].map((f) => f + pdc));
-    // Kein zweiter Transport: keine Step-/Start-Meldungen, keine Pattern-Auslösung.
-    expect(msgs.some((m) => m.type === 'step' || m.type === 'transport-started')).toBe(false);
+    // Kein zweiter Transport: Schritte nur als Anzeige des Folgens, fremde Muster bleiben still.
+    expect(msgs.some((m) => (m.type === 'step' && m.follow !== true) || m.type === 'transport-started')).toBe(false);
   });
 
   it('Eins liegt auf der absoluten Taktgrenze (Position 16), auch bei Einstieg mitten im Takt', () => {

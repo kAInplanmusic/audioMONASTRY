@@ -3,8 +3,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { refreshMusicCatalog, useMusicCatalog } from '../../data/musicCatalog';
 import type { MusicTrack } from '../../data/musicLibrary';
 import { SONG_ACCEPT, uploadSong } from '../../core/library/songUpload';
-import { DESK_SOURCES } from '../../core/mixer/deskInputs';
-import { AM_MODULE, amColor } from '../am/amUi';
 import { startDeskDrag } from './deskDrag';
 
 export interface TitleShelfProps {
@@ -12,20 +10,18 @@ export interface TitleShelfProps {
   /** Schnelltasten je Zeile (links/rechts). */
   quick: readonly { label: string; name: string; load: (t: MusicTrack) => void }[];
   loadedUrls: readonly (string | undefined)[];
-  /** Plugin-Ausgänge zum Ziehen (nur am Pult); liefert den Kanal 1–8 oder 0. */
-  sources?: { channelOf: (id: string) => number; isOn: (id: string) => boolean };
 }
 
 /** Titel-Auswahlfeld: die ganze Liste steht erst drin, wenn man es öffnet (sechs Felder mal Hunderte Lieder bremsen sonst jedes Zeichnen). */
-export function TitleSelect({ title, catalog, onTitle, ...rest }: { title: MusicTrack | null; catalog: readonly MusicTrack[]; onTitle: (t: MusicTrack) => void } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'title' | 'value' | 'onChange'>) {
+export function TitleSelect({ title, catalog, onTitle, onClear, ...rest }: { title: MusicTrack | null; catalog: readonly MusicTrack[]; onTitle: (t: MusicTrack) => void; onClear?: () => void } & Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'title' | 'value' | 'onChange'>) {
   const [open, setOpen] = useState(false);
   const show = () => setOpen(true);
   const list = open ? catalog : [];
   return (
     <select {...rest} title={title ? `${title.artist} – ${title.name}` : 'Titel aus der Bibliothek laden'} value={title?.url ?? ''}
       onPointerDown={show} onFocus={show} onBlur={() => setOpen(false)}
-      onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) onTitle(t); }}>
-      <option value="">+ Titel laden</option>
+      onChange={(e) => { const t = catalog.find((x) => x.url === e.target.value); if (t) onTitle(t); else if (!e.target.value) onClear?.(); }}>
+      <option value="">{title && onClear ? '– vom Kanal nehmen –' : '+ Titel laden'}</option>
       {title && !list.some((t) => t.url === title.url) ? <option value={title.url}>{title.name}</option> : null}
       {list.map((t) => <option key={t.id} value={t.url}>{t.name}</option>)}
     </select>
@@ -48,7 +44,7 @@ export async function uploadSongs(files: readonly File[], say: (text: string, bu
   return done;
 }
 
-export function TitleShelf({ disabled, quick, loadedUrls, sources }: TitleShelfProps) {
+export function TitleShelf({ disabled, quick, loadedUrls }: TitleShelfProps) {
   const catalog = useMusicCatalog();
   const [q, setQ] = useState('');
   const [byBpm, setByBpm] = useState(false);
@@ -82,19 +78,6 @@ export function TitleShelf({ disabled, quick, loadedUrls, sources }: TitleShelfP
     <section className="dj-lib" aria-label="Titel"
       onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
       onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); e.stopPropagation(); upload(e.dataTransfer.files); } }}>
-      {sources ? (
-        <div className="dj-src" role="group" aria-label="Plugin-Ausgänge auf einen Kanal ziehen">
-          <span className="am-lbl">Plugins</span>
-          {DESK_SOURCES.map((id) => {
-            const ch = sources.channelOf(id), name = AM_MODULE[id]?.name ?? id;
-            return (
-              <span key={id} className={`dj-chip ${sources.isOn(id) ? 'am-on' : ''}`} style={{ ['--c' as string]: amColor(id) }}
-                title={`${name}: auf einen Kanal ziehen${sources.isOn(id) ? '' : ' (ist noch aus)'}`}
-                onPointerDown={disabled ? undefined : (e) => startDeskDrag(e, { kind: 'source', id }, name)}>{name}{ch ? <b>K{ch}</b> : null}</span>
-            );
-          })}
-        </div>
-      ) : null}
       <div className="dj-libbar">
         <input type="search" placeholder="Titel, Interpret oder BPM suchen" aria-label="Titel suchen" value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" className={byBpm ? 'am-on' : ''} aria-pressed={byBpm} onClick={() => setByBpm(!byBpm)}>BPM ↑</button>
@@ -106,7 +89,7 @@ export function TitleShelf({ disabled, quick, loadedUrls, sources }: TitleShelfP
       <ul>
         {list.slice(0, limit).map((t) => (
           <li key={t.id} className={loadedUrls.includes(t.url) ? 'am-on' : ''} title={disabled ? 'Nur wer den Mixer hält, legt Titel auf' : 'Auf einen Kanal oder ein Deck ziehen (am Handy kurz halten)'}
-            onPointerDown={disabled ? undefined : (e) => startDeskDrag(e, { kind: 'title', track: t }, t.name)}>
+            onPointerDown={disabled ? undefined : (e) => startDeskDrag(e, t)}>
             {loadButton(first, 'dj-l1', t)}
             <span className="dj-tn">{t.name}</span>
             <span className="dj-bpm">{t.duration ? `${Math.floor(t.duration / 60)}:${String(Math.floor(t.duration % 60)).padStart(2, '0')}` : ''}</span>

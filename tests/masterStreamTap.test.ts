@@ -32,8 +32,9 @@ describe('MasterStreamTap', () => {
   it('bevorzugt den hörbaren V2-Ausgang und markiert die Verbindung', () => {
     const { deps, dest, sink } = makeDeps({ v2Connected: true });
     const tap = new MasterStreamTap(deps);
-    expect(tap.create()).toBe(dest);
-    expect(sink.connectExtra).toHaveBeenCalledWith(dest);
+    expect(tap.create('a')).toBe(dest);
+    // Der eigene Ton von „a“ fehlt in diesem Abgriff.
+    expect(sink.connectExtra).toHaveBeenCalledWith(dest, 'a');
     expect(tap.isV2Connected).toBe(true);
     expect(tap.currentDest).toBe(dest);
   });

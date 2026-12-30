@@ -86,8 +86,9 @@ describe('TODO 3.5 Lücke 5: Spatial-Return im Monitor wie Backend-Main', () => 
   const mixer = (send: number) => ({ active: true, parameters: { sources: { drop: { sendSpatial: send } } }, epoch: 1 });
   it('Zustand aus der Session: Autorität, pan/width und sendSpatial je Quelle → Kanal', () => {
     const s = monitorSpatialReturnState({ state: 'PRO', owner: 'a', delegation: null,
-      spatialSettings: { backendMain: { pan: 0.6, width: 1.5 } }, mixerSettings: { backendMain: { sources: { drop: { sendSpatial: 0.7 }, song: { sendSpatial: 3 } } } } });
-    expect(s).toEqual({ active: true, pan: 0.6, width: 1.5, sourceSends: [0.7, 1, 0, 0, 0, 0, 0, 0] });
+      spatialSettings: { backendMain: { pan: 0.6, width: 1.5 } }, mixerSettings: { backendMain: { sources: { drop: { sendSpatial: 0.7 }, song: { sendSpatial: 3 }, desk2: { sendSpatial: 0.4 } } } } });
+    expect(s).toEqual({ active: true, pan: 0.6, width: 1.5, // Leitungen 1–8 = Plugins, 9–16 = Titelkanäle des Pults.
+      sourceSends: [0.7, 1, 0, 0, 0, 0, 0, 0, 0, 0.4, 0, 0, 0, 0, 0, 0] });
     expect(monitorSpatialReturnState({ state: 'OFF', owner: 'a', delegation: null, spatialSettings: {}, mixerSettings: {} }).active).toBe(false);
   });
 

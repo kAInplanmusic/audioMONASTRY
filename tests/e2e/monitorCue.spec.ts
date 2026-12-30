@@ -29,8 +29,8 @@ test('P0-6: DJ hört Main + Cue, der Monitor-Mix der anderen gilt nur für sie',
     await expect(mix(one)).toHaveValue('PLUGIN_ONLY');
     await expect(mix(two)).toHaveValue(before);
     await expect(dj.getByLabel('DJ-Monitor')).toBeVisible();
-    await mix(one).selectOption('MAIN');
-    await expect(mix(one)).toHaveValue('MAIN');
+    await mix(one).selectOption('MIX');
+    await expect(mix(one)).toHaveValue('MIX');
   } finally {
     await Promise.all(contexts.map((c) => c.close()));
   }

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { DjHandoff, HANDOFF_LIMITS } from '../server/djHandoff';
 import { createSessionRuntime } from '../server/sessionRuntime';
 import { createRealtimeHub } from '../server/realtime';
-import { deskTitleContributor } from '../server/backendMainProcessorControl';
+import { deskContributor } from '../server/backendMainProcessorControl';
 import { sanitizeDropPlan, type DropPlan } from '../src/core/session/djHandoff';
 
 const A = { channel: 0, url: '/api/media/uploads/a.wav', name: 'Lied A' };
@@ -151,7 +151,7 @@ it('über echte Verbindungen: Vorschlag, fremde Freigabe abgewiesen, DJ nimmt an
     dropper.emit('plugin-state', { pluginId: 'drop', state: 'PRO', eventId: 'e1', sequence: 1 });
     await expect.poll(() => runtime.session.snapshot().modules.drop?.state).toBe('PRO');
     // Ohne das Ja des DJ darf der dropMONK-Halter seinen Bus gar nicht an den Main liefern.
-    expect(deskTitleContributor(runtime.session, 'drop')).toBe('dj');
+    expect(deskContributor(runtime.session, 'drop')).toBe('dj');
     const desk = event(dropper, 'dj-handoff'); dj.emit('dj-handoff-desk', onDesk(A, B));
     expect((await desk).desk.titles).toHaveLength(2);
     // Eine mitgeschickte Kennung zählt nicht: der Server nimmt die des Sockets.

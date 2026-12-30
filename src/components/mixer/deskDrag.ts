@@ -6,7 +6,6 @@
 import type React from 'react';
 import type { MusicTrack } from '../../data/musicLibrary';
 
-export type DeskDragItem = { kind: 'title'; track: MusicTrack } | { kind: 'source'; id: string };
 export type DeskDropTarget = { channel: number } | { deck: 'L' | 'R' };
 export const DESK_DROP_EVENT = 'am:desk-drop';
 const HOLD_MS = 220, MOVE_PX = 6;
@@ -25,7 +24,7 @@ function scrollBox(from: Element | null): Element {
   return document.scrollingElement ?? document.documentElement;
 }
 
-export function startDeskDrag(e: React.PointerEvent<HTMLElement>, item: DeskDragItem, label: string): void {
+export function startDeskDrag(e: React.PointerEvent<HTMLElement>, track: MusicTrack): void {
   if (e.button !== 0 || (e.target as HTMLElement).closest('button,select,input')) return;
   const touch = e.pointerType !== 'mouse', id = e.pointerId, x0 = e.clientX, y0 = e.clientY;
   let ghost: HTMLDivElement | null = null, over: Element | null = null, raf = 0, x = x0, y = y0, leftEdge = false;
@@ -53,7 +52,7 @@ export function startDeskDrag(e: React.PointerEvent<HTMLElement>, item: DeskDrag
     if (ghost) return;
     ghost = document.createElement('div');
     ghost.className = 'am-dragghost';
-    ghost.textContent = label;
+    ghost.textContent = track.name;
     document.body.append(ghost);
     document.body.classList.add('am-dragging');
     window.getSelection()?.removeAllRanges();
@@ -90,7 +89,7 @@ export function startDeskDrag(e: React.PointerEvent<HTMLElement>, item: DeskDrag
     if (ev.pointerId !== id) return;
     const target = ghost ? parseDropTarget(over?.getAttribute('data-desk-drop')) : null;
     end();
-    if (target) window.dispatchEvent(new CustomEvent(DESK_DROP_EVENT, { detail: { item, target } }));
+    if (target) window.dispatchEvent(new CustomEvent(DESK_DROP_EVENT, { detail: { track, target } }));
   };
   const hold = (ev: TouchEvent) => { if (ghost && ev.cancelable) ev.preventDefault(); };
   const stop = (ev: Event) => { ev.preventDefault(); };

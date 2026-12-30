@@ -7,7 +7,7 @@
  */
 
 import { audioEngine } from './audioEngine';
-import type { TrackType } from '../types';
+import { DESK_TRACKS } from '../types';
 import {
   setDropAudioAdapter,
   clockBridge,
@@ -17,12 +17,6 @@ import {
 } from '../core/drop';
 import type { DropAudioAdapter, DropMixerChannelSnapshot, SpectrumFrame } from '../core/drop';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
-
-/** dropMONK adressiert die 8 Mixer-Kanäle der Engine. */
-const CHANNELS: TrackType[] = [
-  'channel1', 'channel2', 'channel3', 'channel4',
-  'channel5', 'channel6', 'channel7', 'channel8',
-];
 
 const clamp = (v: number, min: number, max: number): number =>
   Number.isFinite(v) ? Math.max(min, Math.min(max, v)) : min;
@@ -83,10 +77,10 @@ function releaseSpectrumTap(): void {
 /** Adapter-Implementierung auf Basis der audioEngine. */
 const audioEngineDropAdapter: DropAudioAdapter = {
   getChannels(): DropMixerChannelSnapshot[] {
-    const info = audioEngine.getChannelStripInfo();
-    return CHANNELS.map((id, index) => ({
+    // Die acht Titelkanäle des Pults.
+    return DESK_TRACKS.map((id, index) => ({
       id,
-      label: info[index]?.name ?? id.toUpperCase(),
+      label: `KANAL ${index + 1}`,
       level: clamp(audioEngine.getChannelGain(id), 0, 1),
       pan: clamp(audioEngine.getChannelPan(id), -1, 1),
       muted: false,

@@ -216,15 +216,12 @@ function registerDefaultVoiceCommands(): void {
     const s = String(v ?? '').toLowerCase().replace(/^ch(?:annel)?/, '').trim();
     const n = Number.parseInt(s, 10);
     if (Number.isFinite(n) && n >= 1 && n <= 8) return (await import('../../utils/deskTrack')).trackOfDeskChannel(n);
-    if (s.includes('kick')) return 'channel1';
-    if (s.includes('hat')) return 'channel2';
-    if (s.includes('bass')) return 'channel7';
-    if (s.includes('lead')) return 'channel8';
     return null;
   };
   voiceControlService.registerPluginCommand('mixer', 'fade_in_main', async (ctx) => {
     const { audioEngine } = await import('../../utils/audioEngine');
-    const track = await parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track) ?? 'channel1';
+    const track = await parseChannel(ctx.intent.parameters.channel ?? ctx.intent.parameters.track ?? 1);
+    if (!track) throw new Error('Kanal 1–8 angeben.');
     const secs = Math.max(1, Number(ctx.intent.parameters.seconds) || 4);
     audioEngine.fadeChannelToMain(track, secs, 0);
   }, ['fade', 'faden', 'einblenden', 'main', 'hochfahren', 'langsam']);

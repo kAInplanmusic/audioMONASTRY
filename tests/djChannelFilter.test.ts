@@ -10,7 +10,7 @@ import {
   djFilterSetting,
 } from '../src/core/dsp/djChannelFilter';
 import { DjChannelFilterNode } from '../src/core/audio/nodes/djChannelFilterNode';
-import { V2StudioGraph } from '../src/core/audio/V2StudioGraph';
+import { V2_CHANNELS, V2StudioGraph } from '../src/core/audio/V2StudioGraph';
 import { V2MonitorGraph } from '../src/core/audio/V2MonitorGraph';
 import type { IProcessingContext } from '../src/core/audio/types';
 
@@ -134,7 +134,7 @@ describe('DJ-Kanalfilter im V2-Kanalzug', () => {
     const hp = energy((k) => g.render(ctx(k)), setSrc);
     expect(flat).toBeGreaterThan(0);
     expect(hp / flat).toBeLessThan(0.1);
-    expect(g.filters.size).toBe(8);
+    expect(g.filters.size).toBe(V2_CHANNELS.length);
   });
   it('V2MonitorGraph: Tiefpass wirkt auf MAIN, Mitte lässt MAIN unverändert', () => {
     const g = new V2MonitorGraph(SR, N);

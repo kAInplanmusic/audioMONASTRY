@@ -18,7 +18,7 @@ import {
   type MonitorRoutingPlan, type MonitorSource,
 } from '../audio/monitorRouting';
 import type { TrackType } from '../../types';
-import { ALL_TRACKS } from '../../types';
+import { BUS_TRACKS } from '../../types';
 
 const V2_SESSION_STATE_VERSION = 1;
 
@@ -91,7 +91,7 @@ function sanitizeMonitor(raw: unknown): MonitorRoutingPlan {
   const source = MONITOR_SOURCES.includes(plan.source as MonitorSource) ? plan.source as MonitorSource : fallback.source;
   const mon = MONITOR_USERS.includes(plan.mon as MonitorRoutingPlan['mon']) ? plan.mon as MonitorRoutingPlan['mon'] : fallback.mon;
   const cueTracks = {} as Record<TrackType, number>;
-  for (const track of ALL_TRACKS) {
+  for (const track of BUS_TRACKS) {
     const value = (plan.cueTracks as Record<string, number> | undefined)?.[track];
     cueTracks[track] = typeof value === 'number' && Number.isFinite(value)
       ? Math.max(0, Math.min(2, value))
@@ -100,7 +100,7 @@ function sanitizeMonitor(raw: unknown): MonitorRoutingPlan {
   return {
     source,
     mon,
-    soloTrack: (ALL_TRACKS as readonly string[]).includes(plan.soloTrack as string)
+    soloTrack: (BUS_TRACKS as readonly string[]).includes(plan.soloTrack as string)
       ? plan.soloTrack as TrackType
       : null,
     mainMonitorGain: Number.isFinite(plan.mainMonitorGain) ? Math.max(0, Math.min(1, plan.mainMonitorGain as number)) : fallback.mainMonitorGain,

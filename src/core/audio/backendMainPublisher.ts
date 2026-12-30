@@ -1,12 +1,12 @@
 import type { PluginAudioBlock } from '../../plugins/plugin_interface';
 import { BACKEND_MAIN_HEADROOM_MAX, BACKEND_MAIN_HEADROOM_SHIFT, BACKEND_MAIN_PATH, BACKEND_MAIN_RATES, encodeBackendMainInput, type BackendMainReady } from '../transport/backendMainProtocol';
 import type { MainTransportTicket } from '../transport/backendMainClient';
-import type { BackendMainPluginId } from './backendMainAdapter';
+import type { BackendMainSourceId } from './backendMainAdapter';
 import { BackendMainResampler } from './backendMainResampler';
 import { BACKEND_MAIN_RESAMPLER_LOOKAHEAD_FRAMES, reportBackendMainPublisherLatency } from './backendMainLatency';
 
 export interface BackendMainPublisherDependencies {
-  requestTicket: (plugin: BackendMainPluginId) => Promise<MainTransportTicket>;
+  requestTicket: (plugin: BackendMainSourceId) => Promise<MainTransportTicket>;
   createSocket: (url: string) => WebSocket;
   origin: string;
   onError?: (error: Error) => void;
@@ -26,7 +26,7 @@ export interface BackendMainPublisher {
 const MAX_PENDING_BYTES = 1024 * 1024;
 
 /** Opens a contributor only after the server supplies its actual format and timeline. */
-export async function openBackendMainPublisher(deps: BackendMainPublisherDependencies, plugin: BackendMainPluginId): Promise<BackendMainPublisher> {
+export async function openBackendMainPublisher(deps: BackendMainPublisherDependencies, plugin: BackendMainSourceId): Promise<BackendMainPublisher> {
   const ticket = await deps.requestTicket(plugin);
   if (ticket.role !== 'contributor' || ticket.plugin !== plugin || !ticket.ticket || !ticket.session) throw new Error('Invalid Main contributor ticket');
   const url = new URL(BACKEND_MAIN_PATH, deps.origin);

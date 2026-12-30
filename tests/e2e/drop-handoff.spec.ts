@@ -83,7 +83,7 @@ async function openStudio(ctx: BrowserContext): Promise<Page> {
 async function load(page: Page, side: 'L' | 'R', channel: number, t: Title): Promise<void> {
   const deck = page.getByTestId(`deck-${side}`);
   if (side === 'R') await deck.getByRole('button', { name: 'CDJ', exact: true }).click();
-  const pick = deck.getByLabel(new RegExp(`^Track laden auf Kanal ${channel} `));
+  const pick = deck.getByLabel(`Track laden auf Kanal ${channel}`, { exact: true });
   await pick.focus();
   await pick.selectOption(t.url);
   await expect(deck.getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 30_000 });
@@ -190,12 +190,12 @@ test('voiceMONK: ▶ hört nur der Halter; die Erzeugung liegt beim DJ und kommt
     await voice.getByRole('button', { name: 'voiceMONK Vorhören stoppen' }).click();
 
     await entry.getByRole('button', { name: 'Auf freien Kanal' }).click();
-    const input = dj.getByLabel(/^Eingang Kanal/);
+    const input = dj.getByLabel(/^Titel Kanal \d$/);
     const values = () => input.evaluateAll((els) => els.map((e) => (e as HTMLSelectElement).value));
-    await expect.poll(async () => (await values()).indexOf('title')).toBeGreaterThanOrEqual(0);
+    await expect.poll(async () => (await values()).findIndex(Boolean)).toBeGreaterThanOrEqual(0);
     await dj.waitForTimeout(2000);
     expect(await level(main, tone), 'geladen ist noch nicht gespielt').toBeLessThan(-90);
-    await dj.getByLabel(`Kanal ${(await values()).indexOf('title') + 1} auf Main spielen`).click();
+    await dj.getByLabel(`Kanal ${(await values()).findIndex(Boolean) + 1} auf Main spielen`).click();
     await expect.poll(() => level(main, tone), { timeout: 30_000, intervals: [150] }).toBeGreaterThan(-60);
     console.log(`nach dem Auflegen auf Main: ${(await loudest(main, tone, 1500)).toFixed(1)} dB`);
   } catch (e) {

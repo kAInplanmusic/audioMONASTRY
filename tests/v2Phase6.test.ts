@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LockManager } from '../src/core/session/locking';
 import { emptyAudioGraphState } from '../src/utils/audioGraphSerialization';
-import { ALL_TRACKS, type TrackType } from '../src/types';
+import { BUS_TRACKS, type TrackType } from '../src/types';
 import { planMonitorRouting } from '../src/core/audio/monitorRouting';
 import {
   exportV2SessionState, parseV2SessionState, mergeV2SessionStates,
@@ -112,7 +112,7 @@ describe('Phase 6 · Locking/RBAC mit V2-State synchronisieren', () => {
     expect(admin.state.channelGainsDb.channel1).toBe(-3);
 
     const guest = applyV2GraphStateWithRbac(current, incoming, 'guest-user', 'guest', [], 1_000);
-    expect(guest.deniedChannels).toEqual(ALL_TRACKS);
+    expect(guest.deniedChannels).toEqual(BUS_TRACKS);
   });
 
   it('syncV2Locks akquiriert freie Kanäle und listV2Locks filtert V2-Objekte', () => {

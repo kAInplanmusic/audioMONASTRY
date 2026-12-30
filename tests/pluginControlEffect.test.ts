@@ -20,7 +20,7 @@ const input = (seed: number): Float32Array[] => Array.from({ length: BLOCKS }, (
   }
   return x;
 });
-const BLOCKS_IN = { drop: input(1), song: input(1.7) };
+const BLOCKS_IN = { desk1: input(1), desk2: input(1.7), song: input(2.3) };
 
 const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
 const merge = (a: Obj, b: Obj): Obj => {
@@ -44,12 +44,12 @@ async function render(settings: Record<string, Obj>): Promise<Float32Array> {
 }
 
 const EFFECT: Obj = { backendMain: { wet: 0.5, feedback: 0.4, rate: 2, depth: 0.5 } };
-const channel = (p: Obj = {}): Obj => ({ trim: 0, filter: 0, pan: 0, fader: 0.8, mute: false, solo: false, xf: 'T', send: 0.8, low: 0, mid: 0, hi: 0, ...p });
+const channel = (p: Obj = {}): Obj => ({ trim: 0, filter: 0, pan: 0, fader: 0.8, mute: false, solo: false, xf: 'T', send: 0.8, low: 0, mid: 0, hi: 0, input: 'title', ...p });
 const channels = (p: Obj = {}) => Array.from({ length: 8 }, (_, i) => channel(i === 0 ? p : {}));
-const desk = (p: Obj, ch: Obj = {}): Obj => ({ desk: { channels: channels(ch), xfd: 0.5, curve: 'smooth', master: 0.8, macros: { flt: 0, fx: 1, build: 0 }, ...p } });
+const desk = (p: Obj, ch: Obj = {}): Obj => ({ desk: { channels: channels(ch), plugins: { song: { taken: true, level: 0.7 } }, xfd: 0.5, curve: 'smooth', master: 0.8, macros: { flt: 0, fx: 1, build: 0 }, ...p } });
 const bands = (p: Obj) => ({ mb: { bands: [{ threshold: -30, ratio: 4, ...p }, {}, {}] } });
 const ten = (v: unknown, rest: unknown) => EQ_BANDS.map((_b, i) => (i === 4 ? v : rest));
-const DESK = { mixer: { ...desk({}), backendMain: { sources: { drop: { sendSpatial: 1 } } } } };
+const DESK = { mixer: { ...desk({}), backendMain: { sources: { desk1: { sendSpatial: 1 } } } } };
 
 /** Kette mit laufenden Stufen; jede Zeile verstellt genau einen Wert davon. */
 const SUITE: Obj = {
@@ -74,8 +74,9 @@ const TABLE: [plugin: string, base: Record<string, Obj>, rows: [string, Obj][]][
       .map(([k, v]): [string, Obj] => [`Kanal ${k}`, desk({}, { [k]: v })]),
     ['Makro 1', desk({ macros: { flt: -0.8, fx: 1, build: 0 } })], ['Makro 2', desk({ macros: { flt: 0, fx: 0.2, build: 0 } })],
     ['Makro 3', desk({ macros: { flt: 0, fx: 1, build: 1 } })],
-    ...Object.entries({ sendEffect: 0.2, sendSpatial: 0, mute: true }).map(([k, v]): [string, Obj] => [`Main-Kanalzug ${k}`, { backendMain: { sources: { drop: { [k]: v } } } }]),
+    ...Object.entries({ sendEffect: 0.2, sendSpatial: 0, mute: true }).map(([k, v]): [string, Obj] => [`Main-Kanalzug ${k}`, { backendMain: { sources: { desk1: { [k]: v } } } }]),
     ['Master-Fader', desk({ master: 0.4 })],
+    ['Plugin-Pegel', desk({ plugins: { song: { taken: true, level: 0.2 } } })], ['Plugin herausgenommen', desk({ plugins: { song: { taken: false, level: 0.7 } } })],
     ['Crossfader', desk({ xfd: 0.9 }, { xf: 'A' })],
   ]],
   ['effect', { ...DESK, effect: EFFECT },

@@ -1,7 +1,7 @@
 import type { PluginAudioBlock } from '../../plugins/plugin_interface';
-import type { V2Channel } from './V2StudioGraph';
+import { V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 
-const CHANNELS = 8, CAPACITY = 32768, WORDS = 4;
+const CHANNELS = V2_CHANNELS.length, CAPACITY = 32768, WORDS = 4;
 const HEADER_BYTES = CHANNELS * WORDS * 4;
 /** One bounded SPSC lane per existing V2 source. No monitor/bus signal is captured. */
 export class BackendMainSourceRing {

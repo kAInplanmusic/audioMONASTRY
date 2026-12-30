@@ -181,7 +181,7 @@ describe('AM-13 Rollenmatrix (vier Identitäten, zwei Ausgänge)', () => {
     dj.socket.emit('leave-session');
     await until('Mixer neu vergeben', () => owner('mixer') === ANNA);
     // Die Gefragte erfährt, dass die Frage erledigt ist (ihr Dialog schließt).
-    expect(anna.events.some((e) => e.name === 'plugin-takeover-result' && e.data.pluginId === 'eq' && e.data.outcome === 'denied')).toBe(true);
+    await until('Frage beendet', () => anna.events.some((e) => e.name === 'plugin-takeover-result' && e.data.pluginId === 'eq' && e.data.outcome === 'denied'));
     expect(owner('dsp')).toBe(BEN);
     await wait(5_300); // die 5-s-Frist der offenen Frage läuft ins Leere
     expect(owner('eq')).toBe(ANNA);

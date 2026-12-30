@@ -8,10 +8,10 @@
  *   [Controller links] [Sprungleiste · Master · 4 Kanalzüge · Bank/Makros] [Controller rechts]
  *   Crossfader mit Bank-Pegeln I/II darunter.
  *
- * - 8 neutrale Kanäle in 2 Bänken (A = 1–4, B = 5–8). Kein Kanal gehört einem
- *   Plugin (Betreiber 2026-12-22): jeder wählt seinen Eingang frei – eine
- *   Klangquelle oder einen Titel (src/core/mixer/deskInputs.ts). Eingeschaltete
- *   Quellen legt das Pult auf den ersten freien Kanal. Jeder Kanal hat ▶ ■ SYNC.
+ * - 8 Kanäle in 2 Bänken (A = 1–4, B = 5–8), nur zum Mischen von Titeln
+ *   (Betreiber 2026-12-30). Plugins liegen nie auf einem Kanal: der DJ übernimmt
+ *   sie in der Leiste „Plugins“, dann sind sie im Main, egal was am Pult steht
+ *   (src/core/mixer/deskInputs.ts, `PluginBar`).
  * - Controller links/rechts ein-/ausblendbar (0–2), Skins CDJ · Pads · Bibliothek.
  * - Nicht übernommen (Betreiber 2026-10-07: selten benutzt): Effekt-Tabelle,
  *   Szenen, Booth/Kopfhörer/Mic-Regler.
@@ -19,12 +19,10 @@
  *   (`writePluginSettings('mixer', …)`); wer übernimmt, startet damit – auch in
  *   der Audio-Engine. Wo die Engine eine Schnittstelle hat, wirkt der Regler
  *   sofort (Kanal-Gain/EQ/Pan/PFL, Master, Tempo, Transport, Pads, Steps).
- * - ▶/■ der Plugin-Streifen (Session, `pluginTransport.ts`) setzt dieses Gerät
- *   um: ■ = Kanal stumm, ▶ = Kanal offen und einmal anspielen.
  */
 import { deskChannelGain } from '../../core/mixer/deskChannel';
 import { buildMacroActive, MacroLatch, shouldApplyMacro } from '../../core/mixer/macroCurves';
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDeviceLayout } from '../../hooks/useDeviceLayout';
 import { webRTCManager } from '../../utils/WebRTCManager';
@@ -33,26 +31,25 @@ import { analyzeMusic } from '../../utils/audioAnalyzer';
 import { setNowPlaying } from '../../core/visual/nowPlaying';
 import { KEY_COMPAT_LABEL, camelotFromAnalysis, effectiveDeckKey, formatDeckKey, keyCompatibility } from '../../core/mixer/deckKey';
 import { rateFromPitch } from '../../core/mixer/deckTempo';
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { DESK_TRACKS, type DeskTrack } from '../../types';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
 import { type AutoloadSong, clearAutoloadSong, loadAutoloadSong, saveAutoloadSong } from '../../core/session/autoloadSong';
-import { DESK_SOURCES, autoPatchInputs, busOfInput, deskInputs, isDeskSource, selectDeskInput, sourceOfBus, titleBus } from '../../core/mixer/deskInputs';
+import { DESK_SOURCES, deskPlugins, isDeskSource, isPluginTaken, sanitizeInput, type DeskInput, type DeskPlugin, type DeskPlugins } from '../../core/mixer/deskInputs';
+import { PluginBar } from './PluginBar';
+import { pluginOwnerOf } from '../../core/session/pluginMode';
+import { usePluginManager } from '../../context/PluginManagerContext';
 import { onDeskLoadTitle } from '../../core/mixer/deskLoad';
 import { forgetPad, playPad } from '../../utils/dropPlayer';
 import { useDjDesk } from './useDjDesk';
 import { ForDjList } from '../ForDjList';
 import { mergeKnown, readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
-import { usePluginManager } from '../../context/PluginManagerContext';
 import { useModuleState } from '../../context/ModuleStateContext';
-import { pluginModeOf, pluginOwnerOf } from '../../core/session/pluginMode';
-import { isPluginSynced, pluginSyncVersion, setPluginSync, subscribePluginSync } from '../../core/session/pluginSync';
-import { HANDOFF_ONLY, readPluginTransport } from '../../core/session/pluginTransport';
 import { SIGNAL_CHAIN } from '../../plugins/signalChain';
 import { personColor, personLabel, useSessionPeople } from '../../core/session/sessionPeople';
 import { useMainLevel } from '../../core/audio/mainLevel';
-import { AM_MODULE, AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle, amColor } from '../am/amUi';
+import { AmFader, AmHFader, AmKnob, AmMeter, AmSeg, AmToggle } from '../am/amUi';
 import { sanitizeMasterDeck } from '../../core/mixer/deckControls';
 import { DESK_CHANNEL_EVENT, type DeskChannelControl } from '../../core/input/shortcuts';
 import { DeckController, freshSide, mapTempoNow, useDeckActionEvents, type DeckControllerProps, type DeckSide, type DeckSkin, type PadPage } from './DeckControllers';
@@ -61,7 +58,7 @@ import { TIME_SIGNATURES, sanitizeTimeSignature, type TimeSignature } from '../.
 import { sanitizeTempoMap, type TempoChange } from '../../core/audio/live/meter';
 import { DjView } from './DjView';
 import { TitleSelect, TitleShelf, uploadSongs } from './TitleShelf';
-import { DESK_DROP_EVENT, type DeskDragItem, type DeskDropTarget } from './deskDrag';
+import { DESK_DROP_EVENT, type DeskDropTarget } from './deskDrag';
 import { titleErrorText } from '../../core/audio/titleSource';
 import { DECK_NOTICE_EVENT } from '../../core/input/shortcuts';
 import { readMonkDragItem } from '../../core/session/sessionScratchpad';
@@ -75,13 +72,15 @@ type Xf = 'A' | 'T' | 'B';
 interface DeskChannel {
   trim: number; hi: number; mid: number; low: number; filter: number; send: number; pan: number;
   fader: number; mute: boolean; solo: boolean; cue: boolean; xf: Xf;
-  /** Eingang: '' (frei), Klangquelle oder 'title:<Bus>'. */
-  input: string;
+  /** '' = frei, 'title' = hier liegt ein Titel. */
+  input: DeskInput;
+  /** Der Titel selbst: wer den Mixer übernimmt oder etwas zurücknimmt, bekommt ihn wieder auf den Kanal. */
+  title: MusicTrack | null;
 }
 interface DeskState {
   channels: DeskChannel[];
-  /** Eingeschaltete Quellen, die der Halter bewusst vom Pult genommen hat (kein Auto-Auflegen). */
-  unpatched: string[];
+  /** Vom DJ übernommene Plugins samt Pegel. */
+  plugins: DeskPlugins;
   xfd: number; curve: 'smooth' | 'cut'; master: number;
   bank: 'A' | 'B'; fxLock: boolean; keyLock: boolean;
   key: string;
@@ -97,18 +96,17 @@ interface DeskState {
   djLayout: true;
 }
 
-const TRACKS: TrackType[] = ALL_TRACKS.slice(0, 8);
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'];
 const KEYS = NOTES.flatMap((n) => [`${n}-Dur`, `${n}-Moll`]);
 const SKINS: DeckSkin[] = ['cdj', 'pads', 'lib'];
 const PAGES: PadPage[] = ['drop', 'drum', 'chord', 'voc'];
 
 const freshChannel = (): DeskChannel => ({
-  trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 0.75, mute: false, solo: false, cue: false, xf: 'T', input: '',
+  trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 0.75, mute: false, solo: false, cue: false, xf: 'T', input: '', title: null,
 });
 const freshState = (): DeskState => ({
   channels: Array.from({ length: 8 }, freshChannel),
-  unpatched: [],
+  plugins: deskPlugins({ plugins: {} }),
   xfd: 0.5, curve: 'smooth', master: 0.8, bank: 'A', fxLock: false, keyLock: false, key: 'A-Moll', timeSig: '4/4',
   macros: { flt: 0, fx: 0, build: 0 },
   left: freshSide('cdj', 0), right: freshSide('cdj', 1),
@@ -144,18 +142,23 @@ function tempoMapField(raw: unknown): { tempoMap?: TempoChange[] } {
   return map.length > 0 ? { tempoMap: map } : {};
 }
 
+/** Gespeicherter Titel eines Kanals; `null` = keiner oder unbrauchbar. */
+function sanitizeTitle(raw: unknown): MusicTrack | null {
+  const t = raw as Partial<Record<keyof MusicTrack, unknown>> | null;
+  if (!t || typeof t !== 'object' || typeof t.url !== 'string' || !t.url || typeof t.name !== 'string') return null;
+  return { id: typeof t.id === 'string' ? t.id : t.url, name: t.name, artist: typeof t.artist === 'string' ? t.artist : '', url: t.url, ...(typeof t.bpm === 'number' ? { bpm: t.bpm } : {}) };
+}
+
 /** Gespeicherten Stand prüfen: nur bekannte Felder, richtige Typen. */
 export function restoreState(saved: unknown): DeskState {
   const base = freshState();
   const desk = (saved as { desk?: Partial<DeskState> } | null)?.desk;
   if (!desk || typeof desk !== 'object') return base;
-  // Stände von vor der freien Eingangswahl starten leer; laufende Quellen legt das Pult auf.
-  const stored = Array.isArray(desk.channels) && desk.channels.some((c) => typeof (c as { input?: unknown } | null)?.input === 'string');
-  const inputs = stored ? deskInputs(desk) : null;
   const channels = Array.isArray(desk.channels)
     ? base.channels.map((c, i) => {
       const s = mergeKnown(c, desk.channels?.[i]);
-      return { ...s, xf: (['A', 'T', 'B'] as Xf[]).includes(s.xf) ? s.xf : 'T', input: inputs?.[i] ?? '' };
+      const input = sanitizeInput(s.input), title = input ? sanitizeTitle((desk.channels?.[i] as { title?: unknown } | null)?.title) : null;
+      return { ...s, xf: (['A', 'T', 'B'] as Xf[]).includes(s.xf) ? s.xf : 'T', input: title ? input : '', title };
     })
     : base.channels;
   const flat = mergeKnown({ xfd: base.xfd, master: base.master, fxLock: base.fxLock, keyLock: base.keyLock, key: base.key }, desk);
@@ -171,7 +174,7 @@ export function restoreState(saved: unknown): DeskState {
     left: restoreSide(base.left, desk.left),
     right: { ...restoreSide(base.right, desk.right), ...(desk.djLayout !== true && desk.right?.skin === 'pads' ? { skin: 'cdj' as const } : {}) },
     deckMaster: sanitizeMasterDeck(desk.deckMaster),
-    unpatched: Array.isArray(desk.unpatched) ? desk.unpatched.filter(isDeskSource) : [],
+    plugins: deskPlugins(desk),
     channels,
   };
 }
@@ -180,58 +183,20 @@ export function restoreState(saved: unknown): DeskState {
 /* Engine                                                              */
 /* ------------------------------------------------------------------ */
 
-function effectiveGain(s: DeskState, i: number, stopped: boolean[]): number {
-  // Dieselbe Rechnung wie der Backend-Main (`src/core/mixer/deskChannel.ts`).
-  return deskChannelGain(s, i, stopped[i]);
-}
-/** Engine-Bus eines Eingangs; frei → null. */
-function trackOf(input: string): TrackType | null {
-  const bus = busOfInput(input);
-  return bus === null ? null : TRACKS[bus];
-}
-/** Name des Eingangs für die Oberfläche. */
-const inputName = (input: string): string => (isDeskSource(input) ? AM_MODULE[input]?.name ?? input : titleBus(input) !== null ? 'Titel' : 'frei');
-
-function pushChannel(s: DeskState, i: number, stopped: boolean[]): void {
-  const t = trackOf(s.channels[i].input);
-  if (t) pushBus(s, i, t, stopped);
-}
-function pushBus(s: DeskState, i: number, t: TrackType, stopped: boolean[]): void {
-  const c = s.channels[i];
-  audioEngine.setChannelGain(t, effectiveGain(s, i, stopped));
+/** Titelkanal i in den V2-Kanalzug: dieselbe Rechnung wie der Backend-Main (`src/core/mixer/deskChannel.ts`). */
+function pushChannel(s: DeskState, i: number): void {
+  const c = s.channels[i], t = DESK_TRACKS[i];
+  audioEngine.setChannelGain(t, c.input ? deskChannelGain(s, i) : 0);
   // DJ-Kanal-EQ (Betreiber 2026-12-15): Pult-Stand → V2-Kanalzug, wie Backend-Main.
   audioEngine.setChannelEqBands(t, c.low, c.mid, c.hi);
   audioEngine.setChannelFilter(t, c.filter);
   audioEngine.setChannelPan(t, c.pan);
   audioEngine.setChannelSend(t, c.send);
-  // CUE folgt dem Stand (Undo, Umzug, Halterwechsel), sonst leuchtet die Taste ohne Vorhören.
-  if (audioEngine.getPflTracks().includes(t) !== c.cue) audioEngine.setChannelPfl(t, c.cue);
+  // CUE folgt dem Stand (Undo, Halterwechsel), sonst leuchtet die Taste ohne Vorhören.
+  const cue = c.cue && c.input !== '';
+  if (audioEngine.getPflTracks().includes(t) !== cue) audioEngine.setChannelPfl(t, cue);
 }
-function pushAll(s: DeskState, stopped: boolean[], modes: Record<string, string | undefined>): void {
-  const used = s.channels.map((c) => trackOf(c.input));
-  audioEngine.setDeskRouting(
-    used.filter((t): t is TrackType => t !== null),
-    s.channels.flatMap((c) => (titleBus(c.input) !== null ? [trackOf(c.input) as TrackType] : [])),
-  );
-  // Was auf keinem Kanal liegt, ist nicht im Mix (die Hörprobe läuft nur auf diesem Gerät).
-  for (const t of TRACKS) {
-    if (used.includes(t)) continue;
-    if (audioEngine.getPreviewTrack() === t) continue;
-    // Die Sampler-Pads spielen mehrstimmig über weitere Busse: ist deren Quelle aus, gehören sie zum Sampler-Kanal.
-    const bus = TRACKS.indexOf(t);
-    const src = sourceOfBus(bus);
-    const sampler = s.channels.findIndex((c) => c.input === 'syntisampler');
-    if (sampler >= 0 && src && (modes[src] || 'OFF') === 'OFF') pushBus(s, sampler, t, stopped);
-    else {
-      if (audioEngine.getPflTracks().includes(t)) audioEngine.setChannelPfl(t, false);
-      audioEngine.setChannelGain(t, 0);
-    }
-  }
-  for (let i = 0; i < 8; i += 1) pushChannel(s, i, stopped);
-}
-
-/** ■ eines Plugins gilt für den Kanal, auf dem es liegt; Titel kennen kein Plugin-■. */
-const stoppedOf = (s: DeskState): boolean[] => s.channels.map((c) => isDeskSource(c.input) && !readPluginTransport(c.input).playing);
+const pushAll = (s: DeskState): void => { for (let i = 0; i < 8; i += 1) pushChannel(s, i); };
 
 const goTo = (id: string) => document.getElementById(`rack-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
@@ -241,36 +206,21 @@ const goTo = (id: string) => document.getElementById(`rack-${id}`)?.scrollIntoVi
 
 const notice = (text: string) => window.dispatchEvent(new CustomEvent(DECK_NOTICE_EVENT, { detail: text }));
 
-function ChannelStrip({ i, c, level, src, inputs, title, loading, catalog, onDropData, onInput, onTitle, onStop, owner, mode, synced, canSync, stopped, onPatch, onCue, onPlay, onSync, disabled }: {
+function ChannelStrip({ i, c, level, title, loading, catalog, onDropData, onTitle, onClear, onStop, onPatch, onPlay, disabled }: {
   loading: boolean; onDropData: (e: React.DragEvent) => void;
-  inputs: string[]; title: MusicTrack | null; catalog: MusicTrack[]; onInput: (v: string) => void; onTitle: (t: MusicTrack) => void; onStop: () => void;
-  i: number; c: DeskChannel; level: number; src: string; owner: string; mode: string; synced: boolean; canSync: boolean; stopped: boolean;
-  onPatch: (p: Partial<DeskChannel>) => void; onCue: () => void; onPlay: () => void; onSync: () => void; disabled: boolean;
+  title: MusicTrack | null; catalog: MusicTrack[]; onTitle: (t: MusicTrack) => void; onClear: () => void; onStop: () => void;
+  i: number; c: DeskChannel; level: number;
+  onPatch: (p: Partial<DeskChannel>) => void; onPlay: () => void; disabled: boolean;
 }) {
-  const m = AM_MODULE[src];
   const n = i + 1;
-  const isTitle = titleBus(c.input) !== null;
   const free = c.input === '';
   return (
-    <div className="am-cs" style={{ ['--c' as string]: free ? '#5b6579' : amColor(src) }} data-channel={n} data-desk-drop={`ch:${i}`}
+    <div className="am-cs" style={{ ['--c' as string]: free ? '#5b6579' : 'var(--cue)' }} data-channel={n} data-desk-drop={`ch:${i}`}
       onDragOver={(e) => { if (!disabled) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; e.currentTarget.classList.add('am-dropover'); } }}
       onDragLeave={(e) => e.currentTarget.classList.remove('am-dropover')}
       onDrop={(e) => { e.currentTarget.classList.remove('am-dropover'); onDropData(e); }}>
       <div className="am-chd">{n}{loading ? ' · lädt …' : ''}</div>
-      <select className="am-sel am-csin" aria-label={`Eingang Kanal ${n}`} title={`Eingang für Kanal ${n} frei wählen`} disabled={disabled}
-        value={isTitle ? 'title' : c.input} onChange={(e) => onInput(e.target.value)}>
-        <option value="">– frei –</option>
-        <option value="title">Titel</option>
-        {DESK_SOURCES.map((id) => {
-          const at = inputs.indexOf(id);
-          return <option key={id} value={id}>{AM_MODULE[id]?.name ?? id}{at >= 0 && at !== i ? ` (von K${at + 1})` : ''}</option>;
-        })}
-      </select>
-      {isTitle ? (
-        <TitleSelect className="am-sel am-csin" aria-label={`Titel Kanal ${n}`} disabled={disabled} title={title} catalog={catalog} onTitle={onTitle} />
-      ) : (
-        <span className="am-own">{free ? 'Eingang wählen' : <><b>{owner}</b> · {mode}{stopped ? ' · ■' : ''}</>}</span>
-      )}
+      <TitleSelect className="am-sel am-csin" aria-label={`Titel Kanal ${n}`} disabled={disabled} title={title} catalog={catalog} onTitle={onTitle} onClear={free ? undefined : onClear} />
       <div className="am-k2">
         <AmKnob size="s" gold value={c.hi} min={-26} max={6} def={0} unit="db" label="Hi" title={`Höhen Kanal ${n}`} onChange={(v) => onPatch({ hi: v })} disabled={disabled} />
         <AmKnob size="s" value={c.trim} min={-12} max={12} def={0} unit="db" label="Trim" title={`Trim Kanal ${n}`} onChange={(v) => onPatch({ trim: v })} disabled={disabled} />
@@ -284,7 +234,7 @@ function ChannelStrip({ i, c, level, src, inputs, title, loading, catalog, onDro
           <AmToggle kind="s" on={c.solo} onClick={() => onPatch({ solo: !c.solo })} title="Solo" ariaLabel={`Solo Kanal ${n}`} disabled={disabled}>S</AmToggle>
         </div>
       </div>
-      <button type="button" className={`am-cuebtn ${c.cue ? 'am-on' : ''}`} aria-pressed={c.cue} aria-label={`CUE Kanal ${n}${c.cue ? ' aktiv' : ''}`} title="Vorhören (Kopfhörer)" disabled={disabled} onClick={onCue}>CUE</button>
+      <button type="button" className={`am-cuebtn ${c.cue ? 'am-on' : ''}`} aria-pressed={c.cue} aria-label={`CUE Kanal ${n}${c.cue ? ' aktiv' : ''}`} title="Vorhören (Kopfhörer)" disabled={disabled || free} onClick={() => onPatch({ cue: !c.cue })}>CUE</button>
       <div className="am-fz">
         <AmMeter level={level} />
         <AmFader value={c.fader} def={0.75} label={`Kanalfader ${n}`} onChange={(v) => onPatch({ fader: v })} disabled={disabled} />
@@ -295,11 +245,7 @@ function ChannelStrip({ i, c, level, src, inputs, title, loading, catalog, onDro
         ))}
       </div>
       <div className="am-pp">
-        <button type="button" className={`am-syncb ${synced ? 'am-on' : ''}`} aria-pressed={synced} aria-label={`SYNC Kanal ${n}`}
-          title={canSync ? 'SYNC gegen Main: Start auf dem nächsten Takt' : 'SYNC stellt der Halter der Quelle'} disabled={!canSync} onClick={onSync}>
-          ⟲ SYNC
-        </button>
-        <button type="button" className="am-play" aria-label={`Kanal ${n} auf Main spielen`} title={free ? 'Erst einen Eingang wählen' : isTitle ? 'Titel spielen' : mode === 'OFF' ? `Quelle ${m?.name ?? src} ist OFF` : 'Auf Main spielen'} disabled={disabled || c.mute || free || (isTitle && !title)} onClick={onPlay}>▶</button>
+        <button type="button" className="am-play" aria-label={`Kanal ${n} auf Main spielen`} title={title ? 'Titel spielen' : 'Erst einen Titel laden'} disabled={disabled || c.mute || !title} onClick={onPlay}>▶</button>
         <button type="button" className="am-play" aria-label={`Kanal ${n} stoppen`} title="Diesen Kanal anhalten" disabled={disabled || free} onClick={onStop}>■</button>
       </div>
     </div>
@@ -314,12 +260,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const [s, setS] = useState<DeskState>(() => restoreState(readPluginSettings('mixer')));
   const sRef = useRef(s);
   const people = useSessionPeople();
-  const { pluginLocks } = usePluginManager();
   const { moduleStates } = useModuleState();
-  const modesRef = useRef(moduleStates);
-  useLayoutEffect(() => { modesRef.current = moduleStates; });
-  const isOn = (id: string) => (modesRef.current[id] || 'OFF') !== 'OFF';
-  useSyncExternalStore(subscribePluginSync, pluginSyncVersion, pluginSyncVersion);
+  const { pluginLocks } = usePluginManager();
 
   const phone = useDeviceLayout().device === 'phone';
   const [isHolder, setIsHolder] = useState(() => webRTCManager.isMainOutOwner);
@@ -330,10 +272,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const curBpm = mapBpm ?? bpm;
   const main = useMainLevel();
   const tapTimes = useRef<number[]>([]);
-  // ▶/■ der Plugin-Streifen (Session) – dieses Gerät setzt sie um, wenn es den Main-Ton hat.
-  const [stopped, setStopped] = useState<boolean[]>(() => stoppedOf(s));
-  const stoppedRef = useRef(stopped);
-  const lastPlayAt = useRef<Record<string, number>>(Object.fromEntries(DESK_SOURCES.map((src) => [src, readPluginTransport(src).at])));
 
   // Autoload Kanal 1 und Titel je Kanal (Titel brauchen Audiodaten – nicht im Stand).
   const autoloadSong = useMemo(() => loadAutoloadSong(), []);
@@ -347,12 +285,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const titlesRef = useRef(titles);
   const [loading, setLoading] = useState<boolean[]>(() => Array<boolean>(8).fill(false));
   const [shelf, setShelf] = useState(true);
-  const loadTitleRef = useRef<(i: number, t: MusicTrack) => { bus: TrackType; ready: Promise<boolean> } | null>(() => null);
-  /** Belegung, mit der die Engine zuletzt geladen wurde (Ausgangspunkt für jeden Umzug). */
-  const routedInputs = useRef<string[]>(Array<string>(8).fill(''));
-  const routeRef = useRef<(restoreTitles: boolean) => void>(() => {});
-  /** Zuletzt vom Kanal genommener Titel (für Undo). */
-  const lostTitles = useRef<(MusicTrack | null)[]>(Array<MusicTrack | null>(8).fill(null));
+  const loadTitleRef = useRef<(i: number, t: MusicTrack) => { bus: DeskTrack; ready: Promise<boolean> }>(null!);
+  const applyRef = useRef<() => void>(() => {});
   const [analysis, setAnalysis] = useState<Record<number, string>>({});
   // F3: erkannte Camelot-Tonart je Kanal (aus dem vorhandenen Analyseergebnis).
   const [camelots, setCamelots] = useState<Record<number, string>>({});
@@ -362,12 +296,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = fn(sRef.current);
     sRef.current = next;
     setS(next);
-    if (push === 'all') pushAll(next, stoppedRef.current, modesRef.current);
-    else if (typeof push === 'number') {
-      // Der Sampler-Kanal führt auch seine Zusatzstimmen mit (pushAll).
-      if (next.channels[push].input === 'syntisampler') pushAll(next, stoppedRef.current, modesRef.current);
-      else pushChannel(next, push, stoppedRef.current);
-    }
+    if (push === 'all') pushAll(next);
+    else if (typeof push === 'number') pushChannel(next, push);
   };
   const patchChannel = (i: number, p: Partial<DeskChannel>) => {
     update((prev) => ({ ...prev, channels: prev.channels.map((c, k) => (k === i ? { ...c, ...p } : c)) }), p.solo !== undefined ? 'all' : i);
@@ -386,10 +316,10 @@ export const MixerDesk = React.memo(function MixerDesk() {
     const next = restoreState({ desk });
     sRef.current = next;
     setS(next);
-    if (webRTCManager.isMainOutOwner) routeRef.current(true);
+    if (webRTCManager.isMainOutOwner) applyRef.current();
   }, { section: 'desk' });
 
-  // Halterwechsel, Transport, Tempo und ▶/■ der Plugins im UI-Takt nachziehen.
+  // Halterwechsel, Transport und Tempo im UI-Takt nachziehen.
   const holderRef = useRef(false);
   useEffect(() => {
     const t = window.setInterval(() => {
@@ -398,7 +328,7 @@ export const MixerDesk = React.memo(function MixerDesk() {
         const restored = restoreState(readPluginSettings('mixer'));
         sRef.current = restored;
         setS(restored);
-        routeRef.current(false);
+        applyRef.current();
       }
       // COLLAB-P1-005: verlorenes main-out-update nachziehen. Das Event ist
       // einmalig und kein Snapshot traegt masterVolume (server/realtime.ts:
@@ -421,20 +351,6 @@ export const MixerDesk = React.memo(function MixerDesk() {
       setBpmState(audioEngine.getBpm());
       const tempoNow = mapTempoNow();
       setMapBpm(tempoNow?.mapped ? tempoNow.bpm : null);
-      const nextStopped = stoppedOf(sRef.current);
-      if (nextStopped.some((v, i) => v !== stoppedRef.current[i])) {
-        stoppedRef.current = nextStopped;
-        setStopped(nextStopped);
-        if (now) pushAll(sRef.current, nextStopped, modesRef.current);
-      }
-      for (const src of DESK_SOURCES) {
-        const x = readPluginTransport(src);
-        if (x.playing && x.at > lastPlayAt.current[src]) {
-          lastPlayAt.current[src] = x.at;
-          const track = trackOf(src);
-          if (now && track && !HANDOFF_ONLY.has(src)) audioEngine.triggerEvent(track, 0.9);
-        }
-      }
     }, 300);
     return () => window.clearInterval(t);
   }, []);
@@ -450,9 +366,8 @@ export const MixerDesk = React.memo(function MixerDesk() {
   useEffect(() => {
     if (!autoloadTrack) return;
     if (!isHolder) return;
-    // Nie eine laufende Quelle oder einen hier geladenen Titel von Kanal 1 werfen (z. B. bei der Übernahme).
-    const on1 = sRef.current.channels[0].input;
-    if (titlesRef.current[0] || (isDeskSource(on1) && (modesRef.current[on1] || 'OFF') !== 'OFF')) return;
+    // Nie einen hier geladenen Titel von Kanal 1 werfen (z. B. bei der Übernahme).
+    if (titlesRef.current[0]) return;
     loadTitleRef.current(0, autoloadTrack);
   }, [autoloadTrack, isHolder]);
   useEffect(() => {
@@ -501,14 +416,9 @@ export const MixerDesk = React.memo(function MixerDesk() {
   }, [s.macros.build, s.fxLock]);
 
   const disabled = !isHolder;
-  const inputs = s.channels.map((c) => c.input);
-  /** Plugin je Kanal ('' bei Titel/frei), Anzeigename und Engine-Bus je Kanal. */
-  const chSrc = inputs.map((v) => (isDeskSource(v) ? v : ''));
-  const chNames = inputs.map(inputName);
-  const chTracks = inputs.map(trackOf);
   const idx = s.bank === 'A' ? [0, 1, 2, 3] : [4, 5, 6, 7];
   // Kanalpegel: Main-Pegel × Kanal-Anteil (bis die v2-Kette eigene Kanalpegel liefert).
-  const levels = s.channels.map((_, i) => (inputs[i] ? Math.min(1, main.level * effectiveGain(s, i, stopped)) : 0));
+  const levels = s.channels.map((c, i) => (c.input ? Math.min(1, main.level * deskChannelGain(s, i)) : 0));
   // Getrennte L/R-Meter am Master (echte Werte aus dem Mess-SAB des V2-Sinks).
   const mv = audioEngine.readMeterValues();
   const mvLevels = mv
@@ -532,40 +442,20 @@ export const MixerDesk = React.memo(function MixerDesk() {
     }
   };
   /**
-   * Eingänge übernehmen. Titel gehen mit ihrem Kanal: wechselt nur der interne Bus,
-   * wird der Titel dort neu bereitgelegt; verlässt er den Kanal, ist er weg.
+   * Engine auf den Stand in `sRef` bringen (Undo, Übernahme des Mixers): fehlende Titel laden,
+   * nicht mehr belegte Kanäle leeren.
    */
-  const applyInputs = (next: string[], removed?: string[]) => {
-    if (next.every((v, i) => v === sRef.current.channels[i].input) && !removed) return;
-    update((prev) => ({
-      ...prev,
-      unpatched: removed ?? prev.unpatched,
-      channels: prev.channels.map((c, i) => (c.input === next[i] ? c : { ...c, input: next[i], cue: false })),
-    }), 'none');
-    routeInputs(false);
-  };
-  /** Engine auf die Belegung in `sRef` bringen; Titel ziehen mit und laufen auf dem neuen Bus weiter. */
-  const routeInputs = (restoreTitles: boolean) => {
-    const before = routedInputs.current;
-    const next = sRef.current.channels.map((c) => c.input);
-    routedInputs.current = next;
-    const carried = before.map((v, i) => {
-      const from = v !== next[i] && titleBus(v) !== null && titleBus(next[i]) !== null ? trackOf(v) : null;
-      return from && titlesRef.current[i] ? audioEngine.carryTitle(from) : null;
-    });
-    const nextStopped = stoppedOf(sRef.current);
-    stoppedRef.current = nextStopped;
-    setStopped(nextStopped);
-    pushAll(sRef.current, nextStopped, modesRef.current);
-    next.forEach((v, i) => {
-      if (v === before[i]) return;
-      const track = titleBus(v) !== null ? trackOf(v) : null;
+  const applyDesk = () => {
+    pushAll(sRef.current);
+    sRef.current.channels.forEach((c, i) => {
       const t = titlesRef.current[i];
-      if (!track) { if (t) { lostTitles.current[i] = t; setTitle(i, null); } return; }
-      if (!t) { const lost = lostTitles.current[i]; if (restoreTitles && lost) loadTitle(i, lost); return; }
-      void audioEngine.loadTitle(track, t.url).then((ok) => { if (ok) carried[i]?.(track); })
-        .catch(() => { if (titlesRef.current[i]?.url === t.url) setTitle(i, null); });
+      if (c.title) { if (c.title.url !== t?.url) loadTitle(i, c.title); }
+      else if (t) { audioEngine.clearTitle(DESK_TRACKS[i]); setTitle(i, null); }
     });
+  };
+  const clearTitle = (i: number) => {
+    patchChannel(i, { input: '', title: null, cue: false });
+    applyDesk();
   };
   const setTitle = (i: number, t: MusicTrack | null) => {
     if (!t) setBusy(i, false);
@@ -577,22 +467,13 @@ export const MixerDesk = React.memo(function MixerDesk() {
     }
   };
   const setBusy = (i: number, on: boolean) => setLoading((p) => (p[i] === on ? p : p.map((x, k) => (k === i ? on : x))));
-  const chooseInput = (i: number, want: string) => {
-    if (disabled) return;
-    const before = sRef.current.channels.map((c) => c.input);
-    const next = selectDeskInput(before, i, want, isOn);
-    // Abgenommene Quellen bleiben unten, bis der Halter sie wieder auflegt oder neu einschaltet.
-    const removed = [...new Set([...sRef.current.unpatched, ...before.filter(isDeskSource)])].filter((id) => !next.includes(id));
-    applyInputs(next, removed);
-  };
-  const loadTitle = (i: number, t: MusicTrack): { bus: TrackType; ready: Promise<boolean> } | null => {
-    if (titleBus(sRef.current.channels[i].input) === null) chooseInput(i, 'title');
-    const track = trackOf(sRef.current.channels[i].input);
-    if (!track || titleBus(sRef.current.channels[i].input) === null) return null;
+  const loadTitle = (i: number, t: MusicTrack): { bus: DeskTrack; ready: Promise<boolean> } => {
+    const track = DESK_TRACKS[i];
+    patchChannel(i, { input: 'title', title: sanitizeTitle(t) });
     setTitle(i, t);
     setBusy(i, true);
     const ready = audioEngine.loadTitle(track, t.url).then((ok) => { if (titlesRef.current[i]?.url === t.url) setBusy(i, false); return ok; }).catch((e: unknown) => {
-      if (titlesRef.current[i]?.url === t.url) setTitle(i, null);
+      if (titlesRef.current[i]?.url === t.url) clearTitle(i);
       console.warn('[pult] Titel nicht geladen:', e);
       notice(`„${t.name}“ läuft nicht: ${titleErrorText(e)}`);
       return false;
@@ -607,34 +488,40 @@ export const MixerDesk = React.memo(function MixerDesk() {
     return { bus: track, ready };
   };
   const { positionOf, leadTitle } = useDjDesk({
-    channel: (i) => { const c = sRef.current.channels[i]; return { input: c.input, fader: c.fader, track: trackOf(c.input), gain: effectiveGain(sRef.current, i, stoppedRef.current), title: titlesRef.current[i] }; },
+    channel: (i) => { const c = sRef.current.channels[i]; return { fader: c.fader, track: DESK_TRACKS[i], gain: deskChannelGain(sRef.current, i), title: titlesRef.current[i] }; },
     masterChannel: () => (sRef.current.deckMaster === 'R' ? sRef.current.right.ch : sRef.current.deckMaster === 'L' ? sRef.current.left.ch : -1),
     setFader: (i, fader) => patchChannel(i, { fader }),
-    putDrop: (i) => chooseInput(i, 'drop'),
+    takeDrop: () => { if (!isPluginTaken('drop', sRef.current.plugins.drop)) patchPlugin('drop', { taken: true }); },
   });
   // Vor allen anderen Effekten: Autoload läuft in demselben Durchgang, in dem der Halter wechselt.
-  useLayoutEffect(() => { loadTitleRef.current = loadTitle; routeRef.current = routeInputs; });
+  useLayoutEffect(() => { loadTitleRef.current = loadTitle; applyRef.current = applyDesk; });
   // Bibliothek, Aktionsmenü und Befehle legen Titel auf einen Pultkanal (ohne Angabe: der erste freie).
   useEffect(() => onDeskLoadTitle((req) => {
     if (!webRTCManager.isMainOutOwner) return 'Nur wer den Mixer hält, kann Titel laden.';
     const i = req.channel ?? sRef.current.channels.findIndex((c) => c.input === '');
-    if (i < 0 || i > 7) return 'Kein Kanal frei – nimm erst einen Eingang vom Pult.';
-    const loaded = loadTitleRef.current(i, req.track);
-    return loaded ? { channel: i, ...loaded } : 'Der Titel konnte nicht auf das Pult gelegt werden.';
+    if (i < 0 || i > 7) return 'Kein Kanal frei – nimm erst einen Titel vom Pult.';
+    return { channel: i, ...loadTitleRef.current(i, req.track) };
   }), []);
-  // Eingeschaltete Quellen landen auf dem ersten freien Kanal; eine ausgeschaltete darf beim nächsten Einschalten wieder.
-  const wasOn = useRef<Record<string, boolean>>({});
+  // Was der DJ selbst hält oder an die KI gibt, ist gleich im Main; ausgeschaltet fällt die Übernahme weg.
+  const wasOn = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
+    const on = new Set<string>(DESK_SOURCES.filter((id) => (moduleStates[id] || 'OFF') !== 'OFF')), before = wasOn.current;
+    wasOn.current = on;
     if (!isHolder) return;
-    const turnedOff = DESK_SOURCES.filter((id) => wasOn.current[id] && !isOn(id));
-    if (turnedOff.includes('drop')) forgetPad();
-    for (const id of DESK_SOURCES) wasOn.current[id] = isOn(id);
-    const removed = sRef.current.unpatched.filter((id) => !turnedOff.includes(id as (typeof DESK_SOURCES)[number]));
-    const next = autoPatchInputs(sRef.current.channels.map((c) => c.input), isOn, removed);
-    applyInputs(next, removed.length === sRef.current.unpatched.length ? undefined : removed);
-    pushAll(sRef.current, stoppedRef.current, modesRef.current);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- reagiert auf Modus-/Halterwechsel; Pultstand kommt aus sRef
-  }, [moduleStates, isHolder]);
+    const plugins = { ...sRef.current.plugins };
+    let changed = false;
+    for (const id of DESK_SOURCES) {
+      const mine = pluginOwnerOf(pluginLocks[id]) === webRTCManager.userId || Boolean(webRTCManager.delegationProof(id));
+      const next = before.has(id) && !on.has(id) ? null : on.has(id) && mine ? plugins[id].taken ?? true : plugins[id].taken;
+      if (next === plugins[id].taken) continue;
+      plugins[id] = { ...plugins[id], taken: next }; changed = true;
+    }
+    // Ausschalten von dropMONK nimmt auch das zuletzt freigegebene Pad weg.
+    if (before.has('drop') && !on.has('drop')) forgetPad();
+    if (changed) { sRef.current = { ...sRef.current, plugins }; setS(sRef.current); }
+    // `s.plugins`: auch nach einem älteren Stand vom Server gilt die Regel wieder.
+  }, [moduleStates, pluginLocks, isHolder, s.plugins]);
+  const patchPlugin = (id: keyof DeskPlugins, p: Partial<DeskPlugin>) => update((prev) => ({ ...prev, plugins: { ...prev.plugins, [id]: { ...prev.plugins[id], ...p } } }));
   const applyMaster = (v: number) => {
     // TODO 3.5: nur Session-Pult; Monitor folgt über useMonitorDeskMaster.
     update((prev) => ({ ...prev, master: v }));
@@ -653,22 +540,22 @@ export const MixerDesk = React.memo(function MixerDesk() {
   const onAirCh = onAirDeck ? (onAirDeck === 'R' ? s.right : s.left).ch : -1;
   const onAirTrack = onAirCh >= 0 ? titles[onAirCh] ?? null : null;
   const onAirKey = onAirCh >= 0 ? camelots[onAirCh] ?? '' : '';
-  const onAirBus = onAirCh >= 0 ? trackOf(s.channels[onAirCh].input) ?? undefined : undefined;
+  const onAirBus = onAirCh >= 0 ? DESK_TRACKS[onAirCh] : undefined;
   useEffect(() => {
     setNowPlaying(onAirTrack ? { artist: onAirTrack.artist, title: onAirTrack.name, key: onAirKey, url: onAirTrack.url, deck: onAirDeck ?? undefined, bus: onAirBus } : null);
   }, [onAirTrack, onAirKey, onAirDeck, onAirBus]);
 
   /* ---- DJ-Ansicht ---- */
   const [djOpen, setDjOpen] = useState(false);
-  /** Titel auf ein Deck: nie ein laufendes Plugin oder das andere Deck verdrängen, dann nimmt das Deck einen freien Kanal. */
+  /** Titel auf ein Deck: nie das andere Deck verdrängen, dann nimmt das Deck einen freien Kanal. */
   const loadToDeck = (side: 'L' | 'R', t: MusicTrack) => {
     if (disabled) return;
     const key = side === 'L' ? 'left' as const : 'right' as const;
     const other = sRef.current[side === 'L' ? 'right' : 'left'].ch;
     const cur = sRef.current.channels;
     let ch = sRef.current[key].ch;
-    if (isDeskSource(cur[ch].input) || ch === other) {
-      const free = cur.findIndex((c, i) => i !== other && !isDeskSource(c.input) && !titlesRef.current[i]);
+    if (ch === other) {
+      const free = cur.findIndex((c, i) => i !== other && !c.input);
       if (free < 0) return;
       ch = free;
     }
@@ -676,17 +563,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
     patchSide(key, { ch, cue: 0, cues: Array(8).fill(-1), loop: null, saved: [], pitch: 0 });
     loadTitle(ch, t);
   };
-  /** Ziehen aufs Pult: Titel oder Plugin-Ausgang auf einen Kanal bzw. ein Deck. */
-  const dropItem = (item: DeskDragItem, target: DeskDropTarget) => {
+  /** Ziehen aufs Pult: Titel auf einen Kanal bzw. ein Deck. */
+  const dropItem = (track: MusicTrack, target: DeskDropTarget) => {
     if (disabled) { notice('Nur wer den Mixer hält, legt etwas auf die Kanäle.'); return; }
-    if (item.kind === 'title') {
-      if ('deck' in target) loadToDeck(target.deck, item.track);
-      else loadTitle(target.channel, item.track);
-      return;
-    }
-    if ('deck' in target) { notice('Plugins liegen auf Pultkanälen, nicht auf Decks.'); return; }
-    chooseInput(target.channel, item.id);
-    if (!isOn(item.id)) notice(`${AM_MODULE[item.id]?.name ?? item.id} liegt auf Kanal ${target.channel + 1}, ist aber noch aus.`);
+    if ('deck' in target) loadToDeck(target.deck, track);
+    else loadTitle(target.channel, track);
   };
   /** Ziehen aus dem Browser heraus: Dateien vom Rechner, Rack-Module, Bibliothekseinträge. */
   const dropData = (i: number, e: React.DragEvent) => {
@@ -700,20 +581,19 @@ export const MixerDesk = React.memo(function MixerDesk() {
       return;
     }
     if (module) {
-      if (isDeskSource(module.id)) dropItem({ kind: 'source', id: module.id }, { channel: i });
-      else notice('Dieses Plugin hat keinen eigenen Klang-Ausgang für einen Kanal.');
+      notice(isDeskSource(module.id) ? 'Die Kanäle sind für Titel. Plugins übernimmst du in der Leiste „Plugins“.' : 'Auf einen Kanal gehört ein Titel.');
       return;
     }
     try {
       const s = JSON.parse(e.dataTransfer.getData('application/json')) as { id?: string; name?: string; artist?: string; url?: string };
-      if (s.url && s.name) dropItem({ kind: 'title', track: { id: s.id ?? s.url, name: s.name, artist: s.artist ?? '', url: s.url } }, { channel: i });
+      if (s.url && s.name) dropItem({ id: s.id ?? s.url, name: s.name, artist: s.artist ?? '', url: s.url }, { channel: i });
       else notice('Dieser Eintrag hat keine Audiodatei.');
     } catch { /* etwas anderes gezogen */ }
   };
   const dropRef = useRef(dropItem);
   useLayoutEffect(() => { dropRef.current = dropItem; });
   useEffect(() => {
-    const on = (e: Event) => { const d = (e as CustomEvent<{ item: DeskDragItem; target: DeskDropTarget }>).detail; dropRef.current(d.item, d.target); };
+    const on = (e: Event) => { const d = (e as CustomEvent<{ track: MusicTrack; target: DeskDropTarget }>).detail; dropRef.current(d.track, d.target); };
     window.addEventListener(DESK_DROP_EVENT, on);
     return () => window.removeEventListener(DESK_DROP_EVENT, on);
   }, []);
@@ -723,13 +603,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
     channels: prev.channels.map((c, i) => (i === prev.left.ch ? { ...c, xf: 'A' as Xf } : i === prev.right.ch ? { ...c, xf: 'B' as Xf } : c)),
   }), 'all');
 
-  const ownerOf = (src: string) => pluginOwnerOf(pluginLocks[src]);
-  const modeOfSrc = (src: string) => pluginModeOf(src, moduleStates[src], pluginLocks[src]);
   const bankLevel = (bank: number[]) => Math.max(0, ...bank.map((i) => levels[i]));
 
   // G4: Tastatur-/MIDI-Deckaktionen unabhängig vom angezeigten Skin oder
   // ausgeblendeten Controller (halter-geprüft, schreiben in die Session).
-  const deckShared = { masterDeck: s.deckMaster, setMasterDeck, sources: chSrc, names: chNames, tracks: chTracks, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
+  const deckShared = { masterDeck: s.deckMaster, setMasterDeck, titles, info: analysis, onLoad: loadTitle, bpm: curBpm, setBpm, playing, disabled, keyMatch };
   const deckL: DeckControllerProps = { ...deckShared, side: 'L', s: s.left, set: (p) => patchSide('left', p), otherCh: s.right.ch, keyText: formatDeckKey(deckKeyL), channelStrip: s.channels[s.left.ch], patchChannelStrip: (v) => patchChannel(s.left.ch, v) };
   const deckR: DeckControllerProps = { ...deckShared, side: 'R', s: s.right, set: (p) => patchSide('right', p), otherCh: s.left.ch, keyText: formatDeckKey(deckKeyR), channelStrip: s.channels[s.right.ch], patchChannelStrip: (v) => patchChannel(s.right.ch, v) };
   const channelControl = useRef<(c: DeskChannelControl) => void>(() => {});
@@ -872,43 +750,24 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
           {/* Kanalzüge der Bank */}
           <div className="am-chans">
-            {idx.map((i) => {
-              const src = chSrc[i];
-              const owner = ownerOf(src);
-              const canSync = !!owner && owner === webRTCManager.userId;
-              return (
-                <ChannelStrip
-                  key={i}
-                  i={i}
-                  c={s.channels[i]}
-                  level={levels[i]}
-                  src={src}
-                  inputs={inputs}
-                  title={titles[i]}
-                  loading={loading[i]}
-                  onDropData={(e) => dropData(i, e)}
-                  catalog={musicCatalog}
-                  onInput={(v) => chooseInput(i, v)}
-                  onTitle={(t) => loadTitle(i, t)}
-                  onStop={() => { const t = chTracks[i]; if (t) audioEngine.stopDesk(t); }}
-                  owner={personLabel(owner, people)}
-                  mode={modeOfSrc(src)}
-                  synced={isPluginSynced(src)}
-                  canSync={canSync}
-                  stopped={stopped[i]}
-                  disabled={disabled}
-                  onPatch={(p) => patchChannel(i, p)}
-                  onCue={() => {
-                    const next = !s.channels[i].cue;
-                    patchChannel(i, { cue: next });
-                    const t = chTracks[i];
-                    if (t) audioEngine.setChannelPfl(t, next);
-                  }}
-                  onPlay={() => { const t = chTracks[i]; if (src === 'drop') void playPad(leadTitle()); else if (t) audioEngine.triggerDesk(t, 0.9); }}
-                  onSync={() => setPluginSync(src, !isPluginSynced(src))}
-                />
-              );
-            })}
+            {idx.map((i) => (
+              <ChannelStrip
+                key={i}
+                i={i}
+                c={s.channels[i]}
+                level={levels[i]}
+                title={titles[i]}
+                loading={loading[i]}
+                onDropData={(e) => dropData(i, e)}
+                catalog={musicCatalog}
+                onTitle={(t) => loadTitle(i, t)}
+                onClear={() => clearTitle(i)}
+                onStop={() => audioEngine.stopDesk(DESK_TRACKS[i])}
+                disabled={disabled}
+                onPatch={(p) => patchChannel(i, p)}
+                onPlay={() => audioEngine.triggerDesk(DESK_TRACKS[i], 0.9)}
+              />
+            ))}
           </div>
 
           {/* Bank + Makros */}
@@ -922,9 +781,9 @@ export const MixerDesk = React.memo(function MixerDesk() {
               ))}
             </div>
             <div className="am-rowbtns am-chjump" aria-label="Kanäle 1–8">
-              {chSrc.map((src, k) => (
-                <button key={k} type="button" data-desk-drop={`ch:${k}`} style={{ ['--pc' as string]: src ? amColor(src) : '#5b6579' }} className={idx.includes(k) ? 'am-on' : ''}
-                  title={`Kanal ${k + 1}: ${chNames[k]}`} onClick={() => update((p) => ({ ...p, bank: k < 4 ? 'A' : 'B' }))}>{k + 1}</button>
+              {s.channels.map((c, k) => (
+                <button key={k} type="button" data-desk-drop={`ch:${k}`} style={{ ['--pc' as string]: c.input ? 'var(--cue)' : '#5b6579' }} className={idx.includes(k) ? 'am-on' : ''}
+                  title={`Kanal ${k + 1}: ${titles[k]?.name ?? 'frei'}`} onClick={() => update((p) => ({ ...p, bank: k < 4 ? 'A' : 'B' }))}>{k + 1}</button>
               ))}
             </div>
             <span className="am-lbl" style={{ marginTop: 4 }}>Makros</span>
@@ -957,11 +816,11 @@ export const MixerDesk = React.memo(function MixerDesk() {
 
         {s.right.on && <DeckController {...deckR} />}
       </div>
+      <PluginBar plugins={s.plugins} modes={moduleStates} isHolder={isHolder} onPatch={patchPlugin} onPad={() => { void playPad(leadTitle()); }} />
       <div className="am-shelf am">
         {isHolder && !djOpen ? <ForDjList position={positionOf} /> : null}
-        <button type="button" className="am-btn" aria-expanded={shelf} onClick={() => setShelf(!shelf)}>{shelf ? '▾' : '▸'} Titel und Plugins auf die Kanäle ziehen</button>
+        <button type="button" className="am-btn" aria-expanded={shelf} onClick={() => setShelf(!shelf)}>{shelf ? '▾' : '▸'} Titel auf die Kanäle ziehen</button>
         {shelf && !djOpen ? <TitleShelf disabled={disabled} loadedUrls={titles.map((t) => t?.url)}
-          sources={{ channelOf: (id) => inputs.indexOf(id) + 1, isOn }}
           quick={[{ label: 'Deck 1', name: 'auf Deck 1 laden', load: (t) => loadToDeck('L', t) }, { label: 'Deck 2', name: 'auf Deck 2 laden', load: (t) => loadToDeck('R', t) }]} /> : null}
       </div>
     </div>

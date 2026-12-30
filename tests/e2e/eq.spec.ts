@@ -57,7 +57,7 @@ async function openWithTitle(page: Page): Promise<number[]> {
   await expect(rackRow(page, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 30_000 });
   const deck = page.getByTestId('deck-L');
   // Die Titelliste lädt erst beim Fokus.
-  const pick = deck.getByLabel(/^Track laden auf Kanal 1 /);
+  const pick = deck.getByLabel('Track laden auf Kanal 1', { exact: true });
   await pick.focus();
   await pick.selectOption(URL_, { timeout: 20_000 });
   await expect(deck.getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });

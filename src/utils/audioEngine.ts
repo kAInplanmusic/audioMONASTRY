@@ -42,7 +42,7 @@ export function applyAudioContextSettings(): boolean {
   }
 }
 
-import { TrackType, MUSIC_SCALES } from '../types';
+import { BUS_TRACKS, DESK_TRACKS, MUSIC_SCALES, isSourceTrack, type DeskTrack, type TrackType } from '../types';
 
 
 /**
@@ -142,6 +142,7 @@ import { exportV2SessionState, parseV2SessionState, type V2SessionGraphState } f
 import type { IAudioNode } from '../core/audio/types';
 import { EQ_BANDS, sanitizeEqPreampDb } from '../../shared/eqBands';
 import { barsDurationFrom, nextBarsBoundary, secondsToSixteenth, sixteenthToSeconds, tempoAtSeconds, tempoSegments, type TempoSegment } from '../core/audio/live/meter';
+import { openRemoteAudio, type RemoteAudio } from '../core/audio/monitor/remoteAudio';
 import { buildFollowMessage, reanchorSharedClock, sharedClockPosition, type SharedClockMeter, type SharedClockState } from '../core/audio/live/sharedTransportClock';
 
 /**
@@ -170,8 +171,8 @@ export { pluginAudioChannels };
 const SYNTH_PREVIEW_GAIN = 0.5;
 /** Länge einer einzeln angespielten Note des syntisamplerMONK. */
 const SYNTI_NOTE_SECONDS = 0.4;
-/** Busse für die Hörprobe: Quellen ohne Step-Muster zuerst. */
-const PREVIEW_TRACKS: readonly TrackType[] = ['channel8', 'channel7', 'channel2', 'channel6', 'channel1', 'channel5'];
+const PREVIEW_GAIN = 0.8;
+const noSamples = () => Object.fromEntries(BUS_TRACKS.map((t) => [t, null])) as Record<TrackType, string | null>;
 
 class AudioEngine {
   public initialized = false;
@@ -353,6 +354,7 @@ class AudioEngine {
     if (this.monitor.isMainHolderActive()) { this.followedClock = null; this.followClickAlignment = null; return; }
     const prev = this.followedClock;
     this.followedClock = state;
+    if (Boolean(prev?.playing) !== Boolean(state?.playing)) this.transportChanged();
     if (!state || !state.playing) {
       // STOP des Mixer-Halters (jeder schreibt einen neuen Anker) hält auch die Klänge an, die
       // dieses Gerät in den Hauptmix liefert. Die private Hörprobe läuft weiter.
@@ -374,6 +376,16 @@ class AudioEngine {
     else void this.connectV2LiveOutput().then((ok) => { if (ok) send(); });
   }
 
+  private readonly transportListeners = new Set<() => void>();
+  private transportChanged(): void { for (const cb of [...this.transportListeners]) cb(); }
+  /** Meldet Start und Stopp des Transports, auch wenn der DJ ihn auf seinem Gerät bedient. */
+  public readonly onTransportChange = (cb: () => void): (() => void) => {
+    this.transportListeners.add(cb);
+    return () => { this.transportListeners.delete(cb); };
+  };
+  /** Läuft der gemeinsame Transport (eigener oder der des DJ)? */
+  public readonly isTransportRunning = (): boolean => this.isPlaying || Boolean(this.followedClock?.playing);
+
   private stopOwnSources(): void {
     for (const track of this.backendMainSourceChannels) this.v2LiveSink.stopSample(track);
     this.allNotesOffItSynth();
@@ -387,12 +399,12 @@ class AudioEngine {
    * Empfänger – `currentStep` blieb während der Wiedergabe stehen.
    */
   private onV2Step(info: V2StepInfo): void {
-    if (!this.isPlaying) return;
+    if (info.follow ? this.isPlaying || !this.followedClock?.playing : !this.isPlaying) return;
     const raw = Math.trunc(info.step);
     if (!Number.isFinite(raw)) return;
     this.stepLatencySec = info.latencySec ?? 0;
     // Nur gerade Steps: ungerade liegen mit Swing neben dem 16tel-Raster.
-    if (typeof info.absStep === 'number' && info.absStep >= 0 && info.absStep % 2 === 0) {
+    if (!info.follow && typeof info.absStep === 'number' && info.absStep >= 0 && info.absStep % 2 === 0) {
       this.lastTransportStep = { position: info.absStep, timeSec: info.timeSec, secondsPerStep: info.secondsPerStep };
     }
     this.captureLog.recordSequence(info.timeSec, this.stepLatencySec, info.triggered ?? 0, this.stepNoteCode);
@@ -607,10 +619,7 @@ class AudioEngine {
       })().catch(onerror);
     },
   });
-  private trackSampleUrl: Record<TrackType, string | null> = {
-    channel1: null, channel2: null, channel3: null, channel4: null,
-    channel5: null, channel6: null, channel7: null, channel8: null
-  };
+  private trackSampleUrl: Record<TrackType, string | null> = noSamples();
 
   public currentScaleName: keyof typeof MUSIC_SCALES = 'A Minor Pentatonic';
   public currentStep = 0;
@@ -807,15 +816,18 @@ class AudioEngine {
   // --- Task 4: Monitor/Cue-Busse (1..4 Personen, je Mitarbeiter ein eigener Mix) ---
   public monitorCount = 4;
   private privateMainGeneration = 0;
-  private privateMainSource: MediaStreamAudioSourceNode | null = null;
-  private privateMainGain: GainNode | null = null;
-  private privateMainPlayback: HTMLAudioElement | null = null;
+  private privateMain: RemoteAudio | null = null;
+  /** Nur beim DJ: Ton der übernommenen Plugins, je Halter. */
+  private readonly pluginReturns = new Map<string, { stream: MediaStream; audio: RemoteAudio | null }>();
   // AUDIO-P1-002: Cue-/Monitor-Zustand in eigener Fassade (src/audio/monitorRoutingFacade.ts).
   private readonly monitor = new MonitorRoutingState({
     getSink: () => this.v2LiveSink,
     ensureInitialized: () => this.ensureInitialized(),
     getCount: () => this.monitorCount,
-    onPlan: (plan) => { if (this.privateMainGain) this.privateMainGain.gain.value = plan.mainMonitorGain; },
+    onPlan: (plan) => {
+      this.privateMain?.setGain(plan.mainMonitorGain);
+      for (const r of this.pluginReturns.values()) r.audio?.setGain(plan.mainMonitorGain);
+    },
   });
 
 
@@ -935,10 +947,12 @@ class AudioEngine {
         if (action === 'interrupt') {
           this.wasPlayingBeforeSuspend = true;
           this.isPlaying = false;
+          this.transportChanged();
           this.v2LiveSink.stopTransport();
         } else if (action === 'resume') {
           this.wasPlayingBeforeSuspend = false;
           this.isPlaying = true;
+          this.transportChanged();
           // Transport-Epoche erneuern: die alten Raster-Anker gelten fuer die
           // unterbrochene Zeitachse nicht mehr. Der Neustart verwirft im
           // Worklet zugleich die vorgemerkten Steps (`stepQueue.clear` im
@@ -1018,15 +1032,13 @@ class AudioEngine {
     // Einstellungen.
     this.monitor.setLocalMonitorGain(readStoredLocalMonitorGain());
 
-    // Kanal-Grundpegel für das Demo-Pattern (Zustand, wird in den V2-Graph gespiegelt).
-    this.ensureChannelNode('channel1');
-    this.ensureChannelNode('channel2');
-    this.ensureChannelNode('channel3');
-    this.ensureChannelNode('channel7');
-    this.channelStrip.setGainDb('channel1', 0.8);
-    this.channelStrip.setGainDb('channel2', 0.6);
-    this.channelStrip.setGainDb('channel3', 0.7);
-    this.channelStrip.setGainDb('channel7', 0.8);
+    // Alle Leitungen starten zu: hörbar wird nur, was ein Halter einschaltet und der DJ in den Main nimmt
+    // bzw. als Titel auflegt. Schon gesetzte Pegel (Wiederaufbau) bleiben.
+    for (const t of BUS_TRACKS) {
+      if (this.channelStrip.gainNode(t)) continue;
+      this.ensureChannelNode(t);
+      this.channelStrip.setGainDb(t, -Infinity);
+    }
 
     // Apply routing.json only now that all audio nodes exist.
     await this.applyRoutingConfig();
@@ -1576,7 +1588,7 @@ class AudioEngine {
     if (!this.masterVolume) return;
     // Titel am Pult sind selbst eine Quelle: sonst verstummte die Musik, sobald jemand das letzte Plugin
     // ausschaltet oder die Verbindung neu aufgebaut wird (Testlauf 2026-12-23).
-    const db = silent && this.titleTracks.size === 0 ? -Infinity : this.lastMasterVolumeDb;
+    const db = silent && !this.hasTitles() ? -Infinity : this.lastMasterVolumeDb;
     this.masterVolume.volume.setTargetAtTime(db, Tone.now(), 0.05);
   }
 
@@ -1590,22 +1602,15 @@ class AudioEngine {
     this.activePluginIds.add(id);
     this.idleDetector.activity(); // AM-E6-5: Plugin-Aktivierung = Audio-Aktivität
     this.setIdleSilence(false);
-    const channels = pluginAudioChannels(id);
-    if (channels.length > 0) {
-      channels.forEach((ch) => {
-        this.ensureChannelNode(ch);
-        this.channelStrip.restoreToRememberedGain(ch);
-      });
-    }
+    // Den Anteil am Main bestimmt allein die Übernahme durch den DJ (`usePluginMix`).
+    pluginAudioChannels(id).forEach((ch) => { this.ensureChannelNode(ch); });
     if (id === 'synthesizer' || id === 'instrument') {
       try { this.itSynthGain?.gain.rampTo(1, 0.03); } catch { /* ignore */ }
     }
     if (id === 'mixer') {
       // mixerMONK ist die einzige MAIN-Einspeiseinstanz (D1): alle Kanalwege
       // bleiben hörbar, solange der Halter mixerMONK aktiv hat.
-      ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'].forEach((ch) => {
-        this.ensureChannelNode(ch as TrackType);
-      });
+      BUS_TRACKS.forEach((ch) => { this.ensureChannelNode(ch); });
     }
   }
 
@@ -1618,10 +1623,7 @@ class AudioEngine {
   public deactivatePlugin(id: string): void {
     this.ensureInitialized();
     this.activePluginIds.delete(id);
-    const channels = pluginAudioChannels(id);
-    channels.forEach((ch) => {
-      this.channelStrip.muteAndRemember(ch);
-    });
+    pluginAudioChannels(id).forEach((ch) => { this.setChannelGain(ch, 0); });
     if (id === 'synthesizer' || id === 'instrument') {
       try { this.itSynthGain?.gain.rampTo(0.0001, 0.05); } catch { /* ignore */ }
       this.allNotesOffItSynth();
@@ -1826,9 +1828,9 @@ class AudioEngine {
     await this.playSourceOneShot(SOURCE_CHANNEL.drumsampler, `drum:${key}`, () => new Float32Array(drum.getChannelData(0)), drum.sampleRate, velocity);
   }
 
-  /** Quell-Plugins spielt nur der Mixer-Halter oder wer die Quelle liefert; ein Titel auf dem Bus hat Vorrang. */
+  /** Quell-Plugins spielt, wer sie hält (auch ohne Verbindung zum Main), sonst nur der Mixer-Halter. */
   private canPlaySource(bus: TrackType): boolean {
-    return (this.monitor.isMainHolderActive() || this.backendMainSourceChannels.has(bus)) && !this.titleTracks.has(bus);
+    return this.ownSources.has(bus) || this.monitor.isMainHolderActive() || this.backendMainSourceChannels.has(bus);
   }
 
   /** Mehrstimmiger Einzelklang auf dem Bus eines Quell-Plugins. */
@@ -1956,81 +1958,64 @@ class AudioEngine {
   }
 
   // ------------------------------------------------------------------ //
-  //  Freie Eingangswahl des Pults (Betreiber 2026-12-22)               //
+  //  Titel auf den acht Pultkanälen (eigene Leitungen, 2026-12-30)     //
   // ------------------------------------------------------------------ //
-  /** Quellbusse, auf denen gerade ein Bibliothekstitel statt des Plugins liegt. */
-  private readonly titleTracks = new Set<TrackType>();
-  /** Quellbusse, die auf irgendeinem Pultkanal liegen. */
-  private deskTracks: ReadonlySet<TrackType> = new Set<TrackType>(V2_CHANNELS);
-  /** Sample des Plugins, solange ein Titel seinen Bus benutzt. */
-  private readonly parkedSampleUrl = new Map<TrackType, string | null>();
   private previewTrack: TrackType | null = null;
-  /** Sample, das ein Plugin gerade auf seinen Bus lädt. */
-  private readonly pendingSampleUrl = new Map<TrackType, string | null>();
   /** Mit ▶ am Kanalzug gestartete Titel: Startzeit (Audio-Uhr) und Dauer in Sekunden. */
   private readonly stripRuns = new Map<TrackType, { at: number; duration: number }>();
   /** Laufende Startnummer je Bus: ■ verwirft auch einen noch ausstehenden Start. */
   private readonly stripStart = new Map<TrackType, number>();
   /** Zählt STOPs: was davor angefordert wurde, startet danach nicht mehr. */
   private stopSerial = 0;
+  private readonly ownSources = new Set<TrackType>();
 
-  /** Belegung vom Pult: Titel-Busse gehören dem Titel (Trigger des Plugins schweigen dort). */
-  public setDeskRouting(used: readonly TrackType[], titles: readonly TrackType[]): void {
-    this.deskTracks = new Set(used);
-    const syntiTitle = this.titleTracks.has(SOURCE_CHANNEL.syntisampler);
-    if (this.previewTrack && this.deskTracks.has(this.previewTrack)) this.stopPreview();
-    if (titles.length !== this.titleTracks.size || titles.some((t) => !this.titleTracks.has(t))) this.v2LiveSink.setTitleChannels(titles);
-    for (const track of titles) {
-      if (this.titleTracks.has(track)) continue;
-      // Lädt das Plugin gerade noch, wartet dieses Sample – nicht das vorherige.
-      this.parkedSampleUrl.set(track, this.pendingSampleUrl.has(track) ? this.pendingSampleUrl.get(track) ?? null : this.trackSampleUrl[track] ?? null);
-      this.titleTracks.add(track);
-      if (this.idleSilent && this.titleTracks.size === 1) this.setIdleSilence(true);
-      this.dropTrackSample(track);
-    }
-    for (const track of [...this.titleTracks]) {
-      if (titles.includes(track)) continue;
-      this.titleTracks.delete(track);
-      if (this.idleSilent && this.titleTracks.size === 0) this.setIdleSilence(true);
-      this.dropTrackSample(track);
-      const parked = this.parkedSampleUrl.get(track) ?? null;
-      this.parkedSampleUrl.delete(track);
-      if (parked) void this.loadTrackSample(track, parked).catch((e) => console.warn('[pult] Sample des Plugins nicht wiederhergestellt:', e));
-    }
-    if (titles.includes(SOURCE_CHANNEL.syntisampler) !== syntiTitle) this.synti.refresh();
+  /** Quellkanäle, deren Plugin dieser Nutzer hält (Muster laufen auch ohne Mixer mit). */
+  public setOwnSources(tracks: readonly TrackType[]): void {
+    if (tracks.length === this.ownSources.size && tracks.every((t) => this.ownSources.has(t))) return;
+    this.ownSources.clear();
+    for (const t of tracks) this.ownSources.add(t);
+    this.v2LiveSink.setOwnSources(tracks);
+    this.synti.refresh();
   }
 
-  private dropTrackSample(track: TrackType): void {
+  private hasTitles(): boolean { return DESK_TRACKS.some((t) => this.trackSampleUrl[t]); }
+
+  /** Titel von einem Pultkanal nehmen. */
+  public clearTitle(track: DeskTrack): void {
     this.titleLoad.set(track, (this.titleLoad.get(track) ?? 0) + 1);
     this.stripRuns.delete(track);
     this.v2LiveSink.stopSample(track);
     this.v2LiveSink.clearChannelSample(track);
     void this.samplePreview.loadTrackSample(track, null);
     this.rebindDecks(track);
+    if (this.idleSilent) this.setIdleSilence(true);
   }
 
   /** Laufende Ladenummer je Bus: ein verspätet dekodierter Titel landet nie auf einem fremden Bus. */
   private readonly titleLoad = new Map<TrackType, number>();
 
-  /** Titel auf einen Pultkanal laden (Bus ist über `setDeskRouting` als Titel-Bus belegt). */
-  public async loadTitle(track: TrackType, url: string): Promise<boolean> {
-    if (!this.titleTracks.has(track) || !this.canLoadTrack(track)) return false;
+  /** Titel auf einen Pultkanal laden. */
+  public async loadTitle(track: DeskTrack, url: string): Promise<boolean> {
+    if (!this.canLoadTrack(track)) return false;
+    if (this.previewTrack === track) this.stopPreview();
     const load = (this.titleLoad.get(track) ?? 0) + 1;
     this.titleLoad.set(track, load);
-    this.titlesLoading += 1;
+    this.titleLoading.set(track, (this.titleLoading.get(track) ?? 0) + 1);
     try {
       // Erst dekodieren (Cache), dann prüfen, ob der Bus noch diesem Titel gehört.
       await this.getMusicBuffer(url);
-      if (this.titleLoad.get(track) !== load || !this.titleTracks.has(track)) return false;
+      if (this.titleLoad.get(track) !== load) return false;
       this.stripRuns.delete(track);
       await this.samplePreview.loadTrackSample(track, url);
       if (this.titleLoad.get(track) !== load) return false;
       this.rebindDecks(track);
+      if (this.idleSilent) this.setIdleSilence(true);
       return true;
     } finally {
-      this.titlesLoading -= 1;
+      const left = (this.titleLoading.get(track) ?? 1) - 1;
+      if (left > 0) this.titleLoading.set(track, left); else this.titleLoading.delete(track);
       // Ein Titel belegt dekodiert gut 20 MB je Minute: was auf keinem Kanal mehr liegt, wird frei.
-      if (this.titlesLoading === 0) this.musicBuffers.keepOnly(new Set([...Object.values(this.trackSampleUrl), ...this.parkedSampleUrl.values()]), (b) => (b.get()?.duration ?? 0) > 60);
+      if (this.titleLoading.size === 0) this.musicBuffers.keepOnly(new Set(Object.values(this.trackSampleUrl)), (b) => (b.get()?.duration ?? 0) > 60);
     }
   }
 
@@ -2046,48 +2031,15 @@ class AudioEngine {
     return run && position < run.duration ? { playing: true, position, rate: 1 } : { playing: false, position: 0, rate: 1 };
   }
 
-  private titlesLoading = 0;
+  /** Pultkanäle, auf denen gerade ein Titel geladen wird. */
+  private readonly titleLoading = new Map<TrackType, number>();
   /** Dekodierter Titel auf einem Bus (Analyse ohne zweites Laden). */
   public decodedTitle(track: TrackType): AudioBuffer | null {
     return this.samplePlayers[track]?.buffer?.get?.() ?? null;
   }
 
-  /**
-   * Ein Titel bekommt einen anderen Bus (jemand schaltet die Quelle ein, deren Bus er
-   * geliehen hat). Merkt vor dem Wechsel, was von ihm läuft; die zurückgegebene Funktion
-   * spielt nach dem Laden auf dem neuen Bus an derselben Stelle weiter.
-   */
-  public carryTitle(from: TrackType): (to: TrackType) => void {
-    const now = () => this.v2LiveSink.getAudioContext()?.currentTime ?? 0;
-    const at = now(), stops = this.stopSerial;
-    const run = this.stripRuns.get(from);
-    const decks = (['L', 'R'] as const).filter((side) => this.deckBindings[side]?.track === from).map((side) => {
-      const st = this.deckPlayers[side].getState();
-      return { side, playing: st.playing, position: this.deckPlayers[side].getPosition(), rate: st.rate, cue: st.cuePoint,
-        hotCues: st.hotCues.map((h) => ({ ...h })), loop: st.currentLoop ? { ...st.currentLoop } : null };
-    });
-    return (to) => {
-      const alive = stops === this.stopSerial;
-      const gone = Math.max(0, now() - at);
-      if (alive && run && at + gone - run.at < run.duration) {
-        this.stripRuns.set(to, run);
-        this.v2LiveSink.startDeckSample(to, { offset: now() - run.at, rate: 1, loop: null });
-      }
-      for (const d of decks) {
-        if (!this.bindDeck(d.side, to)) continue;
-        const deck = this.deckPlayers[d.side];
-        deck.setCuePoint(d.cue);
-        for (const h of d.hotCues) deck.setHotCue(h.label.charCodeAt(0) - 65, h.position);
-        deck.restoreLoop(d.loop);
-        deck.seek(d.position + (d.playing && !d.loop?.enabled ? gone * d.rate : 0));
-        if (d.playing && alive) deck.play();
-      }
-    };
-  }
-
-  /** ▶ am Pultkanal: spielt, was dort liegt (Titel oder Plugin). */
-  public triggerDesk(track: TrackType, velocity = 1): void {
-    if (!this.titleTracks.has(track)) { this.triggerEvent(track, velocity); return; }
+  /** ▶ am Pultkanal: spielt den Titel, der dort liegt. */
+  public triggerDesk(track: DeskTrack, velocity = 1): void {
     if (!this.trackSampleUrl[track]) return;
     // Liegt der Titel auf einem Deck, spielt das Deck: eine Wiedergabe, die ▶/❚❚, CUE und ■ gemeinsam steuern.
     const side = (['L', 'R'] as const).find((d) => this.deckBindings[d]?.track === track && this.deckPlayers[d].hasVoice());
@@ -2095,8 +2047,8 @@ class AudioEngine {
     const stops = this.stopSerial, run = (this.stripStart.get(track) ?? 0) + 1;
     this.stripStart.set(track, run);
     void this.connectV2LiveOutput().then((ok) => {
-      if (!ok || stops !== this.stopSerial || this.stripStart.get(track) !== run || !this.titleTracks.has(track)) return;
-      this.triggerBus(track, velocity);
+      if (!ok || stops !== this.stopSerial || this.stripStart.get(track) !== run) return;
+      this.triggerEvent(track, velocity);
       const duration = this.samplePlayers[track]?.buffer?.get?.()?.duration ?? 0;
       this.stripRuns.set(track, { at: this.v2LiveSink.getAudioContext()?.currentTime ?? 0, duration });
     });
@@ -2117,12 +2069,9 @@ class AudioEngine {
     }
   }
 
-  /** Liegt auf dem Bus ein Bibliothekstitel? */
-  public isTitleTrack(track: TrackType): boolean { return this.titleTracks.has(track); }
-
   /** URL des ersten geladenen Titels am Pult (Offline-Bounce). */
   public firstTitleUrl(): string | null {
-    for (const track of this.titleTracks) if (this.trackSampleUrl[track]) return this.trackSampleUrl[track];
+    for (const track of DESK_TRACKS) if (this.trackSampleUrl[track]) return this.trackSampleUrl[track];
     return null;
   }
 
@@ -2133,11 +2082,6 @@ class AudioEngine {
   }
 
   public triggerEvent(track: TrackType, velocity: number = 1.0, rate = 1) {
-    if (this.titleTracks.has(track)) return;
-    this.triggerBus(track, velocity, rate);
-  }
-
-  private triggerBus(track: TrackType, velocity: number, rate = 1): void {
     // DJ or the authority-fenced R10 contributor may render this local source.
     if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(track)) return;
     this.captureLog.record(this.ctx?.currentTime ?? 0, 'trigger', track, -1, velocity);
@@ -2382,25 +2326,33 @@ class AudioEngine {
   /** Separate one-way headphone Main; never fed into the shared master or capture buses. */
   public async setPrivateMainMonitorStream(stream: MediaStream | null): Promise<void> {
     const generation = ++this.privateMainGeneration;
-    try { this.privateMainSource?.disconnect(); this.privateMainGain?.disconnect(); } catch { /* closed context */ }
-    if (this.privateMainPlayback) { this.privateMainPlayback.pause(); this.privateMainPlayback.srcObject = null; }
-    this.privateMainSource = null; this.privateMainGain = null; this.privateMainPlayback = null;
+    this.v2LiveSink.mainExtras.setSource('main', null);
+    this.privateMain?.close(); this.privateMain = null;
     this.monitor.setPrivateMainPresent(false);
     if (!stream || stream.getAudioTracks().length === 0) return;
     await this.init();
     if (generation !== this.privateMainGeneration) return;
-    if (!this.ctx || typeof this.ctx.createMediaStreamSource !== 'function') return;
-    const audioOnly = new MediaStream(stream.getAudioTracks());
-    const source = this.ctx.createMediaStreamSource(audioOnly), gain = this.ctx.createGain();
-    gain.gain.value = 0;
-    source.connect(gain); gain.connect(this.ctx.destination);
-    this.privateMainSource = source; this.privateMainGain = gain;
-    // Chromium decodes remote RTP through a media sink; hardware output is muted here.
-    if (typeof document !== 'undefined') {
-      const playback = document.createElement('audio'); playback.muted = true; playback.srcObject = audioOnly;
-      this.privateMainPlayback = playback; void playback.play().catch(() => {});
-    }
+    this.privateMain = this.ctx ? openRemoteAudio(this.ctx as unknown as AudioContext, stream, 0) : null;
+    if (!this.privateMain) return;
+    this.v2LiveSink.mainExtras.setSource('main', this.privateMain.source);
     this.monitor.setPrivateMainPresent(true);
+  }
+
+  /** DJ: Ton der eigenen, übernommenen Plugins von `userId` (Kopfhörer, Mitschnitt, Mithörer; nie die PA). */
+  public async setPluginReturn(userId: string, stream: MediaStream | null): Promise<void> {
+    const old = this.pluginReturns.get(userId);
+    if (old) {
+      this.pluginReturns.delete(userId);
+      this.v2LiveSink.mainExtras.setSource(userId, null);
+      old.audio?.close();
+    }
+    if (!stream || stream.getAudioTracks().length === 0) return;
+    const entry: { stream: MediaStream; audio: RemoteAudio | null } = { stream, audio: null };
+    this.pluginReturns.set(userId, entry);
+    await this.init();
+    if (this.pluginReturns.get(userId) !== entry || !this.ctx) return;
+    entry.audio = openRemoteAudio(this.ctx as unknown as AudioContext, stream, this.monitor.getPlan().mainMonitorGain);
+    if (entry.audio) this.v2LiveSink.mainExtras.setSource(userId, entry.audio.source);
   }
 
   /**
@@ -2426,7 +2378,7 @@ class AudioEngine {
   /** MAIN-Berechtigung setzen (App ruft das je Lock-Status des mixerMONK-Halters). */
   public setMainHolderActive(active: boolean): void {
     // Wer den Mixer abgibt, kann seine Titel nicht mehr anhalten: sie enden hier, sonst liefen sie auf diesem Gerät weiter.
-    if (!active && this.monitor.isMainHolderActive()) for (const track of this.titleTracks) this.haltTitle(track);
+    if (!active && this.monitor.isMainHolderActive()) for (const track of DESK_TRACKS) this.haltTitle(track);
     this.monitor.setMainHolderActive(active);
     this.synti.refresh();
   }
@@ -2477,7 +2429,6 @@ class AudioEngine {
 
   /** Spielt eine Note mit dem aktuellen Klang des syntisamplerMONK; sie löst sich selbst. */
   public noteOnWorklet(freq: number, velocity = 1): void {
-    if (this.titleTracks.has(SOURCE_CHANNEL.syntisampler)) return;
     this.captureLog.recordNoteFreq(this.ctx?.currentTime ?? 0, SOURCE_CHANNEL.syntisampler, freq, velocity);
     void this.synti.noteOn(Math.max(0, Math.min(127, Math.round(69 + 12 * Math.log2(freq / 440)))), velocity, SYNTI_NOTE_SECONDS);
   }
@@ -2504,6 +2455,7 @@ class AudioEngine {
     this.lastTransportStep = null;
     this.startV2Transport();
     this.isPlaying = true;
+    this.transportChanged();
   }
 
   /** Startet den sample-genauen V2-Transport mit den aktuellen Parametern. */
@@ -2525,6 +2477,7 @@ class AudioEngine {
     this.stopSerial += 1;
     this.stripRuns.clear();
     this.isPlaying = false;
+    this.transportChanged();
     // STOP hält alles an, was klingt: auch Decks und angespielte Titel/Samples.
     for (const side of ['L', 'R'] as const) if (this.deckPlayers[side].getState().playing) this.deckPlayers[side].pause();
     for (const track of V2_CHANNELS) this.v2LiveSink.stopSample(track);
@@ -2559,10 +2512,7 @@ class AudioEngine {
 
     // Sample-Player-Zustand zurücksetzen.
     this.samplePlayers = {};
-    this.trackSampleUrl = {
-      channel1: null, channel2: null, channel3: null, channel4: null,
-      channel5: null, channel6: null, channel7: null, channel8: null,
-    };
+    this.trackSampleUrl = noSamples();
 
     // Kanalzug-Zustand zurücksetzen (keine Audio-Nodes mehr – reine Zustände).
     this.channelStrip.reset();
@@ -2683,8 +2633,13 @@ class AudioEngine {
    * Erzeugt eine MediaStream-Destination am Master-Ausgang (für Stream/SFU).
    * Liefert null, wenn kein AudioContext/Master vorhanden ist (kein Fake).
    */
-  public createMasterStreamDestination(): MediaStreamAudioDestinationNode | null {
-    return this.masterTap.create();
+  public createMasterStreamDestination(except?: string): MediaStreamAudioDestinationNode | null {
+    return this.masterTap.create(except);
+  }
+
+  /** Nur der eigene Anteil am Main (übernommene Plugins dieses Nutzers), für den Kopfhörer des DJ. */
+  public createOwnMainDestination(): MediaStreamAudioDestinationNode | null {
+    return this.masterTap.create('main');
   }
 
   /** Trennt eine zuvor erzeugte Master-Stream-Destination sauber. */
@@ -3042,7 +2997,7 @@ class AudioEngine {
     syncV2Mix(this.v2Studio, this.v2LiveSink, {
       channels,
       masterGainLinear: Math.pow(10, (this.masterVolume?.volume.value ?? -6) / 20),
-      monitorPlan: this.monitor.getPlan(),
+      monitorPlan: this.monitor.getSinkPlan(),
     });
   }
 
@@ -3057,7 +3012,7 @@ class AudioEngine {
    * (z. B. nach Neuaufbau); bei `play()` mit unveränderten Samples: nichts.
    */
   public syncV2SamplesToLiveSink(): void {
-    (['channel1','channel2','channel3','channel4','channel5','channel6','channel7','channel8'] as TrackType[]).forEach((t) => {
+    BUS_TRACKS.forEach((t) => {
       const player = this.samplePlayers[t];
       const audioBuffer = player?.buffer?.get?.();
       if (audioBuffer) this.bridgeAudioBufferToV2(t, audioBuffer);
@@ -3101,7 +3056,7 @@ class AudioEngine {
     // (offline, nie im Audio-Thread). Fire-and-forget – die Wiedergabe wartet nicht.
     // Das Raster gehört zum Titel, nicht zum Bus: ein neuer Titel auf demselben Bus
     // bekommt ein eigenes, ein umgezogener behält seines.
-    if (ok && (this.isMusicTrack(track) || this.titleTracks.has(track)) && this.beatGridBuffer.get(track) !== audioBuffer) {
+    if (ok && this.isMusicTrack(track) && this.beatGridBuffer.get(track) !== audioBuffer) {
       this.beatGridBuffer.set(track, audioBuffer);
       this.beatGrids.delete(track);
       let grid = this.gridCache.get(audioBuffer);
@@ -3118,7 +3073,7 @@ class AudioEngine {
   /** AUDIO-P0-BEATMATCH-B1: nur Musik-/Stem-Tracks bekommen ein Beat-Grid. */
   private isMusicTrack(track: TrackType): boolean {
     // Rollen (UI2-P0-001): channel2 = song, channel8 = stem.
-    return track === 'channel2' || track === 'channel8';
+    return track === 'channel2' || track === 'channel8' || !isSourceTrack(track);
   }
 
   /**
@@ -3309,8 +3264,6 @@ class AudioEngine {
    * RT-AUDIT-P0-006: Jetzt über V2SinkEngine.itSynth (sample-genauer AudioWorklet-Ersatz).
    */
   public playSynthesisInstrument(def: InstrumentDefinition, note: string | number, velocity = 1) { // NOSONAR: bewusst komplexe Audio-/DSP-/UI-Logik; Refactoring wuerde Risiko erhoehen
-    // Auf dem Instrumenten-Bus liegt ein Bibliothekstitel (Pult-Eingangswahl).
-    if (this.titleTracks.has('channel5')) return;
     this.ensureInitialized();
 
     // Der hörbare Weg ist EINER: itSynth im Worklet, gerendert auf den
@@ -3348,42 +3301,36 @@ class AudioEngine {
     const own = this.samplePlayers[track]?.buffer?.get?.();
     if (own && own.numberOfChannels > 0) this.bridgeAudioBufferToV2(track, own);
     else this.v2LiveSink.clearChannelSample(track);
-    if (this.monitor.isMainHolderActive() && !this.deskTracks.has(track)) this.setChannelGain(track, 0);
+    this.monitor.setPreview(null);
   }
 
   /** Läuft (oder lädt) gerade die Hörprobe dieser URL? */
   public isPreviewing(url: string): boolean { return this.samplePreview.isPreviewing(url); }
 
-  /** Bus der laufenden Hörprobe (liegt auf keinem Pultkanal, nur auf diesem Gerät hörbar). */
-  public getPreviewTrack(): TrackType | null { return this.previewTrack; }
-
   /**
-   * Hörprobe. Mit `url` auf einem Bus, der auf keinem Pultkanal liegt – die laufende
-   * Mischung bleibt unberührt; sind alle belegt, auf `track`. Bis 2026-12-22 war dieser
-   * Weg eine leere Hülle (nur Log): LOAD/Vorhören blieb stumm.
+   * Hörprobe. Mit `url` auf einem Pultkanal ohne Titel, nur über den Vorhör-Weg dieses
+   * Geräts: die laufende Mischung bleibt unberührt.
    */
   public previewSample(track: TrackType, time?: number, url?: string): void {
     this.stopPreview();
     let target = track;
     if (url) {
       const free = this.freePreviewTrack();
-      if (free) { target = free; this.previewTrack = free; }
-      else if (this.titleTracks.has(track)) return;
+      if (!free) return;
+      target = free; this.previewTrack = free;
     }
     const run = url ? ++this.previewSerial : 0, stops = this.stopSerial;
     void this.connectV2LiveOutput().then((ok) => {
       // STOP oder eine neuere Hörprobe während des Aufbaus gewinnt.
       if (!ok || (url ? run !== this.previewSerial : stops !== this.stopSerial)) return;
-      if (this.previewTrack === target) this.setChannelGain(target, 0.8);
+      if (this.previewTrack === target) this.monitor.setPreview(target, PREVIEW_GAIN);
       this.samplePreview.previewSample(target, time, url);
     });
   }
 
-  /** Bus für eine Hörprobe, der den Hauptmix nicht berührt. */
-  private freePreviewTrack(): TrackType | undefined {
-    // Ohne Mixer mischt dieses Gerät kein Pult: tabu sind nur Busse, die es selbst in den Hauptmix liefert.
-    const holder = this.monitor.isMainHolderActive();
-    return PREVIEW_TRACKS.find((t) => (holder ? !this.deskTracks.has(t) && !this.titleTracks.has(t) : !this.backendMainSourceChannels.has(t)));
+  /** Leitung für eine Hörprobe: ein Pultkanal ohne Titel, von hinten. */
+  private freePreviewTrack(): DeskTrack | undefined {
+    return [...DESK_TRACKS].reverse().find((t) => !this.trackSampleUrl[t] && !this.titleLoading.has(t));
   }
 
   /** URL der aktuell laufenden Hörprobe (null = keine aktiv). */
@@ -3394,7 +3341,7 @@ class AudioEngine {
   /**
    * Spielt einen synthetischen Klang (Vorhör-Tasten, Instrument-Spielfläche, Presets).
    * Mit `track` als Klang dieses Quell-Plugins auf dessen Bus; ohne `track` als private
-   * Hörprobe auf einem Bus, der auf keinem Pultkanal liegt (wie `previewSample`).
+   * Hörprobe (wie `previewSample`).
    * Der frühere Tone-Synth hing an einem Kanalknoten ohne Verbindung zum Ausgang: stumm.
    */
   public previewSynthesizedSample(params: RenderParams, track?: TrackType): void {
@@ -3412,7 +3359,7 @@ class AudioEngine {
     const run = ++this.previewSerial;
     void this.connectV2LiveOutput().then((ok) => {
       if (!ok || run !== this.previewSerial || this.previewTrack !== free) return;
-      this.setChannelGain(free, 0.8);
+      this.monitor.setPreview(free, PREVIEW_GAIN);
       this.v2LiveSink.playOneShot(free, id, data, RENDER_SAMPLE_RATE, SYNTH_PREVIEW_GAIN);
     });
   }
@@ -3426,7 +3373,7 @@ class AudioEngine {
     const run = ++this.previewSerial;
     void this.connectV2LiveOutput().then((ok) => {
       if (!ok || run !== this.previewSerial || this.previewTrack !== free) return;
-      this.setChannelGain(free, 0.8);
+      this.monitor.setPreview(free, PREVIEW_GAIN);
       if (this.bridgeDecodedSamplesToV2(free, left, right, sampleRate)) this.v2LiveSink.triggerSampleAligned(free, { loop: false, alignTo: null });
     });
     return true;
@@ -3477,11 +3424,7 @@ class AudioEngine {
   }
 
   public async loadTrackSample(track: TrackType, url: string | null) {
-    // Auf dem Bus liegt ein Titel: das Sample des Plugins wartet, bis der Bus wieder frei ist.
-    if (this.titleTracks.has(track)) { this.parkedSampleUrl.set(track, url); return; }
-    this.pendingSampleUrl.set(track, url);
-    try { await this.samplePreview.loadTrackSample(track, url); }
-    finally { if (this.pendingSampleUrl.get(track) === url) this.pendingSampleUrl.delete(track); }
+    await this.samplePreview.loadTrackSample(track, url);
     // Decks auf diesem Kanal folgen dem neuen Titel (oder werden getrennt).
     this.rebindDecks(track);
   }

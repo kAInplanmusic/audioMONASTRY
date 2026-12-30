@@ -19,7 +19,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncEx
 import { audioEngine } from '../../utils/audioEngine';
 import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscribeSpatialSettings } from '../../utils/pluginSettings';
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
-import type { TrackType } from '../../types';
+import { DESK_TRACKS, type TrackType } from '../../types';
 import { LegacyRoomNotice, SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom, pendingRoomConversion, saveSpatialRoom } from '../spatial/SpatialRoomEditor';
 import { normalizeMotionPath, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
 import {
@@ -45,6 +45,8 @@ const CHANNELS: { id: TrackType; name: string }[] = [
   { id: 'channel6', name: 'Vox' },
   { id: 'channel7', name: 'Sound' },
   { id: 'channel8', name: 'Stems' },
+  // Titel auf den Pultkanälen
+  ...DESK_TRACKS.map((id, i) => ({ id, name: `Kanal ${i + 1}` })),
 ];
 
 /**

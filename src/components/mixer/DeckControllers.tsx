@@ -16,9 +16,9 @@ import { audioEngine } from '../../utils/audioEngine';
 import { type MusicTrack } from '../../data/musicLibrary';
 import { useMusicCatalog } from '../../data/musicCatalog';
 import { readMainLevel } from '../../core/audio/mainLevel';
-import { AM_MODULE, AmKnob, AmSeg, amColor } from '../am/amUi';
+import { AM_MODULE, AmKnob, AmSeg } from '../am/amUi';
 import { SOURCE_CHANNEL, type SourcePluginId } from '../../plugins/sourceChannels';
-import type { TrackType } from '../../types';
+import { DESK_TRACKS } from '../../types';
 import { DESK_PAD_KNOBS, deskPadPatch, type DeskPadField } from '../../core/mixer/deskChannel';
 import { deckBpm, pitchPercent, rateFromPitch } from '../../core/mixer/deckTempo';
 import { cueButton, hotCueClear, hotCueClick, masterAfterStop, masterDeckSyncInput, planSync, pressMaster, syncInputFromTempo, type CueOp, type DeckId } from '../../core/mixer/deckControls';
@@ -80,12 +80,6 @@ export interface DeckControllerProps {
   side: 'L' | 'R';
   s: DeckSide;
   set: (p: Partial<DeckSide>) => void;
-  /** Eingang je Pultkanal: Plugin-Kennung oder '' (Titel/frei). */
-  sources: string[];
-  /** Anzeigename des Eingangs je Pultkanal („frei", „Titel", Plugin). */
-  names: string[];
-  /** Quellbus je Pultkanal; frei → null. */
-  tracks: (TrackType | null)[];
   titles: (MusicTrack | null)[];
   info: Record<number, string>;
   /** F3: wirksame Tonart des Decks ("Am · 8A (+1)" oder "–"). */
@@ -115,12 +109,11 @@ const syncTitle = (p: DeckControllerProps) => (p.masterDeck && p.masterDeck !== 
   : `SYNC: Deck auf ${p.bpm.toFixed(1)} BPM`);
 
 /** E3: Uhr des anderen Decks (effektive BPM, Zeit ab erstem Beat) oder null. */
-function deckClockOf(side: DeckId, ch: number | undefined, tracks: (TrackType | null)[], titles: (MusicTrack | null)[]) {
+function deckClockOf(side: DeckId, ch: number | undefined, titles: (MusicTrack | null)[]) {
   if (ch === undefined || !titles[ch]?.name) return null;
   const player = audioEngine.getDeckPlayer(side);
   if (!player.hasVoice()) return null;
-  const t = tracks[ch];
-  const grid = t ? audioEngine.getBeatGrid(t) : null;
+  const grid = audioEngine.getBeatGrid(DESK_TRACKS[ch]);
   const st = player.getState();
   return {
     trackBpm: grid && grid.bpm > 0 ? grid.bpm : titles[ch]?.bpm,
@@ -277,7 +270,7 @@ export function Jog({ bpm, playing, disabled, color, deckPlayer, scratch = false
 /* Kopf eines Controllers                                              */
 /* ------------------------------------------------------------------ */
 
-function CtlHead({ side, s, set, sources, names, disabled }: Pick<DeckControllerProps, 'side' | 's' | 'set' | 'sources' | 'names' | 'disabled'>) {
+function CtlHead({ side, s, set, titles, disabled }: Pick<DeckControllerProps, 'side' | 's' | 'set' | 'titles' | 'disabled'>) {
   return (
     <div className="am-ctlhead">
       <span className="am-lbl">{side}</span>
@@ -289,8 +282,8 @@ function CtlHead({ side, s, set, sources, names, disabled }: Pick<DeckController
         onChange={(v) => set({ skin: v })}
       />
       <select className="am-sel am-chsel" aria-label={`Controller ${side === 'L' ? 'links' : 'rechts'}: Kanal`} value={s.ch} disabled={disabled}
-        onChange={(e) => set({ ch: Number(e.target.value) })} style={{ ['--c' as string]: amColor(sources[s.ch]) }}>
-        {names.map((n, i) => <option key={i} value={i}>K{i + 1} {n}</option>)}
+        onChange={(e) => set({ ch: Number(e.target.value) })}>
+        {DESK_TRACKS.map((_, i) => <option key={i} value={i}>K{i + 1} {titles[i]?.name ?? 'frei'}</option>)}
       </select>
       <button type="button" className="am-x" aria-label={`Controller ${side === 'L' ? 'links' : 'rechts'} ausblenden`} title="Controller ausblenden" onClick={() => set({ on: false })}>✕</button>
     </div>
@@ -307,12 +300,12 @@ function CtlHead({ side, s, set, sources, names, disabled }: Pick<DeckController
  * wirkt nur für den Mixer-Halter (`disabled === false`).
  */
 export function useDeckHandlers(p: DeckControllerProps) {
-  const { s, set, tracks, titles, disabled } = p;
+  const { s, set, titles, disabled } = p;
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const ready = () => deckPlayer.hasVoice();
   const loadedTitle = titles[s.ch]?.name;
-  const gridTrack = tracks[s.ch];
-  const grid = loadedTitle && gridTrack ? audioEngine.getBeatGrid(gridTrack) : null;
+  const gridTrack = DESK_TRACKS[s.ch];
+  const grid = loadedTitle ? audioEngine.getBeatGrid(gridTrack) : null;
   const trackBpm = grid && grid.bpm > 0 ? grid.bpm : titles[s.ch]?.bpm;
   const clock: BeatClock | null = trackBpm && trackBpm > 0
     ? { bpm: trackBpm, firstBeatSec: grid && grid.sampleRate > 0 ? grid.firstBeatOffsetSamples / grid.sampleRate : 0 }
@@ -332,8 +325,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
   const runCue = (event: 'down' | 'up') => {
     if (disabled) return;
     if (!ready()) {
-      const t = tracks[s.ch];
-      if (event === 'down' && t) audioEngine.triggerDesk(t, 0.9);
+      if (event === 'down') audioEngine.triggerDesk(DESK_TRACKS[s.ch], 0.9);
       return;
     }
     const res = cueButton(event, { playing: deckPlayer.getState().playing, previewing: cuePreview.current });
@@ -430,7 +422,7 @@ export function useDeckHandlers(p: DeckControllerProps) {
     // (Tempo-Map); Phase relativ zur Eins des gültigen Segments.
     // E3: ist das andere Deck Master, folgt SYNC dessen effektiver BPM und Phase.
     // Ohne gewählten Master zählt das andere Deck, wenn es läuft (so mixt man zwei Titel).
-    const other = deckClockOf(otherSide(p.side), p.otherCh, tracks, titles);
+    const other = deckClockOf(otherSide(p.side), p.otherCh, titles);
     const fromDeck = masterDeckSyncInput(p.side, p.masterDeck ?? (other?.playing ? otherSide(p.side) : null), other);
     const base = {
       trackBpm, masterBpm: p.bpm, grid,
@@ -505,10 +497,10 @@ export function useDeckActionEvents(p: DeckControllerProps): void {
   // Deck an den Kanal binden – unabhängig vom Skin (D1): hörbar über die
   // Sample-Stimme des Kanals im V2-Sink. Lädt der Kanal noch, bindet
   // loadTrackSample das Deck nach dem Dekodieren nach.
-  const { s, tracks, titles } = p;
+  const { s, titles } = p;
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const loadedTitle = titles[s.ch]?.name;
-  const deckTrack = tracks[s.ch];
+  const deckTrack = DESK_TRACKS[s.ch];
   const [deckReady, setDeckReady] = useState(() => deckPlayer.hasVoice());
   // E3: stoppt das Master-Deck und läuft das andere, wird das andere Master
   // (wie Pioneer). Nur der Halter schreibt; Prüfung bei jeder Deck-Meldung.
@@ -621,9 +613,9 @@ function DeckTransport({ disabled, playing, runCue, playPause }: { disabled: boo
 
 function CdjSkin(p: DeckControllerProps) {
   const catalog = useMusicCatalog();
-  const { s, set, sources, titles, info, bpm, playing, disabled } = p;
-  const color = amColor(sources[s.ch]);
-  const title = titles[s.ch]?.name ?? `${p.names[s.ch]} – kein Titel`;
+  const { s, set, titles, info, bpm, playing, disabled } = p;
+  const color = 'var(--cue)';
+  const title = titles[s.ch]?.name ?? 'Kein Titel';
   // Deck-Player für diese Seite (L/R)
   const deckPlayer = audioEngine.getDeckPlayer(p.side);
   const deckState = deckPlayer.getState();
@@ -718,7 +710,7 @@ function CdjSkin(p: DeckControllerProps) {
       
       {/* Track-Auswahl */}
       <TitleSelect className="am-sel" disabled={disabled} title={titles[s.ch]} catalog={catalog} onTitle={(t) => p.onLoad(s.ch, t)}
-        aria-label={`Track laden auf Kanal ${s.ch + 1} (${p.names[s.ch]})`} />
+        aria-label={`Track laden auf Kanal ${s.ch + 1}`} />
     </>
   );
 }
@@ -855,7 +847,7 @@ function LibSkin(p: DeckControllerProps) {
 }
 
 export const DeckController = React.memo(function DeckController(p: DeckControllerProps) {
-  const color = amColor(p.sources[p.s.ch]);
+  const color = 'var(--cue)';
   return (
     <div className={`am-unit am-ctl am-ctl-${p.s.skin}`} style={{ ['--c' as string]: color }} data-testid={`deck-${p.side}`}>
       <CtlHead {...p} />

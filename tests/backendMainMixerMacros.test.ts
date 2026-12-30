@@ -13,7 +13,7 @@ const tone = (hz: number) => {
   for (let f = 0; f < PACKET; f++) { const v = 0.2 * Math.sin(2 * Math.PI * hz * f / SR); x[2 * f] = v; x[2 * f + 1] = v; }
   return x;
 };
-const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, filter: 0, pan: 0, fader: 1, mute: false, solo: false, xf: 'T', send: 0, ...p });
+const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, filter: 0, pan: 0, fader: 1, mute: false, solo: false, xf: 'T', send: 0, input: 'title', ...p });
 const desk = (o: { send?: number; fx?: number; build?: number; fxLock?: boolean } = {}) => ({ desk: {
   channels: Array.from({ length: 8 }, (_, i) => channel(i === 1 ? { send: o.send ?? 0 } : {})),
   xfd: 0.5, fxLock: o.fxLock ?? false, macros: { flt: 0, fx: o.fx ?? 0, build: o.build ?? 0 },
@@ -29,12 +29,12 @@ async function setup(withEffect = true) {
   }
   const write = (user: string, settings: unknown) => runtime.session.setPluginSettings('mixer', user, settings);
   const processor = withLimiterOff(new BackendMainProcessors(SR));
-  /** Differenz-Energie zum trockenen Eingang (song, 1 kHz) über 10 Pakete nach 10 Einschwingpaketen. */
+  /** Differenz-Energie zum trockenen Eingang (Kanal 2, 1 kHz) über 10 Pakete nach 10 Einschwingpaketen. */
   const diff = () => {
     let e = 0;
     for (let p = 0; p < 20; p++) {
       const x = tone(1000);
-      const out = processor.process(new Map([['song', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations));
+      const out = processor.process(new Map([['desk2', x]]), mainProcessorSnapshot(runtime.session, runtime.delegations));
       if (p >= 10) for (let i = 0; i < out.length; i++) e += (out[i] - x[i]) ** 2;
     }
     return e;
@@ -45,9 +45,9 @@ async function setup(withEffect = true) {
 describe('Backend-Main: send, macro 2/3 and FX LOCK of the mixerMONK desk', () => {
   it('maps channel send to the per-source effect send', () => {
     const d = mixerDeskParameters(desk({ send: 0.4 }).desk);
-    expect(d?.sources.song.deskSend).toBe(0.4);
-    expect(d?.sources.drop.deskSend).toBe(0);
-    expect(d?.sources.song.sendEffect).toBeUndefined();
+    expect(d?.sources.desk2.deskSend).toBe(0.4);
+    expect(d?.sources.desk1.deskSend).toBe(0);
+    expect(d?.sources.desk2.sendEffect).toBeUndefined();
   });
 
   it('channel send routes the source into the effect bus', async () => {
@@ -62,7 +62,7 @@ describe('Backend-Main: send, macro 2/3 and FX LOCK of the mixerMONK desk', () =
 
   it('macro 2 = 0 keeps the effectMONK return audible (non-desk send)', async () => {
     const { write, diff } = await setup();
-    write('a', { ...desk({ fx: 0 }), backendMain: { sources: { song: { sendEffect: 1 } } } });
+    write('a', { ...desk({ fx: 0 }), backendMain: { sources: { desk2: { sendEffect: 1 } } } });
     expect(diff()).toBeGreaterThan(0);
   });
 
@@ -115,9 +115,9 @@ describe('Backend-Main: send, macro 2/3 and FX LOCK of the mixerMONK desk', () =
     write('a', desk());
     const snap = () => mainProcessorSnapshot(runtime.session, runtime.delegations);
     const dc = () => new Float32Array(PACKET * 2).fill(0.5);
-    const a = processor.process(new Map([['song', dc()]]), snap()).slice();
+    const a = processor.process(new Map([['desk2', dc()]]), snap()).slice();
     write('a', desk({ build: 1 }));
-    const b = processor.process(new Map([['song', dc()]]), snap());
+    const b = processor.process(new Map([['desk2', dc()]]), snap());
     expect(Math.abs(b[0] - a[a.length - 2])).toBeLessThan(0.05);
   });
 });

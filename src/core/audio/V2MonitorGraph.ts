@@ -52,7 +52,7 @@ import { deskMasterLevel } from '../mixer/deskChannel';
 import { sourceDspTargeted } from '../dsp/sourceDsp';
 import { DSP_MAX_FILTERS, masterEqOverrides } from '../dsp/masterSuiteSettings';
 import { MacroFilterNode, MasterSuiteNode, MasterToneNode, SourceDspNode } from './nodes/mainParityNodes';
-import { SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
+import { DESK_LINE_NUMBERS, SOURCE_CHANNEL_NUMBERS } from '../../plugins/sourceChannels';
 import { oversamplingLatencySamples } from '../dsp/oversampling';
 import { V2ChannelStripGraph, V2_CHANNELS, type V2Channel } from './V2StudioGraph';
 import { defaultMonitorPlan, type MonitorRoutingPlan } from './monitorRouting';
@@ -92,8 +92,8 @@ export interface V2MonitorRenderResult {
 }
 
 const SILENCE = (len: number): Float32Array => new Float32Array(len);
-/** Kanalnummer → Quell-Plugin (`SOURCE_CHANNEL_NUMBERS`, gleiche Zuordnung wie Backend-Main). */
-const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries(Object.entries(SOURCE_CHANNEL_NUMBERS).map(([id, ch]) => [ch, id]));
+/** Kanalnummer → Quell-Plugin bzw. Pultkanal (`SOURCE_CHANNEL_NUMBERS`, `DESK_LINE_NUMBERS`, gleiche Zuordnung wie Backend-Main). */
+const CHANNEL_SOURCE: Record<number, string> = Object.fromEntries([...Object.entries(SOURCE_CHANNEL_NUMBERS), ...Object.entries(DESK_LINE_NUMBERS)].map(([id, ch]) => [ch, id]));
 
 /**
  * TODO 3.5 Lücke 4: Master-Gain des Backend-Main im Monitor – gleiche Einstellung
@@ -687,6 +687,11 @@ export class V2MonitorGraph extends V2ChannelStripGraph {
   /** TODO G7: Kopfhörerblock des letzten `render()` (`null` vor dem ersten Render). */
   get headphoneOutput(): Float32Array[] | null {
     return this.renderResult.headphone;
+  }
+
+  /** Main des letzten `render()` hinter der Master-Kette (`null` vor dem ersten Render). */
+  get mainOutput(): Float32Array[] | null {
+    return this.renderResult.main;
   }
 
   /** Kompatibler Ein-Ausgangs-Render für V2SinkEngine: lokaler Monitor-Ausgang. */

@@ -135,8 +135,8 @@ function renderBackend(low: number, mid: number, high: number): number[] {
   for (let b = 0; b < BLOCKS; b++) {
     const src = new Float32Array(BLOCK * 2);
     for (let i = 0; i < BLOCK; i++) { const v = Math.fround(tone(b, i)); src[2 * i] = v; src[2 * i + 1] = v; }
-    const r = p.process(new Map([['drop', src]]), {
-      mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, deskSend: 0, low, mid, hi: high } }, fxMacro: 0, buildMacro: 0, fxLock: false } },
+    const r = p.process(new Map([['desk1', src]]), {
+      mixer: { active: true, epoch: 1, parameters: { sources: { desk1: { gain: 1, pan: 0, filter: 0, deskSend: 0, low, mid, hi: high } }, fxMacro: 0, buildMacro: 0, fxLock: false } },
     });
     for (let i = 0; i < BLOCK; i++) out.push(r[2 * i]);
   }
@@ -173,13 +173,13 @@ describe('DJ-Kanal-EQ · Monitor/Backend-Main-Parität', () => {
     const ref = withLimiterOff(new BackendMainProcessors(SR));
     for (let b = 0; b < 4; b++) {
       const src = new Float32Array(BLOCK * 2).map((_, k) => Math.fround(tone(b, k >> 1)));
-      const mk = (eq: boolean) => ({ mixer: { active: true, epoch: 1, parameters: { sources: { drop: { gain: 1, pan: 0, filter: 0, deskSend: 0, ...(eq ? { low: 0, mid: 0, hi: 0 } : {}) } }, fxMacro: 0, buildMacro: 0, fxLock: false } } });
-      expect(Array.from(p.process(new Map([['drop', src]]), mk(true)))).toEqual(Array.from(ref.process(new Map([['drop', src.slice()]]), mk(false))));
+      const mk = (eq: boolean) => ({ mixer: { active: true, epoch: 1, parameters: { sources: { desk1: { gain: 1, pan: 0, filter: 0, deskSend: 0, ...(eq ? { low: 0, mid: 0, hi: 0 } : {}) } }, fxMacro: 0, buildMacro: 0, fxLock: false } } });
+      expect(Array.from(p.process(new Map([['desk1', src]]), mk(true)))).toEqual(Array.from(ref.process(new Map([['desk1', src.slice()]]), mk(false))));
     }
   });
 });
 
-const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 1, mute: false, solo: false, cue: false, xf: 'T', ...p });
+const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 1, mute: false, solo: false, cue: false, xf: 'T', input: 'title', ...p });
 const desk = (ch: Record<string, unknown> = {}) => ({ channels: Array.from({ length: 8 }, (_, i) => channel(i === 1 ? ch : {})), xfd: 0.5, curve: 'smooth', macros: { flt: 0, fx: 0, build: 0 } });
 
 describe('DJ-Kanal-EQ · Pult-Stand in der Session (nur Halter)', () => {
@@ -188,7 +188,7 @@ describe('DJ-Kanal-EQ · Pult-Stand in der Session (nur Halter)', () => {
     await runtime.acquirePluginLock('mixer', 'a');
     expect(runtime.session.setPluginSettings('mixer', 'a', { desk: desk({ hi: -26, mid: 3, low: -10 }) }).ok).toBe(true);
     expect(runtime.session.setPluginSettings('mixer', 'b', { desk: desk({ hi: 6, mid: 6, low: 6 }) }).ok).toBe(false);
-    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).song;
+    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).desk2;
     expect([backend.hi, backend.mid, backend.low]).toEqual([-26, 3, -10]);
     const stored = runtime.session.snapshot().pluginSettings.mixer?.settings.desk;
     const v = deskChannelValues(stored, 1);

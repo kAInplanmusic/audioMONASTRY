@@ -11,7 +11,8 @@
 // ============================================================================
 
 // --- Spur (Bus) als bestehende Codierung ---
-export type TrackType =
+/** Leitungen der acht Klangquellen (Plugins); nur sie haben Step-Muster. */
+export type SourceTrack =
   | 'channel1'
   | 'channel2'
   | 'channel3'
@@ -20,6 +21,22 @@ export type TrackType =
   | 'channel6'
   | 'channel7'
   | 'channel8';
+
+/**
+ * Leitungen der acht Pultkanäle (Betreiber 2026-12-30: „die sind zum Mischen da und nicht
+ * irgendwelche Plugins"): Pultkanal 1..8 = channel9..channel16, nur für Titel.
+ */
+export type DeskTrack =
+  | 'channel9'
+  | 'channel10'
+  | 'channel11'
+  | 'channel12'
+  | 'channel13'
+  | 'channel14'
+  | 'channel15'
+  | 'channel16';
+
+export type TrackType = SourceTrack | DeskTrack;
 
 // Semantische Rollen – legen fest, WELCHE Klangerzeugung pro Spur läuft.
 // UI2-P0-001 (2026-10-06): Die 8 Kanäle sind je EINER Quelle fest zugeordnet
@@ -37,7 +54,7 @@ export type TrackRole =
   | 'bass'      // Bassline / MonoSynth      → channel8 (stem)
   | 'lead';     // Lead / Melodie            → channel2/6/7 (song/voice/sound)
 
-export const TRACK_ROLE_MAP: Record<TrackType, TrackRole> = {
+const SOURCE_ROLE_MAP: Record<SourceTrack, TrackRole> = {
   channel1: 'kick',
   channel2: 'lead',
   channel3: 'hat',
@@ -48,10 +65,18 @@ export const TRACK_ROLE_MAP: Record<TrackType, TrackRole> = {
   channel8: 'bass',
 };
 
-export const ALL_TRACKS: TrackType[] = ['channel1','channel2','channel3','channel4','channel5','channel6','channel7','channel8'];
+/** Die acht Quell-Leitungen (Muster, Aufnahme, Raster). */
+export const ALL_TRACKS: SourceTrack[] = ['channel1','channel2','channel3','channel4','channel5','channel6','channel7','channel8'];
+/** Die acht Pult-Leitungen, Index = Pultkanal. */
+export const DESK_TRACKS: DeskTrack[] = ['channel9','channel10','channel11','channel12','channel13','channel14','channel15','channel16'];
+/** Alle Leitungen der Audio-Engine. */
+export const BUS_TRACKS: TrackType[] = [...ALL_TRACKS, ...DESK_TRACKS];
+const SOURCE_TRACK_SET: ReadonlySet<string> = new Set(ALL_TRACKS);
+export const isBusTrack = (v: unknown): v is TrackType => (BUS_TRACKS as readonly unknown[]).includes(v);
+export const isSourceTrack = (track: string): track is SourceTrack => SOURCE_TRACK_SET.has(track);
 
 /** Liefert die Rolle einer Spur. */
-export const roleOf = (track: TrackType): TrackRole => TRACK_ROLE_MAP[track];
+export const roleOf = (track: TrackType): TrackRole => isSourceTrack(track) ? SOURCE_ROLE_MAP[track] : 'lead';
 
 // --- Patterns (16 Steps) mit semantischer Kompatibilität ---
 export interface Patterns {

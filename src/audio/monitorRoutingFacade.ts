@@ -15,7 +15,7 @@ import {
   type MonitorUser,
 } from '../core/audio/monitorRouting';
 import type { V2LiveSink } from '../core/audio/backends/V2LiveSink';
-import type { TrackType } from '../types';
+import { BUS_TRACKS, type TrackType } from '../types';
 
 export interface MonitorRoutingDeps {
   getSink(): V2LiveSink;
@@ -24,20 +24,15 @@ export interface MonitorRoutingDeps {
   onPlan?(plan: MonitorRoutingPlan): void;
 }
 
-const CUE_TRACKS: TrackType[] = [
-  'channel1', 'channel2', 'channel3', 'channel4',
-  'channel5', 'channel6', 'channel7', 'channel8',
-];
-
 /**
- * Standard-Cue-Matrix: jeder Monitor hört alle 8 Spuren; MON2 (Producer) und
+ * Standard-Cue-Matrix: jeder Monitor hört alle Spuren; MON2 (Producer) und
  * MON4 (Stem-Host) haben die dokumentierten Rollen-Voreinstellungen.
  */
 export function createDefaultMonitorTrackGain(): Record<string, Record<string, number>> {
   const matrix: Record<string, Record<string, number>> = {};
   for (const mon of ['MON1', 'MON2', 'MON3', 'MON4']) {
     const gains: Record<string, number> = {};
-    for (const track of CUE_TRACKS) gains[track] = 1;
+    for (const track of BUS_TRACKS) gains[track] = 1;
     if (mon === 'MON2') { gains.channel2 = 0.5; gains.channel6 = 1.2; }
     if (mon === 'MON4') { gains.channel1 = 1.2; gains.channel8 = 1.2; }
     matrix[mon] = gains;
@@ -65,6 +60,8 @@ export class MonitorRoutingState {
    */
   private localGain = 1;
   private privateMain = false;
+  /** Hörprobe: eine Leitung nur im eigenen Vorhör-Weg, unabhängig von der gewählten Quelle. */
+  private preview: { track: TrackType; gain: number } | null = null;
   /** TODO G7: DJ-Cue auf eigenem Kopfhörergerät (nur Arbeitsspeicher, nur Mixer-Halter wirksam). */
   private cueDevice: { mix: number; gain: number } | null = null;
 
@@ -134,7 +131,7 @@ export class MonitorRoutingState {
       ...this.plan,
       cueTracks: { ...this.plan.cueTracks },
       wired: this.deps.getSink().isConnected,
-      nodeGains: { main: this.privateMain && !this.mainHolderActive ? 0 : this.plan.mainMonitorGain, cue: this.plan.cueGain, ...(this.privateMain ? { privateMain: this.plan.mainMonitorGain } : {}) },
+      nodeGains: { main: this.mainHolderActive ? this.plan.mainMonitorGain : 0, cue: this.plan.cueGain, ...(this.privateMain ? { privateMain: this.plan.mainMonitorGain } : {}) },
     };
   }
 
@@ -155,6 +152,13 @@ export class MonitorRoutingState {
     this.deps.ensureInitialized();
     if (active) this.pfl.add(track);
     else this.pfl.delete(track);
+    this.applyPlan();
+  }
+
+  /** Hörprobe auf diesem Gerät ein- oder ausschalten; der Main bleibt unberührt. */
+  setPreview(track: TrackType | null, gain = 1): void {
+    if (!track && !this.preview) return;
+    this.preview = track ? { track, gain: Math.max(0, Math.min(1, gain)) } : null;
     this.applyPlan();
   }
 
@@ -200,14 +204,15 @@ export class MonitorRoutingState {
    */
   applyPlan(): void {
     const req = this.request;
-    // DJ-PFL hat Vorrang: solange ein Kanal vorgehört wird, hört der lokale User
-    // NUR diese Kanäle (pre-fader). MAIN-Bus/Master-Stream bleiben unverändert.
-    const pflMix: Partial<Record<TrackType, number>> = Object.fromEntries(CUE_TRACKS.map(t => [t, 0]));
-    if (this.pfl.size > 0) this.pfl.forEach((t) => { pflMix[t] = 1; });
+    // DJ-PFL: vorgehörte Kanäle (pre-fader) kommen zum Main dazu, ebenso die eigenen Plugins,
+    // die (noch) nicht im Main sind (`req.tracks`). MAIN-Bus/Master-Stream bleiben unverändert.
+    const pflMix: Partial<Record<TrackType, number>> = Object.fromEntries(BUS_TRACKS.map(t => [t, 0]));
+    this.pfl.forEach((t) => { pflMix[t] = 1; });
+    if (this.pfl.size > 0 || this.cueDevice) req.tracks?.forEach((t) => { pflMix[t] = 1; });
 
     const separateCue = this.cueDevice !== null && this.mainHolderActive;
     this.policy = separateCue
-      // TODO G7: Booth/Monitor hört nur Main; der Cue-Bus (nur PFL-Kanäle) geht
+      // TODO G7: Booth/Monitor hört nur Main; der Cue-Bus (PFL-Kanäle und eigene Plugins außerhalb des Main) geht
       // ausschließlich auf den Kopfhörerausgang.
       ? { ...planMonitorRouting({ source: 'MAIN', mon: req.mon, baseMix: pflMix, cueLevel: 1 }), headphoneCue: { ...this.cueDevice! } }
       : planMonitorRouting({
@@ -218,6 +223,13 @@ export class MonitorRoutingState {
       baseMix: this.pfl.size > 0 ? pflMix : (this.trackGain[req.mon] ?? {}),
       cueLevel: this.pfl.size > 0 ? 1 : (this.levels[req.mon] ?? 1),
       });
+    if (this.preview) {
+      const { track, gain } = this.preview, audible = separateCue || this.policy.cueGain > 0;
+      const cueTracks = { ...this.policy.cueTracks };
+      if (!audible) for (const t of BUS_TRACKS) cueTracks[t] = 0;
+      cueTracks[track] = gain;
+      this.policy = { ...this.policy, cueTracks, cueGain: audible ? this.policy.cueGain : 1 };
+    }
     // UI-2026-11-06-003: lokaler Hörpegel gehört in JEDEN publizierten Plan –
     // sonst würde die nächste Routing-Änderung (Quelle/PFL) den Regler
     // zurücksetzen. Der wirksame MAIN-Abhörpegel ist Policy × Regler; der
@@ -230,9 +242,17 @@ export class MonitorRoutingState {
       cueGain: this.policy.cueGain * this.localGain,
       localMonitorGain: this.localGain,
     };
-    // Private Main replaces only this device's local Main monitoring, not the master stream.
-    this.deps.getSink().setMonitorRouting(this.privateMain && !this.mainHolderActive ? { ...this.plan, mainMonitorGain: 0 } : this.plan);
+    this.deps.getSink().setMonitorRouting(this.getSinkPlan());
     this.deps.onPlan?.(this.plan);
+  }
+
+  /**
+   * Der Plan für die lokale Tonausgabe – jede Stelle, die ihn an den Sink schickt, nimmt diesen.
+   * Ohne Mixer trägt der eigene Main nur die eigenen Plugins (für den DJ). Hier hört man sie über den
+   * Cue-Weg und den Main der anderen vom DJ; beides zusammen wäre doppelt.
+   */
+  getSinkPlan(): MonitorRoutingPlan {
+    return this.mainHolderActive ? this.plan : { ...this.plan, mainMonitorGain: 0 };
   }
 
   /** Aktueller Abhörplan (für Export/Diagnose). */
@@ -262,6 +282,7 @@ export class MonitorRoutingState {
     };
     this.pfl.clear();
     this.privateMain = false;
+    this.preview = null;
     this.cueDevice = null;
   }
 }

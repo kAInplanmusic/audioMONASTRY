@@ -1,5 +1,6 @@
 import type { PluginAudioBlock } from '../../plugins/plugin_interface';
-import { SOURCE_CHANNEL } from '../../plugins/sourceChannels';
+import { DESK_LINE_NUMBERS, SOURCE_CHANNEL, isDeskLine, type DeskLineId } from '../../plugins/sourceChannels';
+import type { DeskTrack } from '../../types';
 import { PLUGIN_AI_ROLE, type PluginDelegation } from '../session/pluginDelegation';
 
 /** Only independent source channels may be sent as contributions; processors and buses must not be duplicated. */
@@ -22,7 +23,11 @@ export const BACKEND_MAIN_ADAPTERS = {
   record: { classification: 'sink', tapSource: null, status: 'none', reason: 'Recorder consumes the shared bus and has no independent source.' },
 } as const;
 export type BackendMainPluginId = keyof typeof BACKEND_MAIN_ADAPTERS;
-type BackendMainSourceChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}`;
+/** Wer zum Main beiträgt: ein Quell-Plugin oder ein Pultkanal (`desk1`..`desk8`, nur der Mixer-Halter). */
+export type BackendMainSourceId = BackendMainPluginId | DeskLineId;
+type BackendMainSourceChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}` | DeskTrack;
+const tapOf = (id: BackendMainSourceId): BackendMainSourceChannel | null =>
+  (isDeskLine(id) ? `channel${DESK_LINE_NUMBERS[id]}` as DeskTrack : BACKEND_MAIN_ADAPTERS[id].tapSource);
 export interface BackendMainAuthority {
   mode: 'OFF' | 'PRO' | 'AUTO_AI';
   userId: string;
@@ -30,7 +35,7 @@ export interface BackendMainAuthority {
   delegation: PluginDelegation | null;
 }
 export interface BackendMainAdapterDependencies {
-  openTransport: (pluginId: BackendMainPluginId) => Promise<{ send: (block: PluginAudioBlock) => void; close: () => void }>;
+  openTransport: (pluginId: BackendMainSourceId) => Promise<{ send: (block: PluginAudioBlock) => void; close: () => void }>;
   openTap: (channel: BackendMainSourceChannel, onBlock: (block: PluginAudioBlock) => void) => () => void;
   now?: () => number;
   onError?: (error: unknown) => void;
@@ -45,7 +50,7 @@ export class BackendMainAdapter {
   private expiry: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private authority: BackendMainAuthority | null = null;
-  constructor(readonly pluginId: BackendMainPluginId, private readonly deps: BackendMainAdapterDependencies) {}
+  constructor(readonly pluginId: BackendMainSourceId, private readonly deps: BackendMainAdapterDependencies) {}
   private valid(a: BackendMainAuthority): boolean {
     if (!a.userId) return false;
     if (a.mode === 'PRO') return a.holderId === a.userId;
@@ -59,8 +64,8 @@ export class BackendMainAdapter {
     this.authority = { ...authority, delegation: d ? { ...d } : null };
     if (key === this.key && this.valid(authority)) return;
     this.stop(); this.key = key;
-    const entry = BACKEND_MAIN_ADAPTERS[this.pluginId];
-    if (entry.status !== 'available' || !this.valid(authority)) return;
+    const tap = tapOf(this.pluginId);
+    if (!tap || !this.valid(authority)) return;
     const epoch = this.epoch;
     if (authority.mode === 'AUTO_AI' && d) {
       this.expiry = setTimeout(() => { if (this.epoch === epoch) { this.stop(); this.key = ''; } }, Math.max(0, d.expiresAt - (this.deps.now?.() ?? Date.now())));
@@ -69,7 +74,7 @@ export class BackendMainAdapter {
       if (this.disposed || this.epoch !== epoch || !this.authority || !this.valid(this.authority)) { transport.close(); return; }
       this.transport = transport;
       try {
-        const stopTap = this.deps.openTap(entry.tapSource, block => {
+        const stopTap = this.deps.openTap(tap, block => {
           if (this.epoch !== epoch || !this.authority || !this.valid(this.authority)) { if (this.epoch === epoch) this.stop(); return; }
           transport.send(block);
         });

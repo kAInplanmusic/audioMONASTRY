@@ -17,10 +17,17 @@ describe('Watchdog-Kanal → Plugin (TODO K1)', () => {
     expect(watchdogPluginOf('channel6')).toBe('voice');
     expect(watchdogPluginOf('channel7')).toBe('sound');
     expect(watchdogPluginOf('channel8')).toBe('stem');
-    expect(watchdogPluginOf('channel9')).toBeNull();
+    expect(watchdogPluginOf('channel17')).toBeNull();
     expect(watchdogChannelOf('drop')).toBe('channel1');
     expect(watchdogChannelOf('eq')).toBe('eq'); // K1: Master-Insert mit eigener Watchdog-ID
     expect(watchdogChannelOf('biblio')).toBeNull();
+  });
+
+  it('ein stummgeschalteter Titelkanal gehört zu mixerMONK und lässt sich dort zurücksetzen', () => {
+    expect(watchdogPluginOf('channel11')).toBe('mixer');
+    expect(watchdogPluginNotice('channel11', 'clip')).toBe('mixerMONK Kanal 3: Übersteuerung – stummgeschaltet');
+    expect(watchdogChannelOf('mixer', {})).toBeNull();
+    expect(watchdogChannelOf('mixer', { channel4: { state: 'clip' }, channel11: { state: 'clip' } } as never)).toBe('channel11');
   });
 
   it('Meldung nennt das Plugin', () => {

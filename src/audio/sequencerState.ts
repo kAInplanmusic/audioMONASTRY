@@ -16,14 +16,11 @@
  * `ensureDemoPattern`, `loadPatterns`, `setStep`, `setPattern`) – reine
  * Struktur-Extraktion, keine Verhaltensänderung.
  */
-import type { TrackType } from '../types';
+import { ALL_TRACKS, BUS_TRACKS, type TrackType } from '../types';
 import { normalizeNotes, normalizeSteps } from '../core/audio/state/sequenceUtils';
 
-/** Alle adressierbaren Sequencer-Spuren (Reihenfolge wie in der Engine). */
-const SEQUENCER_TRACKS: TrackType[] = [
-  'channel1', 'channel2', 'channel3', 'channel4', 'channel5',
-  'channel6', 'channel7', 'channel8',
-];
+/** Spuren mit Step-Muster: nur Quellen, Titel am Pult haben keins. */
+const SEQUENCER_TRACKS: readonly TrackType[] = ALL_TRACKS;
 
 /** Spuren, die das Demo-Pattern befüllt (Sampler-Spuren bewusst ausgenommen). */
 const DEMO_TRACKS: TrackType[] = ['channel1', 'channel2', 'channel3', 'channel7', 'channel8'];
@@ -36,7 +33,7 @@ function emptyPatterns(): Record<TrackType, boolean[]> {
 
 function emptyMutes(): Record<TrackType, boolean> {
   const out = {} as Record<TrackType, boolean>;
-  for (const t of SEQUENCER_TRACKS) out[t] = false;
+  for (const t of BUS_TRACKS) out[t] = false;
   return out;
 }
 

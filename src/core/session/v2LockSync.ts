@@ -10,7 +10,7 @@
  */
 import type { LeaseLock } from './locking';
 import type { AudioGraphState } from '../../utils/audioGraphSerialization';
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { BUS_TRACKS, type TrackType } from '../../types';
 
 export type V2Role = 'admin' | 'producer' | 'engineer' | 'guest';
 export type V2Action = 'edit' | 'master' | 'routing' | 'state';
@@ -80,7 +80,7 @@ export function applyV2GraphStateWithRbac(
   const channelPermission = v2Can(role, 'edit') || v2Can(role, 'routing');
   const adminOverride = role === 'admin';
 
-  for (const track of ALL_TRACKS) {
+  for (const track of BUS_TRACKS) {
     const lockedByOther = isChannelLockedByOther(locks, track, actorId, now);
     if ((lockedByOther && !adminOverride) || !channelPermission) {
       deniedChannels.push(track);

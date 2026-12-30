@@ -53,7 +53,7 @@ async function enter(page: Page): Promise<void> {
 
 async function playTitle(page: Page): Promise<void> {
   const deck = page.getByTestId('deck-L');
-  const pick = deck.getByLabel(/^Track laden auf Kanal 1 /);
+  const pick = deck.getByLabel('Track laden auf Kanal 1', { exact: true });
   await pick.focus();
   await pick.selectOption(TITLE.url);
   await expect(deck.getByTitle('Beat Jump +16')).toBeEnabled({ timeout: 20_000 });

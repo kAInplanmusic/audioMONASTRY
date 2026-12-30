@@ -1,4 +1,5 @@
 import {readPluginSettings,subscribeSpatialSettings} from '../../utils/pluginSettings';
+import {isBusTrack} from '../../types';
 import {normalizeRoomSetup,sourceNormalized,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 
 export type SpatialMonitorObject={x:number;y:number;on:boolean};
@@ -29,7 +30,7 @@ function validatedObjects(settings:unknown):Snapshot{
   if(!objects||typeof objects!=='object'||Array.isArray(objects))return EMPTY;
   const validated:Record<string,SpatialMonitorObject>={};
   for(const [key,value] of Object.entries(objects)){
-    if(!/^channel[1-8]$/.test(key)||!value||typeof value!=='object'||Array.isArray(value))continue;
+    if(!isBusTrack(key)||!value||typeof value!=='object'||Array.isArray(value))continue;
     const v=value as Partial<SpatialMonitorObject>;
     if(typeof v.x==='number'&&Number.isFinite(v.x)&&typeof v.y==='number'&&Number.isFinite(v.y)&&typeof v.on==='boolean')
       validated[key]={x:v.x,y:v.y,on:v.on};

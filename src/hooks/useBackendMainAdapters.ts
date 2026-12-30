@@ -1,35 +1,24 @@
 import { createBackendMainLazyPublisher } from '../core/audio/backendMainLazyPublisher';
 import { HANDOFF_ONLY, readPluginTransport } from '../core/session/pluginTransport';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { sourceOfBus, titleBus } from '../core/mixer/deskInputs';
-import { currentDeskInputs } from '../utils/deskTrack';
-import { subscribeLocalPluginWrite, subscribePluginSettings } from '../utils/pluginSettingsEvents';
-import { BACKEND_MAIN_ADAPTERS, BackendMainAdapter, type BackendMainPluginId } from '../core/audio/backendMainAdapter';
+import { DESK_LINES, isDeskLine } from '../plugins/sourceChannels';
+import { BACKEND_MAIN_ADAPTERS, BackendMainAdapter, type BackendMainPluginId, type BackendMainSourceId } from '../core/audio/backendMainAdapter';
 import { openBackendMainPublisher } from '../core/audio/backendMainPublisher';
 import { trackBackendMainClipSource } from '../core/audio/backendMainClipStats';
 import { audioEngine } from '../utils/audioEngine';
 import { webRTCManager } from '../utils/WebRTCManager';
 
-/** Quellen, auf deren Bus am Pult gerade ein Titel liegt (kommagetrennt, stabiler Vergleich). */
-const readTitleSources = (): string => currentDeskInputs().map((v) => { const b = titleBus(v); return b === null ? null : sourceOfBus(b); }).filter(Boolean).sort().join(',');
-
 /** Normal App wiring: server-replicated modes/locks select only this actor's sources. */
 export function useBackendMainAdapters(enabled: boolean, modes: Record<string, string | undefined>, locks: Record<string, { lockedBy?: string | null; active?: boolean }>) {
-  const adapters = useRef<Map<BackendMainPluginId, BackendMainAdapter>>(new Map());
+  const adapters = useRef<Map<BackendMainSourceId, BackendMainAdapter>>(new Map());
   const grants = useSyncExternalStore(webRTCManager.subscribeDelegations, webRTCManager.getDelegations);
   const [retry, setRetry] = useState(0);
-  const [titleSources, setTitleSources] = useState(readTitleSources);
-  useEffect(() => {
-    const update = () => setTitleSources(readTitleSources());
-    const offLocal = subscribeLocalPluginWrite('mixer', update), offRemote = subscribePluginSettings('mixer', update);
-    return () => { offLocal(); offRemote(); };
-  }, []);
   useEffect(() => {
     if (!enabled) return;
     const active = adapters.current;
     let sinkReady: Promise<boolean> | null = null;
     let retryTimer: ReturnType<typeof setTimeout> | null = null, failures = 0;
-    for (const id of Object.keys(BACKEND_MAIN_ADAPTERS) as BackendMainPluginId[]) {
+    for (const id of [...Object.keys(BACKEND_MAIN_ADAPTERS) as BackendMainPluginId[], ...DESK_LINES]) {
       const fail = (error: unknown) => {
         sinkReady = null; adapter.suspend(); console.error(`[backend-main:${id}]`, error);
         // Nach einem Hänger (Gerät kurz blockiert) wieder anmelden: 2, 4, 8 … 60 s. Vorher fehlte
@@ -58,14 +47,13 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
           let stopTap: () => void;
           try { stopTap = audioEngine.v2LiveSink.subscribeBackendMainSource(channel, callback, fail); }
           catch (error) { audioEngine.setBackendMainSourceAuthority(channel, false); throw error; }
-          const timer = setInterval(() => {
+          // Titel startet das Pult selbst; ▶/■ gibt es nur für Plugins.
+          const timer = isDeskLine(id) ? undefined : setInterval(() => {
             const transport = readPluginTransport(id);
             if (transport.at > lastPlay) {
               lastPlay = transport.at;
-              if (!audioEngine.isMainHolderActive()) {
-                if (transport.playing) { if (!HANDOFF_ONLY.has(id)) audioEngine.triggerEvent(channel, .9); }
-                else audioEngine.v2LiveSink.stopSample(channel);
-              }
+              if (!transport.playing) audioEngine.v2LiveSink.stopSample(channel);
+              else if (!HANDOFF_ONLY.has(id)) audioEngine.triggerEvent(channel, .9);
             }
           }, 100);
           return () => { clearInterval(timer); try { stopTap(); } finally { audioEngine.setBackendMainSourceAuthority(channel, false); } };
@@ -77,11 +65,11 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
     return () => { if (retryTimer) clearTimeout(retryTimer); for (const adapter of active.values()) adapter.dispose(); active.clear(); };
   }, [enabled]);
   useEffect(() => {
+    const holder = locks.mixer?.active ? locks.mixer.lockedBy ?? null : null;
     for (const [id, adapter] of adapters.current) {
       const mode = modes[id];
-      // Titel auf dem Bus dieser Quelle und jeden Drop liefert nur der Mixer-Halter (Server: `deskTitleContributor`).
-      if (titleSources.split(',').includes(id) || (id === 'drop' && (mode === 'PRO' || mode === 'AUTO_AI'))) {
-        const holder = locks.mixer?.active ? locks.mixer.lockedBy ?? null : null;
+      // Die Pultkanäle und jeden Drop liefert nur der Mixer-Halter (Server: `deskContributor`).
+      if (isDeskLine(id) || (id === 'drop' && (mode === 'PRO' || mode === 'AUTO_AI'))) {
         adapter.updateAuthority({ mode: 'PRO', userId: webRTCManager.userId, holderId: holder, delegation: null });
         continue;
       }
@@ -89,5 +77,5 @@ export function useBackendMainAdapters(enabled: boolean, modes: Record<string, s
         userId: webRTCManager.userId, holderId: locks[id]?.active ? locks[id].lockedBy ?? null : null,
         delegation: grants[id] ?? null });
     }
-  }, [enabled, modes, locks, grants, titleSources, retry]);
+  }, [enabled, modes, locks, grants, retry]);
 }

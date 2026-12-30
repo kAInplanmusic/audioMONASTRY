@@ -262,6 +262,8 @@ export interface AmFaderProps {
   def?: number;
   big?: boolean;
   disabled?: boolean;
+  /** Waagerecht: gesprochener Wert, wenn der Regler kein A/B-Crossfader ist. */
+  valueText?: string;
 }
 
 /**
@@ -327,7 +329,7 @@ export const AmFader = React.memo(function AmFader({ value, onChange, label, def
 });
 
 /** Waagerechter Fader (Crossfader, 0..1). */
-export const AmHFader = React.memo(function AmHFader({ value, onChange, label, def, disabled }: AmFaderProps) {
+export const AmHFader = React.memo(function AmHFader({ value, onChange, label, def, disabled, valueText }: AmFaderProps) {
   const n = clamp(value, 0, 1);
   const handlers = useFaderHandlers(n, onChange, def, disabled, 'x', (el, x) => {
     const r = el.getBoundingClientRect();
@@ -343,7 +345,7 @@ export const AmHFader = React.memo(function AmHFader({ value, onChange, label, d
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(n * 100)}
-      aria-valuetext={`A ${Math.round((1 - n) * 100)} % / B ${Math.round(n * 100)} %`}
+      aria-valuetext={valueText ?? `A ${Math.round((1 - n) * 100)} % / B ${Math.round(n * 100)} %`}
       style={{ ['--n' as string]: n }}
       {...handlers}
     >

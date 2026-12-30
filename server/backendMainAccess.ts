@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { Server, Socket } from 'socket.io';
 import { resolveCanonicalPluginId } from '../src/plugins/legacyAliases';
+import { isDeskLine } from '../src/plugins/sourceChannels';
 import type { BackendMainRole } from '../src/core/transport/backendMainProtocol';
 import type { BackendMainAccess, BackendMainAuthEvent } from './backendMainTransport';
 
@@ -10,6 +11,8 @@ const MAX_TICKETS = 1024;
 export type MainDelegationProof = { pluginId: string; generationId: string };
 export interface MainTicketPrincipal { socket: Socket; userId: string; session: string; role: BackendMainRole; plugin?: string; delegation?: MainDelegationProof }
 type Ticket = { principal: MainTicketPrincipal; expiresAt: number };
+/** Beitrag eines kanonischen Plugins oder eines Pultkanals. */
+const isContributorId = (id: string): boolean => isDeskLine(id) || resolveCanonicalPluginId(id) === id;
 type TicketAck = (response: { ok: false } | { ok: true; ticket: string; session: string; role: BackendMainRole; plugin?: string; expiresAt: number }) => void;
 
 /**
@@ -20,8 +23,8 @@ export function attachBackendMainAccess(io: Server, options: {
   resolveLockOwner: (pluginId: string) => Promise<string | null> | string | null;
   resolveMode?: (pluginId: string) => Promise<string | null | undefined> | string | null | undefined;
   validateDelegation?: (proof: MainDelegationProof, actorId: string, target: string) => Promise<boolean> | boolean;
-  /** Mixer-Halter, der einen Titel auf dem Bus dieser Quelle spielt (Pult-Eingangswahl) – dann darf nur er; sonst null. */
-  titleContributor?: (pluginId: string) => string | null;
+  /** Mixer-Halter für Pult-Beiträge (Titelkanäle, Drops): dann darf nur er; sonst null. */
+  deskContributor?: (pluginId: string) => string | null;
   /** Synchronous final check of current mode and owner or delegation, immediately before authorization returns. */
   confirmAuthority?: (principal: MainTicketPrincipal) => boolean;
   /**
@@ -76,14 +79,14 @@ export function attachBackendMainAccess(io: Server, options: {
       return joined(p);
     }
     if (p.role !== 'contributor') return true;
-    if (!p.plugin || resolveCanonicalPluginId(p.plugin) !== p.plugin) return false;
+    if (!p.plugin || !isContributorId(p.plugin)) return false;
     try {
       if (!mirrorFresh()) return false;
       const mode = options.resolveMode ? await options.resolveMode(p.plugin) : 'PRO';
       let resolvedAt = 0;
-      const titleHolder = options.titleContributor?.(p.plugin) ?? null;
-      const allowed = titleHolder !== null
-        ? !p.delegation && titleHolder === p.userId && (resolvedAt = performance.now()) > 0
+      const deskHolder = options.deskContributor?.(p.plugin) ?? (isDeskLine(p.plugin) ? '' : null);
+      const allowed = deskHolder !== null
+        ? !p.delegation && deskHolder === p.userId && (resolvedAt = performance.now()) > 0
         : mode === 'PRO' && !p.delegation
         ? await options.resolveLockOwner(p.plugin) === p.userId && (resolvedAt = performance.now()) > 0
         : mode === 'AUTO_AI' && !!p.delegation && !!options.validateDelegation
@@ -121,7 +124,7 @@ export function attachBackendMainAccess(io: Server, options: {
       const role = request.role;
       if (role !== 'contributor' && role !== 'pa' && role !== 'monitor') { ack({ ok: false }); return; }
       const plugin = request.plugin;
-      if ((role === 'contributor' && (typeof plugin !== 'string' || resolveCanonicalPluginId(plugin) !== plugin)) || (role !== 'contributor' && plugin !== undefined)) { ack({ ok: false }); return; }
+      if ((role === 'contributor' && (typeof plugin !== 'string' || !isContributorId(plugin))) || (role !== 'contributor' && plugin !== undefined)) { ack({ ok: false }); return; }
       const proof = request.delegation;
       if (proof !== undefined && (role !== 'contributor' || !proof || typeof proof !== 'object'
         || (proof as Record<string, unknown>).pluginId !== plugin

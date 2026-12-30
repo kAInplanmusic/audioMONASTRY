@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { readPluginSettings, writePluginSettings, flushPluginSettings } from '../utils/pluginSettings';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { useLivePluginSettings } from '../hooks/useLivePluginSettings';
-import { isMainProcessor, MAIN_SOURCE_IDS } from '../core/audio/backendMainProcessorSettings';
+import { isMainProcessor, MAIN_SOURCE_IDS, mainSourceLabel } from '../core/audio/backendMainProcessorSettings';
 
 type Values = Record<string, unknown>;
 const controls: Record<string, [string, string, number, number, number, number][]> = {
@@ -47,11 +47,11 @@ export function BackendMainProcessorControls({ pluginId, disabled }: { pluginId:
   return <fieldset disabled={disabled} data-main-processor={pluginId} className="border border-white/20 rounded p-2 my-2">
     <legend>Gemeinsamer Main · {pluginId}MONK{pluginId === 'master' ? ' · Gain' : ''}</legend>
     {pluginId === 'dsp' && <label className="text-xs">Quelle <select aria-label={`${pluginId} Main Quelle`} value={(values.targets as string[] | undefined)?.[0] ?? 'all'} onChange={e => change({ targets: e.target.value === 'all' ? [] : [e.target.value] })}>
-      <option value="all">Alle Quellen</option>{MAIN_SOURCE_IDS.map(id => <option key={id} value={id}>{id}MONK</option>)}
+      <option value="all">Alle Quellen</option>{MAIN_SOURCE_IDS.map(id => <option key={id} value={id}>{mainSourceLabel(id)}</option>)}
     </select></label>}
     {(controls[pluginId] ?? []).map(args => field(...args, values, change))}
     {pluginId === 'mixer' && <>
-      <select aria-label="mixer Main Quelle" value={selected} onChange={e => setSelected(e.target.value)}>{MAIN_SOURCE_IDS.map(id => <option key={id} value={id}>{id}MONK</option>)}</select>
+      <select aria-label="mixer Main Quelle" value={selected} onChange={e => setSelected(e.target.value)}>{MAIN_SOURCE_IDS.map(id => <option key={id} value={id}>{mainSourceLabel(id)}</option>)}</select>
       {/* Pegel und Panorama je Quelle macht das Pult; hier gesetzte Werte überschrieb es (`mainProcessorSnapshot`). */}
       {field('sendEffect', 'Effect-Send', 0, 1, 0.01, 0, channel, writeChannel)}
       {field('sendSpatial', 'Spatial-Send', 0, 1, 0.01, 0, channel, writeChannel)}

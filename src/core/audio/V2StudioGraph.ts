@@ -16,11 +16,14 @@ import { v2GainDbToLinear } from './v2GainDb';
 import type { IProcessingContext } from './types';
 
 /**
- * RT-AUDIT-P2-021: EINZIGE Quelle der Mixer-Kanalzahl. Entscheidung (siehe
- * SSOT.md, Kapitel 2): 8 Kanäle, UI = zwei Bänke à 4.
+ * RT-AUDIT-P2-021: EINZIGE Quelle der Leitungszahl (SSOT.md, Kapitel 2):
+ * 1–8 = Klangquellen (Plugins), 9–16 = die acht Pultkanäle (Titel).
  * Keine zweite Kanalliste anlegen – alles leitet von hier ab.
  */
-export const V2_CHANNELS = ['channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8'] as const;
+export const V2_CHANNELS = [
+  'channel1', 'channel2', 'channel3', 'channel4', 'channel5', 'channel6', 'channel7', 'channel8',
+  'channel9', 'channel10', 'channel11', 'channel12', 'channel13', 'channel14', 'channel15', 'channel16',
+] as const;
 
 /** Rollen des Schlagzeug-Musters auf fremden Bussen: ihre Stimmen klingen auf channel3 (drumsamplerMONK). */
 export const DRUM_PATTERN_ROLES: ReadonlySet<V2Channel> = new Set<V2Channel>(['channel1', 'channel2', 'channel7', 'channel8']);

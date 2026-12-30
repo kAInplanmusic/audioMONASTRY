@@ -160,7 +160,6 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 Produktvertrag und Implementierungsinventar stehen in `SSOT.md`, Kapitel spatialMONK.
 
 ### 5.2 Binaural-Monitor (Kopfhörer)
-- [ ] **[B] Mehr als 8 Quellen im Raum?** Der Raum-Bus bewegt die 8 Kanäle einzeln vor der Stereo-Summe, das sind alle Quellen, die es im Studio gibt. 32 getrennte Quellen bräuchten 32 Kanalzüge in der Engine. Entscheidung: 8 reichen (Vorschlag) oder Ausbau.
 - [ ] **[A] Kopfverfolgung – Rest:** Der Kopfhörer-Monitor nimmt eine Blickrichtung an (Yaw), aber noch kein Gerät liefert sie (Smartphone-Bridge, siehe Backlog).
 - [ ] **[B] Eigenes Kopfhörergerät am echten Rechner prüfen:** Gerät in „Dein Monitor“ wählen, Seite neu laden, ohne Klick muss der Ton oder ein klarer Hinweis kommen. Alles andere ist getestet (`SSOT.md` spatialMONK).
 

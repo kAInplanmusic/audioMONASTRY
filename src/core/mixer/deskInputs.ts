@@ -1,104 +1,56 @@
 /**
- * audioMONASTRY · freie Eingangswahl des 8-Kanal-Pults (Betreiber 2026-12-22)
- * ==========================================================================
- * Kein Pultkanal gehört einem Plugin. Jeder Kanalzug wählt seinen Eingang selbst:
- *   ''          frei (kein Eingang)
- *   '<plugin>'  eine der acht Klangquellen (`SOURCE_CHANNEL_NUMBERS`)
- *   'title:<n>' ein Titel aus der Bibliothek auf dem Quellbus n (1..8)
- *
- * „Quellbus" ist nur die interne Leitung (`channelN` in Engine, Worklet und
- * Backend-Main). Ein Titel leiht sich den Bus einer Quelle, die gerade auf keinem
- * Kanal liegt – bei acht Kanälen und acht Bussen ist immer einer frei.
- * Reine Funktionen: Monitor (`MixerDesk`) und Server lesen dieselbe Zuordnung.
+ * audioMONASTRY · Pult-Stand: Titelkanäle und übernommene Plugins (Betreiber 2026-12-30)
+ * =====================================================================================
+ * - Die acht Pultkanäle sind zum Mischen da: jeder trägt einen Titel oder ist frei.
+ *   Sie haben eigene Leitungen (`desk1`..`desk8` = `channel9`..`channel16`).
+ * - Plugins liegen nie auf einem Pultkanal. Der DJ übernimmt sie in den Main; dann
+ *   zählen nur ihr eigener Pegel und ▶/■ des Halters – Fader, Crossfader, Mute und
+ *   Solo der Kanäle wirken nicht auf sie.
+ * Reine Funktionen: Monitor und Server lesen denselben Stand (`desk` in den Session-Settings).
  */
 import { SOURCE_CHANNEL_NUMBERS, type SourcePluginId } from '../../plugins/sourceChannels';
 
 export const DESK_STRIPS = 8;
 export const DESK_SOURCES = Object.keys(SOURCE_CHANNEL_NUMBERS) as SourcePluginId[];
-/** Reihenfolge beim Ausleihen: Quellen ohne Step-Muster und Tasten zuerst. */
-const BORROW_ORDER: readonly SourcePluginId[] = ['drop', 'song', 'stem', 'sound', 'voice', 'syntisampler', 'drumsampler', 'instru'];
+export const DESK_PLUGIN_LEVEL = 0.75;
 
 const rec = (v: unknown): Record<string, unknown> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+const level = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : DESK_PLUGIN_LEVEL;
 
 export const isDeskSource = (v: unknown): v is SourcePluginId => typeof v === 'string' && Object.hasOwn(SOURCE_CHANNEL_NUMBERS, v);
-export const busOfSource = (id: SourcePluginId): number => SOURCE_CHANNEL_NUMBERS[id] - 1;
-export const sourceOfBus = (bus: number): SourcePluginId | null => DESK_SOURCES.find((id) => busOfSource(id) === bus) ?? null;
 
-/** Bus (0..7) eines Titel-Eingangs, sonst null. */
-export function titleBus(input: unknown): number | null {
-  const m = typeof input === 'string' ? /^title:([1-8])$/.exec(input) : null;
-  return m ? Number(m[1]) - 1 : null;
-}
-/** Gültiger Eingang oder ''. */
-export const sanitizeInput = (v: unknown): string => (isDeskSource(v) || titleBus(v) !== null ? v as string : '');
-/** Quellbus (0..7) eines Eingangs; frei → null. */
-export const busOfInput = (v: unknown): number | null => (isDeskSource(v) ? busOfSource(v) : titleBus(v));
+export type DeskInput = '' | 'title';
+/** Gültiger Kanaleingang; ältere Stände schrieben `title:<Leitung>`. */
+export const sanitizeInput = (v: unknown): DeskInput => (typeof v === 'string' && /^title(:[1-8])?$/.test(v) ? 'title' : '');
+
+/** `null` = der DJ hat noch nicht entschieden. */
+export interface DeskPlugin { taken: boolean | null; level: number }
+export type DeskPlugins = Record<SourcePluginId, DeskPlugin>;
 
 /**
- * Eingang je Kanalzug. Stände von vor der freien Wahl (kein `input` gespeichert)
- * behalten für den Mix die alte Reihenfolge, bis der Halter sein Pult öffnet.
- * Liegt ein Bus doppelt, gilt der erste Kanal (nie doppelt summiert).
+ * Übernommene Plugins. Stände von vor 2026-12-30 kannten Plugins auf Kanälen: was dort lag,
+ * gilt als übernommen, mit dem Fader des Kanals als Pegel (ganz alte Stände: Quelle n auf Kanal n).
  */
-export function deskInputs(desk: unknown): string[] {
-  const raw = rec(desk).channels;
-  const channels = Array.isArray(raw) ? raw.map(rec) : [];
-  const legacy = !channels.some((c) => typeof c.input === 'string');
-  const seen = new Set<number>();
-  return Array.from({ length: DESK_STRIPS }, (_, i) => {
-    const input = legacy ? sourceOfBus(i) ?? '' : sanitizeInput(channels[i]?.input);
-    const bus = busOfInput(input);
-    if (bus === null || seen.has(bus)) return '';
-    seen.add(bus);
-    return input;
-  });
+export function deskPlugins(desk: unknown): DeskPlugins {
+  const d = rec(desk), saved = rec(d.plugins);
+  const known = d.plugins !== undefined;
+  const channels = Array.isArray(d.channels) ? d.channels.map(rec) : [];
+  const legacy = !known && channels.length > 0 && !channels.some((c) => typeof c.input === 'string');
+  return Object.fromEntries(DESK_SOURCES.map((id, i): [SourcePluginId, DeskPlugin] => {
+    if (known) {
+      const p = rec(saved[id]);
+      return [id, { taken: typeof p.taken === 'boolean' ? p.taken : null, level: level(p.level) }];
+    }
+    const strip = legacy ? channels[i] : channels.find((c) => c.input === id);
+    return [id, { taken: strip ? true : null, level: level(strip?.fader) }];
+  })) as DeskPlugins;
 }
 
-/** Quellbus je Kanalzug (0..7 oder null = frei). */
-export const deskBuses = (desk: unknown): (number | null)[] => deskInputs(desk).map(busOfInput);
+/** Ein Drop kommt nur mit dem Ja des DJ ins Pult (AGENTS.md); dieses Ja ist seine Übernahme. */
+export const isPluginTaken = (id: string, p: DeskPlugin): boolean => p.taken ?? id === 'drop';
 
-/** Freier Bus für einen Titel; ausgeschaltete Quellen zuerst. */
-function pickTitleBus(inputs: readonly string[], isOn: (id: string) => boolean): number | null {
-  const used = new Set(inputs.map(busOfInput));
-  const free = BORROW_ORDER.filter((id) => !used.has(busOfSource(id)));
-  const id = free.find((x) => !isOn(x)) ?? free[0];
-  return id ? busOfSource(id) : null;
-}
-
-/**
- * Eingang eines Kanals wählen. `want`: '' | Quelle | 'title'. Eine Quelle, die schon
- * auf einem anderen Kanal liegt, zieht um. Ein Titel auf dem Bus einer gewählten
- * Quelle bekommt einen anderen freien Bus (der Kanal bleibt derselbe).
- */
-export function selectDeskInput(inputs: readonly string[], strip: number, want: string, isOn: (id: string) => boolean): string[] {
-  const next = inputs.map(sanitizeInput);
-  if (strip < 0 || strip >= next.length) return next;
-  if (want === 'title') {
-    if (titleBus(next[strip]) !== null) return next;
-    next[strip] = '';
-    const bus = pickTitleBus(next, isOn);
-    if (bus !== null) next[strip] = `title:${bus + 1}`;
-    return next;
-  }
-  if (!isDeskSource(want)) { next[strip] = ''; return next; }
-  for (let i = 0; i < next.length; i++) if (next[i] === want) next[i] = '';
-  next[strip] = want;
-  const clash = next.findIndex((v, i) => i !== strip && titleBus(v) === busOfSource(want));
-  if (clash >= 0) {
-    next[clash] = '';
-    const bus = pickTitleBus(next, isOn);
-    if (bus !== null) next[clash] = `title:${bus + 1}`;
-  }
-  return next;
-}
-
-/** Eingeschaltete Quellen ohne Kanal auf die ersten freien Kanäle legen; `removed` = vom Nutzer abgenommen. */
-export function autoPatchInputs(inputs: readonly string[], isOn: (id: string) => boolean, removed: readonly string[]): string[] {
-  let next = inputs.map(sanitizeInput);
-  for (const id of DESK_SOURCES) {
-    if (!isOn(id) || removed.includes(id) || next.includes(id)) continue;
-    const free = next.indexOf('');
-    if (free < 0) break;
-    next = selectDeskInput(next, free, id, isOn);
-  }
-  return next;
+/** Anteil eines Plugins am Main (linear); nicht übernommen oder angehalten → 0. */
+export function deskPluginGain(plugins: DeskPlugins, id: SourcePluginId, stopped = false): number {
+  const p = plugins[id];
+  return !stopped && isPluginTaken(id, p) ? p.level : 0;
 }

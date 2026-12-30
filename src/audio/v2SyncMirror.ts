@@ -10,7 +10,7 @@ import { V2_CHANNELS, type V2Channel, type V2StudioGraph } from '../core/audio/V
 import type { V2LiveSink } from '../core/audio/backends/V2LiveSink';
 import type { V2SynthVoice } from '../core/audio/live/V2SinkEngine';
 import type { MonitorRoutingPlan } from '../core/audio/monitorRouting';
-import { TRACK_ROLE_MAP, type TrackType } from '../types';
+import { roleOf, type TrackType } from '../types';
 
 interface V2ChannelMix {
   gainDb: number;
@@ -27,7 +27,7 @@ export interface V2MixMirrorInput {
 
 /** Rollen-Hörprofil eines Kanals – dieselbe Zuordnung wie im V2-Sink-Default. */
 export function roleVoiceFor(channel: TrackType): { freq: number; voice: V2SynthVoice } {
-  const role = TRACK_ROLE_MAP[channel];
+  const role = roleOf(channel);
   const voice: V2SynthVoice = role === 'kick' ? 'kick'
     : role === 'hat' ? 'hat'
     : role === 'clap' ? 'clap'

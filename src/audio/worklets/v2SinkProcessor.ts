@@ -136,6 +136,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private syntiBlock: Float32Array[] = [];
   private syntiHasPattern = false;
   private readonly syntiStepMsg = { type: 'synti-step', absStep: 0 };
+  /** Step des Folgers (nur Anzeige und Muster im UI-Thread, kein eigener Transport). */
+  private readonly followStepMsg = { type: 'step', follow: true, step: 0, frame: 0, time: 0, secondsPerStep: 0, triggered: 0, absStep: 0, epoch: 0 };
   /**
    * Folger mit eigener Quelle: seine Muster laufen auf der echten gemeinsamen Uhr, nicht auf der um die
    * Main-Verzögerung nachgestellten Klick-Uhr – das Backend legt alle Quellen nach Serverzeit übereinander.
@@ -143,8 +145,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
   private readonly sourceClock = new V2SampleClock({ sampleRate, stepCount: 16, bpm: 120, swing: 0, gate: 0.9 });
   private sourcePosition = NaN;
   private sourceNextAbs = 0;
-  /** Busse mit Bibliothekstitel: ein Step-Muster löst dort nie den Titel aus. */
-  private titleChannels: ReadonlySet<V2Channel> = new Set();
+  /** Quellkanäle dieses Geräts: nur deren Muster spielt ein Folger (der Rest klingt beim jeweiligen Halter). */
+  private ownSources: ReadonlySet<V2Channel> = new Set();
   private readonly patterns = new Map<V2Channel, boolean[]>(V2_CHANNELS.map((c) => [c, emptyPattern(16)]));
   private readonly sfzBanks = new SfzBankRegistry();
   /**
@@ -445,6 +447,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
             this.followFrame = msg.followFrame;
             this.followPending = true;
             this.sourceClock.bpm = this.clock.bpm;
+            this.sourceClock.stepCount = this.clock.stepCount;
             this.sourcePosition = typeof msg.sourcePosition === 'number' && Number.isFinite(msg.sourcePosition) ? msg.sourcePosition : msg.followPosition;
           } else if (msg.playing === false && this.follower) {
             this.follower = false;
@@ -568,8 +571,8 @@ class V2SinkProcessor extends AudioWorkletProcessor {
           if (pooled && msg.channel) this.engine.triggerOneShot(msg.channel, pooled.left, pooled.sourceRate, typeof msg.velocity === 'number' ? msg.velocity : 1);
           break;
         }
-        case 'title-channels':
-          this.titleChannels = new Set(Array.isArray(msg.titleChannels) ? msg.titleChannels : []);
+        case 'own-sources':
+          this.ownSources = new Set(Array.isArray(msg.ownSources) ? msg.ownSources : []);
           break;
         case 'control-ring':
           // RT-AUDIT-P1-010 (Schritt 2): Steuer-Ring einmalig anbinden (SAB geteilt, nicht kopiert).
@@ -885,14 +888,48 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     this.port.postMessage(this.syntiStepMsg);
   }
 
+  /** Kanal, auf dem ein Muster-Step erklingt: das eigene Sample, sonst gehören Kick, Bass und Lead zur Drum-Quelle. */
+  private patternOutput(channel: V2Channel): V2Channel {
+    return !this.engine.hasSample(channel) && DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel;
+  }
+
+  /** TODO J5: Kanäle, die dieser Step wirklich auslöst (Bit 0 = channel1); beim Folger nur eigene Quellen. */
+  private patternHits(step: number): number {
+    let hits = 0;
+    for (let c = 0; c < V2_CHANNELS.length; c++) {
+      const channel = V2_CHANNELS[c];
+      // AUDIO-P0-001: Mute-Parität – stummgeschaltete Kanäle triggern nicht.
+      if (!this.patterns.get(channel)?.[step] || this.engine.isChannelMuted(channel)) continue;
+      if (this.follower && !this.ownSources.has(this.patternOutput(channel))) continue;
+      hits |= 1 << c;
+    }
+    return hits;
+  }
+
+  private playHits(hits: number, startSample: number): void {
+    for (let c = 0; c < V2_CHANNELS.length; c++) {
+      if (!(hits & (1 << c))) continue;
+      const channel = V2_CHANNELS[c];
+      if (this.engine.hasSample(channel)) {
+        // Phase 3: Sample-Player als V2-Source – Step retriggert das Sample
+        // sample-genau am Step (nicht mehr am Blockanfang).
+        this.stepSampleOptions.startSample = startSample;
+        this.engine.triggerSample(channel, this.stepSampleOptions);
+      } else {
+        // Synth-/Step-Quelle (registrierte Frequenz oder Rollen-Default) als
+        // Stimme im persistenten Voice-Pool der Engine (RT-AUDIT-P0-001).
+        this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, this.patternOutput(channel));
+      }
+    }
+  }
+
   /** Wie der Folger-Klick: nur bei mehr als 2 ms Abweichung neu setzen. */
   private alignSourceClock(): void {
     const clock = this.sourceClock;
     const target = clock.advancePosition(this.sourcePosition, currentFrame - this.followFrame);
     const samplesPerStep = (sampleRate * 60) / Math.min(300, Math.max(30, clock.bpmAtPosition(target))) / 4;
     const current = this.sourceNextAbs - 1 + clock.phaseValue;
-    // Ohne Muster steht die Uhr still und wird beim nächsten Anker neu gesetzt.
-    if (clock.playing && this.syntiHasPattern && Math.abs(target - current) * samplesPerStep <= sampleRate * 0.002) return;
+    if (clock.playing && Math.abs(target - current) * samplesPerStep <= sampleRate * 0.002) return;
     this.sourceNextAbs = clock.seek(target);
     clock.playing = true;
   }
@@ -983,12 +1020,21 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       }
     }
 
-    if (this.follower && this.syntiHasPattern) {
+    // Folger: Muster der eigenen Quellen laufen auf der echten Uhr mit – der Halter hört sie sofort,
+    // und sein Beitrag zum Main enthält sie.
+    if (this.follower) {
       const count = this.sourceClock.processBlockInto(currentFrame, length, this.clockOut);
       this.sourceNextAbs += count;
       for (let k = 0; k < count; k++) {
         const planned = this.clockOut[k];
-        this.syntiStep(planned.absStep ?? planned.step, planned.frame - currentFrame, planned.secondsPerStep);
+        const at = planned.frame - currentFrame, abs = planned.absStep ?? -1;
+        if (this.syntiHasPattern) this.syntiStep(abs >= 0 ? abs : planned.step, at, planned.secondsPerStep);
+        const triggered = this.patternHits(planned.step);
+        const msg = this.followStepMsg;
+        msg.step = planned.step; msg.frame = planned.frame; msg.time = planned.frame / sampleRate;
+        msg.secondsPerStep = planned.secondsPerStep; msg.triggered = triggered; msg.absStep = abs; msg.epoch = this.transportEpoch;
+        this.port.postMessage(msg);
+        this.playHits(triggered, at);
       }
     }
 
@@ -1017,16 +1063,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
       if (this.follower) continue;
       if (this.syntiHasPattern) this.syntiStep(this.firedAbs[k] >= 0 ? this.firedAbs[k] : step, startSample, this.firedSps[k]);
 
-      // TODO J5: Kanäle, die dieser Step wirklich auslöst (Bit 0 = channel1).
-      let triggered = 0;
-      for (let c = 0; c < V2_CHANNELS.length; c++) {
-        const channel = V2_CHANNELS[c];
-        // AUDIO-P0-001: Mute-Parität – stummgeschaltete Kanäle triggern nicht.
-        if (!this.patterns.get(channel)?.[step] || this.engine.isChannelMuted(channel)) continue;
-        // Auf dem Zielbus liegt ein Titel: kein Muster-Klang in dessen Kanalzug.
-        if (!this.titleChannels.has(channel) && this.engine.hasSample(channel)) triggered |= 1 << c;
-        else if (!this.titleChannels.has(DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel)) triggered |= 1 << c;
-      }
+      const triggered = this.patternHits(step);
 
       // UI-/State-Sync: Step-Impuls mit exakter Audio-Zeit an den Main-Thread –
       // erst jetzt, wo der Step tatsächlich erklingt.
@@ -1060,28 +1097,11 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         this.port.postMessage(started);
       }
 
-      for (let c = 0; c < V2_CHANNELS.length; c++) {
-        const channel = V2_CHANNELS[c];
-        if (!(triggered & (1 << c))) continue;
-        if (this.engine.hasSample(channel) && !this.titleChannels.has(channel)) {
-          // Phase 3: Sample-Player als V2-Source – Step retriggert das Sample
-          // sample-genau am Step (nicht mehr am Blockanfang).
-          this.stepSampleOptions.startSample = startSample;
-          this.engine.triggerSample(channel, this.stepSampleOptions);
-        } else {
-          // Synth-/Step-Quelle (registrierte Frequenz oder Rollen-Default) als
-          // Stimme im persistenten Voice-Pool der Engine (RT-AUDIT-P0-001).
-          // Kick, Bass und Lead des Schlagzeug-Musters gehören zur Drum-Quelle, nicht zu
-          // Drop/Song/Sound/Stem: ein Eingang am Pult = das ganze Muster.
-          const output: V2Channel = DRUM_PATTERN_ROLES.has(channel) ? 'channel3' : channel;
-          this.engine.scheduleSynth(channel, startSample, DEFAULT_STEP_VELOCITY, Number.NaN, output);
-        }
-      }
+      this.playHits(triggered, startSample);
     }
 
     const synti = this.synti;
-    // Liegt ein Bibliothekstitel auf dem Bus, gehört der Kanal dem Titel.
-    if (synti && length <= synti.left.length && synti.render(length) && !this.titleChannels.has('channel4')) {
+    if (synti && length <= synti.left.length && synti.render(length) ) {
       if (this.syntiBlock.length === 0) this.syntiBlock.push(synti.left, synti.right);
       this.engine.setOverlaySource('channel4', this.syntiBlock);
     }
@@ -1153,6 +1173,16 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         if (n < dst.length) dst.fill(0, n);
       }
     }
+    // Ausgang 2 = reiner Main dieses Geräts (ohne Vorhören, Klick und Hörpegel): Mitschnitt,
+    // Mithörer und der Ton eigener Plugins für den DJ greifen hier ab.
+    const mainOut = outputs[2];
+    if (mainOut && mainOut.length > 0) {
+      const main = this.engine.getMainOutput();
+      for (let ch = 0; ch < mainOut.length; ch++) {
+        const src = main ? (main[ch] ?? main[0]) : null;
+        if (src && src.length === mainOut[ch].length) mainOut[ch].set(src); else mainOut[ch].fill(0);
+      }
+    }
     this.recordCpu(startedAt, gapQuanta);
     // RT-AUDIT-P0-005: Metering auf den hörbaren MAIN-Ausgang. SAB einmal per
     // `meter-sab` übergeben (nicht im Konstruktor, s. Hinweis dort).
@@ -1185,7 +1215,7 @@ class V2SinkProcessor extends AudioWorkletProcessor {
     // inputs[0] ist der primäre Audio-Eingang mit allen seinen Kanälen (Float32Array[])
     const inputChannels = inputs[0];
     if (inputChannels) {
-      const numChannels = Math.min(inputChannels.length, V2_CHANNELS.length);
+      const numChannels = Math.min(inputChannels.length, METER_LAYOUT.CHANNEL_PEAK_COUNT);
       for (let ch = 0; ch < numChannels; ch++) {
         const channelBuffer = inputChannels[ch];
         if (!channelBuffer) continue;

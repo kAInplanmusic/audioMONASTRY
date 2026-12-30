@@ -1,8 +1,8 @@
 // src/utils/aiRhythmGenerator.ts
-import { emptyPatterns, type TrackType } from '../types';
+import { emptyPatterns, type SourceTrack } from '../types';
 
-export const generateRhythmicPattern = (genre: string): Record<TrackType, boolean[]> => {
-  const patterns: Record<TrackType, boolean[]> = emptyPatterns();
+export const generateRhythmicPattern = (genre: string): Record<SourceTrack, boolean[]> => {
+  const patterns: Record<SourceTrack, boolean[]> = emptyPatterns();
 
   // Simple rule-based generation based on genre
   if (genre === 'techno') {

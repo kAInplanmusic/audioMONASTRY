@@ -18,7 +18,7 @@ describe('MonitorRoutingState', () => {
   it('initialisiert die Cue-Matrix mit den Rollen-Voreinstellungen', () => {
     const matrix = createDefaultMonitorTrackGain();
     expect(Object.keys(matrix)).toEqual(['MON1', 'MON2', 'MON3', 'MON4']);
-    expect(Object.keys(matrix.MON1)).toHaveLength(8);
+    expect(Object.keys(matrix.MON1)).toHaveLength(16); // 8 Plugins + 8 Titelkanäle
     expect(matrix.MON2.channel2).toBe(0.5);
     expect(matrix.MON2.channel6).toBe(1.2);
     expect(matrix.MON4.channel1).toBe(1.2);
@@ -125,4 +125,15 @@ it('losing mixer ownership revokes prior PFL; local headphone level scales cue t
   m.setMainHolderActive(false); expect(m.getPflTracks()).toEqual([]);
   m.setMonitorSource('PLUGIN', 'MON3', []);
   expect(Object.values(m.getMonitorRouting().cueTracks).every(value => value === 0)).toBe(true);
+});
+
+it('ohne Mixer bleibt der lokale Main zu, auch wenn der Mischzustand neu abgeglichen wird', () => {
+  const { deps, sink } = makeDeps(); const m = new MonitorRoutingState(deps);
+  m.setMainHolderActive(false); m.setMonitorSource('MIX', 'MON2', ['channel4']);
+  const sent = (sink.setMonitorRouting as ReturnType<typeof vi.fn>).mock.calls.at(-1)?.[0];
+  // Beide Absender (hier und `syncV2FromV1`) nehmen denselben Plan: sonst hörte der Halter sich doppelt.
+  expect(m.getSinkPlan()).toEqual(sent);
+  expect(m.getSinkPlan().mainMonitorGain).toBe(0); expect(m.getSinkPlan().cueTracks.channel4).toBe(1);
+  m.setMainHolderActive(true);
+  expect(m.getSinkPlan().mainMonitorGain).toBe(1);
 });

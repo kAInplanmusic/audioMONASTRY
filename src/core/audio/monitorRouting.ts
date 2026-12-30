@@ -16,7 +16,7 @@
  * Die Funktion ist bewusst rein (keine Web-Audio-Aufrufe), damit der
  * 4-User-Prüfpunkt deterministisch und ohne AudioContext testbar ist.
  */
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { BUS_TRACKS, type TrackType } from '../../types';
 
 export type MonitorSource = 'MAIN' | 'MON' | 'PLUGIN' | 'MIX';
 export type MonitorUser = 'MON1' | 'MON2' | 'MON3' | 'MON4';
@@ -87,7 +87,7 @@ export function planMonitorRouting(input: MonitorRoutingInput): MonitorRoutingPl
   const soloTrack = scoped && selected?.size === 1 ? [...selected][0] : null;
 
   const cueTracks = {} as Record<TrackType, number>;
-  for (const track of ALL_TRACKS) {
+  for (const track of BUS_TRACKS) {
     const base = clampMix(input.baseMix?.[track]);
     if (scoped && selected !== null) {
       // Cue-Solo: nur der Plugin-Kanal bleibt im Cue hörbar. Ist der Kanal im

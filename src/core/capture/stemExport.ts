@@ -31,9 +31,13 @@ export function stemWavFormat(format: StemRecordFormat): { format: WavExportForm
   return { format: 'pcm24', substituted: true };
 }
 
+/** Leitungen 1–8 sind Plugins, dahinter kommen die Titelkanäle des Pults. */
+const DESK_FIRST = Object.keys(SOURCE_CHANNEL_NUMBERS).length;
+
 /** Anzeigename je V2-Kanal (Index 0 = channel1) aus der einzigen Kanalnummernquelle. */
 export function stemChannelName(index: number): string {
   const n = index + 1;
+  if (n > DESK_FIRST) return `Pult Kanal ${n - DESK_FIRST}`;
   const plugin = (Object.keys(SOURCE_CHANNEL_NUMBERS) as SourcePluginId[]).find((id) => SOURCE_CHANNEL_NUMBERS[id] === n);
   return plugin ? `Kanal ${n} - ${plugin}MONK` : `Kanal ${n}`;
 }

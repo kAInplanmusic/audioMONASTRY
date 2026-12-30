@@ -5,9 +5,10 @@ import { CapabilityNotice } from './components/CapabilityNotice';
 import { useMonitorDeskMaster, useMonitorMasterLimiter, useMonitorSendEffect, useMonitorSourceDsp, useMonitorSpatialReturn } from './hooks/useMonitorSendEffect';
 import { HeadphoneDeviceControl } from './components/am/HeadphoneDeviceControl';
 import { claimPluginMode } from './utils/claimPluginMode';
+import { usePluginMix } from './hooks/usePluginMix';
 import { ownActiveMonitorTracks } from './core/audio/userMonitorPolicy';
 import { usePrivateMonitor } from './hooks/usePrivateMonitor';
-import {  Suspense, useCallback, useEffect, useState, useSyncExternalStore  } from 'react';
+import {  Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore  } from 'react';
 import { getPluginRegistry, discoverPlugins } from './plugins/registry';
 import { audioEngine } from './utils/audioEngine';
 import {SpatialAutoMonitor} from './components/am/SpatialAutoMonitor';
@@ -98,7 +99,7 @@ const RACK_ORDER = [
 
 const MON_USERS = ['MON1', 'MON2', 'MON3', 'MON4'] as const;
 type MonUser = (typeof MON_USERS)[number];
-type MonMix = 'MAIN' | 'MIX' | 'PLUGIN_ONLY';
+type MonMix = 'MIX' | 'PLUGIN_ONLY';
 
 
 
@@ -132,7 +133,8 @@ function AppComponent() {
   // (useMonitorDeskMaster / useMonitorMasterLimiter); keine lokale Main-Out-Sonderwirkung.
   const { pendingSample, setPendingSample } = useSamples();
 
-  const [isPlaying, setIsPlaying] = useState(false);
+  // Der gemeinsame Transport: auch wer nur ein Plugin hält, spielt dessen Muster dazu mit.
+  const isPlaying = useSyncExternalStore(audioEngine.onTransportChange, audioEngine.isTransportRunning);
   const [bpm, setBpm] = useState(128);
   const [isStarted, setIsStarted] = useState(false);
   // Die Startseite ist am Handy in echter Größe lesbar; erst das Studio ist die verkleinerte Kopie.
@@ -165,7 +167,7 @@ function AppComponent() {
     const id = window.setInterval(() => setVisualsOn(storageGetJson<boolean>(VISUALS_KEY) === true), 1000);
     return () => window.clearInterval(id);
   }, []);
-  const [monitorMix, setMonitorMix] = useState<MonMix>('MAIN');
+  const [monitorMix, setMonitorMix] = useState<MonMix>('MIX');
   const monitorUser: MonUser = MON_USERS[(people.people.find(person => person.me)?.no ?? 1) - 1];
   const [sessionMembers, setSessionMembers] = useState(0);
   /** COLLAB-P0-004 Teil 2: die Session-Nutzer, damit der Halter auswaehlen kann. */
@@ -332,14 +334,17 @@ function AppComponent() {
   const mainHolder = (moduleStates['mixer'] || 'OFF') !== 'OFF'
     && Boolean(pluginLocks['mixer']?.active)
     && pluginLocks['mixer']?.lockedBy === webRTCManager.userId;
-  // Private headphone choice belongs only to this local member. Include every
-  // owned active audio source, never a globally selected or foreign plugin.
+  // Wer ein Plugin hält, hört es immer (Betreiber 2026-12-30) – mit und ohne Mixer, übernommen
+  // oder nicht. Nur eigene, eingeschaltete Quellen; nie ein fremdes Plugin.
+  const ownTracks = useMemo(() => ownActiveMonitorTracks(webRTCManager.userId, moduleStates, pluginLocks,
+    id => Boolean(delegations[id] && webRTCManager.delegationProof(id))), [moduleStates, pluginLocks, delegations]);
+  const ownOutsideMain = usePluginMix(ownTracks, mainHolder);
   useEffect(() => {
-    const tracks = ownActiveMonitorTracks(webRTCManager.userId, moduleStates, pluginLocks,
-      id => Boolean(webRTCManager.delegationProof(id)));
     audioEngine.setMainHolderActive(mainHolder);
-    audioEngine.setMonitorSource(mainHolder || monitorMix === 'MAIN' ? 'MAIN' : monitorMix === 'MIX' ? 'MIX' : 'PLUGIN', monitorUser, tracks);
-  }, [mainHolder, monitorMix, monitorUser, moduleStates, pluginLocks]);
+    // Der DJ hört den Main; was darin schon läuft, käme über den Vorhör-Weg doppelt.
+    if (mainHolder) audioEngine.setMonitorSource('MIX', monitorUser, ownOutsideMain);
+    else audioEngine.setMonitorSource(monitorMix === 'MIX' ? 'MIX' : 'PLUGIN', monitorUser, ownTracks);
+  }, [mainHolder, monitorMix, monitorUser, ownTracks, ownOutsideMain]);
   const toggleVisuals = () => {
     // Nach Neuladen oder Mixer-Übergabe ist die Show gemerkt an, das Fenster hier aber zu: dann öffnen statt ausschalten.
     const next = !visualsOn || !visualOpen;
@@ -370,7 +375,8 @@ function AppComponent() {
     userId: webRTCManager.userId,
     mixerHolder: webRTCManager.mainOutOwnerId,
     masterHolder: masterHolderId,
-    routing: mainHolder ? 'cue' : monitorMix === 'MAIN' ? 'main' : 'plugins',
+    // Der fertige Main enthält auch eigene Plugins, nur später: wer selbst eine Quelle hält, hört ihn nicht.
+    routing: mainHolder ? 'cue' : monitorMix === 'MIX' && ownTracks.length === 0 ? 'main' : 'plugins',
   }));
   // TODO I1: Klick-Angleich nur aus dem tatsächlich gehörten Main-Pfad.
   useEffect(() => {
@@ -479,10 +485,8 @@ function AppComponent() {
       e.preventDefault();
       if (isPlaying) {
         audioEngine.stop();
-        setIsPlaying(false);
       } else {
-        audioEngine.play();
-        setIsPlaying(true);
+        void audioEngine.play();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -638,7 +642,6 @@ function AppComponent() {
       // IMMER in den App-Screen wechseln – Backend/Worklet-Defizite brechen die App nicht.
       console.log('[startApp] isStarted=true setzen');
       setIsStarted(true);
-      setIsPlaying(false);
       // Formate: KEIN Orientierungs-Lock mehr – Handy hochkant hat eine eigene,
       // vereinfachte Ansicht. Vollbild fordert useDeviceLayout beim Tippen an
       // (Handy quer, Pad quer); der Klick auf „Studio betreten" zählt bereits.
@@ -931,7 +934,7 @@ function AppComponent() {
           const panelOpen = pluginPanelOpen(id, mode, owner, me);
           const delegatedByMe = delegations[id]?.delegatedBy === me && mode === 'AI';
           const peers = sessionPeers.filter((m) => m.userId !== me);
-          const wdChannel = watchdogChannelOf(id);
+          const wdChannel = watchdogChannelOf(id, watchdogState);
           const wdTrip = wdChannel ? watchdogState[wdChannel] : undefined;
           const wdBadge = wdChannel && wdTrip ? (
             <span data-watchdog={id} className="am-btn" style={{ borderColor: 'rgba(248,113,113,.6)', color: '#fecaca' }}>
@@ -1078,9 +1081,8 @@ function AppComponent() {
             {mainHolder ? <span aria-label="DJ-Monitor">🎧 Main + DJ-Cue</span> : <select
               value={monitorMix} onChange={event => setMonitorMix(event.target.value as MonMix)}
               className="am-sel" aria-label="Dein Monitor-Mix">
-              <option value="MAIN">Main</option>
-              <option value="MIX">Main + eigene aktive Plugins</option>
-              <option value="PLUGIN_ONLY">Nur eigene aktive Plugins</option>
+              <option value="MIX">Main + eigene Plugins</option>
+              <option value="PLUGIN_ONLY">Nur eigene Plugins</option>
             </select>}
             <MetronomeControl />
             <BinauralMonitorControl />

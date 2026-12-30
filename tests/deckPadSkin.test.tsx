@@ -28,7 +28,7 @@ const { DeckController, useDeckActionEvents, freshSide } = await import('../src/
 
 function props(disabled = false, extra: Record<string, unknown> = {}) {
   return {
-    side: 'L' as const, s: { ...freshSide('pads', 1), ...extra }, set: vi.fn(), setBpm: vi.fn(), sources: [], names: Array(8).fill('Titel'), tracks: ['channel1', 'channel2'] as never,
+    side: 'L' as const, s: { ...freshSide('pads', 1), ...extra }, set: vi.fn(), setBpm: vi.fn(), 
     titles: [null, { name: 'T', bpm: 120 }] as never, info: {}, onLoad: () => {}, bpm: 120, playing: false, disabled,
   };
 }
@@ -85,7 +85,7 @@ describe('Pad-Skin Deck-Steuerung', () => {
   it('Deck wird nach dem Laden auch im Pad-Skin an den Kanal gebunden', () => {
     const p = props();
     renderHook(() => useDeckActionEvents(p));
-    expect(engine.bindDeck).toHaveBeenCalledWith('L', 'channel2');
+    expect(engine.bindDeck).toHaveBeenCalledWith('L', 'channel10');
   });
 
   it('G1: Halbieren/Verdoppeln und gespeicherte Loops im Pad-Skin', () => {

@@ -4,6 +4,7 @@ import { BackendMainSourceRing } from '../backendMainSourceTap';
 import { deskEqDb } from '../../mixer/deskChannel';
 import { recordStageBudget } from '../live/stageBudgetStats';
 import type { WatchdogReason } from '../live/workletWatchdog';
+import { MainExtras } from '../monitor/mainExtras';
 import type { PluginAudioBlock } from '../../../plugins/plugin_interface';
 /**
  * audioMONASTRY · V2LiveSink
@@ -186,6 +187,8 @@ export interface V2StepInfo {
   latencySec?: number;
   /** Absolute 16tel-Position seit dem Transport-Start (Takt 1 = 0); -1 = unbekannt. */
   absStep?: number;
+  /** Step eines Folgers: Muster der eigenen Quellen, kein eigener Transport. */
+  follow?: boolean;
 }
 
 export class V2LiveSink {
@@ -437,13 +440,17 @@ export class V2LiveSink {
     return true;
   }
 
+  /** Anteile anderer Geräte am Main; jeder Abgriff von `connectExtra` bekommt sie dazu. */
+  readonly mainExtras = new MainExtras();
+
   get hasCueOutput(): boolean { return this.cueOutputTarget !== null; }
 
-  /** AUDIO-P0-002: Zusätzlichen Abgriff (z. B. MediaStreamDestination) am V2-Ausgang anbinden. */
-  connectExtra(dest: AudioNode): boolean {
+  /** AUDIO-P0-002: Zusätzlichen Abgriff (z. B. MediaStreamDestination) am reinen Main (Ausgang 2) anbinden: ohne Vorhören, Klick und Hörpegel. */
+  connectExtra(dest: AudioNode, except?: string): boolean {
     if (!this.node || !dest || typeof dest.connect !== 'function') return false;
     try {
-      this.node.connect(dest);
+      this.node.connect(dest, 2);
+      this.mainExtras.addTap(dest, except);
       return true;
     } catch (e) {
       console.warn('[v2-sink] Zusatz-Abgriff fehlgeschlagen:', e);
@@ -453,8 +460,10 @@ export class V2LiveSink {
 
   /** AUDIO-P0-002: Zusatz-Abgriff trennen. */
   disconnectExtra(dest: AudioNode): void {
-    if (!this.node || !dest) return;
-    try { this.node.disconnect(dest); } catch { /* bereits getrennt */ }
+    if (!dest) return;
+    this.mainExtras.removeTap(dest);
+    if (!this.node) return;
+    try { this.node.disconnect(dest, 2); } catch { /* bereits getrennt */ }
   }
 
   /**
@@ -498,8 +507,9 @@ export class V2LiveSink {
         numberOfInputs: 0,
         // TODO G7: Ausgang 1 = privater DJ-Kopfhörer (Stereo). Unverbunden
         // bleibt er still; Ausgang 0 (Monitor) ist davon unberührt.
-        numberOfOutputs: 2,
-        outputChannelCount: [Math.max(2, Math.min(24, v2OutputChannelCount(this.outputLayoutId))), 2],
+        // Ausgang 2 = reiner Main für Mitschnitt und Mithörer.
+        numberOfOutputs: 3,
+        outputChannelCount: [Math.max(2, Math.min(24, v2OutputChannelCount(this.outputLayoutId))), 2, 2],
       });
       this.attachFaultListeners(node);
       // A stale insert from another AudioContext is never reattached.
@@ -551,7 +561,7 @@ export class V2LiveSink {
       for (const [channel, value] of this.channelSends) {
         if (value !== 0) this.post({ type: 'channel-send', channel, value });
       }
-      if (this.titleChannels.length > 0) this.post({ type: 'title-channels', titleChannels: [...this.titleChannels] });
+      if (this.ownSources.length > 0) this.post({ type: 'own-sources', ownSources: [...this.ownSources] });
       if (this.sendMacro !== 0) this.post({ type: 'send-macro', value: this.sendMacro });
       if (this.sendEffect) this.post({ type: 'send-effect', ...this.sendEffect });
       if (this.spatialReturn) this.post({ type: 'spatial-return', ...this.spatialReturn });
@@ -1174,7 +1184,9 @@ export class V2LiveSink {
    * TODO 2.6 I1: Nur-Lese-Folger der gemeinsamen Master-Clock (Nicht-Halter):
    * Metronom/Count-in folgen der Phase des Halters, keine Pattern-Auslösung.
    */
+  private followEpoch = NaN;
   followTransport(msg: { playing: boolean; bpm: number; stepCount: 16 | 32; followPosition: number; sourcePosition?: number; followFrame: number; transportEpoch: number }): boolean {
+    this.followEpoch = msg.playing ? msg.transportEpoch : NaN;
     return this.post({ type: 'follow-transport', ...msg });
   }
 
@@ -1278,11 +1290,11 @@ export class V2LiveSink {
     return true;
   }
 
-  private titleChannels: readonly V2Channel[] = [];
-  /** Busse mit Bibliothekstitel (gilt auch für einen neuen Prozessor). */
-  setTitleChannels(channels: readonly V2Channel[]): void {
-    this.titleChannels = [...channels];
-    this.post({ type: 'title-channels', titleChannels: [...channels] });
+  private ownSources: readonly V2Channel[] = [];
+  /** Quellkanäle, die dieses Gerät liefert (gilt auch für einen neuen Prozessor). */
+  setOwnSources(channels: readonly V2Channel[]): void {
+    this.ownSources = [...channels];
+    this.post({ type: 'own-sources', ownSources: [...channels] });
   }
 
   /** Mehrstimmiger Einzelklang aus dem Pool (Drum-Kit); lädt die Daten nur beim ersten Mal. */
@@ -1406,7 +1418,7 @@ export class V2LiveSink {
 
   /** TODO J5: Klang, den ein Muster-Step auf dem Kanal auslöst (`null` = Sample). */
   stepSource(channel: V2Channel, hasSample: boolean): { freq: number; voice?: V2SynthVoice } | null {
-    if (hasSample && !this.titleChannels.includes(channel)) return null;
+    if (hasSample) return null;
     return this.synthSources.get(channel) ?? null;
   }
 
@@ -1506,7 +1518,7 @@ export class V2LiveSink {
       if (this.node !== node) return;
       const data = ev?.data as {
         type?: unknown; message?: unknown; count?: unknown; messageType?: unknown; sab?: unknown; values?: unknown;
-        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; absStep?: unknown; epoch?: unknown;
+        frame?: unknown; time?: unknown; step?: unknown; secondsPerStep?: unknown; triggered?: unknown; latency?: unknown; absStep?: unknown; follow?: unknown; epoch?: unknown;
       } | null | undefined;
       if (!data) return;
       // AUDIO-2026-11-06-002: Meldungen tragen die Epoch ihres Laufs. Fehlt sie
@@ -1515,7 +1527,7 @@ export class V2LiveSink {
       // wird verworfen, bevor ein Abnehmer sie sieht.
       const epoch = typeof data.epoch === 'number' && Number.isFinite(data.epoch) ? data.epoch : 0;
       if (data.type === 'step' || data.type === 'transport-started') {
-        if (epoch !== this.transportEpoch) return;
+        if (epoch !== (data.follow === true ? this.followEpoch : this.transportEpoch)) return;
       }
       // AUDIO-2026-11-06-002: Step-Impuls (UI-Lauflicht + dropMONK-Clock).
       // Vorher hatte diese Meldung keinen Empfaenger.
@@ -1531,7 +1543,7 @@ export class V2LiveSink {
           : 0;
         const triggered = typeof data.triggered === 'number' ? data.triggered : 0;
         const latencySec = typeof data.latency === 'number' && data.latency >= 0 ? data.latency : 0;
-        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec, absStep: typeof data.absStep === 'number' ? data.absStep : -1 }); } catch (e) {
+        try { this.onStep?.({ step: data.step, frame, timeSec, secondsPerStep, triggered, latencySec, absStep: typeof data.absStep === 'number' ? data.absStep : -1, ...(data.follow === true ? { follow: true } : {}) }); } catch (e) {
           console.warn('[v2-sink] Step-Callback fehlgeschlagen:', e);
         }
         return;

@@ -50,8 +50,8 @@ async function openStudio(page: Page): Promise<void> {
   await entryButton(page).click();
   await expect(rackRow(page, 'mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 30_000 });
   await switchPluginOn(page, 'syntisampler', 'syntisamplerMONK');
-  // Kein Pultkanal gehört einem Plugin: die Quelle wird am Mixer gewählt.
-  await page.getByLabel('Eingang Kanal 1').selectOption('syntisampler');
+  // Was der DJ selbst einschaltet, ist gleich im Main – ohne einen Pultkanal zu belegen.
+  await expect(page.getByRole('button', { name: 'syntisamplerMONK aus dem Main nehmen', exact: true })).toBeVisible();
 }
 
 /** Pegel (RMS) und stärkste Frequenz am Ausgang. */

@@ -1,7 +1,7 @@
 /** „Für den DJ“ am Pult: meldet, was gerade läuft, und führt aus, was der DJ annimmt. */
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { MusicTrack } from '../../data/musicLibrary';
-import type { TrackType } from '../../types';
+import type { DeskTrack } from '../../types';
 import { roughGrid } from '../../core/drop/dropPlanner';
 import { nextPhrase } from '../../core/drop/dropRender';
 import { deskLoadMessage, loadTitleOnDesk } from '../../core/mixer/deskLoad';
@@ -15,10 +15,11 @@ import { webRTCManager } from '../../utils/WebRTCManager';
 
 /** Zugriff auf den aktuellen Pultstand (nie auf einen Stand aus einem alten Zeichnen). */
 export interface DjDeskAccess {
-  channel: (i: number) => { input: string; fader: number; track: TrackType | null; gain: number; title: MusicTrack | null };
+  channel: (i: number) => { fader: number; track: DeskTrack; gain: number; title: MusicTrack | null };
   masterChannel: () => number;
   setFader: (i: number, fader: number) => void;
-  putDrop: (i: number) => void;
+  /** Das Ja zu einem Pad nimmt dropMONK wieder in den Main. */
+  takeDrop: () => void;
 }
 
 export function useDjDesk(access: DjDeskAccess) {
@@ -30,7 +31,7 @@ export function useDjDesk(access: DjDeskAccess) {
   const publishDesk = () => {
     const now = performance.now(), sent = deskSent.current;
     const titles = channels().flatMap(({ title: t, track }, channel): DeskNowTitle[] => {
-      if (!t || !track) return [];
+      if (!t) return [];
       const { playing: on, position, rate } = audioEngine.deskTitleState(track);
       return [{ channel, url: t.url, name: t.name, playing: on, position, rate }];
     });
@@ -43,7 +44,7 @@ export function useDjDesk(access: DjDeskAccess) {
   /** Titel, an dessen Takt sich ein Pad hängt: Master-Deck, sonst der lauteste laufende. */
   const leadTitle = () => {
     const master = desk.current.masterChannel();
-    return channels().flatMap(({ title: t, track, gain }, i) => (t && track && audioEngine.deskTitleState(track).playing
+    return channels().flatMap(({ title: t, track, gain }, i) => (t && audioEngine.deskTitleState(track).playing
       ? [{ track, url: t.url, name: t.name, w: i === master ? 9 : gain }] : [])).sort((a, b) => b.w - a.w)[0] ?? null;
   };
   const fading = useRef<{ stop: () => void } | null>(null);
@@ -52,7 +53,6 @@ export function useDjDesk(access: DjDeskAccess) {
   const crossfade = (plan: Extract<DropPlan, { kind: 'crossfade' }>): void => {
     fading.current?.stop();
     const [a, b] = [plan.from.channel, plan.to.channel], at = (i: number) => desk.current.channel(i), ta = at(a).track, tb = at(b).track;
-    if (!ta || !tb) return;
     const facts = readStoredAnalysis(plan.from.url), grid = facts && roughGrid(facts), state = audioEngine.deskTitleState(ta);
     const wait = grid && state.playing ? (nextPhrase(grid, state.position, 0.1, 4) - state.position) / state.rate : 0;
     const length = (plan.bars * 240) / ((grid?.bpm ?? audioEngine.getBpm()) * (state.playing ? state.rate : 1));
@@ -88,15 +88,11 @@ export function useDjDesk(access: DjDeskAccess) {
       const loaded = loadTitleOnDesk({ track: { id: entry.audio.sampleId ?? url, name, artist: '', url } });
       return deskLoadMessage(`„${name}“`, loaded);
     }
-    if (entry.plan?.kind === 'pad' && !channels().some((c) => c.input === 'drop')) {
-      const free = channels().findIndex((c) => c.input === '');
-      if (free < 0) return 'Kein Kanal frei für dropMONK – nimm erst einen Eingang vom Pult.';
-      desk.current.putDrop(free);
-    }
     publishDesk();
     const r = await webRTCManager.requestHandoff('decide', { id: entry.id, accept: true });
     const plan = r.entry?.plan;
     if (!r.ok || !plan) return handoffError(r.reason);
+    if (plan.kind === 'pad') desk.current.takeDrop();
     if (plan.kind === 'crossfade') { crossfade(plan); return null; }
     try {
       await runDrop(entry.id, plan, { track: 'target' in plan ? desk.current.channel(plan.target.channel).track : null, lead: leadTitle() });
@@ -106,10 +102,7 @@ export function useDjDesk(access: DjDeskAccess) {
   const acceptRef = useRef(acceptEntry);
   useLayoutEffect(() => { acceptRef.current = acceptEntry; });
   useEffect(() => onAcceptHandoff((entry) => acceptRef.current(entry)), []);
-  const positionOf = useCallback((channel: number) => {
-    const { track } = desk.current.channel(channel);
-    return track ? audioEngine.deskTitleState(track).position : 0;
-  }, []);
+  const positionOf = useCallback((channel: number) => audioEngine.deskTitleState(desk.current.channel(channel).track).position, []);
   const publishRef = useRef(publishDesk);
   useLayoutEffect(() => { publishRef.current = publishDesk; });
   useEffect(() => {

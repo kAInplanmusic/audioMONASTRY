@@ -63,7 +63,7 @@ export async function previewDrop(plan: DropPlan, position = 0): Promise<void> {
     const title = await openTrack(plan.target.url, plan.target.name);
     return { ...await renderInto(plan, title, position), sampleRate: title.pcm.sampleRate };
   })();
-  if (!audioEngine.previewPcm(out.left, out.right, out.sampleRate)) throw new DropError('Kein freier Weg zum Vorhören – das Pult ist voll belegt.');
+  if (!audioEngine.previewPcm(out.left, out.right, out.sampleRate)) throw new DropError('Zum Vorhören ist gerade keine Leitung frei.');
 }
 
 /** Ein Drop, der im Titel liegt und noch kommt oder gerade läuft. */

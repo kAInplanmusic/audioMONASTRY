@@ -11,7 +11,7 @@ import { BACKEND_MAIN_LIMITER_DEFAULTS, BACKEND_MAIN_LIMITER_ON } from '../src/c
 import { panGainLeft, panGainRight } from '../src/core/mixer/panLaw';
 
 // TODO 2.1: Jeder Kanalzug-Wert des Mixer-Halters erreicht Backend-Main und lokalen Monitor gleich.
-const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 1, mute: false, solo: false, cue: false, xf: 'T', ...p });
+const channel = (p: Record<string, unknown> = {}) => ({ trim: 0, hi: 0, mid: 0, low: 0, filter: 0, send: 0, pan: 0, fader: 1, mute: false, solo: false, cue: false, xf: 'T', input: 'title', ...p });
 const desk = (ch: Record<string, unknown> = {}, top: Record<string, unknown> = {}) =>
   ({ channels: Array.from({ length: 8 }, (_, i) => channel(i === 1 ? ch : {})), xfd: 0.5, curve: 'smooth', macros: { flt: 0, fx: 0, build: 0 }, ...top });
 
@@ -47,7 +47,7 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
     if (solo) (d.channels[0] as Record<string, unknown>).solo = true;
     expect(runtime.session.setPluginSettings('mixer', 'a', { desk: d }).ok).toBe(true);
     const stored = runtime.session.snapshot().pluginSettings.mixer?.settings.desk;
-    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).song;
+    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).desk2;
     const mon = monitorStrip(stored, 1);
     expect(backend.gain).toBeCloseTo(mon.gain, 6);
     expect(backend.pan).toBe(mon.pan);
@@ -62,7 +62,7 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
     await runtime.acquirePluginLock('mixer', 'a');
     runtime.session.setPluginSettings('mixer', 'a', { desk: desk() });
     expect(runtime.session.setPluginSettings('mixer', 'b', { desk: desk({ fader: 0 }) }).ok).toBe(false);
-    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).song;
+    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, number>>).desk2;
     expect(backend.gain).toBe(1);
   });
 
@@ -71,7 +71,7 @@ describe('mixerMONK desk → Backend-Main and monitor (table)', () => {
     await runtime.acquirePluginLock('mixer', 'a');
     runtime.session.setPluginSettings('mixer', 'a', { desk: desk({ cue: true, hi: -26, mid: 3, low: -10 }) });
     const stored = runtime.session.snapshot().pluginSettings.mixer?.settings.desk;
-    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, unknown>>).song;
+    const backend = (mainProcessorSnapshot(runtime.session, runtime.delegations).mixer!.parameters.sources as Record<string, Record<string, unknown>>).desk2;
     expect(monitorStrip(stored, 1).cue).toBe(true);
     expect(backend).toEqual({ gain: 1, pan: 0, filter: 0, deskSend: 0, hi: -26, mid: 3, low: -10 });
     // Monitor: dieselben Werte im V2-Kanalzug (`DeskChannelEq`, gleiche Klasse wie Backend-Main).

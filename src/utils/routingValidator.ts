@@ -1,4 +1,4 @@
-import { TrackType, ALL_TRACKS, roleOf } from '../types';
+import { isSourceTrack, roleOf } from '../types';
 
 export interface RoutingConfig {
   tracks: any[];
@@ -58,11 +58,11 @@ export function validateRouting(config: RoutingConfig): boolean { // NOSONAR: be
   for (const track of config.tracks) {
     if (!track || typeof track.id !== 'string') continue;
     const trackId = track.id as string;
-    if (!ALL_TRACKS.includes(trackId as TrackType)) {
+    if (!isSourceTrack(trackId)) {
       // Nicht unbedingt ein Fehler (kann auch ein benannter Bus sein), wir prüfen nur die bekannte Mapping-Spur.
       continue;
     }
-    const role = roleOf(trackId as TrackType);
+    const role = roleOf(trackId);
     if (track.instrument && typeof track.instrument === 'string') {
       const allowed = ROLE_INSTRUMENT_MAP[role] ?? [];
       const instName = String(track.instrument).toLowerCase();

@@ -48,13 +48,13 @@ import { readPluginSettings, writePluginSettings } from '../../utils/pluginSetti
 import { CAPTURE_TARGET_PLUGIN_ID } from '../../core/capture/captureRelay';
 import { getCaptureSuggestion, publishCaptureSuggestion, updateCaptureView, useCaptureSuggestion } from '../../core/capture/captureMirror';
 import { DRUM_KITS } from '../../data/drumKits';
-import { ALL_TRACKS, type TrackType } from '../../types';
+import { ALL_TRACKS, type SourceTrack } from '../../types';
 import { readProjectTimeSignature } from '../../core/session/projectTimeSignature';
 
 /** Plugin, dessen Halter das Sequencer-Pattern ändern darf (Katalog #2, Step-Sequencer). */
 export const CAPTURE_SEQUENCER_PLUGIN_ID = CAPTURE_TARGET_PLUGIN_ID;
 
-const TRACK_COLORS: Readonly<Record<TrackType, string>> = {
+const TRACK_COLORS: Readonly<Record<SourceTrack, string>> = {
   channel1: '#ff4a2a', channel2: '#ff9524', channel3: '#ffd43b', channel4: '#a3e635',
   channel5: '#22d3ee', channel6: '#4cc9f0', channel7: '#a78bfa', channel8: '#e879f9',
 };

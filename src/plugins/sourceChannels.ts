@@ -20,6 +20,17 @@ export const SOURCE_CHANNEL_NUMBERS = Object.freeze({
 
 export type SourcePluginId = keyof typeof SOURCE_CHANNEL_NUMBERS;
 
+/**
+ * Die acht Pultkanäle (Titel/Decks) haben eigene Leitungen hinter den Quell-Plugins
+ * (Betreiber 2026-12-30): `desk1`..`desk8` sind keine Plugins, nur Beiträge zum Main.
+ */
+export const DESK_LINE_NUMBERS = Object.freeze({
+  desk1: 9, desk2: 10, desk3: 11, desk4: 12, desk5: 13, desk6: 14, desk7: 15, desk8: 16,
+} as const);
+export type DeskLineId = keyof typeof DESK_LINE_NUMBERS;
+export const DESK_LINES = Object.keys(DESK_LINE_NUMBERS) as DeskLineId[];
+export const isDeskLine = (id: unknown): id is DeskLineId => typeof id === 'string' && Object.hasOwn(DESK_LINE_NUMBERS, id);
+
 /** Engine-Track (`channelN`) eines Quell-Plugins. */
 function sourceChannelOf<P extends SourcePluginId>(id: P): `channel${(typeof SOURCE_CHANNEL_NUMBERS)[P]}` {
   return `channel${SOURCE_CHANNEL_NUMBERS[id]}` as `channel${(typeof SOURCE_CHANNEL_NUMBERS)[P]}`;

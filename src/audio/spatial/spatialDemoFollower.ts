@@ -8,9 +8,9 @@ import { planRoomLayout, type SpatialRoomSetup } from '../../core/spatial/v2/roo
 import type { MotionPath } from '../../core/spatial/v2/motionPath';
 import type { SpatialVec2 } from '../../core/spatial/v2/model';
 import type { V2Channel } from '../../core/audio/V2StudioGraph';
+import { isBusTrack } from '../../types';
 import type { V2LiveSink } from '../../core/audio/backends/V2LiveSink';
 
-const isBusTrack = (id: string | null | undefined): id is V2Channel => /^channel[1-8]$/.test(id ?? '');
 
 /** Kurzes Kennzeichen statt bis zu 36000 Punkten im Vergleich. */
 const pathStamp = (p: MotionPath | undefined) => p ? [p.duration, p.points.length, p.points[p.points.length >> 1], p.points[p.points.length - 1]] : null;

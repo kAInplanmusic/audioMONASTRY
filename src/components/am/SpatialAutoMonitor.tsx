@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {audioEngine} from '../../utils/audioEngine';
+import {isBusTrack} from '../../types';
 import {roomMonitorPlan,roomMonitorStatusKey,type RoomMonitorPlan} from '../../core/spatial/v2/roomMonitorPlan';
 import {DEFAULT_ROOM_SETUP,type SpatialRoomSetup} from '../../core/spatial/v2/roomSetup';
 import {LocalV2SpatialMonitorController} from '../../audio/spatial/localV2SpatialMonitorController';
@@ -71,8 +72,8 @@ export function SpatialAutoMonitor({active,positions,room}:Props){
       const hw=r.widthM/2,hd=r.depthM/2;
       for(const [track,pos] of Object.entries(positionsRef.current)){
         const on=pos.on&&activeRef.current;
-        if(/^channel[1-8]$/.test(track))
-          sink.setSpatialTrackPosition(track as import('../../core/audio/V2StudioGraph').V2Channel,
+        if(isBusTrack(track))
+          sink.setSpatialTrackPosition(track,
             (on?demo.fixedPosition(track,r):null)??{x:on?pos.x*hw:0,y:on?pos.y*hd:0});
       }
     };

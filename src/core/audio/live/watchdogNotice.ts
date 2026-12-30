@@ -11,12 +11,16 @@
  * Session-/Plugin-Module zieht. Reiner Zustand, nichts auf dem Gerät.
  */
 import { BACKEND_MAIN_ADAPTERS, type BackendMainPluginId } from '../backendMainAdapter';
+import { DESK_LINE_NUMBERS } from '../../../plugins/sourceChannels';
+import { isBusTrack, type TrackType } from '../../../types';
 import { PROCESSOR_WATCHDOG_PLUGINS, type ProcessorWatchdogPlugin, type WatchdogReason } from './workletWatchdog';
 
-/** V2-Quellkanal oder überwachter Master-Insert (eq/dsp/effect/master). */
-export type WatchdogChannel = `channel${1 | 2 | 3 | 4 | 5 | 6 | 7 | 8}` | ProcessorWatchdogPlugin;
+/** V2-Quellkanal, Titelkanal des Pults (`channel9`..`channel16`, Plugin `mixer`) oder überwachter Master-Insert (eq/dsp/effect/master). */
+export type WatchdogChannel = TrackType | ProcessorWatchdogPlugin;
 
 const PROCESSOR_SET: ReadonlySet<string> = new Set(PROCESSOR_WATCHDOG_PLUGINS);
+
+const DESK_CHANNEL: ReadonlyMap<string, number> = new Map(Object.entries(DESK_LINE_NUMBERS).map(([id, n]) => [`channel${n}`, Number(id.slice(4))]));
 
 const CHANNEL_PLUGIN: Readonly<Record<string, BackendMainPluginId>> = Object.freeze(
   Object.fromEntries(
@@ -27,24 +31,26 @@ const CHANNEL_PLUGIN: Readonly<Record<string, BackendMainPluginId>> = Object.fre
 );
 
 export function isWatchdogChannel(v: unknown): v is WatchdogChannel {
-  return typeof v === 'string' && (/^channel[1-8]$/.test(v) || PROCESSOR_SET.has(v));
+  return typeof v === 'string' && (isBusTrack(v) || PROCESSOR_SET.has(v));
 }
 
 /** Kanal → kanonische Plugin-ID (channel1 → drop …); unbekannt → null. */
 export function watchdogPluginOf(channel: string): BackendMainPluginId | null {
   if (PROCESSOR_SET.has(channel)) return channel as BackendMainPluginId;
-  return CHANNEL_PLUGIN[channel] ?? null;
+  return DESK_CHANNEL.has(channel) ? 'mixer' : CHANNEL_PLUGIN[channel] ?? null;
 }
 
-/** Plugin-ID → V2-Quellkanal; Plugins ohne eigenen Quellkanal → null. */
-export function watchdogChannelOf(pluginId: string): WatchdogChannel | null {
+/** Plugin-ID → V2-Quellkanal; Plugins ohne eigenen Quellkanal → null. mixerMONK: der stummgeschaltete Titelkanal. */
+export function watchdogChannelOf(pluginId: string, state: WatchdogStateMap = {}): WatchdogChannel | null {
+  if (pluginId === 'mixer') return (Object.keys(state) as WatchdogChannel[]).find((c) => DESK_CHANNEL.has(c)) ?? null;
   if (PROCESSOR_SET.has(pluginId)) return pluginId as ProcessorWatchdogPlugin;
   const a = (BACKEND_MAIN_ADAPTERS as Record<string, { tapSource: string | null }>)[pluginId];
   return a?.tapSource && isWatchdogChannel(a.tapSource) ? a.tapSource : null;
 }
 
 function watchdogPluginLabel(channel: string): string {
-  const id = watchdogPluginOf(channel);
+  const id = watchdogPluginOf(channel), desk = DESK_CHANNEL.get(channel);
+  if (desk) return `mixerMONK Kanal ${desk}`;
   return id ? `${id}MONK` : channel;
 }
 

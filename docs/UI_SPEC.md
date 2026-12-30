@@ -131,9 +131,9 @@ Beamer (Ghostuser 6, `/visual-out`):
 ## Mixer (Entwurf 2026-10-06)
 
 - 8 Kanäle, sichtbar in **zwei Bänken à 4** (farbiger Umschalter A = Kanal 1–4, B = Kanal 5–8). Die unsichtbare Bank läuft weiter.
-- Kanal k ist fest mit einer Quelle verdrahtet: 1 drop · 2 song · 3 drumsampler · 4 syntisampler · 5 instru · 6 voice · 7 sound · 8 stem.
-- Pro Kanal von oben: Trim, Hi/Mid/Low (Kill bei −26 dB), Color-Filter (links Tiefpass, rechts Hochpass), Sends A–D, CUE/M/S, Pegel + **ein senkrechter Fader**, Crossfader-Zuweisung **A / THRU / B**, **▶ / ■**.
-- **▶ im Kanal ist die einzige Möglichkeit, Ton auf Main zu starten.** Nur der Mixer-Halter kann sie drücken. Ist die Quelle OFF, ist ▶ gesperrt; ist sie KI-gesteuert, bleibt die autorisierte KI-Steuerung erhalten.
+- Die Kanäle mischen nur Titel (Betreiber 2026-12-30). Die acht Quell-Plugins stehen in der Leiste **„Plugins“** darunter: Name, Halter, **Übernehmen / Im Main**, eigener Pegel. Übernommen = hörbar, egal wie die Kanäle stehen; Eigenes des DJ ist gleich übernommen.
+- Pro Kanal von oben: Trim, Hi/Mid/Low (Kill bei −26 dB), Color-Filter (links Tiefpass, rechts Hochpass), Send, CUE/M/S, Pegel + **ein senkrechter Fader**, Crossfader-Zuweisung **A / THRU / B**, **▶ / ■**.
+- **Nur der Mixer-Halter bringt Ton auf Main:** Titel mit ▶ im Kanal, Plugins mit „Übernehmen“. Ohne Titel ist ▶ gesperrt, ein ausgeschaltetes Plugin lässt sich nicht übernehmen; KI-gesteuerte Plugins bleiben KI-gesteuert.
 - Rechts daneben: 4 Effekt-Returns (A Hall, B Delay, C Chorus, D Drive) mit eigenem Fader, dann der Master-Bereich (Master, Booth, Kopfhörer Cue/Mix und Pegel, Limiter-Anzeige).
 - Darunter: **ein waagerechter Crossfader A ↔ B** mit Kurve Weich/Hart, 16 Pads (8 Drops, 8 Drum-Sounds), 3 Makros (Filter, FX-Anteil, Build-up), 8 Szenen.
 - Wer den Mixer nicht hält, sieht ihn eingeklappt mit Name des Halters und 8 kleinen Pegeln.
