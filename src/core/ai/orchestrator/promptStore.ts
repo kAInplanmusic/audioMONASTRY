@@ -112,16 +112,20 @@ export class PromptStore {
    *   * hoechste Version je Plugin gewinnt, bei Gleichstand der spaetere Eintrag,
    *   * `enabled: false` wird uebernommen (die bisher aktive Version bleibt aktiv),
    *   * leere Inhalte werden uebersprungen (kein Prompt, der nur aus Leerzeichen
-   *     besteht, darf die Konstante verdraengen).
+   *     besteht, darf die Konstante verdraengen),
+   *   * Versionen unter `minVersion` werden uebersprungen: ein Bestand aus der
+   *     Zeit vor dem mitgelieferten Katalog verdraengt ihn nicht (2026-12-30:
+   *     v2 aus der Datenbank galt noch, obwohl der Code v3 mitbrachte).
    *
    * Rueckgabe: Anzahl uebernommener Versionen.
    */
-  hydrate(rows: readonly PersistedSystemPromptRow[]): number {
+  hydrate(rows: readonly PersistedSystemPromptRow[], minVersion = 0): number {
     let loaded = 0;
     for (const row of rows ?? []) {
       const pluginId = String(row?.pluginId ?? '').trim();
       const content = typeof row?.content === 'string' ? row.content : '';
       if (!pluginId || content.trim().length === 0) continue;
+      if (row.version !== undefined && row.version < minVersion) continue;
       const prompt: SystemPrompt = {
         id: makeId(),
         pluginId,

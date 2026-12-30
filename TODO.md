@@ -121,7 +121,6 @@ SP-P0-01…06 seit 2026-12-15 erledigt (Belege: `tests/spatialMonoRegression.tes
 
 ## 7. Qualitätssicherung und Aufräumen
 
-- [ ] **[A] P2 KI-Prompts:** nach dem nächsten Deploy prüfen, ob in der Datenbank noch Fassung v2 aktiv ist, und v3 einspielen (DB-Prompts gehen dem Code vor).
 - [ ] **[B] KI-Güte messen (kostet Geld, nur mit Ja):** alle 19 Rollen sind nur statisch geprüft, Eval-Stand `UNCHECKED`; dazu Spitzenlast des studio-Pods (≤ 42 GB nicht belegt).
 - [ ] **[A] Deep-Test gegen die Hetzner-Instanz** (`docs/DEEP-TEST-PLAN.md`): T0–T5 grün mit Report im Repo, alle nicht-`@ai`-Specs grün, Negativ-Suite belegt „AI strikt aus“ (kein GPU-Traffic), Flotte danach gestoppt, Snapshots intakt.
 

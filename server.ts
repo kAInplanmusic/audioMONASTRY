@@ -54,6 +54,7 @@ import { registerRecordExportRoutes } from './server/routes/recordExportRoutes.t
 import { installApiBodyParsers } from './server/apiBodyLimits.ts';
 import { mosHarness } from './src/core/ai/orchestrator/mosHarness';
 import { aiPersistence } from './src/core/ai/orchestrator/aiPersistence';
+import { ROLE_PROMPT_VERSION } from './src/core/ai/orchestrator/promptRoles';
 import { promptStore } from './src/core/ai/orchestrator/promptStore';
 import { AuthoritativeSession } from './src/core/session/authoritativeSession';
 import { extractSubFromSessionToken, looksLikeStudioSession, signStudioSession, verifyStudioSession } from './src/core/session/studioSession';
@@ -1457,7 +1458,7 @@ async function startServer(port: number = PORT): Promise<{ httpServer: http.Serv
   // awaited wie oben; ohne Supabase bleibt der Store leer und es gilt die Konstante.
   try {
     const promptRows = await aiPersistence.loadSystemPrompts();
-    const loaded = promptStore.hydrate(promptRows);
+    const loaded = promptStore.hydrate(promptRows, ROLE_PROMPT_VERSION);
     if (loaded > 0) {
       console.log(`[ai] ${loaded} Prompt-Version(en) aus der Persistenz in den Store geladen`);
     }

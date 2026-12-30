@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { MoaAgent } from '../src/core/ai/MoaAgent';
 import { MOA_GLOBAL_PROMPT_KEY, PromptStore } from '../src/core/ai/orchestrator/promptStore';
+import { ROLE_PROMPT_VERSION } from '../src/core/ai/orchestrator/promptRoles';
 import { PLUGIN_MOA_SYSTEM_PROMPTS } from '../src/utils/prompts';
 import type { LlmCompletion, LlmRequest } from '../src/core/ai/LlmRouter';
 
@@ -31,6 +32,17 @@ function capturingAgent(prompts: PromptStore): { agent: MoaAgent; seen: LlmReque
 }
 
 describe('INFRA-AI-003 · Prompt-Versionierung wirkt auf den Plan-Aufruf', () => {
+  it('ein Bestand vor der Katalogfassung verdraengt den Katalog nicht, eine neuere Fassung schon', () => {
+    const store = new PromptStore();
+    const loaded = store.hydrate([
+      { pluginId: 'mixer', content: 'alt', version: ROLE_PROMPT_VERSION - 1 },
+      { pluginId: 'eq', content: 'optimiert', version: ROLE_PROMPT_VERSION + 1 },
+    ], ROLE_PROMPT_VERSION);
+    expect(loaded).toBe(1);
+    expect(store.getActive('mixer')).toBeNull();
+    expect(store.getActive('eq')?.content).toBe('optimiert');
+  });
+
   it('hydratisiert Versionen und aktiviert die hoechste', () => {
     const store = new PromptStore();
     const loaded = store.hydrate([

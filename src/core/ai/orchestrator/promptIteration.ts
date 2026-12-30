@@ -16,7 +16,7 @@ import { promptStore, type PromptStore } from './promptStore';
 import { evaluationStore, type EvaluationStore } from './evaluationStore';
 import { moaSystemPromptForPlugin, PLUGIN_COMMAND_CATALOG } from '../../../utils/prompts';
 import { parseCatalogEntry } from '../dawExecutor';
-import { roleCommandBlock } from './promptRoles';
+import { ROLE_PROMPT_VERSION, roleCommandBlock } from './promptRoles';
 import { buildPlanPrompt, gradeEmptyAnswer, gradePlanAnswer, type PlanGrade } from './evalGrading';
 import { evalSpecFor } from './evalMatrix';
 import { llmRouter } from '../LlmRouter';
@@ -202,7 +202,7 @@ export async function runPromptIteration(
 
   let active = prompts.getActive(pluginId);
   if (!active) {
-    active = prompts.upsert(pluginId, moaSystemPromptForPlugin(pluginId), { changelog: 'Initial-Prompt aus PLUGIN_MOA_SYSTEM_PROMPTS' });
+    active = prompts.upsert(pluginId, moaSystemPromptForPlugin(pluginId), { version: ROLE_PROMPT_VERSION, changelog: 'Initial-Prompt aus dem Katalog' });
     changelog.push(`v${active.version}: Initial-Prompt angelegt`);
   }
 
