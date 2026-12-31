@@ -38,6 +38,7 @@ command -v openssl >/dev/null || { echo "FEHLER: openssl fehlt (Pod-Zertifikate)
 if [[ "${LIFECYCLE_SKIP_SYSTEMD:-0}" != 1 ]]; then
   # Gleiche Umgebung wie der Dienst; prüft Pflichtwerte, GHCR-Zugang, Guthaben und App, mietet nichts.
   systemd-run --quiet --wait --pipe --property=EnvironmentFile="$ENV_FILE" \
+    --property=ProtectSystem=strict --property=ReadWritePaths=/tmp --setenv=PYTHONDONTWRITEBYTECODE=1 \
     /usr/bin/python3 "$REPO/scripts/vast-lifecycle-worker.py" --check || exit 2
 fi
 

@@ -756,13 +756,13 @@ class SetupTests(unittest.TestCase):
     ENV = {'VAST_API_KEY': 'geheim-vast', 'VAST_APP_URL': 'https://app.invalid', 'AI_FLEET_WORKER_SECRET': 'geheim' * 8,
            'AI_POD_TOKEN': 'geheim' * 8, 'GHCR_USERNAME': 'u', 'GHCR_PASSWORD': 'geheim-ghcr', 'HF_TOKEN': 'geheim-hf'}
 
-    def check(self, registry=None, credit=5.0, **env):
+    def check(self, registry=None, credit=5.0, images=None, **env):
         from types import SimpleNamespace
         def verify(images):
             if registry:
                 raise registry
         target = SimpleNamespace(from_r2_env=lambda: None)
-        provider = SimpleNamespace(shared=SimpleNamespace(s3lite=SimpleNamespace(S3Target=target)), verify_registry_access=verify)
+        provider = SimpleNamespace(shared=SimpleNamespace(s3lite=SimpleNamespace(S3Target=target)), verify_registry_access=verify, attested_images=images or (lambda _: {}))
         with unittest.mock.patch.dict(w.os.environ, {**self.ENV, **env}):
             return w.check_setup(fetch=lambda *_: {}, credit_fn=lambda: credit, provider=provider)
 
@@ -774,11 +774,42 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(len(problems), 2)
         self.assertNotIn('geheim', ' '.join(problems))
 
+    def test_setup_check_covers_image_proof_and_deploy_lock(self):
+        stale = unittest.mock.Mock(side_effect=ValueError('stale'))
+        self.assertEqual(self.check(images=stale), ['Image-Nachweis nicht prüfbar: ValueError'])
+        with unittest.mock.patch.object(w, 'fleet_lock', side_effect=OSError('read-only')):
+            self.assertEqual(self.check(), ['Deploy-Sperre nicht schreibbar: OSError'])
+
+    def test_service_may_write_the_deploy_lock(self):
+        unit = (ROOT / 'scripts/hetzner/systemd/audiomonastry-vast-lifecycle.service').read_text()
+        self.assertIn('ProtectSystem=strict', unit)
+        self.assertIn('\nReadWritePaths=/tmp\n', unit)
+
+    def test_image_proof_works_in_a_copy_without_git(self):
+        """edge-1 bekommt das Repo per rsync ohne `.git` (bring-up-fleet.sh): ohne Ersatz scheiterte dort jede Miete."""
+        import shutil
+        import subprocess
+        import sys
+        names = subprocess.check_output(['git', 'ls-files', 'services/audiomonastry-ai-runtime', 'deploy', 'scripts', '.github'], cwd=ROOT, text=True).split('\n')
+        code = ("import argparse, importlib.util, pathlib, sys; root = pathlib.Path(sys.argv[1]); sys.path.insert(0, str(root / 'scripts')); "
+                "spec = importlib.util.spec_from_file_location('vp', root / 'scripts/vast-pods.py'); vp = importlib.util.module_from_spec(spec); "
+                "spec.loader.exec_module(vp); print(len(vp.attested_images(argparse.Namespace(images=root / 'deploy/vast/images.json'))))")
+        env = {k: v for k, v in w.os.environ.items() if not k.startswith('GIT_')}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in filter(None, names):
+                (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / name, Path(tmp) / name)
+            run = lambda: subprocess.run([sys.executable, '-B', '-c', code, tmp], capture_output=True, text=True, env=env)
+            self.assertEqual(run().stdout.strip(), '8', run().stderr[-400:])
+            with (Path(tmp) / 'services/audiomonastry-ai-runtime/model_manifest.json').open('a') as handle:
+                handle.write(' ')
+            self.assertIn('stale', run().stderr)                          # veraenderte Quelle bleibt gesperrt
+
     def test_unreachable_app_is_a_hint_but_a_refused_token_is_an_error(self):
         import urllib.error
         from types import SimpleNamespace
         provider = SimpleNamespace(shared=SimpleNamespace(s3lite=SimpleNamespace(S3Target=SimpleNamespace(from_r2_env=lambda: None))),
-                                   verify_registry_access=lambda _: None)
+                                   verify_registry_access=lambda _: None, attested_images=lambda _: {})
 
         def check(error):
             with unittest.mock.patch.dict(w.os.environ, self.ENV):

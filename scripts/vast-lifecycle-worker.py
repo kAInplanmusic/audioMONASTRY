@@ -604,6 +604,15 @@ def check_setup(fetch=fetch_status, credit_fn=fetch_credit, provider=None) -> li
     except SystemExit as exc:
         problems.append(str(exc))
     try:
+        vp.attested_images(argparse.Namespace(images=ROOT / 'deploy/vast/images.json'))
+    except Exception as exc:  # noqa: BLE001 - ohne gültigen Nachweis scheitert jede Miete erst im Ernstfall
+        problems.append(f'Image-Nachweis nicht prüfbar: {type(exc).__name__}')
+    try:
+        with fleet_lock():
+            pass
+    except OSError as exc:
+        problems.append(f'Deploy-Sperre nicht schreibbar: {type(exc).__name__}')
+    try:
         vp.verify_registry_access(json.loads((ROOT / 'deploy/vast/images.json').read_text()))
     except Exception as exc:  # noqa: BLE001
         problems.append(f'GHCR: {exc}' if isinstance(exc, RuntimeError) else f'GHCR nicht erreichbar: {type(exc).__name__}')

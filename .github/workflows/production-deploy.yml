@@ -5,7 +5,7 @@ on:
       mode:
         description: Inspect existing nodes or deploy the current checkout
         type: choice
-        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release, secrets-check, idle-log, live-test, server-proof, marker-check, marker-clear]
+        options: [inspect, restore, diagnose, deploy, verify, ai, full, rt, rtp, policy, fleet-up, fleet-down, app-legal, app-env, app-update, app-rollback, legal-check, fleet-check, library-check, fleet-wake, backup-now, state-restore, ip-release, secrets-check, idle-log, live-test, server-proof, gpu-proof, marker-check, marker-clear]
         default: inspect
       token_recipient:
         description: "fleet-up: oeffentlicher RSA-Schluessel (base64 PEM), an den ein neu erzeugter STUDIO_ACCESS_TOKEN verschluesselt ausgegeben wird"
@@ -63,7 +63,7 @@ jobs:
           CFS3_BUCKET: ${{ secrets.CFS3_BUCKET || 'audiomonastrysamples' }}
           CFS3_ENDPOINT: ${{ secrets.CFS3_ENDPOINT }}
   production:
-    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release' && inputs.mode != 'secrets-check' && inputs.mode != 'idle-log' && inputs.mode != 'live-test' && inputs.mode != 'server-proof' && inputs.mode != 'marker-check' && inputs.mode != 'marker-clear'
+    if: inputs.mode != 'library-check' && inputs.mode != 'fleet-up' && inputs.mode != 'fleet-down' && inputs.mode != 'app-legal' && inputs.mode != 'app-env' && inputs.mode != 'app-update' && inputs.mode != 'app-rollback' && inputs.mode != 'legal-check' && inputs.mode != 'fleet-check' && inputs.mode != 'fleet-wake' && inputs.mode != 'backup-now' && inputs.mode != 'state-restore' && inputs.mode != 'ip-release' && inputs.mode != 'secrets-check' && inputs.mode != 'idle-log' && inputs.mode != 'live-test' && inputs.mode != 'server-proof' && inputs.mode != 'gpu-proof' && inputs.mode != 'marker-check' && inputs.mode != 'marker-clear'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -109,7 +109,7 @@ jobs:
   # vom Runner aus: dort ist ausgehendes SSH moeglich. Typen/Standort wegen
   # Hetzner-Knappheit (cx43 in fsn1/nbg1/hel1 nicht platzierbar, 2026-12-13).
   fleet:
-    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release' || inputs.mode == 'secrets-check' || inputs.mode == 'idle-log' || inputs.mode == 'live-test' || inputs.mode == 'server-proof' || inputs.mode == 'marker-check' || inputs.mode == 'marker-clear'
+    if: inputs.mode == 'fleet-up' || inputs.mode == 'fleet-down' || inputs.mode == 'app-legal' || inputs.mode == 'app-env' || inputs.mode == 'app-update' || inputs.mode == 'app-rollback' || inputs.mode == 'fleet-check' || inputs.mode == 'fleet-wake' || inputs.mode == 'backup-now' || inputs.mode == 'state-restore' || inputs.mode == 'ip-release' || inputs.mode == 'secrets-check' || inputs.mode == 'idle-log' || inputs.mode == 'live-test' || inputs.mode == 'server-proof' || inputs.mode == 'gpu-proof' || inputs.mode == 'marker-check' || inputs.mode == 'marker-clear'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -368,6 +368,15 @@ jobs:
         if: inputs.mode == 'server-proof'
         timeout-minutes: 45
         run: python3 -u scripts/production/server-proof.py
+      # Kostet Geld: mietet alle acht GPU-Rollen fuer hoechstens eine Stunde und loescht sie danach. Server vorher per fleet-up.
+      - name: GPU-Waechter belegen (Pause, Wecken, Ausfall, Ersatz ohne App-Neustart)
+        if: inputs.mode == 'gpu-proof'
+        timeout-minutes: 90
+        run: python3 -u scripts/production/gpu-lifecycle-proof.py
+      - name: GPUs des Nachweises loeschen
+        if: always() && inputs.mode == 'gpu-proof'
+        timeout-minutes: 12
+        run: python3 -u scripts/production/gpu-lifecycle-proof.py --cleanup
       - name: Merkzeichen pruefen oder entfernen
         if: inputs.mode == 'marker-check' || inputs.mode == 'marker-clear'
         run: |

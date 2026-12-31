@@ -24,6 +24,8 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=read-only
 # Kein PrivateTmp: die Deploy-Sperre in /tmp muss für andere Prozesse sichtbar sein.
+# `strict` macht auch /tmp schreibgeschützt; ohne diese Zeile scheitert jede Ersatzmiete an der Sperre.
+ReadWritePaths=/tmp
 
 [Install]
 WantedBy=multi-user.target

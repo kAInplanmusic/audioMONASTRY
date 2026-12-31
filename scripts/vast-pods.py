@@ -5,6 +5,7 @@ private state directory. No live cutover until all eight role inventories pass.
 """
 import argparse
 import collections
+import contextlib
 import copy
 from concurrent.futures import ThreadPoolExecutor
 import base64
@@ -19,6 +20,7 @@ import re
 import shlex
 import ssl
 import subprocess
+import tempfile
 import time
 import threading
 import zlib
@@ -907,6 +909,29 @@ def cold_start_deadline(state, policy):
     return state['startedAt'] + cold_start_target_minutes(policy) * 60
 
 
+@contextlib.contextmanager
+def source_listing(root=ROOT):
+    """Auf edge-1 liegt nur eine Kopie ohne `.git`; die Attestierung liest die Quellliste aber per `git ls-files`.
+
+    Dort entsteht ein fluechtiger Index aus genau den vorhandenen Dateien. Fehlende, geaenderte oder zusaetzliche Dateien
+    aendern den Fingerabdruck und sperren die Miete weiterhin. Explizites GIT_DIR: die Kopie gehoert nicht root.
+    """
+    if (root / '.git').exists():
+        yield
+        return
+    context = json.loads((root / 'deploy/vast/build-contract.json').read_text())['context']
+    saved = {key: os.environ.get(key) for key in ('GIT_DIR', 'GIT_WORK_TREE')}
+    with tempfile.TemporaryDirectory() as tmp:
+        os.environ.update(GIT_DIR=tmp + '/index.git', GIT_WORK_TREE=str(root))
+        try:
+            for command in (['init', '-q'], ['add', '-A', '-f', '-N', '--', context]):
+                subprocess.run(['git', *command], cwd=root, check=True, capture_output=True)
+            yield
+        finally:
+            for key, value in saved.items():
+                os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+
+
 def attested_images(args):
     """Digest-gepinnte Image-Liste, nur mit gueltigem Build-Nachweis."""
     if not args.images or not args.images.exists():
@@ -916,7 +941,8 @@ def attested_images(args):
     attestation_path = args.images.with_name('image-attestation.json')
     if not attestation_path.exists():
         raise RuntimeError('Seven-image source/digest attestation missing; no GPU allocation authorized')
-    verify_image_attestation(images, json.loads(attestation_path.read_text()))
+    with source_listing():
+        verify_image_attestation(images, json.loads(attestation_path.read_text()))
     return images
 
 
