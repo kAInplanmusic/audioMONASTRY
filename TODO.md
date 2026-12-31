@@ -61,6 +61,8 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527), 30,3 fps beim Empfänger auf einem weiteren Host (Lauf 52802551329). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 3 – App-Integration und Lifecycle
+- [ ] **[A] songMONK – Stilwissen (Betreiber 2026-12-31):** Liedtext ist vorerst zweitrangig. Zuerst Wissen zu Techno, Electro, Minimal, Prime Time Techno, Dark Techno und Dark Minimal, dazu klassische Musik sowie Ansprachen und Reden. Vor dem Bau klären: rein instrumentale Songs mit YuE2 (Handler verlangt `lyrics`) und ob Reden über songMONK oder voiceMONK laufen.
+- [ ] **[A] Branch `claude/loving-dirac-2xb3dq` auf main:** songMONK mit zwei Feldern und früher nutzbare KI-Karten; freigegeben, sobald CI und Nightly auf dem letzten Commit grün sind.
 - [ ] **[A] 3.1 Rest – Nachweis beim nächsten bezahlten Lauf** (`mode=gpu-proof`, `target=button`, mindestens 5 $ Guthaben): fertige Karten schon während des Starts nutzbar, Rechnerliste übersteht das Löschen der Server, Song über `/api/song/generate` mit Text von der brain-Karte.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
