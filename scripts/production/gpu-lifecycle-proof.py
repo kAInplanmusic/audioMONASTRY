@@ -21,6 +21,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -95,6 +96,53 @@ PY
 COMPOSE = '''OVL=""; [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml"
 COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry >/dev/null 2>&1
 '''
+
+
+SONG_FILE = Path('song-probe.wav')
+SONG = {   # Wunsch des Betreibers 2026-12-31: schneller, abenteuerlicher Bluegrass; eigener Text
+    'style': 'progressive bluegrass, country, fast flatpicked acoustic guitar, banjo rolls, fiddle, mandolin chop, upright bass, '
+             'energetic male tenor lead vocal, high lonesome harmonies, adventurous jam, live acoustic band, 155 bpm',
+    'lyrics': """[intro]
+
+[verse]
+Packed my guitar and a pocket full of rain
+Caught the morning ridge on a runaway train
+River down below me, thunder up ahead
+I'd rather chase the lightning than lie awake in bed
+
+[chorus]
+Oh, run, mountain, run, I'm already gone
+Boots on the gravel till the breaking of the dawn
+If the road don't end then I won't ask why
+Just a wild old fiddle and a wide open sky
+
+[solo]
+
+[verse]
+Bridge washed away by the old county line
+Swam that muddy water with a banjo keeping time
+Wolves on the hillside, moon hanging low
+They sang me the harmony and showed me where to go
+
+[chorus]
+Oh, run, mountain, run, I'm already gone
+Boots on the gravel till the breaking of the dawn
+If the road don't end then I won't ask why
+Just a wild old fiddle and a wide open sky
+
+[outro]
+""", 'planning': 'full', 'maxSemanticTokens': 5500}
+
+
+def find_audio(value):
+    """Erstes `audioBase64` irgendwo in der Antwort."""
+    if isinstance(value, dict):
+        if isinstance(value.get('audioBase64'), str):
+            return value['audioBase64']
+        value = list(value.values())
+    if isinstance(value, list):
+        return next((hit for hit in map(find_audio, value) if hit), None)
+    return None
 
 
 class Failed(Exception):
@@ -320,7 +368,7 @@ class Proof:
 
 class ButtonProof(Proof):
     """Startknopf an der unveraenderten Installation: kein Eingriff in App oder Waechter ausser den beiden Knopfdruecken."""
-    STEPS = 6
+    STEPS = 7
 
     def power(self):
         code, _, body = self.fetch('/api/ai/fleet/power', self.token)
@@ -343,6 +391,20 @@ class ButtonProof(Proof):
             return view if view.get('phase') == phase else None
         return self.wait('knopf ' + phase, minutes, probe)
 
+    def song(self):
+        """Ein ganzer Song auf der Song-Karte; laeuft neben der Beobachtung, damit er keine Mietzeit extra kostet."""
+        begin = self.clock()
+        self.report['song'] = {'ok': False}
+        try:
+            code, _, body = self.fetch('/api/ai/orchestrate', self.token, {'userId': 'gpu-proof', 'task': 'song', 'model': 'yue2-3b', 'input': SONG}, timeout=1260)
+            self.report['song']['http'] = code
+            audio = base64.b64decode(find_audio(json.loads(body)) or '') if code == 200 else b''
+            SONG_FILE.write_bytes(audio)
+            self.report['song'] = {'ok': len(audio) > 1_000_000, 'http': code, 'megabyte': round(len(audio) / 1e6, 1), 'sekunden': round(self.clock() - begin)}
+        except Exception as exc:  # noqa: BLE001 - der Song darf den Nachweis nie abbrechen
+            self.report['song']['grund'] = type(exc).__name__
+        self.log(song=self.report['song'])
+
     def mode(self):
         code, _, body = self.fetch('/api/ai/mode', self.token)
         return json.loads(body).get('mode') if code == 200 else None
@@ -361,10 +423,13 @@ class ButtonProof(Proof):
         self.report['kiAn'] = {'ok': self.mode() == 'on-no-visuals'}
         self.wait('auftraege', 5, lambda *_: self.speak()[0] and self.beats()[0])
         self.report['auftraege'] = {'ok': True}
+        singer = threading.Thread(target=self.song, daemon=True)
+        singer.start()
         self.wait('ruhe', 7, lambda *_: self.clock() - running > 330)      # laenger als Ausfallerkennung plus Wartezeit des Waechters
         now = self.snapshot()['instances']
         swapped = sorted(role for role, ident in rented.items() if (now.get(role) or {}).get('id') != ident)
         self.report['ruhe'] = {'ok': not swapped, 'ungeplantGetauscht': swapped}
+        self.wait('song', 22, lambda *_: not singer.is_alive())
         self.press('stop')
         self.reach('off', 8)
         left = self.edge(COUNT, 'Vast-Bestand nicht lesbar').strip().splitlines()[-1]

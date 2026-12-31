@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -110,6 +112,10 @@ class ProofTests(unittest.TestCase):
         class Button(World):
             pressed = None
 
+            def sleep(self, seconds):
+                super().sleep(seconds)
+                time.sleep(0.005)          # der Song laeuft in einem echten Thread neben der nachgestellten Uhr
+
             def run(self, ip, script, stdin=None, timeout=300):
                 return (0, '0\n') if script == p.COUNT else super().run(ip, script, stdin, timeout)
 
@@ -120,13 +126,20 @@ class ProofTests(unittest.TestCase):
                     up = self.pressed == 'start'
                     phase = ('failed' if self.rent_fails else 'running' if self.now - self.rented > 400 else 'starting') if up else 'off'
                     return 200, '', json.dumps({'phase': phase, 'ready': 8, 'total': 8, 'message': 'kein Angebot'}).encode()
+                if (payload or {}).get('task') == 'song':
+                    return 200, '', json.dumps({'output': [{'audioBase64': 'QUFB' * 500_000}]}).encode()
                 if path == '/api/ai/mode':
                     return 200, '', json.dumps({'mode': 'on-no-visuals' if self.pressed == 'start' else 'pseudo-gpu'}).encode()
                 return super().fetch(path, token, payload, timeout)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.addCleanup(setattr, p, 'SONG_FILE', p.SONG_FILE)
+        p.SONG_FILE = Path(folder.name) / 'song.wav'
         for world, expected in ((Button(), 0), (Button(rent_fails=True), 1)):
             proof = p.ButtonProof({'app': 'a', 'edge': 'e'}, 'studio-geheim', run=world.run, fetch=world.fetch, sleep=world.sleep, clock=world.clock)
             with contextlib.redirect_stdout(io.StringIO()):
                 self.assertEqual((proof.main(), world.ran[-1]), (expected, p.CLEANUP), proof.report)
+        self.assertEqual(p.SONG_FILE.stat().st_size, 1_500_000)
         self.assertIn('kein Angebot', proof.report['abbruch']['grund'])
 
     def test_remote_scripts_are_valid_shell_and_python(self):

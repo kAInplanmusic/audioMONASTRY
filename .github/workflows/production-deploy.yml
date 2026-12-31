@@ -373,6 +373,14 @@ jobs:
         if: inputs.mode == 'gpu-proof'
         timeout-minutes: 90
         run: python3 -u scripts/production/gpu-lifecycle-proof.py
+      - name: Probesong ablegen
+        if: always() && inputs.mode == 'gpu-proof' && inputs.target == 'button'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: song-probe
+          path: song-probe.wav
+          if-no-files-found: ignore
+          retention-days: 1
       - name: GPUs des Nachweises loeschen
         if: always() && inputs.mode == 'gpu-proof'
         timeout-minutes: 12
