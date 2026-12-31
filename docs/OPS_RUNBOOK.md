@@ -95,7 +95,7 @@ löscht sie wieder. Ablauf: `scripts/fleet_power.py`, Ausgabe der Miete: `/var/l
 es weiter mit `gpu-pods.py up` und `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen (`systemctl stop`), danach starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
 
 Nachweis im Betrieb: `mode=gpu-proof` nach `mode=fleet-up` mietet alle acht Rollen (kostet Geld, höchstens eine Stunde), prüft Pause, Wecken,
-Ausfall und Ersatz ohne App-Neustart und löscht die GPUs danach; anschließend `mode=fleet-down`.
+Ausfall und Ersatz ohne App-Neustart und löscht die GPUs danach; anschließend `mode=fleet-down`. Mit `target=button` prüft er stattdessen den Startknopf an der unveränderten Installation.
 
 Zugänge vorab prüfen, ohne Server und Kosten: `production-deploy.yml` mit `mode=secrets-check`.
 

@@ -106,8 +106,31 @@ class ProofTests(unittest.TestCase):
             code, report, _ = prove(world)
             self.assertEqual((code, report[key]['ok'], world.ran[-1]), (1, False, p.CLEANUP))
 
+    def test_button_run_starts_uses_and_switches_off(self):
+        class Button(World):
+            pressed = None
+
+            def run(self, ip, script, stdin=None, timeout=300):
+                return (0, '0\n') if script == p.COUNT else super().run(ip, script, stdin, timeout)
+
+            def fetch(self, path, token, payload=None, timeout=60):
+                if path == '/api/ai/fleet/power':
+                    if payload:
+                        self.pressed, self.rented = payload['action'], self.now
+                    up = self.pressed == 'start'
+                    phase = ('failed' if self.rent_fails else 'running' if self.now - self.rented > 400 else 'starting') if up else 'off'
+                    return 200, '', json.dumps({'phase': phase, 'ready': 8, 'total': 8, 'message': 'kein Angebot'}).encode()
+                if path == '/api/ai/mode':
+                    return 200, '', json.dumps({'mode': 'on-no-visuals' if self.pressed == 'start' else 'pseudo-gpu'}).encode()
+                return super().fetch(path, token, payload, timeout)
+        for world, expected in ((Button(), 0), (Button(rent_fails=True), 1)):
+            proof = p.ButtonProof({'app': 'a', 'edge': 'e'}, 'studio-geheim', run=world.run, fetch=world.fetch, sleep=world.sleep, clock=world.clock)
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual((proof.main(), world.ran[-1]), (expected, p.CLEANUP), proof.report)
+        self.assertIn('kein Angebot', proof.report['abbruch']['grund'])
+
     def test_remote_scripts_are_valid_shell_and_python(self):
-        for script in (p.RENT_START, p.SNAPSHOT, p.DESTROY, p.CLEANUP, p.COMPOSE):
+        for script in (p.RENT_START, p.SNAPSHOT, p.DESTROY, p.CLEANUP, p.COUNT, p.COMPOSE):
             run = subprocess.run(['bash', '-n'], input='main() {\n' + script + '\n}\n', capture_output=True, text=True)
             self.assertEqual((run.returncode, run.stderr), (0, ''))
             for body in re.findall(r"<<'PY'\n(.*?)\nPY\n", script, re.S):

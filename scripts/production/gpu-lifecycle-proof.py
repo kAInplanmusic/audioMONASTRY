@@ -8,6 +8,7 @@
   neustart  der App-Container lief ueber alle Schritte durch
 
 Der Vast-Schluessel bleibt auf edge-1. Ausgegeben werden nur Status und Zeiten, nie Schluessel, Adressen oder Inhalte.
+Mit TARGET_ROLE=button (Workflow: target=button) wird stattdessen nur der Startknopf der App geprueft: starten, benutzen, ausschalten.
 `--cleanup` loescht nur noch alle GPUs dieser Flotte.
 """
 import base64
@@ -86,6 +87,9 @@ CLEANUP = f'systemctl stop {RENT} {SERVICE} 2>/dev/null\n' + AS_WORKER + " <<'PY
         pass
     time.sleep(15)
 raise SystemExit(1)
+PY
+'''
+COUNT = AS_WORKER + " <<'PY'\n" + LOAD_VAST + '''print(sum(str(x.get('label', '')).startswith(vp.PREFIX) for x in vp.instances()))
 PY
 '''
 COMPOSE = '''OVL=""; [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml"
@@ -287,18 +291,23 @@ class Proof:
         self.report['geloescht'] = {'ok': code == 0}
         self.log(gpusGeloescht=code == 0)
 
+    STEPS = 7
+
+    def steps(self):
+        self.prepare()
+        self.rent()
+        self.switch_on()
+        self.break_role()
+        self.pause_and_wake()
+        self.replaced()
+        now = self.snapshot()['instances']
+        swapped = sorted(role for role, ident in self.rented.items() if role not in (FAILED, PAUSED) and (now.get(role) or {}).get('id') != ident)
+        self.report['ruhe'] = {'ok': not swapped, 'ungeplantGetauscht': swapped}
+        self.report['neustart'] = {'ok': self.container() == self.before}
+
     def main(self):
         try:
-            self.prepare()
-            self.rent()
-            self.switch_on()
-            self.break_role()
-            self.pause_and_wake()
-            self.replaced()
-            now = self.snapshot()['instances']
-            swapped = sorted(role for role, ident in self.rented.items() if role not in (FAILED, PAUSED) and (now.get(role) or {}).get('id') != ident)
-            self.report['ruhe'] = {'ok': not swapped, 'ungeplantGetauscht': swapped}
-            self.report['neustart'] = {'ok': self.container() == self.before}
+            self.steps()
         except Exception as exc:  # noqa: BLE001 - nur eigene Texte ausgeben, sonst den Fehlertyp
             self.report['abbruch'] = {'ok': False, 'grund': str(exc) if isinstance(exc, Failed) else type(exc).__name__}
             _, out = self.run(self.ips['edge'], f"journalctl -u {SERVICE} -u {RENT} -n 60 --no-pager -o cat | grep -vE 'https?://|KEY|TOKEN|PASSWORD'")
@@ -306,7 +315,60 @@ class Proof:
         finally:
             self.cleanup()
         print(json.dumps(self.report, ensure_ascii=False, indent=1), flush=True)
-        return 0 if len(self.report) == 7 and all(item['ok'] for item in self.report.values()) else 1
+        return 0 if len(self.report) == self.STEPS and all(item['ok'] for item in self.report.values()) else 1
+
+
+class ButtonProof(Proof):
+    """Startknopf an der unveraenderten Installation: kein Eingriff in App oder Waechter ausser den beiden Knopfdruecken."""
+    STEPS = 6
+
+    def power(self):
+        code, _, body = self.fetch('/api/ai/fleet/power', self.token)
+        return json.loads(body) if code == 200 else {}
+
+    def press(self, action):
+        code, _, body = self.fetch('/api/ai/fleet/power', self.token, {'action': action})
+        self.need(code == 200, 'Knopf %s abgelehnt: %s' % (action, json.loads(body).get('error') if body[:1] == b'{' else code))
+
+    def reach(self, phase, minutes):
+        last = []
+
+        def probe(*_):
+            view = self.power()
+            now = [view.get(k) for k in ('phase', 'ready', 'total', 'message')]
+            if now != last:
+                last[:] = now
+                self.log(knopf=now)
+            self.need(phase == 'off' or view.get('phase') != 'failed', 'Start gescheitert: ' + str(view.get('message')))
+            return view if view.get('phase') == phase else None
+        return self.wait('knopf ' + phase, minutes, probe)
+
+    def mode(self):
+        code, _, body = self.fetch('/api/ai/mode', self.token)
+        return json.loads(body).get('mode') if code == 200 else None
+
+    def steps(self):
+        unit = self.edge(f'grep -c -- "worker.py --apply" /etc/systemd/system/{SERVICE}.service || true', 'Waechter fehlt')
+        self.need(unit.strip() == '1', 'Der Waechter laeuft nur im Trockenlauf (Repo-Variable LIFECYCLE_APPLY=1, dann fleet-up)')
+        self.reach('off', 6)
+        before = self.container()
+        self.started = self.clock()
+        self.press('start')
+        view = self.reach('running', 50)
+        self.report['start'] = {'ok': view['ready'] == view['total'], 'minuten': round((self.clock() - self.started) / 60, 1), 'karten': view['total']}
+        running = self.clock()
+        rented = {role: item['id'] for role, item in self.snapshot()['instances'].items()}
+        self.report['kiAn'] = {'ok': self.mode() == 'on-no-visuals'}
+        self.wait('auftraege', 5, lambda *_: self.speak()[0] and self.beats()[0])
+        self.report['auftraege'] = {'ok': True}
+        self.wait('ruhe', 7, lambda *_: self.clock() - running > 330)      # laenger als Ausfallerkennung plus Wartezeit des Waechters
+        now = self.snapshot()['instances']
+        swapped = sorted(role for role, ident in rented.items() if (now.get(role) or {}).get('id') != ident)
+        self.report['ruhe'] = {'ok': not swapped, 'ungeplantGetauscht': swapped}
+        self.press('stop')
+        self.reach('off', 8)
+        left = self.edge(COUNT, 'Vast-Bestand nicht lesbar').strip().splitlines()[-1]
+        self.report['aus'] = {'ok': left == '0' and self.mode() == 'pseudo-gpu' and self.container() == before, 'kartenUebrig': left}
 
 
 def servers():
@@ -321,7 +383,7 @@ if __name__ == '__main__':
     ips = servers()
     if not all(ips.values()):
         raise SystemExit('app-1 und edge-1 muessen laufen')
-    proof = Proof(ips, os.environ['STUDIO_ACCESS_TOKEN'].strip())
+    proof = (ButtonProof if os.environ.get('TARGET_ROLE') == 'button' else Proof)(ips, os.environ['STUDIO_ACCESS_TOKEN'].strip())
     if '--cleanup' in sys.argv:
         proof.cleanup()
         sys.exit(0 if proof.report['geloescht']['ok'] else 1)

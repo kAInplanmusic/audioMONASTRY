@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
       target:
-        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu); state-restore auch app:state_<Zeit>.tar.gz fuer einen bestimmten Stand; ip-release: die freizugebende IPv4-Adresse"
+        description: "app-env/app-legal/state-restore: Zielknoten (app oder sfu); state-restore auch app:state_<Zeit>.tar.gz fuer einen bestimmten Stand; ip-release: die freizugebende IPv4-Adresse; gpu-proof: button prueft nur den Startknopf"
         required: false
         default: app
       legal_json:
