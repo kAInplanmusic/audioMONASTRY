@@ -102,3 +102,37 @@ Summe Mietzeit 6.1 min, gebucht 6.73 EUR/h (ohne Zweit-Hosts), danach 0 Instanze
 | vis | 1.31 | RTX 4090 |  | Zweit-Host |
 
 Direkt am Pod 7/7, ueber die App 6/7. studio vollständig grün auf A100. vis: NVENC aktiv, 1080p30 mit 30,6 fps, 1440p30 nur 16,8 fps (48 ms je Bild; Host mit EPYC 7763, 3,5 GHz). In Miete 4 schaffte ein Ryzen 5 7600X (5,4 GHz) 1440p30 mit 22 ms je Bild.
+
+## 2026-12-31: Abnahme 1 von 2, Lauf 52959561856, alle 8 Rollen
+
+Summe Mietzeit 23.2 min, gebucht 6.10 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| audio-brain | 6.47 | RTX 3090 | 3930.5 | Erst-Host |
+| studio | 4.55 | A100 PCIE | 5126.0 | Zweit-Host |
+| brain | 7.47 | RTX PRO 5000 | 7731.6 | Zweit-Host |
+| ears | 4.57 | A40 | 9114.5 | Zweit-Host |
+| voice | 8.42 | RTX 6000Ada | 2129.0 | Zweit-Host |
+| music | 22.3 | A100 PCIE | 1709.9 | Zweit-Host |
+| song | 1.84 | RTX 5000Ada | 1831.8 | Erst-Host |
+| vis | 3.52 | RTX 4090 | 2316.4 | Erst-Host |
+
+Direkt am Pod 22/22, ueber die App 27/27. vis mit NVENC, beim Empfaenger 1080p30 28,5 fps und 1440p30 28,6 fps. music: Das Laden der Gewichte dauerte auf diesem Rechner allein 681 s; im zweiten Lauf war die Rolle nach 5,8 min bereit.
+
+## 2026-12-31: Abnahme 2 von 2, Lauf 52964165132, alle 8 Rollen
+
+Summe Mietzeit 9.83 min, gebucht 6.37 EUR/h (ohne Zweit-Hosts), danach 0 Instanzen bestaetigt.
+
+| Rolle | bereit nach (min) | GPU | gemeldet Mbit/s | Gewinner |
+| --- | --- | --- | --- | --- |
+| audio-brain | 6.8 | RTX 3090 | 1251.4 | Erst-Host |
+| studio | 2.75 | A100 PCIE | 8678.4 | Zweit-Host |
+| brain | 9.17 | RTX PRO 5000 | 1786.9 | Zweit-Host |
+| ears | 4.55 | A40 | 8353.4 | Zweit-Host |
+| voice | 6.15 | L40S | 2838.7 | Zweit-Host |
+| music | 5.77 | A40 | 9114.5 | Erst-Host |
+| song | 1.88 | RTX 5000Ada | 1831.8 | Erst-Host |
+| vis | 3.54 | RTX 4090 | 12073.3 | Erst-Host |
+
+Direkt am Pod 22/22, ueber die App 27/27. vis mit NVENC, beim Empfaenger 1080p30 und 1440p30 je 30,4 fps.
