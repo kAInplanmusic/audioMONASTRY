@@ -152,3 +152,18 @@ Der App-Container lief ab der Miete ohne Neustart durch.
 | vis ungeplant ausgetauscht | Fehler der App: Gesundheitsprüfung verlangte ein geladenes Modell, vis hat keines; behoben, noch nicht live wiederholt |
 
 Vorher behoben: Auf edge-1 scheiterte jede Ersatzmiete am Image-Nachweis (Kopie ohne `.git`), und der Dienst durfte die Deploy-Sperre in `/tmp` nicht schreiben.
+
+## 2026-12-31: Startknopf der App, Lauf 52987694492, alle 8 Rollen
+
+`mode=gpu-proof`, `target=button`, an der unveränderten Installation von main. Kosten rund 4,00 $.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Knopf „Starten“ bis alle 8 Karten gemietet | rund 2 min |
+| Sechs Rollen bereit | 12,4 min |
+| brain bereit | 22,8 min, erster Host nach 600 s aufgegeben |
+| music bereit | 31,7 min, zwei Hosts nach je 600 s aufgegeben |
+| KI an | 33,3 min, danach tts und Musikanalyse beantwortet |
+| Ganzer Song (yue2-3b, 5500 Tokens) | 156 s Musik in 122 s |
+| Ungeplante Tausche in 5,8 min | keine, auch vis nicht |
+| Knopf „Ausschalten“ bis 0 Karten | rund 40 s |
