@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const m = vi.hoisted(() => ({ demucs: vi.fn(), bands: vi.fn(), loadTrackSample: vi.fn(),
   handoff: vi.fn(async (_a: string, _p: Record<string, unknown>, _id?: string) => ({ ok: true })), seconds: null as number | null }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'test-user', requestHandoff: m.handoff } }));
 vi.mock('../src/utils/audioAnalyzer', async (orig) => ({ ...(await orig<Record<string, unknown>>()), audibleSeconds: async () => m.seconds }));

@@ -1,4 +1,4 @@
-import { test, expect, type BrowserContextOptions } from '@playwright/test';
+import { test, expect, type BrowserContextOptions, type Locator } from '@playwright/test';
 import { entryButton } from './helpers/studioNav';
 import { newStudioContext, resetSession } from './helpers/studioAuth';
 
@@ -113,5 +113,59 @@ test.describe('Großansicht', () => {
     await expect.poll(() => page.evaluate(() => Math.abs(window.innerWidth - 1440) <= 2)).toBe(true);
     // Derselbe Stand steht im Studio.
     await expect(rack.locator('button[aria-label="Step 5"]')).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('Handy quer: recordMONK nimmt groß auf, der Take steht danach im Studio', async ({ page }) => {
+    await page.goto('/');
+    await entryButton(page).click();
+    await expect(page.locator('#rack-mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+    const rack = page.locator('#rack-record');
+    await rack.getByRole('button', { name: 'recordMONK An', exact: true }).click();
+    await expect(rack).toHaveAttribute('data-plugin-owner', 'me');
+    await rack.getByRole('button', { name: 'recordMONK groß öffnen' }).tap();
+    const big = page.getByRole('dialog', { name: 'recordMONK groß' });
+    await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(852);
+    const start = big.getByRole('button', { name: 'Aufnahme starten' });
+    await start.tap();
+    await big.getByRole('button', { name: 'Aufnahme stoppen' }).tap();
+    await expect(start).toBeVisible();
+    await expect(big.getByRole('button', { name: 'Take 1 anhören' })).toBeEnabled({ timeout: 15_000 });
+    const sizes = await big.locator('button, select').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { n: e.getAttribute('aria-label') ?? e.textContent, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; }));
+    expect(sizes.filter((s) => s.w < 44 || s.h < 44), 'alles fingergroß').toEqual([]);
+    expect(sizes.filter((s) => s.right > 852 || s.bottom > 393), 'alles im Bild').toEqual([]);
+    await big.getByRole('button', { name: '‹ Studio' }).tap();
+    await expect(rack.locator('button[aria-label^="Take anhören: "]')).toHaveCount(1);
+  });
+
+  test('Handy quer: die übrigen Großansichten passen ins Bild und ändern den Stand des Studios', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.goto('/');
+    await entryButton(page).click();
+    await expect(page.locator('#rack-mixer')).toHaveAttribute('data-plugin-owner', 'me', { timeout: 20_000 });
+    // Taste in der Großansicht und was danach im Studio stehen muss.
+    const cases: [string, string, (rack: Locator) => Promise<void>][] = [
+      ['drop', 'Loop', (rack) => expect(rack.getByRole('button', { name: 'Schleife' })).toHaveClass(/am-on/)],
+      ['effect', 'Wash', (rack) => expect(rack.getByRole('button', { name: 'Effekt-Charakter Wash' })).toHaveAttribute('aria-pressed', 'true')],
+      ['syntisampler', 'Step 5', (rack) => expect(rack.getByRole('button', { name: 'Step 5', exact: true })).toHaveAttribute('aria-pressed', 'true')],
+      ['instru', 'Pads', (rack) => expect(rack.getByRole('tab', { name: 'PADS' })).toHaveAttribute('aria-selected', 'true')],
+      ['stem', 'Warp', (rack) => expect(rack.getByRole('button', { name: /^WARP/ })).toHaveAttribute('aria-pressed', 'false')],
+      ['spatial', 'Im Raum', (rack) => expect(rack.getByRole('button', { name: 'Drops im Raum aktiv' })).toHaveText('ON')],
+    ];
+    for (const [id, key, check] of cases) {
+      const rack = page.locator(`#rack-${id}`), name = `${id}MONK`;
+      await rack.getByRole('button', { name: `${name} An`, exact: true }).click();
+      await expect(rack).toHaveAttribute('data-plugin-owner', 'me');
+      await rack.getByRole('button', { name: `${name} groß öffnen` }).tap();
+      const big = page.getByRole('dialog', { name: `${name} groß` });
+      await expect(big.getByRole('button', { name: key, exact: true })).toBeVisible();
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(852);
+      const wrong = await big.locator('button, select').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return { n: e.getAttribute('aria-label') ?? e.textContent, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; })
+        .filter((s) => s.w < 44 || s.h < 44 || s.right > 852 || s.bottom > 393));
+      expect(wrong, `${name}: fingergroß und im Bild`).toEqual([]);
+      await big.getByRole('button', { name: key, exact: true }).tap();
+      await big.getByRole('button', { name: '‹ Studio' }).tap();
+      await expect(big).toHaveCount(0);
+      await check(rack);
+    }
   });
 });

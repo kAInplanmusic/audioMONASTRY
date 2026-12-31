@@ -26,6 +26,8 @@ import { audioEngine } from '../utils/audioEngine';
 import { readMainLevel } from '../core/audio/mainLevel';
 import { LiveMeter } from './am/live';
 import { AmCard } from './am/amUi';
+import { StemBigView } from './StemBigView';
+import { useBigView } from '../hooks/useBigView';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
 import type { TrackType } from '../types';
 import { splitStemsLocally, LocalStemUrls } from '../utils/stemSplitter';
@@ -338,10 +340,20 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
 
   const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const lanes = result?.kind === '4stem' ? DEMUCS_LANES : STEM_LANES;
+  const bigOpen = useBigView().current === 'stem';
+  const canSplit = isExtracting || (!!file && !aiAvail.disabled);
+  const runOrCancel = isExtracting ? cancelExtraction : startExtraction;
   const lit = result ? SEGMENTS : isExtracting ? Math.round((progress / 100) * SEGMENTS) : 0;
 
   return (
     <div className="am-rackrow am-stm" style={locked ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
+
+      {bigOpen && (
+        <StemBigView status={error ?? (isExtracting ? `Trennt … ${progress} %` : result ? resultBadge(result) : file ? file.name : 'Datei wählen')}
+          stems={lanes.map((l) => { const ch = result?.channels[l.key]; return { ...l, ready: !!ch, play: () => { if (ch) audioEngine.previewSample(ch); } }; })}
+          busy={isExtracting} hasFile={!!file} onPick={() => fileInputRef.current?.click()} canSplit={canSplit} onSplit={() => { void runOrCancel(); }}
+          canPlayAll={!!result && !isExtracting} onPlayAll={playAll} warp={warpOn} onWarp={() => setWarpOn((w) => !w)} disabled={locked} />
+      )}
 
       <AmCard title="Quelle" style={{ width: 250 }}>
         <input type="file" ref={fileInputRef} onChange={handleUpload} className="hidden" />
@@ -414,9 +426,9 @@ export const StemExtractorTerminal = React.memo(function StemExtractorTerminal()
       <AmCard title="Trennen" style={{ width: 210 }}>
         <button type="button"
           className={`am-btn ${isExtracting ? '' : 'am-pri'}`}
-          disabled={(!file && !isExtracting) || (!isExtracting && aiAvail.disabled)}
+          disabled={!canSplit}
           title={aiAvail.reason ?? undefined}
-          onClick={isExtracting ? cancelExtraction : startExtraction}
+          onClick={runOrCancel}
         >
           {isExtracting ? `Extracting ${progress}%... (Click to Cancel)` : 'Run Extraction'}
         </button>

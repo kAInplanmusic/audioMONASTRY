@@ -21,6 +21,7 @@ const { lock, ctx, settings } = vi.hoisted(() => {
   };
 });
 
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/context/SampleContext', () => ({
   useSamples: () => ({ addSample: vi.fn(), getSampleById: (id: string) => (id === 's1' ? { url: '/api/audio/s1.wav' } : undefined) }),
 }));

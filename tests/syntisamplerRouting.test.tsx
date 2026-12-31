@@ -21,9 +21,10 @@ vi.mock('../src/context/SampleContext', () => ({ useSamples: () => m.samples }))
 vi.mock('../src/utils/WebRTCManager', () => ({
   webRTCManager: {
     userId: 'me', delegationProof: () => null, sendPluginSettings: () => {},
-    subscribeDelegations: () => () => {}, getDelegations: () => m.grants,
+    onConnectionState: () => () => {}, subscribeDelegations: () => () => {}, getDelegations: () => m.grants,
   },
 }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [{ url: 'blob:titel', name: 'Titel' }] }));
 vi.mock('../src/utils/audioAnalyzer', () => ({ analyzeMusic: async () => null }));
 vi.mock('../src/utils/audioEngine', async () => ({ audioEngine: (await import('./syntiEngineFake')).engine }));
@@ -32,6 +33,7 @@ import type { ControlEvent } from '../src/core/interfaces';
 import { controlHub } from '../src/core/hardware/ControlHub';
 import { patchToDx7Sysex } from '../src/core/instrument/dx7Sysex';
 import { DX7_PRESETS } from '../src/core/instrument/dx7Presets';
+import { closeBigView, openBigView, setOwnBigViews } from '../src/hooks/useBigView';
 import { SyntiSamplerTerminal } from '../src/components/SyntiSamplerTerminal';
 import { useSyntiSession } from '../src/hooks/useSyntiSession';
 import { readPluginSettings, setPluginSettingsHolderCheck, writePluginSettings } from '../src/utils/pluginSettings';
@@ -92,6 +94,31 @@ describe('syntisamplerMONK spielt auf seinem eigenen Bus', () => {
     expect(level(x, 6100, 11000)).toBeGreaterThan(0.01);
     // Kein eigenes <audio>: das liefe an Main, Kanalzug und Monitorwahl vorbei.
     expect(audio).not.toHaveBeenCalled();
+  });
+
+  it('Großansicht: Bereich wechseln, Pads spielen und Schritte setzen schreibt denselben Stand', async () => {
+    await open('SYNTH');
+    act(() => { setOwnBigViews(['syntisampler']); openBigView('syntisampler'); });
+    const big = () => within(screen.getByRole('dialog', { name: 'syntisamplerMONK groß' }));
+    const key = big().getByRole('button', { name: 'Note E3' });
+    fireEvent.pointerDown(key, { pointerId: 1 });
+    fireEvent.pointerUp(key, { pointerId: 1 });
+    await settle();
+    expect(ofKind('note').map((n) => n.note)).toContain(52);
+    // Die zuletzt gespielte Note liegt danach auf dem Schritt.
+    fireEvent.click(big().getByRole('button', { name: 'Step 5' }));
+    expect(readSyntiSection('synth').notes[4]).toBe(52);
+    fireEvent.click(big().getByRole('button', { name: 'Sample' }));
+    expect((big().getByRole('button', { name: 'Step 5' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.pointerDown(big().getByRole('button', { name: 'Pad 3' }));
+    fireEvent.click(big().getByRole('button', { name: 'Step 2' }));
+    expect(readSyntiSection('sampler').seqs['A:2'][1]).toBe(true);
+    fireEvent.click(big().getByRole('button', { name: 'MPC' }));
+    fireEvent.click(big().getByRole('button', { name: 'B' }));
+    fireEvent.click(big().getByRole('button', { name: 'Step 9' }));
+    expect(readSyntiSection('mpc').patterns['B:0'][8]).toBe(true);
+    act(() => { closeBigView(); });
+    expect(screen.getByRole('tab', { name: 'MPC' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('Sampler: Klang laden, hören, REVERSE und Muster – der Klang ist vor dem ersten Schlag da', async () => {

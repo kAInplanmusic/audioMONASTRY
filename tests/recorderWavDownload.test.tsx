@@ -16,6 +16,7 @@ const { library, addSample, saveBlob } = vi.hoisted(() => {
   };
 });
 
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/context/SampleContext', () => ({
   useSamples: () => ({ addSample, getSampleById: (id: string) => library.get(id) }),
 }));

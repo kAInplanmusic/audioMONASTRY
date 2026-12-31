@@ -20,6 +20,10 @@ import { previewDrop } from '../utils/dropPlayer';
 import { audioEngine } from '../utils/audioEngine';
 import { useDjHandoff } from '../utils/djHandoffClient';
 import { DropProposals } from './DropProposals';
+import { DropBigView } from './DropBigView';
+import { useBigView } from '../hooks/useBigView';
+import { usePluginState } from '../hooks/usePluginState';
+import { webRTCManager } from '../utils/WebRTCManager';
 import { AiChatPanel } from './drop/AiChatPanel';
 import { DropPresetBrowser } from './drop/DropPresetBrowser';
 import { QuantizationControl } from './drop/QuantizationControl';
@@ -147,6 +151,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     setSelectedPadIdx(pads.indexOf(pad));
   };
 
+  const isLit = (pad: Pad) => selectedProfile?.id === pad.profile.id && (selectedPresetId ?? null) === (pad.presetId ?? null);
   const padKey = `${selectedPadCat}_${selectedPadIdx}`;
   const hearPad = async () => {
     if (!selectedProfile) return;
@@ -159,6 +164,14 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     setPadError('');
     try { await job(); } catch (err) { setPadError((err as Error).message); } finally { setSending(false); }
   };
+
+  const canSendPad = !!selectedProfile && !sending;
+  const sendPad = () => { if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Pad${loop ? ' · Schleife' : ''}`, padPlan(selectedProfile, padKey))); };
+  const canSendFade = !!fadeFrom && !!fadeTo && fadeFrom !== fadeTo && !sending;
+  const sendFade = () => { if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, fade.bars)); };
+  const { lockStatus } = usePluginState('drop', 'PRO');
+  const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const bigOpen = useBigView().current === 'drop';
 
   const sendAi = async (text: string) => {
     if (!text.trim() || aiBusy) return;
@@ -186,6 +199,15 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
 
   return (
     <div className="am-rackrow am-a-drop">
+      {bigOpen && (
+        <DropBigView mode={mode} onMode={setMode} status={padError || dropStatus || (mode === 'generator' ? selectedProfile?.name ?? 'Pad wählen' : canSendFade ? '' : 'Zwei Titel wählen')}
+          cats={CATS} cat={cat} onCat={(c) => setCat(c as PadCat)} pads={pads.map((x, i) => ({ key: x.key, label: x.label, color: padColor(i), on: isLit(x), hit: () => hit(x) }))}
+          quant={quantization} onQuant={setQuantization} loop={loop} onLoop={() => setLoop(!loop)}
+          length={padParameters[padKey]?.length ?? 1} onLength={(v) => setPadParameter(selectedPadCat, selectedPadIdx, 'length', v)}
+          titles={deskTitles} fade={fade} fadeBars={FADE_BARS} onFade={(change) => setFade((f) => ({ ...f, ...change }))}
+          onHear={() => void hearPad()} onHush={() => audioEngine.stopPreview()} canHear={!!selectedProfile}
+          canSend={mode === 'generator' ? canSendPad : canSendFade} sending={sending} onSend={mode === 'generator' ? sendPad : sendFade} disabled={lockedByOther} />
+      )}
       <DropProposals />
       <AmCard title="Kategorie" style={{ width: 150 }}>
         <div className="am-list" role="listbox" aria-label="Drop-Kategorie">
@@ -214,7 +236,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
             {Array.from({ length: PAD_COUNT }, (_, i) => {
               const pad = pads[i];
               if (!pad) return <button key={`empty-${i}`} type="button" className="am-pad am-a-empty" disabled aria-label={`Pad ${i + 1} leer`} />;
-              const on = selectedProfile?.id === pad.profile.id && (selectedPresetId ?? null) === (pad.presetId ?? null);
+              const on = isLit(pad);
               return (
                 <button
                   key={pad.key}
@@ -298,8 +320,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
               <button type="button" className="am-btn" disabled={!selectedProfile} title="Nur auf deinem Gerät" onClick={() => void hearPad()}>▶ Vorhören</button>
               <button type="button" className="am-btn" onClick={() => audioEngine.stopPreview()}>■</button>
             </div>
-            <button type="button" className="am-btn am-pri" disabled={!selectedProfile || sending}
-              onClick={() => selectedProfile && void send(() => submitDrop(selectedProfile.name, `Pad${loop ? ' · Schleife' : ''}`, padPlan(selectedProfile, padKey)))}>
+            <button type="button" className="am-btn am-pri" disabled={!canSendPad} onClick={sendPad}>
               {sending ? '…' : 'Pad an den DJ'}
             </button>
           </>
@@ -316,8 +337,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
                 {FADE_BARS.map((n) => <option key={n} value={n}>{n} Takte</option>)}
               </select>
             </div>
-            <button type="button" className="am-btn am-pri" disabled={!fadeFrom || !fadeTo || fadeFrom === fadeTo || sending}
-              onClick={() => fadeFrom && fadeTo && void send(() => submitCrossfade(fadeFrom, fadeTo, fade.bars))}>
+            <button type="button" className="am-btn am-pri" disabled={!canSendFade} onClick={sendFade}>
               {sending ? '…' : 'Übergang an den DJ'}
             </button>
             {deskTitles.length < 2 ? <span className="am-hint">Dafür müssen zwei Titel auf dem Pult liegen.</span> : null}

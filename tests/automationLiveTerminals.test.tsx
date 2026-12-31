@@ -4,6 +4,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ automate: vi.fn(), samples: { samples: [] } }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/context/SampleContext', () => ({ useSamples: () => m.samples }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ lockStatus: { active: false } }) }));

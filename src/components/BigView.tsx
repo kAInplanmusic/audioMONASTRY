@@ -6,8 +6,9 @@ import { BIG_VIEW_PLUGINS, closeBigView, openBigView, useBigView, type BigViewId
 import { ConnectionBanner } from './ConnectionBanner';
 import { amColor } from './am/amUi';
 
-const TAB: Record<BigViewId, string> = { mixer: 'DJ', drumsampler: 'drumsampler' };
-const OPEN: Record<BigViewId, string> = { mixer: 'DJ-Ansicht öffnen', drumsampler: 'drumsamplerMONK groß öffnen' };
+/** Reiter und Handy-Knopf: der Name ohne MONK, der Mixer heißt hier DJ. */
+const tabName = (id: BigViewId): string => (id === 'mixer' ? 'DJ' : id);
+const openName = (id: BigViewId): string => (id === 'mixer' ? 'DJ-Ansicht öffnen' : `${id}MONK groß öffnen`);
 const isBig = (id: string): id is BigViewId => (BIG_VIEW_PLUGINS as readonly string[]).includes(id);
 
 /** Seite dahinter festhalten und den Fokus in die Ansicht holen. */
@@ -30,7 +31,7 @@ export function BigViewTabs() {
     <nav className="bv-tabs" aria-label="Großansicht">
       <button type="button" onClick={closeBigView}>‹ Studio</button>
       {tabs.length > 1 && tabs.map((id) => (
-        <button key={id} type="button" className="bv-tab" style={{ ['--c' as string]: amColor(id) }} aria-pressed={id === current} onClick={() => openBigView(id)}>{TAB[id]}</button>
+        <button key={id} type="button" className="bv-tab" style={{ ['--c' as string]: amColor(id) }} aria-pressed={id === current} onClick={() => openBigView(id)}>{tabName(id)}</button>
       ))}
     </nav>
   );
@@ -60,5 +61,5 @@ export function BigViewPhoneButton() {
   const { current, own } = useBigView();
   if (useDeviceLayout().device !== 'phone' || current) return null;
   const id: BigViewId = own.includes('mixer') ? 'mixer' : own[0] ?? 'mixer';
-  return createPortal(<button type="button" className="am am-djphone" onClick={() => openBigView(id)}>▶ {OPEN[id]}</button>, document.body);
+  return createPortal(<button type="button" className="am am-djphone" onClick={() => openBigView(id)}>▶ {openName(id)}</button>, document.body);
 }

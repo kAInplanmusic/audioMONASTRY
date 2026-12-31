@@ -1,19 +1,22 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useSyntiSection, useSyntiStep } from '../hooks/useSyntiSection';
-import { PATCH_PARAMS, sanitizeLayer, type SyntiLayer, type SyntiPatch } from '../core/instrument/synti/patch';
+import { LAYER_PARAMS, PATCH_PARAMS, sanitizeLayer, type SyntiLayer, type SyntiPatch } from '../core/instrument/synti/patch';
 import { PRESET_GROUPS, SYNTI_PRESETS } from '../core/instrument/synti/presets';
 import { NOTE_STEPS } from '../core/instrument/synti/settings';
 import { AmCard, AmKnob, AmToggle } from './am/amUi';
 import { noteName, ParamKnob, SyntiKeys } from './synti/SyntiControls';
 import { SyntiLayerCard } from './synti/SyntiLayerCard';
 import { SyntiModFx } from './synti/SyntiModFx';
+import { audioEngine } from '../utils/audioEngine';
+import { BvKeys, BvToggle } from './BigViewParts';
+import { SyntiBigView, type SyntiBigSection } from './SyntiBigView';
 
 /**
  * Synth des syntisamplerMONK: ein Klang aus bis zu vier Schichten, dazu ein
  * Notenmuster mit 16 Schritten. Die Oberfläche ändert nur den Session-Stand;
  * gerechnet wird im Worklet (`SyntiBank`).
  */
-export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerminal() {
+export const SynthesizerTerminal: React.FC<{ big?: SyntiBigSection }> = React.memo(function SynthesizerTerminal({ big }) {
   const [synth, change] = useSyntiSection('synth');
   const [selected, setSelected] = useState(0);
   const [octave, setOctave] = useState(3);
@@ -31,18 +34,42 @@ export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerm
     change((s) => ({ ...s, patch: { ...s.patch, layers: s.patch.layers.map((l, k) => (k === i ? { ...l, ...update } : l)) } }));
   const setNote = (i: number, note: number) => change((s) => ({ ...s, notes: s.notes.map((n, k) => (k === i ? note : n)) }));
 
+  const pickSound = (i: number) => { setSelected(0); change((s) => ({ ...s, patch: SYNTI_PRESETS[i].patch })); };
+  const pressStep = (i: number) => { setSelStep(i); setNote(i, notes[i] > 0 ? 0 : drawNote); };
+  const sounds = useMemo(() => PRESET_GROUPS.map((group) => (
+    <optgroup key={group} label={group}>
+      {SYNTI_PRESETS.map((p, i) => (p.group === group ? <option key={i} value={i}>{p.patch.name}</option> : null))}
+    </optgroup>
+  )), []);
+  const soundSelect = (label: string, disabled = false) => (
+    <select className="am-sel" aria-label={label} value={preset} disabled={disabled} onChange={(e) => pickSound(Number(e.target.value))}>
+      {preset < 0 && <option value={-1}>{patch.name} (geändert)</option>}
+      {sounds}
+    </select>
+  );
+  const layer = patch.layers[layerIndex];
+
   return (
     <div className="am-rackrow">
+      {big && (
+        <SyntiBigView {...big} status={step < 0 ? 'Steht' : `Step ${step + 1}`} sound={soundSelect('Klang', big.disabled)}
+          surface={<BvKeys base={12 * (octave + 1)} disabled={big.disabled}
+            onDown={(note, y) => { setDrawNote(note); void audioEngine.synti.noteOn(note, 0.4 + y * 0.6); }} onUp={(note) => audioEngine.synti.noteOff(note)} />}
+          row={<>
+            <button type="button" aria-label="Oktave tiefer" disabled={big.disabled || octave <= 0} onClick={() => setOctave(octave - 1)}>−</button>
+            <span className="bv-val">{noteName(12 * (octave + 1))}</span>
+            <button type="button" aria-label="Oktave höher" disabled={big.disabled || octave >= 7} onClick={() => setOctave(octave + 1)}>+</button>
+          </>}
+          side={<>
+            <AmKnob size="l" value={layer.cutoff} min={LAYER_PARAMS.cutoff.min} max={LAYER_PARAMS.cutoff.max} def={LAYER_PARAMS.cutoff.def} log={LAYER_PARAMS.cutoff.log} unit={LAYER_PARAMS.cutoff.unit}
+              label="Cutoff" title={layer.filter ? `Filter der Schicht ${layerIndex + 1}` : 'Filter dieser Schicht ist aus (im Studio einschalten)'} disabled={big.disabled || !layer.filter} onChange={(v) => setLayer(layerIndex, { cutoff: Number(v.toPrecision(4)) })} />
+            <BvToggle on={patch.mono} label="Mono" title="Einstimmig (Bass, Lead)" disabled={big.disabled} onClick={() => setPatch({ mono: !patch.mono })} />
+          </>}
+          steps={notes.map((n) => ({ on: n > 0, label: n > 0 ? noteName(n) : undefined }))} stepsLabel="Notenmuster" onStep={pressStep} stepNow={step} color="var(--c)" />
+      )}
       <AmCard title="Klang" style={{ width: 236 }}
         right={<AmToggle on={patch.mono} title="Einstimmig (Bass, Lead)" onClick={() => setPatch({ mono: !patch.mono })}>MONO</AmToggle>}>
-        <select className="am-sel" aria-label="Klang wählen" value={preset} onChange={(e) => { setSelected(0); change((s) => ({ ...s, patch: SYNTI_PRESETS[Number(e.target.value)].patch })); }}>
-          {preset < 0 && <option value={-1}>{patch.name} (geändert)</option>}
-          {PRESET_GROUPS.map((group) => (
-            <optgroup key={group} label={group}>
-              {SYNTI_PRESETS.map((p, i) => (p.group === group ? <option key={i} value={i}>{p.patch.name}</option> : null))}
-            </optgroup>
-          ))}
-        </select>
+        {soundSelect('Klang wählen')}
         <div className="am-knobs">
           {(['gain', 'width', 'glide'] as const).map((k) => <ParamKnob key={k} p={PATCH_PARAMS[k]} value={patch[k]} onChange={(key, v) => setPatch({ [key]: v })} />)}
         </div>
@@ -73,7 +100,7 @@ export const SynthesizerTerminal: React.FC = React.memo(function SynthesizerTerm
             {notes.map((n, i) => (
               <button type="button" key={i} aria-label={`Step ${i + 1}`} aria-pressed={n > 0}
                 className={`am-stp ${n > 0 ? 'am-v2' : ''} ${i % 4 === 0 ? 'am-q' : ''} ${step === i ? 'am-ph' : ''} ${selStep === i ? 'am-c-pick' : ''}`}
-                onClick={() => { setSelStep(i); setNote(i, n > 0 ? 0 : drawNote); }}>
+                onClick={() => pressStep(i)}>
                 {n > 0 ? noteName(n) : i + 1}
               </button>
             ))}

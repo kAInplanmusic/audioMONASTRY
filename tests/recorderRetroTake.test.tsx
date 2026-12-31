@@ -16,6 +16,7 @@ const { addSample, lock, ring } = vi.hoisted(() => ({
   ring: { channels: null as [Float32Array, Float32Array] | null },
 }));
 
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/context/SampleContext', () => ({ useSamples: () => ({ addSample, getSampleById: () => undefined }) }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ state: 'PRO', lockStatus: lock, updateState: () => undefined }) }));
 vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => ({ moduleStates: {} }) }));

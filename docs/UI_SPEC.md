@@ -67,7 +67,9 @@ untereinander bleibt auf jedem Gerät die Standardansicht; zusätzlich füllt ei
   (nur sehr kleine Handys unterschreiten in der Musterzeile die Breite).
 - Nur eine zweite Ansicht auf denselben Stand: Rechte, Sperren, Undo und Ton sind unverändert. Wer das Plugin
   verliert, landet wieder im Studio.
-- Stand: mixerMONK und drumsamplerMONK. Weitere Plugins nach [`design/GROSSANSICHT_VORLAGE.md`](design/GROSSANSICHT_VORLAGE.md).
+- Stand: mixerMONK (DJ-Ansicht), dropMONK, effectMONK, syntisamplerMONK, drumsamplerMONK, instruMONK, stemMONK, spatialMONK und
+  recordMONK. Selten live bediente Plugins (song, voice, sound, biblio, eq, dsp, master) haben keine. Bauweise:
+  [`design/GROSSANSICHT_VORLAGE.md`](design/GROSSANSICHT_VORLAGE.md).
 
 ## Nichts auf den Geräten (Betreiber 2026-10-06)
 

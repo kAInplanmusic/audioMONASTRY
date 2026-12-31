@@ -2,6 +2,8 @@ import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { Music, Piano, Guitar, Layers, Cpu, Radio, Drum, Sparkles } from 'lucide-react';
 import { AmCard } from './am/amUi';
 import { DropTarget } from './DropTarget';
+import { InstruBigView } from './InstruBigView';
+import { useBigView } from '../hooks/useBigView';
 import { AudioSample } from '../data/samples';
 import { usePluginState } from '../hooks/usePluginState';
 import { SYNTHESIS_INSTRUMENTS } from '../core/instrument/catalog';
@@ -108,6 +110,11 @@ const SYNTH_PRESET_INSTRUMENTS: Instrument[] = SYNTHESIS_INSTRUMENTS.map(d => ({
   category: UI_CAT_MAP[d.category] ?? 'Analog-Synth',
   type: 'synth2',
 }));
+
+/** Alle Instrumente nach Kategorie, für die Auswahl der Großansicht. */
+const INSTRUMENT_GROUPS = INSTRUMENT_CATEGORIES.slice(1)
+  .map(({ name }) => ({ name, items: [...PRESET_INSTRUMENTS, ...SYNTH_PRESET_INSTRUMENTS].filter((i) => i.category === name) }))
+  .filter((g) => g.items.length > 0);
 
 type PlayView = 'preview' | 'keys' | 'pads' | 'canvas' | 'garageband';
 const PLAY_VIEWS: PlayView[] = ['preview', 'keys', 'pads', 'canvas', 'garageband'];
@@ -246,16 +253,24 @@ export const InstrumentsTerminal = React.memo(function InstrumentsTerminal() {
   });
 
   const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const bigOpen = useBigView().current === 'instru';
+  const pick = (id: number) => { const inst = instruments.find((x) => x.id === id); if (inst) void loadInstrument(inst); };
+  const selectedId = sample.url ? '' : activeInstrument?.id ?? '';
   return (
     <div className="am-rackrow" style={locked ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
+
+      {bigOpen && (
+        <InstruBigView groups={INSTRUMENT_GROUPS} selected={selectedId} onSelect={pick} disabled={locked}
+          status={isLoading ? 'lädt …' : sample.url ? (sampleState === 'fehlt' ? 'Sample fehlt' : sample.name) : ''}
+          pads={playView === 'pads'} onPads={(on) => setPlayView(on ? 'pads' : 'keys')} />
+      )}
 
       <AmCard title="Instrument" right={<span className="am-vb">MIDI PGM {midiProgram ?? '—'}</span>} style={{ width: 300 }}>
         <select className="am-sel" aria-label="Kategorie" value={activeCategory} onChange={(e) => setActiveCategory(e.target.value)}>
           {INSTRUMENT_CATEGORIES.map((cat) => <option key={cat.name} value={cat.name}>{cat.name}</option>)}
         </select>
         <input className="am-libq" placeholder="Instrument suchen …" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Instrument suchen" />
-        <select className="am-sel" aria-label="Instrument wählen" value={sample.url ? '' : activeInstrument?.id ?? ''}
-          onChange={(e) => { const inst = instruments.find((x) => x.id === Number(e.target.value)); if (inst) void loadInstrument(inst); }}>
+        <select className="am-sel" aria-label="Instrument wählen" value={selectedId} onChange={(e) => pick(Number(e.target.value))}>
           <option value="">{filtered.length} Instrumente – wählen …</option>
           {filtered.map((inst) => <option key={inst.id} value={inst.id}>{inst.name}</option>)}
         </select>

@@ -148,13 +148,6 @@ U1 bis U9 hat der Betreiber am 2026-12-21 entschieden, sie sind umgesetzt (Regel
 
 **Beim Schnitt 2026-12-16 unfertig liegen geblieben (nicht übernommen, neu starten):** SP-P2-02 (DBAP + 2D-HOA für Beds, Messung) und die automatisierte Chromium-Abnahme der DJ-/Undo-/EQ-Punkte (`scripts/audit/browserAcceptanceDecks.ts` war begonnen). Beide Worker wurden vom Nutzungslimit gestoppt; ihr Zwischenstand ist ungeprüft und nicht im Repo.
 
-### 9b. Großansicht auf Handy und Tablet (Betreiber 2026-12-30)
-
-**Hinweis: Vor jedem Umbau [`docs/design/GROSSANSICHT_VORLAGE.md`](docs/design/GROSSANSICHT_VORLAGE.md) lesen** (Aufbau, Maße, Verhalten, Schritte, Prüfliste). Muster: `src/components/DrumBigView.tsx`.
-
-- [ ] **[A] recordMONK** nach der Vorlage.
-- [ ] **[A] Übrige live gespielte Plugins** nach der Vorlage, je Plugin ein Pull Request: dropMONK, instruMONK, syntisamplerMONK, effectMONK, spatialMONK, stemMONK (Vorschlag je Plugin in Abschnitt 6 der Vorlage). Selten live bediente bleiben ohne.
-
 ## 10. Visionen (Sandbox – erst nach Benchmark aufnehmen)
 
 - Idee B · Mix-Doktor: Pegel-, Clip-, Phasen- und Bass-Konflikt-Check pro Kanal mit Ein-Klick-Gain-Staging

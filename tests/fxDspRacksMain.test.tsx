@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ saved: {} as Record<string, Record<string, unknown>>, store: new Map<string, string>() }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/utils/pluginSettings', () => ({
   readPluginSettings: (id: string, opts: { section?: string } = {}) => (opts.section ? m.saved[id]?.[opts.section] : m.saved[id]) ?? null,
   writePluginSettings: (id: string, value: object, opts: { section?: string } = {}) => {

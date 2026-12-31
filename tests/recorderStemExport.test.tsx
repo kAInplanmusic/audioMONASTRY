@@ -13,6 +13,7 @@ const { addSample, lock, engine, saved } = vi.hoisted(() => ({
   saved: [] as string[],
 }));
 
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/context/SampleContext', () => ({ useSamples: () => ({ addSample, getSampleById: () => undefined }) }));
 vi.mock('../src/hooks/usePluginState', () => ({ usePluginState: () => ({ state: 'PRO', lockStatus: lock, updateState: () => undefined }) }));
 vi.mock('../src/context/ModuleStateContext', () => ({ useModuleState: () => ({ moduleStates: {} }) }));

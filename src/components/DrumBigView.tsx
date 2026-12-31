@@ -1,12 +1,10 @@
 /** drumsamplerMONK groß: Pads und Steps in Fingergröße. Alles schreibt in den Stand des DrumMachineTerminal. */
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useState } from 'react';
 import { DRUM_KITS, type DrumKit } from '../data/drumKits';
 import type { AudioSample } from '../data/samples';
-import { isPluginSynced, pluginSyncVersion, setPluginSync, subscribePluginSync } from '../core/session/pluginSync';
-import { setPluginTransport } from '../core/session/pluginTransport';
-import { usePluginPlaying } from '../hooks/usePluginPlaying';
 import { AmKnob } from './am/amUi';
 import { BigViewFrame } from './BigView';
+import { BvToggle, BvTransport, onTouch } from './BigViewParts';
 import { UndoRedoControls } from './UndoRedoControls';
 
 export type DrumPatternPreset = 'FOUR' | 'OFF' | 'FILL' | 'RANDOM';
@@ -32,30 +30,20 @@ export function DrumBigView(p: DrumBigViewProps) {
   const [page, setPage] = useState(0);
   // Bei 16 Steps gibt es nur eine Seite.
   const first = p.stepCount === 32 ? page * 16 : 0;
-  const playing = usePluginPlaying('drumsampler');
-  useSyncExternalStore(subscribePluginSync, pluginSyncVersion, pluginSyncVersion);
-  const synced = isPluginSynced('drumsampler');
-  const toggle = (label: string, on: boolean, onClick: () => void, title?: string) => (
-    <button key={label} type="button" aria-pressed={on} disabled={disabled} title={title} onClick={onClick}>{label}</button>
-  );
+  const toggle = (label: string, on: boolean, onClick: () => void, title?: string) => <BvToggle label={label} on={on} title={title} disabled={disabled} onClick={onClick} />;
   return (
     <BigViewFrame id="drumsampler" name={NAME} tools={<>
       <span className="bv-info" role="status">{p.bpm} BPM{p.isPlaying ? '' : ' · Main steht'}</span>
       <select className="am-sel" aria-label="Drum-Kit (Modell)" value={p.kit.id} disabled={disabled} onChange={(e) => p.onKit(e.target.value)}>
         {DRUM_KITS.map((k) => <option key={k.id} value={k.id}>{k.name}</option>)}
       </select>
-      <button type="button" aria-pressed={synced} disabled={disabled} title="Taktgleich mit Main" onClick={() => setPluginSync('drumsampler', !synced)}>SYNC</button>
-      <button type="button" className="bv-sym" aria-pressed={playing} disabled={disabled} aria-label={`${NAME} spielen`} onClick={() => setPluginTransport('drumsampler', true)}>▶</button>
-      <button type="button" className="bv-sym bv-stop" aria-pressed={!playing} disabled={disabled} aria-label={`${NAME} stoppen`} onClick={() => setPluginTransport('drumsampler', false)}>■</button>
+      <BvTransport id="drumsampler" name={NAME} disabled={disabled} />
     </>}>
       <div className="bv-body">
         <div className="bv-pads" role="group" aria-label={`Sounds ${p.kit.name}`} style={{ ['--n' as string]: Math.ceil(p.kit.sounds.length / 2) }}>
           {p.kit.sounds.map((s) => (
             <button key={s.id} type="button" className={p.hitId === s.id ? 'bv-hit' : ''} style={{ ['--pc' as string]: p.typeColors[s.type] ?? '#34d399' }}
-              aria-pressed={s.id === p.selectedId} disabled={disabled}
-              // Beim Berühren, nicht erst beim Loslassen – und auch mit zwei Fingern zugleich.
-              onPointerDown={(e) => { if (e.button === 0) p.onPad(s); }}
-              onClick={(e) => { if (e.detail === 0) p.onPad(s); }}>{s.name}</button>
+              aria-pressed={s.id === p.selectedId} disabled={disabled} {...onTouch(() => p.onPad(s))}>{s.name}</button>
           ))}
         </div>
         <div className="bv-row" role="group" aria-label="Muster">

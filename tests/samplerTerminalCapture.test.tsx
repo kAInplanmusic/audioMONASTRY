@@ -15,6 +15,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { CaptureResult } from '../src/core/capture/captureSession';
 
 const m = vi.hoisted(() => ({ addSample: vi.fn() }));
+vi.mock('../src/components/UndoRedoControls', () => ({ UndoRedoControls: () => null }));
 vi.mock('../src/utils/audioEngine', async () => ({ audioEngine: (await import('./syntiEngineFake')).engine }));
 vi.mock('../src/utils/WebRTCManager', () => ({ webRTCManager: { userId: 'me', delegationProof: () => null, sendPluginSettings: () => {} } }));
 vi.mock('../src/data/musicCatalog', () => ({ useMusicCatalog: () => [] }));

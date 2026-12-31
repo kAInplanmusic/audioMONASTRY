@@ -8,13 +8,15 @@ import type { AudioSample } from '../data/samples';
 import { applyMpcPreset, mpcSelection, playMpcPad, selectMpcPad } from '../utils/syntiSession';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
+import { BvToggle } from './BigViewParts';
+import { SyntiBigView, type SyntiBigSection } from './SyntiBigView';
 
 /**
  * MPC des syntisamplerMONK: 16 Pads mit eigenem Klang (leere Pads spielen den
  * Synth), 4 Musterbänke, 16/32 Schritte, eigener Swing. Die Muster aller Pads
  * der gewählten Bank laufen gleichzeitig.
  */
-export const McpTerminal = React.memo(function McpTerminal() {
+export const McpTerminal = React.memo(function McpTerminal({ big }: { big?: SyntiBigSection }) {
   const { lockStatus } = usePluginState('syntisampler', 'PRO');
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const { pendingSample, setPendingSample, takeoverRequest, clearTakeoverRequest } = useSamples();
@@ -72,8 +74,43 @@ export const McpTerminal = React.memo(function McpTerminal() {
   const selPattern = (patterns[`${bank}:${selPad}`] ?? []).slice(0, seqCount);
   const selColor = PAD_COLORS[selPad];
 
+  /** Ein Pad spielen, in beiden Ansichten gleich: Anschlag nach Höhe, Halten wiederholt. */
+  const padEvents = (i: number) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (pendingSample) return;
+      const r = e.currentTarget.getBoundingClientRect();
+      press(i, r.height > 0 ? Math.max(0.2, Math.min(1, 1 - (e.clientY - r.top) / r.height)) : 0.9);
+    },
+    onPointerUp: stopRepeat,
+    onPointerLeave: stopRepeat,
+    onClick: (e: React.MouseEvent) => {
+      if (pendingSample) { loadPad(i, pendingSample); setPendingSample(null); return; }
+      if (e.detail === 0) { select(i); trigger(i, 0.9); }
+    },
+  });
+  const setSwing = (v: number) => change((s) => ({ ...s, swing: Math.round(v * 100) / 100 }));
+
   return (
     <div className={`am-rackrow ${lockedByOther ? 'am-c-locked' : ''}`}>
+      {big && (
+        <SyntiBigView {...big} status={notice ?? `Pad ${selPad + 1}`}
+          surface={(
+            <div className="bv-pads" role="group" aria-label="Pads" style={{ ['--n' as string]: 8 }}>
+              {PAD_COLORS.map((color, i) => (
+                <button key={i} type="button" className={flashPad === i ? 'bv-hit' : ''} style={{ ['--pc' as string]: color }} aria-pressed={selPad === i} disabled={big.disabled}
+                  aria-label={`Pad ${i + 1}${padSamples[i] ? `, ${padSamples[i].name}` : ''}`} {...padEvents(i)}>{padSamples[i]?.name ?? i + 1}</button>
+              ))}
+            </div>
+          )}
+          row={MPC_BANKS.map((b) => <BvToggle key={b} on={bank === b} label={b} title={`Muster-Bank ${b}`} disabled={big.disabled} onClick={() => change((s) => ({ ...s, bank: b }))} />)}
+          side={<>
+            <AmKnob size="l" value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing der MPC-Pads" disabled={big.disabled} onChange={setSwing} />
+            <BvToggle on={noteRepeat} label="Repeat" title="Pad beim Halten wiederholen" disabled={big.disabled} onClick={() => setNoteRepeat(!noteRepeat)} />
+            <button type="button" disabled={big.disabled} title="Schlag auf jede Viertel" onClick={() => applyMpcPreset('four')}>Four</button>
+            <button type="button" disabled={big.disabled} title="Zufälliges Muster" onClick={() => applyMpcPreset('random')}>Random</button>
+          </>}
+          steps={Array.from({ length: seqCount }, (_, i) => ({ on: selPattern[i] ?? false }))} stepsLabel={`Steps Pad ${selPad + 1}`} onStep={toggleStep} stepNow={step} color={selColor} />
+      )}
       <AmCard title={`Pads · Bank ${bank}`} style={{ width: 236 }}
         right={<AmToggle on={noteRepeat} kind="m" disabled={lockedByOther} onClick={() => setNoteRepeat(!noteRepeat)} title="Pad beim Halten wiederholen">REPEAT</AmToggle>}>
         <div className="am-c-pads">
@@ -83,17 +120,7 @@ export const McpTerminal = React.memo(function McpTerminal() {
               <button type="button" key={i} disabled={lockedByOther}
                 aria-label={`Pad ${i + 1}${sample ? `: ${sample.name}` : ''}`} aria-pressed={selPad === i}
                 title={sample ? sample.name : `Pad ${i + 1} (leer): spielt den Synth – Klang hierher ziehen`}
-                onPointerDown={(e) => {
-                  if (pendingSample) return;
-                  const r = e.currentTarget.getBoundingClientRect();
-                  press(i, r.height > 0 ? Math.max(0.2, Math.min(1, 1 - (e.clientY - r.top) / r.height)) : 0.9);
-                }}
-                onPointerUp={stopRepeat}
-                onPointerLeave={stopRepeat}
-                onClick={(e) => {
-                  if (pendingSample) { loadPad(i, pendingSample); setPendingSample(null); return; }
-                  if (e.detail === 0) { select(i); trigger(i, 0.9); }
-                }}
+                {...padEvents(i)}
                 onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
                 onDrop={(e) => {
                   e.preventDefault();
@@ -143,7 +170,7 @@ export const McpTerminal = React.memo(function McpTerminal() {
       <AmCard title="Groove" style={{ width: 120 }}>
         <div className="am-knobs">
           <AmKnob value={swing} min={0} max={1} def={0} unit="pct" label="Swing" title="Swing der MPC-Pads" disabled={lockedByOther}
-            onChange={(v) => change((s) => ({ ...s, swing: Math.round(v * 100) / 100 }))} />
+            onChange={setSwing} />
         </div>
       </AmCard>
     </div>

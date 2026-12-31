@@ -23,6 +23,8 @@ import { TakeLaneRows, type TakeWave } from './am/TakeLaneRows';
 import { computePeaks, toMonoChunked } from '../utils/audioAnalyzer';
 import { onMainLevel, readMainLevel } from '../core/audio/mainLevel';
 import { LiveMeter } from './am/live';
+import { RecorderBigView } from './RecorderBigView';
+import { useBigView } from '../hooks/useBigView';
 import { bounceThroughPluginChain } from '../audio/pluginChainBounce';
 import { sessionBounceSnapshots } from '../plugins/bounceSettings';
 import { useModuleState } from '../context/ModuleStateContext';
@@ -325,6 +327,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
       const begin = () => {
         if (sessionRef.current !== session) return;
         setIsRecording(true);
+        setCompInfo(null);
         // J2: automatischer Stopp am Punch-out (Audio-Thread-Meldung am hörbaren Frame).
         if (punchWin) session.markArmed = audioEngine.v2LiveSink.armFrameMark(punchWin.outFrame, () => {
           session.markArmed = false;
@@ -763,9 +766,25 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
   }, [startRecording, handleStop]);
 
   const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const bigOpen = useBigView().current === 'record';
+  // Großansicht: eine Zeile für alle Rückmeldungen, die jüngste gewinnt.
+  const [bigInfo, setBigInfo] = useState<string | null>(null);
+  useEffect(() => setBigInfo(compInfo), [compInfo]);
+  useEffect(() => setBigInfo(retroInfo), [retroInfo]);
+  useEffect(() => setBigInfo(stemInfo), [stemInfo]);
+  const toggleRecording = isRecording || countIn.counting ? handleStop : () => { void startRecording(); };
+  const playTake = (url: string) => { void audioEngine.previewSample('channel5', undefined, url); };
 
   return (
     <div className="am-rackrow am-rec" style={locked ? { opacity: 0.5, filter: 'grayscale(1)' } : undefined}>
+
+      {bigOpen && (
+        <RecorderBigView sources={INPUT_SOURCES} source={inputSource} onSource={setInputSource}
+          recording={isRecording} counting={countIn.counting} count={countIn.count} time={formatTime(recordTime)} onRecord={toggleRecording}
+          countIn={countIn.bars} onCountIn={countIn.setBars} punch={lanes.punch} onPunch={() => updatePunch({ enabled: !lanes.punch.enabled })}
+          onRetro={takeRetro} stems={stemArmed} onStems={toggleStemCapture} takes={takes} onPlayTake={playTake}
+          info={countIn.hint ?? bigInfo} scope={<RecScope recording={isRecording} />} meters={<RecMeters />} disabled={locked} isHolder={isHolder} />
+      )}
 
       <AmCard title="Eingang" style={{ width: 170 }}>
         <select
@@ -784,7 +803,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
         <div className="am-recrow">
           <button type="button"
             className={`am-recb ${isRecording || countIn.counting ? 'am-on' : ''}`}
-            onClick={isRecording || countIn.counting ? handleStop : () => { void startRecording(); }}
+            onClick={toggleRecording}
             disabled={locked && !isRecording}
             aria-label={isRecording ? 'Aufnahme stoppen' : 'Aufnahme starten'}
             title={isRecording ? 'Aufnahme stoppen' : 'Aufnahme starten'}
@@ -819,7 +838,7 @@ export const RecorderTerminal = React.memo(function RecorderTerminal() {
               }}
             >
               <button type="button" className="am-tg"
-                onClick={(e) => { e.stopPropagation(); if (take.url) audioEngine.previewSample('channel5', undefined, take.url); }}
+                onClick={(e) => { e.stopPropagation(); if (take.url) playTake(take.url); }}
                 title="Take anhören" aria-label={`Take anhören: ${take.name}`} disabled={!take.url}
               >▶</button>
               <span className="am-rectn"><b>{take.name}</b><em className="am-mono">{take.duration} · {take.size} · {take.date}</em></span>

@@ -7,6 +7,9 @@ import { SynthesizerTerminal } from './SynthesizerTerminal';
 import { SamplerTerminal } from './SamplerTerminal';
 import { McpTerminal } from './McpTerminal';
 import { AmCard } from './am/amUi';
+import { useBigView } from '../hooks/useBigView';
+import { usePluginState } from '../hooks/usePluginState';
+import { webRTCManager } from '../utils/WebRTCManager';
 
 /**
  * syntisamplerMONK
@@ -39,6 +42,10 @@ export const SyntiSamplerTerminal = React.memo(function SyntiSamplerTerminal() {
     playExternalNote(tab, ev.parameter, ev.messageType === 'noteOn' ? ev.value / (ev.resolution || 127) : 0);
   }), [tab]);
 
+  const { lockStatus } = usePluginState('syntisampler', 'PRO');
+  const locked = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const big = useBigView().current === 'syntisampler' ? { section: tab, onSection: setTab, disabled: locked } : undefined;
+
   return (
     <div className="am-c-wrap am-c-ui">
       <AmCard title="Bereich" style={{ width: 104, flex: 'none' }}>
@@ -51,9 +58,9 @@ export const SyntiSamplerTerminal = React.memo(function SyntiSamplerTerminal() {
           ))}
         </div>
       </AmCard>
-      {tab === 'synth' && <SynthesizerTerminal />}
-      {tab === 'sampler' && <SamplerTerminal />}
-      {tab === 'mpc' && <McpTerminal />}
+      {tab === 'synth' && <SynthesizerTerminal big={big} />}
+      {tab === 'sampler' && <SamplerTerminal big={big} />}
+      {tab === 'mpc' && <McpTerminal big={big} />}
     </div>
   );
 });

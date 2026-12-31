@@ -11,6 +11,8 @@ import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 import { playSamplerPad } from '../utils/syntiSession';
 import { AmCard, AmKnob, AmSeg, AmToggle } from './am/amUi';
 import { SampleWave } from './synti/SampleWave';
+import { BvToggle, onTouch } from './BigViewParts';
+import { SyntiBigView, type SyntiBigSection } from './SyntiBigView';
 import { SoundPicker } from './synti/SyntiControls';
 
 const SLICE_MODES: readonly (readonly [string, string, SliceMode])[] = [
@@ -24,7 +26,7 @@ const percent = (v: number): string => `${(v * 100).toFixed(1)}%`;
  * Klangs vorwärts, rückwärts oder als Schleife; SLICE verteilt einen Klang auf
  * die folgenden Pads. Die Muster aller Pads beider Bänke laufen gleichzeitig.
  */
-export const SamplerTerminal = React.memo(function SamplerTerminal() {
+export const SamplerTerminal = React.memo(function SamplerTerminal({ big }: { big?: SyntiBigSection }) {
   const [sampler, change] = useSyntiSection('sampler');
   const { addSample, pendingSample, setPendingSample, takeoverRequest, clearTakeoverRequest } = useSamples();
   const [sel, setSel] = useState<number | null>(null);
@@ -106,6 +108,9 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
   });
 
   const selPad = sel !== null ? pads[sel] : null;
+  const hitPad = (i: number) => { setSel(i); playSamplerPad(bank, i); };
+  const setBank = (next: SamplerBank) => { setSel(null); setNotice(null); change((s) => ({ ...s, bank: next })); };
+  const pressStep = (pad: number, at: number) => { setSel(pad); setSelStep(at); toggleSeq(pad, at); };
   // Spuren im Raster: Pads mit Klang oder Muster in dieser Bank und das gewählte.
   const rows = pads.map((_, i) => i).filter((i) => i === sel || pads[i].url || (seqs[seqKey(i)] ?? []).some(Boolean));
   const padInfo = (p: SamplerPad) => (p.url
@@ -118,6 +123,26 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
 
   return (
     <div className="am-rackrow">
+      {big && (
+        <SyntiBigView {...big} status={notice ?? (selPad ? `Pad ${(sel ?? 0) + 1}` : 'Pad wählen')}
+          surface={(
+            <div className="bv-pads" role="group" aria-label="Pads" style={{ ['--n' as string]: 8 }}>
+              {pads.map((p, i) => (
+                <button key={i} type="button" style={{ ['--pc' as string]: PAD_COLORS[i] }} aria-pressed={sel === i} disabled={big.disabled}
+                  aria-label={`Pad ${i + 1}${p.url ? `, ${p.name}` : ''}`} {...onTouch(() => hitPad(i))}>{p.url ? p.name : i + 1}</button>
+              ))}
+            </div>
+          )}
+          row={(['A', 'B'] as const).map((b) => <BvToggle key={b} on={bank === b} label={b} title={`Pad-Bank ${b}`} disabled={big.disabled} onClick={() => setBank(b)} />)}
+          side={<>
+            <AmKnob size="l" value={selPad?.pitch ?? 0} min={-24} max={24} def={0} unit="int" label="Pitch" title="Tonhöhe des Pads in Halbtönen" disabled={big.disabled || !selPad?.url} onChange={(v) => { if (sel !== null) updatePad(sel, { pitch: Math.round(v) }); }} />
+            <BvToggle on={!!selPad?.loop} label="Loop" title="Schleife; Pad erneut antippen hält sie an" disabled={big.disabled || !selPad?.url} onClick={() => { if (sel !== null) updatePad(sel, { loop: !pads[sel].loop }); }} />
+            <BvToggle on={!!selPad?.reverse} label="Reverse" title="Rückwärts abspielen" disabled={big.disabled || !selPad?.url} onClick={() => { if (sel !== null) updatePad(sel, { reverse: !pads[sel].reverse }); }} />
+            <BvToggle on={sampler.quantize} label="Muster" title="Muster der Pads mit Main abspielen" disabled={big.disabled} onClick={() => change((s) => ({ ...s, quantize: !s.quantize }))} />
+          </>}
+          steps={Array.from({ length: seqCount }, (_, i) => ({ on: sel !== null && !!seqs[seqKey(sel)]?.[i] }))} stepsLabel={sel === null ? 'Steps' : `Steps Pad ${sel + 1}`} stepsDisabled={sel === null}
+          onStep={(i) => { if (sel !== null) pressStep(sel, i); }} stepNow={step} color={sel === null ? 'var(--c)' : PAD_COLORS[sel]} />
+      )}
       <AmCard title="Pads · 16" style={{ width: 236 }}
         right={(
           <button type="button" onClick={() => { void capture(); }} disabled={capturing} className={`am-tg am-cue ${capturing ? 'am-on' : ''}`} title="Letzte 60 s Main in das gewählte Pad aufnehmen">
@@ -128,11 +153,11 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
           {pads.map((p, i) => (
             <button key={`${bank}:${i}`} type="button" aria-label={`Pad ${i + 1}: ${p.name}`} aria-pressed={sel === i}
               title={`${p.name} · ${padInfo(p)}${p.bpm || p.key ? ` · ${p.bpm ?? ''} ${p.key ?? ''}` : ''}`}
-              onPointerDown={() => { if (!pendingSample) { setSel(i); playSamplerPad(bank, i); } }}
+              onPointerDown={() => { if (!pendingSample) hitPad(i); }}
               onClick={(e) => {
                 // Angetipptes Bibliotheks-Sample (Touch) hat Vorrang; Tastatur löst hier aus.
                 if (pendingSample) { loadPad(i, pendingSample); setPendingSample(null); return; }
-                if (e.detail === 0) { setSel(i); playSamplerPad(bank, i); }
+                if (e.detail === 0) hitPad(i);
               }}
               onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }}
               onDrop={(e) => {
@@ -194,7 +219,7 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
         right={<span className="am-c-stat" data-live-value="step">{step < 0 ? 'STEHT' : `STEP ${step + 1}/${seqCount}`}</span>}>
         <div className="am-c-row">
           <AmToggle on={sampler.quantize} kind="sync" onClick={() => change((s) => ({ ...s, quantize: !s.quantize }))} title="Muster der Pads mit Main abspielen">MUSTER</AmToggle>
-          <AmSeg<SamplerBank> label="Bank" value={bank} onChange={(next) => { setSel(null); setNotice(null); change((s) => ({ ...s, bank: next })); }} options={[['A', 'BANK A'], ['B', 'BANK B']]} />
+          <AmSeg<SamplerBank> label="Bank" value={bank} onChange={setBank} options={[['A', 'BANK A'], ['B', 'BANK B']]} />
           <AmSeg label="Steps" value={String(seqCount) as '16' | '32'} onChange={(v) => change((s) => ({ ...s, seqCount: v === '32' ? 32 : 16 }))} options={[['16', '16'], ['32', '32']]} />
           {sel !== null && seqs[seqKey(sel)]?.[selStep] && selStep < seqCount && (
             <AmKnob size="xs" value={stepPitches[seqKey(sel)]?.[selStep] ?? 0} min={-12} max={12} def={0} unit="int"
@@ -218,7 +243,7 @@ export const SamplerTerminal = React.memo(function SamplerTerminal() {
                     return (
                       <button type="button" key={s}
                         aria-label={`Pad ${i + 1} Step ${s + 1}`} aria-pressed={on}
-                        onClick={() => { setSel(i); setSelStep(s); toggleSeq(i, s); }}
+                        onClick={() => pressStep(i, s)}
                         className={`am-stp ${on ? 'am-v2' : ''} ${s % 4 === 0 ? 'am-q' : ''} ${step === s ? 'am-ph' : ''} ${sel === i && selStep === s ? 'am-c-pick' : ''}`}
                         style={{ ['--c' as string]: PAD_COLORS[i] }}>
                         {on && pitch !== 0 ? signed(pitch) : ''}

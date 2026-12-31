@@ -887,6 +887,45 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
 .bv-side button{height:auto!important;padding:0!important}
 .bv-side .am-kn{width:auto;justify-content:center;border:1.5px solid var(--ln);border-radius:10px;background:var(--pn)}
 .bv-side .am-kn b{font-size:14px}.bv-side .am-kn i{font-size:13px;text-transform:none;color:var(--tx)}
+/* recordMONK: ein großer Aufnahmeknopf, Wellenform, letzte Takes */
+.bv-rec,.bv-low{grid-template-rows:minmax(0,1fr) auto auto}
+.bv-recmain{display:grid;grid-template-columns:minmax(130px,26%) minmax(0,1fr);gap:var(--g);min-height:0}
+.bv-view .bv-recb{height:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border-color:var(--hot);touch-action:manipulation}
+.bv-recb i{flex:none;height:min(44%,120px);aspect-ratio:1;border-radius:50%;background:var(--hot)}
+.bv-recb b{font:600 24px var(--f-mono);font-variant-numeric:tabular-nums}
+.bv-view .bv-recb[aria-pressed="true"]{background:color-mix(in srgb,var(--hot) 30%,#050a14);border-color:var(--hot);color:#fff}
+.bv-recb[aria-pressed="true"] i{border-radius:12px;background:#fff}
+.bv-scope,.bv-meter{border:1.5px solid var(--ln);border-radius:10px;background:var(--pn);min-height:0;overflow:hidden}
+.bv-scope .am-recscope{display:block;width:100%;height:100%}
+.bv-meter{display:flex;padding:8px}.bv-meter .am-recvm{min-height:0;gap:10px}.bv-meter .am-vm{width:16px}
+.bv-takes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--g);min-height:var(--th);align-items:center}
+.bv-takes span{grid-column:1/-1;color:var(--dm)}
+.bv-view .bv-takes button{padding:0 6px;overflow:hidden;text-overflow:ellipsis}
+/* Ohne Ablauf: die Spielfläche bekommt den Platz; ohne rechte Spalte: ganze Breite */
+.bv-noflow:not(.bv-low){grid-template-rows:minmax(0,1fr) auto}
+.bv-body.bv-wide{grid-template-columns:minmax(0,1fr)}
+.bv-noflow>.bv-side{grid-row:1/-1}
+.bv-noflow .bv-side,.bv-side:not(:has(>:nth-child(3))){grid-template-rows:none;grid-auto-rows:minmax(44px,1fr)}
+.bv-noflow .bv-side,.bv-rec .bv-side{min-height:0}
+.bv-view .bv-go:not(:disabled){border-color:var(--c);background:color-mix(in srgb,var(--c) 30%,#050a14)}
+.bv-view .bv-low .bv-takes button{white-space:normal;line-height:1.1;font-size:13px}
+.bv-val{min-width:32px;text-align:center}
+.bv-empty{grid-column:1/-1;align-self:center;text-align:center;color:var(--dm)}
+.bv-view .bv-pads button{overflow:hidden;overflow-wrap:anywhere}
+.bv-stems{grid-auto-rows:minmax(0,1fr)}
+.bv-fade{display:grid;gap:var(--g);grid-auto-rows:minmax(0,1fr);min-height:0}
+/* Klaviatur: zehn weiße Tasten, hochkant sieben */
+.bv-keys{--w:10;position:relative;display:grid;grid-template-columns:repeat(var(--w),minmax(0,1fr));gap:3px;min-height:0}
+.bv-view .bv-keys button{height:auto;min-height:44px;min-width:0;padding:0 0 8px;display:flex;align-items:flex-end;justify-content:center;border-color:#9fb0cf;border-radius:4px 4px 10px 10px;background:#e6ecf8;color:#06101c;touch-action:none}
+.bv-view .bv-keys button:active{background:var(--c)}
+.bv-view .bv-keys .bv-black{position:absolute;top:0;height:58%;width:calc(62%/var(--w));left:calc((var(--at) - .31)*100%/var(--w));background:#0b1222;border-color:#2c3a55}
+/* effectMONK: XY-Feld über die ganze Fläche; spatialMONK: Raum mit ziehbaren Quellen */
+.bv-xy{position:relative;min-height:0}.bv-xy .am-xypad{height:100%;border-radius:10px}.bv-xy .am-xy-handle{width:44px;height:44px}
+.bv-xy>span{position:absolute;color:var(--dm);pointer-events:none}.bv-xl{right:12px;bottom:8px}.bv-yl{left:12px;top:8px}
+.bv-room{position:relative;min-height:0;border:1.5px solid var(--ln2);border-radius:10px;background:linear-gradient(var(--ln),var(--ln)) 50% 0/1px 100% no-repeat,linear-gradient(var(--ln),var(--ln)) 0 50%/100% 1px no-repeat,var(--pn);overflow:hidden;touch-action:none;display:grid}
+.bv-view .bv-room button{position:absolute;translate:-50% -50%;min-width:52px;height:52px;padding:0 8px;border-radius:26px;border-color:var(--pc);background:color-mix(in srgb,var(--pc) 30%,#050a14);touch-action:none}
+.bv-view .bv-room button[aria-pressed="true"]{background:var(--pc);border:3px solid #fff}
+.bv-front{position:absolute;top:6px;left:0;right:0;text-align:center;color:var(--dm);pointer-events:none}
 @media (min-width:1000px) and (min-height:600px){
   .bv-view{--g:12px;--th:56px;font-size:17px}
   .bv-view :is(button,select){font-size:17px;padding:0 16px}
@@ -905,6 +944,9 @@ a.am-mi{text-decoration:none;box-sizing:border-box}
   .bv-pads{grid-template-columns:repeat(5,minmax(0,1fr))}.bv-steps{grid-template-columns:repeat(4,minmax(0,1fr))}
   .bv-view :is(.bv-pads,.bv-steps) button{min-height:clamp(54px,7.4vh,96px)}
   .bv-side{grid-column:1;grid-row:auto;grid-template:auto/repeat(4,minmax(0,1fr))}
+  .bv-noflow>.bv-side{grid-row:auto}.bv-keys{--w:7;height:34vh}.bv-keys button:nth-of-type(n+8):not(.bv-black),.bv-keys .bv-black:nth-last-of-type(-n+2){display:none}.bv-xy,.bv-room{height:46vh}
+  .bv-stems{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bv-recmain{grid-template:auto 30vh/minmax(0,1fr)}.bv-view .bv-recb{min-height:26vh}.bv-recb i{height:12vh}.bv-takes{grid-template-columns:repeat(2,minmax(0,1fr))}.bv-meter{min-height:96px}
   .bv-side button{min-height:64px}.bv-side .am-kn{padding:6px 0}
 }
 /* Rückfragen über der Großansicht stehen in echter Breite: fingergroße Tasten */

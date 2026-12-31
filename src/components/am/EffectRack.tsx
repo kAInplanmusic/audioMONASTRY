@@ -13,6 +13,10 @@ import { EFFECT_SEND_PARAMS } from '../../core/audio/nodes/fxSendReturnNode';
 import { readPluginSettings, writePluginSettings } from '../../utils/pluginSettings';
 import { useLivePluginSettings } from '../../hooks/useLivePluginSettings';
 import { AmCard, AmKnob, AmLed } from './amUi';
+import { EffectBigView } from '../EffectBigView';
+import { useBigView } from '../../hooks/useBigView';
+import { usePluginState } from '../../hooks/usePluginState';
+import { webRTCManager } from '../../utils/WebRTCManager';
 
 type FxParams = Record<'wet' | 'feedback' | 'rate' | 'depth', number>;
 
@@ -60,14 +64,23 @@ export const EffectRack = React.memo(function EffectRack({ fxLock = false }: { f
     writePluginSettings('effect', { ...saved, ...next }, { section: 'backendMain' });
   };
 
+  const isOn = (character: FxParams) => KNOBS.every(([key]) => Math.abs(fx[key] - character[key]) < 0.005);
+  const { lockStatus } = usePluginState('effect', 'PRO');
+  const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
+  const bigOpen = useBigView().current === 'effect';
+
   return (
     <div className="am-rackrow" data-testid="effect-rack">
+      {bigOpen && (
+        <EffectBigView fx={fx} range={RANGE} onChange={patch} disabled={fxLock || lockedByOther}
+          characters={CHARACTERS.map((c) => ({ id: c.id, name: c.name, hint: c.hint, on: isOn(c.fx), pick: () => patch(c.fx) }))} />
+      )}
       <AmCard title="Send-Effekt · Main + PA" style={{ flex: 1, minWidth: 'min(460px, 100%)' }}
         right={fxLock ? <AmLed on color="lock" size="s" label="FX-Lock aktiv" /> : undefined}>
         <div className="am-fxrow">
           <div className="am-fxchars" role="group" aria-label="Effekt-Charakter">
             {CHARACTERS.map((c) => {
-              const on = KNOBS.every(([key]) => Math.abs(fx[key] - c.fx[key]) < 0.005);
+              const on = isOn(c.fx);
               return (
                 <button key={c.id} type="button" className={`am-fxbox ${on ? 'am-on' : ''}`} onClick={() => patch(c.fx)}
                   disabled={fxLock} aria-pressed={on} aria-label={`Effekt-Charakter ${c.name}`}>

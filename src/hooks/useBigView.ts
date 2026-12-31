@@ -6,7 +6,7 @@ import { setNativeViewport } from './useDeviceLayout';
  * Bildschirm. Reiner Ansichts-Merker dieses Geräts – Stand, Rechte und Ton
  * bleiben beim Plugin, nichts geht an die Session. mixerMONK groß = DJ-Ansicht.
  */
-export const BIG_VIEW_PLUGINS = ['mixer', 'drumsampler'] as const;
+export const BIG_VIEW_PLUGINS = ['mixer', 'drop', 'effect', 'syntisampler', 'drumsampler', 'instru', 'stem', 'spatial', 'record'] as const;
 export type BigViewId = (typeof BIG_VIEW_PLUGINS)[number];
 
 interface BigViewState { current: BigViewId | null; own: readonly BigViewId[] }

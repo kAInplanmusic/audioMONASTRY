@@ -22,6 +22,8 @@ import { readPluginSettings, writePluginSettings, isPluginSettingsHolder, subscr
 import { subscribePluginSettings } from '../../utils/pluginSettingsEvents';
 import { AmCard, AmToggle, AmLed, AmXyPad, AmSeg, AmTabs, AmKnob, AM_MODULE } from './amUi';
 import { DESK_TRACKS, type TrackType } from '../../types';
+import { SpatialBigRoom, SpatialBigView } from '../SpatialBigView';
+import { useBigView } from '../../hooks/useBigView';
 import { LegacyRoomNotice, SpatialRoomEditor, ROOM_SECTION, loadSpatialRoom, pendingRoomConversion, saveSpatialRoom } from '../spatial/SpatialRoomEditor';
 import { normalizeMotionPath, type MotionPath, type MotionPoint } from '../../core/spatial/v2/motionPath';
 import {
@@ -157,6 +159,16 @@ function RoomMiniView({ room, enabled, live, preview, color }: {
       })}
     </div>
   );
+}
+
+/** Raum der Großansicht: laufende Bahnen bewegen die Punkte mit. */
+function LiveBigRoom({ room, enabled, live, ...props }: Omit<React.ComponentProps<typeof SpatialBigRoom>, 'sources'> & { room: SpatialRoomSetup; enabled: Record<string, boolean>; live: LivePositions }) {
+  const positions = usePositions(live);
+  const sources = CHANNELS.filter((c) => enabled[c.id]).map((c) => {
+    const at = positions[c.id];
+    return { ...c, ...(at ? { x: at.x / (room.widthM / 2), y: at.y / (room.depthM / 2) } : sourceNormalized(room, c.id)) };
+  });
+  return <SpatialBigRoom {...props} sources={sources} />;
 }
 
 export const SpatialRack = React.memo(function SpatialRack() {
@@ -398,9 +410,22 @@ export const SpatialRack = React.memo(function SpatialRack() {
   const obj = sourceNormalized(room, activeChannel);
   const objOn = state.enabled[activeChannel] === true;
   const busy = recording || demo.kind !== 'off';
+  const canRecord = demo.kind === 'off' || playRecorded;
+  const canPlay = objOn && !!state.recordedPaths?.[activeChannel] && !recording && canRecord;
+  const toggleLoop = () => { setLoopRecorded(!loopRecorded); if (playRecorded) playPath(true, !loopRecorded); };
+  const selectSource = (id: string) => { if (!busy) setActiveChannel(id as TrackType); };
+  const bigOpen = useBigView().current === 'spatial';
 
   return (
     <div className="am-rackrow" data-testid="spatial-rack">
+      {bigOpen && (
+        <SpatialBigView channels={CHANNELS} active={activeChannel} onActive={selectSource} fixed={busy} disabled={!holder}
+          status={recording ? 'Bahn wird aufgenommen' : demo.kind === 'off' ? '' : `${chName(demo.sourceId)} bewegt sich`} mode={state.mode} onMode={setMode}
+          room={<LiveBigRoom room={room} enabled={state.enabled} live={live} active={activeChannel} fixed={busy} disabled={!holder} onActive={selectSource} onMove={(id, x, y) => moveSource(id as TrackType, x, y)} />}
+          inRoom={objOn} onInRoom={() => setEnabled(activeChannel, !objOn)}
+          effects={state.effectSlots.map((text) => ({ text, on: effectSlotActive(text, demo, activeChannel), press: () => pressEffectSlot(text) }))} effectsReady={!recording && objOn}
+          recording={recording} canRecord={canRecord} onRecord={toggleRecording} playing={playRecorded} canPlay={canPlay} onPlay={() => playPath(!playRecorded, loopRecorded)} loop={loopRecorded} onLoop={toggleLoop} />
+      )}
       <LegacyRoomNotice room={room} canConfirm={holder} onConfirm={() => {
         if (!isPluginSettingsHolder('spatial')) return;
         const value = withRoomRevision(loadSpatialRoom(), room);
@@ -454,7 +479,7 @@ export const SpatialRack = React.memo(function SpatialRack() {
                     key={c.id}
                     type="button"
                     className={`am-tg ${activeChannel === c.id ? 'am-on' : ''}`}
-                    onClick={() => {if(busy)return;setActiveChannel(c.id);}}
+                    onClick={() => selectSource(c.id)}
                     aria-pressed={activeChannel === c.id}
                     disabled={busy && activeChannel !== c.id}
                     aria-label={`Kanal ${c.name}`}
@@ -512,9 +537,9 @@ export const SpatialRack = React.memo(function SpatialRack() {
           {activeTab === 'paths' && (
             <div style={{ marginTop: 12 }}>
               <div className="am-row am-c" style={{gap:8,flexWrap:'wrap'}}>
-                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder||(demo.kind!=='off'&&!playRecorded)}>{recording?'STOP REC':'REC'}</button>
-                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!objOn||!state.recordedPaths?.[activeChannel]||recording||(demo.kind!=='off'&&!playRecorded)} onClick={()=>playPath(!playRecorded,loopRecorded)}>{playRecorded?'STOP':'PLAY'}</button>
-                <button type="button" className="am-tg" aria-pressed={loopRecorded} onClick={()=>{setLoopRecorded(!loopRecorded);if(playRecorded)playPath(true,!loopRecorded);}} disabled={!holder}>LOOP {loopRecorded?'ON':'OFF'}</button>
+                <button type="button" className="am-tg" aria-pressed={recording} onClick={toggleRecording} disabled={!holder||!canRecord}>{recording?'STOP REC':'REC'}</button>
+                <button type="button" className="am-tg" aria-pressed={playRecorded} disabled={!holder||!canPlay} onClick={()=>playPath(!playRecorded,loopRecorded)}>{playRecorded?'STOP':'PLAY'}</button>
+                <button type="button" className="am-tg" aria-pressed={loopRecorded} onClick={toggleLoop} disabled={!holder}>LOOP {loopRecorded?'ON':'OFF'}</button>
               </div>
               <p className="am-hint">Aufnahme: XY-Punkte des gewählten Kanals (normiert, beim Abspielen auf den aktuellen Raum skaliert). Der Pfad wird mit den Plugin-Einstellungen gespeichert, beim Abspielen hören und sehen alle dieselbe Bahn.</p>
             </div>

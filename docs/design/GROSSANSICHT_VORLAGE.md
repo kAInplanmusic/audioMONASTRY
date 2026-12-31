@@ -1,8 +1,8 @@
 # Vorlage: Großansicht für ein Plugin
 
-Muster ist drumsamplerMONK (`src/components/DrumBigView.tsx`). Diese Datei beschreibt, wie die übrigen
-Plugins im gleichen Stil umgebaut werden. Verbindliche Regeln stehen in `docs/UI_SPEC.md`, Abschnitt
-„Großansicht“; welche Plugins noch offen sind, steht nur in `TODO.md`.
+Muster ist drumsamplerMONK (`src/components/DrumBigView.tsx`). Diese Datei beschreibt, wie
+Großansichten im gleichen Stil gebaut und geändert werden. Verbindliche Regeln und der Stand stehen in
+`docs/UI_SPEC.md`, Abschnitt „Großansicht“.
 
 ## 1. Wofür sie da ist
 
@@ -54,7 +54,8 @@ Hochkant ordnet CSS dieselben Teile untereinander an; dort darf gescrollt werden
 | Schrift Pad / Step | 14 / 17 px | 19 / 23 px |
 | Rechte Spalte | 104 px | 140 px |
 
-- Kein Ziel unter 44 × 44 px. Ausnahme: die Musterzeile unter 760 px Breite (40 × 44 px).
+- Kein Ziel unter 44 × 44 px. Ausnahmen: die Musterzeile unter 760 px Breite (40 × 44 px) und dort
+  bzw. hochkant die schwarzen Tasten der Klaviatur.
 - `--c` ist die Modulfarbe und kommt vom Rahmen. Gefüllt mit `--c` heißt: an oder ausgewählt. Schrift darauf `#06101c`.
 - Eigene Farben je Taste nur mit Bedeutung (Klangart `--pc`, Schrittgruppe `--sc`), dieselben wie im Studio.
 - Ausgewähltes Pad: weißer Rand, 3 px. Laufender Schritt: weißer Umriss, 3 px. Rot nur für Stopp.
@@ -77,8 +78,7 @@ Hochkant ordnet CSS dieselben Teile untereinander an; dort darf gescrollt werden
 ## 5. So wird ein Plugin umgebaut
 
 1. `src/hooks/useBigView.ts`: ID in `BIG_VIEW_PLUGINS` eintragen (Reihenfolge wie im Rack).
-2. `src/components/BigView.tsx`: kurzen Namen in `TAB` und Knopftext in `OPEN` ergänzen. „⤢ Groß“ in der Zeile,
-   der Handy-Knopf und die Reiter kommen dann von selbst.
+2. „⤢ Groß“ in der Zeile, der Handy-Knopf und die Reiter kommen dann von selbst (`src/components/BigView.tsx`).
 3. Neue Datei `src/components/<Name>BigView.tsx`:
 
    ```tsx
@@ -98,25 +98,22 @@ Hochkant ordnet CSS dieselben Teile untereinander an; dort darf gescrollt werden
 
 4. Im Terminal: `useBigView().current === '<id>'` prüfen und die Ansicht mit den vorhandenen Werten und
    Funktionen rendern. Doppelte Logik vorher in eine gemeinsame Funktion ziehen (Muster: `pressStep`).
-5. ▶/■ über `setPluginTransport` und `usePluginPlaying`, SYNC über `setPluginSync`. Plugins ohne Wiedergabe
-   lassen beides weg.
+5. Bausteine aus `src/components/BigViewParts.tsx`: `BvTransport` (SYNC, ▶, ■), `BvToggle`, `onTouch` (Klang beim
+   Berühren), `BvKeys` (Klaviatur oder 16 Pads). Plugins ohne Wiedergabe lassen `BvTransport` weg.
 6. Vorhandene `bv-`-Klassen benutzen. Neue nur, wenn das Plugin eine andere Spielfläche braucht, im Block
-   „Großansicht“ in `src/styles/amDesign.css`.
+   „Großansicht“ in `src/styles/amDesign.css`. Ohne Ablauf `bv-noflow`, ohne rechte Spalte `bv-wide` am `bv-body`.
 
-## 6. Vorschlag je Plugin
-
-Ausgangspunkt, keine Entscheidung. Reihenfolge laut Betreiber: recordMONK zuerst, dann die übrigen live
-gespielten Plugins; selten live bediente bleiben ohne.
+## 6. Aufteilung je Plugin
 
 | Plugin | Große Fläche | Zeile und Spalte | Bleibt im Studio |
 | --- | --- | --- | --- |
-| recordMONK | Aufnahme und Stopp, Wellenform, Pegel | Quelle, Punch an/aus, letzte Takes | Format, Export, Lanes |
-| dropMONK | Drop-Pads | Kategorie, Modus, Länge | Beschreibung, Verlauf |
-| instruMONK | Tasten oder Pads | Instrument, Spielansicht | Suche, Kategorien |
-| syntisamplerMONK | Pads oder Tasten, Steps | Bereich, wichtigste Klangregler | FM-Editor, Layer |
-| effectMONK | XY-Feld oder große Send-Regler | Effekt-Charakter, FX-Lock | Feineinstellung |
-| spatialMONK | Raum mit ziehbaren Objekten | Effekt-Tasten, Modus | Raum-Konfiguration, Solo-Lautsprecher |
-| stemMONK | Stems als große Tasten | Quelle, Trennen | Trennweg, Ziel-Tonart |
+| recordMONK | Aufnahme/Stopp, Wellenform, letzte vier Takes | Quelle, Vorzähler, Pegel, Punch, letzte 60 s, Stems | Format, Export, Lanes, Punch-Bereich |
+| dropMONK | Drop-Pads bzw. Von/Nach-Titel | Kategorie, Modus, Quantisierung, Länge, Loop, „An DJ“ | Beschreibung, Verlauf, Vorschläge |
+| instruMONK | Klaviatur oder Pads | Instrument, Oktave | Suche, Kategorien, weitere Spielansichten |
+| syntisamplerMONK | Klaviatur (Synth) oder Pads (Sample, MPC), Steps | Bereich, Bank/Oktave, wichtigste Klangregler | FM-Editor, Schichten, Slices |
+| effectMONK | XY-Feld (Feedback, Wet) | Charakter, Rate, Depth | – |
+| spatialMONK | Raum mit ziehbaren Quellen, vier Effekt-Tasten | Quelle, Ausgabe, Im Raum, Bahn aufnehmen/abspielen | Raum-Konfiguration, Solo-Lautsprecher, Textbefehl |
+| stemMONK | Stems als große Tasten | Datei, Trennen, Alle, Warp | Trennweg, Ziel-Tonart |
 | song, voice, sound, biblio, eq, dsp, master | keine | – | alles |
 
 ## 7. Fertig, wenn
