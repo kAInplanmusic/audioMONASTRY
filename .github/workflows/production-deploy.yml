@@ -311,7 +311,7 @@ jobs:
           U=audiomonastry-vast-lifecycle
           systemctl show $U -p ActiveState -p NRestarts -p ActiveEnterTimestamp
           grep -q -- "worker.py --apply" /etc/systemd/system/$U.service && echo "Modus: scharf" || echo "Modus: Trockenlauf"
-          journalctl -u $U -n 15 --no-pager -o cat
+          journalctl -u $U -n 120 --no-pager -o cat
           systemctl is-active -q $U || { echo "Worker laeuft nicht"; exit 1; }
           # Kurz nach dem Start ist die App noch nicht da; in den letzten drei Minuten muss jeder Abruf klappen.
           ! journalctl -u $U --since=-3min --no-pager -o cat | grep "Status nicht lesbar"
