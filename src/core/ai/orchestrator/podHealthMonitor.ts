@@ -110,7 +110,9 @@ export async function checkPodHealth(pod: PodRoleId, deps: PodHealthDeps = {}): 
     if (!modelsResp.ok) return { ok: false, error: `/models HTTP ${modelsResp.status}` };
     const body = (await modelsResp.json()) as { models?: Array<{ id?: unknown; loaded?: unknown }> };
     const loaded = new Set((Array.isArray(body?.models) ? body.models : []).filter((m) => m?.loaded === true).map((m) => String(m.id)));
-    const expected = (deps.expectedModels ?? hooks.expectedModels)?.(pod) ?? null;
+    // Der Visuals-Renderer hat kein KI-Modell (pod-fleet.json `visPod.models: []`): dort genügt /ready.
+    // Sonst galt er immer als ausgefallen und wurde nach zwei Minuten neu gemietet (Nachweis-Lauf 2026-12-31).
+    const expected = (deps.expectedModels ?? hooks.expectedModels)?.(pod) ?? (pod === 'vis' ? [] : null);
     if (expected ? expected.some((id) => !loaded.has(id)) : loaded.size === 0) {
       return { ok: false, error: '/models: erwartete Modelle nicht geladen' };
     }

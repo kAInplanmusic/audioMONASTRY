@@ -93,6 +93,9 @@ und bricht mit Klartext ab; eine noch nicht erreichbare App ist nur ein Hinweis.
 (`gpu-pods.py up`) bleibt ein Betreiberschritt auf edge-1 mit `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen
 (`systemctl stop`), danach wieder starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
 
+Nachweis im Betrieb: `mode=gpu-proof` nach `mode=fleet-up` mietet alle acht Rollen (kostet Geld, höchstens eine Stunde), prüft Pause, Wecken,
+Ausfall und Ersatz ohne App-Neustart und löscht die GPUs danach; anschließend `mode=fleet-down`.
+
 Zugänge vorab prüfen, ohne Server und Kosten: `production-deploy.yml` mit `mode=secrets-check`.
 
 ## GPU-Wächter im Portal

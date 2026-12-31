@@ -116,6 +116,16 @@ describe('podHealthMonitor (TODO 2.3)', () => {
     expect(isPodInRotation('voice')).toBe(true);
   });
 
+  it('Visuals-Renderer ohne KI-Modell ist mit /ready gesund, jede andere Rolle ohne geladenes Modell nicht', async () => {
+    const bare: Pod = { ready: 200, models: [] };
+    const requestReplacement = vi.fn();
+    const { d } = deps({ vis: bare, voice: bare }, { requestReplacement });
+    await runPodHealthTick(d); await runPodHealthTick(d);
+    expect(isPodInRotation('vis')).toBe(true);
+    expect(isPodInRotation('voice')).toBe(false);
+    expect(requestReplacement.mock.calls.map(([pod]) => pod)).toEqual(['voice']);
+  });
+
   it('Fehlermeldung enthält weder URL noch Token', async () => {
     const { d } = deps({ voice: 'down' });
     const result = await checkPodHealth('voice', d);

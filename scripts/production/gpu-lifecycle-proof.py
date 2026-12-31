@@ -4,6 +4,7 @@
   ausfall   eine Dauer-Rolle loeschen; der Waechter mietet Ersatz und die App nutzt die neue Adresse
   pause     eine Abruf-Rolle geht im Leerlauf in Pause
   wecken    ein echter Auftrag weckt sie wieder
+  ruhe      keine andere Rolle wurde dabei ausgetauscht
   neustart  der App-Container lief ueber alle Schritte durch
 
 Der Vast-Schluessel bleibt auf edge-1. Ausgegeben werden nur Status und Zeiten, nie Schluessel, Adressen oder Inhalte.
@@ -220,7 +221,8 @@ class Proof:
         snap = self.wait('miete', 38, rented)
         self.need(PAUSED in snap['instances'] and FAILED in snap['instances'], 'Testrollen fehlen: ' + ', '.join(sorted(snap['failedRoles'])))
         self.edge(f'systemctl stop {RENT}; systemctl start {SERVICE}', 'Waechter nicht gestartet')
-        roles = set(snap['instances'])
+        self.rented = {role: item['id'] for role, item in snap['instances'].items()}
+        roles = set(self.rented)
         self.wait('adressen', 6, lambda _s, status: roles <= set(status.get('podEndpoints') or {}))
         self.report['miete'] = {'ok': True, 'minuten': round((self.clock() - self.started) / 60, 1), 'rollen': len(roles), 'beimStartGescheitert': snap['failedRoles']}
 
@@ -293,6 +295,9 @@ class Proof:
             self.break_role()
             self.pause_and_wake()
             self.replaced()
+            now = self.snapshot()['instances']
+            swapped = sorted(role for role, ident in self.rented.items() if role not in (FAILED, PAUSED) and (now.get(role) or {}).get('id') != ident)
+            self.report['ruhe'] = {'ok': not swapped, 'ungeplantGetauscht': swapped}
             self.report['neustart'] = {'ok': self.container() == self.before}
         except Exception as exc:  # noqa: BLE001 - nur eigene Texte ausgeben, sonst den Fehlertyp
             self.report['abbruch'] = {'ok': False, 'grund': str(exc) if isinstance(exc, Failed) else type(exc).__name__}
@@ -301,7 +306,7 @@ class Proof:
         finally:
             self.cleanup()
         print(json.dumps(self.report, ensure_ascii=False, indent=1), flush=True)
-        return 0 if len(self.report) == 6 and all(item['ok'] for item in self.report.values()) else 1
+        return 0 if len(self.report) == 7 and all(item['ok'] for item in self.report.values()) else 1
 
 
 def servers():

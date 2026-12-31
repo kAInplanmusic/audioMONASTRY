@@ -136,3 +136,19 @@ Summe Mietzeit 9.83 min, gebucht 6.37 EUR/h (ohne Zweit-Hosts), danach 0 Instanz
 | vis | 3.54 | RTX 4090 | 12073.3 | Erst-Host |
 
 Direkt am Pod 22/22, ueber die App 27/27. vis mit NVENC, beim Empfaenger 1080p30 und 1440p30 je 30,4 fps.
+
+## 2026-12-31: Nachweis des scharfen Wächters, Lauf 52971969220, alle 8 Rollen
+
+`production-deploy.yml` mit `mode=gpu-proof` an der laufenden Hetzner-Flotte. Alle Rollen bereit 15,4 min nach dem Start, danach 0 Instanzen bestätigt.
+Der App-Container lief ab der Miete ohne Neustart durch.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Adressen aller acht Rollen an die App gemeldet | ja, ohne Neustart |
+| ears absichtlich gelöscht | Ersatz nach 4,8 min gemietet, nach 12,6 min bereit, echter Auftrag über die App beantwortet |
+| voice untätig (Grenze im Test 4 min) | pausiert |
+| Auftrag an die pausierte voice | beim ersten Versuch beantwortet, 114 s samt Wecken |
+| Host von studio hing beim Start | nach rund 10 min auf einen anderen Host gewechselt |
+| vis ungeplant ausgetauscht | Fehler der App: Gesundheitsprüfung verlangte ein geladenes Modell, vis hat keines; behoben, noch nicht live wiederholt |
+
+Vorher behoben: Auf edge-1 scheiterte jede Ersatzmiete am Image-Nachweis (Kopie ohne `.git`), und der Dienst durfte die Deploy-Sperre in `/tmp` nicht schreiben.

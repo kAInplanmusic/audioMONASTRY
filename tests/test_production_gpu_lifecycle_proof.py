@@ -18,8 +18,8 @@ ROLES = ['brain', 'ears', 'voice', 'music', 'studio', 'audio-brain', 'song', 'vi
 class World:
     """Zeitgesteuerte Flotte: Miete 6 min, Pause nach 5 min, Ersatz nach 9 min."""
 
-    def __init__(self, armed=True, rent_fails=False, restarts=False):
-        self.now, self.armed, self.rent_fails, self.restarts = 0.0, armed, rent_fails, restarts
+    def __init__(self, armed=True, rent_fails=False, restarts=False, swaps=False):
+        self.now, self.armed, self.rent_fails, self.restarts, self.swaps = 0.0, armed, rent_fails, restarts, swaps
         self.rented = self.broken = self.woken = None
         self.on = False
         self.ran = []
@@ -43,6 +43,8 @@ class World:
             inst = {r: {'id': 100 + i, 'readyAt': 5, 'rentedAt': 1} for i, r in enumerate(ROLES)} if up else {}
             if self.broken is not None:
                 inst['ears'] = {'id': 999, 'readyAt': self.broken + 540, 'rentedAt': self.broken + 200} if self.replaced() else inst['ears']
+            if self.swaps and self.woken:
+                inst['vis'] = {**inst['vis'], 'id': 777}
             paused = ['voice'] if self.paused() else []
             return 0, json.dumps({'promoted': up, 'failedRoles': {}, 'instances': inst, 'ready': sorted(inst), 'stopped': paused, 'paused': paused, 'lost': [],
                                   'resumed': ['voice'] if self.woken else [], 'rent': 'exited' if up else 'failed' if self.rent_fails else 'running',
@@ -86,7 +88,7 @@ class ProofTests(unittest.TestCase):
         world = World()
         code, report, out = prove(world)
         self.assertEqual(code, 0, report)
-        self.assertEqual(set(report), {'miete', 'pause', 'wecken', 'ausfall', 'neustart', 'geloescht'})
+        self.assertEqual(set(report), {'miete', 'pause', 'wecken', 'ausfall', 'ruhe', 'neustart', 'geloescht'})
         self.assertEqual((report['wecken']['ersterAuftrag'], report['wecken']['weg']), (True, 'geweckt'))
         self.assertEqual(world.ran[-1], p.CLEANUP)
         self.assertNotIn('geheim', out)
@@ -100,7 +102,7 @@ class ProofTests(unittest.TestCase):
         self.assertNotIn(p.RENT_START, world.ran)
 
     def test_failed_rental_and_app_restart_are_red_but_still_cleaned_up(self):
-        for world, key in ((World(rent_fails=True), 'abbruch'), (World(restarts=True), 'neustart')):
+        for world, key in ((World(rent_fails=True), 'abbruch'), (World(restarts=True), 'neustart'), (World(swaps=True), 'ruhe')):
             code, report, _ = prove(world)
             self.assertEqual((code, report[key]['ok'], world.ran[-1]), (1, False, p.CLEANUP))
 
