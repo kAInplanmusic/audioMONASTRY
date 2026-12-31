@@ -23,6 +23,7 @@ import {
   AiExecutorSchema,
   AiOrchestrateSchema,
   AiModeRequestSchema,
+  AiFleetPowerSchema,
   AiRoleRoutingRequestSchema,
 } from "../../shared/schemas";
 import { AiTask, AiProviderError } from '../../src/core/ai/orchestrator/types';
@@ -51,14 +52,16 @@ import { fleetStatus, sleepFleet, wakeFleet } from '../../src/core/ai/orchestrat
 import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor';
 import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
 import { checkFleetWorkerReport } from '../fleetWorkerAuth';
-import { applyPodEndpoints, podEndpointStatus } from '../podEndpoints';
-import { aiStartModeStatus, noteWorkerCredit, verifyAiOnSwitch } from '../../src/core/ai/orchestrator/aiStartMode';
+import { applyPodEndpoints, clearPodEndpoints, podEndpointStatus } from '../podEndpoints';
+import { applyFleetPowerReport, fleetPowerStatus, requestFleetPower } from '../fleetPower';
+import { aiStartModeStatus, noteWorkerCredit, reportedCreditUsd, verifyAiOnSwitch, verifyFleetStart } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
 import { aiGateStatus, getAiOperatingMode, isRoleAllowed, setAiOperatingMode, type AiOperatingMode } from '../../src/core/ai/aiGate';
 import { aiLogger } from '../../src/core/ai/orchestrator/aiLogger';
 import {
   AI_ESTIMATED_STORAGE_EUR_PER_MONTH,
   AI_HETZNER_EUR_PER_HOUR,
+  AI_MAX_FLEET_EUR_PER_HOUR,
   GPU_ENDPOINT_ROLES,
   fleetBudgetReport,
   isVisualRole,
@@ -856,7 +859,31 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
   // Warmup-Job, der die Preload-Modelle in VRAM lädt); beim Session-Ende bzw.
   // Idle-Timeout wird sie wieder schlafen gelegt. Statusabfrage ohne Netzwerk.
   app.get('/api/ai/fleet/status', (_req, res) => {
-    return res.json({ ...fleetStatus(), podHealth: podHealthStatus(), roleRouting: podRoleRoutingStatus(), podEndpoints: podEndpointStatus() });
+    return res.json({ ...fleetStatus(), podHealth: podHealthStatus(), roleRouting: podRoleRoutingStatus(), podEndpoints: podEndpointStatus(), power: fleetPowerStatus() });
+  });
+
+  // --- Startknopf der KI-Karten (Betreiber 2026-12-31) ----------------------
+  // Die App vermerkt nur den Wunsch; gemietet und gelöscht wird vom Wächter auf edge-1.
+  const powerView = () => {
+    const { phase, action, ready, total, message } = fleetPowerStatus();
+    return { phase, action, ready, total, message, creditUsd: reportedCreditUsd(), maxEurPerHour: AI_MAX_FLEET_EUR_PER_HOUR };
+  };
+  app.get('/api/ai/fleet/power', (_req, res) => res.json(powerView()));
+
+  app.post('/api/ai/fleet/power', async (req, res) => {
+    if (refuseFleetControl(req, res, deps.lockOwner)) return;
+    const parsed = AiFleetPowerSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(422).json({ error: 'action muss start oder stop sein' });
+    const { action } = parsed.data;
+    if (action === 'start') {
+      const credit = await verifyFleetStart();
+      if (!credit.allowed) return res.status(409).json({ error: credit.message, code: 'FLEET_START_BLOCKED' });
+    }
+    const refused = requestFleetPower(action);
+    if (refused) return res.status(409).json({ error: refused, code: 'FLEET_BUSY' });
+    if (action === 'stop') setAiOperatingMode('pseudo-gpu', { source: 'fleet-power' });
+    console.log(`[ai-fleet] KI-Karten: ${action} angefordert`);
+    return res.json(powerView());
   });
 
   app.post('/api/ai/fleet/wake', async (req, res) => {
@@ -994,6 +1021,25 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     if (!result.ok) return res.status(422).json({ error: result.error });
     console.log(`[ai-fleet] Pod-Adressen übernommen: ${result.roles.join(', ')}`);
     return res.json(result);
+  });
+
+  // Stand des Startknopfs (gleiche Worker-Berechtigung).
+  app.post('/api/ai/fleet/power-report', (req, res) => {
+    const payload = (req.body as { payload?: unknown } | undefined)?.payload;
+    if (typeof payload !== 'string') return res.status(422).json({ error: 'payload fehlt' });
+    const auth = checkFleetWorkerReport(req.headers, `power-report|${payload}`);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const result = applyFleetPowerReport(payload);
+    if (!result.ok) return res.status(422).json({ error: result.error });
+    if (result.turnedOff) {
+      clearPodEndpoints();
+      setAiOperatingMode('pseudo-gpu', { source: 'fleet-power' });
+    }
+    if (result.turnedOn) {
+      setAiOperatingMode('on-no-visuals', { source: 'fleet-power' });
+      void wakeFleet({ purpose: 'session' }).catch((error: unknown) => aiLogger.warn('fleet power: wake failed', { error: (error as Error).message }));
+    }
+    return res.json({ ok: true, applied: result.applied });
   });
 
   app.post('/api/ai/fleet/sleep', async (req, res) => {

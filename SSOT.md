@@ -419,7 +419,7 @@ Das schließt den Build-/Digestteil von M2. Keine GPU wurde bestellt/gestartet. 
 ### Start, Snapshot-Stopp und Warmstart (2026-11-17)
 
 `python scripts/gpu-pods.py <befehl> --yes` (Secrets nur serverseitig: `VAST_API_KEY` ausschließlich beim
-Lifecycle-Worker (edge-1), Teardown und Portal, nie auf dem App-Server (Betreiber 2026-12-16); `AI_POD_TOKEN`, `GHCR_USERNAME`/`GHCR_PASSWORD`, R2-Zugang, `HF_TOKEN`):
+Lifecycle-Worker (edge-1), Teardown und Portal, nie auf dem App-Server (Betreiber 2026-12-16); `AI_POD_TOKEN` (die App bekommt ihn vom Worker signiert mit den Pod-Adressen, nur im Speicher), `GHCR_USERNAME`/`GHCR_PASSWORD`, R2-Zugang, `HF_TOKEN`):
 
 | Befehl | Wirkung | Kosten danach |
 |---|---|---|
@@ -429,6 +429,10 @@ Lifecycle-Worker (edge-1), Teardown und Portal, nie auf dem App-Server (Betreibe
 | `down` | alles löschen | 0 EUR/h |
 | `replace --role R` | eine ausgefallene Rolle ersetzen, die sieben anderen laufen weiter; alle Prüfungen vor dem Löschen der alten Instanz, wartet nicht auf den Kaltstart | GPU + Disk |
 | `sync` | ein nicht wartender Prüflauf für noch nicht bereite Rollen (Port, Modellinventar, `/ready`); schreibt neue Adressen | unverändert |
+
+**Startknopf (Betreiber 2026-12-31):** Die erste Miete und das Ausschalten löst der Mixer-Halter im Menü der App aus. Die App merkt sich nur den
+Wunsch (`server/fleetPower.ts`), der Worker auf edge-1 führt ihn aus (`scripts/fleet_power.py`). Ein unterbrochener Start wird gelöscht, nie fortgeführt;
+nach 45 min wird abgebrochen. Ohne Knopfdruck mietet niemand eine ganze Flotte.
 
 **Zwei Regelsätze (`VAST_FLEET_GATE`):** `test` (Standard von `vast-pods.py`, QA-Workflows und Messläufe) ist hart: sind am
 Kaltstart-Ziel zwei Rollen offen oder eine an der Höchstgrenze, wird alles gelöscht. `operation` (Standard von `gpu-pods.py up`)

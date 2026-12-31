@@ -244,7 +244,8 @@ def main():
             mask(generated[key])
 
     node = {'NODE_ENV': 'production', 'PORT': '8080', 'DOMAIN': DOMAIN, 'WWW_DOMAIN': f'www.{DOMAIN}',
-            'AI_MODE': 'off', 'STUDIO_SESSION_MODE': 'session',
+            # KI bleibt aus, bis der Startknopf Karten mietet; dann spricht die App mit eigenen Pods.
+            'AI_MODE': 'off', 'AI_FLEET_MODE': 'pods', 'STUDIO_SESSION_MODE': 'session',
             # 127.0.0.1:8123 = Origin der lokalen SFU-RTP-Testseite (sfu-rtp-run.mjs);
             # der Handshake bleibt token-pflichtig.
             'SIGNALING_ALLOWED_ORIGINS': f'https://{DOMAIN},https://www.{DOMAIN},http://127.0.0.1:8123'}

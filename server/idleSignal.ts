@@ -49,6 +49,7 @@ const IDLE_MONITORING_PATHS: readonly string[] = [
   // Lifecycle-Worker, jede Minute: sonst ginge die App nie in den Leerlauf und die Flotte nie auf 0 EUR.
   '/api/ai/fleet/worker-report',
   '/api/ai/fleet/pod-endpoints',
+  '/api/ai/fleet/power-report',
 ];
 
 /** Ist dieser Request eine echte App-Nutzung? (Pfadvergleich ohne Query.) */
@@ -57,7 +58,7 @@ export function isAppActivityRequest(method: string, pathOrUrl: string): boolean
   if (method_ === 'HEAD' || method_ === 'OPTIONS') return false;
   const path = String(pathOrUrl || '').split('?')[0];
   if (!path) return false;
-  if (method_ === 'GET' && ['/api/ai/fleet/status','/api/ai/fleet/routing','/api/ai/mode','/api/ai/models',
+  if (method_ === 'GET' && ['/api/ai/fleet/status','/api/ai/fleet/power','/api/ai/fleet/routing','/api/ai/mode','/api/ai/models',
     '/api/cloud/health','/api/webrtc-config'].includes(path)) return false;
   return !IDLE_MONITORING_PATHS.includes(path);
 }

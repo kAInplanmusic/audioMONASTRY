@@ -90,8 +90,9 @@ journalctl -u audiomonastry-vast-lifecycle -n 20
 
 Die Installation prüft vorher alles mit `--check` (Pflichtwerte, GHCR-Zugang zu allen acht Images, R2, Guthaben, Token der App)
 und bricht mit Klartext ab; eine noch nicht erreichbare App ist nur ein Hinweis. Die erste Miete aller acht Rollen
-(`gpu-pods.py up`) bleibt ein Betreiberschritt auf edge-1 mit `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen
-(`systemctl stop`), danach wieder starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
+löst der Mixer-Halter im Menü der App aus („KI-Karten“ → „Starten“, braucht den scharfen Dienst und mindestens 5 $ Guthaben); derselbe Knopf
+löscht sie wieder. Ablauf: `scripts/fleet_power.py`, Ausgabe der Miete: `/var/lib/audiomonastry-lifecycle/fleet-start.log`. Von Hand geht
+es weiter mit `gpu-pods.py up` und `VAST_STATE_DIR=/var/lib/audiomonastry-lifecycle`; davor den Dienst stoppen (`systemctl stop`), danach starten. Wurde die Flotte von außen gelöscht, setzt der scharfe Worker seinen Zustand selbst zurück.
 
 Nachweis im Betrieb: `mode=gpu-proof` nach `mode=fleet-up` mietet alle acht Rollen (kostet Geld, höchstens eine Stunde), prüft Pause, Wecken,
 Ausfall und Ersatz ohne App-Neustart und löscht die GPUs danach; anschließend `mode=fleet-down`.

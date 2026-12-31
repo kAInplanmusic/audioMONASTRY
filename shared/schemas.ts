@@ -128,6 +128,9 @@ export const AiModeRequestSchema = z.object({
   source: z.string().trim().max(40).optional(),
 });
 
+/** Startknopf der gemieteten KI-Karten (`POST /api/ai/fleet/power`). */
+export const AiFleetPowerSchema = z.object({ action: z.enum(['start', 'stop']) }).strict();
+
 /** TODO 3.6: Routing-Schalter je Pod-Rolle (auto folgt dem globalen Modus). */
 export const AiRoleRoutingRequestSchema = z.object({
   role: z.enum(['brain', 'ears', 'voice', 'music', 'studio', 'audio-brain', 'song', 'vis']),

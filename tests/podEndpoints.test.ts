@@ -10,9 +10,9 @@ import express from 'express';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { __resetFleetWorkerAuth } from '../server/fleetWorkerAuth';
 import { isAppActivityRequest } from '../server/idleSignal';
-import { __resetPodEndpoints, applyPodEndpoints, podEndpointStatus } from '../server/podEndpoints';
+import { __resetPodEndpoints, applyPodEndpoints, clearPodEndpoints, podEndpointStatus } from '../server/podEndpoints';
 import { registerAiRoutes } from '../server/routes/aiRoutes';
-import { podBaseUrl } from '../src/core/ai/orchestrator/podRouting';
+import { podBaseUrl, podToken } from '../src/core/ai/orchestrator/podRouting';
 
 const IP = '8.8.8.8';
 const SECRET = 'w'.repeat(40);
@@ -60,6 +60,17 @@ describe('Pod-Adressen zur Laufzeit (TODO 3.2)', () => {
     expect(podEndpointStatus().voice).not.toBe(first);
     expect(tls.getCACertificates('default')).toHaveLength(before + 1);
     expect(JSON.stringify(podEndpointStatus())).not.toContain(IP);
+  });
+
+  it('nimmt den Pod-Zugang nur im Speicher an und vergisst Adressen beim Ausschalten', () => {
+    delete process.env.AI_POD_TOKEN;
+    expect(applyPodEndpoints(JSON.stringify([endpoint({ podToken: 'kurz' })])).ok).toBe(false);
+    expect(applyPodEndpoints(JSON.stringify([endpoint({ podToken: 'p'.repeat(40) })]))).toMatchObject({ ok: true });
+    expect(podToken()).toBe('p'.repeat(40));
+    clearPodEndpoints();
+    expect(podBaseUrl('voice')).toBe('');
+    expect(podEndpointStatus()).toEqual({});
+    delete process.env.AI_POD_TOKEN;
   });
 
   it('bildet denselben Fingerabdruck wie der Worker', () => {

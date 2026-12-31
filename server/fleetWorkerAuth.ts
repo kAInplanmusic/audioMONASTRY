@@ -7,6 +7,7 @@
  * HMAC-SHA256(`<timestamp>|<signierter Text>`), hex. Das Geheimnis selbst wird nie gesendet.
  * Signierter Text: `creditUsd` beim Guthabenbericht, `pod-endpoints|<payload>` bei
  * `POST /api/ai/fleet/pod-endpoints` (der Vorsatz verhindert, dass ein Bericht als der andere gilt).
+ * `power-report|<payload>` bei `POST /api/ai/fleet/power-report`.
  * Schutz gegen Wiedereinspielen: höchstens 30 s Abweichung und je Bericht ein neuerer
  * Zeitstempel als beim zuletzt angenommenen. Der Studio-Token allein reicht nicht.
  * Fail-closed: ohne (oder mit zu kurzem) Geheimnis wird jeder Bericht abgewiesen.

@@ -552,6 +552,11 @@
 .am-mi svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.7;flex:none}
 .am-mi.am-on{border-color:var(--warn);color:var(--warn)}
 .am-mi-row{padding:4px 6px}
+.am-power{display:flex;flex-direction:column;gap:4px}
+.am-power-do{margin-left:auto;font-weight:700}
+.am-power-ask{flex-wrap:wrap}
+.am-power-ask p{flex-basis:100%;margin:0;line-height:1.45}
+.am-power-ask .am-mi{width:auto;flex:1;justify-content:center;min-height:36px;background:var(--ln)}
 .am-mi-row>span{font-size:12px;color:var(--dm)}
 .am-mi-info{font:500 11px var(--f-mono);color:var(--dm);background:none;border-style:dashed}
 .am-usermenu{display:flex;align-items:stretch;border:1px solid var(--ln2);border-radius:10px;background:var(--pn2);height:36px}

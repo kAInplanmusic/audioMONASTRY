@@ -182,6 +182,18 @@ export async function verifyPaidStart(deps: AiStartDeps = {}): Promise<{ allowed
   return check.ok ? { allowed: true } : { allowed: false, message: check.message.replace(/^AI on/, 'Visuals-Pod') };
 }
 
+/** Unter diesem Guthaben lohnt kein Start der Flotte: der Kaltstart kostet schon gut 1 $, danach laufen rund 6 € je Stunde. */
+const FLEET_START_MIN_CREDIT_USD = 5;
+
+/** Startknopf der KI-Karten: verlangt immer einen frischen Guthabenbericht des Wächters. */
+export async function verifyFleetStart(deps: AiStartDeps = {}): Promise<{ allowed: true } | { allowed: false; message: string }> {
+  const check = await checkKeyAndCredit({ minCreditUsd: FLEET_START_MIN_CREDIT_USD, ...deps });
+  return check.ok ? { allowed: true } : { allowed: false, message: check.message.replace(/^AI on gesperrt/, 'Start nicht möglich') };
+}
+
+/** Zuletzt gemeldetes Guthaben für die Anzeige (null = noch kein Bericht). */
+export const reportedCreditUsd = (): number | null => workerCredit?.creditUsd ?? null;
+
 /** Serverstart: liest `AI_START_MODE`; ohne Angabe bleibt alles wie bisher. */
 export async function initAiStartModeFromEnv(deps: AiStartDeps = {}): Promise<AiStartStatus> {
   const mode = parseAiStartMode(env('AI_START_MODE'));

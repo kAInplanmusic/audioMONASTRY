@@ -30,6 +30,7 @@ import { HolderTag, headerIconStatus } from './components/HeaderPluginIcon';
 import { hasAiMode } from './core/session/pluginDelegation';
 import { VISUALS_SWITCH_KEY as VISUALS_KEY } from './core/visual/visualsSwitch';
 import { AiSwitch } from './components/AiSwitch';
+import { FleetPower } from './components/FleetPower';
 import { nextModeStep, pluginModeOf, pluginOwnerOf, pluginPanelOpen, pluginSummary, type PluginMode } from './core/session/pluginMode';
 import { isPluginSynced, isSyncPlugin, pluginSyncVersion, setPluginSync, subscribePluginSync } from './core/session/pluginSync';
 import { TECHNO_PRESETS } from './presets';
@@ -892,6 +893,7 @@ function AppComponent() {
                     ))}
                   </div>
                   <AiSwitch mainHolder={mainHolder} onNotice={setModeNotice} />
+                  <FleetPower mainHolder={mainHolder} />
                   <a className="am-mi" href="/logout">Name ändern oder abmelden</a>
                   <div className="am-mi am-mi-row"><OutputsPanel /> <span>Ausgänge (Main Audio, Main Visual, Nutzer)</span></div>
                   <div className="am-mi am-mi-row"><Scratchpad /> <span>Projekt-Clipboard</span></div>

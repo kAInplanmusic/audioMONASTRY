@@ -61,7 +61,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527), 30,3 fps beim Empfänger auf einem weiteren Host (Lauf 52802551329). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Rest – erste Miete im Betrieb:** Pause, Wecken, Ausfall und Ersatz ohne App-Neustart sind live belegt (Lauf 52971969220, `docs/COLD_START_LOG.md`). Offen: Nach `mode=fleet-up` mietet niemand die ersten acht Rollen, und der App fehlen dafür `AI_GPU_PROVIDER=vast`, `AI_FLEET_MODE=pods` und `AI_POD_TOKEN`; im Nachweis (`scripts/production/gpu-lifecycle-proof.py`) setzt das Skript beides von Hand. Ein Start auf Knopfdruck des Betreibers fehlt.
+- [ ] **[A] 3.1 Rest – Startknopf der KI-Karten live:** Der Knopf im Menü der App ist gebaut und getestet (`scripts/fleet_power.py`, `server/fleetPower.ts`). Offen: ein bezahlter Lauf auf den echten Servern (Starten, Fortschritt, KI an, Ausschalten, 0 Karten).
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.

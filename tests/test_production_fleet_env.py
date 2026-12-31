@@ -138,6 +138,7 @@ class ProductionFleetEnvTests(unittest.TestCase):
             self.assertEqual(target.stat().st_mode & 0o777, 0o600)
             self.assertEqual((worker['VAST_API_KEY'], worker['AI_POD_TOKEN'], worker['CFS3_BUCKET']), ('vast-geheim', 'pod-geheim', 'b'))
             self.assertEqual(worker['VAST_APP_TOKEN'], node['STUDIO_ACCESS_TOKEN'])
+            self.assertEqual((node['AI_FLEET_MODE'], node['AI_MODE'], 'AI_POD_TOKEN' in node), ('pods', 'off', False))  # Karten erst per Startknopf
             self.assertEqual(worker['AI_FLEET_WORKER_SECRET'], node['AI_FLEET_WORKER_SECRET'])  # beide Seiten müssen passen
             self.assertGreaterEqual(len(worker['AI_FLEET_WORKER_SECRET']), 32)
             for text in ((folder / '.env').read_text(), (folder / '.env.deploy').read_text(), result.stdout + result.stderr):

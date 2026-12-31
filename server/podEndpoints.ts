@@ -23,6 +23,8 @@ const EndpointSchema = z.object({
   certPem: z.string().max(8_000),
   podId: z.string().regex(/^\d{1,20}$/),
   eurPerHour: z.number().positive().max(8),
+  /** Zugang Server ↔ Pods; nur im Speicher, damit er auf keinem Knoten in einer Datei liegt. */
+  podToken: z.string().regex(/^[\x21-\x7e]{32,200}$/).optional(),
 }).strict();
 const ReportSchema = z.array(EndpointSchema).min(1).max(POD_ROLE_IDS.length);
 type PodEndpoint = z.infer<typeof EndpointSchema>;
@@ -85,7 +87,8 @@ export function applyPodEndpoints(payload: string, nowMs: number = Date.now()): 
     next.set(endpoint.role, { fingerprint: endpointFingerprint(endpoint.url, endpoint.certPem), certPem: cert.toString() });
   }
   trustPodCertificates([...next.values()].map((entry) => entry.certPem));
-  for (const { role, url, podId, eurPerHour } of parsed.data) {
+  for (const { role, url, podId, eurPerHour, podToken } of parsed.data) {
+    if (podToken) process.env.AI_POD_TOKEN = podToken;
     applied.set(role, next.get(role)!);
     const name = role.toUpperCase().replace(/-/g, '_');
     process.env[`VAST_POD_URL_${name}`] = url;
@@ -93,6 +96,16 @@ export function applyPodEndpoints(payload: string, nowMs: number = Date.now()): 
     process.env[`VAST_POD_EUR_PER_HOUR_${name}`] = String(eurPerHour);
   }
   return { ok: true, roles: parsed.data.map((endpoint) => endpoint.role) };
+}
+
+/** Flotte ausgeschaltet: Adressen vergessen, sonst gelten gelöschte Karten als ausgefallen. */
+export function clearPodEndpoints(): void {
+  for (const role of applied.keys()) {
+    const name = role.toUpperCase().replace(/-/g, '_');
+    for (const key of ['URL', 'ID', 'EUR_PER_HOUR']) delete process.env[`VAST_POD_${key}_${name}`];
+  }
+  if (applied.size > 0) trustPodCertificates([]);
+  applied.clear();
 }
 
 /** Rolle → Fingerabdruck der übernommenen Adresse (keine Adresse, kein Zertifikat). */

@@ -48,6 +48,9 @@ Aufräumen (ebenfalls nur mit `--apply`, Reihenfolge je Durchlauf):
     oder edge-1 startet aus einem alten Snapshot): lebt keine einzige verbuchte Instanz mehr,
     setzt der Worker den Zustand zurück, statt alte Adressen zu melden und alles nachzumieten.
 
+  * Startknopf der App (Betreiber 2026-12-31): erste Miete aller acht Rollen und Ausschalten auf Wunsch
+    des Mixer-Halters (`scripts/fleet_power.py`). Solange die Miete läuft, ruht alles andere.
+
 `--check` prüft nur die Einrichtung (Pflichtwerte, GHCR-Zugang, Guthaben, App) und mietet nichts.
 """
 import argparse
@@ -68,6 +71,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import fleet_power  # noqa: E402
 COOLDOWN_S = 600
 MIN_OUTAGE_S = 120  # kurze Netzstörung: die App nimmt die Rolle selbst wieder auf, nicht löschen und neu mieten
 MAX_RENTS_PER_ROLE_DAY = 3
@@ -317,6 +322,12 @@ def post_endpoints(app_url: str, token: str, endpoints: list) -> bool:
                         {'payload': payload}, 'Pod-Adressen')
 
 
+def post_power(app_url: str, token: str, report: dict) -> bool:
+    """Stand des Startknopfs melden (`POST /api/ai/fleet/power-report`)."""
+    payload = json.dumps(report)
+    return _post_signed(app_url, token, '/api/ai/fleet/power-report', 'power-report|' + payload, {'payload': payload}, 'Stand der KI-Karten')
+
+
 def endpoint_fingerprint(url: str, cert_pem: str) -> str:
     """Wie `endpointFingerprint` in server/podEndpoints.ts."""
     return hashlib.sha256(f'{url}|{cert_pem}'.encode()).hexdigest()[:16]
@@ -341,7 +352,9 @@ def sync_endpoints(app_url, token, state_dir: Path, fleet: dict, apply: bool, po
         cert = Path(item['cert']).read_text()
         if known.get(role) != endpoint_fingerprint(item['url'], cert):
             news.append({'role': role, 'url': item['url'], 'certPem': cert, 'podId': str(item['id']),
-                         'eurPerHour': float(item['eurPerHour'])})
+                         'eurPerHour': float(item['eurPerHour']),
+                         # Zugang der App zu den Pods: nur signiert über TLS, auf app-1 liegt er in keiner Datei
+                         **({'podToken': os.environ['AI_POD_TOKEN']} if os.environ.get('AI_POD_TOKEN') else {})})
     if news:
         roles = ', '.join(e['role'] for e in news)
         if not apply:
@@ -518,6 +531,8 @@ def tick(app_url, token, state_path: Path, apply: bool, now=None, fetch=fetch_st
         if not cleaned['appActive']:
             return []  # App im Leerlauf/unklar: der Teardown löscht gerade oder gleich - nicht nachmieten
         roles = {r: e for r, e in roles.items() if r not in cleaned['roles']}
+    if recorded and 'instances' in recorded and not recorded.get('promoted'):
+        return []  # ausgeschaltet oder nie fertig gemietet: gelöschte Karten sind kein Ausfall
     state = read_state(state_path)
     for role in (syncer(app_url, token, state_path.parent, fleet, apply) if syncer else []):
         if role not in state.get('pendingRents', {}):
@@ -577,6 +592,27 @@ def reset_gone_fleet(state_path: Path, apply: bool, instances=None, downer=teard
         state = read_state(state_path)
         write_state(state_path, {'rents': state.get('rents', {})})  # Tageslimit der Mieten bleibt
     return True
+
+
+def run_once(url, token, state_path: Path, apply: bool, power, *, fetch=fetch_status, credit_fn=fetch_credit,
+             credit_poster=post_credit, reset=reset_gone_fleet, ticker=None) -> None:
+    """Ein Durchlauf: laufenden Start beobachten, sonst Wunsch der App ausführen, sonst der normale Betrieb."""
+    if power.busy:
+        try:
+            wish = fetch(url, token).get('power')
+        except Exception as exc:  # App kurz weg: der Start läuft weiter, die Grenzen gelten trotzdem
+            print(f'[worker] Status nicht lesbar: {type(exc).__name__}', file=sys.stderr, flush=True)
+            wish = None
+        credit = credit_fn()
+        credit_poster(url, token, credit)
+        power.poll(wish, credit)
+        return
+    if apply and not power.recover():
+        return
+    if not reset(state_path, apply):
+        (ticker or (lambda: tick(url, token, state_path, apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit),
+                                 syncer=sync_endpoints, still_active=app_is_active)))()
+    power.handle(fetch(url, token).get('power'), apply)
 
 
 def app_is_active(app_url: str, token: str) -> bool:
@@ -648,16 +684,17 @@ def main() -> int:
     sp = Path(os.environ.get('VAST_STATE_DIR', '/data/vast-fleet')) / 'lifecycle-worker.json'
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())  # laufende Miete zu Ende verbuchen, dann beenden
+    power = fleet_power.FleetPower(sp, read_state, write_state, fleet_lock, lambda report: post_power(url, token, report),
+                                   teardown, command=fleet_power.up_command(ROOT))
     while not stop.is_set():
         try:
-            if not reset_gone_fleet(sp, a.apply):
-                tick(url, token, sp, a.apply, cleaner=lambda *args: cleanup(*args, reporter=post_credit),
-                     syncer=sync_endpoints, still_active=app_is_active)
+            run_once(url, token, sp, a.apply, power)
         except Exception as exc:  # App kurz weg: nie abbrechen, nicht mieten
             print(f'[worker] Status nicht lesbar: {exc}', file=sys.stderr, flush=True)
         if a.once:
             return 0
         stop.wait(poll_interval(read_state(sp), time.time(), a.interval))
+    power.abort()
     return 0
 
 
