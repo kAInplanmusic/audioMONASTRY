@@ -61,8 +61,7 @@ Stand je Rolle (Definition of Done D1–D6 in `SSOT.md`, Kapitel Flotte), Mieten
 - [ ] **[A] vis 1440p30 hängt am Host:** mit NVENC 16,8 fps auf EPYC 7763 (3,5 GHz, 48 ms je Bild), 28,9 fps auf Ryzen 5 7600X (5,4 GHz, 22 ms), 30,0 fps auf Ryzen 9 8945HX (5,5 GHz, 22 ms, Lauf 52393475839), 29,9 fps auf einem RTX-4090-Host (28 ms, Lauf 52795016527), 30,3 fps beim Empfänger auf einem weiteren Host (Lauf 52802551329). Vermutung: Einzelkern-Tempo. Mit weiteren Hosts belegen, dann `cpu_ghz` im Planer für vis verlangen; bis dahin ist nur 1080p30 mit NVENC belastbar.
 
 ### Phase 3 – App-Integration und Lifecycle
-- [ ] **[A] 3.1 Rest – schneller Start per Knopf:** Live belegt (Lauf 52987694492), aber 33,3 min statt 15: drei Hosts (brain einmal, music zweimal) luden über 600 s nicht fertig. Offen: (1) langsame Hosts über das Ende der Server hinaus merken, heute geht die Liste in `VAST_STATE_DIR` mit edge-1 verloren; (2) fertige Rollen schon nutzen, während die letzte noch lädt.
-- [ ] **[A] songMONK mit ganzen Songs:** `/api/song/generate` übergibt den Eingabetext als Liedtext und begrenzt auf 30 s. Die Rolle song liefert mit getrenntem Stil und Text 156 s in 122 s (Lauf 52987694492). Offen: Freigabe des Betreibers für den Umbau (Stil beschreiben, Text von der KI, ganze Länge).
+- [ ] **[A] 3.1 Rest – Nachweis beim nächsten bezahlten Lauf** (`mode=gpu-proof`, `target=button`, mindestens 5 $ Guthaben): fertige Karten schon während des Starts nutzbar, Rechnerliste übersteht das Löschen der Server, Song über `/api/song/generate` mit Text von der brain-Karte.
 - [ ] **[B] Branch-Schutz für `main`:** fehlt (geprüft 2026-12-22, direkter Push möglich). In den Repo-Einstellungen PR-Pflicht und die Checks `verify`, `weight-assets`, `secret-scan`, `compose`, `browser-audio-smoke`, `Verify Summary` verlangen.
 
 - [ ] **[A] 3.3 Restore-Pfad live prüfen (I9):** `scripts/hetzner/app-from-snapshot.py` aus Snapshot 457927664; DNS durch Betreiber.

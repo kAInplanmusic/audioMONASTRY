@@ -24,15 +24,20 @@ describe('Startknopf der KI-Karten', () => {
     expect(fleetPowerStatus(5 * 60_000 + 1)).toMatchObject({ phase: 'failed', message: expect.stringMatching(/nichts ausgeführt/) });
   });
 
-  it('ein alter Bericht überschreibt keinen neuen Wunsch; nur der Start schaltet die KI an', () => {
+  it('ein alter Bericht überschreibt keinen neuen Wunsch; die erste fertige Karte schaltet die KI einmal an', () => {
     expect(applyFleetPowerReport(report('running', null, { ready: 8, total: 8 }))).toMatchObject({ turnedOn: false });
     expect(requestFleetPower('stop')).toBeNull();
     expect(applyFleetPowerReport(report('running', null))).toMatchObject({ applied: false });
     const { id } = fleetPowerStatus();
     expect(applyFleetPowerReport(report('off', id))).toMatchObject({ applied: true, turnedOff: true });
     requestFleetPower('start');
-    applyFleetPowerReport(report('starting', fleetPowerStatus().id, { ready: 2, total: 8 }));
-    expect(applyFleetPowerReport(report('running', fleetPowerStatus().id, { ready: 8, total: 8 }))).toMatchObject({ turnedOn: true });
+    const step = (phase: string, ready: number) => applyFleetPowerReport(report(phase, fleetPowerStatus().id, { ready, total: 8 }));
+    expect(step('starting', 0)).toMatchObject({ turnedOn: false, moreReady: false });
+    expect(step('starting', 2)).toMatchObject({ turnedOn: true });
+    expect(step('starting', 2)).toMatchObject({ turnedOn: false, moreReady: false }); // ein „KI aus“ dazwischen gilt
+    expect(step('starting', 6)).toMatchObject({ turnedOn: false, moreReady: true });
+    expect(step('running', 8)).toMatchObject({ turnedOn: false, moreReady: true });
+    expect(step('off', 0)).toMatchObject({ turnedOff: true });
     expect(applyFleetPowerReport('{}').ok).toBe(false);
   });
 
@@ -62,7 +67,8 @@ describe('Startknopf der KI-Karten', () => {
       expect(power.phase).toBe('requested');
       await signed(report('starting', power.id, { total: 8 }));
       expect(getAiOperatingMode()).toBe('pseudo-gpu');
-      await signed(report('running', power.id, { ready: 8, total: 8 }));
+      expect((await post('host-memory', { payload: '[]' })).status).toBe(401);
+      await signed(report('starting', power.id, { ready: 1, total: 8 }));
       expect(getAiOperatingMode()).toBe('on-no-visuals');
       expect((await post('power', { action: 'stop' })).status).toBe(200);
       expect(getAiOperatingMode()).toBe('pseudo-gpu');
@@ -73,6 +79,7 @@ describe('Startknopf der KI-Karten', () => {
   it('Anzeige und Berichte halten die App nicht wach, der Knopf schon', () => {
     expect(isAppActivityRequest('GET', '/api/ai/fleet/power')).toBe(false);
     expect(isAppActivityRequest('POST', '/api/ai/fleet/power-report')).toBe(false);
+    expect(isAppActivityRequest('POST', '/api/ai/fleet/host-memory')).toBe(false);
     expect(isAppActivityRequest('POST', '/api/ai/fleet/power')).toBe(true);
   });
 });

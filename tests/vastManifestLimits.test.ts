@@ -69,13 +69,14 @@ describe('serverseitig routbare Modelle', () => {
 });
 
 describe('YuE2 Dauer -> maxSemanticTokens', () => {
-  it('nutzt die Manifest-Tokenrate und klemmt auf die Handlergrenzen', () => {
-    const yue = manifest.models.find((m) => m.id === 'yue2-3b') as { semanticTokensPerSecond: number; maxSemanticTokens: number };
-    expect(yue2MaxSemanticTokens(30)).toBe(30 * yue.semanticTokensPerSecond);
+  it('rechnet mit 25 Tokens je Sekunde plus 10 % und bleibt unter der 32-MB-Grenze (160 s)', () => {
+    const yue = manifest.models.find((m) => m.id === 'yue2-3b') as { maxSemanticTokens: number };
+    expect(yue2MaxSemanticTokens(30)).toBe(825);
     expect(yue2MaxSemanticTokens(0.1)).toBe(32);
-    expect(yue2MaxSemanticTokens(100_000)).toBe(yue.maxSemanticTokens);
+    expect(yue2MaxSemanticTokens(100_000)).toBe(4000);
+    expect(yue.maxSemanticTokens).toBeGreaterThanOrEqual(4000);
     const input = buildYue2RoleInput({ clean: 'x', styleClean: 'pop', bpmClean: 0, duration: 20 });
-    expect(input.maxSemanticTokens).toBe(20 * yue.semanticTokensPerSecond);
+    expect(input.maxSemanticTokens).toBe(550);
   });
 
   it('Server wartet mindestens die Manifest-Frist', () => {

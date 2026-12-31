@@ -44,6 +44,7 @@ export class SongPluginAdapter extends BasePluginAdapter {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           prompt,
+          text: command.payload?.lyrics,
           style: command.payload?.style,
           bpm: command.payload?.bpm,
           durationSeconds: command.payload?.durationSeconds,

@@ -39,11 +39,13 @@ export interface FleetStatusSnapshot {
   };
   podHealth?: { roles?: Record<string, { inRotation?: boolean; standby?: boolean; lastError?: string | null }> };
   roleRouting?: Record<string, { setting?: string; effective?: string }>;
+  /** Startknopf: während des Starts sind fertige Karten schon nutzbar, die übrigen laden noch. */
+  power?: { phase?: string };
 }
 
 /** Welche Pod-Rollen eine Erzeuge-Funktion braucht. */
 export const AI_FUNCTION_ROLES = {
-  song: ['music'],
+  song: ['song'],
   voice: ['voice'],
   sound: ['voice'],
   stem: ['studio'],
@@ -90,6 +92,7 @@ export function deriveAiRoleState(status: FleetStatusSnapshot | null, role: AiPo
     case 'ready': return info(role, 'ready');
     case 'starting': return info(role, 'starting', `Rolle ${role} startet – der Auftrag wartet auf den Pod.`);
     case 'failed':
+      if (status.power?.phase === 'starting') return { ...info(role, 'off', 'Die Karte dafür lädt noch.'), label: 'lädt noch' };
       return info(role, 'off', `Start der Rolle ${role} fehlgeschlagen${pod.error ? `: ${pod.error}` : '.'}`);
     case 'blocked':
       return info(role, 'off', `Start der Rolle ${role} gesperrt${pod.block ? ` (${pod.block})` : ''}${pod.error ? `: ${pod.error}` : '.'}`);

@@ -126,8 +126,8 @@ class ProofTests(unittest.TestCase):
                     up = self.pressed == 'start'
                     phase = ('failed' if self.rent_fails else 'running' if self.now - self.rented > 400 else 'starting') if up else 'off'
                     return 200, '', json.dumps({'phase': phase, 'ready': 8, 'total': 8, 'message': 'kein Angebot'}).encode()
-                if (payload or {}).get('task') == 'song':
-                    return 200, '', json.dumps({'output': [{'audioBase64': 'QUFB' * 500_000}]}).encode()
+                if path == '/api/song/generate':
+                    return 200, '', b'fLaC' + bytes(1_499_996)
                 if path == '/api/ai/mode':
                     return 200, '', json.dumps({'mode': 'on-no-visuals' if self.pressed == 'start' else 'pseudo-gpu'}).encode()
                 return super().fetch(path, token, payload, timeout)

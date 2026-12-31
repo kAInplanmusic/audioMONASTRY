@@ -50,6 +50,7 @@ const IDLE_MONITORING_PATHS: readonly string[] = [
   '/api/ai/fleet/worker-report',
   '/api/ai/fleet/pod-endpoints',
   '/api/ai/fleet/power-report',
+  '/api/ai/fleet/host-memory',
 ];
 
 /** Ist dieser Request eine echte App-Nutzung? (Pfadvergleich ohne Query.) */

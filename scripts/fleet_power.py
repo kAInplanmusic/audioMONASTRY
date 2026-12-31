@@ -46,10 +46,12 @@ def steady(state_dir) -> dict:
 
 
 class FleetPower:
-    def __init__(self, state_path, read_state, write_state, lock, report, down, *, popen=subprocess.Popen, clock=time.time, command=None):
+    def __init__(self, state_path, read_state, write_state, lock, report, down, *, popen=subprocess.Popen, clock=time.time, command=None,
+                 hosts=lambda: None, share=lambda: None):
         self.path, self.read, self.write, self.lock = state_path, read_state, write_state, lock
         self.report_to_app, self.down, self.popen, self.clock = report, down, popen, clock
         self.command = command
+        self.hosts, self.share = hosts, share      # Rechnerliste mit der App tauschen; Adressen fertiger Karten melden
         self.child = self.held = None
         self.ident, self.begun, self.tries, self.retry_at = None, 0.0, 0, None
 
@@ -112,6 +114,7 @@ class FleetPower:
             return
         self.held, self.ident, self.begun, self.tries, self.retry_at = held, ident, self.clock(), 0, None
         self._mark({'id': ident, 'at': self.begun})
+        self._quietly(self.hosts)
         self._spawn()
         self.report('starting', total=ROLES)
 
@@ -123,6 +126,13 @@ class FleetPower:
             self.child = self.popen(self.command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         finally:
             os.close(log)
+
+    @staticmethod
+    def _quietly(step):
+        try:
+            step()
+        except Exception as exc:  # noqa: BLE001 - App kurz weg: der Start selbst läuft weiter
+            print(f'[worker] KI-Karten: Abgleich mit der App fehlgeschlagen: {type(exc).__name__}', file=sys.stderr, flush=True)
 
     def _progress(self):
         fleet = recorded_fleet(self.path.parent)
@@ -153,7 +163,9 @@ class FleetPower:
             if code is not None:
                 self._finished(code, fleet, ready)
                 return
-        self.report('starting', ready, ROLES, 'Suche passende Karten …' if not fleet.get('instances') else '')
+        if ready:  # erst die Adressen, dann die Zahl: die App schaltet damit fertige Karten frei
+            self._quietly(self.share)
+        self.report('starting', ready, ROLES, 'Suche passende Karten …' if not fleet.get('instances') else 'Fertige Karten sind schon nutzbar.' if ready else '')
 
     def _finished(self, code, fleet, ready):
         log = (self.path.parent / 'fleet-start.log').read_text(errors='replace')
@@ -180,6 +192,7 @@ class FleetPower:
     def _release(self, clean=True):
         if clean:
             self._mark(None)
+        self._quietly(self.hosts)  # was dieser Lauf über langsame Rechner gelernt hat
         if self.held is not None:
             self.held.__exit__(None, None, None)
         self.child = self.held = self.ident = self.retry_at = None

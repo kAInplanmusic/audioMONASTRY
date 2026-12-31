@@ -287,7 +287,7 @@ def probe_paused(state_dir: Path, provider=None):
     return probe
 
 
-def _post_signed(app_url: str, token: str, path: str, signed: str, body: dict, what: str, timeout=15) -> bool:
+def _post_signed(app_url: str, token: str, path: str, signed: str, body: dict, what: str, timeout=15, answer=False):
     """POST mit Zeitstempel und HMAC-SHA256(`<Zeitstempel>|<signed>`); das Geheimnis geht nie über die Leitung."""
     secret = os.environ.get('AI_FLEET_WORKER_SECRET', '')
     if not secret:  # ohne eigenes Worker-Geheimnis lehnt die App ohnehin ab (fail-closed)
@@ -301,8 +301,8 @@ def _post_signed(app_url: str, token: str, path: str, signed: str, body: dict, w
     req = urllib.request.Request(app_url.rstrip('/') + path, method='POST',
                                  data=json.dumps(body).encode(), headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout):
-            return True
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.load(resp) if answer else True
     except Exception as exc:  # noqa: BLE001 - Melden ist best effort, nie Abbruch
         print(f'[worker] {what} an App fehlgeschlagen: {type(exc).__name__}', file=sys.stderr, flush=True)
         return False
@@ -328,20 +328,43 @@ def post_power(app_url: str, token: str, report: dict) -> bool:
     return _post_signed(app_url, token, '/api/ai/fleet/power-report', 'power-report|' + payload, {'payload': payload}, 'Stand der KI-Karten')
 
 
+def sync_host_memory(app_url: str, token: str, state_dir: Path, post=_post_signed) -> bool:
+    """Gemiedene Rechner mit der App tauschen (`POST /api/ai/fleet/host-memory`): `bad-hosts.json` ginge sonst mit edge-1 verloren."""
+    path = state_dir / 'bad-hosts.json'
+
+    def rows():
+        try:
+            return [r for r in json.loads(path.read_text()) if isinstance(r, dict) and 'machineId' in r]
+        except (OSError, ValueError):
+            return []
+    payload = json.dumps([{'machineId': int(r['machineId']), 'reason': str(r.get('reason', ''))[:200], 'at': float(r.get('at', 0)),
+                           'role': r.get('role', 'vis'), **({'ttl': r['ttl']} if r.get('ttl') else {})}
+                          for r in sorted(rows(), key=lambda r: -float(r.get('at', 0)))[:300] if float(r.get('at', 0)) > 0])
+    reply = post(app_url, token, '/api/ai/fleet/host-memory', 'host-memory|' + payload, {'payload': payload}, 'Rechnerliste', answer=True)
+    if not isinstance(reply, dict) or not isinstance(reply.get('rows'), list):
+        return False
+    merged = {}
+    for row in [*rows(), *reply['rows']]:
+        if float(row.get('at', 0)) >= float(merged.get(row['machineId'], {}).get('at', 0)):
+            merged[row['machineId']] = row
+    write_state(path, list(merged.values()))
+    return True
+
+
 def endpoint_fingerprint(url: str, cert_pem: str) -> str:
     """Wie `endpointFingerprint` in server/podEndpoints.ts."""
     return hashlib.sha256(f'{url}|{cert_pem}'.encode()).hexdigest()[:16]
 
 
-def sync_endpoints(app_url, token, state_dir: Path, fleet: dict, apply: bool, pods=None, poster=post_endpoints) -> list:
+def sync_endpoints(app_url, token, state_dir: Path, fleet: dict, apply: bool, pods=None, poster=post_endpoints, starting=False) -> list:
     """Noch nicht bereite Rollen prüfen und der App jede Adresse melden, die sie noch nicht kennt.
     Liefert die Rollen, deren Pod endgültig fehlgeschlagen ist."""
     path = state_dir / 'state.json'
     recorded = read_state(path)
-    if not recorded.get('promoted'):
+    if not recorded.get('promoted') and not starting:
         return []
     stopped = recorded.get('stoppedRoles', {})
-    if apply and any(not item.get('readyAt') and role not in stopped for role, item in recorded['instances'].items()):
+    if apply and not starting and any(not item.get('readyAt') and role not in stopped for role, item in recorded['instances'].items()):
         (pods or gpu_pods)('sync')
         recorded = read_state(path)
     known = fleet.get('podEndpoints') or {}
@@ -685,7 +708,9 @@ def main() -> int:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())  # laufende Miete zu Ende verbuchen, dann beenden
     power = fleet_power.FleetPower(sp, read_state, write_state, fleet_lock, lambda report: post_power(url, token, report),
-                                   teardown, command=fleet_power.up_command(ROOT))
+                                   teardown, command=fleet_power.up_command(ROOT),
+                                   hosts=lambda: sync_host_memory(url, token, sp.parent),
+                                   share=lambda: sync_endpoints(url, token, sp.parent, fetch_status(url, token), True, starting=True))
     while not stop.is_set():
         try:
             run_once(url, token, sp, a.apply, power)

@@ -33,6 +33,7 @@ class FleetPowerTests(unittest.TestCase):
         self.dir = Path(folder.name)
         self.path = self.dir / 'lifecycle-worker.json'
         self.now, self.children, self.reports, self.downs, self.down_code, self.free, self.held = 1000.0, [], [], 0, 0, True, 0
+        self.steps = []
         self.power = self.make()
 
     def make(self):
@@ -52,7 +53,8 @@ class FleetPowerTests(unittest.TestCase):
             yield self.free
             self.held -= self.free
         return fp.FleetPower(self.path, w.read_state, w.write_state, lock, self.reports.append, down,
-                             popen=popen, clock=lambda: self.now, command=['x'])
+                             popen=popen, clock=lambda: self.now, command=['x'],
+                             hosts=lambda: self.steps.append('hosts'), share=lambda: self.steps.append('share'))
 
     def fleet(self, **values):
         w.write_state(self.dir / 'state.json', values)
@@ -67,13 +69,16 @@ class FleetPowerTests(unittest.TestCase):
         w.write_state(self.path, {'rents': {'voice': [900]}, 'idleStops': {'voice': 950}, 'pendingRents': {'ears': 1}})
         self.assertTrue(self.power.handle(self.wish('start'), True))
         self.assertEqual((self.reports[-1]['phase'], self.held, len(self.children)), ('starting', 1, 1))
+        self.assertEqual(self.steps, ['hosts'])                          # gemiedene Rechner vor der ersten Miete laden
         self.fleet(instances={'voice': {}}, startedAt=1001, readyAtSeconds={'voice': 3}, allocationsEverCreated=1)
         self.power.poll({'phase': 'starting'}, 8.0)
-        self.assertEqual(self.reports[-1], {'id': 'a', 'phase': 'starting', 'ready': 1, 'total': 8, 'message': ''})
+        self.assertEqual(self.reports[-1], {'id': 'a', 'phase': 'starting', 'ready': 1, 'total': 8, 'message': 'Fertige Karten sind schon nutzbar.'})
+        self.assertEqual(self.steps, ['hosts', 'share'])                 # Adresse der fertigen Karte geht sofort an die App
         self.promoted()
         self.children[0].code = 0
         self.power.poll({'phase': 'starting'}, 8.0)
         self.assertEqual((self.power.busy, self.held, self.downs), (False, 0, 0))
+        self.assertEqual(self.steps[-1], 'hosts')
         self.assertEqual(self.reports[-1]['phase'], 'starting')          # erst die Adressen, dann „an“
         self.assertEqual(w.read_state(self.path), {'rents': {'voice': [900]}, 'timeoutDowns': {'voice': 900}})
         self.assertFalse(self.power.handle({'phase': 'starting', 'id': 'a'}, True))
@@ -81,6 +86,22 @@ class FleetPowerTests(unittest.TestCase):
         count = len(self.reports)
         self.power.handle({**self.reports[-1]}, True)                    # unverändert: kein neuer Bericht
         self.assertEqual(len(self.reports), count)
+
+    def test_host_list_survives_the_servers_and_app_outage_never_stops_a_start(self):
+        row = {'machineId': 5, 'reason': 'langsam', 'at': 2000.0, 'role': 'music', 'ttl': 9e5}
+        w.write_state(self.dir / 'bad-hosts.json', [{**row, 'machineId': 4}])
+        sent = []
+
+        def post(_u, _t, path, signed, body, _what, answer):
+            sent.append((path, signed == 'host-memory|' + body['payload'], json.loads(body['payload'])))
+            return {'rows': [row, {**row, 'machineId': 4, 'at': 1.0}]}
+        self.assertTrue(w.sync_host_memory('u', 't', self.dir, post=post))
+        self.assertEqual(sent, [('/api/ai/fleet/host-memory', True, [{**row, 'machineId': 4}])])
+        self.assertEqual({(r['machineId'], r['at']) for r in w.read_state(self.dir / 'bad-hosts.json')}, {(4, 2000.0), (5, 2000.0)})
+        self.assertFalse(w.sync_host_memory('u', 't', self.dir, post=lambda *_a, **_k: False))
+        self.power.hosts = self.power.share = lambda: 1 / 0
+        self.power.handle(self.wish('start'), True)
+        self.assertEqual((self.reports[-1]['phase'], len(self.children)), ('starting', 1))
 
     def test_dry_run_locked_and_already_running_never_rent(self):
         self.power.handle(self.wish('start'), False)

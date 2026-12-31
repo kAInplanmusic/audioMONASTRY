@@ -38,13 +38,20 @@ export function podTaskDeadlineMs(model: string, configuredMs: number): number {
   return Math.max(1, configuredMs, manifestTimeoutMs(model) ?? 0);
 }
 
-/** YuE2: Semantic-Token-Budget aus der gewuenschten Dauer (Tokenrate und Obergrenze aus dem Manifest). */
+/**
+ * YuE2 braucht 25 Tokens je Sekunde (VAE: 48 kHz / 1920; gemessen 2026-12-31: 3908 Tokens = 156,3 s). Die 50 im
+ * Manifest war eine Annahme und ergab doppelt so lange Songs; das Manifest gehoert zum gebauten Image.
+ */
+const YUE2_TOKENS_PER_SECOND = 25;
+/** Der Handler lehnt Ausgaben ueber 32 MB ab; 24-Bit-FLAC brauchte gemessen 0,19 MB/s. */
+export const YUE2_MAX_SECONDS = 150;
+
+/** YuE2: Semantic-Token-Budget aus der gewuenschten Dauer, mit 10 % Luft fuer den Schluss; hoechstens 160 s. */
 export function yue2MaxSemanticTokens(durationSeconds: number): number {
   const entry = BY_ID.get('yue2-3b');
-  const rate = entry?.semanticTokensPerSecond ?? 50;
-  const max = entry?.maxSemanticTokens ?? 9000;
+  const max = Math.min(entry?.maxSemanticTokens ?? 9000, 160 * YUE2_TOKENS_PER_SECOND);
   const seconds = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : 1;
-  return Math.max(32, Math.min(max, Math.round(seconds * rate)));
+  return Math.max(32, Math.min(max, Math.round(seconds * YUE2_TOKENS_PER_SECOND * 1.1)));
 }
 
 /**

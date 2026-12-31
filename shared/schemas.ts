@@ -4,6 +4,7 @@
  * Stand: 2026-09-07
  */
 
+import { MAX_SONG_TEXT_CHARS } from './songText';
 import { z } from 'zod';
 
 // ============================================================================
@@ -244,6 +245,9 @@ export const VoiceSongSchema = z.object({
   style: z.string().trim().max(200).optional(),
   bpm: z.coerce.number().finite().min(20).max(400).optional(),
 });
+
+/** POST /api/song/generate und /api/song/lyrics – `prompt` beschreibt den Song, `text` ist Liedtext oder Anweisung. */
+export const SongGenerateSchema = VoiceSongSchema.extend({ text: z.string().max(MAX_SONG_TEXT_CHARS).optional() });
 
 /** POST /api/library/search – semantische Bibliotheks-Suche. */
 export const LibrarySearchSchema = z.object({

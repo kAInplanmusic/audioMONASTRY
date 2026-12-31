@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import type { ReactNode } from 'react';
-import { act,cleanup,render,screen,waitFor } from '@testing-library/react';
+import { fireEvent,  act,cleanup,render,screen,waitFor } from '@testing-library/react';
 import { afterEach,beforeEach,describe,expect,it,vi } from 'vitest';
 const state=vi.hoisted(()=>({holder:vi.fn(),addSample:vi.fn()}));
 vi.mock('../src/hooks/usePluginState',()=>({usePluginState:()=>({lockStatus:{active:false}})}));
@@ -43,6 +43,20 @@ describe('song command reaches the actual generation UI',()=>{
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(state.addSample).toHaveBeenCalledTimes(1);
     expect(state.addSample.mock.calls[0][0]).toMatchObject({ description: 'AI-Song: One binary response' });
+  });
+  it('sends both fields, shows the written lyrics and never overwrites the instructions', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response(new Uint8Array([1, 2, 3]), { headers: { 'Content-Type': 'audio/flac', 'X-Song-Lyrics': encodeURIComponent('[verse]\nÜber Land') } }));
+    render(<SongMonkTerminal/>);
+    const field = screen.getByLabelText('Text oder Anweisungen') as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: 'deutsch, über eine Zugfahrt' } });
+    expect(screen.getByText('Anweisung für die KI')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Song generieren' }));
+    await waitFor(() => expect(screen.getByText(/Über Land/)).toBeTruthy());
+    expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toMatchObject({ text: 'deutsch, über eine Zugfahrt', durationSeconds: 120 });
+    expect(field.value).toBe('deutsch, über eine Zugfahrt');
+    fireEvent.click(screen.getByRole('button', { name: 'In das Feld übernehmen' }));
+    expect(field.value).toBe('[verse]\nÜber Land');
+    expect(screen.getByText('Wird so gesungen')).toBeTruthy();
   });
   it('leaves a plugin held by another user untouched',()=>{
     state.holder.mockReturnValue(false);render(<SongMonkTerminal/>);request();

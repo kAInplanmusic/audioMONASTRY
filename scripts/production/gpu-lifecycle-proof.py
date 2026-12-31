@@ -98,51 +98,10 @@ COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml 
 '''
 
 
-SONG_FILE = Path('song-probe.wav')
-SONG = {   # Wunsch des Betreibers 2026-12-31: schneller, abenteuerlicher Bluegrass; eigener Text
-    'style': 'progressive bluegrass, country, fast flatpicked acoustic guitar, banjo rolls, fiddle, mandolin chop, upright bass, '
-             'energetic male tenor lead vocal, high lonesome harmonies, adventurous jam, live acoustic band, 155 bpm',
-    'lyrics': """[intro]
-
-[verse]
-Packed my guitar and a pocket full of rain
-Caught the morning ridge on a runaway train
-River down below me, thunder up ahead
-I'd rather chase the lightning than lie awake in bed
-
-[chorus]
-Oh, run, mountain, run, I'm already gone
-Boots on the gravel till the breaking of the dawn
-If the road don't end then I won't ask why
-Just a wild old fiddle and a wide open sky
-
-[solo]
-
-[verse]
-Bridge washed away by the old county line
-Swam that muddy water with a banjo keeping time
-Wolves on the hillside, moon hanging low
-They sang me the harmony and showed me where to go
-
-[chorus]
-Oh, run, mountain, run, I'm already gone
-Boots on the gravel till the breaking of the dawn
-If the road don't end then I won't ask why
-Just a wild old fiddle and a wide open sky
-
-[outro]
-""", 'planning': 'full', 'maxSemanticTokens': 5500}
-
-
-def find_audio(value):
-    """Erstes `audioBase64` irgendwo in der Antwort."""
-    if isinstance(value, dict):
-        if isinstance(value.get('audioBase64'), str):
-            return value['audioBase64']
-        value = list(value.values())
-    if isinstance(value, list):
-        return next((hit for hit in map(find_audio, value) if hit), None)
-    return None
+SONG_FILE = Path('song-probe.flac')
+SONG = {   # derselbe Weg wie songMONK: Beschreibung plus Anweisung, den Text schreibt die brain-Karte
+    'prompt': 'fast adventurous progressive bluegrass, flatpicked acoustic guitar, banjo rolls, fiddle, mandolin, high lonesome harmonies',
+    'text': 'English lyrics about chasing a storm over the mountains', 'style': 'bluegrass', 'bpm': 155, 'durationSeconds': 150}
 
 
 class Failed(Exception):
@@ -396,9 +355,9 @@ class ButtonProof(Proof):
         begin = self.clock()
         self.report['song'] = {'ok': False}
         try:
-            code, _, body = self.fetch('/api/ai/orchestrate', self.token, {'userId': 'gpu-proof', 'task': 'song', 'model': 'yue2-3b', 'input': SONG}, timeout=1260)
+            code, _, body = self.fetch('/api/song/generate', self.token, SONG, timeout=1260)
             self.report['song']['http'] = code
-            audio = base64.b64decode(find_audio(json.loads(body)) or '') if code == 200 else b''
+            audio = body if code == 200 else b''
             SONG_FILE.write_bytes(audio)
             self.report['song'] = {'ok': len(audio) > 1_000_000, 'http': code, 'megabyte': round(len(audio) / 1e6, 1), 'sekunden': round(self.clock() - begin)}
         except Exception as exc:  # noqa: BLE001 - der Song darf den Nachweis nie abbrechen

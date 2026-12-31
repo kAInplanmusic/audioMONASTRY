@@ -53,6 +53,7 @@ import { podHealthStatus } from '../../src/core/ai/orchestrator/podHealthMonitor
 import { podRoleRoutingStatus, setPodRouteSetting } from '../../src/core/ai/orchestrator/podRoleRouting';
 import { checkFleetWorkerReport } from '../fleetWorkerAuth';
 import { applyPodEndpoints, clearPodEndpoints, podEndpointStatus } from '../podEndpoints';
+import { exchangeHostMemory } from '../fleetHostMemory';
 import { applyFleetPowerReport, fleetPowerStatus, requestFleetPower } from '../fleetPower';
 import { aiStartModeStatus, noteWorkerCredit, reportedCreditUsd, verifyAiOnSwitch, verifyFleetStart } from '../../src/core/ai/orchestrator/aiStartMode';
 import { disabledTaskReason } from '../../src/core/ai/orchestrator/endpointRegistry';
@@ -1023,6 +1024,16 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
     return res.json(result);
   });
 
+  // Unbrauchbare Vast-Rechner merken, auch über das Ende der Server hinaus (gleiche Worker-Berechtigung).
+  app.post('/api/ai/fleet/host-memory', async (req, res) => {
+    const payload = (req.body as { payload?: unknown } | undefined)?.payload;
+    if (typeof payload !== 'string') return res.status(422).json({ error: 'payload fehlt' });
+    const auth = checkFleetWorkerReport(req.headers, `host-memory|${payload}`);
+    if (!auth.ok) return res.status(auth.status).json({ error: auth.error });
+    const result = await exchangeHostMemory(payload);
+    return result.ok ? res.json({ rows: result.rows }) : res.status(result.status).json({ error: result.error });
+  });
+
   // Stand des Startknopfs (gleiche Worker-Berechtigung).
   app.post('/api/ai/fleet/power-report', (req, res) => {
     const payload = (req.body as { payload?: unknown } | undefined)?.payload;
@@ -1035,8 +1046,8 @@ export function registerAiRoutes(app: Express, deps: AiRouteDeps): void {
       clearPodEndpoints();
       setAiOperatingMode('pseudo-gpu', { source: 'fleet-power' });
     }
-    if (result.turnedOn) {
-      setAiOperatingMode('on-no-visuals', { source: 'fleet-power' });
+    if (result.turnedOn) setAiOperatingMode('on-no-visuals', { source: 'fleet-power' });
+    if (result.turnedOn || result.moreReady) {
       void wakeFleet({ purpose: 'session' }).catch((error: unknown) => aiLogger.warn('fleet power: wake failed', { error: (error as Error).message }));
     }
     return res.json({ ok: true, applied: result.applied });

@@ -535,7 +535,9 @@ Quelle ist `model_manifest.json`; Runtime und Server lesen dieselben Felder (`sr
 
 - **brain:** `maxModelLen` 8192 (vLLM-Argument). Budget = 8192 minus angeforderte Ausgabe-Token (max. 2048), gezählt mit dem Modell-Tokenizer; ältester Verlauf (`history`) fällt zuerst, Systemprompt nie; sonst deutsche Fehlermeldung statt vLLM-Fehler.
 - **sonicmaster:** `maxDuration` 240 s (= Handlergrenze), `timeout` 960 s (> interne Handlerfrist 900 s). Der Server lehnt WAV über 240 s vor dem Versand ab.
-- **yue2-3b:** `semanticTokensPerSecond` 50, `maxSemanticTokens` 9000; der Server setzt `maxSemanticTokens` aus der Dauer (bisher ignoriert). Die Rate 50/s ist der Codec-Annahmewert, nicht auf GPU gemessen.
+- **yue2-3b:** gemessen 25 Tokens je Sekunde (Lauf 52987694492: 3908 Tokens = 156,3 s); der Server rechnet damit plus 10 % für den Schluss. Die 50/s im Manifest ist überholt, das Manifest gehört aber zum gebauten Image. Songs höchstens 2:30 min, weil der Handler Ausgaben über 32 MB ablehnt.
+- **songMONK (Betreiber 2026-12-31, ähnlich wie Suno):** zwei Felder, Beschreibung und „Text oder Anweisungen“. Fertiger Text wird wörtlich gesungen, sonst schreibt ihn die Rolle brain (`server/songLyrics.ts`). Ohne brauchbaren Text rechnet die Song-Karte nicht.
+- **Gemiedene Vast-Rechner:** nicht rechtzeitig bereite Hosts 30 Tage; die Liste liegt über das Ende der Server hinaus in R2 (`fleet/host-memory.json`, `server/fleetHostMemory.ts`).
 - **Server-Frist:** Vast-Jobs und Runtime-URL warten mindestens `timeout` des Modells (`VAST_AI_TASK_TIMEOUT_MS` ist nur Untergrenze).
 - **Routbar** sind nur Manifest-IDs (Voice-/Song-Allowlist, Env-Defaults, `VOICE_AI_MODEL_ALLOWLIST`). Die Runtime lehnt Nicht-Manifest-IDs ab; die Tasks classify/transcribe/diarize/image.embed/agent.orchestrate sind aus der Handlertabelle entfernt.
 - **Launch-Image:** `scripts/vast-fleet-module.py resolve_image` nimmt ohne Env-Override nur das digest-gepinnte Image aus `deploy/vast/images.json` (kein Rückfall auf `pod['image']`); fehlt es, bricht der Start ab.

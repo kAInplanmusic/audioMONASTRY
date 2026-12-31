@@ -16,6 +16,7 @@
 import {
   SoundGenerateSchema,
   VoiceSingSchema,
+  SongGenerateSchema,
   VoiceSongSchema,
   VoiceTtsSchema,
 } from '../../shared/schemas.ts';
@@ -24,7 +25,9 @@ import { normalizeForSpeech } from '../../src/core/audio/speechNormalization';
 import type { Express } from 'express';
 import { aiOrchestrator } from '../../src/core/ai/orchestrator/aiOrchestrator';
 import type { AiTask } from '../../src/core/ai/orchestrator/types';
-import { MANIFEST_MODEL_IDS, manifestTimeoutMs, yue2MaxSemanticTokens } from '../../src/core/ai/orchestrator/manifestLimits';
+import { isSongLyrics } from '../../shared/songText';
+import { cleanLyrics, sectionedLyrics, writeSongWords, type SongWords } from '../songLyrics';
+import { MANIFEST_MODEL_IDS, YUE2_MAX_SECONDS, manifestTimeoutMs, yue2MaxSemanticTokens } from '../../src/core/ai/orchestrator/manifestLimits';
 import { audioHostAllowlist, fetchOutboundBuffer, OutboundUrlError } from '../../src/core/ai/outboundUrl';
 import { resolveRuntimeToken } from '../../src/core/ai/outboundSecrets';
 import { isAiDisabled, isPseudoGpuFallback } from '../../src/core/ai/aiGate';
@@ -308,7 +311,8 @@ function clientAbortSignal(res: Response): AbortSignal {
   return abort.signal;
 }
 function sendWavBuffer(res: Response, buf: Buffer): void {
-  res.setHeader('Content-Type', 'audio/wav');
+  // YuE2 liefert FLAC; der Typ folgt dem Inhalt, sonst läge die Datei falsch benannt in der Bibliothek.
+  res.setHeader('Content-Type', buf.subarray(0, 4).toString('latin1') === 'fLaC' ? 'audio/flac' : 'audio/wav');
   res.setHeader('Cache-Control', 'no-store');
   res.send(buf);
 }
@@ -554,7 +558,8 @@ function buildMusicGenRequest(data: {
   bpm?: number;
 }) {
   const clean = cleanVoiceText(data.prompt);
-  const duration = Math.max(1, Math.min(30, Number(data.durationSeconds) || 8));
+  const longest = roleTaskModel('song') === 'yue2-3b' ? YUE2_MAX_SECONDS : 30;
+  const duration = Math.max(1, Math.min(longest, Number(data.durationSeconds) || 8));
   const maxTokens = Math.max(64, Math.round(duration * 50 / 8));
   // Prompt für MusicGen: Stil/BPM sauber anhängen (kein Freitext-Injection-Risiko).
   const styleClean = String(data.style ?? '').replace(/[^\p{L}\p{N}\s\-]/gu, '').trim().slice(0, 80);
@@ -573,9 +578,11 @@ function buildMusicGenRequest(data: {
  * (handlers_fleet2026.yue2_song) jeden Auftrag ab. Der Prompt wird deshalb als
  * eigener [verse]-Abschnitt uebergeben, sofern er nicht schon Marken enthaelt.
  */
-export function buildYue2RoleInput(data: { clean: string; styleClean: string; bpmClean: number; duration: number }) {
-  const tags = [data.styleClean, data.bpmClean ? `${data.bpmClean} bpm` : ''].filter(Boolean).join(' ');
-  const lyrics = /^\s*\[[a-z -]+\]/i.test(data.clean) ? data.clean : `[verse]\n${data.clean}`;
+export function buildYue2RoleInput(data: { clean: string; styleClean: string; bpmClean: number; duration: number; words?: { style: string; lyrics: string } }) {
+  const { words } = data;
+  const tags = (words ? [words.style, data.bpmClean ? `${data.bpmClean} bpm` : ''].filter(Boolean).join(', ')
+    : [data.styleClean, data.bpmClean ? `${data.bpmClean} bpm` : ''].filter(Boolean).join(' '));
+  const lyrics = sectionedLyrics(words?.lyrics ?? data.clean);
   // Der Handler liest nur maxSemanticTokens (nicht durationSeconds): Dauer -> Tokenbudget
   // mit Tokenrate/Obergrenze aus model_manifest.json.
   return {
@@ -584,8 +591,19 @@ export function buildYue2RoleInput(data: { clean: string; styleClean: string; bp
   };
 }
 
-function songRoleInput(build: ReturnType<typeof buildMusicGenRequest>): Record<string, unknown> {
-  if (roleTaskModel('song') === 'yue2-3b') return buildYue2RoleInput(build);
+const NO_LYRICS = { error: 'Die KI konnte gerade keinen Liedtext schreiben. Du kannst selbst einen Text eintragen.', code: 'NO_LYRICS' };
+
+async function songWords(request: Parameters<typeof writeSongWords>[0], signal: AbortSignal): Promise<SongWords | undefined> {
+  try {
+    return (await writeSongWords(request, signal)) ?? undefined;
+  } catch (error) {
+    console.warn('[song] Liedtext nicht geschrieben:', (error as Error).message.slice(0, 200));
+    return undefined;
+  }
+}
+
+function songRoleInput(build: ReturnType<typeof buildMusicGenRequest>, words?: SongWords): Record<string, unknown> {
+  if (roleTaskModel('song') === 'yue2-3b') return buildYue2RoleInput({ ...build, words });
   return { prompt: build.inputs, durationSeconds: build.duration };
 }
 
@@ -780,9 +798,21 @@ export function registerVoiceRoutes(app: Express): void {
   // Backend-Reihenfolge: ACE-Step 1.5 (optional, Vocal-Songs) → DiffRhythm
   // (optional) → eigene Runtime (MusicGen). Kein Cloud-Fallback.
   // ===========================================================================
+  // Liedtext vorab schreiben, damit man ihn vor dem Rendern lesen und ändern kann.
+  app.post('/api/song/lyrics', async (req, res) => {
+    const parsed = SongGenerateSchema.safeParse(req.body ?? {});
+    if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? 'invalid payload' });
+    const { clean, duration, styleClean, bpmClean } = buildMusicGenRequest(parsed.data);
+    if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
+    const signal = clientAbortSignal(res);
+    const words = await songWords({ description: clean, instructions: cleanLyrics(parsed.data.text), style: styleClean, bpm: bpmClean, seconds: duration }, signal);
+    if (signal.aborted) return;
+    return words ? res.json({ lyrics: words.lyrics }) : res.status(503).json(NO_LYRICS);
+  });
+
   app.post('/api/song/generate', async (req, res) => {
-    // Gleiches Feld-Set wie /api/voice/song -> dasselbe Schema (kein Duplikat).
-    const parsedSongGen = VoiceSongSchema.safeParse(req.body ?? {});
+    // Wie /api/voice/song, dazu ein zweites Feld: hier ist `prompt` die Beschreibung, dort der gesungene Text; `text` ist das zweite Feld.
+    const parsedSongGen = SongGenerateSchema.safeParse(req.body ?? {});
     if (!parsedSongGen.success) {
       return res.status(400).json({ error: parsedSongGen.error.issues[0]?.message ?? 'invalid payload' });
     }
@@ -801,6 +831,20 @@ export function registerVoiceRoutes(app: Express): void {
     const preferRuntime = modelChoice.override || (envTrim('AI_FLEET_MODE') === 'pods' && modelChoice.model === 'yue2-3b');
     let lastError = '';
     const signal = clientAbortSignal(res);
+
+    // YuE2 singt wörtlich: eigener Text, ein Prompt mit Abschnittsmarken oder ein vom Sprachmodell geschriebener Text.
+    let words: SongWords | undefined;
+    if (roleTaskModel('song') === 'yue2-3b' && roleCanRun('song')) {
+      const text = cleanLyrics(parsedSongGen.data.text);
+      if (isSongLyrics(text)) words = { style: [styleClean, clean].filter(Boolean).join(', '), lyrics: text };
+      else if (!/^\s*\[[a-z -]+\]/i.test(clean)) {
+        words = await songWords({ description: clean, instructions: text, style: styleClean, bpm: bpmClean, seconds: duration }, signal);
+        if (signal.aborted) return;
+        if (!words) return res.status(503).json(NO_LYRICS);
+        // Der Text erscheint nach dem Rendern im Textfeld (Header, weil der Rumpf das Audio ist).
+        res.setHeader('X-Song-Lyrics', encodeURIComponent(words.lyrics));
+      }
+    }
 
     // ACE-Step 1.5 (MIT, komplette Vocal-Songs) – optional per Env aktivierbar.
     if (!preferRuntime && aceStepBaseUrl()) {
@@ -849,7 +893,7 @@ export function registerVoiceRoutes(app: Express): void {
           'song',
           runtimeModel,
           { prompt: inputs, maxDuration: duration },
-          songRoleInput(songRequest),
+          songRoleInput(songRequest, words),
           signal,
           240_000,
           allowRole,

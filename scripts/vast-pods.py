@@ -227,6 +227,7 @@ def destroy(ident):
 DENIED_MACHINES = {}      # machineId -> Rolle (None = jede Rolle), geladen aus <state_dir>/bad-hosts.json
 BAD_HOSTS_TTL_SECONDS = 7 * 24 * 3600
 ASK_UNAVAILABLE_TTL_SECONDS = 30 * 60
+SLOW_HOST_TTL_SECONDS = 30 * 24 * 3600   # nicht rechtzeitig bereit: 30 Tage meiden (Betreiber 2026-12-31)
 
 
 def load_bad_hosts(state_dir, now=None, role=None):
@@ -841,6 +842,9 @@ def _schedule_retry(state, state_path, retry, role, reason):
     """Fehlgeschlagenen Versuch verbuchen, Instanz zerstoeren; ohne verbleibende Versuche endet der Lauf (Aufraeumen in run())."""
     from vast_retry import mask_secrets
     pause = retry.schedule(role, time.time(), reason)
+    machine = state['instances'][role].get('machineId')
+    if machine is not None:      # auch nach dem letzten Versuch merken
+        remember_bad_host(Path(state_path).parent, machine, 'ready failed or timed out', role=role, ttl=SLOW_HOST_TTL_SECONDS)
     if pause is None:
         raise RuntimeError('Role failed after %d attempts: %s (%s)' % (retry.max_attempts, role, mask_secrets(reason)))
     item = state['instances'][role]
@@ -857,7 +861,7 @@ def replace_role(state, state_path, state_dir, role, rent):
     old = state['instances'][role]
     if old.get('machineId') is not None:
         DENIED_MACHINES[old['machineId']] = role
-        remember_bad_host(state_dir, old['machineId'], 'ready failed or timed out (retry)', role=role)
+        remember_bad_host(state_dir, old['machineId'], 'ready failed or timed out (retry)', role=role, ttl=SLOW_HOST_TTL_SECONDS)
     state.get('hedges', {}).pop(role, None)
     rent(role)
     fresh = state.get('hedges', {}).pop(role, None)

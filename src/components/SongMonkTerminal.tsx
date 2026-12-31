@@ -8,13 +8,17 @@ import { webRTCManager } from '../utils/WebRTCManager';
 import type { AudioSample } from '../data/samples';
 import { AmCard, AmKnob } from './am/amUi';
 import { AiRoleBadge, useAiFunctionAvailability } from '../hooks/useAiRoleStatus';
+import { MAX_SONG_TEXT_CHARS, isSongLyrics } from '../../shared/songText';
 import { friendlyAiError } from '../utils/friendlyAiError';
 
 const STYLE_PRESETS = ['dark techno', 'minimal techno', 'melodic techno', 'tech house', 'ambient', 'breaks', 'acid'];
-const DURATIONS = [4, 6, 8, 12, 16, 20, 30];
+const DURATIONS = [30, 60, 90, 120, 150]; // die Song-Karte schafft sicher 2:30 min (YUE2_MAX_SECONDS)
+const nearestDuration = (seconds: number) => DURATIONS.reduce((best, d) => (Math.abs(d - seconds) < Math.abs(best - seconds) ? d : best));
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 
 /**
  * songMONK – AI-Song-Generator (Suno-artig) · Rack-Modul
+ * Zwei Felder (Betreiber 2026-12-31): Beschreibung und „Text oder Anweisungen“ (shared/songText.ts).
  * =====================================================
  * Vorlage public/uidesign/uiübersichtapp, Zeile 03: links Stil, Mitte Prompt +
  * Spur mit Playhead, rechts Playlist (erzeugte Songs aus biblioMONK).
@@ -26,19 +30,22 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
   const { samples, addSample } = useSamples();
 
   // Beständige Plugins: Einstiegsstand = letzter Prompt/Stil/Tempo/Länge.
-  const [saved] = useState(() => mergeKnown({ prompt: 'Dark warehouse techno mit treibendem Bass und hypnotischen Vocals', style: 'dark techno', bpm: 128, duration: 8 }, readPluginSettings('song')));
+  const [saved] = useState(() => mergeKnown({ prompt: 'Dark warehouse techno mit treibendem Bass und hypnotischen Vocals', text: '', style: 'dark techno', bpm: 128, duration: 120 }, readPluginSettings('song')));
   const [prompt, setPrompt] = useState(saved.prompt);
+  const [text, setText] = useState(saved.text);
   const [style, setStyle] = useState(saved.style);
   const [bpm, setBpm] = useState(saved.bpm);
-  const [duration, setDuration] = useState(saved.duration);
+  const [duration, setDuration] = useState(() => nearestDuration(saved.duration));
   useEffect(() => {
-    writePluginSettings('song', { prompt, style, bpm, duration });
-  }, [prompt, style, bpm, duration]);
+    writePluginSettings('song', { prompt, text, style, bpm, duration });
+  }, [prompt, text, style, bpm, duration]);
   useLivePluginSettings('song', (raw) => {
-    const next = mergeKnown({ prompt, style, bpm, duration }, raw);
-    setPrompt(next.prompt); setStyle(next.style); setBpm(next.bpm); setDuration(next.duration);
+    const next = mergeKnown({ prompt, text, style, bpm, duration }, raw);
+    setPrompt(next.prompt); setText(next.text); setStyle(next.style); setBpm(next.bpm); setDuration(nearestDuration(next.duration));
   });
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'' | 'text' | 'song'>('');
+  /** Von der KI geschriebener Text des letzten Songs; das Eingabefeld bleibt, wie es ist. */
+  const [sung, setSung] = useState('');
   const generationPending=useRef(false);
   const [log, setLog] = useState<string[]>([]);
 
@@ -108,48 +115,64 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
     catch (err) { pushLog(`✗ ${err instanceof Error ? err.message : String(err)}`); }
   }), [pushLog, saveGeneratedSong]);
 
-  const generate = useCallback(async (requestedPrompt=prompt) => {
+  const request = useCallback((path: string, description: string, words: string) => fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt: description.trim(), text: words.trim() || undefined, style, bpm: Number(bpm) || 128, durationSeconds: duration }),
+  }).then(async (resp) => {
+    if (resp.ok) return resp;
+    const detail = await resp.text().catch(() => '');
+    if (detail.includes('NO_LYRICS')) throw new Error('Die KI konnte gerade keinen Liedtext schreiben. Du kannst selbst einen Text eintragen.');
+    throw new Error(`Song-API HTTP ${resp.status}: ${detail.slice(0, 160)}`);
+  }), [bpm, duration, style]);
+
+  /** Liedtext vorab schreiben lassen: ersetzt das zweite Feld, damit man ihn lesen und ändern kann. */
+  const writeText = async () => {
+    if (generationPending.current || !prompt.trim()) return;
+    generationPending.current = true;
+    setBusy('text');
+    try {
+      const { lyrics } = (await (await request('/api/song/lyrics', prompt, isSongLyrics(text) ? '' : text)).json()) as { lyrics?: string };
+      if (lyrics) setText(lyrics);
+    } catch (err) {
+      pushLog(`✗ ${friendlyAiError(err instanceof Error ? err.message : String(err))}`);
+    } finally {
+      generationPending.current = false;
+      setBusy('');
+    }
+  };
+
+  // Ein Auftrag per Befehl bringt nur eine Beschreibung mit; ein alter Text im Feld gehört nicht dazu.
+  const generate = useCallback(async (requestedPrompt = prompt, requestedText = text) => {
     if (generationPending.current) return;
     if (!requestedPrompt.trim()) {
-      pushLog('✗ Bitte zuerst einen Song-Prompt eingeben.');
+      pushLog('✗ Bitte zuerst den Song beschreiben.');
       return;
     }
     generationPending.current=true;
-    setBusy(true);
+    setBusy('song');
     try {
-      const resp = await fetch('/api/song/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: requestedPrompt.trim(),
-          style,
-          bpm: Number(bpm) || 128,
-          durationSeconds: Math.min(30, Math.max(1, Number(duration) || 8)),
-        }),
-      });
-      if (!resp.ok) {
-        const detail = await resp.text().catch(() => '');
-        throw new Error(`Song-API HTTP ${resp.status}: ${detail.slice(0, 160)}`);
-      }
+      const resp = await request('/api/song/generate', requestedPrompt, requestedText);
+      setSung(decodeURIComponent(resp.headers?.get('X-Song-Lyrics') ?? ''));
       saveGeneratedSong(await resp.blob(), requestedPrompt);
     } catch (err) {
       pushLog(`✗ ${friendlyAiError(err instanceof Error ? err.message : String(err))}`);
     } finally {
       generationPending.current=false;
-      setBusy(false);
+      setBusy('');
     }
-  }, [bpm, duration, prompt, pushLog, saveGeneratedSong, style]);
+  }, [prompt, pushLog, request, saveGeneratedSong, text]);
 
   useEffect(()=>{
-    const request=(event:Event)=>{
+    const onRequest=(event:Event)=>{
       if (!isPluginSettingsHolder('song')) return;
-      const text=(event as CustomEvent).detail?.prompt;
-      if (typeof text!=='string' || !text.trim()) return;
-      setPrompt(text);
-      void generate(text);
+      const wanted=(event as CustomEvent).detail?.prompt;
+      if (typeof wanted!=='string' || !wanted.trim()) return;
+      setPrompt(wanted);
+      void generate(wanted, '');
     };
-    window.addEventListener('monk:song-generate',request);
-    return ()=>window.removeEventListener('monk:song-generate',request);
+    window.addEventListener('monk:song-generate',onRequest);
+    return ()=>window.removeEventListener('monk:song-generate',onRequest);
   },[generate]);
 
   const playlist = useMemo(
@@ -181,27 +204,45 @@ export const SongMonkTerminal = React.memo(function SongMonkTerminal() {
             onChange={(e) => setPrompt(e.target.value)}
             rows={2}
             aria-label="Song-Prompt"
-            placeholder="Beschreibe Stil, Energie, Instrumente, Vocals …"
+            maxLength={500}
+            placeholder="1. Beschreibung: Stil, Stimmung, Instrumente, Gesang …"
           />
           <AmKnob size="s" value={bpm} min={40} max={220} def={128} unit="int" label="BPM" title="Tempo" onChange={(v) => setBpm(Math.round(v))} />
           <label className="am-a-field">
             <span className="am-lbl">Dauer</span>
             <select className="am-sel" aria-label="Dauer (s)" value={duration} onChange={(e) => setDuration(Number(e.target.value))}>
-              {DURATIONS.map(sec => <option key={sec} value={sec}>{sec} s</option>)}
+              {DURATIONS.map(sec => <option key={sec} value={sec}>{clock(sec)}</option>)}
             </select>
           </label>
-          <button type="button" className="am-btn am-pri" onClick={()=>void generate()} disabled={busy || aiAvail.disabled}
+          <button type="button" className="am-btn am-pri" onClick={()=>void generate()} disabled={busy !== '' || aiAvail.disabled}
             title={aiAvail.reason ?? undefined}>
-            {busy ? 'Generiere Song …' : 'Song generieren'}
+            {busy === 'song' ? 'Generiere Song …' : 'Song generieren'}
           </button>
           <AiRoleBadge availability={aiAvail} />
         </div>
+        <div className="am-a-inline am-a-top">
+          <textarea className="am-libq am-a-ta" value={text} onChange={(e) => setText(e.target.value)} rows={4} maxLength={MAX_SONG_TEXT_CHARS}
+            aria-label="Text oder Anweisungen"
+            placeholder="2. Text oder Anweisungen: fertiger Liedtext mit [Verse] und [Chorus], oder ein Wunsch wie „deutscher Text über eine Zugfahrt“. Leer: die KI schreibt frei." />
+          <div className="am-a-field">
+            <button type="button" className="am-btn" onClick={() => { void writeText(); }} disabled={busy !== '' || !prompt.trim()}
+              title="Schreibt den Liedtext in das Feld, bevor der Song entsteht">{busy === 'text' ? 'Schreibe …' : 'Text schreiben'}</button>
+            <span className="am-hint" aria-live="polite">{!text.trim() ? 'KI schreibt den Text' : isSongLyrics(text) ? 'Wird so gesungen' : 'Anweisung für die KI'}</span>
+          </div>
+        </div>
+        {sung && (
+          <details className="am-hint">
+            <summary>Text des letzten Songs</summary>
+            <p style={{ whiteSpace: 'pre-line' }}>{sung}</p>
+            <button type="button" className="am-btn" onClick={() => { setText(sung); setSung(''); }}>In das Feld übernehmen</button>
+          </details>
+        )}
         <div className="am-a-lane" aria-label={playing ? `Vorschau ${playing.name}` : `Struktur ${bars} Takte`}>
           {Array.from({ length: Math.min(bars, 64) }, (_, i) => (
             <i key={i} style={{ ['--pc' as string]: `hsl(${(Math.floor(i / 4) * 52 + 30) % 360} 70% 58%)` }} />
           ))}
           {playing ? <b className="am-a-ph" style={{ left: `${progress * 100}%` }} /> : null}
-          <span className="am-a-lanelbl am-mono">{playing ? playing.name : `${duration} s · ${bars} Takte`}</span>
+          <span className="am-a-lanelbl am-mono">{playing ? playing.name : `${clock(duration)} min · ${bars} Takte`}</span>
         </div>
       </AmCard>
 

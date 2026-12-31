@@ -539,6 +539,13 @@ class EndpointSyncTests(unittest.TestCase):
         self.assertEqual(len(self.sync({'podEndpoints': {}})[2]), 1)  # App neu gestartet: erneut senden
         self.assertEqual(self.sync(apply=False)[2], [])
 
+    def test_ready_roles_are_reported_while_the_fleet_is_still_starting(self):
+        url, posts = 'https://203.0.113.5:1234', []
+        self.write(promoted=False, brain={'readyAt': 1, 'url': url}, voice={'url': url})
+        w.sync_endpoints('u', 't', self.dir, {}, True, pods=lambda *_: self.fail('kein sync neben dem laufenden Start'),
+                         poster=lambda _u, _t, e: posts.append([x['role'] for x in e]) or True, starting=True)
+        self.assertEqual(posts, [['brain']])
+
     def test_unready_role_is_checked_then_reported(self):
         url = 'https://203.0.113.5:1234'
         self.write(brain={})
