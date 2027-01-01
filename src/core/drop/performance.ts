@@ -181,3 +181,12 @@ export interface Clip {
 export function launchClip(state: PerformanceState, clip: Clip, nowBeat: number, beatsPerBar = 4): PerformanceState {
   return armDrop({ ...state, selectedId: clip.snapshotId }, nowBeat, false, beatsPerBar);
 }
+
+
+/** Was der DJ hört: Jump sofort und weich, Drop hart auf dem Zyklus. */
+export function djCue(intent: 'jump' | 'drop', cycleBars: number): { quantizeBeats: number; fadeBars: number; label: string } {
+  if (intent === 'jump') {
+    return { quantizeBeats: 0, fadeBars: Math.max(1, cycleBars), label: `Jump jetzt, ${cycleBars} Takte` };
+  }
+  return { quantizeBeats: Math.max(1, cycleBars) * 4, fadeBars: 1, label: `Drop auf dem nächsten ${cycleBars}er` };
+}

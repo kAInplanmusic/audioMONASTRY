@@ -4,6 +4,7 @@ import {
   armDrop,
   emptyPerformance,
   jumpTo,
+  djCue,
   launchClip,
   motionAt,
   nextCycleBeat,
@@ -70,4 +71,10 @@ describe('dropMONK Live, Vorbild Neuzeit DROP', () => {
     const next = launchClip(state, { id: 1, name: 'Break', snapshotId: 3 }, 4);
     expect(next.selectedId).toBe(3);
     expect(next.drop?.atBeat).toBe(32);
+  });
+
+  it('für den DJ ist Jump sofort, Drop auf dem Phrasenende', () => {
+    expect(djCue('jump', 8)).toEqual({ quantizeBeats: 0, fadeBars: 8, label: 'Jump jetzt, 8 Takte' });
+    expect(djCue('drop', 8).quantizeBeats).toBe(32);
+    expect(djCue('drop', 8).fadeBars).toBe(1);
   });

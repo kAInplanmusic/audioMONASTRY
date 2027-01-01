@@ -114,7 +114,9 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     return ()=>window.removeEventListener('monk:drop-pattern',select);
   },[selectProfile]);
   // Übergang: beide Titel liegen auf dem Pult des DJ.
-  const deskTitles = useDjHandoff().desk?.titles ?? [];
+  const desk = useDjHandoff().desk;
+  const deskTitles = desk?.titles ?? [];
+  const bpm = desk?.bpm && desk.bpm > 0 ? desk.bpm : 120;
   const [live, setLive] = useState<PerformanceState>(emptyPerformance);
   const [beat, setBeat] = useState(0);
   const [motion, setMotion] = useState<Motion>({ samples: [0, 0, 0, 0, 0, 0, 0, 0], loop: true });
@@ -187,18 +189,23 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   });
   const saveLive = () => setLive((s) => saveSnapshot(s, s.selectedId ?? 1, selectedProfile?.name ?? `Slot ${s.selectedId ?? 1}`, { ...valuesNow(), ...applyMacro(valuesNow().length, targets) }));
   const clips = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: live.snapshots.find((s) => s.id === id)?.name ?? `Clip ${id}` }));
-  const playClip = (id: number) => setLive((s) => launchClip(s, { id, name: clips[id - 1]?.name ?? String(id), snapshotId: id }, beat));
+  const cue = (intent: 'jump' | 'drop') => {
+    const spec = djCue(intent, live.cycleBars);
+    if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, spec.fadeBars));
+    else if (selectedProfile) {
+      const plan = padPlan(selectedProfile, padKey);
+      const timed = plan.kind === 'pad' ? { ...plan, quantizeBeats: spec.quantizeBeats } : plan;
+      void send(() => submitDrop(selectedProfile.name, spec.label, timed));
+    }
+    return spec;
+  };
+  const playClip = (id: number) => {
+    setLive((s) => launchClip(s, { id, name: clips[id - 1]?.name ?? String(id), snapshotId: id }, beat));
+    cue('drop');
+  };
   const toggleRec = () => setRecording((on) => !on);
-  const doJump = () => {
-    setLive((s) => jumpTo({ ...s, selectedId: s.selectedId ?? 1 }, beat));
-    if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
-    else if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Jump ${live.cycleBars} Takte`, padPlan(selectedProfile, padKey)));
-  };
-  const doDrop = () => {
-    setLive((s) => armDrop({ ...s, selectedId: s.selectedId ?? 1 }, beat));
-    if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Drop in ${live.cycleBars} Takten`, padPlan(selectedProfile, padKey)));
-    else if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
-  };
+  const doJump = () => { setLive((s) => jumpTo({ ...s, selectedId: s.selectedId ?? 1 }, beat)); cue('jump'); };
+  const doDrop = () => { setLive((s) => armDrop({ ...s, selectedId: s.selectedId ?? 1 }, beat)); cue('drop'); };
   useEffect(() => {
     if (!recording) return;
     const span = live.cycleBars * 4;
@@ -206,9 +213,9 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   }, [recording, beat, live.cycleBars]);
   useEffect(() => {
     if (!live.jump && !live.drop) return;
-    const id = window.setInterval(() => setBeat((b) => b + 0.5), 250);
+    const id = window.setInterval(() => setBeat((b) => b + 1), Math.round(60000 / bpm));
     return () => window.clearInterval(id);
-  }, [live.jump, live.drop]);
+  }, [live.jump, live.drop, bpm]);
   const sim = step(live, beat, valuesNow());
   if (sim.state !== live && (sim.fired || sim.state.jump !== live.jump || sim.state.drop !== live.drop)) {
     queueMicrotask(() => setLive(sim.state));
@@ -249,7 +256,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   return (
     <div className="am-rackrow am-a-drop">
       {bigOpen && (
-        <DropBigView mode={mode} onMode={setMode} status={padError || dropStatus || (mode === 'generator' ? selectedProfile?.name ?? 'Pad wählen' : canSendFade ? '' : 'Zwei Titel wählen')}
+        <DropBigView mode={mode} onMode={setMode} status={padError || dropStatus || (mode === 'live' ? djCue('drop', live.cycleBars).label : mode === 'generator' ? selectedProfile?.name ?? 'Pad wählen' : canSendFade ? '' : 'Zwei Titel wählen')}
           cats={CATS} cat={cat} onCat={(c) => setCat(c as PadCat)} pads={pads.map((x, i) => ({ key: x.key, label: x.label, color: padColor(i), on: isLit(x), hit: () => hit(x) }))}
           quant={quantization} onQuant={setQuantization} loop={loop} onLoop={() => setLoop(!loop)}
           length={padParameters[padKey]?.length ?? 1} onLength={(v) => setPadParameter(selectedPadCat, selectedPadIdx, 'length', v)}
