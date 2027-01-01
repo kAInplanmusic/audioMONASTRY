@@ -270,8 +270,8 @@ function AppComponent() {
   const selectMode = useCallback(async (id: string, target: PluginMode) => {
     const me = webRTCManager.userId;
     const owner = pluginOwnerOf(pluginLocks[id]);
-    if (id === 'mixer') { setModeNotice('mixerMONK bleibt an. Nur der Halter kann ihn übergeben.'); return; }
-    if (owner && owner !== me) { setModeNotice('Dieses Plugin ist von jemand anderem belegt.'); return; }
+    if (id === 'mixer') { setModeNotice('mixerMONK kann nicht ausgeschaltet werden. Nur der aktuelle Halter kann ihn übergeben.'); return; }
+    if (owner && owner !== me) { const who = personLabel(owner, people); setModeNotice(`${plugin?.name ?? id} ist von ${who} belegt. Übernahme nur nach Freigabe.`); return; }
     const intent = (modeIntents.get(id) ?? 0) + 1; modeIntents.set(id, intent);
     let claim = modeClaims.get(id);
     if (!owner && target === 'OFF' && (!moduleStates[id] || moduleStates[id] === 'OFF') && !claim) return;
@@ -290,7 +290,7 @@ function AppComponent() {
           // releaseLock itself refuses to release a server-attested foreign lock.
           releaseLock(id, me);
           webRTCManager.requestSessionResync();
-          setModeNotice((error as Error).message);
+          setModeNotice(`Mode-Wechsel für ${id} abgelehnt oder Zeitüberschreitung: ${(error as Error).message || 'keine Antwort vom Server'}`);
         }
         return;
       } finally { if (modeClaims.get(id) === claim) modeClaims.delete(id); }
