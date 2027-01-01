@@ -28,6 +28,8 @@ import { AiChatPanel } from './drop/AiChatPanel';
 import { DropPresetBrowser } from './drop/DropPresetBrowser';
 import { QuantizationControl } from './drop/QuantizationControl';
 import { PadParamControls } from './drop/PadParamControls';
+import { useMIDI } from '../hooks/useMIDI';
+import { pushAction } from '../core/hardware/pushMap';
 
 type PadCat = 'all' | 'buildup' | 'breakdown' | 'transition' | 'fill' | 'tops' | 'ai';
 
@@ -114,6 +116,8 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     return ()=>window.removeEventListener('monk:drop-pattern',select);
   },[selectProfile]);
   // Übergang: beide Titel liegen auf dem Pult des DJ.
+  const midi = useMIDI();
+  const pushOn = midi.detected.some((d) => d.profile === 'PUSH2');
   const desk = useDjHandoff().desk;
   const deskTitles = desk?.titles ?? [];
   const bpm = desk?.bpm && desk.bpm > 0 ? desk.bpm : 120;
@@ -206,6 +210,20 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   const toggleRec = () => setRecording((on) => !on);
   const doJump = () => { setLive((s) => jumpTo({ ...s, selectedId: s.selectedId ?? 1 }, beat)); cue('jump'); };
   const doDrop = () => { setLive((s) => armDrop({ ...s, selectedId: s.selectedId ?? 1 }, beat)); cue('drop'); };
+  const liveRef = React.useRef({ doJump, doDrop, saveLive, playClip, setLive });
+  liveRef.current = { doJump, doDrop, saveLive, playClip, setLive };
+  useEffect(() => {
+    const ev = midi.lastControlEvent;
+    if (!pushOn || !ev || ev.messageType !== 'noteOn') return;
+    const action = pushAction(ev.parameter, ev.value);
+    if (!action) return;
+    const api = liveRef.current;
+    if (action.kind === 'clip') api.playClip(action.id);
+    else if (action.kind === 'save') { api.setLive((s) => ({ ...s, selectedId: action.id })); api.saveLive(); }
+    else if (action.kind === 'jump') api.doJump();
+    else if (action.kind === 'drop') api.doDrop();
+    else api.setLive((s) => ({ ...s, cycleBars: action.bars }));
+  }, [midi.lastControlEvent, pushOn]);
   useEffect(() => {
     if (!recording) return;
     const span = live.cycleBars * 4;
@@ -256,7 +274,7 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   return (
     <div className="am-rackrow am-a-drop">
       {bigOpen && (
-        <DropBigView mode={mode} onMode={setMode} status={padError || dropStatus || (mode === 'live' ? djCue('drop', live.cycleBars).label : mode === 'generator' ? selectedProfile?.name ?? 'Pad wählen' : canSendFade ? '' : 'Zwei Titel wählen')}
+        <DropBigView mode={mode} onMode={setMode} status={padError || dropStatus || (mode === 'live' ? (pushOn ? 'Push · ' : '') + djCue('drop', live.cycleBars).label : mode === 'generator' ? selectedProfile?.name ?? 'Pad wählen' : canSendFade ? '' : 'Zwei Titel wählen')}
           cats={CATS} cat={cat} onCat={(c) => setCat(c as PadCat)} pads={pads.map((x, i) => ({ key: x.key, label: x.label, color: padColor(i), on: isLit(x), hit: () => hit(x) }))}
           quant={quantization} onQuant={setQuantization} loop={loop} onLoop={() => setLoop(!loop)}
           length={padParameters[padKey]?.length ?? 1} onLength={(v) => setPadParameter(selectedPadCat, selectedPadIdx, 'length', v)}
