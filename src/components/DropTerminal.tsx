@@ -213,6 +213,19 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   const liveRef = React.useRef({ doJump, doDrop, saveLive, playClip, setLive });
   liveRef.current = { doJump, doDrop, saveLive, playClip, setLive };
   useEffect(() => {
+    const onMidi = (event: Event) => {
+      const detail = (event as CustomEvent<{ target: string; value: number }>).detail;
+      if (!detail) return;
+      const api = liveRef.current;
+      if (detail.target === 'drop.jump') api.doJump();
+      else if (detail.target === 'drop.drop') api.doDrop();
+      else if (detail.target.startsWith('drop.clip.')) api.playClip(Number(detail.target.slice(10)) || 1);
+      else if (detail.target === 'drop.length') setLive((s) => ({ ...s, cycleBars: detail.value > 0.75 ? 16 : detail.value > 0.5 ? 8 : detail.value > 0.25 ? 4 : 1 }));
+    };
+    window.addEventListener('monk:midi-drop', onMidi);
+    return () => window.removeEventListener('monk:midi-drop', onMidi);
+  }, []);
+  useEffect(() => {
     const ev = midi.lastControlEvent;
     if (!pushOn || !ev || ev.messageType !== 'noteOn') return;
     const action = pushAction(ev.parameter, ev.value);

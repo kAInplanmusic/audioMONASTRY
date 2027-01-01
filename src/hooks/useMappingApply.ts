@@ -6,6 +6,7 @@ import { webMidiGranted } from '../utils/midiAccess';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { DECK_NOTICE_EVENT, DECK_SHORTCUT_EVENT, DENIED_NOTICE, DESK_CHANNEL_EVENT, type DeskChannelControl, type ShortcutAction } from '../core/input/shortcuts';
 import { requestDeskMasterLevel } from '../core/session/masterLevelSession';
+import { bindingFor, controlKey, deviceName, profileFor } from '../core/midi/controllerCatalog';
 
 /**
  * Wendet einen gemappten Parameter (target, 0..1) auf die Audio-Engine an.
@@ -35,6 +36,10 @@ export function applyMappedParameter(target: string, value01: number): boolean {
   // TODO 3.5: Pult-Master-Fader in den Session-Stand (nur Mixer-Halter); Main/PA und
   // Monitor folgen über `mainOutputGain`, keine lokale Wirkung.
   if (target === 'master.volume') return requestDeskMasterLevel(v);
+  if (target.startsWith('drop.')) {
+    window.dispatchEvent(new CustomEvent('monk:midi-drop', { detail: { target, value: v } }));
+    return true;
+  }
 
   // Deck-Aktionen für MIDI-Learn (G4). Alles, was die Mixer-Session betrifft
   // (Loop, Hot Cues, CUE, Beat Jump, Quantisieren, Tempo), läuft über das
@@ -113,7 +118,13 @@ export function useControlMappings(): void {
   useEffect(() => {
     controlHub.register(webMIDIAdapter);
     const off = controlHub.onControlEvent((ev) => {
-      for (const m of mappingStore.engineRef.map(ev)) {
+      const mapped = mappingStore.engineRef.map(ev);
+      const hits = mapped.length ? mapped : (() => {
+        const key = controlKey(ev.messageType, ev.parameter);
+        const binding = key ? bindingFor(profileFor(deviceName(ev.sourceDevice)), key) : null;
+        return binding ? [{ target: binding.target, value01: ev.value / (ev.resolution || 127) }] : [];
+      })();
+      for (const m of hits) {
         // Kanalregler gehören dem mixerMONK-Halter; Deck- und Master-Ziele prüfen das in ihrem Weg selbst.
         const known = /^(mixer|master|deck)\./.test(m.target);
         if (known && !(m.target.startsWith('mixer.') && !webRTCManager.isMainOutOwner)) { applyMappedParameter(m.target, m.value01); continue; }

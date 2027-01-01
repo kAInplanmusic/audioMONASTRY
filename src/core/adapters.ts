@@ -28,6 +28,7 @@ import {
   decodeOscPacket, encodeOscMessage, OscArgument, OscMessage, parseControlAddress,
 } from './hardware/oscCodec';
 import { controlMessageToEvent, nowMs } from './hardware/controlEvent';
+import { rememberDevice } from './midi/controllerCatalog';
 
 // ---------------------------------------------------------------------------
 // 1.1.2 · AIRuntime  (Referenz für IAIRuntime – mit Fallback-Kette)
@@ -95,6 +96,7 @@ class WebMIDIAdapter implements IHardwareAdapter {
       if (!this.parsers.has(port.id)) this.parsers.set(port.id, new MidiStreamParser());
       const parser = this.parsers.get(port.id)!;
       const deviceId = port.id;
+      rememberDevice(deviceId, port.name ?? '');
 
       // addEventListener statt onmidimessage: koexistiert mit dem useMIDI-Hook
       // (der die Legacy-Property nutzt) und weiteren ControlHub-Listenern.

@@ -3,6 +3,7 @@ import { Zap, Trash2, Radio } from 'lucide-react';
 import type { ControlEvent } from '../../core/interfaces';
 import { useMapping } from '../../hooks/useMapping';
 import type { MappingKind } from '../../core/mapping/MappingEngine';
+import { PLUGIN_TARGETS } from '../../core/midi/pluginTargets';
 
 const MAPPING_KINDS: { id: MappingKind; label: string }[] = [
   { id: 'absolute', label: 'ABS' },
@@ -48,13 +49,14 @@ export const MappingLearnPanel: React.FC<{ lastEvent: ControlEvent | null }> = (
       </div>
 
       <div className="grid grid-cols-[1fr_auto] gap-2 mb-2">
-        <input
+        <select
           value={target}
           onChange={(e) => setTarget(e.target.value)}
           aria-label="Mapping-Ziel"
-          placeholder="z. B. mixer.channel1.volume"
           className="bg-black/60 border border-neutral-700 rounded px-2 py-1 text-neutral-200"
-        />
+        >
+          {PLUGIN_TARGETS.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+        </select>
         <div className="flex gap-1">
           {MAPPING_KINDS.map((k) => (
             <button
