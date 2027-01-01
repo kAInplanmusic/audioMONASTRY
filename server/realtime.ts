@@ -1096,8 +1096,13 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'locked by other' });
           return;
         }
-        // Betreiber 2026-12-29: schalten, starten und stoppen darf nur der Halter (oder seine gültige KI-Delegation).
-        if (lockOwner !== senderUserId && !heldOnArrival && !delegated && pluginId !== MIXER_NEVER_CLOSES) {
+        // heldOnArrival ist nur der Snapshot vor dem await. Nach resolveLockOwner
+        // gilt der frische Halter. Ausnahme: eigenes „Aus“, wenn der Lock zwischen
+        // Ankunft und Auflösung freigegeben wurde (Unlock darf OFF nicht überholen).
+        // Jeder andere Zustand braucht aktuellen Halter oder gültige Delegation.
+        const stillHeld = lockOwner === senderUserId;
+        const closingAfterOwnRelease = heldOnArrival && !lockOwner && state === 'OFF';
+        if (!stillHeld && !closingAfterOwnRelease && !delegated && pluginId !== MIXER_NEVER_CLOSES) {
           addServerAudit(senderUserId, senderRole, 'PLUGIN_STATE', false, pluginId);
           socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'not held' });
           return;

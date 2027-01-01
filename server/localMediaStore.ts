@@ -30,15 +30,12 @@
  *      Problem-Code + Hinweis + Pfad; nur `ENOENT` (noch keine Datei) gilt
  *      als legitime leere Liste.
  *
- * GRENZE (bewusst dokumentiert): die Serialisierung ist IN-PROCESS. Sie deckt
- * genau den Fall „viele gleichzeitige Requests in EINEM Node-Prozess" (das ist
- * die Aufstellung: ein `audiomonastry`-Container je Knoten). Mehrere Prozesse
- * oder mehrere Replikate auf demselben Verzeichnis brauchen einen
- * Datei-/Advisory-Lock (z. B. `flock` auf `index.lock`) – der ist hier NICHT
- * implementiert. Wer die App horizontal skaliert, muss entweder auf R2 +
- * Supabase umstellen (dann greift dieser Store nicht) oder den Lock ergänzen.
+ * Serialisierung: Promise-Kette im Prozess plus Redis-Lease mit Heartbeat
+ * (`audiomonastry:dist-lock:media-index`). Ohne Redis: `index.lock`.
+ * Wer horizontal skaliert, sollte trotzdem R2 + Supabase bevorzugen.
  */
 import { mkdir, open, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { withRedisLock } from './redisLock.ts';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
@@ -181,8 +178,12 @@ let indexTail: Promise<void> = Promise.resolve();
  * eigenem Fehler). Der Rejection-Pfad wird separat abgefangen, damit kein
  * unbehandelter Rejection entsteht.
  */
-function withIndexLock<T>(work: () => Promise<T>): Promise<T> {
-  const run = indexTail.then(work, work);
+async function withIndexLock<T>(work: () => Promise<T>): Promise<T> {
+  const dir = await ensureMediaDir();
+  const run = indexTail.then(
+    () => withRedisLock('media-index', work, { fileLockPath: path.join(dir, 'index.lock') }),
+    () => withRedisLock('media-index', work, { fileLockPath: path.join(dir, 'index.lock') }),
+  );
   indexTail = run.then(() => undefined, () => undefined);
   return run;
 }

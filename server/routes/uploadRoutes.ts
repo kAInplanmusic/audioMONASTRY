@@ -36,6 +36,7 @@ import {
   DEFAULT_CHUNK_SIZE,
   UploadTooLargeError,
   uploadFingerprint,
+  isWeakFingerprint,
   validateInitMeta,
   type ChunkUploadMeta,
 } from '../chunkedUpload.ts';
@@ -56,6 +57,23 @@ const ANALYZE_MAX_BYTES = 47 * 1024 * 1024;
 const uploadMemory = new MemoryBudget(256 * 1024 * 1024);
 const UPLOAD_KINDS = new Set(['sample', 'recording', 'stem', 'sound', 'voice', 'music']);
 const AUDIO_EXT_RE = /\.(wav|mp3|flac|ogg|oga|opus|weba|m4a|aac|aiff|aif|mid)$/i;
+
+/** Magic-Bytes. Content-Type allein reicht nicht. */
+export function hasAudioMagic(data: Buffer): boolean {
+  if (data.length < 4) return false;
+  const head = data.subarray(0, 12);
+  const ascii = head.toString('ascii');
+  if (ascii.startsWith('RIFF') && data.length >= 12 && data.subarray(8, 12).toString('ascii') === 'WAVE') return true;
+  if (ascii.startsWith('fLaC')) return true;
+  if (ascii.startsWith('OggS')) return true;
+  if (ascii.startsWith('ID3')) return true;
+  if (ascii.startsWith('FORM') && data.length >= 12 && /AIFF|AIFC/.test(data.subarray(8, 12).toString('ascii'))) return true;
+  if (ascii.startsWith('MThd')) return true;
+  if (head[0] === 0x1a && head[1] === 0x45 && head[2] === 0xdf && head[3] === 0xa3) return true; // WebM/EBML
+  if (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) return true; // MP3/AAC frame sync
+  if (ascii.includes('ftyp')) return true; // M4A/MP4
+  return false;
+}
 
 /**
  * Erlaubte Audio-Endungen -> MIME-Typ.
@@ -156,10 +174,16 @@ export async function processSampleUpload(
 
   // --- Validierung ---
   const ext = audioExtFromFilename(input.filename);
-  if (!AUDIO_EXT_RE.test(input.filename) && !(input.contentType || '').startsWith('audio/')) {
+  if (!AUDIO_EXT_RE.test(input.filename)) {
     return {
       httpStatus: 415,
       body: { status: 'error', message: `Nicht unterstütztes Audio-Format (.${ext || '?'}). Erlaubt: wav/mp3/flac/ogg/oga/opus/weba/m4a/aac/aiff/mid.` },
+    };
+  }
+  if (!hasAudioMagic(data)) {
+    return {
+      httpStatus: 415,
+      body: { status: 'error', code: 'MAGIC_MISMATCH', message: 'Dateiinhalt entspricht keinem unterstützten Audio-Format.' },
     };
   }
   if (data.length === 0) {
@@ -443,9 +467,19 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
         maxBytes,
       });
       const fields = (body.fields && typeof body.fields === 'object' ? body.fields : {}) as Record<string, string>;
-      const fingerprint = typeof body.fingerprint === 'string' && body.fingerprint.length >= 8
-        ? body.fingerprint
-        : uploadFingerprint(filename, size, 0);
+      const lastModified = Number(body.lastModified);
+      const contentFingerprint = typeof body.contentFingerprint === 'string' ? body.contentFingerprint.trim() : '';
+      let fingerprint: string;
+      if (contentFingerprint.length >= 8) {
+        fingerprint = uploadFingerprint(`${filename}|${contentFingerprint}`, size, Number.isFinite(lastModified) ? lastModified : 0);
+      } else if (Number.isFinite(lastModified) && lastModified > 0) {
+        fingerprint = uploadFingerprint(filename, size, lastModified);
+      } else if (typeof body.fingerprint === 'string' && body.fingerprint.length >= 8 && !isWeakFingerprint(filename, size, body.fingerprint)) {
+        fingerprint = body.fingerprint;
+      } else {
+        // Schwach (nur Name+Größe): neue Sitzung, kein Resume.
+        fingerprint = uploadFingerprint(filename, size, 0);
+      }
       const { status } = await chunkStore.init({
         filename,
         size,
@@ -504,6 +538,18 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
       return res.status(chunkErrorStatus(error)).json(errorBody(error, 'COMPLETE_FAILED'));
     }
     const { meta, data, sha256 } = assembled;
+    const expectedSha256 = typeof (req.body as { expectedSha256?: unknown } | undefined)?.expectedSha256 === 'string'
+      ? String((req.body as { expectedSha256: string }).expectedSha256).trim().toLowerCase()
+      : '';
+    if (expectedSha256 && expectedSha256 !== sha256) {
+      release();
+      return res.status(409).json({
+        status: 'error',
+        code: 'HASH_MISMATCH',
+        message: 'zusammengesetzte Datei stimmt nicht mit expectedSha256 überein',
+        chunked: { uploadId: meta.uploadId, bytes: data.length, sha256, expectedSha256, cleanedUp: false },
+      });
+    }
     try {
       const result = await processSampleUpload(
         { data, filename: meta.filename, contentType: meta.contentType, fields: meta.fields },

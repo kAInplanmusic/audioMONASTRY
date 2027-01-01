@@ -14,7 +14,13 @@
  *   POST /api/upload/chunk/:id/complete    -> zusammensetzen + ueber die
  *                                             BESTEHENDE Pipeline verarbeiten
  *
- * Zwei Eigenschaften sind bewusst so gebaut:
+ * Drei Eigenschaften sind bewusst so gebaut:
+ *
+ *  0. **Prozessübergreifende Sperre.** Meta-Updates laufen unter Redis-Lease
+ *     mit Heartbeat (`audiomonastry:dist-lock:chunk:<id>`). Ohne Redis fällt
+ *     es auf FileLock (`<id>.lock`) zurück. Default-Verzeichnis ist
+ *     `data/chunk-uploads` (Volume), nicht `tmpdir()`.
+ *
  *
  *  1. **Positioniertes Schreiben.** Ein Chunk wird an seinen Offset
  *     geschrieben (`write(fd, buf, 0, len, offset)`) statt angehaengt. Damit ist
@@ -31,6 +37,7 @@
  * Verarbeitung.
  */
 import { createHash, randomUUID } from 'node:crypto';
+import { withRedisLock } from './redisLock.ts';
 import { mkdir, open, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -65,6 +72,12 @@ export interface ChunkUploadMeta {
    * der Stand ausserdem ueber einen Serverneustart hinweg erhalten.
    */
   chunks: Record<string, number>;
+  /**
+   * sha256 je vollständig geschriebenem Chunk (Index -> Hex).
+   * Fehlt bei Alt-Sitzungen; neue Writes setzen ihn immer.
+   * `assemble` prüft ihn gegen die Bytes – Sparse-Löcher fallen damit auf.
+   */
+  chunkHashes?: Record<string, string>;
   createdAt: number;
   updatedAt: number;
 }
@@ -102,7 +115,9 @@ export class ChunkUploadError extends Error {
     | 'CHUNK_TOO_LARGE'
     | 'CHUNK_SIZE_MISMATCH'
     | 'INCOMPLETE'
-    | 'SIZE_MISMATCH';
+    | 'SIZE_MISMATCH'
+    | 'CHUNK_HASH_MISMATCH'
+    | 'HASH_MISMATCH';
 
   constructor(code: ChunkUploadError['code'], message: string) {
     super(message);
@@ -166,6 +181,19 @@ export function uploadFingerprint(name: string, size: number, lastModified = 0):
   return createHash('sha256').update(`${name}|${size}|${lastModified}`).digest('hex').slice(0, 32);
 }
 
+/**
+ * Schwacher Schlüssel: nur Name+Größe (lastModified fehlt / 0).
+ * Zwei verschiedene Dateien mit gleichem Namen und gleicher Größe dürfen
+ * sich damit NICHT eine Sitzung teilen.
+ */
+export function isWeakFingerprint(name: string, size: number, fingerprint: string): boolean {
+  return fingerprint === uploadFingerprint(name, size, 0);
+}
+
+export function chunkSha256(data: Buffer): string {
+  return createHash('sha256').update(data).digest('hex');
+}
+
 /** Nur unkritische Dateinamen fuer die Ablage (der Name wird spaeter gesaeubert weiterverarbeitet). */
 export function sanitizeUploadFileName(name: string): string {
   const base = String(name ?? '').split(/[\\/]/).pop() ?? '';
@@ -197,7 +225,11 @@ export function validateInitMeta(input: {
 }
 
 function chunkUploadDir(): string {
-  return (process.env.UPLOAD_CHUNK_DIR || '').trim() || path.join(tmpdir(), 'audiomonastry-uploads');
+  const fromEnv = (process.env.UPLOAD_CHUNK_DIR || '').trim();
+  if (fromEnv) return fromEnv;
+  // Gemeinsames Verzeichnis unter dem App-Datenpfad (Volume), nicht tmpdir().
+  // tmpdir() ist pro Container isoliert: init auf A, complete auf B → UNKNOWN_UPLOAD.
+  return path.join(process.cwd(), 'data', 'chunk-uploads');
 }
 
 /* ------------------------------------------------------------------ */
@@ -241,6 +273,10 @@ export class ChunkedUploadStore {
     return path.join(this.dir, `${uploadId}.part`);
   }
 
+  private lockPath(uploadId: string): string {
+    return path.join(this.dir, `${uploadId}.lock`);
+  }
+
   private async ensureDir(): Promise<void> {
     await mkdir(this.dir, { recursive: true });
   }
@@ -259,7 +295,10 @@ export class ChunkedUploadStore {
     const fingerprint = input.fingerprint
       || uploadFingerprint(input.filename, input.size, 0);
 
-    if (input.fingerprint) {
+    const canResume = Boolean(
+      input.fingerprint && !isWeakFingerprint(input.filename, input.size, input.fingerprint),
+    );
+    if (canResume && input.fingerprint) {
       const existing = await this.findByFingerprint(input.fingerprint, input.size);
       if (existing) {
         const status = await this.status(existing.uploadId);
@@ -369,8 +408,12 @@ export class ChunkedUploadStore {
    * jeder Sitzung.
    */
   private async withMetaLock<T>(uploadId: string, fn: () => Promise<T>): Promise<T> {
+    await this.ensureDir();
     const vorher = this.metaLocks.get(uploadId) ?? Promise.resolve();
-    const lauf = vorher.then(fn, fn);
+    const lauf = vorher.then(
+      () => withRedisLock(`chunk:${uploadId}`, fn, { fileLockPath: this.lockPath(uploadId) }),
+      () => withRedisLock(`chunk:${uploadId}`, fn, { fileLockPath: this.lockPath(uploadId) }),
+    );
     const kette = lauf.then(
       () => undefined,
       () => undefined,
@@ -444,7 +487,10 @@ export class ChunkedUploadStore {
     await this.withMetaLock(uploadId, async () => {
       const aktuell = await this.readMeta(uploadId);
       const chunks = { ...(aktuell.chunks ?? {}), [index]: data.length };
-      await this.writeMetaAtomic({ ...aktuell, chunks, updatedAt: Date.now() });
+      const chunkHashes = { ...(aktuell.chunkHashes ?? {}) };
+      if (data.length === want) chunkHashes[String(index)] = chunkSha256(data);
+      else delete chunkHashes[String(index)];
+      await this.writeMetaAtomic({ ...aktuell, chunks, chunkHashes, updatedAt: Date.now() });
     });
     return { ...(await this.status(uploadId)), resumed: false };
   }
@@ -462,6 +508,20 @@ export class ChunkedUploadStore {
     const data = await readFile(this.partPath(uploadId));
     if (data.length !== meta.size) {
       throw new ChunkUploadError('SIZE_MISMATCH', `zusammengesetzt: ${data.length} Bytes, angekuendigt: ${meta.size}`);
+    }
+    const hashes = meta.chunkHashes ?? {};
+    for (const index of status.receivedChunks) {
+      const expected = hashes[String(index)];
+      if (!expected) continue;
+      const start = chunkOffset(meta.chunkSize, index);
+      const len = expectedChunkSize(meta.size, meta.chunkSize, index);
+      const slice = data.subarray(start, start + len);
+      if (chunkSha256(slice) !== expected) {
+        throw new ChunkUploadError(
+          'CHUNK_HASH_MISMATCH',
+          `Chunk ${index} stimmt nicht mit der gespeicherten Prüfsumme überein`,
+        );
+      }
     }
     return { meta, data, sha256: createHash('sha256').update(data).digest('hex') };
   }
