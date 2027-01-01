@@ -1,0 +1,130 @@
+# =============================================================================
+# audioMONASTRY · Redis Sentinel (1 Master + 2 Replicas + 3 Sentinels)
+# -----------------------------------------------------------------------------
+# Hochverfügbarkeit für Lock-Store, Socket-Adapter und Vector-Cache (biblioMONK).
+#
+# Start:  docker compose -f docker-compose.yml -f docker-compose.redis-sentinel.yml up -d
+# oder nur Redis: docker compose -f docker-compose.redis-sentinel.yml up -d
+#
+# App-Env (im audiomonastry-Service oder .env):
+#   REDIS_SENTINEL_HOSTS=sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+#   REDIS_SENTINEL_MASTER=mymaster
+#   # REDIS_PASSWORD=...          (optional)
+#   # REDIS_SENTINEL_PASSWORD=... (optional)
+# =============================================================================
+
+networks:
+  redis-net:
+    driver: bridge
+
+services:
+  redis-master:
+    image: redis:7.2-alpine
+    container_name: redis-master
+    command: redis-server /etc/redis/redis.conf
+    volumes:
+      - ./docker/redis-sentinel/master/redis.conf:/etc/redis/redis.conf:ro
+      - redis-master-data:/data
+    ports:
+      - "6379:6379"
+    networks:
+      redis-net:
+        aliases:
+          - redis-master
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  redis-replica-1:
+    image: redis:7.2-alpine
+    container_name: redis-replica-1
+    command: redis-server /etc/redis/redis.conf
+    volumes:
+      - ./docker/redis-sentinel/replica/redis.conf:/etc/redis/redis.conf:ro
+      - redis-replica-1-data:/data
+    ports:
+      - "6380:6379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      - redis-net
+    restart: unless-stopped
+
+  redis-replica-2:
+    image: redis:7.2-alpine
+    container_name: redis-replica-2
+    command: redis-server /etc/redis/redis.conf
+    volumes:
+      - ./docker/redis-sentinel/replica/redis.conf:/etc/redis/redis.conf:ro
+      - redis-replica-2-data:/data
+    ports:
+      - "6381:6379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    networks:
+      - redis-net
+    restart: unless-stopped
+
+  sentinel-1:
+    image: redis:7.2-alpine
+    container_name: sentinel-1
+    command: redis-sentinel /etc/redis/sentinel.conf
+    volumes:
+      - ./docker/redis-sentinel/sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    ports:
+      - "26379:26379"
+    depends_on:
+      - redis-master
+      - redis-replica-1
+      - redis-replica-2
+    networks:
+      redis-net:
+        aliases:
+          - sentinel-1
+    restart: unless-stopped
+
+  sentinel-2:
+    image: redis:7.2-alpine
+    container_name: sentinel-2
+    command: redis-sentinel /etc/redis/sentinel.conf
+    volumes:
+      - ./docker/redis-sentinel/sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    ports:
+      - "26380:26379"
+    depends_on:
+      - redis-master
+      - redis-replica-1
+      - redis-replica-2
+    networks:
+      redis-net:
+        aliases:
+          - sentinel-2
+    restart: unless-stopped
+
+  sentinel-3:
+    image: redis:7.2-alpine
+    container_name: sentinel-3
+    command: redis-sentinel /etc/redis/sentinel.conf
+    volumes:
+      - ./docker/redis-sentinel/sentinel/sentinel.conf:/etc/redis/sentinel.conf:ro
+    ports:
+      - "26381:26379"
+    depends_on:
+      - redis-master
+      - redis-replica-1
+      - redis-replica-2
+    networks:
+      redis-net:
+        aliases:
+          - sentinel-3
+    restart: unless-stopped
+
+volumes:
+  redis-master-data:
+  redis-replica-1-data:
+  redis-replica-2-data:
