@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyMacro,
   armDrop,
   emptyPerformance,
   jumpTo,
+  launchClip,
+  motionAt,
   nextCycleBeat,
+  recordPoint,
   saveSnapshot,
   step,
 } from '../src/core/drop/performance';
@@ -43,3 +47,27 @@ describe('dropMONK Live, Vorbild Neuzeit DROP', () => {
     expect(first.state.drop?.atBeat).toBe(64);
   });
 });
+
+  it('ein Regler trifft bis zu acht Ziele', () => {
+    const out = applyMacro(1, [
+      { key: 'cutoff', min: 0.2, max: 0.9, curve: 'linear' },
+      { key: 'reverb', min: 0, max: 0.5, curve: 'exp' },
+    ]);
+    expect(out.cutoff).toBeCloseTo(0.9);
+    expect(out.reverb).toBeCloseTo(0.5);
+    expect(Object.keys(applyMacro(0.5, Array.from({ length: 10 }, (_, i) => ({ key: String(i), min: 0, max: 1, curve: 'linear' as const }))))).toHaveLength(8);
+  });
+
+  it('Motion zeichnet einen Punkt und spielt ihn im Zyklus', () => {
+    let motion = { samples: [0, 0, 0, 0], loop: true };
+    motion = recordPoint(motion, 0.5, 1);
+    expect(motionAt(motion, 0.5)).toBeCloseTo(1);
+    expect(motionAt(motion, 1.5)).toBeCloseTo(motionAt(motion, 0.5));
+  });
+
+  it('Clip startet den Snapshot als Drop auf dem nächsten Zyklus', () => {
+    const state = saveSnapshot(emptyPerformance(), 3, 'Break', { level: 0 });
+    const next = launchClip(state, { id: 1, name: 'Break', snapshotId: 3 }, 4);
+    expect(next.selectedId).toBe(3);
+    expect(next.drop?.atBeat).toBe(32);
+  });

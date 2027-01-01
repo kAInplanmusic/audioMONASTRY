@@ -123,3 +123,61 @@ export function step(state: PerformanceState, nowBeat: number, current: Record<s
   const dropInBeats = next.drop ? Math.max(0, next.drop.atBeat - nowBeat) : null;
   return { state: next, values, fired, jumpLeft, dropInBeats };
 }
+
+
+export const MAX_TARGETS = 8;
+export const CLIP_COUNT = 16;
+
+export interface MacroTarget {
+  key: string;
+  min: number;
+  max: number;
+  curve: 'linear' | 'exp';
+}
+
+/** Ein Regler, bis zu acht Ziele. */
+export function applyMacro(value: number, targets: MacroTarget[]): Record<string, number> {
+  const t = Math.max(0, Math.min(1, value));
+  const out: Record<string, number> = {};
+  for (const target of targets.slice(0, MAX_TARGETS)) {
+    const shaped = target.curve === 'exp' ? t * t : t;
+    out[target.key] = target.min + (target.max - target.min) * shaped;
+  }
+  return out;
+}
+
+export interface Motion {
+  /** Abgetastete Werte 0..1 über den Zyklus. */
+  samples: number[];
+  loop: boolean;
+}
+
+export function recordPoint(motion: Motion, t: number, value: number): Motion {
+  const n = Math.max(2, motion.samples.length);
+  const i = Math.max(0, Math.min(n - 1, Math.round(t * (n - 1))));
+  const samples = motion.samples.slice();
+  samples[i] = Math.max(0, Math.min(1, value));
+  return { ...motion, samples };
+}
+
+export function motionAt(motion: Motion, t: number): number {
+  const n = motion.samples.length;
+  if (n === 0) return 0;
+  const x = motion.loop ? ((t % 1) + 1) % 1 : Math.max(0, Math.min(1, t));
+  const pos = x * (n - 1);
+  const i = Math.floor(pos);
+  const f = pos - i;
+  const a = motion.samples[i] ?? 0;
+  const b = motion.samples[Math.min(n - 1, i + 1)] ?? a;
+  return a + (b - a) * f;
+}
+
+export interface Clip {
+  id: number;
+  name: string;
+  snapshotId: number;
+}
+
+export function launchClip(state: PerformanceState, clip: Clip, nowBeat: number, beatsPerBar = 4): PerformanceState {
+  return armDrop({ ...state, selectedId: clip.snapshotId }, nowBeat, false, beatsPerBar);
+}

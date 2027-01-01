@@ -23,6 +23,9 @@ interface DropBigViewProps {
   slots?: readonly { id: number; name: string; on: boolean }[];
   onSlot?: (id: number) => void; onSave?: () => void; onJump?: () => void; onDrop?: () => void;
   jumpLeft?: number; dropIn?: string;
+  clips?: readonly { id: number; name: string }[];
+  onClip?: (id: number) => void;
+  recording?: boolean; onRecord?: () => void; onMotion?: () => void;
 }
 
 export function DropBigView(p: DropBigViewProps) {
@@ -46,6 +49,9 @@ export function DropBigView(p: DropBigViewProps) {
           <div className="bv-pads" role="group" aria-label="Snapshots">
             {(p.slots ?? []).map((s) => (
               <button key={s.id} type="button" aria-pressed={s.on} disabled={disabled} onClick={() => p.onSlot?.(s.id)}>{s.name}</button>
+            ))}
+            {(p.clips ?? []).slice(0, 8).map((c) => (
+              <button key={c.id} type="button" disabled={disabled} onClick={() => p.onClip?.(c.id)}>{c.name}</button>
             ))}
             {p.dropIn ? <span className="bv-info" role="status">Drop in {p.dropIn}</span> : null}
             {p.jumpLeft ? <span className="bv-info" role="status">Jump {Math.round((1 - p.jumpLeft) * 100)}%</span> : null}
@@ -90,6 +96,8 @@ export function DropBigView(p: DropBigViewProps) {
           {live ? (
             <>
               <button type="button" className="bv-sym" disabled={disabled} onClick={p.onSave}>Speichern</button>
+              <button type="button" className={p.recording ? 'bv-sym am-on' : 'bv-sym'} disabled={disabled} onClick={p.onRecord}>Rec</button>
+              <button type="button" className="bv-sym" disabled={disabled} onClick={p.onMotion}>Motion</button>
               <button type="button" className="bv-sym" disabled={disabled || !p.canSend} onClick={p.onJump}>Jump</button>
               <button type="button" className="bv-go" disabled={disabled || !p.canSend} onClick={p.onDrop}>Drop</button>
             </>

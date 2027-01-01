@@ -117,6 +117,14 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   const deskTitles = useDjHandoff().desk?.titles ?? [];
   const [live, setLive] = useState<PerformanceState>(emptyPerformance);
   const [beat, setBeat] = useState(0);
+  const [motion, setMotion] = useState<Motion>({ samples: [0, 0, 0, 0, 0, 0, 0, 0], loop: true });
+  const [recording, setRecording] = useState(false);
+  const targets = [
+    { key: 'cutoff', min: 0.2, max: 0.95, curve: 'exp' as const },
+    { key: 'reverb', min: 0, max: 0.6, curve: 'linear' as const },
+    { key: 'drive', min: 0, max: 0.8, curve: 'linear' as const },
+    { key: 'level', min: 0.4, max: 1, curve: 'linear' as const },
+  ];
   const [fade, setFade] = useState({ from: '', to: '', bars: 8 });
   const fadeFrom = deskTitles.find((t) => String(t.channel) === fade.from), fadeTo = deskTitles.find((t) => String(t.channel) === fade.to);
   const [sending, setSending] = useState(false);
@@ -177,7 +185,10 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     from: fadeFrom ? fadeFrom.channel : 0,
     to: fadeTo ? fadeTo.channel : 0,
   });
-  const saveLive = () => setLive((s) => saveSnapshot(s, s.selectedId ?? 1, selectedProfile?.name ?? `Slot ${s.selectedId ?? 1}`, valuesNow()));
+  const saveLive = () => setLive((s) => saveSnapshot(s, s.selectedId ?? 1, selectedProfile?.name ?? `Slot ${s.selectedId ?? 1}`, { ...valuesNow(), ...applyMacro(valuesNow().length, targets) }));
+  const clips = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({ id, name: live.snapshots.find((s) => s.id === id)?.name ?? `Clip ${id}` }));
+  const playClip = (id: number) => setLive((s) => launchClip(s, { id, name: clips[id - 1]?.name ?? String(id), snapshotId: id }, beat));
+  const toggleRec = () => setRecording((on) => !on);
   const doJump = () => {
     setLive((s) => jumpTo({ ...s, selectedId: s.selectedId ?? 1 }, beat));
     if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
@@ -188,6 +199,11 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
     if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Drop in ${live.cycleBars} Takten`, padPlan(selectedProfile, padKey)));
     else if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
   };
+  useEffect(() => {
+    if (!recording) return;
+    const span = live.cycleBars * 4;
+    setMotion((m) => recordPoint(m, (beat % span) / span, valuesNow().length));
+  }, [recording, beat, live.cycleBars]);
   useEffect(() => {
     if (!live.jump && !live.drop) return;
     const id = window.setInterval(() => setBeat((b) => b + 0.5), 250);
@@ -242,7 +258,9 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
           canSend={mode === 'live' ? true : mode === 'generator' ? canSendPad : canSendFade} sending={sending} onSend={mode === 'generator' ? sendPad : sendFade} disabled={lockedByOther}
           cycle={live.cycleBars} onCycle={(n) => setLive((s) => ({ ...s, cycleBars: n as PerformanceState['cycleBars'] }))}
           slots={slots} onSlot={(id) => setLive((s) => ({ ...s, selectedId: id }))} onSave={saveLive} onJump={doJump} onDrop={doDrop}
-          jumpLeft={sim.jumpLeft} dropIn={sim.dropInBeats == null ? '' : `${Math.ceil(sim.dropInBeats / 4)} Takte`} />
+          jumpLeft={sim.jumpLeft} dropIn={sim.dropInBeats == null ? '' : `${Math.ceil(sim.dropInBeats / 4)} Takte`}
+          clips={clips} onClip={playClip} recording={recording} onRecord={toggleRec}
+          onMotion={() => setLive((s) => saveSnapshot(s, s.selectedId ?? 1, 'Motion', { motion: motionAt(motion, 0) }))} />
       )}
       <DropProposals />
       <AmCard title="Kategorie" style={{ width: 150 }}>
