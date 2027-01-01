@@ -5,6 +5,8 @@ import {
   masterUrl,
   resolveMaster,
   resolveRedisUrl,
+  quorumOf,
+  assertMasterRole,
 } from '../server/redisSentinel';
 
 describe('redisSentinel', () => {
@@ -29,6 +31,7 @@ describe('redisSentinel', () => {
       sentinels: [{ host: 's1', port: 26379 }, { host: 's2', port: 26379 }],
       masterName: 'audio',
       password: 'secret',
+      sentinelPassword: undefined,
     });
   });
 
@@ -37,21 +40,60 @@ describe('redisSentinel', () => {
     expect(masterUrl('10.0.0.1', 6379, 'p@ss')).toBe('redis://:p%40ss@10.0.0.1:6379');
   });
 
-  it('nimmt den ersten erreichbaren Sentinel', async () => {
+  it('akzeptiert den Master nur mit Quorum', async () => {
     const cfg = {
-      sentinels: [{ host: 'down', port: 26379 }, { host: 'up', port: 26379 }],
+      sentinels: [
+        { host: 's1', port: 26379 },
+        { host: 's2', port: 26379 },
+        { host: 's3', port: 26379 },
+      ],
       masterName: 'mymaster',
     };
     const resolved = await resolveMaster(cfg, {
       querySentinel: async (ep) => {
-        if (ep.host === 'down') throw new Error('timeout');
+        if (ep.host === 's3') return ['10.9.9.9', 6379];
         return ['10.1.0.5', 6379];
       },
     });
     expect(resolved.host).toBe('10.1.0.5');
-    expect(resolved.port).toBe(6379);
-    expect(resolved.url).toBe('redis://10.1.0.5:6379');
-    expect(resolved.via.host).toBe('up');
+    expect(resolved.votes).toBe(2);
+    expect(resolved.quorum).toBe(2);
+  });
+
+  it('lehnt einen Master ohne Mehrheit ab', async () => {
+    await expect(resolveMaster(
+      {
+        sentinels: [
+          { host: 's1', port: 26379 },
+          { host: 's2', port: 26379 },
+          { host: 's3', port: 26379 },
+        ],
+        masterName: 'm',
+      },
+      {
+        querySentinel: async (ep) => {
+          if (ep.host === 's1') return ['10.0.0.1', 6379];
+          if (ep.host === 's2') return ['10.0.0.2', 6379];
+          throw new Error('down');
+        },
+      },
+    )).rejects.toThrow(/kein Quorum/);
+  });
+
+  it('Quorum: 1→1, 3→2, 5→3', () => {
+    expect(quorumOf(1)).toBe(1);
+    expect(quorumOf(2)).toBe(2);
+    expect(quorumOf(3)).toBe(2);
+    expect(quorumOf(5)).toBe(3);
+  });
+
+  it('Role-Check akzeptiert nur role:master', async () => {
+    await expect(assertMasterRole({
+      sendCommand: async () => 'role:master\r\nconnected_slaves:1',
+    })).resolves.toBeUndefined();
+    await expect(assertMasterRole({
+      sendCommand: async () => 'role:slave\r\nmaster_host:10.0.0.1',
+    })).rejects.toThrow(/kein Master/);
   });
 
   it('wirft, wenn kein Sentinel den Master kennt', async () => {

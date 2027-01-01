@@ -26,7 +26,10 @@ export interface SentinelEndpoint {
 export interface SentinelConfig {
   sentinels: SentinelEndpoint[];
   masterName: string;
+  /** Passwort des Masters (redis://:pass@master). */
   password?: string;
+  /** Passwort der Sentinels (AUTH vor get-master-addr-by-name). */
+  sentinelPassword?: string;
 }
 
 export interface ResolveMasterOptions {
@@ -63,7 +66,8 @@ export function sentinelConfigFromEnv(env: Record<string, string | undefined> = 
   if (sentinels.length === 0) return null;
   const masterName = (env.REDIS_SENTINEL_MASTER ?? DEFAULT_MASTER).trim() || DEFAULT_MASTER;
   const password = (env.REDIS_PASSWORD ?? '').trim() || undefined;
-  return { sentinels, masterName, password };
+  const sentinelPassword = (env.REDIS_SENTINEL_PASSWORD ?? '').trim() || undefined;
+  return { sentinels, masterName, password, sentinelPassword };
 }
 
 /** Baut eine redis://-URL aus Host/Port und optionalem Passwort. */
@@ -72,36 +76,79 @@ export function masterUrl(host: string, port: number, password?: string): string
   return `redis://${auth}${host}:${port}`;
 }
 
+/** Mehrheit der konfigurierten Sentinels. 1→1, 2→2, 3→2, 5→3. */
+export function quorumOf(sentinelCount: number): number {
+  if (sentinelCount <= 1) return 1;
+  return Math.floor(sentinelCount / 2) + 1;
+}
+
+export interface MasterVote {
+  endpoint: SentinelEndpoint;
+  host: string;
+  port: number;
+}
+
 /**
- * Fragt die Sentinels der Reihe nach, bis einer den Master liefert.
- * Wirft, wenn keiner antwortet oder alle eine leere/ungültige Adresse geben.
+ * Fragt ALLE Sentinels und akzeptiert nur eine Adresse, für die das Quorum
+ * (Mehrheit der konfigurierten Sentinels) stimmt. Ein einzelner Sentinel,
+ * der einen anderen Master nennt, gewinnt nicht.
  */
 export async function resolveMaster(
   config: SentinelConfig,
   options: ResolveMasterOptions = {},
-): Promise<{ host: string; port: number; url: string; via: SentinelEndpoint }> {
-  const query = options.querySentinel ?? defaultQuerySentinel;
+): Promise<{ host: string; port: number; url: string; via: SentinelEndpoint; votes: number; quorum: number }> {
+  const query = options.querySentinel ?? ((ep, name) => defaultQuerySentinel(ep, name, config.sentinelPassword));
+  const votes = new Map<string, MasterVote[]>();
   const errors: string[] = [];
-  for (const endpoint of config.sentinels) {
+  const replies = await Promise.all(config.sentinels.map(async (endpoint) => {
     try {
       const [host, port] = await query(endpoint, config.masterName);
       if (!host || !Number.isInteger(port) || port <= 0) {
-        errors.push(`${endpoint.host}:${endpoint.port}: invalid addr`);
-        continue;
+        return { endpoint, error: 'invalid addr' as const };
       }
-      return { host, port, url: masterUrl(host, port, config.password), via: endpoint };
+      return { endpoint, host, port };
     } catch (error) {
-      errors.push(`${endpoint.host}:${endpoint.port}: ${error instanceof Error ? error.message : String(error)}`);
+      return { endpoint, error: error instanceof Error ? error.message : String(error) };
     }
+  }));
+  for (const reply of replies) {
+    if ('error' in reply) {
+      errors.push(`${reply.endpoint.host}:${reply.endpoint.port}: ${reply.error}`);
+      continue;
+    }
+    const id = `${reply.host}:${reply.port}`;
+    const list = votes.get(id) ?? [];
+    list.push({ endpoint: reply.endpoint, host: reply.host, port: reply.port });
+    votes.set(id, list);
   }
-  throw new Error(`Redis Sentinel: kein Master '${config.masterName}' erreichbar (${errors.join('; ')})`);
+  const quorum = quorumOf(config.sentinels.length);
+  let best: MasterVote[] | null = null;
+  for (const list of votes.values()) {
+    if (!best || list.length > best.length) best = list;
+  }
+  if (!best || best.length < quorum) {
+    const tally = [...votes.entries()].map(([id, list]) => `${id}=${list.length}`).join(', ') || 'keine Stimmen';
+    throw new Error(
+      `Redis Sentinel: kein Quorum für '${config.masterName}' `
+      + `(braucht ${quorum}/${config.sentinels.length}, Stand: ${tally}; ${errors.join('; ') || 'keine Fehler'})`,
+    );
+  }
+  const winner = best[0];
+  return {
+    host: winner.host,
+    port: winner.port,
+    url: masterUrl(winner.host, winner.port, config.password),
+    via: winner.endpoint,
+    votes: best.length,
+    quorum,
+  };
 }
 
 /**
  * Default-Query: kurzer node-redis-Client gegen den Sentinel,
  * `SENTINEL get-master-addr-by-name <name>`.
  */
-async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: string): Promise<[string, number]> {
+async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: string, sentinelPassword?: string): Promise<[string, number]> {
   const mod = (await import('redis')) as unknown as {
     createClient: (opts: { url: string; socket?: { connectTimeout?: number } }) => {
       connect: () => Promise<unknown>;
@@ -116,6 +163,7 @@ async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: stri
   });
   try {
     await client.connect();
+    if (sentinelPassword) await client.sendCommand(['AUTH', sentinelPassword]);
     const reply = await client.sendCommand(['SENTINEL', 'get-master-addr-by-name', masterName]);
     if (!Array.isArray(reply) || reply.length < 2) {
       throw new Error('unexpected sentinel reply');
@@ -147,6 +195,22 @@ export async function resolveRedisUrl(
   const direct = typeof env.REDIS_URL === 'string' ? env.REDIS_URL.trim() : '';
   if (!direct) return null;
   return { url: direct, source: 'direct' };
+}
+
+/**
+ * Prüft nach dem Connect, dass der Knoten wirklich Master ist.
+ * `INFO replication` muss `role:master` enthalten. Sonst wirft die Funktion.
+ */
+export async function assertMasterRole(
+  client: { sendCommand?: (args: string[]) => Promise<unknown> },
+): Promise<void> {
+  if (typeof client.sendCommand !== 'function') return;
+  const info = await client.sendCommand(['INFO', 'replication']);
+  const textInfo = typeof info === 'string' ? info : String(info ?? '');
+  if (!/role:master\b/.test(textInfo)) {
+    const role = textInfo.match(/role:(\S+)/)?.[1] ?? 'unknown';
+    throw new Error(`Redis-Knoten ist kein Master (role:${role})`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -225,6 +289,9 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
     });
     if (typeof client.connect === 'function') await client.connect();
     if (typeof client.ping === 'function') await client.ping();
+    if (typeof (client as { sendCommand?: unknown }).sendCommand === 'function') {
+      await assertMasterRole(client as { sendCommand: (args: string[]) => Promise<unknown> });
+    }
     return client;
   }
 

@@ -13,7 +13,7 @@
  * Ohne Redis (kein REDIS_URL / Sentinel) fällt der Aufrufer auf FileLock zurück.
  */
 import { randomBytes } from 'node:crypto';
-import { resolveRedisUrl } from './redisSentinel.ts';
+import { createReconnectableClient, type ReconnectableHandle } from './redisSentinel.ts';
 import { withFileLock } from './fileLock.ts';
 
 export interface RedisLockClient {
@@ -72,22 +72,15 @@ export class LockTimeoutError extends Error {
   }
 }
 
-let shared: RedisLockClient | null = null;
-let sharedUrl: string | null = null;
+let sharedHandle: ReconnectableHandle | null = null;
 
 async function getSharedClient(): Promise<RedisLockClient | null> {
-  const resolved = await resolveRedisUrl(process.env).catch(() => null);
-  if (!resolved) return null;
-  if (shared && sharedUrl === resolved.url) return shared;
-  const mod = (await import('redis')) as unknown as {
-    createClient: (opts: { url: string }) => RedisLockClient;
-  };
-  const client = mod.createClient({ url: resolved.url });
-  client.on?.('error', () => { /* reconnectable Nutzer loggt selbst */ });
-  if (typeof client.connect === 'function') await client.connect();
-  shared = client;
-  sharedUrl = resolved.url;
-  return client;
+  if (!sharedHandle) {
+    sharedHandle = createReconnectableClient();
+  }
+  const ok = await sharedHandle.refresh().catch(() => false);
+  if (!ok) return null;
+  return sharedHandle.client as RedisLockClient;
 }
 
 function token(): string {
