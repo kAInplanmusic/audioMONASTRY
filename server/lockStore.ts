@@ -36,6 +36,7 @@
  * Pfad (Memory) ist synchron und hat das Fenster nie.
  */
 import { LockManager } from '../src/core/session/locking';
+import { createReconnectableClient, resolveRedisUrl } from './redisSentinel';
 
 /** Ein gehaltener Plugin-Lock mit Lease. */
 export interface PluginLockRecord {
@@ -476,27 +477,64 @@ export async function releaseUserLocksInStore(
 export interface FallbackLockStoreOptions {
   log: (message: string) => void;
   fallback?: PluginLockStore;
+  /**
+   * Optional: versucht den Primary wiederherzustellen (z. B. Sentinel-Re-Resolve).
+   * `true` = Primary ist wieder nutzbar. Ohne diese Funktion bleibt der
+   * Fallback permanent (bisheriges Verhalten).
+   */
+  recover?: () => Promise<boolean>;
+  /** Mindestabstand zwischen Recovery-Versuchen. */
+  recoverCooldownMs?: number;
 }
 
 /**
  * Legt den Prozess-Speicher unter einen (Redis-)Store. Schlaegt der obere Store
- * fehl, wird EINMAL laut geloggt und ab dann nur noch der untere benutzt -
- * kein Werfen, kein Hin- und Herschalten (das wuerde Locks verlieren).
+ * fehl, wird geloggt und der untere benutzt.
+ *
+ * Mit `recover` (Sentinel-Re-Connect): nach Cooldown wird der Primary erneut
+ * versucht. Gelingt das, ist der Store wieder instanzuebergreifend.
+ * Ohne `recover`: permanentes Degraded (bisheriges Verhalten, kein Flackern).
  */
 export function withMemoryFallback(primary: PluginLockStore, options: FallbackLockStoreOptions): PluginLockStore {
   const fallback = options.fallback ?? createMemoryPluginLockStore();
+  const recoverCooldownMs = options.recoverCooldownMs ?? 5_000;
   let degraded = false;
+  let lastRecoverAttempt = 0;
+  let recovering: Promise<boolean> | null = null;
+
+  const tryRecover = async (): Promise<boolean> => {
+    if (!options.recover) return false;
+    const now = Date.now();
+    if (now - lastRecoverAttempt < recoverCooldownMs) return false;
+    lastRecoverAttempt = now;
+    if (recovering) return recovering;
+    recovering = options.recover().finally(() => { recovering = null; });
+    const ok = await recovering;
+    if (ok) {
+      degraded = false;
+      options.log('[locks] Redis wieder erreichbar – Plugin-Locks gelten wieder instanzuebergreifend.');
+    }
+    return ok;
+  };
 
   const guard = async <T>(operation: string, primaryCall: () => Promise<T>, fallbackCall: () => Promise<T>): Promise<T> => {
-    if (degraded) return fallbackCall();
+    if (degraded) {
+      if (await tryRecover()) {
+        try { return await primaryCall(); } catch { /* weiter Fallback */ }
+      }
+      return fallbackCall();
+    }
     try {
       return await primaryCall();
     } catch (error) {
       degraded = true;
       const reason = error instanceof Error ? error.message : String(error);
+      const recoverable = typeof options.recover === 'function';
       options.log(
         `[locks] ${operation} im Redis-Lock-Store fehlgeschlagen (${reason}) – Fallback auf den Prozess-Speicher. `
-        + 'Plugin-Locks sind ab jetzt NICHT mehr instanzuebergreifend (Grund im Log oben).',
+        + (recoverable
+          ? 'Re-Connect wird versucht; bis dahin sind Locks nicht instanzuebergreifend.'
+          : 'Plugin-Locks sind ab jetzt NICHT mehr instanzuebergreifend (Grund im Log oben).'),
       );
       return fallbackCall();
     }
@@ -599,7 +637,19 @@ async function openPluginLockStore(
   const env = options.env ?? process.env;
   const log = options.log ?? ((message: string) => console.log(message));
   const warn = options.warn ?? ((message: string, error?: unknown) => console.warn(message, error ?? ''));
-  const rawUrl = typeof env.REDIS_URL === 'string' ? env.REDIS_URL.trim() : '';
+  // Sentinel hat Vorrang vor REDIS_URL: aktueller Master wird aufgelöst.
+  let rawUrl = typeof env.REDIS_URL === 'string' ? env.REDIS_URL.trim() : '';
+  try {
+    const resolved = await resolveRedisUrl(env);
+    if (resolved) {
+      rawUrl = resolved.url;
+      if (resolved.source === 'sentinel') {
+        log(`[locks] Redis Sentinel: Master '${resolved.master}' → ${rawUrl.replace(/\/\/[^@]*@/, '//***@')}`);
+      }
+    }
+  } catch (error) {
+    warn('[locks] Redis Sentinel Auflösung fehlgeschlagen:', error instanceof Error ? error.message : error);
+  }
 
   if (!rawUrl) {
     // Single-Instance-Default: keine Zeile, kein Verhalten aendert sich.
@@ -612,32 +662,35 @@ async function openPluginLockStore(
     return { store: createMemoryPluginLockStore(), close: async () => {} };
   }
 
-  let client: LockRedisClient | null = null;
-  try {
-    if (options.createClient) {
-      client = await options.createClient(url);
-    } else {
-      const mod = (await import('redis')) as unknown as { createClient: (opts: { url: string }) => LockRedisClient };
-      client = mod.createClient({ url });
-    }
-    client.on?.('error', (error: unknown) => {
-      warn('[locks] Redis-Client-Fehler:', error instanceof Error ? error.message : error);
-    });
-    const connect = (client as unknown as { connect?: () => Promise<unknown> }).connect;
-    if (typeof connect === 'function') await connect.call(client);
-    if (typeof client.ping === 'function') await client.ping();
-
-    const store = withMemoryFallback(createRedisPluginLockStore(client, { prefix: options.prefix }), { log });
-    log(`[locks] Redis-Lock-Store aktiv (${url.replace(/\/\/[^@]*@/, '//***@')}) – Plugin-Locks gelten instanzuebergreifend.`);
-    const sharedClient = client;
-    return {
-      store,
-      client: sharedClient,
-      close: async () => { await store.close().catch(() => { /* best effort */ }); },
-    };
-  } catch (error) {
-    warn('[locks] Redis-Lock-Store nicht erreichbar – Plugin-Locks bleiben pro Prozess (Memory):', error instanceof Error ? error.message : error);
-    try { await client?.quit?.(); } catch { try { client?.disconnect?.(); } catch { /* best effort */ } }
+  // Wiederverbindbarer Client: bei Fehler Master neu auflösen (Sentinel-Failover).
+  const reconnectable = createReconnectableClient({
+    env,
+    log,
+    warn,
+    createClient: options.createClient
+      ? async (u) => options.createClient!(u)
+      : undefined,
+  });
+  // Initial verbinden (nutzt dieselbe Auflösung; setzt den Proxy).
+  const opened = await reconnectable.refresh();
+  if (!opened) {
+    warn('[locks] Redis-Lock-Store nicht erreichbar – Plugin-Locks bleiben pro Prozess (Memory).');
+    await reconnectable.close().catch(() => {});
     return { store: createMemoryPluginLockStore(), close: async () => {} };
   }
+
+  const client = reconnectable.client as unknown as LockRedisClient;
+  const store = withMemoryFallback(
+    createRedisPluginLockStore(client, { prefix: options.prefix }),
+    { log, recover: () => reconnectable.refresh() },
+  );
+  log(`[locks] Redis-Lock-Store aktiv (${url.replace(/\/\/[^@]*@/, '//***@')}) – Plugin-Locks gelten instanzuebergreifend (Re-Connect aktiv).`);
+  return {
+    store,
+    client,
+    close: async () => {
+      await store.close().catch(() => { /* best effort */ });
+      await reconnectable.close().catch(() => { /* best effort */ });
+    },
+  };
 }

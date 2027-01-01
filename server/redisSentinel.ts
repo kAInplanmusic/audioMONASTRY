@@ -1,0 +1,279 @@
+/**
+ * audioMONASTRY · Redis Sentinel – Master-Auflösung
+ * =================================================
+ * Ohne Sentinel ist ein einzelner Redis Single Point of Failure: fällt er aus
+ * oder wird unerreichbar, fällt der Lock-Store dauerhaft auf Memory und
+ * erzeugt Split-Brain mit Instanzen, die Redis noch sehen.
+ *
+ * Dieses Modul löst den aktuellen Master über Sentinel auf
+ * (`SENTINEL get-master-addr-by-name`) und liefert eine redis://-URL.
+ * Die eigentliche Client-Erzeugung bleibt beim Aufrufer (node-redis),
+ * damit Lock-Store und Socket-Adapter denselben Resolver teilen.
+ *
+ * Konfiguration (Env):
+ *   REDIS_SENTINEL_HOSTS=host1:26379,host2:26379,host3:26379
+ *   REDIS_SENTINEL_MASTER=mymaster          (Default: mymaster)
+ *   REDIS_PASSWORD=...                      (optional, für den Master)
+ *   REDIS_URL                               (Fallback, wenn kein Sentinel)
+ *
+ * Sentinel hat Vorrang vor REDIS_URL, wenn Hosts gesetzt sind.
+ */
+export interface SentinelEndpoint {
+  host: string;
+  port: number;
+}
+
+export interface SentinelConfig {
+  sentinels: SentinelEndpoint[];
+  masterName: string;
+  password?: string;
+}
+
+export interface ResolveMasterOptions {
+  /** Injizierbar für Tests: fragt einen Sentinel und liefert [host, port] oder wirft. */
+  querySentinel?: (endpoint: SentinelEndpoint, masterName: string) => Promise<[string, number]>;
+  timeoutMs?: number;
+}
+
+const DEFAULT_MASTER = 'mymaster';
+const DEFAULT_SENTINEL_PORT = 26379;
+
+/** `host:port,host2,host3:26380` → Endpoints. Port default 26379. */
+export function parseSentinelHosts(raw: string | undefined | null): SentinelEndpoint[] {
+  if (!raw) return [];
+  const out: SentinelEndpoint[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const idx = trimmed.lastIndexOf(':');
+    if (idx > 0 && /^\d+$/.test(trimmed.slice(idx + 1))) {
+      const host = trimmed.slice(0, idx);
+      const port = Number(trimmed.slice(idx + 1));
+      if (host && port > 0 && port < 65536) out.push({ host, port });
+    } else {
+      out.push({ host: trimmed, port: DEFAULT_SENTINEL_PORT });
+    }
+  }
+  return out;
+}
+
+/** Liest Sentinel-Konfiguration aus Env. `null`, wenn keine Hosts gesetzt. */
+export function sentinelConfigFromEnv(env: Record<string, string | undefined> = process.env): SentinelConfig | null {
+  const sentinels = parseSentinelHosts(env.REDIS_SENTINEL_HOSTS);
+  if (sentinels.length === 0) return null;
+  const masterName = (env.REDIS_SENTINEL_MASTER ?? DEFAULT_MASTER).trim() || DEFAULT_MASTER;
+  const password = (env.REDIS_PASSWORD ?? '').trim() || undefined;
+  return { sentinels, masterName, password };
+}
+
+/** Baut eine redis://-URL aus Host/Port und optionalem Passwort. */
+export function masterUrl(host: string, port: number, password?: string): string {
+  const auth = password ? `:${encodeURIComponent(password)}@` : '';
+  return `redis://${auth}${host}:${port}`;
+}
+
+/**
+ * Fragt die Sentinels der Reihe nach, bis einer den Master liefert.
+ * Wirft, wenn keiner antwortet oder alle eine leere/ungültige Adresse geben.
+ */
+export async function resolveMaster(
+  config: SentinelConfig,
+  options: ResolveMasterOptions = {},
+): Promise<{ host: string; port: number; url: string; via: SentinelEndpoint }> {
+  const query = options.querySentinel ?? defaultQuerySentinel;
+  const errors: string[] = [];
+  for (const endpoint of config.sentinels) {
+    try {
+      const [host, port] = await query(endpoint, config.masterName);
+      if (!host || !Number.isInteger(port) || port <= 0) {
+        errors.push(`${endpoint.host}:${endpoint.port}: invalid addr`);
+        continue;
+      }
+      return { host, port, url: masterUrl(host, port, config.password), via: endpoint };
+    } catch (error) {
+      errors.push(`${endpoint.host}:${endpoint.port}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  throw new Error(`Redis Sentinel: kein Master '${config.masterName}' erreichbar (${errors.join('; ')})`);
+}
+
+/**
+ * Default-Query: kurzer node-redis-Client gegen den Sentinel,
+ * `SENTINEL get-master-addr-by-name <name>`.
+ */
+async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: string): Promise<[string, number]> {
+  const mod = (await import('redis')) as unknown as {
+    createClient: (opts: { url: string; socket?: { connectTimeout?: number } }) => {
+      connect: () => Promise<unknown>;
+      sendCommand: (args: string[]) => Promise<unknown>;
+      quit: () => Promise<unknown>;
+      disconnect: () => void;
+    };
+  };
+  const client = mod.createClient({
+    url: `redis://${endpoint.host}:${endpoint.port}`,
+    socket: { connectTimeout: 2000 },
+  });
+  try {
+    await client.connect();
+    const reply = await client.sendCommand(['SENTINEL', 'get-master-addr-by-name', masterName]);
+    if (!Array.isArray(reply) || reply.length < 2) {
+      throw new Error('unexpected sentinel reply');
+    }
+    const host = String(reply[0]);
+    const port = Number(reply[1]);
+    if (!host || !Number.isFinite(port)) throw new Error('empty master addr');
+    return [host, port];
+  } finally {
+    try { await client.quit(); } catch { try { client.disconnect(); } catch { /* ignore */ } }
+  }
+}
+
+/**
+ * Liefert die zu verwendende Redis-URL:
+ *   1. Sentinel (wenn konfiguriert) → aktueller Master
+ *   2. sonst REDIS_URL (direkt)
+ *   3. sonst null
+ */
+export async function resolveRedisUrl(
+  env: Record<string, string | undefined> = process.env,
+  options: ResolveMasterOptions = {},
+): Promise<{ url: string; source: 'sentinel' | 'direct'; master?: string } | null> {
+  const sentinel = sentinelConfigFromEnv(env);
+  if (sentinel) {
+    const resolved = await resolveMaster(sentinel, options);
+    return { url: resolved.url, source: 'sentinel', master: sentinel.masterName };
+  }
+  const direct = typeof env.REDIS_URL === 'string' ? env.REDIS_URL.trim() : '';
+  if (!direct) return null;
+  return { url: direct, source: 'direct' };
+}
+
+// ---------------------------------------------------------------------------
+// Re-Connect: bei Verbindungsverlust Master neu auflösen
+// ---------------------------------------------------------------------------
+
+export interface ReconnectableClientOptions {
+  env?: Record<string, string | undefined>;
+  log?: (message: string) => void;
+  warn?: (message: string, error?: unknown) => void;
+  /** Mindestabstand zwischen zwei Re-Resolve-Versuchen. */
+  cooldownMs?: number;
+  /** Test-Haken: Client-Fabrik. */
+  createClient?: (url: string) => Promise<LockRedisLike>;
+  /** Test-Haken: Master-Auflösung. */
+  resolve?: typeof resolveRedisUrl;
+}
+
+/** Minimaler Client, den der Proxy und die Fabrik brauchen. */
+export interface LockRedisLike {
+  get?(key: string): Promise<unknown> | unknown;
+  set?(key: string, value: string, options?: { NX?: boolean; XX?: boolean; PX?: number }): Promise<unknown> | unknown;
+  del?(...keys: string[]): Promise<unknown> | unknown;
+  keys?(pattern: string): Promise<unknown> | unknown;
+  eval?(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown> | unknown;
+  ping?(): Promise<unknown> | unknown;
+  quit?(): Promise<unknown> | unknown;
+  disconnect?(): unknown;
+  connect?(): Promise<unknown>;
+  on?(event: string, listener: (error: unknown) => void): unknown;
+  duplicate?(): LockRedisLike;
+}
+
+export interface ReconnectableHandle {
+  /** Proxy, der immer auf den aktuellen Client delegiert. */
+  client: LockRedisLike;
+  /** Löst Master neu auf und tauscht den Client. `true` = wieder verbunden. */
+  refresh(): Promise<boolean>;
+  /** Aktuelle URL (für Diagnose). */
+  currentUrl(): string | null;
+  close(): Promise<void>;
+}
+
+/**
+ * Hält einen Redis-Client und kann ihn nach Sentinel-Failover ersetzen.
+ * Methoden am Proxy werfen, wenn kein Client da ist – der Aufrufer (Fallback)
+ * fängt das und kann `refresh()` anstoßen.
+ */
+export function createReconnectableClient(options: ReconnectableClientOptions = {}): ReconnectableHandle {
+  const log = options.log ?? ((m: string) => console.log(m));
+  const warn = options.warn ?? ((m: string, e?: unknown) => console.warn(m, e ?? ''));
+  const cooldownMs = options.cooldownMs ?? 5_000;
+  const resolve = options.resolve ?? resolveRedisUrl;
+  const env = options.env ?? process.env;
+
+  let current: LockRedisLike | null = null;
+  let currentUrlValue: string | null = null;
+  let lastAttempt = 0;
+  let refreshing: Promise<boolean> | null = null;
+
+  async function closeCurrent(): Promise<void> {
+    const c = current;
+    current = null;
+    if (!c) return;
+    try { await c.quit?.(); } catch { try { c.disconnect?.(); } catch { /* ignore */ } }
+  }
+
+  async function open(url: string): Promise<LockRedisLike> {
+    if (options.createClient) return options.createClient(url);
+    const mod = (await import('redis')) as unknown as {
+      createClient: (opts: { url: string }) => LockRedisLike;
+    };
+    const client = mod.createClient({ url });
+    client.on?.('error', (error: unknown) => {
+      warn('[redis] Client-Fehler:', error instanceof Error ? error.message : error);
+    });
+    if (typeof client.connect === 'function') await client.connect();
+    if (typeof client.ping === 'function') await client.ping();
+    return client;
+  }
+
+  async function doRefresh(): Promise<boolean> {
+    const now = Date.now();
+    if (now - lastAttempt < cooldownMs && current) return true;
+    lastAttempt = now;
+    try {
+      const resolved = await resolve(env);
+      if (!resolved) {
+        warn('[redis] Re-Connect: keine Redis-URL auflösbar');
+        return false;
+      }
+      // Gleicher Master und Client lebt → nichts tun.
+      if (resolved.url === currentUrlValue && current) return true;
+      const next = await open(resolved.url);
+      await closeCurrent();
+      current = next;
+      currentUrlValue = resolved.url;
+      log(`[redis] Re-Connect: verbunden mit ${resolved.url.replace(/\/\/[^@]*@/, '//***@')} (${resolved.source}${resolved.master ? ':' + resolved.master : ''})`);
+      return true;
+    } catch (error) {
+      warn('[redis] Re-Connect fehlgeschlagen:', error instanceof Error ? error.message : error);
+      return false;
+    }
+  }
+
+  function refresh(): Promise<boolean> {
+    if (refreshing) return refreshing;
+    refreshing = doRefresh().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  const proxy: LockRedisLike = {
+    get: (key) => { if (!current?.get) throw new Error('redis disconnected'); return current.get(key); },
+    set: (key, value, opts) => { if (!current?.set) throw new Error('redis disconnected'); return current.set(key, value, opts); },
+    del: (...keys) => { if (!current?.del) throw new Error('redis disconnected'); return current.del(...keys); },
+    keys: (pattern) => { if (!current?.keys) throw new Error('redis disconnected'); return current.keys(pattern); },
+    eval: (script, opts) => { if (!current?.eval) throw new Error('redis disconnected'); return current.eval(script, opts); },
+    ping: () => { if (!current?.ping) throw new Error('redis disconnected'); return current.ping(); },
+    on: (event, listener) => current?.on?.(event, listener),
+    quit: () => closeCurrent(),
+    disconnect: () => { void closeCurrent(); },
+  };
+
+  return {
+    client: proxy,
+    refresh,
+    currentUrl: () => currentUrlValue,
+    close: closeCurrent,
+  };
+}

@@ -6,14 +6,16 @@
  * eigenen Clients. Der Adapter legt die Raum-/Broadcast-Ebene auf Redis (Pub/Sub).
  *
  * Vertrag dieses Helfers:
- *   * KEIN `REDIS_URL` -> nichts tun, `active: false`, keine Verbindung, kein Log
+ *   * KEIN `REDIS_URL` und kein Sentinel -> nichts tun, `active: false`, kein Log
  *     (Single-Instance ist der Default und bleibt unveraendert).
+ *   * `REDIS_SENTINEL_HOSTS` gesetzt -> aktueller Master wird aufgelöst (Vorrang).
  *   * `REDIS_URL` mit falschem Schema -> warnen, Memory-Adapter bleibt.
  *   * Verbindung/Ping scheitern -> warnen, Memory-Adapter bleibt, Teil-Clients
  *     werden sauber geschlossen (kein halb aufgebauter Adapter).
  *   * `close()` schliesst Adapter und Clients - fuer Shutdown und Tests.
  */
 import { normalizeRedisUrl, type LockRedisClient } from './lockStore';
+import { resolveRedisUrl } from './redisSentinel';
 
 export interface SocketAdapterOptions {
   redisUrl?: string;
@@ -28,7 +30,7 @@ export interface SocketAdapterOptions {
 export interface SocketAdapterHandle {
   active: boolean;
   /** Warum kein Adapter aktiv ist (Diagnose/Ops). */
-  reason?: 'no-redis' | 'invalid-url' | 'connect-failed';
+  reason?: 'no-redis' | 'invalid-url' | 'connect-failed' | 'sentinel-failed';
   /** Verbindung fuer Session-Persistenz/Snapshots (nur wenn aktiv). */
   client?: LockRedisClient;
   close(): Promise<void>;
@@ -58,7 +60,21 @@ async function closeClient(client: any, warn: (message: string, error?: unknown)
 export async function attachRedisSocketAdapter(io: any, options: SocketAdapterOptions = {}): Promise<SocketAdapterHandle> {
   const log = options.log ?? ((message: string) => console.log(message));
   const warn = options.warn ?? ((message: string, error?: unknown) => console.warn(message, error ?? ''));
-  const rawUrl = typeof options.redisUrl === 'string' ? options.redisUrl.trim() : '';
+
+  // Sentinel hat Vorrang: aktueller Master wird aufgelöst. Sonst REDIS_URL / options.redisUrl.
+  let rawUrl = typeof options.redisUrl === 'string' ? options.redisUrl.trim() : '';
+  try {
+    const resolved = await resolveRedisUrl(process.env);
+    if (resolved) {
+      rawUrl = resolved.url;
+      if (resolved.source === 'sentinel') {
+        log(`[signaling] Redis Sentinel: Master '${resolved.master}' → ${rawUrl.replace(/\/\/[^@]*@/, '//***@')}`);
+      }
+    }
+  } catch (error) {
+    warn('[signaling] Redis Sentinel Auflösung fehlgeschlagen:', error instanceof Error ? error.message : error);
+    if (!rawUrl) return { active: false, reason: 'sentinel-failed', close: noop };
+  }
 
   if (!rawUrl) return { active: false, reason: 'no-redis', close: noop };
 
@@ -88,10 +104,62 @@ export async function attachRedisSocketAdapter(io: any, options: SocketAdapterOp
     adapter = adapterFactory(pubClient, subClient);
     io.adapter(adapter);
     log('[signaling] Redis-Adapter aktiv – Socket.IO-Raeume gelten instanzuebergreifend.');
+
+    // Re-Connect: bei Client-Fehler Master neu auflösen und Adapter tauschen.
+    let closed = false;
+    let reconnecting = false;
+    const RECONNECT_COOLDOWN_MS = 5_000;
+
+    const reconnect = async (): Promise<void> => {
+      if (closed || reconnecting) return;
+      reconnecting = true;
+      try {
+        await new Promise((r) => setTimeout(r, RECONNECT_COOLDOWN_MS));
+        if (closed) return;
+        const resolved = await resolveRedisUrl(process.env);
+        if (!resolved) {
+          warn('[signaling] Re-Connect: keine Redis-URL auflösbar');
+          return;
+        }
+        const nextUrl = normalizeRedisUrl(resolved.url);
+        if (!nextUrl) return;
+        const nextPub = await createClient(nextUrl);
+        const nextSub = nextPub.duplicate();
+        nextPub.on?.('error', (error: unknown) => warn('[signaling] Redis-Pub-Client:', error instanceof Error ? error.message : error));
+        nextSub.on?.('error', (error: unknown) => {
+          warn('[signaling] Redis-Sub-Client:', error instanceof Error ? error.message : error);
+          void reconnect();
+        });
+        await Promise.all([nextPub.connect(), nextSub.connect()]);
+        const nextAdapter = adapterFactory(nextPub, nextSub);
+        const prevAdapter = adapter;
+        const prevPub = pubClient;
+        const prevSub = subClient;
+        adapter = nextAdapter;
+        pubClient = nextPub;
+        subClient = nextSub;
+        io.adapter(nextAdapter);
+        log(`[signaling] Redis-Adapter neu verbunden (${nextUrl.replace(/\/\/[^@]*@/, '//***@')})`);
+        try { await prevAdapter?.close?.(); } catch { /* best effort */ }
+        await closeClient(prevSub, warn);
+        await closeClient(prevPub, warn);
+        // Fehler am neuen Pub ebenfalls beobachten.
+        nextPub.on?.('error', () => { void reconnect(); });
+      } catch (error) {
+        warn('[signaling] Redis-Adapter Re-Connect fehlgeschlagen:', error instanceof Error ? error.message : error);
+      } finally {
+        reconnecting = false;
+      }
+    };
+
+    pubClient.on?.('error', () => { void reconnect(); });
+    subClient.on?.('error', () => { void reconnect(); });
+
     return {
       active: true,
       client: pubClient as LockRedisClient,
       async close() {
+        closed = true;
         try { await adapter.close?.(); } catch (error) {
           warn('[signaling] Redis-Adapter schliessen:', error instanceof Error ? error.message : error);
         }
