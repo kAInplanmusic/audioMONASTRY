@@ -4,7 +4,7 @@
  * Relative Encoder haben drei übliche Kodierungen. 14-Bit-CC ist MSB+LSB.
  */
 
-export type MidiClass = 'note' | 'cc' | 'nrpn' | 'rpn' | 'pitch' | 'aftertouch' | 'other';
+export type MidiClass = 'note' | 'cc' | 'nrpn' | 'rpn' | 'pitch' | 'aftertouch' | 'sysex' | 'other';
 export type RelativeMode = 'raw' | 'signed' | 'offset' | 'signmag';
 
 export function midiClass(messageType: string): MidiClass {
@@ -13,6 +13,7 @@ export function midiClass(messageType: string): MidiClass {
   if (messageType === 'nrpn') return 'nrpn';
   if (messageType === 'rpn') return 'rpn';
   if (messageType === 'pitch') return 'pitch';
+  if (messageType === 'sysex') return 'sysex';
   if (messageType === 'polyAftertouch' || messageType === 'channelAftertouch') return 'aftertouch';
   return 'other';
 }
