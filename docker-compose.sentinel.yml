@@ -1,0 +1,199 @@
+# =============================================================================
+# audioMONASTRY · Redis Sentinel (1 Master, 2 Replicas, 3 Sentinels)
+# -----------------------------------------------------------------------------
+# Für Multi-Instanz: Plugin-Locks, Socket-Adapter und Session-State überleben
+# den Ausfall eines Redis-Prozesses. Die App spricht die Sentinels an, nicht
+# den Master direkt.
+#
+#   Start:  docker compose -f docker-compose.sentinel.yml up -d
+#   Mit App: docker compose -f docker-compose.hetzner.yml -f docker-compose.sentinel.yml up -d
+#
+# App-Umgebung (Sentinel hat Vorrang vor REDIS_URL):
+#   REDIS_SENTINEL_HOSTS=sentinel-1:26379,sentinel-2:26379,sentinel-3:26379
+#   REDIS_SENTINEL_MASTER=mymaster
+#
+# Quorum ist 2. Ein Sentinel allein kann keinen Failover auslösen.
+# Drei Sentinels auf EINEM Host schützen nur vor Prozess-Ausfall, nicht vor
+# Maschinen-Ausfall. Für echtes HA die Dienste auf drei Knoten verteilen.
+#
+# Passwort (optional): REDIS_PASSWORD setzen und die requirepass/masterauth-
+# Zeilen in den Commands aktivieren. Sentinel-AUTH: REDIS_SENTINEL_PASSWORD.
+# TLS: REDIS_TLS=1 plus Zertifikate; dieses Compose bleibt bei redis://.
+# =============================================================================
+name: audiomonastry
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-redis: &redis-base
+  image: redis:7-alpine
+  user: redis
+  restart: unless-stopped
+  logging: *default-logging
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=32m
+
+services:
+  redis-master:
+    <<: *redis-base
+    container_name: audiomonastry-redis-master
+    hostname: redis-master
+    command: >
+      redis-server
+      --appendonly yes
+      --maxmemory 256mb
+      --maxmemory-policy volatile-lru
+      --save 60 1000
+      --tcp-keepalive 60
+      --bind 0.0.0.0
+      --protected-mode no
+    volumes:
+      - redis_master_data:/data
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: "0.5"
+
+  redis-replica-1:
+    <<: *redis-base
+    container_name: audiomonastry-redis-replica-1
+    hostname: redis-replica-1
+    command: >
+      redis-server
+      --appendonly yes
+      --replicaof redis-master 6379
+      --replica-read-only yes
+      --tcp-keepalive 60
+      --bind 0.0.0.0
+      --protected-mode no
+    volumes:
+      - redis_replica_1_data:/data
+    expose:
+      - "6379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 8s
+
+  redis-replica-2:
+    <<: *redis-base
+    container_name: audiomonastry-redis-replica-2
+    hostname: redis-replica-2
+    command: >
+      redis-server
+      --appendonly yes
+      --replicaof redis-master 6379
+      --replica-read-only yes
+      --tcp-keepalive 60
+      --bind 0.0.0.0
+      --protected-mode no
+    volumes:
+      - redis_replica_2_data:/data
+    expose:
+      - "6379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 8s
+
+  sentinel-1:
+    image: redis:7-alpine
+    container_name: audiomonastry-sentinel-1
+    hostname: sentinel-1
+    user: redis
+    restart: unless-stopped
+    logging: *default-logging
+    # Vorlage read-only, Arbeitskopie in /data: Sentinel schreibt die Config
+    # beim Failover um und darf das Template nicht anfassen.
+    entrypoint: ["sh", "-c", "[ -f /data/sentinel.conf ] || cp /etc/redis/sentinel.conf /data/sentinel.conf; exec redis-sentinel /data/sentinel.conf"]
+    volumes:
+      - ./deploy/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+      - sentinel_1_data:/data
+    expose:
+      - "26379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  sentinel-2:
+    image: redis:7-alpine
+    container_name: audiomonastry-sentinel-2
+    hostname: sentinel-2
+    user: redis
+    restart: unless-stopped
+    logging: *default-logging
+    entrypoint: ["sh", "-c", "[ -f /data/sentinel.conf ] || cp /etc/redis/sentinel.conf /data/sentinel.conf; exec redis-sentinel /data/sentinel.conf"]
+    volumes:
+      - ./deploy/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+      - sentinel_2_data:/data
+    expose:
+      - "26379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+  sentinel-3:
+    image: redis:7-alpine
+    container_name: audiomonastry-sentinel-3
+    hostname: sentinel-3
+    user: redis
+    restart: unless-stopped
+    logging: *default-logging
+    entrypoint: ["sh", "-c", "[ -f /data/sentinel.conf ] || cp /etc/redis/sentinel.conf /data/sentinel.conf; exec redis-sentinel /data/sentinel.conf"]
+    volumes:
+      - ./deploy/redis/sentinel.conf:/etc/redis/sentinel.conf:ro
+      - sentinel_3_data:/data
+    expose:
+      - "26379"
+    depends_on:
+      redis-master:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "redis-cli", "-p", "26379", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  redis_master_data:
+  redis_replica_1_data:
+  redis_replica_2_data:
+  sentinel_1_data:
+  sentinel_2_data:
+  sentinel_3_data:
