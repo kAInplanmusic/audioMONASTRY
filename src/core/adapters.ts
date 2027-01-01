@@ -29,7 +29,7 @@ import {
 } from './hardware/oscCodec';
 import { controlMessageToEvent, nowMs } from './hardware/controlEvent';
 import { rememberDevice } from './midi/controllerCatalog';
-import { MidiInterpreter } from './midi/interpret';
+import { MidiImplementation } from './midi/implementation';
 
 // ---------------------------------------------------------------------------
 // 1.1.2 · AIRuntime  (Referenz für IAIRuntime – mit Fallback-Kette)
@@ -65,7 +65,7 @@ class WebMIDIAdapter implements IHardwareAdapter {
   private _onControl: (msg: ControlMessage) => void = () => {};
   private _onControlEvent: (ev: ControlEvent) => void = () => {};
   private access: MIDIAccess | null = null;
-  interpreters = new Map<string, MidiInterpreter>();
+  inputs = new Map<string, MidiImplementation>();
   private parsers = new Map<string, MidiStreamParser>();
   private outputs: MIDIOutput[] = [];
   private stateChangeHandler: ((e: Event) => void) | null = null;
@@ -98,8 +98,8 @@ class WebMIDIAdapter implements IHardwareAdapter {
       if (!this.parsers.has(port.id)) this.parsers.set(port.id, new MidiStreamParser());
       const parser = this.parsers.get(port.id)!;
       if (!this.interpreters) this.interpreters = new Map();
-      if (!this.interpreters.has(port.id)) this.interpreters.set(port.id, new MidiInterpreter());
-      const interpret = this.interpreters.get(port.id)!;
+      if (!this.inputs.has(port.id)) this.inputs.set(port.id, new MidiImplementation());
+      const midi = this.inputs.get(port.id)!;
       const deviceId = port.id;
       rememberDevice(deviceId, port.name ?? '');
 
@@ -107,21 +107,9 @@ class WebMIDIAdapter implements IHardwareAdapter {
       // (der die Legacy-Property nutzt) und weiteren ControlHub-Listenern.
       if (this.midiHandlers.has(port.id)) return;
       const handler = (e: MIDIMessageEvent) => {
-        const events = parser.push(e.data as unknown as ArrayLike<number>);
-        for (const ev of events) {
-          const msg = midiEventToControlMessage(ev);
-          this._onControl(msg);
-          this._onControlEvent(controlMessageToEvent(msg, deviceId, 'midi'));
-        }
-        for (const extra of interpret.push(events)) {
-          if (extra.sysex) {
-            this._onControlEvent({ sourceDevice: deviceId, sourceProtocol: 'midi', channel: 0, parameter: extra.sysex.frame.command, value: extra.sysex.frame.payload[0] ?? 0, resolution: 127, messageType: 'sysex', timestamp: nowMs(), address: extra.sysex.address });
-          }
-          if (extra.mpe) {
-            const n = extra.mpe;
-            this._onControlEvent({ sourceDevice: deviceId, sourceProtocol: 'midi', channel: n.channel, parameter: n.note, value: n.pitch, resolution: 16383, messageType: 'pitch', timestamp: nowMs(), address: `mpe:${n.zone}:${n.note}` });
-          }
-        }
+        const got = midi.receive(e.data as unknown as ArrayLike<number>, deviceId);
+        for (const ev of got.events) this._onControl(midiEventToControlMessage(ev));
+        for (const control of got.controls) this._onControlEvent(control);
       };
       this.midiHandlers.set(port.id, handler);
       try {
