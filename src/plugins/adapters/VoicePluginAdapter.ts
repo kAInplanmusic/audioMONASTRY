@@ -31,7 +31,7 @@ export class VoicePluginAdapter extends BasePluginAdapter {
     // naues Starten war nicht möglich. Steht VOR dem Service-Import, damit ein
     // Start keinen TTS-Stack laden muss.
     if (command.name === 'play' || command.name === 'start') {
-      const start = (plan?: { delaySec?: number } | null) => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.voice, Number(command.payload?.velocity ?? 0.8), plan?.delaySec); };
+      const start = (plan?: { startSample?: number } | null) => { const audio = this.context?.audio; if (audio?.triggerEventSynced) audio.triggerEventSynced(SOURCE_CHANNEL.voice, 0.8, plan?.startSample ?? 0); else audio?.triggerEvent(SOURCE_CHANNEL.voice, 0.8); };
       this.scheduleSyncStart(start);
       return { ok: true, track: SOURCE_CHANNEL.voice };
     }
