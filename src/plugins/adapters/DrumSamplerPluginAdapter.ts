@@ -49,7 +49,7 @@ export class DrumSamplerPluginAdapter extends BasePluginAdapter {
       return { ok: true };
     }
     if (command.name === 'trigger') {
-      const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.drumsampler, 0.8); };
+      const start = (plan?: { delaySec?: number } | null) => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.drumsampler, 0.8, plan?.delaySec); };
       this.scheduleSyncStart(start);
       return { ok: true, track: SOURCE_CHANNEL.drumsampler };
     }
