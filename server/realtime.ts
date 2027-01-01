@@ -1112,7 +1112,6 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         // heldOnArrival ist der Snapshot vor dem await. Nach resolveLockOwner
         // gilt der frische Halter. Ausnahme: eigenes "Aus", wenn der Lock zwischen
         // Ankunft und Auflösung freigegeben wurde (Unlock darf OFF nicht überholen).
-        const stillHeld = lockOwner === senderUserId;
         const closingAfterOwnRelease = heldOnArrival && !lockOwner && state === 'OFF';
         if (!stillHeld && !closingAfterOwnRelease && !delegated && pluginId !== MIXER_NEVER_CLOSES) {
         // P0-1: Main-Out-Schutz – mixer/master-Zustand ändert nur der MixerMONK
@@ -1129,6 +1128,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
             mainOutUserId: resolveSessionMainOutUserId(),
           });
           return;
+        }
         }
         // COLLAB-P0-001: doppelte/verspätete Events deterministisch verwerfen.
         const eventId = parsed.data.eventId
