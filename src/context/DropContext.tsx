@@ -31,7 +31,7 @@ import { readStoredAnalysis } from '../utils/audioAnalyzer';
 import { webRTCManager } from '../utils/WebRTCManager';
 import { readProjectTimeSignature } from '../core/session/projectTimeSignature';
 
-export type DropMode = 'generator' | 'dj_transition';
+export type DropMode = 'live' | 'generator' | 'dj_transition';
 
 /** Pad Categories gemäß Spec (drp.<cat>) */
 export type PadCategory = 'all' | 'buildup' | 'breakdown' | 'transition' | 'fill' | 'tops' | 'ai' | 'preset' | 'audio' | 'loop';
@@ -126,7 +126,7 @@ export interface DropContextType {
 const DropContext = createContext<DropContextType | undefined>(undefined);
 
 export const DropProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [mode, setMode] = useState<DropMode>('generator');
+  const [mode, setMode] = useState<DropMode>('live');
   const [selectedProfile, setSelectedProfile] = useState<DropProfile | null>(null);
   const [suggestedProfiles, setSuggestedProfiles] = useState<DropProfile[]>([]);
   const [aiSuggestions, setAiSuggestions] = useState<GeneratedDropProfile[]>([]);

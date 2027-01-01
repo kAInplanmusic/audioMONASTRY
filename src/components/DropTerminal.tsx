@@ -42,6 +42,7 @@ const CATS: readonly (readonly [PadCat, string])[] = [
 ];
 
 const MODES: readonly (readonly [DropMode, string])[] = [
+  ['live', 'Live'],
   ['generator', 'Pad'],
   ['dj_transition', 'Übergang'],
 ];
@@ -114,6 +115,8 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   },[selectProfile]);
   // Übergang: beide Titel liegen auf dem Pult des DJ.
   const deskTitles = useDjHandoff().desk?.titles ?? [];
+  const [live, setLive] = useState<PerformanceState>(emptyPerformance);
+  const [beat, setBeat] = useState(0);
   const [fade, setFade] = useState({ from: '', to: '', bars: 8 });
   const fadeFrom = deskTitles.find((t) => String(t.channel) === fade.from), fadeTo = deskTitles.find((t) => String(t.channel) === fade.to);
   const [sending, setSending] = useState(false);
@@ -169,6 +172,36 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
   const sendPad = () => { if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Pad${loop ? ' · Schleife' : ''}`, padPlan(selectedProfile, padKey))); };
   const canSendFade = !!fadeFrom && !!fadeTo && fadeFrom !== fadeTo && !sending;
   const sendFade = () => { if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, fade.bars)); };
+  const valuesNow = () => ({
+    length: padParameters[padKey]?.length ?? 1,
+    from: fadeFrom ? fadeFrom.channel : 0,
+    to: fadeTo ? fadeTo.channel : 0,
+  });
+  const saveLive = () => setLive((s) => saveSnapshot(s, s.selectedId ?? 1, selectedProfile?.name ?? `Slot ${s.selectedId ?? 1}`, valuesNow()));
+  const doJump = () => {
+    setLive((s) => jumpTo({ ...s, selectedId: s.selectedId ?? 1 }, beat));
+    if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
+    else if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Jump ${live.cycleBars} Takte`, padPlan(selectedProfile, padKey)));
+  };
+  const doDrop = () => {
+    setLive((s) => armDrop({ ...s, selectedId: s.selectedId ?? 1 }, beat));
+    if (selectedProfile) void send(() => submitDrop(selectedProfile.name, `Drop in ${live.cycleBars} Takten`, padPlan(selectedProfile, padKey)));
+    else if (fadeFrom && fadeTo) void send(() => submitCrossfade(fadeFrom, fadeTo, live.cycleBars));
+  };
+  useEffect(() => {
+    if (!live.jump && !live.drop) return;
+    const id = window.setInterval(() => setBeat((b) => b + 0.5), 250);
+    return () => window.clearInterval(id);
+  }, [live.jump, live.drop]);
+  const sim = step(live, beat, valuesNow());
+  if (sim.state !== live && (sim.fired || sim.state.jump !== live.jump || sim.state.drop !== live.drop)) {
+    queueMicrotask(() => setLive(sim.state));
+  }
+  const slots = [1, 2, 3, 4, 5, 6, 7, 8].map((id) => ({
+    id,
+    name: live.snapshots.find((s) => s.id === id)?.name ?? String(id),
+    on: live.selectedId === id,
+  }));
   const { lockStatus } = usePluginState('drop', 'PRO');
   const lockedByOther = lockStatus.active && lockStatus.lockedBy !== webRTCManager.userId;
   const bigOpen = useBigView().current === 'drop';
@@ -206,7 +239,10 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
           length={padParameters[padKey]?.length ?? 1} onLength={(v) => setPadParameter(selectedPadCat, selectedPadIdx, 'length', v)}
           titles={deskTitles} fade={fade} fadeBars={FADE_BARS} onFade={(change) => setFade((f) => ({ ...f, ...change }))}
           onHear={() => void hearPad()} onHush={() => audioEngine.stopPreview()} canHear={!!selectedProfile}
-          canSend={mode === 'generator' ? canSendPad : canSendFade} sending={sending} onSend={mode === 'generator' ? sendPad : sendFade} disabled={lockedByOther} />
+          canSend={mode === 'live' ? true : mode === 'generator' ? canSendPad : canSendFade} sending={sending} onSend={mode === 'generator' ? sendPad : sendFade} disabled={lockedByOther}
+          cycle={live.cycleBars} onCycle={(n) => setLive((s) => ({ ...s, cycleBars: n as PerformanceState['cycleBars'] }))}
+          slots={slots} onSlot={(id) => setLive((s) => ({ ...s, selectedId: id }))} onSave={saveLive} onJump={doJump} onDrop={doDrop}
+          jumpLeft={sim.jumpLeft} dropIn={sim.dropInBeats == null ? '' : `${Math.ceil(sim.dropInBeats / 4)} Takte`} />
       )}
       <DropProposals />
       <AmCard title="Kategorie" style={{ width: 150 }}>
@@ -309,7 +345,14 @@ const DropTerminalContent = React.memo(function DropTerminalContent() {
 
       <AmCard title="Trigger" style={{ width: 240 }}>
         <AmSeg label="Drop-Modus" value={mode} options={MODES} onChange={setMode} />
-        {mode === 'generator' ? (
+        {mode === 'live' ? (
+          <div className="am-a-inline">
+            {[1, 2, 4, 8, 16].map((n) => <button key={n} type="button" className={live.cycleBars === n ? 'am-btn am-on' : 'am-btn'} onClick={() => setLive((s) => ({ ...s, cycleBars: n as PerformanceState['cycleBars'] }))}>{n}</button>)}
+            <button type="button" className="am-btn" onClick={saveLive}>Speichern</button>
+            <button type="button" className="am-btn" onClick={doJump}>Jump</button>
+            <button type="button" className="am-btn am-pri" onClick={doDrop}>Drop</button>
+          </div>
+        ) : mode === 'generator' ? (
           <>
             <div className="am-a-inline">
               <QuantizationControl value={quantization} onChange={setQuantization} />
