@@ -23,6 +23,7 @@ describe('AuthoritativeSession – Revision/Sequenz/Dedupe', () => {
   it('erhöht die Revision nur bei akzeptierten Events', () => {
     const s = new AuthoritativeSession();
     expect(s.revision).toBe(0);
+    s.acquireLock('mixer', 'u1', T0);
     const r1 = s.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 1 }), T0);
     expect(r1).toEqual({ accepted: true, revision: 1 });
     const r2 = s.applyEvent(ev({ id: 'e2', senderUserId: 'u1', sequence: 2 }), T0);
@@ -32,6 +33,7 @@ describe('AuthoritativeSession – Revision/Sequenz/Dedupe', () => {
 
   it('verwirft doppelte Event-IDs (auch bei höherer Sequenz)', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     expect(s.applyEvent(ev({ id: 'same', senderUserId: 'u1', sequence: 1 }), T0).accepted).toBe(true);
     const dup = s.applyEvent(ev({ id: 'same', senderUserId: 'u1', sequence: 2 }), T0);
     expect(dup).toEqual({ accepted: false, reason: 'duplicate', revision: 1 });
@@ -39,11 +41,14 @@ describe('AuthoritativeSession – Revision/Sequenz/Dedupe', () => {
 
   it('verwirft verspätete Events je Sender (Sequenz <= letzte)', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     s.applyEvent(ev({ id: 'a1', senderUserId: 'u1', sequence: 5 }), T0);
     expect(s.applyEvent(ev({ id: 'a2', senderUserId: 'u1', sequence: 4 }), T0).reason).toBe('stale-sequence');
     expect(s.applyEvent(ev({ id: 'a3', senderUserId: 'u1', sequence: 5 }), T0).reason).toBe('stale-sequence');
     // Höhere Sequenz geht weiter; andere Sender haben eigene Sequenzen.
     expect(s.applyEvent(ev({ id: 'a4', senderUserId: 'u1', sequence: 6 }), T0).accepted).toBe(true);
+    // Lock an u2 uebertragen damit u2 schreiben kann.
+    s.transferLock('mixer', 'u1', 'u2', T0);
     expect(s.applyEvent(ev({ id: 'b1', senderUserId: 'u2', sequence: 1 }), T0).accepted).toBe(true);
   });
 
@@ -57,6 +62,7 @@ describe('AuthoritativeSession – Revision/Sequenz/Dedupe', () => {
 
   it('hält den Modul-State je Plugin mit Revision und User fest', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('eq', 'u1', T0);
     s.applyEvent(ev({ id: 'm1', senderUserId: 'u1', pluginId: 'eq', state: 'AUTO_AI' }), T0);
     const snap = s.snapshot(T0);
     expect(snap.modules.eq).toEqual({ state: 'AUTO_AI', revision: 1, updatedBy: 'u1' });
@@ -66,6 +72,8 @@ describe('AuthoritativeSession – Revision/Sequenz/Dedupe', () => {
   it('4 parallele User: alle akzeptiert, Replays werden deterministisch verworfen', () => {
     const s = new AuthoritativeSession();
     const users = ['u1', 'u2', 'u3', 'u4'];
+    // Jeder User braucht den Lock auf seinem Plugin
+    users.forEach((u, ui) => s.acquireLock(`plug${ui}`, u, T0));
     const events: SessionEventInput[] = [];
     users.forEach((u, ui) => {
       for (let seq = 1; seq <= 5; seq++) {
@@ -104,8 +112,9 @@ describe('AuthoritativeSession – atomare Locks', () => {
     const denied = s.applyEvent(ev({ id: 'x1', senderUserId: 'u2' }), T0);
     expect(denied).toEqual({ accepted: false, reason: 'locked-by-other', revision: 0, lockedBy: 'u1' });
     expect(s.applyEvent(ev({ id: 'x2', senderUserId: 'u1' }), T0).accepted).toBe(true);
-    // Nach Freigabe darf u2 schreiben.
+    // Nach Freigabe darf u2 schreiben (muss erst Lock erwerben).
     expect(s.releaseLock('mixer', 'u1', T0)).toBe(true);
+    s.acquireLock('mixer', 'u2', T0);
     expect(s.applyEvent(ev({ id: 'x3', senderUserId: 'u2' }), T0).accepted).toBe(true);
   });
 
@@ -134,6 +143,7 @@ describe('AuthoritativeSession – atomare Locks', () => {
 describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
   it('serialisiert und stellt Revision/Locks/State/Sequenzen/Dedupe wieder her', () => {
     const s = new AuthoritativeSession({ lockTtlMs: 60_000 });
+    s.acquireLock('eq', 'u1', T0);
     s.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 3, pluginId: 'eq', state: 'PRO' }), T0);
     s.acquireLock('mixer', 'u2', T0);
 
@@ -141,7 +151,7 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
     expect(restored.revision).toBe(1);
     const snap = restored.snapshot(T0 + 1_000);
     expect(snap.modules.eq).toEqual({ state: 'PRO', revision: 1, updatedBy: 'u1' });
-    expect(snap.locks.map((l) => l.objectId)).toEqual(['mixer']);
+    expect(snap.locks.map((l) => l.objectId).sort()).toEqual(['eq', 'mixer']);
     expect(snap.sequences).toEqual({ u1: 3 });
     // Duplikat bleibt nach dem Restore ein Duplikat.
     expect(restored.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 9 }), T0 + 1_000).reason).toBe('duplicate');
@@ -152,6 +162,7 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
   it('Memory-Persistenz: Serverneustart verliert keinen State', async () => {
     const persistence = new MemorySessionPersistence();
     const before = new AuthoritativeSession({ lockTtlMs: 60_000 });
+    before.acquireLock('eq', 'u1', T0);
     before.applyEvent(ev({ id: 'e1', senderUserId: 'u1', sequence: 1, pluginId: 'eq', state: 'PRO' }), T0);
     before.acquireLock('effect', 'u1', T0);
     await persistence.save(before.serialize(T0));
@@ -168,12 +179,12 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
     const s = AuthoritativeSession.restore({ version: 2 } as never);
     expect(s.revision).toBe(0);
     const t = AuthoritativeSession.restore({
-      version: 1,
-      revision: -5,
-      locks: [{ objectId: 'x', ownerId: 'u1', leaseUntil: T0 + 1000, renewals: 0 }, null as never],
-      modules: [['eq', { state: 'PRO', revision: 1, updatedBy: 'u1' }]],
-      sequences: [],
-      recentEventIds: [],
+    version: 1,
+    revision: -5,
+    locks: [{ objectId: 'x', ownerId: 'u1', leaseUntil: T0 + 1000, renewals: 0, lastRenewalAt: T0, fence: 0 }, null as never],
+    modules: [['eq', { state: 'PRO', revision: 1, updatedBy: 'u1' }]],
+    sequences: [],
+    recentEventIds: [],
     });
     expect(t.revision).toBe(0);
     expect(t.lockOwner('x', T0)).toBe('u1');
@@ -188,14 +199,17 @@ describe('AuthoritativeSession – Snapshot und Redis-Recovery', () => {
 describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit)', () => {
   it('akzeptiert ein Event auf der aktuellen Revision', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     expect(s.applyEvent(ev({ id: 'b1', senderUserId: 'u1', baseRevision: 0 }), T0))
       .toEqual({ accepted: true, revision: 1 });
+    s.transferLock('mixer', 'u1', 'u2', T0);
     expect(s.applyEvent(ev({ id: 'b2', senderUserId: 'u2', baseRevision: 1 }), T0))
       .toEqual({ accepted: true, revision: 2 });
   });
 
   it('verwirft ein Event auf veralteter Basis ohne Mutation und meldet den kanonischen Stand', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     s.applyEvent(ev({ id: 'c1', senderUserId: 'u1', baseRevision: 0 }), T0);
     expect(s.revision).toBe(1);
 
@@ -212,8 +226,10 @@ describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit
 
   it('zwei Absender auf derselben Basis: genau EINER gewinnt, der andere bekommt einen Resync', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     // Beide haben Revision 0 gesehen (z. B. beide frisch gejoint).
     const first = s.applyEvent(ev({ id: 'd1', senderUserId: 'u1', baseRevision: 0 }), T0);
+    s.transferLock('mixer', 'u1', 'u2', T0);
     const second = s.applyEvent(ev({ id: 'd2', senderUserId: 'u2', baseRevision: 0 }), T0);
 
     expect(first.accepted).toBe(true);
@@ -224,13 +240,16 @@ describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit
 
   it('ohne baseRevision bleibt das Altverhalten erhalten', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     expect(s.applyEvent(ev({ id: 'e1', senderUserId: 'u1' }), T0).accepted).toBe(true);
     // Kein Feld -> keine Basispruefung, auch wenn inzwischen geschrieben wurde.
+    s.transferLock('mixer', 'u1', 'u2', T0);
     expect(s.applyEvent(ev({ id: 'e2', senderUserId: 'u2' }), T0).accepted).toBe(true);
   });
 
   it('4 parallele User: die Basispruefung verhindert verlorene Zusagen', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('mixer', 'u1', T0);
     // Alle vier bauen auf derselben Revision 0 auf.
     const results = ['u1', 'u2', 'u3', 'u4'].map((u, i) =>
       s.applyEvent(ev({ id: `f${i}`, senderUserId: u, baseRevision: 0 }), T0),
@@ -248,15 +267,19 @@ describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit
     // Server hier ab, obwohl gar kein Konflikt vorliegt — bei vier Nutzern der
     // Normalfall und reines Resync-Rauschen.
     const s = new AuthoritativeSession();
+    s.acquireLock('eq', 'u1', T0);
     s.applyEvent(ev({ id: 'g1', senderUserId: 'u1', pluginId: 'eq', baseRevision: 0 }), T0);
     // u4 baut weiterhin auf dem Stand von 'eq' (Revision 1) auf …
     const eqBase = s.snapshot(T0).modules.eq?.revision;
     expect(eqBase).toBe(1);
 
     // … waehrend ein anderer Nutzer ein ANDERES Plugin schreibt (global -> 2).
+    s.acquireLock('delay', 'u2', T0);
     expect(s.applyEvent(ev({ id: 'g2', senderUserId: 'u2', pluginId: 'delay', baseRevision: 0 }), T0).accepted).toBe(true);
     expect(s.revision).toBe(2);
 
+    // Lock an u4 uebertragen (simuliert u4 uebernimmt das Plugin)
+    s.transferLock('eq', 'u1', 'u4', T0);
     // Der Send an 'eq' mit der alten 'eq'-Basis ist trotzdem gueltig.
     const ok = s.applyEvent(ev({ id: 'g3', senderUserId: 'u4', pluginId: 'eq', baseRevision: 1 }), T0);
     expect(ok).toEqual({ accepted: true, revision: 3 });
@@ -264,8 +287,11 @@ describe('AuthoritativeSession – Basisrevision (optimistische Nebenlaeufigkeit
 
   it('ein Schreibvorgang am SELBEN Plugin macht die Basis veraltet', () => {
     const s = new AuthoritativeSession();
+    s.acquireLock('eq', 'u1', T0);
     s.applyEvent(ev({ id: 'h1', senderUserId: 'u1', pluginId: 'eq', baseRevision: 0 }), T0);
-    // Ein zweiter Nutzer schreibt dasselbe Plugin -> meine Basis (1) ist alt.
+    // Lock an u2 uebertragen (simuliert u2 uebernimmt das Plugin)
+    s.transferLock('eq', 'u1', 'u2', T0);
+    // u2 versucht mit alter Basis (0) zu schreiben -> stale-base-revision
     const stale = s.applyEvent(ev({ id: 'h2', senderUserId: 'u2', pluginId: 'eq', baseRevision: 0 }), T0);
     expect(stale).toEqual({ accepted: false, reason: 'stale-base-revision', revision: 1 });
     // Mit der zurueckgegebenen Revision geht es weiter.

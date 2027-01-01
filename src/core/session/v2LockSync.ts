@@ -112,7 +112,7 @@ export interface V2LockSyncResult {
  * Liefert zurück, welche Objekt-IDs akquiriert bzw. abgelehnt wurden.
  */
 export function syncV2Locks(
-  locks: { acquire(objectId: string, ownerId: string, leaseMs: number, now?: number): boolean },
+  locks: { acquire(objectId: string, ownerId: string, leaseMs: number, now?: number): { ok: boolean; lockedBy?: string } },
   ownerId: string,
   channels: readonly TrackType[],
   leaseMs: number,
@@ -121,8 +121,8 @@ export function syncV2Locks(
   const acquired: string[] = [];
   const rejected: string[] = [];
   for (const track of channels) {
-    const ok = locks.acquire(v2ObjectId('channel', track), ownerId, leaseMs, now);
-    if (ok) acquired.push(track);
+    const result = locks.acquire(v2ObjectId('channel', track), ownerId, leaseMs, now);
+    if (result.ok) acquired.push(track);
     else rejected.push(track);
   }
   return { acquired, rejected };

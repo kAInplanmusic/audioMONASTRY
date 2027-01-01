@@ -151,7 +151,10 @@ describe('Nachfrist für den Mixer-Halter', () => {
     guest.emit('plugin-state', { pluginId: 'effect', state: 'PRO' });
     await wait(80);
     expect(runtime.session.snapshot().modules.effect?.state).toBe('PRO');
+    // State-Machine: erst State auf OFF setzen, bestaetigen warten, dann unlock
     guest.emit('plugin-state', { pluginId: 'effect', state: 'OFF' });
+    await wait(80);
+    expect(runtime.session.snapshot().modules.effect?.state).toBe('OFF');
     guest.emit('plugin-unlock', { pluginId: 'effect' });
     await wait(120);
     expect(runtime.session.snapshot().modules.effect?.state).toBe('OFF');

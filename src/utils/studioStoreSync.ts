@@ -32,10 +32,12 @@
  */
 import {
   applyServerStore,
+  clearCrashRecovery,
   LEGACY_MIGRATION_VERSION,
   purgeLegacyLocalStorage,
   purgeLegacySessionStorage,
   readLegacyLocalStorage,
+  recoverFromCrash,
   setStudioStoreTransport,
   storageGet,
   storageSet,
@@ -226,6 +228,7 @@ function finalizeMigration(current: MigrationState | null): void {
   purgeLegacySessionStorage();
   if (current.deleteLegacyDb) void deleteLegacyIndexedDb();
   void purgeDeviceFiles();
+  clearCrashRecovery(); // P-3: Crash-Recovery-Puffer nach erfolgreicher Sync löschen
   if (migration === current) migration = null;
 }
 
@@ -233,6 +236,9 @@ function finalizeMigration(current: MigrationState | null): void {
 export async function startStudioStoreSync(timeoutMs = 2500): Promise<void> {
   if (started) return;
   started = true;
+
+  // P-3: Crash-Recovery für MEMORY_ONLY_KEYS vor Server-Sync wiederherstellen
+  recoverFromCrash();
 
   setStudioStoreTransport({
     set: (key, value) => {

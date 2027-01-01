@@ -449,11 +449,15 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
   }
 
   async function open(url: string): Promise<LockRedisLike> {
-    if (options.createClient) return options.createClient(url);
-    const mod = (await import('redis')) as unknown as {
-      createClient: (opts: { url: string }) => LockRedisLike;
-    };
-    const client = mod.createClient({ url });
+    let client: LockRedisLike;
+    if (options.createClient) {
+      client = await options.createClient(url);
+    } else {
+      const mod = (await import('redis')) as unknown as {
+        createClient: (opts: { url: string }) => LockRedisLike;
+      };
+      client = mod.createClient({ url });
+    }
     client.on?.('error', (error: unknown) => {
       warn('[redis] Client-Fehler:', error instanceof Error ? error.message : error);
     });
@@ -472,7 +476,7 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
     try {
       const resolved = await resolve(env);
       if (!resolved) {
-        warn('[redis] Re-Connect: keine Redis-URL auflösbar');
+        log('[redis] Re-Connect: keine Redis-URL auflösbar');
         return false;
       }
       // Gleicher Master und Client lebt → nichts tun.
@@ -484,7 +488,8 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
       log(`[redis] Re-Connect: verbunden mit ${resolved.url.replace(/\/\/[^@]*@/, '//***@')} (${resolved.source}${resolved.master ? ':' + resolved.master : ''})`);
       return true;
     } catch (error) {
-      warn('[redis] Re-Connect fehlgeschlagen:', error instanceof Error ? error.message : error);
+      const msg = error instanceof Error ? error.message : String(error);
+      log(`[redis] Re-Connect fehlgeschlagen: ${msg}`);
       return false;
     }
   }

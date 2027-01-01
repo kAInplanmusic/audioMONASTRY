@@ -19,7 +19,7 @@ auf einem einzelnen Rechner - **nicht** in einer Vier-Personen-Sitzung und **nic
 
 ---
 **Version** 1.210.001 (`V. 1|210|001`) · **Codename** „HyperAudioWorkstation" · **Zweig** `main`
-Stand: **2026-09-23**
+Stand: **2027-01-01**
 
 ---
 

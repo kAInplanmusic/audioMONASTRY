@@ -1,4 +1,5 @@
 /** Upload-Last: gleichzeitige Uploads teilen sich ein Speicherbudget, statt den Server umzuwerfen. */
+process.env.SESSION_SECRET ??= 'test-secret-key-for-tests-only-64charsminimumlength';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -9,6 +10,29 @@ import { base64JsonBody, MemoryBudget } from '../server/uploadMemory';
 
 const MB = 1024 * 1024;
 const tick = () => new Promise((r) => setTimeout(r, 5));
+
+/** Erzeugt eine minimale, gültige WAV-Datei (PCM, 16-bit, 44.1 kHz, mono) mit RIFF/WAVE-Magic-Bytes. */
+function makeWavBytes(size: number): Buffer {
+  const headerSize = 44;
+  const dataSize = size - headerSize;
+  if (dataSize < 0) throw new Error('Grösse zu klein für WAV-Header');
+  const buf = Buffer.alloc(size);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(size - 8, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(44100, 24);
+  buf.writeUInt32LE(88200, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataSize, 40);
+  for (let i = headerSize; i < size; i += 1) buf[i] = ((i - headerSize) * 17 + 3) % 256;
+  return buf;
+}
 
 describe('Speicherbudget', () => {
   it('lässt nur so viel gleichzeitig hinein, wie passt – der Reihe nach', async () => {
@@ -87,7 +111,7 @@ describe('echte Route', () => {
   });
 
   it('zwölf gleichzeitige 32-MB-Uploads: alle kommen an, nie mehr als 256 MB zugleich', async () => {
-    const audio = new Uint8Array(32 * MB);
+    const audio = makeWavBytes(32 * MB);
     const codes = await Promise.all(Array.from({ length: 12 }, async (_, i) => {
       const form = new FormData();
       form.append('file', new Blob([audio], { type: 'audio/wav' }), `last-${i}.wav`);

@@ -311,8 +311,8 @@ export function createSessionRuntime(options: SessionRuntimeOptions = {}): Sessi
     async releasePluginLock(pluginId, userId) {
       if (!sharedLocks()) return session.releaseLock(pluginId, userId);
       const released = await lockStore.release(pluginId, userId);
-      if (released) dropLocalLock(pluginId);
-      return released;
+      if (released.ok) dropLocalLock(pluginId);
+      return released.ok;
     },
     async transferPluginLock(pluginId, fromUserId, toUserId) {
       if (!sharedLocks()) {

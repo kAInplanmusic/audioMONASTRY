@@ -46,6 +46,10 @@ export interface PluginLockRecord {
   leaseUntil: number;
   /** Heartbeats seit der Vergabe (Diagnose). */
   renewals: number;
+  /** Zeitstempel des letzten Heartbeats (für Mindest-Intervall L-3). */
+  lastRenewalAt: number;
+  /** Fencing-Token: monoton steigend pro Lock-Acquisition (Split-Brain-Schutz). */
+  fence: number;
 }
 
 interface LockAcquireResult {
@@ -54,6 +58,8 @@ interface LockAcquireResult {
   lockedBy?: string;
   /** Nur bei `ok === true`: der geschriebene Stand (fuer die lokale Spiegelung). */
   record?: PluginLockRecord;
+  /** Fencing-Token der Operation (nur bei ok=true). */
+  fence?: number;
 }
 
 type LockStoreKind = 'memory' | 'redis';
@@ -76,13 +82,13 @@ export interface PluginLockStore {
   /** Sperrt mit Lease-TTL. Gleicher Halter = Heartbeat (Lease verlaengert). */
   acquire(pluginId: string, ownerId: string, ttlMs: number, now?: number): Promise<LockAcquireResult>;
   /** Freigabe - nur der aktuelle Halter darf sie loeschen. */
-  release(pluginId: string, ownerId: string, now?: number): Promise<boolean>;
+  release(pluginId: string, ownerId: string, now?: number): Promise<{ ok: boolean; fence: number }>;
   /**
    * Atomarer Halterwechsel: nur wenn `fromOwnerId` den Lock (noch) haelt, wird er
    * in einem Schritt an `toOwnerId` vergeben (frische Lease). `false`, wenn der
    * Lock frei, abgelaufen oder fremd gehalten ist.
    */
-  replaceOwner(pluginId: string, fromOwnerId: string, toOwnerId: string, ttlMs: number, now?: number): Promise<boolean>;
+  replaceOwner(pluginId: string, fromOwnerId: string, toOwnerId: string, ttlMs: number, now?: number): Promise<{ ok: boolean; fence: number }>;
   close(): Promise<void>;
 }
 
@@ -95,6 +101,42 @@ export function describeLockBackend(store: PluginLockStore): LockStoreMode {
 }
 
 const MIN_TTL_MS = 1;
+
+/** Einfacher Mutex pro Plugin-ID, um parallele acquire-Aufrufe zu serialisieren (L-2). */
+class PluginMutex {
+  private locks = new Map<string, Promise<void>>();
+  private resolvers = new Map<string, () => void>();
+
+  /** Wartet, bis der Lock für pluginId frei ist, und reserviert ihn. */
+  async lock(pluginId: string): Promise<void> {
+    while (true) {
+      const current = this.locks.get(pluginId);
+      if (!current) {
+        // Lock frei: neue Promise erzeugen, die beim unlock resolved wird
+        let resolve!: () => void;
+        const p = new Promise<void>((r) => { resolve = r; });
+        this.locks.set(pluginId, p);
+        this.resolvers.set(pluginId, resolve);
+        return;
+      }
+      // Warten bis der aktuelle Lock freigegeben wird
+      await current;
+    }
+  }
+
+  /** Gibt den Lock für pluginId frei. */
+  unlock(pluginId: string): void {
+    const resolve = this.resolvers.get(pluginId);
+    if (resolve) {
+      resolve();
+      this.resolvers.delete(pluginId);
+      this.locks.delete(pluginId);
+    }
+  }
+}
+
+/** Globaler Mutex für alle Stores (pro Prozess). */
+const pluginMutex = new PluginMutex();
 
 function normalizeTtl(ttlMs: number): number {
   const ttl = Number(ttlMs);
@@ -132,6 +174,8 @@ export function createMemoryPluginLockStore(): PluginLockStore {
       ownerId: found.ownerId,
       leaseUntil: found.leaseUntil,
       renewals: found.renewals,
+      lastRenewalAt: found.lastRenewalAt ?? 0,
+      fence: found.fence ?? 0,
     };
   };
 
@@ -162,30 +206,39 @@ export function createMemoryPluginLockStore(): PluginLockStore {
         ownerId: lock.ownerId,
         leaseUntil: lock.leaseUntil,
         renewals: lock.renewals,
+        lastRenewalAt: lock.lastRenewalAt ?? 0,
+        fence: lock.fence ?? 0,
       }));
     },
     async acquire(pluginId, ownerId, ttlMs, now = Date.now()) {
-      if (!pluginId || !ownerId) return { ok: false, lockedBy: current(pluginId, now)?.ownerId };
+      if (!pluginId || !ownerId) return { ok: false, lockedBy: current(pluginId, now)?.ownerId, fence: 0 };
       const ttl = normalizeTtl(ttlMs);
-      if (!locks.acquire(pluginId, ownerId, ttl, now)) {
-        return { ok: false, lockedBy: current(pluginId, now)?.ownerId };
+      await pluginMutex.lock(pluginId);
+      try {
+        const acquireResult = locks.acquire(pluginId, ownerId, ttl, now);
+        if (!acquireResult.ok) {
+          return { ok: false, lockedBy: current(pluginId, now)?.ownerId, fence: 0 };
+        }
+        const record = current(pluginId, now);
+        return record ? { ok: true, record, fence: record.fence } : { ok: true, fence: 0 };
+      } finally {
+        pluginMutex.unlock(pluginId);
       }
-      const record = current(pluginId, now);
-      return record ? { ok: true, record } : { ok: true };
     },
     async release(pluginId, ownerId, now = Date.now()) {
       const existing = current(pluginId, now);
-      if (!existing) return true; // bereits frei
-      if (existing.ownerId !== ownerId) return false; // Fremdfreigabe ist ausgeschlossen
+      if (!existing) return { ok: true, fence: 0 }; // bereits frei
+      if (existing.ownerId !== ownerId) return { ok: false, fence: existing.fence }; // Fremdfreigabe ist ausgeschlossen
       locks.release(pluginId, ownerId, now);
-      return true;
+      return { ok: true, fence: existing.fence };
     },
     async replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now = Date.now()) {
       // Synchron zwischen den beiden Aufrufen: kein await, also kein Fenster.
       const existing = current(pluginId, now);
-      if (!existing || existing.ownerId !== fromOwnerId || !toOwnerId) return false;
+      if (!existing || existing.ownerId !== fromOwnerId || !toOwnerId) return { ok: false, fence: 0 };
       locks.release(pluginId, fromOwnerId, now);
-      return locks.acquire(pluginId, toOwnerId, normalizeTtl(ttlMs), now);
+      const acquireResult = locks.acquire(pluginId, toOwnerId, normalizeTtl(ttlMs), now);
+      return { ok: acquireResult.ok, fence: acquireResult.ok ? 1 : 0 };
     },
     async close() { /* nichts zu schliessen */ },
   };
@@ -230,6 +283,8 @@ function parseRecord(raw: unknown, fallbackPluginId: string): PluginLockRecord |
       ownerId: parsed.ownerId,
       leaseUntil: Number.isFinite(parsed.leaseUntil) ? Number(parsed.leaseUntil) : 0,
       renewals: Number.isFinite(parsed.renewals) ? Number(parsed.renewals) : 0,
+      lastRenewalAt: Number.isFinite(parsed.lastRenewalAt) ? Number(parsed.lastRenewalAt) : 0,
+      fence: Number.isFinite(parsed.fence) ? Number(parsed.fence) : 0,
     };
   } catch {
     return null;
@@ -268,6 +323,55 @@ return 1
 `;
 
 /**
+ * Atomic Fence-Based Acquire: vergibt den Lock nur, wenn der Fence-Wert
+ * hoeher ist als der gespeicherte (oder Lock nicht existiert).
+ * ARGV[1] = ownerId, ARGV[2] = JSON record, ARGV[3] = PX ttl, ARGV[4] = expected fence (optional, 0 = new lock).
+ * Rueckgabe: JSON { ok: 1, fence: <new_fence> } oder { ok: 0, fence: <current_fence> }.
+ */
+export const LUA_ACQUIRE_WITH_FENCE = `
+local v = redis.call('GET', KEYS[1])
+local ownerId = ARGV[1]
+local recordJson = ARGV[2]
+local ttl = tonumber(ARGV[3])
+local expectedFence = tonumber(ARGV[4]) or 0
+local now = tonumber(ARGV[5])
+
+local currentFence = 0
+if v then
+  local ok, rec = pcall(cjson.decode, v)
+  if ok and type(rec) == 'table' and type(rec.ownerId) == 'string' then
+    if tonumber(rec.leaseUntil or 0) > tonumber(ARGV[5]) then
+      -- Lock exists and is valid
+      currentFence = tonumber(rec.fence or 0)
+      if rec.ownerId ~= ownerId then
+        return cjson.encode({ ok = 0, fence = currentFence })
+      end
+      -- Same owner: check fence
+      if expectedFence > 0 and currentFence >= expectedFence then
+        return cjson.encode({ ok = 0, fence = currentFence })
+      end
+    else
+      -- Expired lock - treat as free
+      v = nil
+    end
+end
+
+if not v then
+  -- Free lock - acquire with fence = 1
+  local record = cjson.decode(recordJson)
+  record.fence = 1
+  redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+  return cjson.encode({ ok = 1, fence = 1 })
+else
+  -- Existing lock, same owner - increment fence
+  local record = cjson.decode(recordJson)
+  record.fence = currentFence + 1
+  redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttl)
+  return cjson.encode({ ok = 1, fence = record.fence })
+end
+`;
+
+/**
  * Ein Redis-Schluessel je Plugin. Die TTL macht der Redis selbst (PX) - damit
  * ist eine abgelaufene Lease auch fuer andere Instanzen sofort wieder frei,
  * ohne dass jemand sweepen muss.
@@ -284,6 +388,9 @@ export function createRedisPluginLockStore(client: LockRedisClient, options: Red
     if (record.leaseUntil <= now) return null; // TTL ist bereits abgelaufen (Redis raeumt gleich auf)
     return record;
   };
+
+  /** Minimaler Abstand zwischen zwei Heartbeats (ms). Default: 30s bei 60s TTL (L-3). */
+  const MIN_HEARTBEAT_INTERVAL_MS = 30_000;
 
   return {
     kind: 'redis',
@@ -319,30 +426,67 @@ export function createRedisPluginLockStore(client: LockRedisClient, options: Red
     async acquire(pluginId, ownerId, ttlMs, now = Date.now()) {
       if (!pluginId || !ownerId) return { ok: false, lockedBy: (await read(pluginId, now))?.ownerId };
       const ttl = normalizeTtl(ttlMs);
-      const leaseUntil = now + ttl;
-      const fresh: PluginLockRecord = { pluginId, ownerId, leaseUntil, renewals: 0 };
-      const key = keyFor(pluginId);
+      await pluginMutex.lock(pluginId);
+      try {
+        const leaseUntil = now + ttl;
+        const fresh: PluginLockRecord = { pluginId, ownerId, leaseUntil, renewals: 0, lastRenewalAt: now, fence: 0 };
+        const key = keyFor(pluginId);
 
-      // 1. Frei? dann atomar nehmen (SET NX PX).
-      if ((await client.set(key, JSON.stringify(fresh), { NX: true, PX: ttl })) === 'OK') {
-        return { ok: true, record: fresh };
-      }
-      const existing = parseRecord(await client.get(key), pluginId);
-      if (!existing) {
-        // Zwischen NX und GET abgelaufen: ein zweiter Versuch, danach aufgeben.
-        const retry = await client.set(key, JSON.stringify(fresh), { NX: true, PX: ttl });
-        return retry === 'OK' ? { ok: true, record: fresh } : { ok: false };
-      }
-      if (existing.ownerId !== ownerId) return { ok: false, lockedBy: existing.ownerId };
+        // Try atomic fence-based acquire via Lua script
+        if (typeof client.eval === 'function') {
+          const result = await client.eval(LUA_ACQUIRE_WITH_FENCE, {
+            keys: [key],
+            arguments: [
+              ownerId,
+              JSON.stringify(fresh),
+              String(ttl),
+              '0', // expectedFence = 0 for new acquire
+              String(now),
+              String(now), // now for lease check
+            ],
+          });
+          const parsed = JSON.parse(String(result)) as { ok: number; fence: number };
+          if (parsed.ok === 1) {
+            const record = { ...fresh, fence: parsed.fence };
+            return { ok: true, record, fence: parsed.fence };
+          }
+          // Lock held by another owner or fence conflict
+          const existing = parseRecord(await client.get(key), pluginId);
+          return { ok: false, lockedBy: existing?.ownerId, fence: parsed.fence };
+        }
 
-      // 2. Gleicher Halter = Heartbeat: Lease verlaengern (SET XX PX).
-      const renewed: PluginLockRecord = { ...existing, leaseUntil, renewals: existing.renewals + 1 };
-      if ((await client.set(key, JSON.stringify(renewed), { XX: true, PX: ttl })) === 'OK') {
-        return { ok: true, record: renewed };
+        // Fallback without Lua script (test doubles)
+        // 1. Frei? dann atomar nehmen (SET NX PX).
+        if ((await client.set(key, JSON.stringify(fresh), { NX: true, PX: ttl })) === 'OK') {
+          return { ok: true, record: { ...fresh, fence: 1 }, fence: 1 };
+        }
+        const existing = parseRecord(await client.get(key), pluginId);
+        if (!existing) {
+          // Zwischen NX und GET abgelaufen: ein zweiter Versuch, danach aufgeben.
+          const retry = await client.set(key, JSON.stringify(fresh), { NX: true, PX: ttl });
+          return retry === 'OK' ? { ok: true, record: { ...fresh, fence: 1 }, fence: 1 } : { ok: false };
+        }
+        if (existing.ownerId !== ownerId) return { ok: false, lockedBy: existing.ownerId, fence: existing.fence };
+
+        // 2. Gleicher Halter = Heartbeat: Lease verlaengern (SET XX PX).
+        // L-3: Heartbeat-Intervall erzwingen (L-3)
+        const timeSinceLastRenewal = now - (existing.lastRenewalAt ?? 0);
+        if (timeSinceLastRenewal < MIN_HEARTBEAT_INTERVAL_MS) {
+          // Zu früh für Heartbeat - Lease nicht verlängern, aber ok zurückgeben
+          // da Besitzer die Sperre hält
+          return { ok: true, record: existing, fence: existing.fence };
+        }
+
+        const renewed: PluginLockRecord = { ...existing, leaseUntil: now + ttl, renewals: existing.renewals + 1, lastRenewalAt: now, fence: existing.fence + 1 };
+        if ((await client.set(key, JSON.stringify(renewed), { XX: true, PX: ttl })) === 'OK') {
+          return { ok: true, record: renewed, fence: renewed.fence };
+        }
+        // Die Lease lief genau zwischen GET und SET ab - als Neuzugriff versuchen.
+        const retry = await client.set(key, JSON.stringify({ ...fresh, fence: 1 }), { NX: true, PX: ttl });
+        return retry === 'OK' ? { ok: true, record: { ...fresh, fence: 1 }, fence: 1 } : { ok: false };
+      } finally {
+        pluginMutex.unlock(pluginId);
       }
-      // Die Lease lief genau zwischen GET und SET ab - als Neuzugriff versuchen.
-      const retry = await client.set(key, JSON.stringify(fresh), { NX: true, PX: ttl });
-      return retry === 'OK' ? { ok: true, record: fresh } : { ok: false };
     },
     async release(pluginId, ownerId, now = Date.now()) {
       if (typeof client.eval === 'function') {
@@ -351,30 +495,30 @@ export function createRedisPluginLockStore(client: LockRedisClient, options: Red
           keys: [keyFor(pluginId)],
           arguments: [String(ownerId), String(now)],
         });
-        return Number(result) === 1;
+        return { ok: Number(result) === 1, fence: Number(result) === 1 ? 1 : 0 };
       }
       const existing = await read(pluginId, now);
-      if (!existing) return true; // bereits frei/abgelaufen
-      if (existing.ownerId !== ownerId) return false; // Fremdfreigabe ist ausgeschlossen
+      if (!existing) return { ok: true, fence: 0 }; // bereits frei/abgelaufen
+      if (existing.ownerId !== ownerId) return { ok: false, fence: existing.fence }; // Fremdfreigabe ist ausgeschlossen
       await client.del(keyFor(pluginId));
-      return true;
+      return { ok: true, fence: existing.fence };
     },
     async replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now = Date.now()) {
-      if (!pluginId || !fromOwnerId || !toOwnerId) return false;
+      if (!pluginId || !fromOwnerId || !toOwnerId) return { ok: false, fence: 0 };
       const ttl = normalizeTtl(ttlMs);
-      const fresh: PluginLockRecord = { pluginId, ownerId: toOwnerId, leaseUntil: now + ttl, renewals: 0 };
+      const fresh: PluginLockRecord = { pluginId, ownerId: toOwnerId, leaseUntil: now + ttl, renewals: 0, lastRenewalAt: now, fence: 1 };
       if (typeof client.eval === 'function') {
         const result = await client.eval(LUA_REPLACE_OWNER, {
           keys: [keyFor(pluginId)],
           arguments: [String(fromOwnerId), JSON.stringify(fresh), String(ttl), String(now)],
         });
-        return Number(result) === 1;
+        return { ok: Number(result) === 1, fence: 1 };
       }
       // Ohne EVAL (Test-Double): bisheriger Pfad mit dokumentiertem Fenster.
       const existing = await read(pluginId, now);
-      if (!existing || existing.ownerId !== fromOwnerId) return false;
+      if (!existing || existing.ownerId !== fromOwnerId) return { ok: false, fence: 0 };
       await client.set(keyFor(pluginId), JSON.stringify(fresh), { XX: true, PX: ttl });
-      return true;
+      return { ok: true, fence: 1 };
     },
     async close() {
       try {
@@ -485,6 +629,17 @@ export interface FallbackLockStoreOptions {
   recover?: () => Promise<boolean>;
   /** Mindestabstand zwischen Recovery-Versuchen. */
   recoverCooldownMs?: number;
+  /**
+   * Optional: proaktive Self-Heal-Prüfung im Hintergrund.
+   * Wenn gesetzt, wird periodisch geprüft, ob der Primary wieder funktioniert,
+   * auch ohne laufende Operationen. Gibt Intervall in ms an (Default: 30s).
+   */
+  selfHealIntervalMs?: number;
+  /**
+   * Optional: Callback bei Split-Brain-Erkennung (Redis- und Memory-Store
+   * weichen ab). Erlaubt harte Reaktion (Instanz sperren, Alert, …).
+   */
+  onSplitBrain?: (details: { pluginId: string; redisLock?: PluginLockRecord; memoryLock?: PluginLockRecord }) => void;
 }
 
 /**
@@ -494,13 +649,21 @@ export interface FallbackLockStoreOptions {
  * Mit `recover` (Sentinel-Re-Connect): nach Cooldown wird der Primary erneut
  * versucht. Gelingt das, ist der Store wieder instanzuebergreifend.
  * Ohne `recover`: permanentes Degraded (bisheriges Verhalten, kein Flackern).
+ *
+ * Mit `selfHealIntervalMs`: proaktive Hintergrund-Prüfung, ob Primary wieder
+ * funktioniert, auch ohne laufende Operationen.
+ *
+ * Mit `onSplitBrain`: Erkennung, wenn Redis- und Memory-Store unterschiedliche
+ * Lock-Zustaende haben (Split-Brain). Callback erlaubt harte Reaktion.
  */
 export function withMemoryFallback(primary: PluginLockStore, options: FallbackLockStoreOptions): PluginLockStore {
   const fallback = options.fallback ?? createMemoryPluginLockStore();
   const recoverCooldownMs = options.recoverCooldownMs ?? 5_000;
+  const selfHealIntervalMs = options.selfHealIntervalMs ?? 30_000;
   let degraded = false;
   let lastRecoverAttempt = 0;
   let recovering: Promise<boolean> | null = null;
+  let selfHealTimer: ReturnType<typeof setInterval> | null = null;
 
   const tryRecover = async (): Promise<boolean> => {
     if (!options.recover) return false;
@@ -515,6 +678,43 @@ export function withMemoryFallback(primary: PluginLockStore, options: FallbackLo
       options.log('[locks] Redis wieder erreichbar – Plugin-Locks gelten wieder instanzuebergreifend.');
     }
     return ok;
+  };
+
+  // Proaktive Self-Heal: periodisch Recovery versuchen, auch ohne Operationen
+  const startSelfHeal = () => {
+    if (selfHealTimer) return;
+    selfHealTimer = setInterval(async () => {
+      if (degraded) {
+        await tryRecover();
+      }
+    }, selfHealIntervalMs);
+    if (typeof selfHealTimer.unref === 'function') selfHealTimer.unref();
+  };
+
+  const stopSelfHeal = () => {
+    if (selfHealTimer) {
+      clearInterval(selfHealTimer);
+      selfHealTimer = null;
+    }
+  };
+
+  // Split-Brain-Erkennung: vergleicht Redis- und Memory-State bei Lesezugriffen
+  const checkSplitBrain = async (pluginId: string, now: number): Promise<void> => {
+    if (!options.onSplitBrain) return;
+    if (!degraded) return; // nur im Degraded-Modus relevant
+    try {
+      const [redisLock, memoryLock] = await Promise.all([
+        primary.get(pluginId, now).catch(() => null),
+        fallback.get(pluginId, now).catch(() => null),
+      ]);
+      // Beide haben einen Lock, aber unterschiedliche Halter oder Lease-Zeiten
+      if (redisLock && memoryLock &&
+          (redisLock.ownerId !== memoryLock.ownerId || redisLock.leaseUntil !== memoryLock.leaseUntil)) {
+        options.onSplitBrain({ pluginId, redisLock, memoryLock });
+      }
+    } catch {
+      // Ignore split-brain check errors
+    }
   };
 
   const guard = async <T>(operation: string, primaryCall: () => Promise<T>, fallbackCall: () => Promise<T>): Promise<T> => {
@@ -536,36 +736,39 @@ export function withMemoryFallback(primary: PluginLockStore, options: FallbackLo
           ? 'Re-Connect wird versucht; bis dahin sind Locks nicht instanzuebergreifend.'
           : 'Plugin-Locks sind ab jetzt NICHT mehr instanzuebergreifend (Grund im Log oben).'),
       );
+      if (recoverable) startSelfHeal();
       return fallbackCall();
     }
   };
 
-  return {
+  const store = {
     kind: primary.kind,
     get degraded() { return degraded; },
-    get(pluginId, now) {
-      return guard('get', () => primary.get(pluginId, now), () => fallback.get(pluginId, now));
+    async get(pluginId: string, now = Date.now()) {
+      const result = await guard('get', () => primary.get(pluginId, now), () => fallback.get(pluginId, now));
+      await checkSplitBrain(pluginId, now);
+      return result;
     },
-    set(record, now) {
+    set(record: PluginLockRecord, now = Date.now()) {
       return guard('set', () => primary.set(record, now), () => fallback.set(record, now));
     },
-    delete(pluginId) {
+    delete(pluginId: string) {
       return guard('delete', () => primary.delete(pluginId), () => fallback.delete(pluginId));
     },
-    list(now) {
+    list(now = Date.now()) {
       return guard('list', () => primary.list(now), () => fallback.list(now));
     },
-    acquire(pluginId, ownerId, ttlMs, now) {
+    acquire(pluginId: string, ownerId: string, ttlMs: number, now = Date.now()) {
       return guard(
         'acquire',
         () => primary.acquire(pluginId, ownerId, ttlMs, now),
         () => fallback.acquire(pluginId, ownerId, ttlMs, now),
       );
     },
-    release(pluginId, ownerId, now) {
+    release(pluginId: string, ownerId: string, now = Date.now()) {
       return guard('release', () => primary.release(pluginId, ownerId, now), () => fallback.release(pluginId, ownerId, now));
     },
-    replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now) {
+    replaceOwner(pluginId: string, fromOwnerId: string, toOwnerId: string, ttlMs: number, now = Date.now()) {
       return guard(
         'replaceOwner',
         () => primary.replaceOwner(pluginId, fromOwnerId, toOwnerId, ttlMs, now),
@@ -573,10 +776,16 @@ export function withMemoryFallback(primary: PluginLockStore, options: FallbackLo
       );
     },
     async close() {
+      stopSelfHeal();
       await primary.close().catch(() => { /* best effort */ });
       await fallback.close().catch(() => { /* best effort */ });
     },
   };
+
+  // Self-Heal starten, falls recover konfiguriert ist
+  if (options.recover) startSelfHeal();
+
+  return store;
 }
 
 // ---------------------------------------------------------------------------

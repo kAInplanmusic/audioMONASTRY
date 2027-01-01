@@ -139,7 +139,7 @@ describe('FEAT-P3-003 · Sitzung auf Platte (Wiederaufnahme)', () => {
     // Und das Ergebnis ist BYTE-IDENTISCH zur Originaldatei.
     const { data, sha256 } = await storeAfterRestart.assemble(meta.uploadId);
     expect(data.length).toBe(size);
-    expect(data.equals(original)).toBe(true);
+    expect(Buffer.from(data).equals(original)).toBe(true);
     expect(sha256).toBe(sha256OfBuffer(original));
   });
 

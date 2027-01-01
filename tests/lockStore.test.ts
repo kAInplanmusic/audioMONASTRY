@@ -117,14 +117,14 @@ describe.each(implementations)('P1-007 · Lock-Store-Vertrag (%s)', ({ make }) =
     const { store, clock } = make();
     await store.acquire('mixer', 'user-1', TTL, clock.now);
 
-    expect(await store.release('mixer', 'user-2', clock.now)).toBe(false);
+    expect((await store.release('mixer', 'user-2', clock.now)).ok).toBe(false);
     // Der Lock lebt weiter und gehoert weiter user-1.
     expect((await store.get('mixer', clock.now))?.ownerId).toBe('user-1');
 
-    expect(await store.release('mixer', 'user-1', clock.now)).toBe(true);
+    expect((await store.release('mixer', 'user-1', clock.now)).ok).toBe(true);
     expect(await store.get('mixer', clock.now)).toBeNull();
     // Doppelte Freigabe ist kein Fehler (bereits frei).
-    expect(await store.release('mixer', 'user-1', clock.now)).toBe(true);
+    expect((await store.release('mixer', 'user-1', clock.now)).ok).toBe(true);
   });
 
   it('die Lease laeuft ab und gibt den Lock fuer andere frei', async () => {
@@ -143,17 +143,18 @@ describe.each(implementations)('P1-007 · Lock-Store-Vertrag (%s)', ({ make }) =
 
   it('gleicher Halter verlaengert die Lease (Heartbeat), ohne den Halter zu wechseln', async () => {
     const { store, clock } = make();
-    const first = await store.acquire('eq', 'user-1', 1_000, clock.now);
+    const first = await store.acquire('eq', 'user-1', 60_000, clock.now);
     expect(first.record?.renewals).toBe(0);
 
-    clock.now += 500;
-    const renewed = await store.acquire('eq', 'user-1', 1_000, clock.now);
+    // L-3: Heartbeat erst nach Mindest-Intervall (30s) erlaubt
+    clock.now += 31_000;
+    const renewed = await store.acquire('eq', 'user-1', 60_000, clock.now);
 
     expect(renewed.ok).toBe(true);
     expect(renewed.record?.ownerId).toBe('user-1');
     expect(renewed.record?.renewals).toBe(1);
-    // Lease reicht jetzt bis now+1000, nicht mehr bis start+1000.
-    expect(await store.get('eq', clock.now + 900)).not.toBeNull();
+    // Lease reicht jetzt bis now+60000, nicht mehr bis start+60000.
+    expect(await store.get('eq', clock.now + 59_000)).not.toBeNull();
   });
 
   it('list und delete arbeiten ueber alle Plugins', async () => {
@@ -207,7 +208,7 @@ describe('P1-007 · zwei Instanzen auf demselben Redis', () => {
     expect(result).toEqual({ ok: true, lockedBy: 'user-2' });
     expect((await instanzA.get('mixer', client.clock.now))?.ownerId).toBe('user-2');
     // Der alte Halter kann danach nicht mehr freigeben.
-    expect(await instanzA.release('mixer', 'user-1', client.clock.now)).toBe(false);
+    expect((await instanzA.release('mixer', 'user-1', client.clock.now)).ok).toBe(false);
   });
 
   it('Traegt Locks unter eigenem Praefix und ignoriert fremde Schluessel', async () => {
@@ -359,6 +360,110 @@ describe('P1-007 · Redis-Ausfall faellt sichtbar auf Memory zurueck', () => {
 });
 
 // ---------------------------------------------------------------------------
+// P2: Redis Self-Heal und Split-Brain
+// ---------------------------------------------------------------------------
+
+describe('P2 · Redis Self-Heal (Re-Probe, Rückkehr zu Redis)', () => {
+  it('startet proaktiven Self-Heal-Timer und erholt sich bei wieder erreichbarem Redis', async () => {
+    const log = vi.fn();
+    let redisWorking = false;
+    const client = fakeRedis();
+    const originalAcquire = client.set;
+    const primary = createRedisPluginLockStore({
+      ...client,
+      set: (key: string, value: string, options: { NX?: boolean; XX?: boolean; PX?: number } = {}) => {
+        if (!redisWorking) throw new Error('Redis down');
+        return originalAcquire(key, value, options);
+      },
+    });
+    const store = withMemoryFallback(primary, {
+      log,
+      recover: async () => { redisWorking = true; return true; },
+      recoverCooldownMs: 10,
+      selfHealIntervalMs: 50,
+    });
+
+    expect(store.degraded).toBe(false);
+    // Erster Fehler -> degraded
+    await store.acquire('mixer', 'user-1', TTL, 1_000_000);
+    expect(store.degraded).toBe(true);
+
+    // Warte auf Self-Heal (Timer feuert alle 50ms)
+    await new Promise(r => setTimeout(r, 200));
+    expect(store.degraded).toBe(false);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('Redis wieder erreichbar'));
+
+    await store.close();
+  }, 5000);
+
+  it('ohne recover-Option bleibt Degraded permanent (kein Self-Heal)', async () => {
+    const log = vi.fn();
+    const store = withMemoryFallback(createRedisPluginLockStore(brokenClient()), { log });
+
+    await store.acquire('mixer', 'user-1', TTL, 1_000_000);
+    expect(store.degraded).toBe(true);
+
+    // Kein recover, also kein Self-Heal
+    await new Promise(r => setTimeout(r, 200));
+    expect(store.degraded).toBe(true);
+
+    await store.close();
+  });
+});
+
+describe('P2 · Split-Brain-Erkennung', () => {
+  it('ruft onSplitBrain auf, wenn Redis- und Memory-Lock abweichen', async () => {
+    const log = vi.fn();
+    const onSplitBrain = vi.fn();
+    const client = fakeRedis();
+    const primary = createRedisPluginLockStore(client);
+    const fallback = createMemoryPluginLockStore();
+    const store = withMemoryFallback(primary, { log, fallback, recover: async () => false, onSplitBrain });
+
+    // Normaler Betrieb: beide Stores synchron
+    await store.acquire('mixer', 'user-1', TTL, 1_000_000);
+    expect(onSplitBrain).not.toHaveBeenCalled();
+
+    // Erzwinge degraded: Primär-Store brechen
+    const originalSet = client.set;
+    client.set = () => { throw new Error('Redis down'); };
+    await store.acquire('eq', 'user-1', TTL, 1_000_000); // dieser schlägt fehl -> degraded = true
+    client.set = originalSet;
+    expect(store.degraded).toBe(true);
+
+    // Simuliere Split-Brain: Redis hat anderen Halter
+    // (Indem wir direkt in den Memory-Fallback schreiben)
+    await fallback.set({ pluginId: 'mixer', ownerId: 'user-2', leaseUntil: 1_000_000 + TTL, renewals: 0, lastRenewalAt: 1_000_000, fence: 0 }, 1_000_000);
+    // Redis hat noch user-1
+    await client.set(`${DEFAULT_PLUGIN_LOCK_KEY_PREFIX}mixer`, JSON.stringify({ pluginId: 'mixer', ownerId: 'user-1', leaseUntil: 1_000_000 + TTL, renewals: 0, lastRenewalAt: 1_000_000, fence: 0 }), { PX: TTL });
+
+    // Lesezugriff triggert Split-Brain-Check (nur im degraded-Modus)
+    await store.get('mixer', 1_000_000);
+    expect(onSplitBrain).toHaveBeenCalledTimes(1);
+    expect(onSplitBrain.mock.calls[0][0]).toMatchObject({ pluginId: 'mixer' });
+    expect(onSplitBrain.mock.calls[0][0].redisLock?.ownerId).toBe('user-1');
+    expect(onSplitBrain.mock.calls[0][0].memoryLock?.ownerId).toBe('user-2');
+
+    await store.close();
+  });
+
+  it('prueft Split-Brain nur im Degraded-Modus', async () => {
+    const log = vi.fn();
+    const onSplitBrain = vi.fn();
+    const client = fakeRedis();
+    const primary = createRedisPluginLockStore(client);
+    const fallback = createMemoryPluginLockStore();
+    const store = withMemoryFallback(primary, { log, fallback, recover: async () => false, onSplitBrain });
+
+    // Nicht degraded: Split-Brain-Check wird nicht ausgeführt
+    await store.get('mixer', 1_000_000);
+    expect(onSplitBrain).not.toHaveBeenCalled();
+
+    await store.close();
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Default: ohne REDIS_URL alles wie heute
 // ---------------------------------------------------------------------------
 
@@ -414,7 +519,10 @@ describe('P1-007 · Default ohne REDIS_URL ist Memory', () => {
     });
 
     expect(describeLockBackend(handle.store)).toBe('redis');
-    expect(handle.client).toBe(client);
+    // Der Handle liefert den wiederverbindbaren Proxy (implementiert LockRedisClient).
+    expect(handle.client).toBeDefined();
+    expect(typeof handle.client?.get).toBe('function');
+    expect(typeof handle.client?.set).toBe('function');
     expect((await handle.store.acquire('mixer', 'user-1', TTL, client.clock.now)).ok).toBe(true);
     await expect(handle.close()).resolves.toBeUndefined();
   });

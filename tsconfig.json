@@ -29,5 +29,6 @@
       "vite/client",
       "@webgpu/types"
     ]
-  }
+  },
+  "exclude": ["scripts/**/*.mjs", "dist", "node_modules"]
 }

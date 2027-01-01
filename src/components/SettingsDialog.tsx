@@ -58,6 +58,22 @@ const DEFAULT_SETTINGS: SettingsStore = {
   outputOverride: false,
 };
 
+/** P-1: Sensitiv-Daten-Felder, die NICHT persistiert werden (nur im Speicher für die Session). */
+const SENSITIVE_SETTINGS_KEYS: ReadonlySet<string> = new Set([
+  'outputDeviceId',
+  'inputDeviceId',
+  'midiDeviceIds', // falls später hinzugefügt
+]);
+
+/** Entfernt sensible Felder vor der Persistenz (P-1). */
+function sanitizeForStorage(settings: SettingsStore): SettingsStore {
+  const sanitized = { ...settings };
+  for (const key of SENSITIVE_SETTINGS_KEYS) {
+    delete sanitized[key as keyof SettingsStore];
+  }
+  return sanitized;
+}
+
 const getStored = (): SettingsStore => {
   try {
     const raw = storageGet('audiomonastry_audio_settings');
@@ -70,7 +86,10 @@ const useAudioSettings = () => {
   const [settings, setSettings] = useState<SettingsStore>(getStored);
   const persist = (next: SettingsStore) => {
     setSettings(next);
-    try { storageSet('audiomonastry_audio_settings', JSON.stringify(next)); } catch { /* ignore */ }
+    try { 
+      // P-1: Sensible Geräte-IDs nicht persistieren
+      storageSet('audiomonastry_audio_settings', JSON.stringify(sanitizeForStorage(next))); 
+    } catch { /* ignore */ }
   };
   return { settings, update: persist };
 };

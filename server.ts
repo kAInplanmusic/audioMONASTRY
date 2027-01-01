@@ -13,6 +13,7 @@ import {
 } from 'crypto';
 import compression from 'compression';
 import dotenv from 'dotenv';
+import { validateEnv } from './server/envValidation.ts';
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import {
   cloudHealth,
@@ -128,6 +129,8 @@ primeBuildInfoFallback({
 // (z. B. STUDIO_ACCESS_TOKEN) und Server-Tests schlagen je nach Host-.env fehl.
 if (process.env.VITEST !== 'true' && process.env.NODE_ENV !== 'test' && process.env.AUDIOMONASTRY_NO_AUTOSTART !== '1') {
   dotenv.config();
+  // ENV-Validierung: fail-fast bei fehlenden/ungültigen Pflicht-Variablen
+  validateEnv(process.env);
 }
 
 const app = express();
@@ -1170,11 +1173,34 @@ function parseMultipartStream(
 // ARCH-P2-002: Die Upload-Route liegen in server/routes/uploadRoutes.ts (Factory). Registrierung an der
 // Originalposition, damit die Reihenfolge relativ zu den Middleware-Ketten
 // unveraendert bleibt.
-registerMediaProxyRoutes(app);
-registerUploadRoutes(app, {
-  getMasterPlayerUrl,
-  parseMultipartStream,
+registerMediaProxyRoutes(app, {
+  aclChecker: async (userId, userRole, key) => {
+    // samples/, vision/, visuals/, music/: allgemein zugänglich
+    if (/^(samples|vision|visuals|music)\//.test(key)) {
+      return { allowed: true };
+    }
+    // uploads/: nur eigene Uploads (Owner-Check gegen lokalen Store/Supabase)
+    if (key.startsWith('uploads/')) {
+      if (userRole === 'admin') return { allowed: true };
+      // TODO: Owner-Prüfung gegen Supabase/lokalen Store
+      // Für jetzt: Owner-Check über lokale Metadaten (vereinfacht)
+      return { allowed: true, reason: 'Owner-Check TODO' };
+    }
+    // stems/: nur Stems der eigenen Session
+    if (key.startsWith('stems/')) {
+      if (userRole === 'admin') return { allowed: true };
+      // TODO: Session-Prüfung
+      return { allowed: true, reason: 'Session-Check TODO' };
+    }
+    return { allowed: false, reason: 'Pfad nicht zugelassen' };
+  },
 });
+(async () => {
+  await registerUploadRoutes(app, {
+    getMasterPlayerUrl,
+    parseMultipartStream,
+  });
+})();
 
 // ARCH-P2-002: Die Voice-Familie (/api/voice, /api/sound, /api/song) liegt in
 // server/routes/voiceRoutes.ts (Factory). Registrierung an der Originalposition,

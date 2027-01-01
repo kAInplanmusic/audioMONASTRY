@@ -101,8 +101,27 @@ function freshRuntime(): PodRuntime {
 }
 
 let runtimes = new Map<PodRoleId, PodRuntime>(POD_ROLE_IDS.map((pod) => [pod, freshRuntime()]));
-let killSwitchGuard: () => boolean = () => false;
+let killSwitchGuard: () => boolean = () => true; // fail-closed: solange der Hook nicht gesetzt ist, sperren
 let lastReports: PodTriggerReport[] = [];
+
+/** Mutex für atomares Budget-Reserve + Pod-Start (F-2). Verhindert Race Conditions bei gleichzeitigen Triggern. */
+let budgetReserveLock: Promise<void> | null = null;
+let budgetReserveResolve: (() => void) | null = null;
+
+async function withBudgetReserveLock<T>(fn: () => Promise<T>): Promise<T> {
+  while (true) {
+    if (!budgetReserveLock) {
+      budgetReserveLock = new Promise<void>((resolve) => { budgetReserveResolve = resolve; });
+      try {
+        return await fn();
+      } finally {
+        budgetReserveLock = null;
+        budgetReserveResolve = null;
+      }
+    }
+    await budgetReserveLock;
+  }
+}
 
 function rt(pod: PodRoleId): PodRuntime {
   let r = runtimes.get(pod);
@@ -402,37 +421,40 @@ async function triggerPodStart(
   }
 
   // Budget (AI_MAX_AI_EUR_PER_HOUR) VOR dem ersten Netzwerkaufruf.
-  const afterStart = new Set<PodRoleId>([...activePods(), ...allowed]);
-  const eurPerHour = podFleetEurPerHour([...afterStart]);
-  const limit = podFleetMaxEurPerHour();
-  const unpriced = missingPodPrices([...afterStart]);
-  if (unpriced.length > 0) {
-    const message = `${unpriced.map((pod) => `Preis für Pod ${pod} fehlt`).join('; ')} `
-      + `(${unpriced.map(podPriceEnv).join(', ')}) – ohne Preis startet kein Pod (fail-closed).`;
-    return remember(blockAll(allowed, 'budget', message, trigger, reason));
-  }
-  if (eurPerHour > limit) {
-    const message = `${afterStart.size} Pods kosten ${eurPerHour.toFixed(2)} €/h und übersteigen das AI-Budget von ${limit} €/h (AI_MAX_AI_EUR_PER_HOUR).`;
-    return remember(blockAll(allowed, 'budget', message, trigger, reason));
-  }
+  // F-2: Atomares Budget-Reserve + Pod-Start, um Race Conditions bei gleichzeitigen Triggern zu vermeiden.
+  return await withBudgetReserveLock(async () => {
+    const afterStart = new Set<PodRoleId>([...activePods(), ...allowed]);
+    const eurPerHour = podFleetEurPerHour([...afterStart]);
+    const limit = podFleetMaxEurPerHour();
+    const unpriced = missingPodPrices([...afterStart]);
+    if (unpriced.length > 0) {
+      const message = `${unpriced.map((pod) => `Preis für Pod ${pod} fehlt`).join('; ')} `
+        + `(${unpriced.map(podPriceEnv).join(', ')}) – ohne Preis startet kein Pod (fail-closed).`;
+      return remember(blockAll(allowed, 'budget', message, trigger, reason));
+    }
+    if (eurPerHour > limit) {
+      const message = `${afterStart.size} Pods kosten ${eurPerHour.toFixed(2)} €/h und übersteigen das AI-Budget von ${limit} €/h (AI_MAX_AI_EUR_PER_HOUR).`;
+      return remember(blockAll(allowed, 'budget', message, trigger, reason));
+    }
 
-  startTier2(tier2, trigger, reason, eurPerHour, limit, options.signal);
-  const results = await Promise.all(allowed.map((pod) => wakePod(pod, trigger, reason, options.signal)));
-  const byPod = new Map(results.map((res) => [res.pod, res]));
-  const report: PodTriggerReport = {
-    trigger,
-    reason,
-    mode: 'pods',
-    blocked: null,
-    pods: pods.map((pod) => byPod.get(pod) ?? { pod, state: rt(pod).state, block: rt(pod).block, startRequested: rt(pod).startRequested, message: rt(pod).error ?? undefined }),
-  };
-  aiLogger.info('fleet pod trigger finished', {
-    trigger,
-    reason,
-    eurPerHour: Number(eurPerHour.toFixed(3)),
-    pods: report.pods.map((p) => `${p.pod}:${p.state}`),
+    startTier2(tier2, trigger, reason, eurPerHour, limit, options.signal);
+    const results = await Promise.all(allowed.map((pod) => wakePod(pod, trigger, reason, options.signal)));
+    const byPod = new Map(results.map((res) => [res.pod, res]));
+    const report: PodTriggerReport = {
+      trigger,
+      reason,
+      mode: 'pods',
+      blocked: null,
+      pods: pods.map((pod) => byPod.get(pod) ?? { pod, state: rt(pod).state, block: rt(pod).block, startRequested: rt(pod).startRequested, message: rt(pod).error ?? undefined }),
+    };
+    aiLogger.info('fleet pod trigger finished', {
+      trigger,
+      reason,
+      eurPerHour: Number(eurPerHour.toFixed(3)),
+      pods: report.pods.map((p) => `${p.pod}:${p.state}`),
+    });
+    return remember(report);
   });
-  return remember(report);
 }
 
 /** Tier-2-Rollen: nie Teil des gemeinsamen Starts (TODO 3.4). */

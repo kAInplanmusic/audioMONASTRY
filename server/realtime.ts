@@ -269,7 +269,15 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
     }
   };
   const warn = deps.warn ?? ((message: string, error?: unknown) => console.warn(message, error ?? ''));
-  const notifyPluginActivity = (pluginId: string): void => {
+  /** Debounce-Cache für notifyPluginActivity: pro (sessionRoom, pluginId) nur einmal pro Fenster feuern. */
+  const pluginActivityDebounce = new Map<string, number>();
+  const PLUGIN_ACTIVITY_DEBOUNCE_MS = 5_000; // 5 Sekunden
+  const notifyPluginActivity = (sessionRoom: string, pluginId: string): void => {
+    const key = `${sessionRoom}:${pluginId}`;
+    const now = Date.now();
+    const last = pluginActivityDebounce.get(key) ?? 0;
+    if (now - last < PLUGIN_ACTIVITY_DEBOUNCE_MS) return;
+    pluginActivityDebounce.set(key, now);
     try {
       deps.onPluginActivity?.(pluginId);
     } catch (e) {
@@ -815,7 +823,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         if (pluginId === 'mixer') broadcastMainOutOwner(`session:${roomId}`);
         addServerAudit(senderUserId, String(socket.data?.sessionRole ?? 'guest'), 'PLUGIN_LOCK', true, pluginId);
         // FLEET-P1-001: OFF → STBY (Lock geholt) zählt als gestartet.
-        notifyPluginActivity(pluginId);
+        notifyPluginActivity(roomId, pluginId);
       });
       // COLLAB-P0-004 (Teil 2): gezielte Uebergabe des Halters. Betreiberregel
       // 2026-09-17: der Halter kann mixerMONK an einen bestimmten Nutzer geben -
@@ -1089,6 +1097,10 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           socket.emit('rbac-denied', { action: 'plugin-state', pluginId, reason: 'valid delegation required' }); return;
         }
         const lockOwner = await sessionRuntime.resolveLockOwner(pluginId);
+        // L-1: heldOnArrival NACH dem await erneut gegen den AKTUELLEN Lock-Status prüfen.
+        // Zwischen heldOnArrival (lokaler Spiegel) und resolveLockOwner (geteilter Store)
+        // kann der Halter gewechselt haben. Wir validieren jetzt gegen den frischen Stand.
+        const stillHeld = lockOwner === senderUserId;
         // Resolving a shared lock yields: do not dispatch using a pre-await grant.
         if (delegated && !sessionRuntime.delegations.valid({ pluginId, generationId: data?.delegationGeneration }, senderUserId, pluginId)) return;
         if (lockOwner && lockOwner !== senderUserId) {
@@ -1096,17 +1108,13 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
           socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'locked by other' });
           return;
         }
-        // heldOnArrival ist nur der Snapshot vor dem await. Nach resolveLockOwner
-        // gilt der frische Halter. Ausnahme: eigenes „Aus“, wenn der Lock zwischen
+        // Betreiber 2026-12-29: schalten, starten und stoppen darf nur der Halter (oder seine gültige KI-Delegation).
+        // heldOnArrival ist der Snapshot vor dem await. Nach resolveLockOwner
+        // gilt der frische Halter. Ausnahme: eigenes "Aus", wenn der Lock zwischen
         // Ankunft und Auflösung freigegeben wurde (Unlock darf OFF nicht überholen).
-        // Jeder andere Zustand braucht aktuellen Halter oder gültige Delegation.
         const stillHeld = lockOwner === senderUserId;
         const closingAfterOwnRelease = heldOnArrival && !lockOwner && state === 'OFF';
         if (!stillHeld && !closingAfterOwnRelease && !delegated && pluginId !== MIXER_NEVER_CLOSES) {
-          addServerAudit(senderUserId, senderRole, 'PLUGIN_STATE', false, pluginId);
-          socket.emit('rbac-denied', { action: 'plugin-state', pluginId, state, role: senderRole, reason: 'not held' });
-          return;
-        }
         // P0-1: Main-Out-Schutz – mixer/master-Zustand ändert nur der MixerMONK
         // (Main-Out-Owner). Andere User dürfen den Main-Out nicht schalten,
         // auch nicht auf OFF (OFF würde das Main-Signal abwürgen).
@@ -1170,7 +1178,7 @@ export async function createRealtimeHub(server: http.Server, deps: RealtimeDeps)
         socket.to(editorsRoom(roomId)).emit('plugin-state', payload);
         socket.emit('plugin-state-ack', { pluginId, eventId, revision: applied.revision });
         if (state !== 'AUTO_AI') sessionRuntime.delegations.revoke(pluginId, 'mode-left');
-        if (state !== 'OFF') notifyPluginActivity(pluginId);
+        if (state !== 'OFF') notifyPluginActivity(roomId, pluginId);
       });
 
       // IDEA-2026-10-07-A-F1: Capture für mehrere Nutzer, auf derselben

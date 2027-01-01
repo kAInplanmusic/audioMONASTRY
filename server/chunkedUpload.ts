@@ -44,10 +44,10 @@ import path from 'node:path';
 
 /** Chunk-Groesse (Default 4 MB): gross genug fuer Durchsatz, klein genug fuer Resume. */
 export const DEFAULT_CHUNK_SIZE = 4 * 1024 * 1024;
-const MIN_CHUNK_SIZE = 256 * 1024;
-const MAX_CHUNK_SIZE = 32 * 1024 * 1024;
+export const MIN_CHUNK_SIZE = 256 * 1024;
+export const MAX_CHUNK_SIZE = 32 * 1024 * 1024;
 /** Aufraeum-Alter: aeltere, nie fortgesetzte Uploads werden verworfen. */
-const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_UPLOAD_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface ChunkUploadMeta {
   uploadId: string;
@@ -236,7 +236,24 @@ function chunkUploadDir(): string {
 /* Sitzungs-Ablage (Dateisystem)                                       */
 /* ------------------------------------------------------------------ */
 
-export class ChunkedUploadStore {
+/** Gemeinsame Schnittstelle fuer Chunked Upload Stores (Memory & Redis). */
+export interface IChunkedUploadStore {
+  init(input: {
+    filename: string;
+    size: number;
+    chunkSize: number;
+    contentType?: string;
+    fields?: Record<string, string>;
+    fingerprint?: string;
+  }): Promise<{ meta: ChunkUploadMeta; status: ChunkUploadStatus }>;
+  status(uploadId: string): Promise<ChunkUploadStatus>;
+  writeChunk(uploadId: string, index: number, data: Buffer): Promise<ChunkUploadStatus>;
+  assemble(uploadId: string): Promise<{ meta: ChunkUploadMeta; data: Uint8Array; sha256: string }>;
+  discard(uploadId: string): Promise<void>;
+  sweep(now?: number): Promise<string[]>;
+}
+
+export class ChunkedUploadStore implements IChunkedUploadStore {
   /**
    * QUAL-P3-002 (2026-09-23): Schreibsperre je Sitzung.
    *
@@ -496,7 +513,7 @@ export class ChunkedUploadStore {
   }
 
   /** Zusammensetzen: nur bei vollstaendiger Datei. Gibt die Bytes + die Metadaten zurueck. */
-  async assemble(uploadId: string): Promise<{ meta: ChunkUploadMeta; data: Buffer; sha256: string }> {
+  async assemble(uploadId: string): Promise<{ meta: ChunkUploadMeta; data: Uint8Array; sha256: string }> {
     const meta = await this.readMeta(uploadId);
     const status = await this.status(uploadId);
     if (!status.complete) {
@@ -523,7 +540,7 @@ export class ChunkedUploadStore {
         );
       }
     }
-    return { meta, data, sha256: createHash('sha256').update(data).digest('hex') };
+    return { meta, data: new Uint8Array(data), sha256: createHash('sha256').update(data).digest('hex') };
   }
 
   /** Temp-Dateien einer abgeschlossenen Sitzung entfernen. */
@@ -543,4 +560,18 @@ export class ChunkedUploadStore {
     }
     return removed;
   }
+}
+
+/** Factory fuer gemeinsamen Chunk Store (Memory oder Redis). */
+export async function createChunkedUploadStore(options: {
+  redisClient?: any; // ChunkRedisClient from chunkedUploadRedis.ts
+  dir?: string;
+  ttlMs?: number;
+  maxBytes?: number;
+}): Promise<IChunkedUploadStore> {
+  if (options.redisClient) {
+    const { RedisChunkedUploadStore } = await import('./chunkedUploadRedis.ts');
+    return new RedisChunkedUploadStore(options.redisClient, options.ttlMs, options.maxBytes);
+  }
+  return new ChunkedUploadStore(options.dir, options.ttlMs);
 }

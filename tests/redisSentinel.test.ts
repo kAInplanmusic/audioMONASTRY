@@ -171,12 +171,12 @@ describe('reconnectable client', () => {
     await handle.close();
   });
 
-  it('wirft am Proxy, wenn kein Client verbunden ist', async () => {
+  it('wirft am Proxy, wenn kein Client verbunden ist', () => {
     const handle = createReconnectableClient({
       env: {},
       cooldownMs: 0,
       resolve: async () => null,
     });
-    await expect(handle.client.get?.('k')).rejects.toThrow(/disconnected/);
+    expect(() => handle.client.get?.('k')).toThrow(/disconnected/);
   });
 });

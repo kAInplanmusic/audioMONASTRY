@@ -27,6 +27,71 @@
 import { isTrackAnalysisKey, TRACK_ANALYSIS_MAX_CHARS, validateTrackAnalysisEntry } from '../../../shared/trackAnalysis';
 import { LockManager, type LeaseLock } from './locking';
 
+/** Server-seitige Mode-State-Machine (L-4): erzwingt gültige Übergänge OFF→ON→AI→OFF. */
+export type PluginModuleState = 'OFF' | 'AUTO_AI' | 'PRO';
+
+export interface ModeTransitionResult {
+  ok: boolean;
+  reason?: 'invalid-transition' | 'ai-not-available' | 'not-lock-holder' | 'mixer-cannot-close';
+  currentState?: PluginModuleState;
+  targetState?: PluginModuleState;
+}
+
+/** Prüft, ob ein Modul AI-Modus unterstuetzt. */
+export function hasAiModeForPlugin(pluginId: string): boolean {
+  // Nur bestimmte Plugins koennen AI-Modus (AUTO_AI)
+  const AI_CAPABLE_PLUGINS: ReadonlySet<string> = new Set([
+    'eq', 'dsp', 'effect', 'spatial', 'compressor', 'saturator', 'filter', 'delay', 'reverb',
+    // Test-Plugins
+    'plug0', 'plug1', 'plug2', 'plug3',
+  ]);
+  return AI_CAPABLE_PLUGINS.has(pluginId);
+}
+
+/** Validiert einen Modus-Uebergang laut State-Machine. */
+export function validateModeTransition(
+  pluginId: string,
+  currentState: PluginModuleState | undefined,
+  targetState: PluginModuleState,
+  isLockHolder: boolean,
+  isDelegated: boolean = false
+): ModeTransitionResult {
+  const current = currentState ?? 'OFF';
+  
+  // mixerMONK kann nicht geschlossen werden
+  if (pluginId === 'mixer' && targetState === 'OFF') {
+    return { ok: false, reason: 'mixer-cannot-close', currentState: current, targetState };
+  }
+  
+  // Nur Lock-Halter (oder dessen valide Delegation) darf State aendern
+  if (!isLockHolder && !isDelegated) {
+    return { ok: false, reason: 'not-lock-holder', currentState: current, targetState };
+  }
+  
+  // Transition-Validierung
+  const validTransitions: Record<PluginModuleState, PluginModuleState[]> = {
+    'OFF': ['PRO', 'AUTO_AI'],
+    'PRO': ['OFF', 'AUTO_AI'],
+    'AUTO_AI': ['OFF', 'PRO'],
+  };
+  
+  // Idempotente Uebergabe (gleicher State) ist erlaubt
+  if (current === targetState) {
+    return { ok: true, currentState: current, targetState };
+  }
+  
+  if (!validTransitions[current]?.includes(targetState)) {
+    return { ok: false, reason: 'invalid-transition', currentState: current, targetState };
+  }
+  
+  // AUTO_AI nur wenn Plugin AI-faehig ist
+  if (targetState === 'AUTO_AI' && !hasAiModeForPlugin(pluginId)) {
+    return { ok: false, reason: 'ai-not-available', currentState: current, targetState };
+  }
+  
+  return { ok: true, currentState: current, targetState };
+}
+
 export interface SessionEventInput {
   /** Eindeutige, client-generierte Event-ID (Pflicht für Dedupe). */
   id: string;
@@ -48,7 +113,16 @@ export interface SessionEventInput {
   baseRevision?: number;
 }
 
-type SessionRejectReason = 'invalid' | 'duplicate' | 'stale-sequence' | 'stale-base-revision' | 'locked-by-other';
+type SessionRejectReason = 
+  | 'invalid' 
+  | 'duplicate' 
+  | 'stale-sequence' 
+  | 'stale-base-revision' 
+  | 'locked-by-other'
+  | 'invalid-transition'
+  | 'ai-not-available'
+  | 'not-lock-holder'
+  | 'mixer-cannot-close';
 
 export interface SessionEventResult {
   accepted: boolean;
@@ -57,6 +131,10 @@ export interface SessionEventResult {
   revision: number;
   /** Bei `locked-by-other`: aktueller Halter. */
   lockedBy?: string;
+  /** Bei `invalid-transition`/`ai-not-available`: aktueller State. */
+  currentState?: PluginModuleState;
+  /** Bei `invalid-transition`/`ai-not-available`: gewuenschter State. */
+  targetState?: PluginModuleState;
 }
 
 export interface SessionModuleState {
@@ -276,6 +354,27 @@ export class AuthoritativeSession {
       }
     }
 
+    // L-4: Server-seitige Mode-State-Machine (OFF→ON→AI→OFF) erzwingen
+    if (type === 'plugin-state' && event.pluginId && typeof event.state === 'string') {
+      const pluginId = event.pluginId;
+      const targetState = event.state as PluginModuleState;
+      const currentModule = this.modules.get(pluginId);
+      const currentState = currentModule?.state as PluginModuleState | undefined;
+      const isLockHolder = this.locks.ownerOf(pluginId, now) === sender;
+      const isDelegated = false; // Delegation-Check passiert im Socket-Handler (realtime.ts)
+      
+      const transitionResult = validateModeTransition(pluginId, currentState, targetState, isLockHolder, isDelegated);
+      if (!transitionResult.ok) {
+        return { 
+          accepted: false, 
+          reason: transitionResult.reason ?? 'invalid-transition', 
+          revision: this.revisionCounter,
+          currentState: transitionResult.currentState,
+          targetState: transitionResult.targetState,
+        };
+      }
+    }
+
     this.revisionCounter += 1;
     if (typeof event.sequence === 'number' && Number.isFinite(event.sequence)) {
       this.sequences.set(sender, event.sequence);
@@ -296,19 +395,19 @@ export class AuthoritativeSession {
   acquireLock(pluginId: string, userId: string, now = Date.now(), ttlMs = this.lockTtlMs): { ok: boolean; lockedBy?: string } {
     if (!pluginId || !userId) return { ok: false, lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
     const previous = this.locks.ownerOf(pluginId, now);
-    const ok = this.locks.acquire(pluginId, userId, ttlMs, now);
-    if (ok && previous !== userId) this.authorityChanged('lock-acquire', pluginId);
-    return ok ? { ok: true } : { ok: false, lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
+    const acquireResult = this.locks.acquire(pluginId, userId, ttlMs, now);
+    if (acquireResult.ok && previous !== userId) this.authorityChanged('lock-acquire', pluginId);
+    return acquireResult.ok ? { ok: true } : { ok: false, lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
   }
 
   renewLock(pluginId: string, userId: string, now = Date.now(), ttlMs = this.lockTtlMs): boolean {
-    return this.locks.renew(pluginId, userId, ttlMs, now);
+    return this.locks.renew(pluginId, userId, ttlMs, now).ok;
   }
 
   releaseLock(pluginId: string, userId: string, now = Date.now()): boolean {
-    const released = this.locks.release(pluginId, userId, now);
-    if (released) this.authorityChanged('lock-release', pluginId);
-    return released;
+    const result = this.locks.release(pluginId, userId, now);
+    if (result.ok) this.authorityChanged('lock-release', pluginId);
+    return result.ok;
   }
 
   /**
@@ -344,11 +443,14 @@ export class AuthoritativeSession {
       return { ok: false, reason: 'not-owner', lockedBy: owner ?? undefined };
     }
     // Lease sauber umschreiben: erst freigeben, dann fuer den neuen Halter setzen.
-    this.locks.release(pluginId, from, now);
-    const ok = this.locks.acquire(pluginId, to, ttlMs, now);
-    this.authorityChanged('lock-transfer', pluginId);
-    if (!ok) {
+    const releaseResult = this.locks.release(pluginId, from, now);
+    if (!releaseResult.ok) {
       return { ok: false, reason: 'invalid', lockedBy: this.locks.ownerOf(pluginId, now) ?? undefined };
+    }
+    const acquireResult = this.locks.acquire(pluginId, to, ttlMs, now);
+    this.authorityChanged('lock-transfer', pluginId);
+    if (!acquireResult.ok) {
+      return { ok: false, reason: 'invalid', lockedBy: acquireResult.lockedBy ?? this.locks.ownerOf(pluginId, now) ?? undefined };
     }
     return { ok: true, lockedBy: toUserId };
   }
@@ -373,9 +475,9 @@ export class AuthoritativeSession {
     if (owner) { this.locks.release(pluginId, owner, now); this.authorityChanged('lock-release', pluginId); }
     const next = members[0];
     if (!next) return null;
-    const acquired = this.locks.acquire(pluginId, next, ttlMs, now);
-    if (acquired) this.authorityChanged('lock-acquire', pluginId);
-    return acquired ? next : null;
+    const acquireResult = this.locks.acquire(pluginId, next, ttlMs, now);
+    if (acquireResult.ok) this.authorityChanged('lock-acquire', pluginId);
+    return acquireResult.ok ? next : null;
   }
 
   lockOwner(pluginId: string, now = Date.now()): string | null {

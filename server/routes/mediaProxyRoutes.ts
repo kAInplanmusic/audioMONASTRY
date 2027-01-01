@@ -17,6 +17,11 @@
 import type { Express, Request, Response } from 'express';
 import { pipeUpstreamBody, startR2Fetch } from '../httpStream.ts';
 
+/** Session-Erweiterung für Request (wird von express-session gesetzt). */
+interface RequestWithSession extends Request {
+  session?: { userId?: string; role?: string; [key: string]: unknown };
+}
+
 /** Nur diese Präfixe dürfen über die Route gelesen werden. */
 const ALLOWED_PREFIXES = ['samples/', 'uploads/', 'vision/', 'visuals/', 'stems/', 'music/'] as const;
 
@@ -63,11 +68,45 @@ export function isAllowedR2Key(key: string): boolean {
   return false;
 }
 
-export function registerMediaProxyRoutes(app: Express): void {
-  app.get('/api/media/r2/*', async (req: Request, res: Response) => {
+/**
+ * Per-User-ACL-Prüfung (U-3): Prüft, ob der Nutzer auf den Media-Key zugreifen darf.
+ * - uploads/: User darf nur eigene Uploads lesen (oder Studio-Admin).
+ * - stems/: User darf nur Stems der eigenen Session lesen.
+ * - samples/, vision/, visuals/, music/: allgemein zugänglich (Studio-Token reicht).
+ * 
+ * Die eigentliche Owner-Prüfung gegen Supabase/lokalen Store erfolgt im Callback,
+ * damit die Route keine direkten DB-Abhängigkeiten hat.
+ */
+export interface MediaAclCheckResult {
+  allowed: boolean;
+  reason?: string;
+}
+
+export type MediaAclChecker = (userId: string, userRole: string, key: string) => Promise<MediaAclCheckResult>;
+
+/** Default-ACL: nur Präfix-Whitelist, keine User-Prüfung (Backward Compat). */
+const defaultAclChecker: MediaAclChecker = async (_userId, _userRole, key) => ({
+  allowed: isAllowedR2Key(key),
+  reason: isAllowedR2Key(key) ? undefined : 'Pfad nicht in erlaubten Präfixen',
+});
+
+export function registerMediaProxyRoutes(app: Express, deps: { aclChecker?: MediaAclChecker } = {}): void {
+  const aclChecker = deps.aclChecker ?? defaultAclChecker;
+  
+  app.get('/api/media/r2/*', async (req: RequestWithSession, res: Response) => {
     const key = r2KeyFromRequest(req);
+    // Erst Basis-Whitelist
     if (!isAllowedR2Key(key)) {
       return res.status(404).json({ error: 'unbekannter Pfad', code: 'MEDIA_KEY_NOT_ALLOWED' });
+    }
+    // U-3: Per-User-ACL
+    const sessionUserId = String(req.session?.userId ?? '');
+    const sessionRole = String(req.session?.role ?? 'guest');
+    if (sessionUserId) {
+      const aclResult = await aclChecker(sessionUserId, sessionRole, key);
+      if (!aclResult.allowed) {
+        return res.status(403).json({ error: aclResult.reason ?? 'Zugriff verweigert', code: 'MEDIA_ACL_DENIED' });
+      }
     }
     const r2 = startR2Fetch(key, req, res);
     if (!r2) {

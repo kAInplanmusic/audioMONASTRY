@@ -1,4 +1,5 @@
 process.env.NODE_ENV ??= 'test';
+process.env.SESSION_SECRET ??= 'test-secret-key-for-tests-only-64charsminimumlength';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createHash } from 'node:crypto';
@@ -34,6 +35,37 @@ const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
 function testBytes(size: number): Buffer {
   const buf = Buffer.alloc(size);
   for (let i = 0; i < size; i += 1) buf[i] = (i * 17 + 3) % 256;
+  return buf;
+}
+
+/** Erzeugt eine minimale, gültige WAV-Datei (PCM, 16-bit, 44.1 kHz, mono) mit RIFF/WAVE-Magic-Bytes. */
+function makeWavBytes(size: number): Buffer {
+  // WAV Header: RIFF (4) + size (4) + WAVE (4) = 12
+  // fmt chunk: "fmt " (4) + 16 (4) + PCM=1 (2) + channels=1 (2) + sampleRate=44100 (4) + byteRate=88200 (4) + blockAlign=2 (2) + bitsPerSample=16 (2) = 24
+  // data chunk: "data" (4) + dataSize (4) = 8
+  // Total header = 12 + 24 + 8 = 44 bytes
+  const headerSize = 44;
+  const dataSize = size - headerSize;
+  if (dataSize < 0) throw new Error('Grösse zu klein für WAV-Header');
+  const buf = Buffer.alloc(size);
+  // RIFF header
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(size - 8, 4); // file size - 8
+  buf.write('WAVE', 8);
+  // fmt chunk
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16); // chunk size
+  buf.writeUInt16LE(1, 20); // PCM
+  buf.writeUInt16LE(1, 22); // mono
+  buf.writeUInt32LE(44100, 24); // sample rate
+  buf.writeUInt32LE(88200, 28); // byte rate
+  buf.writeUInt16LE(2, 32); // block align
+  buf.writeUInt16LE(16, 34); // bits per sample
+  // data chunk
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataSize, 40);
+  // Fill audio data with deterministic pattern
+  for (let i = headerSize; i < size; i += 1) buf[i] = ((i - headerSize) * 17 + 3) % 256;
   return buf;
 }
 
@@ -89,7 +121,7 @@ afterAll(async () => {
 describe('FEAT-P3-003 · Chunk-Upload mit Wiederaufnahme', () => {
   it('setzt nach einem Abbruch an der Abbruchstelle fort und setzt byte-identisch zusammen', async () => {
     const size = 2 * CHUNK + 1000; // 3 Chunks, letzter bewusst kurz
-    const original = testBytes(size);
+    const original = makeWavBytes(size);
     const fingerprint = 'abnahme-resume-1';
 
     // --- Runde 1: init, Chunk 0 und 2 kommen an (out-of-order), dann Abbruch ---
@@ -147,7 +179,7 @@ describe('FEAT-P3-003 · Chunk-Upload mit Wiederaufnahme', () => {
 
   it('nimmt einen erneut gesendeten Chunk idempotent an (Retry nach Timeout)', async () => {
     const size = 2 * CHUNK;
-    const original = testBytes(size);
+    const original = makeWavBytes(size);
     const { body } = await initUpload({ filename: 'retry.wav', size, chunkSize: CHUNK, fingerprint: 'abnahme-retry' });
     const uploadId = String(body.uploadId);
 
@@ -160,9 +192,10 @@ describe('FEAT-P3-003 · Chunk-Upload mit Wiederaufnahme', () => {
 
   it('laesst unvollstaendige Uploads nicht bis zur Verarbeitung durch', async () => {
     const size = 2 * CHUNK;
+    const original = makeWavBytes(size);
     const { body } = await initUpload({ filename: 'halt.wav', size, chunkSize: CHUNK, fingerprint: 'abnahme-halt' });
     const uploadId = String(body.uploadId);
-    await putChunk(uploadId, 0, chunkOf(testBytes(size), 0, size));
+    await putChunk(uploadId, 0, chunkOf(original, 0, size));
 
     const complete = await fetch(`${baseUrl}/api/upload/chunk/${uploadId}/complete`, { method: 'POST' });
     expect(complete.status).toBe(409);
@@ -216,7 +249,7 @@ describe('FEAT-P3-003 · Chunk-Upload mit Wiederaufnahme', () => {
 describe('FEAT-P3-003 · Chunk-Upload vs. Kostenbremse', () => {
   it('laeuft auch bei engem "expensiv"-Limit (10/min) durch', async () => {
     const size = 3 * CHUNK;
-    const original = testBytes(size);
+    const original = makeWavBytes(size);
     const { body } = await initUpload({ filename: 'viele.wav', size, chunkSize: CHUNK, fingerprint: 'abnahme-limiter' });
     expect(body.status).toBe('ok');
     const uploadId = String(body.uploadId);

@@ -39,7 +39,10 @@ import {
   isWeakFingerprint,
   validateInitMeta,
   type ChunkUploadMeta,
+  createChunkedUploadStore,
+  IChunkedUploadStore,
 } from '../chunkedUpload.ts';
+import { createReconnectableClient, resolveRedisUrl } from '../redisSentinel';
 import { base64JsonBody, MemoryBudget } from '../uploadMemory.ts';
 import express from 'express';
 import type { Express } from 'express';
@@ -73,6 +76,13 @@ export function hasAudioMagic(data: Buffer): boolean {
   if (head[0] === 0xff && (head[1] & 0xe0) === 0xe0) return true; // MP3/AAC frame sync
   if (ascii.includes('ftyp')) return true; // M4A/MP4
   return false;
+}
+
+/** Scan-Policy bei Player-Ausfall: 'best-effort' (Default), 'reject', 'quarantine'. */
+const UPLOAD_SCAN_POLICY = (process.env.UPLOAD_SCAN_POLICY || 'best-effort').toLowerCase();
+const SCAN_POLICIES = new Set(['best-effort', 'reject', 'quarantine']);
+if (!SCAN_POLICIES.has(UPLOAD_SCAN_POLICY)) {
+  console.warn(`[upload] Ungültige UPLOAD_SCAN_POLICY="${UPLOAD_SCAN_POLICY}", verwende 'best-effort'`);
 }
 
 /**
@@ -127,6 +137,72 @@ export function audioExtFromFilename(name: string): string {
 export function audioMimeForExt(ext: string): string {
   const key = String(ext || '').replace(/^\./, '').toLowerCase();
   return AUDIO_MIME_BY_EXT[key] ?? 'application/octet-stream';
+}
+
+/** Prüft Magic Bytes am Anfang der Datei gegen erlaubte Audio-Formate. */
+export function validateAudioMagicBytes(data: Buffer, filename: string): { ok: boolean; mime?: string; error?: string } {
+  if (data.length < 12) return { ok: false, error: 'Datei zu klein für Magic-Byte-Prüfung.' };
+  const ext = audioExtFromFilename(filename).toLowerCase();
+  // WAV: RIFF....WAVE
+  if (ext === 'wav') {
+    if (data[0] === 0x52 && data[1] === 0x49 && data[2] === 0x46 && data[3] === 0x46 &&
+        data[8] === 0x57 && data[9] === 0x41 && data[10] === 0x56 && data[11] === 0x45) {
+      return { ok: true, mime: 'audio/wav' };
+    }
+    return { ok: false, error: 'Kein gültiges WAV (RIFF/WAVE-Magic-Bytes fehlen).' };
+  }
+  // MP3: ID3 oder MPEG Frame Sync (0xFF 0xFB/0xF3/0xF2)
+  if (ext === 'mp3') {
+    const hasId3 = data[0] === 0x49 && data[1] === 0x44 && data[2] === 0x33;
+    const hasMpegSync = data[0] === 0xFF && (data[1] & 0xE0) === 0xE0;
+    if (hasId3 || hasMpegSync) return { ok: true, mime: 'audio/mpeg' };
+    return { ok: false, error: 'Kein gültiges MP3 (ID3-Tag oder MPEG-Sync fehlt).' };
+  }
+  // FLAC: fLaC
+  if (ext === 'flac') {
+    if (data[0] === 0x66 && data[1] === 0x4C && data[2] === 0x61 && data[3] === 0x43) {
+      return { ok: true, mime: 'audio/flac' };
+    }
+    return { ok: false, error: 'Kein gültiges FLAC (fLaC-Magic fehlt).' };
+  }
+  // OGG/OGA/OPUS: OggS
+  if (ext === 'ogg' || ext === 'oga' || ext === 'opus') {
+    if (data[0] === 0x4F && data[1] === 0x67 && data[2] === 0x67 && data[3] === 0x53) {
+      return { ok: true, mime: ext === 'opus' ? 'audio/ogg' : 'audio/ogg' };
+    }
+    return { ok: false, error: 'Kein gültiges OGG/Opus (OggS-Magic fehlt).' };
+  }
+  // WEBM/WEBA: EBML (1A 45 DF A3) - WebM ist EBML-basiert
+  if (ext === 'webm' || ext === 'weba') {
+    if (data[0] === 0x1A && data[1] === 0x45 && data[2] === 0xDF && data[3] === 0xA3) {
+      return { ok: true, mime: 'audio/webm' };
+    }
+    return { ok: false, error: 'Kein gültiges WebM (EBML-Magic fehlt).' };
+  }
+  // M4A/AAC: ftyp (MP4 Container) - Offset 4: 'ftyp'
+  if (ext === 'm4a' || ext === 'aac') {
+    if (data[4] === 0x66 && data[5] === 0x74 && data[6] === 0x79 && data[7] === 0x70) {
+      return { ok: true, mime: ext === 'm4a' ? 'audio/mp4' : 'audio/aac' };
+    }
+    return { ok: false, error: 'Kein gültiges M4A/AAC (ftyp-Box fehlt).' };
+  }
+  // AIFF/AIF: FORM....AIFF
+  if (ext === 'aiff' || ext === 'aif') {
+    if (data[0] === 0x46 && data[1] === 0x4F && data[2] === 0x52 && data[3] === 0x4D &&
+        data[8] === 0x41 && data[9] === 0x49 && data[10] === 0x46 && data[11] === 0x46) {
+      return { ok: true, mime: 'audio/aiff' };
+    }
+    return { ok: false, error: 'Kein gültiges AIFF (FORM/AIFF-Magic fehlt).' };
+  }
+  // MIDI: MThd
+  if (ext === 'mid') {
+    if (data[0] === 0x4D && data[1] === 0x54 && data[2] === 0x68 && data[3] === 0x64) {
+      return { ok: true, mime: 'audio/midi' };
+    }
+    return { ok: false, error: 'Kein gültiges MIDI (MThd-Magic fehlt).' };
+  }
+  // Unbekannte Endung: nicht prüfen, aber auch nicht erlauben
+  return { ok: false, error: `Unbekanntes Audio-Format: .${ext}` };
 }
 
 /** Ergebnis der gemeinsamen Verarbeitung - beide Transportwege antworten damit. */
@@ -189,6 +265,11 @@ export async function processSampleUpload(
   if (data.length === 0) {
     return { httpStatus: 400, body: { status: 'error', message: 'Leere Datei.' } };
   }
+  // Magic-Byte-Prüfung: Dateiinhalt muss zur Endung passen (Angriff 5 / U-1).
+  const magic = validateAudioMagicBytes(data, input.filename);
+  if (!magic.ok) {
+    return { httpStatus: 415, body: { status: 'error', message: magic.error ?? 'Ungültiges Audio-Format (Magic Bytes).' } };
+  }
   if (data.length > UPLOAD_MAX_MB * 1024 * 1024) {
     return { httpStatus: 413, body: { status: 'error', message: `Upload zu groß (max. ${UPLOAD_MAX_MB} MB).` } };
   }
@@ -203,8 +284,9 @@ export async function processSampleUpload(
   const key = (fields.key || '').trim();
   const type = (fields.type || kind).trim();
 
-  // --- Scan (best effort über master-player, fällt bei Ausfall weich aus) ---
+  // --- Scan (Policy: UPLOAD_SCAN_POLICY) ---
   let scan: any = null;
+  let scanFailed = false;
   // Ganze Lieder nicht: so viel Base64 an den Player zu schicken bremst den Main-Mix. Dateien über
   // seinem Limit auch nicht, er lehnt sie ohnehin ab.
   if (kind !== 'music' && data.length <= ANALYZE_MAX_BYTES) try {
@@ -216,7 +298,22 @@ export async function processSampleUpload(
       signal: AbortSignal.timeout(60_000),
     });
     if (scanResp.ok) scan = await scanResp.json();
-  } catch { /* master-player optional */ }
+    else scanFailed = true;
+  } catch {
+    scanFailed = true;
+  }
+  // U-2: Scan-Policy bei Player-Ausfall
+  if (scanFailed) {
+    if (UPLOAD_SCAN_POLICY === 'reject') {
+      return { httpStatus: 503, body: { status: 'error', message: 'Scan fehlgeschlagen (master-player nicht erreichbar) – Upload abgelehnt (UPLOAD_SCAN_POLICY=reject).' } };
+    }
+    if (UPLOAD_SCAN_POLICY === 'quarantine') {
+      // Quarantäne: Datei ablegen, aber als ungeprüft markieren
+      // (wird in der Ablage unten über 'scan: null' signalisiert; Betreiber kann später nachscannen)
+      console.warn(`[upload] Scan fehlgeschlagen – Datei in Quarantäne (UPLOAD_SCAN_POLICY=quarantine): ${input.filename}`);
+    }
+    // best-effort: stillschweigend fortfahren ohne Scan-Daten
+  }
 
   // --- Ablage: Audio nach R2, Metadaten nach Supabase ---
   const safeName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 100) || 'audio';
@@ -317,9 +414,28 @@ export async function processSampleUpload(
   };
 }
 
-export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
+export async function registerUploadRoutes(app: Express, deps: UploadDeps): Promise<void> {
   const { getMasterPlayerUrl, parseMultipartStream } = deps;
-  const chunkStore = new ChunkedUploadStore();
+
+  // U-5: Shared Chunk Store (Redis/DB) für Multi-Instance-Operation
+  // Wenn REDIS_URL gesetzt ist, Redis-Store verwenden, sonst Memory-Store
+  let chunkStore: IChunkedUploadStore;
+  const redisUrl = await resolveRedisUrl();
+  if (redisUrl) {
+    const { createChunkedUploadStore } = await import('../chunkedUpload.ts');
+    const reconnectableClient = createReconnectableClient();
+    // Der Client verbindet sich automatisch beim ersten Zugriff
+    chunkStore = await createChunkedUploadStore({
+      redisClient: reconnectableClient.client,
+      maxBytes: UPLOAD_MAX_MB * 1024 * 1024,
+    });
+  } else {
+    const { createChunkedUploadStore } = await import('../chunkedUpload.ts');
+    chunkStore = await createChunkedUploadStore({
+      maxBytes: UPLOAD_MAX_MB * 1024 * 1024,
+    });
+  }
+
   const maxBytes = UPLOAD_MAX_MB * 1024 * 1024;
 
   // INFRA-2026-11-06-001: Startup-Check der lokalen Ablage. Ein read-only
@@ -526,7 +642,7 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
 
   // Abschluss: zusammensetzen und ueber DIESELBE Pipeline verarbeiten.
   app.post('/api/upload/chunk/:uploadId/complete', async (req, res) => {
-    let assembled: { meta: ChunkUploadMeta; data: Buffer; sha256: string } | null = null;
+    let assembled: { meta: ChunkUploadMeta; data: Uint8Array; sha256: string } | null = null;
     let release = () => {};
     try {
       const { size } = await chunkStore.status(String(req.params.uploadId));
@@ -537,7 +653,7 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
       // Unvollstaendig/inkonsistent: kommt gar nicht bis zur Verarbeitung.
       return res.status(chunkErrorStatus(error)).json(errorBody(error, 'COMPLETE_FAILED'));
     }
-    const { meta, data, sha256 } = assembled;
+    const { meta, data, sha256 } = assembled!;
     const expectedSha256 = typeof (req.body as { expectedSha256?: unknown } | undefined)?.expectedSha256 === 'string'
       ? String((req.body as { expectedSha256: string }).expectedSha256).trim().toLowerCase()
       : '';
@@ -552,7 +668,7 @@ export function registerUploadRoutes(app: Express, deps: UploadDeps): void {
     }
     try {
       const result = await processSampleUpload(
-        { data, filename: meta.filename, contentType: meta.contentType, fields: meta.fields },
+        { data: Buffer.from(data), filename: meta.filename, contentType: meta.contentType, fields: meta.fields },
         { getMasterPlayerUrl },
       );
       // Erst NACH erfolgreicher Verarbeitung aufraeumen: scheitert die Ablage

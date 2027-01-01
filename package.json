@@ -18,6 +18,8 @@
     "test": "NODE_ENV=test vitest run",
     "test:ci": "vitest run --reporter=default --reporter=json --outputFile=.vitest-report.json && node scripts/assert-no-skipped-tests.mjs",
     "test:coverage": "vitest run --coverage",
+    "test:flaky": "node scripts/detect-flaky-tests.mjs --runs=10",
+    "test:architecture": "node scripts/architecture-check.mjs",
     "test:parity": "vitest run tests/v2Parity.test.ts",
     "test:e2e": "playwright test",
     "test:e2e:live-smoke": "playwright test tests/e2e/smoke.spec.ts tests/e2e/audio-smoke.spec.ts tests/e2e/aiNegative.spec.ts",

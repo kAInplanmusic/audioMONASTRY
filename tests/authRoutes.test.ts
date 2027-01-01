@@ -5,6 +5,7 @@
  * 4 test accounts: dj, producer, engineer, admin (pw = username)
  */
 process.env.NODE_ENV ??= 'test';
+process.env.SESSION_SECRET ??= 'test-secret-key-for-tests-only-64charsminimumlength';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import express from 'express';

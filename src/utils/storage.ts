@@ -24,6 +24,7 @@
  */
 
 import { studioNameFromCookies } from '../core/session/studioName';
+import { getSessionIdentity } from '../core/session/sessionIdentity';
 
 /** Persönliche Vorlieben: je Anmeldename in diesem Browser, nie in der Session. */
 const PERSONAL_KEYS: readonly string[] = [
@@ -74,9 +75,18 @@ let transport: StudioStoreTransport | null = null;
 
 type PersonalUsers = Record<string, Record<string, string>>;
 
-/** Name beim Laden der Seite; meldet sich in einem anderen Tab jemand anders an, bleibt dieser Tab bei seinem. */
+/** Name beim Laden der Seite; meldet sich in einem anderen Tab jemand anders an, bleibt dieser Tab bei seinem. 
+ * P-2: Bevorzugt Session-Identity (pro Tab/Session) für Multi-Account-Trennung, 
+ * fällt auf Cookie-Name zurück für Backward Compat. */
 let personalUser: string | null = null;
 function personalOwner(): string {
+  // P-2: Session-Identity (pro Tab/Session) hat Vorrang für Multi-Account-Trennung
+  const sessionId = getSessionIdentity();
+  if (sessionId) {
+    // Session-spezifischer Key: erlaubt Multi-Account in verschiedenen Tabs
+    return `session:${sessionId}`;
+  }
+  // Fallback: Cookie-Name (Browser-weit, Backward Compat)
   personalUser ??= typeof document === 'undefined' ? '' : studioNameFromCookies(document.cookie).toLowerCase();
   return personalUser;
 }
@@ -128,6 +138,55 @@ export function setStudioStoreTransport(t: StudioStoreTransport | null): void {
   transport = t;
 }
 
+/** Localer Crash-Recovery-Puffer für MEMORY_ONLY_KEYS (P-3). */
+const CRASH_RECOVERY_KEY = 'audiomonastry_crash_recovery';
+const CRASH_RECOVERY_VERSION = 1;
+
+/** Schreibt den lokalen Puffer (sessionStorage für Session-Überleben, fallback memory). */
+function writeCrashRecovery(): void {
+  try {
+    const entries: Record<string, string> = {};
+    for (const [key, value] of memory) {
+      if (!PERSONAL_KEYS.includes(key)) entries[key] = value;
+    }
+    if (Object.keys(entries).length === 0) return;
+    const payload = { v: CRASH_RECOVERY_VERSION, entries, ts: Date.now() };
+    globalThis.sessionStorage?.setItem(CRASH_RECOVERY_KEY, JSON.stringify(payload));
+  } catch { /* sessionStorage blockiert/voll – bleibt im Memory, besser als nichts */ }
+}
+
+/** Liest den lokalen Puffer und stellt memory wieder her. */
+function readCrashRecovery(): void {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(CRASH_RECOVERY_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as { v?: number; entries?: Record<string, string>; ts?: number };
+    if (parsed?.v !== CRASH_RECOVERY_VERSION) return;
+    for (const [key, value] of Object.entries(parsed.entries ?? {})) {
+      if (typeof value === 'string' && !memory.has(key)) memory.set(key, value);
+    }
+    // Puffer nach erfolgreicher Wiederherstellung löschen
+    globalThis.sessionStorage?.removeItem(CRASH_RECOVERY_KEY);
+  } catch { /* ignore */ }
+}
+
+/** Entfernt den Puffer nach erfolgreicher Server-Sync-Bestätigung. */
+export function clearCrashRecovery(): void {
+  try { globalThis.sessionStorage?.removeItem(CRASH_RECOVERY_KEY); } catch { /* ignore */ }
+}
+
+/** Wiederherstellung beim Start aufrufen (vor Server-Sync). */
+export function recoverFromCrash(): void {
+  readCrashRecovery();
+}
+
+/** Auto-Persist bei jeder storageSet/storageRemove für Memory-Only Keys. */
+function persistCrashRecoiveryIfNeeded(key: string): void {
+  if (!PERSONAL_KEYS.includes(key) && (MEMORY_ONLY_KEYS.some(k => k.endsWith('*') ? key.startsWith(k.slice(0, -1)) : key === k))) {
+    writeCrashRecovery();
+  }
+}
+
 /** Vorgeladene bzw. von anderen Geräten geänderte Server-Einträge übernehmen. */
 export function applyServerStore(entries: Record<string, string | null>): void {
   for (const [key, value] of Object.entries(entries)) {
@@ -147,6 +206,7 @@ export function storageSet(key: string, value: string): void {
     if (personal) loadPersonal();
     if (personal && memory.get(key) !== value) savePersonal(key, value);
     memory.set(key, value);
+    persistCrashRecoiveryIfNeeded(key);
     return;
   }
   if (server.get(key) === value) return;
@@ -157,6 +217,7 @@ export function storageSet(key: string, value: string): void {
 export function storageRemove(key: string): void {
   if (isMemoryOnlyKey(key)) {
     memory.delete(key);
+    persistCrashRecoiveryIfNeeded(key);
     if (PERSONAL_KEYS.includes(key)) savePersonal(key, null);
     return;
   }
