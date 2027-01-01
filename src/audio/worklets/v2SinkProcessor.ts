@@ -614,7 +614,10 @@ class V2SinkProcessor extends AudioWorkletProcessor {
         case 'sample-trigger':
           if (msg.channel) {
             const at = msg.alignTo;
-            const startSample = at ? this.engine.samplesUntil(at.channel, at.position, at.deck) ?? 0 : undefined;
+            // Explicit startSample wins (SYNC path); otherwise derive from alignTo.
+            const startSample = typeof msg.startSample === 'number' && Number.isFinite(msg.startSample)
+              ? Math.max(0, Math.floor(msg.startSample))
+              : (at ? this.engine.samplesUntil(at.channel, at.position, at.deck) ?? 0 : undefined);
             const opts = { loop: msg.loop, rate: msg.rate, offset: msg.offset, loopStart: msg.loopStart, loopEnd: msg.loopEnd, startSample };
             if (typeof msg.deck === 'number') this.engine.triggerDeck(msg.deck, msg.channel, opts);
             else this.engine.triggerSample(msg.channel, opts);
