@@ -12,6 +12,7 @@
 
 import type { ControlMessage } from '../interfaces';
 import { Cc14Assembler } from '../midi/protocol';
+import { ParameterNumberEngine } from '../midi/parameterNumber';
 
 // ---------------------------------------------------------------------------
 // Typen
@@ -144,6 +145,7 @@ export class MidiStreamParser {
   private sysexBuf: number[] = [];
   private inSysex = false;
   private pn = new ParameterNumberParser();
+  private params = new ParameterNumberEngine();
   private cc14 = new Cc14Assembler();
 
   /** Verarbeitet ein Byte-Array und liefert alle vollständigen Events. */
@@ -293,7 +295,7 @@ export class MidiStreamParser {
         out.push({ type: 'cc', channel: c, controller, value });
         const hi = this.cc14.push(c, controller, value);
         if (hi) out.push({ type: 'cc14', channel: c, controller: hi.controller, value: hi.value });
-        const pn = this.pn.push(controller, value);
+        const pn = this.params.push(c, controller, value);
         if (pn) out.push({ type: pn.kind, channel: c, parameter: pn.parameter, value: pn.value });
         break;
       }
