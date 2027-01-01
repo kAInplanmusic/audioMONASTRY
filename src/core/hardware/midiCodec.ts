@@ -11,6 +11,7 @@
  */
 
 import type { ControlMessage } from '../interfaces';
+import { Cc14Assembler } from '../midi/protocol';
 
 // ---------------------------------------------------------------------------
 // Typen
@@ -21,6 +22,8 @@ export type ParsedMidiEvent =
   | { type: 'noteOff'; channel: number; note: number; velocity: number }
   | { type: 'polyAftertouch'; channel: number; note: number; pressure: number }
   | { type: 'cc'; channel: number; controller: number; value: number }
+  | { type: 'cc14'; channel: number; controller: number; value: number }
+  | { type: 'channelMode'; channel: number; controller: number; value: number }
   | { type: 'program'; channel: number; program: number }
   | { type: 'channelAftertouch'; channel: number; pressure: number }
   | { type: 'pitchBend'; channel: number; value: number }
@@ -141,6 +144,7 @@ export class MidiStreamParser {
   private sysexBuf: number[] = [];
   private inSysex = false;
   private pn = new ParameterNumberParser();
+  private cc14 = new Cc14Assembler();
 
   /** Verarbeitet ein Byte-Array und liefert alle vollständigen Events. */
   push(data: ArrayLike<number>): ParsedMidiEvent[] {
@@ -280,8 +284,16 @@ export class MidiStreamParser {
         out.push({ type: 'polyAftertouch', channel: c, note: clamp7(d[0] ?? 0), pressure: clamp7(d[1] ?? 0) });
         break;
       case 0xb0: {
-        out.push({ type: 'cc', channel: c, controller: clamp7(d[0] ?? 0), value: clamp7(d[1] ?? 0) });
-        const pn = this.pn.push(d[0] ?? 0, d[1] ?? 0);
+        const controller = clamp7(d[0] ?? 0);
+        const value = clamp7(d[1] ?? 0);
+        if (controller >= 120) {
+          out.push({ type: 'channelMode', channel: c, controller, value });
+          break;
+        }
+        out.push({ type: 'cc', channel: c, controller, value });
+        const hi = this.cc14.push(c, controller, value);
+        if (hi) out.push({ type: 'cc14', channel: c, controller: hi.controller, value: hi.value });
+        const pn = this.pn.push(controller, value);
         if (pn) out.push({ type: pn.kind, channel: c, parameter: pn.parameter, value: pn.value });
         break;
       }
@@ -392,6 +404,8 @@ export function midiEventToControlMessage(ev: ParsedMidiEvent): ControlMessage {
     case 'noteOn': return { kind: 'noteOn', idNum: ev.note, value: ev.velocity, channel: ev.channel };
     case 'noteOff': return { kind: 'noteOff', idNum: ev.note, value: ev.velocity, channel: ev.channel };
     case 'cc': return { kind: 'cc', idNum: ev.controller, value: ev.value, channel: ev.channel };
+    case 'cc14': return { kind: 'cc', idNum: ev.controller, value: ev.value, channel: ev.channel };
+    case 'channelMode': return { kind: 'cc', idNum: ev.controller, value: ev.value, channel: ev.channel };
     case 'program': return { kind: 'program', idNum: ev.program, value: ev.program, channel: ev.channel };
     case 'pitchBend': return { kind: 'pitch', idNum: 0, value: ev.value, channel: ev.channel };
     case 'polyAftertouch': return { kind: 'polyAftertouch', idNum: ev.note, value: ev.pressure, channel: ev.channel };

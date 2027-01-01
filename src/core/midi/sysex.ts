@@ -43,3 +43,32 @@ export function sysexAddress(frame: SysExFrame): string {
   const id = frame.manufacturer.map((n) => n.toString(16)).join('.');
   return `sysex:${id}:${frame.command}`;
 }
+
+export interface DeviceIdentity {
+  manufacturer: number[];
+  family: number;
+  model: number;
+  version: number[];
+}
+
+/** Identity Reply: 7E <dev> 06 02 <id…> <fam lsb msb> <model lsb msb> <ver 4>. */
+export function parseIdentity(frame: SysExFrame): DeviceIdentity | null {
+  if (!isIdentityReply(frame) || frame.payload.length < 9) return null;
+  const three = frame.payload[0] === 0;
+  const idLen = three ? 3 : 1;
+  const id = frame.payload.slice(0, idLen);
+  const rest = frame.payload.slice(idLen);
+  if (rest.length < 8) return null;
+  return {
+    manufacturer: id,
+    family: rest[0] | (rest[1] << 7),
+    model: rest[2] | (rest[3] << 7),
+    version: rest.slice(4, 8),
+  };
+}
+
+export function identityLabel(id: DeviceIdentity): string {
+  const man = id.manufacturer.map((n) => n.toString(16)).join('.');
+  const ver = id.version.join('.');
+  return `${man} fam ${id.family} model ${id.model} v${ver}`;
+}

@@ -40,7 +40,7 @@ export function controlMessageToEvent(
   deviceId: string,
   protocol: ControlSourceProtocol = 'midi',
 ): ControlEvent {
-  const resolution = defaultResolution(msg.kind);
+  const resolution = msg.kind === 'cc' && msg.value > 127 ? 16383 : defaultResolution(msg.kind);
   return {
     sourceDevice: deviceId,
     sourceProtocol: protocol,
