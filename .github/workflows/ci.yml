@@ -189,3 +189,23 @@ jobs:
       - run: npm ci
       - name: Verify Summary
         run: npm run verify:summary
+
+  branch-gate:
+    name: branch-gate
+    if: always()
+    needs: [weight-assets, verify, secret-scan, compose, sentinel-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pflicht-Checks müssen grün sein
+        run: |
+          weight="${{ needs.weight-assets.result }}"
+          verify="${{ needs.verify.result }}"
+          secret="${{ needs.secret-scan.result }}"
+          compose="${{ needs.compose.result }}"
+          sentinel="${{ needs.sentinel-smoke.result }}"
+          echo "weight=$weight verify=$verify secret=$secret compose=$compose sentinel=$sentinel"
+          test "$weight" = success
+          test "$verify" = success
+          test "$secret" = success
+          test "$compose" = success
+          test "$sentinel" = success
