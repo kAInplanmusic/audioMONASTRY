@@ -42,6 +42,8 @@ export interface IAudioBackend {
   loadTrackSample(track: string, url: string | null): Promise<void>;
   /** Triggert ein (geladenes) Sample/eine Stimme einmalig. */
   triggerEvent(track: string, velocity?: number, time?: number): void;
+  /** Sample-genauer SYNC-Trigger (optional; fällt auf triggerEvent zurück). */
+  triggerEventSynced?(track: string, velocity?: number, startSample?: number, rate?: number): boolean;
 
   /** Kanal-Mischung: Lautstärke (0..~1.5), Pan (-1..1). */
   setChannelGain(track: string, gain01: number): void;

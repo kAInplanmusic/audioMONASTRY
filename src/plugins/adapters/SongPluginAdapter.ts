@@ -25,7 +25,7 @@ export class SongPluginAdapter extends BasePluginAdapter {
     // UI2-P0-003-F1: definierter Transport-Start für die SYNC-Taste. Ohne
     // SYNC sofort, mit SYNC taktgleich zu Main (scheduleSyncStart).
     if (command.name === 'play' || command.name === 'start') {
-      const start = (plan?: { delaySec?: number } | null) => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.song, Number(command.payload?.velocity ?? 0.8), plan?.delaySec); };
+      const start = (plan?: { startSample?: number } | null) => { const audio = this.context?.audio; if (audio?.triggerEventSynced) audio.triggerEventSynced(SOURCE_CHANNEL.song, 0.8, plan?.startSample ?? 0); else audio?.triggerEvent(SOURCE_CHANNEL.song, 0.8); };
       this.scheduleSyncStart(start);
       return { ok: true, track: SOURCE_CHANNEL.song };
     }

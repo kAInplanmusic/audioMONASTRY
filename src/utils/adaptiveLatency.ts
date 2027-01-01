@@ -38,12 +38,12 @@ export interface AdaptiveLatencySnapshot {
 }
 
 export class AdaptiveLatencyController {
-  private profile: LatencyProfile = 'playback';
+  private profile: LatencyProfile = 'interactive';
   private consecutiveXruns = 0;
-  private lookaheadMs = LATENCY_PROFILE_LOOKAHEAD_MS.playback;
+  private lookaheadMs = LATENCY_PROFILE_LOOKAHEAD_MS.interactive;
   private escalated = false;
 
-  constructor(initial: LatencyProfile = 'playback') {
+  constructor(initial: LatencyProfile = 'interactive') {
     this.applyProfile(initial);
   }
 
