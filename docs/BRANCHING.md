@@ -33,3 +33,7 @@ CI läuft auf dem PR und auf `main`. Merge erst, wenn CI grün ist. Danach Branc
 ## Warum nicht GitFlow
 
 Zwei langlebige Branches verdoppeln den Merge-Aufwand und veralten. Hier deployt `main`. Ein Release ist ein Tag auf `main`, kein eigener Branch.
+
+## Schutz
+
+`main` verlangt einen Pull Request und den Check `branch-gate`. Der ist nur grün, wenn Assets, Verify, Secret-Scan, Compose und Sentinel-Smoke grün sind. Kein Force-Push, kein Löschen. Admins können im Notfall vorbeigehen.
