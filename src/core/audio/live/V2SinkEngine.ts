@@ -174,6 +174,8 @@ export interface V2SinkMessage {
   loopEnd?: number;
   /** `sample-trigger`: erst starten, wenn die Stimme dieses Kanals die Stelle `position` (s) erreicht. */
   alignTo?: { channel: V2Channel; deck?: number; position: number };
+  /** `sample-trigger`: sample-genauer Start-Offset im nächsten Render-Block (0..bufferSize-1). */
+  startSample?: number;
   /** `sample-patch`: erster Frame, den `left`/`right` im geladenen Sample ersetzen. */
   at?: number;
   /**
