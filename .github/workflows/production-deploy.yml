@@ -30,6 +30,9 @@ env:
   # Privates Studio: nur die Anmeldung ist oeffentlich. Vor einer Veroeffentlichung die
   # Repo-Variable STUDIO_PRIVATE_MODE auf `off` setzen, dann sind Impressum-Angaben wieder Pflicht.
   STUDIO_PRIVATE_MODE: ${{ vars.STUDIO_PRIVATE_MODE || 'on' }}
+# Sentinel: steht REDIS_SENTINEL_HOSTS in der Knoten-.env und liegt
+# docker-compose.sentinel.yml auf dem Knoten, startet der Deploy den
+# Sentinel-Stack vor der App. Sonst bleibt REDIS_URL.
 concurrency:
   group: audiomonastry-production-deploy
   cancel-in-progress: false
@@ -210,7 +213,7 @@ jobs:
           mv app.env legal.env
           $SSH 'umask 077; cat > /tmp/legal.env' < legal.env
           # sfu: ohne diese Overlays fehlen ENABLE_SFU und die RTP-Ports (gemessen 2026-12-22: 0 Audiopakete).
-          $SSH "ROLE=$TARGET_ROLE; "'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && if [ "$ROLE" = sfu ]; then OVL="-f docker-compose.sfu.yml -f docker-compose.turn.yml"; fi && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL up -d --no-build --no-deps --force-recreate audiomonastry'
+          $SSH "ROLE=$TARGET_ROLE; "'cd /opt/audiomonastry && KEYS=$(cut -d= -f1 /tmp/legal.env | paste -sd"|") && grep -vE "^($KEYS)=" .env > .env.tmp && cat /tmp/legal.env >> .env.tmp && mv .env.tmp .env && chmod 600 .env && rm -f /tmp/legal.env && OVL="" && { [ -f docker-compose.media.yml ] && [ -n "$(ls -A media 2>/dev/null)" ] && OVL="-f docker-compose.media.yml" || true; } && if [ "$ROLE" = sfu ]; then OVL="-f docker-compose.sfu.yml -f docker-compose.turn.yml"; fi && SENT="" && if grep -q "^REDIS_SENTINEL_HOSTS=." .env 2>/dev/null && [ -f docker-compose.sentinel.yml ]; then SENT="-f docker-compose.sentinel.yml"; COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $SENT up -d redis-master redis-replica-1 redis-replica-2 sentinel-1 sentinel-2 sentinel-3; fi && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $OVL $SENT up -d --no-build --no-deps --force-recreate audiomonastry'
           python3 scripts/production/check-impressum.py
           # /api/cloud/health braucht den Studio-Zugang; hier nur die oeffentliche Liveness.
           curl -fsS https://audiomonastry.de/api/health | python3 -c "import sys,json; d=json.load(sys.stdin); print('health', d.get('status'), d.get('commit'))"
@@ -240,7 +243,7 @@ jobs:
             docker image tag audiomonastry:hetzner audiomonastry:hetzner-rollback && docker build -q -t audiomonastry:hetzner . && cd /opt/audiomonastry && \
             { grep -v '^AUDIOMONASTRY_COMMIT=' .env > .env.tmp || true; } && echo AUDIOMONASTRY_COMMIT=$COMMIT >> .env.tmp && mv .env.tmp .env && chmod 600 .env && OVL='' && \
             { [ -f docker-compose.media.yml ] && [ -n \"\$(ls -A media 2>/dev/null)\" ] && OVL='-f docker-compose.media.yml' || true; } && \
-            COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml \$OVL up -d --no-build --no-deps --force-recreate audiomonastry && rm -rf /tmp/app-update"
+            SENT="" && if grep -q "^REDIS_SENTINEL_HOSTS=." .env 2>/dev/null && [ -f docker-compose.sentinel.yml ]; then SENT="-f docker-compose.sentinel.yml"; COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml $SENT up -d redis-master redis-replica-1 redis-replica-2 sentinel-1 sentinel-2 sentinel-3; fi && COMPOSE_PROJECT_NAME=audiomonastry docker compose -f docker-compose.hetzner.yml \$OVL $SENT up -d --no-build --no-deps --force-recreate audiomonastry && rm -rf /tmp/app-update"
           for i in $(seq 1 40); do c=$(curl -fsS https://audiomonastry.de/api/health 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('commit',''))" 2>/dev/null || true); [ "$c" = "$COMMIT" ] && break; sleep 5; done
           echo "health commit=$c erwartet=$COMMIT"; test "$c" = "$COMMIT"
           code=$(curl -s -o /dev/null -w '%{http_code}' https://audiomonastry.de/login); echo "login HTTP $code"; test "$code" = 200

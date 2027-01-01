@@ -171,6 +171,13 @@ services:
       AUDIOMONASTRY_MEDIA_DIR: ${AUDIOMONASTRY_MEDIA_DIR:-/app/data/uploads}
       # RT-AUDIT-P1-008: Session-Persistenz über den Redis-Dienst dieser Datei.
       REDIS_URL: ${REDIS_URL:-redis://redis:6379}
+      # Sentinel hat Vorrang vor REDIS_URL, wenn Hosts gesetzt sind.
+      REDIS_SENTINEL_HOSTS: ${REDIS_SENTINEL_HOSTS:-}
+      REDIS_SENTINEL_MASTER: ${REDIS_SENTINEL_MASTER:-mymaster}
+      REDIS_SENTINEL_PASSWORD: ${REDIS_SENTINEL_PASSWORD:-}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      REDIS_TLS: ${REDIS_TLS:-}
+      REDIS_TLS_CA_FILE: ${REDIS_TLS_CA_FILE:-}
     depends_on:
       redis:
         condition: service_healthy

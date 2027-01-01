@@ -16,6 +16,8 @@ validate() {
 }
 H="docker-compose.hetzner.yml"; L="deploy/layouts/2-4-instance"
 validate -f docker-compose.yml
+validate -f docker-compose.sentinel.yml
+validate -f $H -f docker-compose.sentinel.yml
 validate -f $H
 validate -f docker-compose.ai.yml
 validate -f docker-compose.monitoring.yml

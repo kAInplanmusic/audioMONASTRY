@@ -144,6 +144,17 @@ jobs:
       - name: Validate every compose file and overlay
         run: bash scripts/validate-compose.sh
 
+
+  sentinel-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Sentinel quorum and failover
+        run: bash scripts/ci/sentinel-smoke.sh
+
   browser-audio-smoke:
     runs-on: ubuntu-latest
     timeout-minutes: 8
