@@ -44,7 +44,7 @@ export class SyntiSamplerPluginAdapter extends BasePluginAdapter {
 
     switch (command.name) {
       case 'trigger': {
-        const start = () => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.syntisampler, 0.8); };
+        const start = (plan?: { delaySec?: number } | null) => { this.context?.audio.triggerEvent(SOURCE_CHANNEL.syntisampler, 0.8, plan?.delaySec); };
         this.scheduleSyncStart(start);
         return { ok: true, track: SOURCE_CHANNEL.syntisampler };
       }
