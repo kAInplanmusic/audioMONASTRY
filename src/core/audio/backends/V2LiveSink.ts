@@ -1357,6 +1357,22 @@ export class V2LiveSink {
   }
 
   /**
+   * Sample-genauer SYNC-Trigger: postet startSample an den Worklet.
+   * Der Worklet startet im nächsten Render-Block auf genau diesem Sample-Offset.
+   * Geht bewusst über postMessage (nicht den Ring), damit startSample mit ankommt.
+   */
+  triggerSampleAt(channel: V2Channel, startSample: number, options: { loop?: boolean; rate?: number; offset?: number } = {}): boolean {
+    return this.post({
+      type: 'sample-trigger',
+      channel,
+      loop: options.loop ?? false,
+      rate: options.rate ?? 1,
+      offset: options.offset ?? 0,
+      startSample: Math.max(0, Math.floor(startSample)),
+    });
+  }
+
+  /**
    * dropMONK: Ton eines geladenen Titels ab Frame `at` ersetzen, in Portionen von ~85 ms, damit
    * kein Audioblock auf einen großen Kopiervorgang wartet. `false` = Titel nicht (mehr) geladen.
    */
