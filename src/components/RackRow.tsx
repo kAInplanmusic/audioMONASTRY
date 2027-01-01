@@ -13,7 +13,7 @@ import { MONK_DRAG_MIME, MONK_SCRATCH_MIME, readMonkDragItem, type ScratchpadDra
 import { UndoRedoControls } from './UndoRedoControls';
 import { beginPluginGesture, endPluginGesture } from '../utils/pluginSettings';
 import { usePluginPlaying } from '../hooks/usePluginPlaying';
-import { useBigView } from '../hooks/useBigView';
+import { useBigView } from '../../hooks/useBigView';
 import { BigViewOpenButton } from './BigView';
 import { CaptureAutomationControls } from './CaptureAutomationControls';
 import { hasAiMode } from '../core/session/pluginDelegation';
@@ -71,7 +71,7 @@ interface RackRowProps {
 const StripMeter = React.memo(function StripMeter({ active }: { active: boolean }) {
   const level = () => (active && audioEngine.getIsPlaying() ? readMainLevel().level : 0), listen = active ? onMainLevel : null;
   return (
-    <div className="am-smeter" title="Pegel" aria-hidden="true">
+    <div className="am-smeter" title="Pegel (Main, solange aktiv)" aria-hidden="true">
       <LiveMeter level={level} listen={listen} />
       <LiveMeter level={() => level() * 0.94} listen={listen} />
     </div>
@@ -195,7 +195,7 @@ export const RackRow = React.memo(function RackRow({
               <button type="button" key={m} aria-pressed={m === mode}
                 aria-label={`${name} ${m === 'AI' ? 'KI-gesteuert' : PLUGIN_MODE_LABELS[m]}`}
                 disabled={locked || !onModeChange}
-                title={cycleLockedReason ?? (m === 'AI' ? 'KI-gesteuert' : PLUGIN_MODE_LABELS[m])}
+                title={cycleLockedReason ? `Gesperrt: ${cycleLockedReason}` : (m === 'AI' ? 'KI-gesteuert (nur Halter)' : `${PLUGIN_MODE_LABELS[m]} (nur Halter)`)}
                 onClick={() => onModeChange?.(m)}
                 className={m === mode ? `am-on ${m === 'AI' ? 'am-ai' : m === 'OFF' ? 'am-off' : running ? 'am-run' : ''}` : ''}>
                 {PLUGIN_MODE_LABELS[m]}
@@ -216,7 +216,7 @@ export const RackRow = React.memo(function RackRow({
             disabled={sync.disabled}
             aria-pressed={sync.on}
             aria-label={`${name} SYNC gegen Main ${sync.on ? 'an' : 'aus'}`}
-            title={sync.disabled ? 'SYNC kann nur der Halter ändern' : 'SYNC: Start auf dem nächsten Main-Takt, taktgleich mit Main, Tempo und Tonart von Main'}
+            title={sync.disabled ? 'SYNC kann nur der Halter ändern' : 'SYNC: Start auf dem nächsten Main-Takt, taktgleich mit Main, Tempo und Tonart von Main (nur Halter)'}
             className={`am-tg am-sync ${sync.on ? 'am-on' : ''}`}
           >
             ⟲ SYNC
@@ -233,10 +233,12 @@ export const RackRow = React.memo(function RackRow({
         ) : playable && (
           <div className="am-tp" role="group" aria-label={`${name} auf Main`}>
             <button type="button" className={sounding ? 'am-on' : ''} aria-pressed={sounding} disabled={!ownedByMe}
-              aria-label={`${name} spielen`} title={ownedByMe ? 'Auf Main spielen' : 'Nur der Halter'}
+              aria-label={`${name} auf Main spielen`}
+              title={ownedByMe ? 'Auf Main spielen (nur Halter)' : 'Nur der Halter'}
               onClick={() => setPluginTransport(id, true)}>▶</button>
             <button type="button" className={!playing && active ? 'am-on am-stop' : ''} aria-pressed={!playing && active} disabled={!ownedByMe}
-              aria-label={`${name} stoppen`} title={ownedByMe ? 'Auf Main stumm schalten' : 'Nur der Halter'}
+              aria-label={`${name} auf Main stoppen`}
+              title={ownedByMe ? 'Auf Main stumm schalten (nur Halter)' : 'Nur der Halter'}
               onClick={() => setPluginTransport(id, false)}>■</button>
           </div>
         )}
