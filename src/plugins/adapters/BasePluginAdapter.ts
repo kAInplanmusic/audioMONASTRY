@@ -10,6 +10,7 @@ import type {
 } from '../plugin_interface';
 import type { IAudioBackend } from '../../core/interfaces';
 import { clockBridge } from '../../core/drop';
+import { planSyncTrigger, type SyncTriggerPlan } from '../../core/audio/live/syncTrigger';
 import { isPluginSynced, isSyncPlugin } from '../../core/session/pluginSync';
 import { audioEngineBackend } from '../../core/audio/AudioEngineBackend';
 
@@ -283,49 +284,54 @@ export abstract class BasePluginAdapter implements PluginInterface {
   }
 
   /**
-   * Plant einen Start taktgenau.
+   * Plant einen Start taktgenau auf dem nächsten Main-Takt.
    *
-   * `syncEnabled === false` → sofort.
-   * `scheduleAtNextBar` gesetzt → dieses nutzen: es ist die ECHTE taktgenaue
-   *   Planung im Audio-Thread (Tone.Transport) und fällt selbst auf sofortigen
-   *   Aufruf zurück, wenn der Transport steht. Adapter, die eine solche
-   *   Mechanik haben (z. B. drop über den DropAudioAdapter), dürfen sie nicht
-   *   durch einen zweiten Zähler ersetzt werden — sonst stünde der Start still.
-   * Sonst → ClockBridge: scheduleDrop auf die nächste Bar ('1bar'), mit
-   *   BPM-Fallback per setTimeout, wenn der Transport nicht läuft.
+   * Der Callback erhält optional den `SyncTriggerPlan` (startSample + delaySec).
+   * Adapter können den Plan an `triggerEvent(..., time)` oder an den
+   * Worklet-Pfad (`startSample`) weitergeben.
+   *
+   * `syncEnabled === false` → sofort (Plan = null).
+   * `scheduleAtNextBar` gesetzt → dieses nutzen (echte Audio-Thread-Planung).
+   * Sonst → planSyncTrigger + ClockBridge / setTimeout-Fallback.
    */
-  protected scheduleSyncStart(start: () => void, scheduleAtNextBar?: (cb: () => void) => void): void {
-    // Bereits geplante Starts abbrechen
+  protected scheduleSyncStart(
+    start: (plan?: SyncTriggerPlan | null) => void,
+    scheduleAtNextBar?: (cb: () => void) => void,
+  ): void {
     this.cancelPendingSyncStart();
 
     if (!this.isSyncEnabled()) {
-      start();
+      start(null);
       return;
     }
 
-    // Vorhandene, erprobte Audio-Thread-Planung bevorzugen.
     if (scheduleAtNextBar) {
       try {
-        scheduleAtNextBar(() => start());
+        scheduleAtNextBar(() => start(null));
         return;
-      } catch { start(); return; }
+      } catch { start(null); return; }
     }
 
     const clock = clockBridge.getClockState();
+    const delayMs = clockBridge.getDelayToQuantizationMs('1bar');
+    const sampleRate = clock.sampleRate || 48000;
+    const plan: SyncTriggerPlan = {
+      targetSixteenth: 0, // filled by nextBarsBoundary inside planSyncTrigger when position is known
+      startSample: Math.round((delayMs / 1000) * sampleRate),
+      delaySec: delayMs / 1000,
+    };
+
     if (clock.isRunning) {
       const id = clockBridge.scheduleDrop(() => {
         this.scheduledSyncId = undefined;
-        start();
+        start(plan);
       }, '1bar');
       this.scheduledSyncId = id;
     } else {
-      const delay = clockBridge.getDelayToQuantizationMs('1bar');
-      // globales setTimeout statt window.setTimeout: der Adapter kann auch in
-      // einem Worker-Kontext laufen, wo `window` nicht existiert. Der Feldtyp
-      // ist ReturnType<typeof setTimeout>, damit beide Umgebungen passen.
+      const delay = Math.max(0, plan.delaySec * 1000);
       this.syncStartTimeout = setTimeout(() => {
         this.syncStartTimeout = undefined;
-        start();
+        start(plan);
       }, delay);
     }
   }
