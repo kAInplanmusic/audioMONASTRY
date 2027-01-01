@@ -36,6 +36,7 @@ import {
   parseAudioSearchLimit,
   toAudioSearchResults,
 } from '../../src/core/library/audioSearch';
+import { cachedVectorSearch } from '../vectorCache.ts';
 import { execFile } from 'child_process';
 import { randomBytes } from 'crypto';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
@@ -163,6 +164,7 @@ export function registerMediaRoutes(app: Express): void {
   // Batch-Indexer) keinen Leser; die Suche lief nur ueber den TEXT-Space.
   // Ehrliche Fehler statt leerer Trefferlisten: fehlt Supabase oder die
   // ears-Rolle, sagt die Route das ausdruecklich.
+  // Vector-Cache: Ergebnisse werden in Redis (oder Fallback) gecacht.
   app.post(
     '/api/library/search-audio',
     express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '50mb' }),
@@ -196,7 +198,9 @@ export function registerMediaRoutes(app: Express): void {
         console.warn('[library-audio-search] Embedding fehlgeschlagen:', code, (error as Error).message);
         return res.status(502).json({ error: code, message: (error as Error).message });
       }
-      const matches = await aiPersistence.rpcMatchAudioSamples(embedding, limit);
+      const matches = await cachedVectorSearch('audio', embedding, limit, () =>
+        aiPersistence.rpcMatchAudioSamples(embedding, limit),
+      );
       return res.json({
         provider: 'clap-audio',
         model: AUDIO_EMBED_MODEL,
@@ -209,6 +213,7 @@ export function registerMediaRoutes(app: Express): void {
   // --- POST /api/library/search → semantische Bibliotheks-Suche (NEW-MONK-6) ---
   // 1) Supabase-Embedding-Pfad: match_samples-RPC (pgvector, Kosinus) – sobald
   //    Supabase konfiguriert ist (Migration 005). 2) Lokaler Keyword-Fallback.
+  // Vector-Cache: RPC-Ergebnisse werden gecacht.
   app.post('/api/library/search', async (req, res) => {
     const parsedSearch = LibrarySearchSchema.safeParse(req.body ?? {});
     if (!parsedSearch.success) {
@@ -224,7 +229,10 @@ export function registerMediaRoutes(app: Express): void {
     // abgelaufenen Legacy-PAT, wodurch der RPC-Pfad still ins Leere lief.
     const supabaseConfigured = Boolean(supabaseUrl() && supabaseServerKey());
     if (supabaseConfigured) {
-      const matches = await aiPersistence.rpcMatchSamples(embedText(q), max);
+      const embedding = embedText(q);
+      const matches = await cachedVectorSearch('text', embedding, max, () =>
+        aiPersistence.rpcMatchSamples(embedding, max),
+      );
       if (matches.length > 0) {
         const byId = new Map(PRESET_SAMPLE_DATABASE.map((s) => [s.id, s]));
         const results = matches.map((m) => ({
@@ -399,13 +407,10 @@ export function registerMediaRoutes(app: Express): void {
     // Web-Speech-Synthese (kein Cloud-TTS, keine Server-Cloudabhängigkeit).
     return res.json({
       status: 'local',
-      url: '',
       text: raw,
       speechText: query,
       voicePreset: preset,
-      style,
-      hint: 'Web-Speech (browser) verwenden',
+      message: 'lokale TTS-Engine nicht konfiguriert – Client nutzt Web Speech API',
     });
   });
-
 }
