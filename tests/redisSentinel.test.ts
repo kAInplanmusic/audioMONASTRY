@@ -8,6 +8,7 @@ import {
   quorumOf,
   assertMasterRole,
   parseSwitchMaster,
+  acceptSwitchVote,
 } from '../server/redisSentinel';
 
 describe('redisSentinel', () => {
@@ -88,6 +89,17 @@ describe('redisSentinel', () => {
     expect(quorumOf(2)).toBe(2);
     expect(quorumOf(3)).toBe(2);
     expect(quorumOf(5)).toBe(3);
+  });
+
+  it('Failover-Stimme braucht Quorum', () => {
+    const votes = new Map<string, Set<string>>();
+    expect(acceptSwitchVote(votes, 's1', { host: '10.0.0.2', port: 6379 }, 2)).toBeNull();
+    const accepted = acceptSwitchVote(votes, 's2', { host: '10.0.0.2', port: 6379 }, 2);
+    expect(accepted).toEqual({ host: '10.0.0.2', port: 6379, votes: 2 });
+    // Abweichende Stimme zählt nicht für die andere Adresse.
+    const split = new Map<string, Set<string>>();
+    acceptSwitchVote(split, 's1', { host: '10.0.0.1', port: 6379 }, 2);
+    expect(acceptSwitchVote(split, 's2', { host: '10.0.0.9', port: 6379 }, 2)).toBeNull();
   });
 
   it('parst +switch-master', () => {

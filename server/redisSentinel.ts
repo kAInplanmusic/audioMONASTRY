@@ -263,6 +263,35 @@ export interface SentinelWatch {
  * aus, wird der nächste genommen. Das ist das dauerhafte Abo: Failover wird
  * erkannt, ohne auf einen Fehler am Master zu warten.
  */
+/**
+ * Sammelt +switch-master-Stimmen. Eine Adresse gilt erst, wenn das Quorum
+ * der Sentinels innerhalb des Fensters denselben neuen Master nennt.
+ * Ein einzelner Sentinel kann den Wechsel nicht auslösen.
+ */
+export function acceptSwitchVote(
+  votes: Map<string, Set<string>>,
+  sentinelId: string,
+  next: { host: string; port: number },
+  quorum: number,
+): { host: string; port: number; votes: number } | null {
+  const id = `${next.host}:${next.port}`;
+  for (const [key, set] of votes) {
+    set.delete(sentinelId);
+    if (set.size === 0) votes.delete(key);
+  }
+  const set = votes.get(id) ?? new Set<string>();
+  set.add(sentinelId);
+  votes.set(id, set);
+  if (set.size < quorum) return null;
+  votes.delete(id);
+  return { host: next.host, port: next.port, votes: set.size };
+}
+
+/**
+ * Parallele Abos auf ALLEN Sentinels. Fällt einer aus, bleiben die anderen
+ * aktiv und er wird einzeln neu verbunden. Ein Failover wird nur weitergegeben,
+ * wenn das Quorum denselben neuen Master nennt.
+ */
 export function startSentinelWatch(
   config: SentinelConfig,
   onSwitch: (next: { host: string; port: number }) => void,
@@ -270,17 +299,19 @@ export function startSentinelWatch(
 ): SentinelWatch {
   const log = options.log ?? ((m: string) => console.log(m));
   const warn = options.warn ?? ((m: string, e?: unknown) => console.warn(m, e ?? ''));
+  const quorum = quorumOf(config.sentinels.length);
+  const votes = new Map<string, Set<string>>();
   let closed = false;
-  let current: { quit?: () => Promise<unknown>; disconnect?: () => void } | null = null;
-  let index = 0;
+  const clients: Array<{ quit?: () => Promise<unknown>; disconnect?: () => void } | null> =
+    config.sentinels.map(() => null);
 
-  const loop = async (): Promise<void> => {
+  const watchOne = async (index: number): Promise<void> => {
+    const endpoint = config.sentinels[index];
+    const sentinelId = `${endpoint.host}:${endpoint.port}`;
     while (!closed) {
-      const endpoint = config.sentinels[index % config.sentinels.length];
-      index += 1;
       try {
         const mod = (await import('redis')) as unknown as {
-          createClient: (opts: { url: string; socket?: { tls?: boolean; connectTimeout?: number } }) => {
+          createClient: (opts: { url: string; socket?: { tls?: boolean; ca?: Buffer; connectTimeout: number } }) => {
             connect: () => Promise<unknown>;
             subscribe: (channel: string, listener: (message: string) => void) => Promise<unknown>;
             quit: () => Promise<unknown>;
@@ -294,35 +325,48 @@ export function startSentinelWatch(
           url: `${scheme}://${endpoint.host}:${endpoint.port}`,
           socket: tlsSocket(config.tls, config.tlsCaFile),
         });
-        current = client;
-        client.on('error', (error) => warn('[sentinel] Abo-Fehler:', error));
+        clients[index] = client;
+        client.on('error', (error) => warn(`[sentinel] ${sentinelId}:`, error));
         await client.connect();
         if (config.sentinelPassword) await client.sendCommand(['AUTH', config.sentinelPassword]);
-        log(`[sentinel] Abo aktiv auf ${endpoint.host}:${endpoint.port} (+switch-master)`);
+        log(`[sentinel] Abo aktiv auf ${sentinelId} (Quorum ${quorum}/${config.sentinels.length})`);
         await client.subscribe('+switch-master', (message) => {
           const parsed = parseSwitchMaster(message);
           if (!parsed || parsed.name !== config.masterName) return;
-          log(`[sentinel] switch-master ${parsed.oldHost}:${parsed.oldPort} → ${parsed.newHost}:${parsed.newPort}`);
-          onSwitch({ host: parsed.newHost, port: parsed.newPort });
+          const accepted = acceptSwitchVote(
+            votes,
+            sentinelId,
+            { host: parsed.newHost, port: parsed.newPort },
+            quorum,
+          );
+          if (!accepted) {
+            log(`[sentinel] Stimme ${sentinelId} → ${parsed.newHost}:${parsed.newPort} (noch kein Quorum)`);
+            return;
+          }
+          log(`[sentinel] Quorum ${accepted.votes}/${config.sentinels.length}: Master → ${accepted.host}:${accepted.port}`);
+          onSwitch({ host: accepted.host, port: accepted.port });
         });
-        // subscribe löst erst beim Unsubscribe/Close. Wir warten, bis geschlossen.
         await new Promise<void>((resolve) => {
           const timer = setInterval(() => { if (closed) { clearInterval(timer); resolve(); } }, 500);
         });
       } catch (error) {
-        warn(`[sentinel] Abo auf ${endpoint.host}:${endpoint.port} verloren:`, error instanceof Error ? error.message : error);
+        warn(`[sentinel] Abo auf ${sentinelId} verloren:`, error instanceof Error ? error.message : error);
         await new Promise((r) => setTimeout(r, 2000));
       } finally {
-        try { await current?.quit?.(); } catch { try { current?.disconnect?.(); } catch { /* ignore */ } }
-        current = null;
+        const client = clients[index];
+        clients[index] = null;
+        try { await client?.quit?.(); } catch { try { client?.disconnect?.(); } catch { /* ignore */ } }
       }
     }
   };
-  void loop();
+
+  for (let i = 0; i < config.sentinels.length; i += 1) void watchOne(i);
   return {
     async close() {
       closed = true;
-      try { await current?.quit?.(); } catch { try { current?.disconnect?.(); } catch { /* ignore */ } }
+      await Promise.all(clients.map(async (client) => {
+        try { await client?.quit?.(); } catch { try { client?.disconnect?.(); } catch { /* ignore */ } }
+      }));
     },
   };
 }
