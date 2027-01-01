@@ -365,7 +365,7 @@ pull_caddy_image "$SFU_IP"
 pull_caddy_image "$MEDIA_IP"
 
 # --- 6. Übrige Rollen ---------------------------------------------------------
-step "6/9 sfu-1 (+master-player), media-1, edge-1 einrichten"
+step "6/9 sfu-1 (+master-player), media-1, edge-1 einrichten (parallel)"
 RSYNC_E="ssh -i $SSH_KEY -o StrictHostKeyChecking=accept-new"
 rsync_repo() {
   # ACHTUNG `--delete`: was hier NICHT ausgeschlossen ist und auf dem Knoten
@@ -411,63 +411,44 @@ sync_env() {
   ssh_host "$1" 'cd /opt/audiomonastry && grep -vE "^(STUDIO_ACCESS_TOKEN|SCRAPE_TOKEN)=" .env > .env.tmp && cat /tmp/.token-override >> .env.tmp && mv .env.tmp .env && rm -f /tmp/.token-override'
 }
 
-echo "  sfu-1 (Mediasoup) …"
-# F10: jeder Rollen-Deploy nennt das Compose-Projekt EXPLIZIT
-# (COMPOSE_PROJECT_NAME) - sonst haengt der Projektname am Verzeichnisnamen und
-# ein Knoten mit anderem Pfad bekaeme ein zweites Projekt mit eigenen Volumes.
-# Ein Bestands-Knoten wird vorher migriert (scripts/hetzner/migrate-project-name.sh).
-rsync_repo "$SFU_IP"; sync_env "$SFU_IP"
-# INFRA-HETZNER-024: der Sync schliesst 'Caddyfile' aus - auf einem frisch
-# aufgebauten Knoten liegt dort also NICHTS. Die rollenrichtige Variante kommt
-# aus dem Repo, BEVOR Compose caddy startet (sonst Docker-Verzeichnis + toter
-# Caddy). sfu-1 terminiert TLS per DNS-01 -> Caddyfile.sfu.
-ensure_caddyfile "$SFU_IP" scripts/hetzner/Caddyfile.sfu \
-  || echo "  ⚠ Caddyfile auf sfu-1 nicht sichergestellt - Caddy startet dort nicht (siehe oben)."
-# INFRA-HETZNER-027 (1): der fruehere `rsync_repo "$AI_IP"; sync_env "$AI_IP"`
-# ist entfernt - die Rolle ai existiert im 4-Rollen-Layout (v2) nicht, $AI_IP
-# war leer und rsync scheiterte mit 'Could not resolve hostname :' (2x
-# Log-Rauschen pro Start).
-# Die RTC-Werte (ENABLE_SFU/SFU_ANNOUNCED_IP) setzt Schritt 7 ueber wire-rtc.sh -
-# hier startet nur der Basis-Stack. Das fruehre `grep -q SFU_ANNOUNCED_IP .env ||
-# echo ...` liess eine vorhandene LEERE Zeile stehen; genau daran war die
-# IP-Ankuendigung im Betrieb leer (F6).
-ssh_host "$SFU_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml up -d caddy audiomonastry"
+# Parallel setup function for each node
+setup_sfu() {
+  echo "  sfu-1 (Mediasoup) …"
+  rsync_repo "$SFU_IP"; sync_env "$SFU_IP"
+  ensure_caddyfile "$SFU_IP" scripts/hetzner/Caddyfile.sfu \
+    || echo "  ⚠ Caddyfile auf sfu-1 nicht sichergestellt - Caddy startet dort nicht (siehe oben)."
+  ssh_host "$SFU_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.sfu.yml up -d caddy audiomonastry"
+}
 
-echo "  media-1 (R2-Sync-Worker + Audio-Streaming-Cache, lokale NVMe) …"
-rsync_repo "$MEDIA_IP"; sync_env "$MEDIA_IP"
-# INFRA-HETZNER-024: auch media-1 startet `caddy` - ohne Caddyfile bleibt der
-# Container auf "Created". media-1 hat kein Origin-Zertifikat, also die
-# Repo-Variante (ACME/HTTP).
-ensure_caddyfile "$MEDIA_IP" Caddyfile \
-  || echo "  ⚠ Caddyfile auf media-1 nicht sichergestellt - Caddy startet dort nicht (siehe oben)."
-# audiomonastry.de zeigt auf app-1: media-1 bekaeme dafuer nie ein Zertifikat und fragte endlos nach
-# (alle 10 min, gemessen 2026-12-27). Hier also nur HTTP auf Port 80.
-ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && sed -i -E '/^(DOMAIN|WWW_DOMAIN)=/d' .env && echo DOMAIN=:80 >> .env"
-ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml up -d caddy audiomonastry"
-# PERF-P1-005: das ZWEITE Image (audiomonastry-master-player:hetzner) wird
-# NIRGENDS transferiert - es hat einen eigenen Compose-Service mit eigenem
-# Build-Kontext (`build: ./services/master-player`, Dockerfile + requirements.lock,
-# beide nicht vom rsync ausgeschlossen). Gebaut wird es jeweils auf dem Knoten:
-#   * app-1: der Remote-Build-Weg von deploy.sh faehrt `docker compose up -d --build`
-#     OHNE Service-Liste - damit baut Compose ALLE Dienste des Default-Profils mit
-#     `build:` in einem Aufruf (`docker compose config --services` = audiomonastry,
-#     caddy, master-player; nur caddy hat kein `build:`). Das zweite Image ist also
-#     erfasst, es braucht keinen eigenen Deploy-Schritt. (Der Transferweg laedt es
-#     stattdessen und startet `audiomonastry master-player` mit --no-build.)
-#   * media-1: traegt den R2-Sync-Worker + den Audio-Streaming-Cache auf lokaler
-#     NVMe. Kein Master-Image mehr: in v2 gibt es keine eigene master-Rolle, der
-#     master-player laeuft auf sfu-1 mit (AI_MODE=off).
+setup_media() {
+  echo "  media-1 (R2-Sync-Worker + Audio-Streaming-Cache, lokale NVMe) …"
+  rsync_repo "$MEDIA_IP"; sync_env "$MEDIA_IP"
+  ensure_caddyfile "$MEDIA_IP" Caddyfile \
+    || echo "  ⚠ Caddyfile auf media-1 nicht sichergestellt - Caddy startet dort nicht (siehe oben)."
+  ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && sed -i -E '/^(DOMAIN|WWW_DOMAIN)=/d' .env && echo DOMAIN=:80 >> .env"
+  ssh_host "$MEDIA_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml up -d caddy audiomonastry"
+}
 
-echo "  edge-1 (Monitoring: Prometheus/Grafana/Alertmanager – NUR der Stack) …"
-rsync_repo "$EDGE_IP"; sync_env "$EDGE_IP"
-# INFRA-HETZNER-006: explizite Service-Liste (siehe MONITORING_SERVICES oben).
-ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.monitoring.yml up -d $MONITORING_SERVICES"
-# Und die Basis-Dienste stoppen, die ein ALTES edge-Snapshot beim Boot per
-# `restart: unless-stopped` wieder hochzieht (caddy/audiomonastry/master-player):
-# ohne diesen Schritt waere die Limit-Rechnung nur auf frisch provisionierten
-# Knoten wahr. `stop` ist idempotent, laesst die Container liegen und ist ohne
-# vorhandene Container ein No-Op (Exit 0).
-ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.monitoring.yml stop caddy audiomonastry master-player >/dev/null 2>&1 || true"
+setup_edge() {
+  echo "  edge-1 (Monitoring: Prometheus/Grafana/Alertmanager – NUR der Stack) …"
+  rsync_repo "$EDGE_IP"; sync_env "$EDGE_IP"
+  ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.monitoring.yml up -d $MONITORING_SERVICES"
+  ssh_host "$EDGE_IP" "cd /opt/audiomonastry && COMPOSE_PROJECT_NAME=$FLEET_COMPOSE_PROJECT docker compose -f docker-compose.hetzner.yml -f docker-compose.monitoring.yml stop caddy audiomonastry master-player >/dev/null 2>&1 || true"
+}
+
+# Start all three setups in parallel
+echo "  Starte paralleles Setup: sfu-1, media-1, edge-1 …"
+setup_sfu &
+PID_SFU=$!
+setup_media &
+PID_MEDIA=$!
+setup_edge &
+PID_EDGE=$!
+
+# Wait for all to complete
+wait $PID_SFU && echo "  ✓ sfu-1 Setup abgeschlossen" || echo "  ⚠ sfu-1 Setup fehlgeschlagen"
+wait $PID_MEDIA && echo "  ✓ media-1 Setup abgeschlossen" || echo "  ⚠ media-1 Setup fehlgeschlagen"
+wait $PID_EDGE && echo "  ✓ edge-1 Setup abgeschlossen" || echo "  ⚠ edge-1 Setup fehlgeschlagen"
 
 
 # --- 7. RTC-Verdrahtung: SFU-Rolle + TURN (F6) --------------------------------

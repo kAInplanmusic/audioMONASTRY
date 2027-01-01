@@ -546,15 +546,20 @@ function cleanVoiceText(raw: unknown, max = 500): string {
  * sanft bereinigen, Token-Budget ableiten. `/api/voice/song` und
  * `/api/song/generate` nutzen denselben Aufbau (gleiches Feld-Set, gleiches
  * Schema) - er liegt deshalb genau einmal hier.
+ * 
+ * yue2-3b erlaubt bis 180s (Manifest maxSemanticTokens), MusicGen small 30s.
+ * Die Obergrenze wird modellabhängig gesetzt (Default: 30s fuer MusicGen).
  */
 function buildMusicGenRequest(data: {
   prompt?: string;
   durationSeconds?: number;
   style?: string;
   bpm?: number;
-}) {
+}, model?: string) {
   const clean = cleanVoiceText(data.prompt);
-  const duration = Math.max(1, Math.min(30, Number(data.durationSeconds) || 8));
+  // yue2-3b: 180s (3min), MusicGen: 30s, Default: 30s
+  const maxDuration = model === 'yue2-3b' ? 180 : 30;
+  const duration = Math.max(1, Math.min(maxDuration, Number(data.durationSeconds) || 8));
   const maxTokens = Math.max(64, Math.round(duration * 50 / 8));
   // Prompt für MusicGen: Stil/BPM sauber anhängen (kein Freitext-Injection-Risiko).
   const styleClean = String(data.style ?? '').replace(/[^\p{L}\p{N}\s\-]/gu, '').trim().slice(0, 80);
@@ -687,9 +692,6 @@ export function registerVoiceRoutes(app: Express): void {
       return res.status(400).json({ error: parsedSong.error.issues[0]?.message ?? 'invalid payload' });
     }
     const { prompt, model, durationSeconds, style, bpm } = parsedSong.data;
-    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
-    const { clean, duration, inputs } = songRequest;
-    if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
     // DA-2026-10-17-013: Override gilt (Allowlist); fremdes Modell -> Runtime-Weg.
     // Zuerst pruefen: ungueltiges Modell = 400, nicht 503.
     const modelChoice = resolveVoiceRuntimeModel('song', model);
@@ -699,6 +701,9 @@ export function registerVoiceRoutes(app: Express): void {
       return res.status(503).json({ error: 'song: keine Voice-Runtime konfiguriert', hint: NO_RUNTIME_HINT });
     }
     const runtimeModel = modelChoice.model;
+    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm }, runtimeModel);
+    const { clean, duration, inputs } = songRequest;
+    if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
     const allowRole = !modelChoice.override || modelChoice.model === roleTaskModel('song');
     try {
       const runtimeBuf = await voiceTaskBuffer(
@@ -787,7 +792,13 @@ export function registerVoiceRoutes(app: Express): void {
       return res.status(400).json({ error: parsedSongGen.error.issues[0]?.message ?? 'invalid payload' });
     }
     const { prompt, model, durationSeconds, style, bpm } = parsedSongGen.data;
-    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm });
+    // DA-2026-10-17-013: Der Client-Override wird benutzt. ACE-Step/DiffRhythm
+    // sind Wrapper mit festem Modell - wer ein Modell vorgibt, laeuft deshalb
+    // direkt ueber Rolle/Runtime, statt still ein anderes Modell zu bekommen.
+    const modelChoice = resolveVoiceRuntimeModel('song', model);
+    if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
+    const runtimeModel = modelChoice.model;
+    const songRequest = buildMusicGenRequest({ prompt, durationSeconds, style, bpm }, runtimeModel);
     const { clean, duration, styleClean, bpmClean, inputs } = songRequest;
     if (!clean) return res.status(400).json({ error: 'prompt fehlt' });
 
@@ -796,8 +807,6 @@ export function registerVoiceRoutes(app: Express): void {
     // DA-2026-10-17-013: Der Client-Override wird benutzt. ACE-Step/DiffRhythm
     // sind Wrapper mit festem Modell - wer ein Modell vorgibt, laeuft deshalb
     // direkt ueber Rolle/Runtime, statt still ein anderes Modell zu bekommen.
-    const modelChoice = resolveVoiceRuntimeModel('song', model);
-    if (!modelChoice) return res.status(400).json({ error: 'Modell nicht erlaubt', code: 'MODEL_NOT_ALLOWED' });
     const preferRuntime = modelChoice.override || (envTrim('AI_FLEET_MODE') === 'pods' && modelChoice.model === 'yue2-3b');
     let lastError = '';
     const signal = clientAbortSignal(res);

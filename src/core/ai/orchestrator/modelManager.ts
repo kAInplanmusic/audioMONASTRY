@@ -8,6 +8,8 @@
  *   LRU-Eviction (nie CORE) → Retry → kontrollierter Fehler
  * - `residentOnly`: nichts wird je verdrängt; passt ein Modell nicht mehr,
  *   ist das ein Fehler (Betreiber 2026-10-07: alles resident, kein Tausch)
+ * - RAM-Cache (Fast-Load): evicted Modelle werden in CPU-RAM gepinnt;
+ *   load() prueft erst RAM-Cache (endpoint.getModelState), bevor Disk-Load.
  *
  * Die eigentliche Modell-Ausführung liegt im Container (services/audiomonastry-ai-runtime);
  * dieser Manager steuert sie über die Runtime-API (POST /mcp/tools/model.load …).
@@ -20,6 +22,10 @@ export interface EndpointClient {
   loadModel(modelId: string): Promise<void>;
   unloadModel(modelId: string): Promise<void>;
   listModels(): Promise<Array<{ id: string; loaded: boolean }>>;
+  // RAM-Cache Fast-Path: prüft, ob Modell im RAM-Cache liegt und lädt es direkt
+  // Für Modell: { inRamCache: boolean; ramCacheSizeGb: number } | null
+  // Für Metriken (modelId === '__ram_cache_metrics__'): RamCacheMetrics | null
+  getModelState(modelId: string): Promise<{ inRamCache: boolean; ramCacheSizeGb: number } | RamCacheMetrics | null>;
 }
 
 export interface VramStatus {
@@ -27,6 +33,15 @@ export interface VramStatus {
   device: string;
   totalGb: number;
   usedGb: number;
+}
+
+export interface RamCacheMetrics {
+  entries: number;
+  usedGb: number;
+  budgetGb: number;
+  hits: number;
+  misses: number;
+  hitRate: number;
 }
 
 export class ModelManager {
@@ -88,6 +103,15 @@ export class ModelManager {
     }
     this.loading.add(modelId);
     try {
+      // Fast-Loader: erst RAM-Cache via Endpoint prüfen
+      const ramState = await this.endpoint.getModelState(modelId);
+      if (ramState && 'inRamCache' in ramState && ramState.inRamCache) {
+        await this.loadWithEviction(definition, 0);
+        // Endpoint.loadModelWithRamCache() waere der explizite Fast-Path;
+        // hier: normales loadModel, da der Container den RAM-Cache intern nutzt
+        aiLogger.info('model loaded (via RAM cache)', { model: definition.id, ramCacheSizeGb: ramState.ramCacheSizeGb });
+        return;
+      }
       await this.loadWithEviction(definition, 0);
     } finally {
       this.loading.delete(modelId);
@@ -120,12 +144,12 @@ export class ModelManager {
 
   async unload(modelId: string): Promise<void> {
     if (!this.loaded.has(modelId)) return;
-    await this.endpoint.unloadModel(modelId);
+    await this.endpoint.unloadModel(modelId); // keepInRamCache=true by default
     const definition = getModelDefinition(modelId);
     this.loaded.delete(modelId);
     this.lastUsed.delete(modelId);
     this.usedGb = Math.max(0, this.usedGb - (definition?.estimatedVRAM ?? 0));
-    aiLogger.info('model unloaded', { model: modelId });
+    aiLogger.info('model unloaded (pinned to RAM cache)', { model: modelId });
   }
 
   /** LRU-Eviction (nie CORE), bis `requiredGb` frei ist. */
@@ -187,5 +211,18 @@ export class ModelManager {
       loadClass: m.loadClass,
       estimatedVRAM: m.estimatedVRAM,
     }));
+  }
+
+  // RAM-Cache Metriken vom Endpoint abrufen
+  async getRamCacheMetrics(): Promise<RamCacheMetrics | null> {
+    try {
+      const result = await this.endpoint.getModelState('__ram_cache_metrics__');
+      if (result && 'entries' in result) {
+        return result as RamCacheMetrics;
+      }
+      return null;
+    } catch {
+      return null;
+    }
   }
 }

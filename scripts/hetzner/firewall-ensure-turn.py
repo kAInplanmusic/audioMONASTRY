@@ -49,6 +49,9 @@ DEFAULT_ROLE = "sfu"
 TURN_RULES = (
     {"direction": "in", "protocol": "udp", "port": "3478", "source_ips": ["0.0.0.0/0", "::/0"]},
     {"direction": "in", "protocol": "tcp", "port": "3478", "source_ips": ["0.0.0.0/0", "::/0"]},
+    # TURNS (TLS) - Port 5349 (Standard) und 443 (Alternative)
+    {"direction": "in", "protocol": "tcp", "port": "5349", "source_ips": ["0.0.0.0/0", "::/0"]},
+    {"direction": "in", "protocol": "tcp", "port": "443", "source_ips": ["0.0.0.0/0", "::/0"]},
     {"direction": "in", "protocol": "udp", "port": "49152-49201", "source_ips": ["0.0.0.0/0", "::/0"]},
     {"direction": "in", "protocol": "tcp", "port": "49152-49201", "source_ips": ["0.0.0.0/0", "::/0"]},
 )

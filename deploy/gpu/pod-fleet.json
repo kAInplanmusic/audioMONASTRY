@@ -946,6 +946,9 @@
       "concurrency": 1,
       "role": "studio",
       "aiRole": "studio",
+      "preload": false,
+      "loadClass": "ON_DEMAND",
+      "exclusiveGroup": "studio-vram-window",
       "models": [
         "sonicmaster",
         "bs-roformer-sw-6stem",
@@ -1077,6 +1080,7 @@
     "minCudaVersion": "12.8",
     "minRamPerGpu": 32,
     "minVcpuCountPerGpu": 4,
+    "minCpuGhz": 4.0,
     "image": "ghcr.io/kainplanmusic/audiomonastry-ai-runtime-vast@sha256:3d468cf8f3aace20b1844cc05d5e2201af231c5113eee49ec7f0dd411f6d6c5e",
     "gpuImageEnv": {
       "NVIDIA RTX PRO 4500 Blackwell": "VAST_VIS_BLACKWELL_IMAGE",

@@ -21,6 +21,14 @@
 #
 # Umgebungsvariablen:
 #   SFU_HOST          sfu.audiomonastry.de  (A-Record auf sfu-1, Hetzner DNS)
+#
+# Cert-Renewal Hook fuer TURNS (coturn):
+#   Caddy speichert Zertifikate unter /data/caddy/certificates/...; coturn
+#   muss neu gestartet werden, wenn sich das Zertifikat aendert.
+#   Option 1 (einfach): Cronjob auf dem Host, der ./scripts/hetzner/cert-renewal-hook.sh
+#   alle 12h ausfuehrt (prueft mtime der .crt/.key und restartet coturn).
+#   Option 2 (Caddy-Admin-API): Caddy mit `events` Modul und Webhook auf
+#   localhost, der `docker compose ... restart coturn` triggert.
 # =============================================================================
 
 {

@@ -248,6 +248,9 @@ function noopEndpointClient(): EndpointClient {
     async listModels(): Promise<Array<{ id: string; loaded: boolean }>> {
       return listModels().map((m) => ({ id: m.id, loaded: false }));
     },
+    async getModelState(): Promise<null> {
+      return null;
+    },
   };
 }
 

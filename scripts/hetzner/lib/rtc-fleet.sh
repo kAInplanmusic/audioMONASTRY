@@ -128,6 +128,10 @@ rtc_env_get() {
 # Platzhalter ersetzen, Container-Besonderheiten ergaenzen, Rechte 0640.
 # `mode=container` entfernt zusaetzlich `no-loopback-peers` (in coturn >= 4.6 kein
 # Konfigurationsschluessel mehr -> nur Warnung) und setzt ein pidfile in /tmp.
+# TLS: Wenn TURN_TLS_CERT und TURN_TLS_KEY in der Umgebung gesetzt sind und die
+# Dateien existieren, werden die Pfade in die Konfiguration eingetragen.
+# Caddy legt Zertifikate unter /data/caddy/certificates/... ab; wir erwarten
+# sie ueber den Mount ./certs:/certs:ro im Container unter /certs/...
 rtc_render_turn_conf() {
   local template="$1" out="$2" secret="$3" relay_ip="$4" realm="$5" mode="${6:-container}"
   [[ -f "$template" ]] || { echo "rtc_render_turn_conf: Vorlage fehlt: $template" >&2; return 2; }
@@ -143,6 +147,19 @@ rtc_render_turn_conf() {
     -e "s|^relay-ip=.*|relay-ip=${relay_ip}|"
     -e "s|^realm=.*|realm=${realm}|"
   )
+  # TLS-Zertifikat/Key: aus der Umgebung (Caddy ACME Pfade unter /certs/...)
+  local tls_cert="${TURN_TLS_CERT:-}" tls_key="${TURN_TLS_KEY:-}"
+  if [[ -n "$tls_cert" && -n "$tls_key" && -f "$tls_cert" && -f "$tls_key" ]]; then
+    # Im Container sind die Zertifikate unter /certs/... gemountet
+    local container_cert="/certs${tls_cert#/certs}"
+    local container_key="/certs${tls_key#/certs}"
+    sed_args+=(-e "s|^cert=.*|cert=${container_cert}|")
+    sed_args+=(-e "s|^pkey=.*|pkey=${container_key}|")
+  else
+    # Ohne Zertifikat: Platzhalter entfernen/leeren, damit coturn keine Warnungen loggt
+    sed_args+=(-e "s|^cert=.*|# cert=|")
+    sed_args+=(-e "s|^pkey=.*|# pkey=|")
+  fi
   if [[ "$mode" == "container" ]]; then
     # Live-Befund 2026-09-20: `--log-file=stdout` auf der Kommandozeile gewinnt
     # NICHT gegen den Wert aus der Konfigurationsdatei. Ohne diese Zeile schreibt
@@ -188,9 +205,18 @@ rtc_render_turn_conf() {
 }
 
 # TURN-URLs einer Rolle: UDP + TCP auf demselben Port (Client probiert beide).
+# Wenn TLS-Zertifikate vorhanden sind (TURN_TLS_CERT/TURN_TLS_KEY in der Env),
+# werden ZUSAETZLICH turns:-URLs (Port 5349 und 443) generiert.
 rtc_turn_urls() {
   local ip="$1" port="${2:-$RTC_TURN_PORT}"
-  printf 'turn:%s:%s?transport=udp,turn:%s:%s?transport=tcp' "$ip" "$port" "$ip" "$port"
+  local urls="turn:$ip:$port?transport=udp,turn:$ip:$port?transport=tcp"
+  # TURNS (TLS) - optional, nur wenn Zertifikat+Key gesetzt
+  local tls_cert="${TURN_TLS_CERT:-}"
+  local tls_key="${TURN_TLS_KEY:-}"
+  if [[ -n "$tls_cert" && -n "$tls_key" && -f "$tls_cert" && -f "$tls_key" ]]; then
+    urls="$urls,turns:$ip:5349?transport=tcp,turns:$ip:443?transport=tcp"
+  fi
+  printf '%s' "$urls"
 }
 
 # Signalisierungs-URL der SFU. Default ist die IP ueber HTTP - das ist fuer

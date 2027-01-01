@@ -182,8 +182,16 @@ class ModelManager:
         self._loader = None  # Callable(model_id, definition) -> instance
         # Exklusive VRAM-Gruppen: group -> aktuell residentes Modell.
         # Modelle derselben Gruppe teilen sich dasselbe VRAM-Fenster und
-        # verdrängen einander beim Laden (Instanz 5: FLUX.1-dev ⇄ Qwen-Image).
+        # verdraengen einander beim Laden (Instanz 5: FLUX.1-dev ⇄ Qwen-Image).
         self._exclusive_active: Dict[str, str] = {}
+        # RAM-Cache: modell-IDs -> (state_dict_bytes, timestamp) fuer Fast-Load.
+        # Evicted Modelle werden hier gepinnt (CPU RAM), nicht komplett entladen.
+        self._ram_cache: Dict[str, bytes] = {}
+        self._ram_cache_order: List[str] = []  # LRU: ältester zuerst
+        self._ram_cache_budget_gb = float(os.environ.get("AI_RAM_CACHE_BUDGET_GB", "8.0"))
+        self._ram_cache_used_gb = 0.0
+        self._ram_cache_hits = 0
+        self._ram_cache_misses = 0
 
     # ------------------------------------------------------------------ Config
     def configure(self, manifest: Dict[str, Any]) -> None:
@@ -269,6 +277,26 @@ class ModelManager:
                 return
             if model_id in self._loading:
                 raise ModelUnavailableError(f"model already loading: {model_id}")
+
+            # Fast-Loader: erst RAM-Cache pruefen, bevor vom Disk geladen wird
+            ram_instance = self._load_from_ram_cache(model_id)
+            if ram_instance is not None:
+                # Aus RAM-Cache geladen -> direkt in VRAM verschieben
+                self._loading.add(model_id)
+                try:
+                    self._load_locked(definition, attempt=0)
+                    self._instances[definition.id] = ram_instance
+                    self._loaded[definition.id] = time.time()
+                    self._errors.pop(definition.id, None)
+                    return
+                except Exception:
+                    if model_id in self._loaded:
+                        self._used_vram_gb = max(0.0, self._used_vram_gb - definition.estimatedVRAM)
+                    self._loaded.pop(model_id, None)
+                    self._instances.pop(model_id, None)
+                    raise
+                finally:
+                    self._loading.discard(model_id)
 
             self._loading.add(model_id)
             try:
@@ -357,14 +385,29 @@ class ModelManager:
         return evicted
 
     # ------------------------------------------------------------------ Unload
-    def unload(self, model_id: str) -> None:
+    def unload(self, model_id: str, keep_in_ram_cache: bool = True) -> None:
         with self._lock:
             if model_id not in self._loaded:
                 return
             definition = self._models.get(model_id)
-            self._used_vram_gb = max(0.0, self._used_vram_gb - (definition.estimatedVRAM if definition else 0.0))
+            vram_freed = definition.estimatedVRAM if definition else 0.0
+            self._used_vram_gb = max(0.0, self._used_vram_gb - vram_freed)
             del self._loaded[model_id]
-            self._instances.pop(model_id, None)
+            instance = self._instances.pop(model_id, None)
+
+            # RAM-Cache: state_dict in CPU-RAM pinnen statt komplett zu verwerfen
+            if keep_in_ram_cache and instance is not None and _HAS_TORCH and torch is not None:
+                try:
+                    import io
+                    buffer = io.BytesIO()
+                    torch.save(instance.state_dict(), buffer)
+                    state_bytes = buffer.getvalue()
+                    size_gb = len(state_bytes) / 1024**3
+                    self._pin_to_ram_cache(model_id, state_bytes, size_gb)
+                except Exception:
+                    # RAM-Cache-Fehler darf den Unload nicht brechen
+                    pass
+
             if (
                 os.environ.get("AI_CUDA_EMPTY_CACHE_ON_UNLOAD", "0") == "1"
                 and _HAS_TORCH
@@ -374,6 +417,55 @@ class ModelManager:
                 # Optional: CUDA-Cache bewusst NICHT im Standard-Unload leeren,
                 # weil empty_cache() Latenzspitzen verursachen kann (Echtzeit).
                 torch.cuda.empty_cache()
+
+    def _pin_to_ram_cache(self, model_id: str, state_bytes: bytes, size_gb: float) -> None:
+        """Pinnt ein Modell in den RAM-Cache (LRU mit Budget)."""
+        # Wenn schon im Cache: Position aktualisieren
+        if model_id in self._ram_cache:
+            self._ram_cache_order.remove(model_id)
+            self._ram_cache_used_gb -= len(self._ram_cache[model_id]) / 1024**3
+
+        # LRU-Eviction bis Budget passt
+        while self._ram_cache_used_gb + size_gb > self._ram_cache_budget_gb and self._ram_cache_order:
+            oldest = self._ram_cache_order.pop(0)
+            self._ram_cache_used_gb -= len(self._ram_cache.pop(oldest, b"")) / 1024**3
+
+        self._ram_cache[model_id] = state_bytes
+        self._ram_cache_order.append(model_id)
+        self._ram_cache_used_gb += size_gb
+
+    def _load_from_ram_cache(self, model_id: str):
+        """Lädt ein Modell aus dem RAM-Cache (Fast-Path). Returns instance or None."""
+        if model_id not in self._ram_cache:
+            self._ram_cache_misses += 1
+            return None
+        if not _HAS_TORCH or torch is None:
+            self._ram_cache_misses += 1
+            return None
+
+        definition = self._models.get(model_id)
+        if not definition:
+            self._ram_cache_misses += 1
+            return None
+
+        try:
+            import io
+            buffer = io.BytesIO(self._ram_cache[model_id])
+            # LRU aktualisieren
+            self._ram_cache_order.remove(model_id)
+            self._ram_cache_order.append(model_id)
+            self._ram_cache_hits += 1
+
+            # Instanz erstellen und state_dict laden
+            if self._loader is None:
+                return None
+            instance = self._loader(definition.id, definition)
+            if instance is not None:
+                instance.load_state_dict(torch.load(buffer, map_location="cpu"))
+                return instance
+        except Exception:
+            self._ram_cache_misses += 1
+        return None
 
     # ------------------------------------------------------------------ Query
     def is_loaded(self, model_id: str) -> bool:
@@ -427,6 +519,16 @@ class ModelManager:
                 "models_total": len(self._models),
                 "vram_used_gb": gpu.get("usedGb", 0.0),
                 "inference_count": self._inference_count,
+                # RAM-Cache Metriken
+                "ram_cache_entries": len(self._ram_cache),
+                "ram_cache_used_gb": round(self._ram_cache_used_gb, 2),
+                "ram_cache_budget_gb": self._ram_cache_budget_gb,
+                "ram_cache_hits": self._ram_cache_hits,
+                "ram_cache_misses": self._ram_cache_misses,
+                "ram_cache_hit_rate": (
+                    round(self._ram_cache_hits / (self._ram_cache_hits + self._ram_cache_misses), 3)
+                    if (self._ram_cache_hits + self._ram_cache_misses) > 0 else 0.0
+                ),
             }
 
     # ------------------------------------------------------------------ Warmup

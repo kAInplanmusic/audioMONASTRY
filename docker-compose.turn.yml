@@ -42,12 +42,18 @@ services:
     #   * `--log-file=stdout` steht bewusst auf der Kommandozeile: nur dort
     #     versteht coturn "stdout", in der Konfigurationsdatei waere es ein
     #     Dateiname (Live-Befund 2026-09-20: Log landete in /var/tmp).
-    #   * `--no-tls`: TURNS/5349 ist dokumentiert, aber nicht umgesetzt (kein
-    #     Zertifikat im Repo); ohne das Flag loggt coturn Warnungen ueber
-    #     fehlende Zertifikate und startet den Listener nicht.
-    command: ["--log-file=stdout", "--no-tls", "-c", "/etc/coturn/turnserver.conf"]
+    #   * TLS: `--no-tls` ist ENTFERNT. TURNS/5349 ist jetzt konfigurierbar ueber
+    #     Zertifikat+Key in der turnserver.conf (Caddy ACME). Ohne Zertifikat
+    #     laeuft coturn nur auf plain 3478 (UDP+TCP); mit Zertifikat ZUSAETZLICH
+    #     TURNS auf 5349/443. Das Flag `--no-tls` wurde entfernt, damit coturn
+    #     den TLS-Listener startet, sobald cert/pkey in der Konfiguration stehen.
+    command: ["--log-file=stdout", "-c", "/etc/coturn/turnserver.conf"]
     volumes:
       - ./runtime/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+      # TLS-Zertifikate von Caddy (ACME) fuer TURNS (Port 5349/443).
+      # Caddy schreibt nach /data/caddy/certificates/...; wir mounten das
+      # Verzeichnis read-only und wire-rtc.sh setzt die Pfade in der Config.
+      - ./certs:/certs:ro
     # Kein Schreibzugriff auf das Root-Dateisystem: coturn schreibt nur in
     # /tmp (pidfile) und legt seine Benutzer-Datenbank in /var/lib/coturn an
     # (bei `use-auth-secret` nur Lesepfad - der tmpfs haelt den Start robust).

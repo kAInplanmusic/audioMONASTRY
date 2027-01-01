@@ -59,6 +59,9 @@ function fakeEndpoint(): EndpointClient & { calls: string[] } {
     async listModels(): Promise<Array<{ id: string; loaded: boolean }>> {
       return listModels().map((m) => ({ id: m.id, loaded: calls.includes(`load:${m.id}`) && !calls.includes(`unload:${m.id}`) }));
     },
+    async getModelState(): Promise<null> {
+      return null;
+    },
   };
 }
 

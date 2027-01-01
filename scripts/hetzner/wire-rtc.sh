@@ -70,6 +70,26 @@ TURN_REALM="${TURN_REALM:-audiomonastry.de}"
 TURN_TTL_SECONDS="${TURN_TTL_SECONDS:-3600}"
 TURN_CONF_OUT="${TURN_CONF_OUT:-$REPO_ROOT/runtime/coturn/turnserver.conf}"
 
+# TLS-Zertifikate von Caddy (ACME) fuer TURNS (Port 5349/443).
+# Caddy schreibt nach /data/caddy/certificates/...; auf dem Host liegt das
+# Verzeichnis unter ./certs (gemountet in docker-compose.turn.yml).
+# wire-rtc.sh sucht das Zertifikat fuer die SFU-Domain (aus SFU_PUBLIC_URL).
+# Wenn gefunden, werden TURN_TLS_CERT/TURN_TLS_KEY in die Umgebung exportiert
+# und rtc_render_turn_conf traegt die Pfade in die coturn-Konfiguration ein.
+TURN_TLS_CERT=""
+TURN_TLS_KEY=""
+if [[ -n "${SFU_PUBLIC_URL:-}" && "${SFU_PUBLIC_URL}" == https://* ]]; then
+  sfu_domain="${SFU_PUBLIC_URL#https://}"
+  sfu_domain="${sfu_domain%%/*}"
+  # Caddy-Zertifikats-Pfade: ./certs/<domain>/<domain>.crt und .key
+  # (Caddy speichert mit dem Domain-Namen als Verzeichnis)
+  if [[ -f "$REPO_ROOT/certs/$sfu_domain/$sfu_domain.crt" && -f "$REPO_ROOT/certs/$sfu_domain/$sfu_domain.key" ]]; then
+    TURN_TLS_CERT="$REPO_ROOT/certs/$sfu_domain/$sfu_domain.crt"
+    TURN_TLS_KEY="$REPO_ROOT/certs/$sfu_domain/$sfu_domain.key"
+    export TURN_TLS_CERT TURN_TLS_KEY
+  fi
+fi
+
 secret_source="Umgebung (TURN_STATIC_AUTH_SECRET)"
 secret="${TURN_STATIC_AUTH_SECRET:-}"
 if [[ "$SECRET_STDIN" == "1" ]]; then

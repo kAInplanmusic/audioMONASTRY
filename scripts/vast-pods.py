@@ -228,15 +228,22 @@ DENIED_MACHINES = {}      # machineId -> Rolle (None = jede Rolle), geladen aus 
 BAD_HOSTS_TTL_SECONDS = 7 * 24 * 3600
 ASK_UNAVAILABLE_TTL_SECONDS = 30 * 60
 
+# Shared persistence directory (survives edge-1 recreation): $HOME/.audiomonastry/
+SHARED_STATE_DIR = Path(os.environ.get('AUDIO_MONASTRY_SHARED_STATE', os.path.expanduser('~/.audiomonastry')))
 
 def load_bad_hosts(state_dir, now=None, role=None):
     """Noch gueltige gesperrte Maschinen-IDs (Eintraege verfallen nach 7 Tagen: Hosts und Treiber aendern sich).
     Eintrag mit `role` gilt nur fuer diese Rolle (z. B. vis ohne NVENC; alte Eintraege ohne Feld = vis); Eintrag mit
     `role: null` (Host unerreichbar) gilt fuer jede Rolle. Ohne `role`-Argument: alle Eintraege."""
-    path = Path(state_dir) / 'bad-hosts.json'
-    try:
-        rows = json.loads(path.read_text())
-    except (OSError, ValueError):
+    # Try shared location first, fallback to state_dir
+    for base in (SHARED_STATE_DIR, Path(state_dir)):
+        path = base / 'bad-hosts.json'
+        try:
+            rows = json.loads(path.read_text())
+            break
+        except (OSError, ValueError):
+            continue
+    else:
         return set()
     now = time.time() if now is None else now
     return {int(row['machineId']) for row in rows if isinstance(row, dict) and 'machineId' in row
@@ -246,10 +253,14 @@ def load_bad_hosts(state_dir, now=None, role=None):
 
 def denied_scopes(state_dir, now=None):
     """machineId -> Rolle oder None (jede Rolle) fuer `fresh_offer`."""
-    path = Path(state_dir) / 'bad-hosts.json'
-    try:
-        rows = json.loads(path.read_text())
-    except (OSError, ValueError):
+    for base in (SHARED_STATE_DIR, Path(state_dir)):
+        path = base / 'bad-hosts.json'
+        try:
+            rows = json.loads(path.read_text())
+            break
+        except (OSError, ValueError):
+            continue
+    else:
         return {}
     now = time.time() if now is None else now
     return {int(r['machineId']): r.get('role', 'vis') for r in rows if isinstance(r, dict) and 'machineId' in r
@@ -258,7 +269,9 @@ def denied_scopes(state_dir, now=None):
 
 def remember_bad_host(state_dir, machine_id, reason, now=None, role='vis', ttl=None):
     now = time.time() if now is None else now
-    path = Path(state_dir) / 'bad-hosts.json'
+    # Write to shared location (persists across edge-1 recreation)
+    path = SHARED_STATE_DIR / 'bad-hosts.json'
+    SHARED_STATE_DIR.mkdir(parents=True, exist_ok=True)
     try:
         rows = json.loads(path.read_text())
     except (OSError, ValueError):
@@ -267,7 +280,7 @@ def remember_bad_host(state_dir, machine_id, reason, now=None, role='vis', ttl=N
             and now - float(row.get('at', 0)) < float(row.get('ttl', BAD_HOSTS_TTL_SECONDS))]
     row = {'machineId': machine_id, 'reason': str(reason)[:200], 'at': now, 'role': role}
     if ttl is not None:
-        row['ttl'] = ttl                      # kurzlebige Sperre (z. B. Angebot nicht mietbar), sonst 7 Tage
+        row['ttl'] = ttl
     rows.append(row)
     private_write(path, json.dumps(rows))
 
@@ -542,8 +555,12 @@ def resolve_hedge(state, state_path, role, winner):
     print(json.dumps({'hedgeResolved': role, 'winner': winner}), flush=True)
 
 
-def probe_role(item, role, live, token, models, expected_models, grace_until):
-    """Eine Instanz auf Modellinventar und /ready pruefen. True = bereit. Endgueltige Fehler werden als RuntimeError geworfen."""
+def probe_role(item, role, live, token, models, expected_models, grace_until, pod_config=None):
+    """Eine Instanz auf Modellinventar und /ready pruefen. True = bereit. Endgueltige Fehler werden als RuntimeError geworfen.
+
+    Fuer ON_DEMAND-Rollen (loadClass=ON_DEMAND) wird der Modellinventar-Check uebersprungen,
+    da diese Modelle erst bei Bedarf geladen werden. Nur /ready wird geprueft.
+    """
     inst = live.get(str(item['id']), {})
     failure = provider_failure(inst)
     if failure:
@@ -558,16 +575,21 @@ def probe_role(item, role, live, token, models, expected_models, grace_until):
     port = int(ports[0]['HostPort'])
     url = 'https://' + item['host'] + ':' + str(port)
     ctx = ssl.create_default_context(cafile=item['cert'])
+
+    # ON_DEMAND-Rollen: Modellinventar nicht pruefen (Modelle werden on-demand geladen)
+    is_on_demand = pod_config is not None and pod_config.get('loadClass') == 'ON_DEMAND'
+
     try:
-        req = urllib.request.Request(url + '/models', headers={'Authorization': 'Bearer ' + token})
-        with urllib.request.urlopen(req, context=ctx, timeout=15) as response:
-            data = json.load(response)
-        loaded = {m['id']: m for m in data.get('models', []) if m.get('loaded')}
-        expected = expected_models[role]
-        if set(expected) != set(loaded) or any(
-                loaded[mid].get('repository') != models[mid].get('repository') or
-                loaded[mid].get('revision') != models[mid].get('revision') for mid in expected if mid in loaded):
-            ok = False
+        if not is_on_demand:
+            req = urllib.request.Request(url + '/models', headers={'Authorization': 'Bearer ' + token})
+            with urllib.request.urlopen(req, context=ctx, timeout=15) as response:
+                data = json.load(response)
+            loaded = {m['id']: m for m in data.get('models', []) if m.get('loaded')}
+            expected = expected_models[role]
+            if set(expected) != set(loaded) or any(
+                    loaded[mid].get('repository') != models[mid].get('repository') or
+                    loaded[mid].get('revision') != models[mid].get('revision') for mid in expected if mid in loaded):
+                ok = False
         with urllib.request.urlopen(urllib.request.Request(url + '/ready', headers={
             'Authorization': 'Bearer ' + token}), context=ctx, timeout=15) as ready:
             ok = ok and ready.status == 200
@@ -610,17 +632,24 @@ def host_observation_rows(state):
     return rows
 
 
-def write_host_observations(state, state_dir):
-    """Haengt die Beobachtungen dieses Laufs an <state_dir>/host-observations.jsonl an (nur anhaengen, keine Zugangsdaten)."""
+def write_host_observations(state, state_dir, state_path=None):
+    """Haengt die Beobachtungen dieses Laufs an <state_dir>/host-observations.jsonl an (nur anhaengen, keine Zugangsdaten).
+    Schreibt AUCH in $HOME/.audiomonastry/host-observations.jsonl (shared, survives edge-1 recreation)."""
     rows = list(state.get('hostObservations', [])) + host_observation_rows(state)
     if not rows:
         return 0
     stamp = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-    path = Path(state_dir) / 'host-observations.jsonl'
-    with path.open('a', encoding='utf-8') as handle:
-        for row in rows:
-            handle.write(json.dumps({'at': stamp, **row}) + '\n')
-    return len(rows)
+    written = 0
+    for base in (SHARED_STATE_DIR, Path(state_dir)):
+        path = base / 'host-observations.jsonl'
+        try:
+            with path.open('a', encoding='utf-8') as handle:
+                for row in rows:
+                    handle.write(json.dumps({'at': stamp, **row}) + '\n')
+            written += len(rows)
+        except OSError:
+            pass
+    return written
 
 
 def write_cold_start_report(state, state_dir, outcome):
@@ -657,7 +686,7 @@ def write_runtime_env(state, state_dir, token, eur_by_role):
 
 def wait_ready(state, state_dir, state_path, token, models, expected_models, eur_by_role, deadline, grace_until=0.0,
                allow_encoder_fallback=False, soft_deadline=None, late_hedge=None, late_hedge_after=0.0, replace=None, retry=None,
-               role_limit=None):
+               role_limit=None, pods=None):
     """Poll all recorded roles until model identity and /ready pass, then write runtime.env.
 
     Shared by a fresh `up` and a snapshot `resume`. `grace_until` tolerates the
@@ -669,6 +698,7 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
     `role_limit` (Betriebs-Gate, TODO 2.1): eigene Frist je Rolle in Sekunden ab ihrer Miete statt der gemeinsamen. Eine Rolle, die
     endgueltig scheitert, wird allein geloescht und steht danach in `failedRoles` (der Lifecycle-Worker mietet sie nach); der Rest laeuft
     weiter. Nur wenn keine Rolle uebrig bleibt, scheitert der Lauf.
+    `pods` (optional): Pod-Konfigurationen pro Rolle (enthalten loadClass fuer ON_DEMAND-Handling in probe_role).
     """
     import cold_start_report as csr
     since = {}                                              # Rolle -> Beginn der laufenden Frist (Miete bzw. zuletzt bereit)
@@ -713,7 +743,7 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
             hedge = state.get('hedges', {}).get(role)
             primary_error = None
             try:
-                ok = probe_role(item, role, live, token, models, expected_models, grace_until)
+                ok = probe_role(item, role, live, token, models, expected_models, grace_until, pods.get(role) if pods else None)
             except RuntimeError as exc:
                 if hedge is None and (retry is None or replace is None):
                     give_up(role, exc)
@@ -722,7 +752,7 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
             hedge_ok = False
             if hedge is not None:
                 try:
-                    hedge_ok = probe_role(hedge, role, live, token, models, expected_models, grace_until)
+                    hedge_ok = probe_role(hedge, role, live, token, models, expected_models, grace_until, pods.get(role) if pods else None)
                 except RuntimeError:
                     _destroy_quietly(hedge['id'])                    # Zweit-Host endgueltig fehlgeschlagen: verwerfen, Primaerpfad bleibt
                     state['hedges'].pop(role, None)
@@ -772,6 +802,14 @@ def wait_ready(state, state_dir, state_path, token, models, expected_models, eur
                     print(json.dumps({'lateHedgeFailed': role, 'error': type(exc).__name__}), flush=True)
             if ok and role not in ready_at:
                 ready_at[role] = time.time() - state['startedAt']      # erste Bereitschaft; Messwert fuer den Kaltstart-Bericht
+                # Early promotion: in operation gate mode, update runtime.env for ready roles immediately
+                if role_limit is not None:
+                    try:
+                        write_runtime_env(state, state_dir, token, eur_by_role)
+                        private_write(state_path, json.dumps(state))
+                        print(json.dumps({'earlyPromoted': role, 'readyRoles': sorted(ready_at.keys())}), flush=True)
+                    except OSError:
+                        pass
             good = good and ok
         pending = [role for role in state['instances'] if role not in ready_at]
         if role_limit is not None:
@@ -825,8 +863,8 @@ def drop_role(state, state_path, role, reason):
 
 
 def operation_gate():
-    """`VAST_FLEET_GATE`: `test` (Standard; hart, gemeinsame Frist, bricht alles ab) oder `operation` (eigene Frist je Rolle)."""
-    gate = (os.environ.get('VAST_FLEET_GATE') or 'test').strip().lower()
+    """`VAST_FLEET_GATE`: `test` (hart, gemeinsame Frist, bricht alles ab) oder `operation` (eigene Frist je Rolle; DEFAULT)."""
+    gate = (os.environ.get('VAST_FLEET_GATE') or 'operation').strip().lower()
     if gate not in ('test', 'operation'):
         raise RuntimeError('VAST_FLEET_GATE must be test or operation')
     return gate == 'operation'
@@ -1081,7 +1119,8 @@ def snapshot_resume(args, policy, state_dir, state_path):
             {role: pods[role]['models'] for role in recorded}, eur_by_role,
             cold_start_deadlines(state, policy)[1],
             grace_until=state['startedAt'] + SNAPSHOT_STOP_SECONDS, allow_encoder_fallback=True,
-            soft_deadline=cold_start_deadlines(state, policy)[0])
+            soft_deadline=cold_start_deadlines(state, policy)[0],
+            pods=pods)
     except BaseException:
         # Keep the snapshot: stop again instead of deleting the warm disks.
         try:
@@ -1334,6 +1373,7 @@ def sync_roles(state_dir, state_path):
     if pending:
         token = shared.require('AI_POD_TOKEN', 32)
         fleet, models = shared.load_fleet(), shared.load_models()
+        pods = {pod['role']: pod for pod in fleet['pods'] + [fleet['visPod']]}
         expected = {pod['role']: pod['models'] for pod in fleet['pods'] + [fleet['visPod']]}
         live = {str(x['id']): x for x in instances()}
         for role in pending:
@@ -1341,7 +1381,7 @@ def sync_roles(state_dir, state_path):
             try:
                 if str(item['id']) not in live:
                     raise RuntimeError('Instance gone: ' + role)
-                if probe_role(item, role, live, token, models, expected, 0.0) and role == 'vis':
+                if probe_role(item, role, live, token, models, expected, 0.0, pods.get(role)) and role == 'vis':
                     enforce_vis_encoder(state, state_dir)
             except RuntimeError as exc:
                 item.pop('readyAt', None)
@@ -1646,7 +1686,8 @@ def run(args):
             late_hedge_after=late_after,
             replace=lambda role: replace_role(state, state_path, state_dir, role, lambda r: rent_hedges(
                 state, state_path, state_dir, [r], bodies, prepared, models, fleet, plan, images, choice, policy, label_timestamp)),
-            retry=_role_retry(), role_limit=cold_start_deadlines(state, policy)[1] - state['startedAt'] if operation else None)
+            retry=_role_retry(), role_limit=cold_start_deadlines(state, policy)[1] - state['startedAt'] if operation else None,
+            pods={role: prepared[role][0] for role in state['instances']})
     except BaseException as startup_error:
         try:
             if state.get('instances'):

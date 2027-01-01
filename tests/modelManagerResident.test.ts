@@ -14,6 +14,7 @@ function endpoint(log: string[]): EndpointClient {
     loadModel: async (id) => void log.push(`load:${id}`),
     unloadModel: async (id) => void log.push(`unload:${id}`),
     listModels: async () => [],
+    getModelState: async () => null,
   };
 }
 

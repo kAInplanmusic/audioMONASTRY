@@ -46,6 +46,9 @@ function fakeEndpoint(): EndpointClient & { calls: string[] } {
         loaded: calls.lastIndexOf(`load:${m.id}`) > calls.lastIndexOf(`unload:${m.id}`),
       }));
     },
+    async getModelState(): Promise<null> {
+      return null;
+    },
   };
 }
 
