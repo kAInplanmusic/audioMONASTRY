@@ -7,6 +7,7 @@ import {
   resolveRedisUrl,
   quorumOf,
   assertMasterRole,
+  parseSwitchMaster,
 } from '../server/redisSentinel';
 
 describe('redisSentinel', () => {
@@ -32,6 +33,8 @@ describe('redisSentinel', () => {
       masterName: 'audio',
       password: 'secret',
       sentinelPassword: undefined,
+      tls: false,
+      tlsCaFile: undefined,
     });
   });
 
@@ -85,6 +88,13 @@ describe('redisSentinel', () => {
     expect(quorumOf(2)).toBe(2);
     expect(quorumOf(3)).toBe(2);
     expect(quorumOf(5)).toBe(3);
+  });
+
+  it('parst +switch-master', () => {
+    expect(parseSwitchMaster('mymaster 10.0.0.1 6379 10.0.0.2 6379')).toEqual({
+      name: 'mymaster', oldHost: '10.0.0.1', oldPort: 6379, newHost: '10.0.0.2', newPort: 6379,
+    });
+    expect(parseSwitchMaster('zu kurz')).toBeNull();
   });
 
   it('Role-Check akzeptiert nur role:master', async () => {

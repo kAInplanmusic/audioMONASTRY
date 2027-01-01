@@ -14,10 +14,18 @@
  *   REDIS_SENTINEL_HOSTS=host1:26379,host2:26379,host3:26379
  *   REDIS_SENTINEL_MASTER=mymaster          (Default: mymaster)
  *   REDIS_PASSWORD=...                      (optional, für den Master)
+ *   REDIS_SENTINEL_PASSWORD=...             (optional, AUTH gegen Sentinels)
+ *   REDIS_TLS=1                             (rediss:// für Master und Sentinels)
+ *   REDIS_TLS_CA_FILE=...                   (optional, CA für TLS)
  *   REDIS_URL                               (Fallback, wenn kein Sentinel)
+ *
+ * Dauerhaftes Abo: `+switch-master` auf einem Sentinel. Failover wird
+ * erkannt, ohne auf einen Fehler am Master zu warten.
  *
  * Sentinel hat Vorrang vor REDIS_URL, wenn Hosts gesetzt sind.
  */
+import { readFileSync } from 'node:fs';
+
 export interface SentinelEndpoint {
   host: string;
   port: number;
@@ -30,6 +38,10 @@ export interface SentinelConfig {
   password?: string;
   /** Passwort der Sentinels (AUTH vor get-master-addr-by-name). */
   sentinelPassword?: string;
+  /** rediss:// statt redis:// für Master und Sentinels. */
+  tls?: boolean;
+  /** CA-Datei für TLS (optional). */
+  tlsCaFile?: string;
 }
 
 export interface ResolveMasterOptions {
@@ -67,13 +79,25 @@ export function sentinelConfigFromEnv(env: Record<string, string | undefined> = 
   const masterName = (env.REDIS_SENTINEL_MASTER ?? DEFAULT_MASTER).trim() || DEFAULT_MASTER;
   const password = (env.REDIS_PASSWORD ?? '').trim() || undefined;
   const sentinelPassword = (env.REDIS_SENTINEL_PASSWORD ?? '').trim() || undefined;
-  return { sentinels, masterName, password, sentinelPassword };
+  const tls = ['1', 'true', 'yes', 'on'].includes((env.REDIS_TLS ?? '').trim().toLowerCase());
+  const tlsCaFile = (env.REDIS_TLS_CA_FILE ?? '').trim() || undefined;
+  return { sentinels, masterName, password, sentinelPassword, tls, tlsCaFile };
 }
 
 /** Baut eine redis://-URL aus Host/Port und optionalem Passwort. */
-export function masterUrl(host: string, port: number, password?: string): string {
+
+function tlsSocket(tls: boolean | undefined, caFile?: string): { tls?: boolean; ca?: Buffer; connectTimeout: number } {
+  const socket: { tls?: boolean; ca?: Buffer; connectTimeout: number } = { connectTimeout: 2000 };
+  if (tls) {
+    socket.tls = true;
+    if (caFile) socket.ca = readFileSync(caFile);
+  }
+  return socket;
+}
+
+export function masterUrl(host: string, port: number, password?: string, tls = false): string {
   const auth = password ? `:${encodeURIComponent(password)}@` : '';
-  return `redis://${auth}${host}:${port}`;
+  return `${tls ? 'rediss' : 'redis'}://${auth}${host}:${port}`;
 }
 
 /** Mehrheit der konfigurierten Sentinels. 1→1, 2→2, 3→2, 5→3. */
@@ -97,7 +121,7 @@ export async function resolveMaster(
   config: SentinelConfig,
   options: ResolveMasterOptions = {},
 ): Promise<{ host: string; port: number; url: string; via: SentinelEndpoint; votes: number; quorum: number }> {
-  const query = options.querySentinel ?? ((ep, name) => defaultQuerySentinel(ep, name, config.sentinelPassword));
+  const query = options.querySentinel ?? ((ep, name) => defaultQuerySentinel(ep, name, config.sentinelPassword, config.tls));
   const votes = new Map<string, MasterVote[]>();
   const errors: string[] = [];
   const replies = await Promise.all(config.sentinels.map(async (endpoint) => {
@@ -137,7 +161,7 @@ export async function resolveMaster(
   return {
     host: winner.host,
     port: winner.port,
-    url: masterUrl(winner.host, winner.port, config.password),
+    url: masterUrl(winner.host, winner.port, config.password, config.tls),
     via: winner.endpoint,
     votes: best.length,
     quorum,
@@ -148,7 +172,7 @@ export async function resolveMaster(
  * Default-Query: kurzer node-redis-Client gegen den Sentinel,
  * `SENTINEL get-master-addr-by-name <name>`.
  */
-async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: string, sentinelPassword?: string): Promise<[string, number]> {
+async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: string, sentinelPassword?: string, tls = false): Promise<[string, number]> {
   const mod = (await import('redis')) as unknown as {
     createClient: (opts: { url: string; socket?: { connectTimeout?: number } }) => {
       connect: () => Promise<unknown>;
@@ -158,8 +182,8 @@ async function defaultQuerySentinel(endpoint: SentinelEndpoint, masterName: stri
     };
   };
   const client = mod.createClient({
-    url: `redis://${endpoint.host}:${endpoint.port}`,
-    socket: { connectTimeout: 2000 },
+    url: `${tls ? 'rediss' : 'redis'}://${endpoint.host}:${endpoint.port}`,
+    socket: tlsSocket(tls),
   });
   try {
     await client.connect();
@@ -211,6 +235,96 @@ export async function assertMasterRole(
     const role = textInfo.match(/role:(\S+)/)?.[1] ?? 'unknown';
     throw new Error(`Redis-Knoten ist kein Master (role:${role})`);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Dauerhaftes Sentinel-Abo (+switch-master)
+// ---------------------------------------------------------------------------
+
+/** `+switch-master`: `<name> <oldIp> <oldPort> <newIp> <newPort>` */
+export function parseSwitchMaster(message: string): {
+  name: string; oldHost: string; oldPort: number; newHost: string; newPort: number;
+} | null {
+  const parts = message.trim().split(/\s+/);
+  if (parts.length < 5) return null;
+  const oldPort = Number(parts[2]);
+  const newPort = Number(parts[4]);
+  if (!parts[0] || !parts[1] || !parts[3] || !Number.isInteger(oldPort) || !Number.isInteger(newPort)) return null;
+  return { name: parts[0], oldHost: parts[1], oldPort, newHost: parts[3], newPort };
+}
+
+export interface SentinelWatch {
+  close(): Promise<void>;
+}
+
+/**
+ * Hält eine Verbindung zu einem Sentinel und abonniert `+switch-master`.
+ * Bei Failover für unseren Master ruft es `onSwitch` auf. Fällt der Sentinel
+ * aus, wird der nächste genommen. Das ist das dauerhafte Abo: Failover wird
+ * erkannt, ohne auf einen Fehler am Master zu warten.
+ */
+export function startSentinelWatch(
+  config: SentinelConfig,
+  onSwitch: (next: { host: string; port: number }) => void,
+  options: { log?: (m: string) => void; warn?: (m: string, e?: unknown) => void } = {},
+): SentinelWatch {
+  const log = options.log ?? ((m: string) => console.log(m));
+  const warn = options.warn ?? ((m: string, e?: unknown) => console.warn(m, e ?? ''));
+  let closed = false;
+  let current: { quit?: () => Promise<unknown>; disconnect?: () => void } | null = null;
+  let index = 0;
+
+  const loop = async (): Promise<void> => {
+    while (!closed) {
+      const endpoint = config.sentinels[index % config.sentinels.length];
+      index += 1;
+      try {
+        const mod = (await import('redis')) as unknown as {
+          createClient: (opts: { url: string; socket?: { tls?: boolean; connectTimeout?: number } }) => {
+            connect: () => Promise<unknown>;
+            subscribe: (channel: string, listener: (message: string) => void) => Promise<unknown>;
+            quit: () => Promise<unknown>;
+            disconnect: () => void;
+            sendCommand: (args: string[]) => Promise<unknown>;
+            on: (event: string, listener: (error: unknown) => void) => void;
+          };
+        };
+        const scheme = config.tls ? 'rediss' : 'redis';
+        const client = mod.createClient({
+          url: `${scheme}://${endpoint.host}:${endpoint.port}`,
+          socket: tlsSocket(config.tls, config.tlsCaFile),
+        });
+        current = client;
+        client.on('error', (error) => warn('[sentinel] Abo-Fehler:', error));
+        await client.connect();
+        if (config.sentinelPassword) await client.sendCommand(['AUTH', config.sentinelPassword]);
+        log(`[sentinel] Abo aktiv auf ${endpoint.host}:${endpoint.port} (+switch-master)`);
+        await client.subscribe('+switch-master', (message) => {
+          const parsed = parseSwitchMaster(message);
+          if (!parsed || parsed.name !== config.masterName) return;
+          log(`[sentinel] switch-master ${parsed.oldHost}:${parsed.oldPort} → ${parsed.newHost}:${parsed.newPort}`);
+          onSwitch({ host: parsed.newHost, port: parsed.newPort });
+        });
+        // subscribe löst erst beim Unsubscribe/Close. Wir warten, bis geschlossen.
+        await new Promise<void>((resolve) => {
+          const timer = setInterval(() => { if (closed) { clearInterval(timer); resolve(); } }, 500);
+        });
+      } catch (error) {
+        warn(`[sentinel] Abo auf ${endpoint.host}:${endpoint.port} verloren:`, error instanceof Error ? error.message : error);
+        await new Promise((r) => setTimeout(r, 2000));
+      } finally {
+        try { await current?.quit?.(); } catch { try { current?.disconnect?.(); } catch { /* ignore */ } }
+        current = null;
+      }
+    }
+  };
+  void loop();
+  return {
+    async close() {
+      closed = true;
+      try { await current?.quit?.(); } catch { try { current?.disconnect?.(); } catch { /* ignore */ } }
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -270,12 +384,24 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
   let currentUrlValue: string | null = null;
   let lastAttempt = 0;
   let refreshing: Promise<boolean> | null = null;
+  let watch: SentinelWatch | null = null;
+
+  const sentinel = sentinelConfigFromEnv(env);
+  if (sentinel) {
+    watch = startSentinelWatch(sentinel, () => { void refresh(); }, { log, warn });
+  }
 
   async function closeCurrent(): Promise<void> {
     const c = current;
     current = null;
     if (!c) return;
     try { await c.quit?.(); } catch { try { c.disconnect?.(); } catch { /* ignore */ } }
+  }
+
+  async function closeAll(): Promise<void> {
+    await watch?.close().catch(() => {});
+    watch = null;
+    await closeCurrent();
   }
 
   async function open(url: string): Promise<LockRedisLike> {
@@ -341,6 +467,6 @@ export function createReconnectableClient(options: ReconnectableClientOptions = 
     client: proxy,
     refresh,
     currentUrl: () => currentUrlValue,
-    close: closeCurrent,
+    close: closeAll,
   };
 }
