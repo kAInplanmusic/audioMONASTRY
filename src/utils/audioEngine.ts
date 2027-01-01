@@ -31,9 +31,10 @@ export function applyAudioContextSettings(): boolean {
     if (Number.isFinite(parsed.sampleRate) && (parsed.sampleRate as number) > 0) {
       options.sampleRate = parsed.sampleRate as number;
     }
+    // Default to interactive (lowest latency) when unset or unknown.
     if (parsed.bufferHint === 'balanced' || parsed.bufferHint === 'playback') {
       options.latencyHint = parsed.bufferHint as AudioContextLatencyCategory;
-    } else if (parsed.bufferHint === 'interactive') {
+    } else {
       options.latencyHint = 'interactive';
     }
     return Tone.configureContext(options);
@@ -708,9 +709,9 @@ class AudioEngine {
 
   // Lookahead Scheduler (P2-1: 8–15 ms adaptiv; Worklet-Clock ist Primärquelle)
   private isPlaying = false;
-  private lookahead = 15.0; // ms (Standard im Latenz-Budget)
+  private lookahead = 8.0; // ms (interactive default, adaptiv 8–15)
   // AM-E6-2: Adaptive Latenz-Policy (Xrun-Eskalation + stabile Fenster).
-  private latencyPolicy = new AdaptiveLatencyController('playback');
+  private latencyPolicy = new AdaptiveLatencyController('interactive');
   // AM-E6-5: Audio-Idle-Detection (Context suspend/resume zur Energie-Optimierung).
   private idleDetector = new AudioIdleDetector({
     timeoutMs: 5 * 60 * 1000,
@@ -3268,6 +3269,25 @@ class AudioEngine {
   }
 
   /** Triggert einen Impuls über die Worklet-Kette und liefert den Graph-Output. */
+  /**
+   * Sample-genauer SYNC-Trigger: leitet startSample an den Worklet weiter.
+   * Der Worklet startet im nächsten Render-Block auf genau diesem Offset.
+   * Fallback auf normalen triggerEvent, wenn der Sink nicht bereit ist.
+   */
+  public triggerEventSynced(track: TrackType, velocity: number = 1.0, startSample = 0, rate = 1): boolean {
+    if (!this.monitor.isMainHolderActive() && !this.backendMainSourceChannels.has(track)) return false;
+    this.captureLog.record(this.ctx?.currentTime ?? 0, 'trigger', track, -1, velocity);
+    const player = this.samplePlayers[track];
+    const buffer = player?.buffer?.get?.();
+    if (buffer && buffer.numberOfChannels > 0) {
+      this.bridgeAudioBufferToV2(track, buffer);
+      return this.v2LiveSink.triggerSampleAt(track, startSample, { loop: false, rate, offset: 0 });
+    }
+    // Kein Sample: normaler Trigger (Synth etc.)
+    this.triggerEvent(track, velocity, rate);
+    return true;
+  }
+
   public triggerEventV2(_track: TrackType, velocity = 1.0): Float32Array[] | null {
     const len = 128;
     const sr = this.ctx?.sampleRate ?? 48000;
