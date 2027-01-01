@@ -52,6 +52,14 @@ describe('MappingEngine: Semantik-Klassen', () => {
     expect(e.map(ev({ value: 127 }))[0].value01).toBeCloseTo(1);
   });
 
+  it('relative signed: 127 ist ein Schritt zurück', () => {
+    const e = new MappingEngine();
+    e.addRule({ id: 'enc', sourceProtocol: 'midi', parameter: 1, target: 'jog', kind: 'relative', relativeMode: 'signed', relativeStep: 0.1 });
+    const ev = (value: number) => ({ sourceDevice: 'm', sourceProtocol: 'midi' as const, channel: 1, parameter: 1, value, resolution: 127, messageType: 'cc' as const, timestamp: 0 });
+    e.map(ev(1));
+    expect(e.map(ev(127))[0].value01).toBeCloseTo(0);
+  });
+
   it('relative: akkumuliert Deltas und klemmt auf 0..1', () => {
     const e = new MappingEngine();
     e.addRule({ id: 'rel', sourceProtocol: 'hid', parameter: 0x00010037, target: 'jog', kind: 'relative', relativeStep: 0.05 });

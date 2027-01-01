@@ -11,6 +11,7 @@
  */
 import type { ControlEvent, ControlSourceProtocol } from '../interfaces';
 import { normalizeControlValue } from '../hardware/controlEvent';
+import { decodeRelative, midiClass, type MidiClass, type RelativeMode } from '../midi/protocol';
 
 export type MappingKind = 'absolute' | 'relative' | 'toggle' | 'momentary';
 
@@ -26,7 +27,9 @@ export interface MappingRule {
   /** Protokoll-Adresse (MIDI-CC, HID-Usage, OSC-Adress-Hash). */
   parameter: number;
   /** Nachrichtenart: Note 10 und CC 10 sind zwei Bedienelemente. Leer (ältere Regeln) = jede. */
-  message?: 'note' | 'cc' | 'other';
+  message?: MidiClass;
+  /** Encoder-Kodierung. `raw` = Wert ist schon ein Delta. */
+  relativeMode?: RelativeMode;
   /** Applikations-Parameter, z. B. `mixer.channel1.volume`. */
   target: string;
   kind: MappingKind;
@@ -51,9 +54,8 @@ export interface MappedParameter {
 const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0);
 
 /** Art der Nachricht für den Regelabgleich; Drücken und Loslassen gehören zusammen. */
-export function mappingMessage(ev: ControlEvent): 'note' | 'cc' | 'other' {
-  if (ev.messageType === 'noteOn' || ev.messageType === 'noteOff') return 'note';
-  return ev.messageType === 'cc' ? 'cc' : 'other';
+export function mappingMessage(ev: ControlEvent): MidiClass {
+  return midiClass(ev.messageType);
 }
 
 /** Prüft, ob eine Regel auf ein ControlEvent passt. */
@@ -139,9 +141,9 @@ export class MappingEngine {
         return Math.max(lo, Math.min(hi, scaled));
       }
       case 'relative': {
-        // Relativer Encoder/Jog: Delta akkumulieren (ev.value = ±Schritte).
         const prev = this.state.get(rule.id) ?? 0;
-        const delta = ev.value * (rule.relativeStep ?? 0.01);
+        const steps = decodeRelative(ev.value, rule.relativeMode ?? 'raw');
+        const delta = steps * (rule.relativeStep ?? 0.01);
         const next = clamp01(prev + delta);
         this.state.set(rule.id, next);
         return next;
